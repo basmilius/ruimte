@@ -1,8 +1,10 @@
+import './guard-startup';
 import { existsSync } from 'node:fs';
 import { Socket } from 'node:net';
 import { join, resolve } from 'node:path';
 import { createAppIpc, createPageKeys, createTheme, createWindows, type WindowOrigin, createWindowState, fileStorage, isExternalLink } from '@adecore/shell';
 import { splitAuxWindowKey } from '@ruimte/desktop-bridge';
+import { BROWSER_CONTROL_ARGUMENT } from '@ruimte/desktop-bridge/browser-control';
 import { DEFAULT_PORT, DEV_PORT, devRuimteHome, ruimteHome as installedRuimteHome } from '@ruimte/service/runtime';
 import { answerAppRequest, createDesktopAppScheme } from './app-scheme';
 import { windowUrl } from './app-windows';
@@ -14,6 +16,7 @@ import { moveLegacyStorage } from './legacy-storage';
 import { MACHINE_ARGUMENT } from './machine-argument';
 import { decideMachineMode, hasInstallTraces, machineModeFile, parseModeOverride } from './machine-mode';
 import { installAgentActivity } from './main/activity';
+import { installBrowserControl } from './main/browser-control';
 import { serveDevExtensionFiles } from './main/dev-extension-files';
 import { installComputerUseReveal, installDialogs } from './main/dialogs';
 import { ClientExtensions, installExtensions } from './main/extensions';
@@ -126,6 +129,7 @@ const theme = createTheme({
 });
 
 let browserRoutes: ReturnType<typeof installBrowserRoutes>;
+let browserControl: ReturnType<typeof installBrowserControl> | undefined;
 
 /* Nothing but the app loads in its window: a dropped link or file would otherwise take the bridge with it. */
 function guardAppNavigation(contents: Electron.WebContents): void {
@@ -266,6 +270,7 @@ function createWindow(
                 `--ruimte-system-locale=${app.getSystemLocale()}`,
                 `--ruimte-system-languages=${app.getPreferredSystemLanguages().join(',')}`,
                 `${MACHINE_ARGUMENT}${machineMode}`,
+                ...(browserControl ? [BROWSER_CONTROL_ARGUMENT] : []),
                 // Under `bun dev` the page reaches its machine through Vite's proxy on its own origin instead.
                 ...(localMachine && !devUrl ? [`--ruimte-daemon-url=${daemonUrl}`] : [])
             ]
@@ -364,7 +369,10 @@ function sealAppSession(): void {
     });
 }
 
-const guests = installGuests(ipc, { windowOf: (contents) => windows.fromContents(contents) });
+const guests = installGuests(ipc, {
+    windowOf: (contents) => windows.fromContents(contents),
+    beforeInspect: (guest) => browserControl?.closeGuest(guest)
+});
 installDialogs(ipc, () => interfaceLanguage.current() ?? undefined);
 installExtensions(ipc, clientExtensions);
 const secrets = installSecrets(
@@ -488,7 +496,17 @@ if (!app.requestSingleInstanceLock()) {
         }
         sealAppSession();
         sealPreviewSession();
-        browserRoutes = installBrowserRoutes(fromAppWindow, join(here, 'guest.cjs'), installMachinePorts(ipc, join(here, 'guest.cjs')).owns);
+        browserRoutes = installBrowserRoutes(fromAppWindow, join(here, 'guest.cjs'), installMachinePorts(ipc, join(here, 'guest.cjs')).owns, (guest) =>
+            browserControl?.policy(guest)
+        );
+        if (localMachine) {
+            browserControl = installBrowserControl(ipc, {
+                ...browserRoutes,
+                isInspecting: guests.isInspecting,
+                reservedPort: port,
+                guestFromId: webContents.fromId
+            });
+        }
         power.followPowerSource();
         followDisplays();
         await startApp({

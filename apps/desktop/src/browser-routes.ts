@@ -14,6 +14,7 @@ export function installBrowserRoutes(
     ownsMachinePartition: MachinePorts['owns'],
     control?: (guest: Electron.WebContents) => { reserved: readonly number[] | undefined } | undefined
 ): {
+    routeFor(host: Electron.WebContents, guest: Electron.WebContents): BrowserRouteBinding | undefined;
     attachApp(contents: Electron.WebContents): void;
 } {
     const browser = session.fromPartition(BROWSER_PARTITION);
@@ -25,7 +26,9 @@ export function installBrowserRoutes(
     browser.setDevicePermissionHandler(() => false);
 
     function allowedFor(guest: Electron.WebContents | undefined, url: string): boolean {
-        if (!browserDestinationAllowed(guest ? routes.get(guest) : undefined, url)) return false;
+        if (!browserDestinationAllowed(guest ? routes.get(guest) : undefined, url)) {
+            return false;
+        }
         const policy = guest && control?.(guest);
         return !policy || controlDestinationAllowed(url, policy.reserved);
     }
@@ -40,13 +43,23 @@ export function installBrowserRoutes(
     // Request interception also covers loadURL, history, cached responses and subresources, which
     // will-navigate alone misses. Unattributed requests cannot establish a machine-owner route.
     browser.webRequest.onBeforeRequest((details, callback) => {
-        const guest = details.webContents;
+        const guest = details.webContents ?? (details.webContentsId === undefined ? undefined : webContents.fromId(details.webContentsId));
         const allowed = allowedFor(guest, details.url);
         if (!allowed && details.resourceType === 'mainFrame') {
             blocked(guest, details.url);
         }
         callback({ cancel: !allowed });
     });
+
+    browser.on('will-download', (event, _item, guest) => {
+        if (guest && control?.(guest)) {
+            event.preventDefault();
+        }
+    });
+
+    function isGuestOf(host: Electron.WebContents, guest: Electron.WebContents): boolean {
+        return !host.isDestroyed() && !guest.isDestroyed() && guest.getType() === 'webview' && guest.session === browser && guest.hostWebContents === host;
+    }
 
     app.on('web-contents-created', (_event, guest) => {
         if (guest.getType() !== 'webview' || guest.session !== browser) {
@@ -86,7 +99,7 @@ export function installBrowserRoutes(
             return false;
         }
         const guest = webContents.fromId(route.webContentsId);
-        if (!guest || guest.isDestroyed() || guest.getType() !== 'webview' || guest.session !== browser || guest.hostWebContents !== event.sender) {
+        if (!guest || !isGuestOf(event.sender, guest)) {
             return false;
         }
         const bound = routes.get(guest);
@@ -102,6 +115,7 @@ export function installBrowserRoutes(
     });
 
     return {
+        routeFor: (host, guest) => (isGuestOf(host, guest) ? routes.get(guest) : undefined),
         attachApp(contents) {
             contents.on('will-attach-webview', (event, preferences) => {
                 if (!hardenGuestPreferences(preferences, (partition) => ownsMachinePartition(contents, partition))) {

@@ -100,7 +100,7 @@ const bridge = {
     bindBrowserRoute: (binding) => invoke('browser:bind-route', binding),
     onBrowserRouteBlocked: on('browser:route-blocked'),
     // The main process advertises this version only after installing the matching handlers.
-    ...(process.argv.includes(BROWSER_CONTROL_ARGUMENT) ? browserControlBridge : {}),
+    ...(process.isMainFrame && process.argv.includes(BROWSER_CONTROL_ARGUMENT) ? browserControlBridge : {}),
     openMachinePorts: (request) => invoke('machine-ports:open', request),
     closeMachinePorts: (id) => send('machine-ports:close', id),
     machinePortsSend: (message) => send('machine-ports:send', message),

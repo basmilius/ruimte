@@ -30,9 +30,13 @@ export function browserDestinationAllowed(route: BrowserRouteBinding | undefined
 /** Check the port independently of host spelling and name resolution. A missing
  * machine snapshot disables network access for the controlled guest. */
 export function controlDestinationAllowed(url: string, reserved: readonly number[] | undefined): boolean {
-    if (url === 'about:blank' || url === 'about:srcdoc') return true;
+    if (url === 'about:blank' || url === 'about:srcdoc') {
+        return true;
+    }
     const target = URL.parse(url);
-    if (!target || !reserved?.length || !['https:', 'http:', 'ws:', 'wss:'].includes(target.protocol)) return false;
+    if (!target || !reserved?.length || !['https:', 'http:', 'ws:', 'wss:'].includes(target.protocol)) {
+        return false;
+    }
     const port = target.port ? Number(target.port) : target.protocol === 'https:' || target.protocol === 'wss:' ? 443 : 80;
     return !reserved.includes(port);
 }

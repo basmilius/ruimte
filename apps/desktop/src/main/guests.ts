@@ -13,10 +13,12 @@ const { BrowserWindow, Menu, session, shell, webContents } = electron;
 const LOCAL_SCHEMES = ['file:', 'data:', 'blob:', 'about:'];
 
 interface GuestsOptions {
+    beforeInspect?(guest: Electron.WebContents): void;
     windowOf(contents: Electron.WebContents): Electron.BrowserWindow | null;
 }
 
 interface Guests {
+    isInspecting(guest: Electron.WebContents): boolean;
     contextMenu(contents: Electron.WebContents, params: Electron.ContextMenuParams, guest: GuestKind): void;
 
     /* The client's own page: a field it types in gets the menu a guest's field gets, and the client draws the rest. */
@@ -75,9 +77,10 @@ export function installGuests(ipc: DesktopIpc, options: GuestsOptions): Guests {
 
     const devTools = (id: number, at?: { x: number; y: number }): void => {
         const guest = webContents.fromId(id);
-        if (!guest) {
+        if (!guest || (!isBrowserGuest(guest) && !isPreviewGuest(guest))) {
             return;
         }
+        options.beforeInspect?.(guest);
         const existing = devtoolsWindows.get(id);
         if (existing && !existing.isDestroyed()) {
             existing.focus();
@@ -155,7 +158,7 @@ export function installGuests(ipc: DesktopIpc, options: GuestsOptions): Guests {
     });
 
     // What the renderer cannot reach itself. Editing rows never get here: a guest's editable field keeps a native menu.
-    ipc.on('browser:context-action', (_event, request: BrowserContextAction) => {
+    ipc.on('browser:context-action', (event, request: BrowserContextAction) => {
         const contents = webContents.fromId(request.webContentsId);
         if (!contents || contents.isDestroyed()) {
             return;
@@ -180,7 +183,9 @@ export function installGuests(ipc: DesktopIpc, options: GuestsOptions): Guests {
                 }
                 return;
             case 'inspect':
-                devTools(contents.id, { x: payload.x ?? 0, y: payload.y ?? 0 });
+                if (contents.hostWebContents === event.sender) {
+                    devTools(contents.id, { x: payload.x ?? 0, y: payload.y ?? 0 });
+                }
                 return;
             case 'open-external':
                 if (payload.url && /^https?:\/\//.test(payload.url)) {
@@ -190,7 +195,12 @@ export function installGuests(ipc: DesktopIpc, options: GuestsOptions): Guests {
         }
     });
 
-    ipc.on('devtools:guest', (_event, id: number) => devTools(id));
+    ipc.on('devtools:guest', (event, id: number) => {
+        const guest = webContents.fromId(id);
+        if (guest?.hostWebContents === event.sender) {
+            devTools(id);
+        }
+    });
 
     // For an agent that asked what the page it drives looks like. A guest's own preload has none of this.
     ipc.handle('browser:capture', async (_event, id: number) => {
@@ -200,6 +210,7 @@ export function installGuests(ipc: DesktopIpc, options: GuestsOptions): Guests {
     });
 
     return {
+        isInspecting: (guest) => devtoolsWindows.has(guest.id),
         /*
          * Electron ships no menu for web content and a native one reads as another program's, so the client
          * draws it. An editable field stays native, since what the platform adds there is worth more.
