@@ -78,6 +78,17 @@ describe('AuthStore', () => {
         expect(await store.hasSession(sessionId)).toBe(false);
     });
 
+    test('recognizes only direct-client sessions vouched for by the currently bound account', async () => {
+        const { publicKey } = generateKeyPair();
+        const admitted = await store.admitStatement(statement(publicKey));
+        const sessionId = 'sessionId' in admitted ? admitted.sessionId : '';
+        expect(await store.ownsSession(sessionId)).toBe(false);
+        await store.bindAccount('owner');
+        expect(await store.ownsSession(sessionId)).toBe(true);
+        await store.leaveAccount();
+        expect(await store.ownsSession(sessionId)).toBe(false);
+    });
+
     test('a revoked key gets nothing for its next statement, however good', async () => {
         const { publicKey } = generateKeyPair();
         await store.revoke(await admitClient(store, publicKey));

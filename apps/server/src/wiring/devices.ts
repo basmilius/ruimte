@@ -1,5 +1,6 @@
 import { resolve } from 'node:path';
 import type { Area } from '../area.ts';
+import type { BrowserControl } from '../browser/control.ts';
 import { BrowserDriver } from '../browser/drive.ts';
 import { BrowserManager } from '../browser/manager.ts';
 import { BrowserPages } from '../browser/pages.ts';
@@ -75,6 +76,7 @@ export interface DevicesBundle {
     browsers: BrowserManager;
     /* The pages the clients draw themselves, which this machine can only reach by asking them. */
     browserPages: BrowserPages;
+    browserControl: BrowserControl;
     browserDriver: BrowserDriver;
     /* Visuals are rendered in children with a Chrome of their own, never in the browsers, whose profile holds a person's cookies. */
     visualRenderer: VisualRenderer;
@@ -90,7 +92,7 @@ export function wireDevices(
     lifecycle: NodeLifecycle,
     machineHome: MachineHome,
     seams: Pick<DaemonSeams, 'visualLauncher'>
-): DevicesBundle {
+): Omit<DevicesBundle, 'browserControl'> {
     const { config, compiled, sourceDir } = runtime;
     const liveStreams = new LiveStreamHub();
     const browsers = BrowserManager.withBun(config.home, liveStreams);

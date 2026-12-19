@@ -157,7 +157,7 @@ export function daemonAreas(input: AreaInput, later: AreaLater): Area[] {
         peerTasksArea({ links: store.peers, tasks: work.peerTasks }),
         remoteArea(remoteDeps(input)),
         routineArea({ routines: routines.routines, watchers: routines.watchers, skills: (payload) => routines.skills(payload) }),
-        browserArea({ browsers: devices.browsers, pages: devices.browserPages, streamingAllowed }),
+        browserArea({ browsers: devices.browsers, pages: devices.browserPages, control: devices.browserControl, streamingAllowed }),
         devicesLifecycle(devices),
         deviceArea({ devices: devices.devices, control: devices.deviceControl, watch: devices.deviceWatch, streamingAllowed, home: runtime.config.home }),
         projectArea(projectDeps(input)),

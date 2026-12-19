@@ -1,5 +1,6 @@
 import type { Server, WebSocketHandler } from 'bun';
 import {
+    DESKTOP_APP_ORIGIN,
     EXTENSION_LINK_PATH,
     EXTENSION_UNLINK_PATH,
     MACHINE_HEALTH_PATH,
@@ -254,7 +255,12 @@ function daemonRoutes(input: HttpInput): Route<SocketData>[] {
                 }
                 // Upgraded and then closed, since a browser reads the code and reason of a close but never the status of a refused upgrade.
                 const protocolRefused = !acceptsOfferedProtocol(url.searchParams.get(PROTOCOL_PARAM));
-                if (server.upgrade(request, { data: { ...decision.access, protocolRefused, ticket: decision.ticket ?? null } })) {
+                const desktop = request.headers.get('origin') === DESKTOP_APP_ORIGIN && isOwner(decision.access);
+                if (
+                    server.upgrade(request, {
+                        data: { ...decision.access, ...(desktop ? { desktop: true } : {}), protocolRefused, ticket: decision.ticket ?? null }
+                    })
+                ) {
                     return undefined;
                 }
                 if (decision.ticket !== undefined) {
