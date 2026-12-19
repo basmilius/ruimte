@@ -5,6 +5,7 @@ import { DocumentImageContext, type DocumentImageProps } from '@/files/document-
 import { MarkdownDocument } from '@/files/MarkdownDocument';
 import { FOREIGN_SCOPE_ATTRIBUTE, foreignHtmlFragment } from '@/foreign-html';
 import type { RenderTarget, SceneBody, SceneNodePart, SceneTarget } from '@/render-port/render-port';
+import { ChatThread } from './ChatThread';
 import { Failed, FileRead, Pending } from './document';
 import { StageImage } from './images';
 import { MemberBoundary, Omitted } from './member';
@@ -125,7 +126,6 @@ function SceneNode({ part, scene, scope }: { part: SceneNodePart; scene: SceneTa
         >
             <div className="flex h-7 shrink-0 items-center gap-1.5 px-3 text-xs">
                 <span className="min-w-0 truncate font-medium">{part.title}</span>
-                <span className="shrink-0 text-text-muted">{part.kind}</span>
             </div>
             <div className="min-h-0 grow overflow-hidden">
                 <MemberBoundary>
@@ -241,8 +241,16 @@ function TargetBody({ target, scope }: { target: RenderTarget; scope: number }) 
 
     if (target.kind === 'markdown') {
         return (
-            <DocumentImageContext.Provider value={target.foreign === 'placeholder' ? drawForeignAsPlaceholder : drawStageImage}>
+            <DocumentImageContext.Provider value={drawStageImage}>
                 <MarkdownDocument path={target.path} text={target.text} />
+            </DocumentImageContext.Provider>
+        );
+    }
+
+    if (target.kind === 'chat') {
+        return (
+            <DocumentImageContext.Provider value={drawForeignAsPlaceholder}>
+                <ChatThread document={target.document} path={target.path} />
             </DocumentImageContext.Provider>
         );
     }

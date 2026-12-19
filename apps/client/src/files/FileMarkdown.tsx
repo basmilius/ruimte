@@ -35,7 +35,7 @@ function DocumentImage({ src, alt, title, width, height }: ImageProps) {
     );
 }
 
-const DOCUMENT_COMPONENTS = { img: DocumentImage };
+export const DOCUMENT_COMPONENTS = { img: DocumentImage };
 
 export function FileMarkdown({ text }: { text: string }) {
     const { t } = useTranslation('panels');

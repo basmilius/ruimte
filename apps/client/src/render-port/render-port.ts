@@ -1,4 +1,4 @@
-import type { ExtensionErrorCode, ExtensionRenderPage, ProjectText } from '@ruimte/contracts';
+import type { ExtensionErrorCode, ExtensionRenderPage, ProjectText, ReadRequestMap } from '@ruimte/contracts';
 import type { RenderDocumentRequest, RenderPage } from '@ruimte/desktop-bridge';
 import type { ComponentType } from 'react';
 import type { Transport } from '@/transport-api/transport';
@@ -10,6 +10,9 @@ import type { Transport } from '@/transport-api/transport';
 
 export type RenderTheme = 'light' | 'dark';
 
+/* A chat as its machine answers it for an export: its plans as markdown, and the items of its thread. */
+export type ChatDocument = ReadRequestMap['extension.chatDocument']['result'];
+
 /*
  * What is drawn. A file is read as the machine holds it, never from an open editor, and drawn as a document: markdown,
  * code or an image. Markdown is text such as a note's, drawn as a file at `path` would be, which its links and pictures
@@ -20,9 +23,10 @@ export type RenderTheme = 'light' | 'dark';
 export type RenderTarget =
     // `head` reads only the beginning of a file of text, as much as a frame on a canvas shows (`readStageFileHead`).
     | { kind: 'file'; path: string; head?: true }
-    // `foreign: 'placeholder'` draws a picture on the web or outside the project as a placeholder with its alt text, for a
-    // chat whose text an agent wrote, where a file or a note fails on one.
-    | { kind: 'markdown'; text: string; path: string; foreign?: 'placeholder' }
+    | { kind: 'markdown'; text: string; path: string }
+    // An agent wrote its text, so a picture on the web or outside the project is a placeholder with its alt text, where a
+    // file or a note fails on one.
+    | { kind: 'chat'; document: ChatDocument; path: string }
     | { kind: 'component'; load: () => Promise<{ default: ComponentType<object> }>; props?: object }
     | { kind: 'html'; html: string }
     | SceneTarget;

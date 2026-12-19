@@ -20,7 +20,14 @@ function documentItem(item: ChatItem): ChatItem | null {
 
     switch (item.kind) {
         case 'user':
-            return { ...base, kind: 'user', text: item.text, ...(item.uiChoice === undefined ? {} : { uiChoice: item.uiChoice }) };
+            return {
+                ...base,
+                kind: 'user',
+                text: item.text,
+                ...(item.uiChoice === undefined ? {} : { uiChoice: item.uiChoice }),
+                // Named and never shown, so where one lies on this machine stays here.
+                ...(item.attachments === undefined ? {} : { attachments: item.attachments.map((attachment) => ({ ...attachment, path: '' })) })
+            };
         case 'assistant':
             return item.text.trim() === '' ? null : { ...base, kind: 'assistant', text: readableAssistantText(item), streaming: false };
         case 'tool':
