@@ -241,6 +241,32 @@ describe('one virtual browser page', () => {
         expect(fake.listening).toBe(false);
     });
 
+    test('completes parallel Playwright startup before immediate navigation without changing guest media', async () => {
+        const fake = fixture(true);
+        await fake.call('Target.setAutoAttach', autoAttach);
+        const features = [
+            { name: 'prefers-color-scheme', value: 'light' },
+            { name: 'prefers-reduced-motion', value: 'no-preference' },
+            { name: 'forced-colors', value: 'none' },
+            { name: 'prefers-contrast', value: 'no-preference' }
+        ];
+        const page = (method: string, params = {}) => fake.call(method, params, VIRTUAL_SESSION);
+        const [, tree, media] = await Promise.all([
+            page('Page.enable'),
+            page('Page.getFrameTree'),
+            page('Emulation.setEmulatedMedia', { media: '', features })
+        ]);
+        expect(tree).toMatchObject({ result: { frameTree: { frame } } });
+        expect(media).toMatchObject({ result: {} });
+        expect(await page('Page.navigate', { frameId: frame.id, url: 'https://example.test/next', referrerPolicy: 'unsafeUrl' })).toMatchObject({
+            result: { frameId: frame.id, loaderId: 'next-loader' }
+        });
+        expect(await page('Emulation.setEmulatedMedia', { media: '', features: [{ name: 'prefers-color-scheme', value: 'dark' }] })).toMatchObject({
+            error: { code: -32602 }
+        });
+        expect(fake.calls.map(({ method }) => method)).toEqual(['Page.enable', 'Page.getFrameTree', 'Page.navigate']);
+    });
+
     test('accepts Playwright mouse clicks without forwarding pressure', async () => {
         const fake = fixture();
         await fake.call('Target.setAutoAttach', autoAttach);

@@ -23,6 +23,12 @@ const autoAttach = z.strictObject({
     flatten: z.literal(true),
     filter
 });
+const defaultMediaFeature = z.discriminatedUnion('name', [
+    z.strictObject({ name: z.literal('prefers-color-scheme'), value: z.literal(['', 'light']) }),
+    z.strictObject({ name: z.literal('prefers-reduced-motion'), value: z.literal(['', 'no-preference']) }),
+    z.strictObject({ name: z.literal('forced-colors'), value: z.literal(['', 'none']) }),
+    z.strictObject({ name: z.literal('prefers-contrast'), value: z.literal(['', 'no-preference']) })
+]);
 
 export interface VirtualPage {
     product: string;
@@ -215,17 +221,10 @@ export class VirtualBrowser {
                 z.strictObject({ enabled: boolean }).parse(params);
                 return {};
             case 'Emulation.setEmulatedMedia':
+                // Refusing Playwright's defaults can end its attach before the main frame has arrived.
                 z.strictObject({
                     media: z.literal('').optional(),
-                    features: z
-                        .array(
-                            z.strictObject({
-                                name: z.enum(['prefers-color-scheme', 'prefers-reduced-motion', 'forced-colors', 'prefers-contrast']),
-                                value: z.literal('')
-                            })
-                        )
-                        .max(4)
-                        .optional()
+                    features: z.array(defaultMediaFeature).max(4).optional()
                 }).parse(params);
                 return {};
             case 'Runtime.addBinding':

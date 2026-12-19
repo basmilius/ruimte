@@ -1,5 +1,40 @@
 # P10 · Geïntegreerde desktopproef
 
+## Herproef op branchstand 91861c0e0
+
+Op macOS met Bun 1.5.0 uit `/tmp/bun15/bin`, Electron 45.8.2, Chromium 156.0.8078.159, Playwright 1.66.0-alpha-2026-12-10 en `playwright-cli` 0.1.26. De bewaarde proefopstelling is opnieuw opgebouwd in een aparte kopie van `91861c0e0`, met de gebouwde client op `app://ruimte`, twee echte gasten en uitsluitend lokale proefaccounts. De broker en netwerkdeur stonden uit. Playwright liep via het gewone Ruimte-eindpunt op loopback.
+
+### Oorzaak en herstel van onmiddellijke navigatie
+
+Op de gepushte stand antwoordde de virtuele sessie met protocolfout `-32602` op de standaardwaarden in `Emulation.setEmulatedMedia`. Die fout kwam terug terwijl `Page.getFrameTree` nog liep. De Playwright-initialisatie handelt deze fout af door de pagina al te publiceren. Als het echte hoofdframe nog niet is vastgelegd, probeert `goto` te navigeren met het voorlopige frame. De sessieopzoeking meldt dan `Frame has been detached`. Het protocolspoor bevatte voor die poging geen `Page.navigate`.
+
+De virtuele sessie bevestigt voortaan de bekende standaardwaarden lokaal. Electron ontvangt de mediaopdracht niet en een afwijkende instelling wordt geweigerd. De nieuwe regressietest speelt de parallelle initialisatie na, controleert directe navigatie en verifieert beide grenzen. De test faalde op de oorspronkelijke stand. Na herstel slaagden drie afzonderlijke verbindingen met `page.goto` als eerste paginaopdracht. Ook de daaropvolgende navigatie- en geschiedenisproef begon direct met `goto`. Deze aanroepen gebruikten geen `title()`, vaste wachttijd of herpoging.
+
+```text
+Oorspronkelijk  Page.getFrameTree onderweg → media-instellingen geweigerd → goto strandt vóór Page.navigate
+Herstel        media-instellingen lokaal bevestigd → frame ontvangen → Page.navigate uitgevoerd
+```
+
+### Uitbreiding van de acceptatiematrix
+
+| Proef | Waarneming |
+| --- | --- |
+| Intrekken tijdens beeldlevering | `browser_shot` legde gast A vast. Een meetpunt in de tijdelijke machinekopie hield het al geserialiseerde antwoord tegen vlak vóór de laatste toestemmingscontrole. Na intrekken via het canvasmenu kreeg de aanroeper een weigering zonder afbeelding of pad. De proef onderbrak de overdracht vóór de eerste afbeeldingsbytes naar de aanroeper. |
+| Invoer in een tweede eigen venster | In één meetronde hield het tweede venster native focus tijdens zowel de bibliotheek- als de commandoregelproef. In een volgende ronde verloor het die focus tijdens `playwright-cli fill`. Het invoerveld behield focus, alle 79 periodiek aangeboden tekens kwamen in de verwachte volgorde aan en de afzonderlijke proeftekst voor elk programma kwam aan. Het Ruimte-venster met de gasten ontving tijdens beide rondes nul focusgebeurtenissen. De oorzaak van het wisselende native focusverlies is open. Fysieke invoer valt buiten deze meting. |
+| Geheugen en reserveringen | Vóór, tijdens en direct na twee gelijktijdige verbindingen gebruikte de machine respectievelijk 202.800, 202.960 en 203.008 kibibyte resident geheugen. De som van de door Electron gerapporteerde werksets was 1.260.800, 1.264.480 en 1.267.952 kibibyte. Dit zijn drie snapshots van de proefprocessen. Tijdens bediening waren beide pagina’s bezet en luisterden beide verbindingspoorten. Na loskoppelen waren beide pagina’s weer beschikbaar en luisterde geen van die poorten. |
+| Bestemmingen via achtergrondverzoeken | Een rechtstreeks achtergrondverzoek, een omleiding vanaf de toegestane website en een afbeeldingsverzoek naar een gereserveerde proefpoort werden geweigerd. Na een poging om die bestemming in een kader te laden beëindigde Ruimte de Playwright-verbinding. De proefontvanger telde nul verzoeken in alle vier de gevallen. |
+| Houder verloren en opnieuw gebonden | Herladen van het Ruimte-venster trok de oude verbinding in. Met dezelfde opgeslagen toestemming kon de nieuw geregistreerde gast opnieuw verbinden. |
+| Verwijderen en delen | Verwijderen van de bediende gast verbrak de actieve verbinding, verwijderde de node uit de agentlijst en weigerde nieuwe opnamen. In een afzonderlijke proef trok het delen van het canvas een actieve verbinding in. De agent kon daarna geen verse verbinding aanvragen. |
+| Herstart opnieuw gecontroleerd | Dezelfde node werd met bewaarde toestemming bereikbaar via een nieuw bewijs. Na intrekken en een tweede herstart bleef die node dicht. |
+
+### Verificatie en open controles
+
+- De client en desktop bouwden in de proefkopie. `bun run check` en `git diff --check` slaagden. De gewone testsuite gaf 13.358 geslaagde en twee overgeslagen tests, zonder fouten. Daarnaast slaagden 64 gerichte tests en drie integratietests voor het eindpunt.
+- Open voor een echte desktopproef blijven fysieke invoer, de oorzaak van het wisselende native focusverlies, afzonderlijk netwerkverlies, oude cliënten, echte externe aanroepers, automatisch samengestelde context, gesprekken en achtergrondagents, en gedeelde websiteopslag. De beeldproef bewijst intrekken vóór aflevering aan de aanroeper. Aan die aanroeper al geleverde bytes vallen buiten de proef.
+- De herhaalcode en het opgeschoonde bewijs staan in `/tmp/ruimte-p10-repeat.XVcIJVsD/probe/`. De profiel- en sessiebestanden zijn verwijderd en de eigen processen zijn gestopt. Deze herproef is lokaal uitgevoerd zonder commit of push.
+
+## Eerste geïntegreerde proef op e9eac241c
+
 ## Opstelling
 
 Getest op 19 december 2026 op macOS met Electron 45.8.2, Chromium 156.0.8078.159, Bun 1.4.4, Playwright 1.66.0-alpha-2026-12-10 en `playwright-cli` 0.1.26. De proefkopie begon op `e9eac241c` en nam de parallelle fixes over voor de opstartmodules, de muis- en navigatieberichten, het beschrijven van invoervelden en de tijdelijke achtergrondinstelling van de Electron-gast.
