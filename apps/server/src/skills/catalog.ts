@@ -1,4 +1,4 @@
-// @ts-expect-error Bun hands over the file's text, so a compiled daemon carries it; TypeScript only knows the module.
+// Bun hands over the file's text, so a compiled daemon carries it.
 import designInstructions from './design/SKILL.md' with { type: 'text' };
 import { builtInSkill, type RuimteSkill } from './ruimte-skills.ts';
 

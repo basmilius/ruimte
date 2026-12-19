@@ -114,6 +114,8 @@ describe('a view a person deletes', () => {
         await deleteBoard();
         const edits = useDocument.getState().edits;
         jest.advanceTimersByTime(UNDO_MS);
+        // Ending the sessions waits a microtask, which Bun's fake clock no longer runs while it advances.
+        await Promise.resolve();
 
         expect(ended.sort()).toEqual(['chat:helper', 'terminal:shell']);
         expect(useToasts.getState().toasts).toEqual([]);

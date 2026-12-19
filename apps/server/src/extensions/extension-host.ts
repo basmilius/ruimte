@@ -19,7 +19,7 @@ import { errorText } from '../error-text.ts';
 import { bunRuntime } from '../language/runtime.ts';
 import type { SessionSink } from '../wire.ts';
 import { clientFilesOf } from './client-files.ts';
-// @ts-expect-error Bun hands over the file's text, so a compiled daemon carries it; TypeScript only knows the module.
+// Bun hands over the file's text, so a compiled daemon carries it.
 import runtimeSource from './generated/server-runtime.js' with { type: 'text' };
 import {
     actionRefusal,
