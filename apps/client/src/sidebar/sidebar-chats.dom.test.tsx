@@ -1,7 +1,11 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
-import { projectSidebarViews, type ProjectSummary, type ProjectView } from '@ruimte/contracts';
+import { projectSidebarViews, type ProjectSummary, type ProjectView, type Task } from '@ruimte/contracts';
+import { act } from 'react';
 import { SIDEBAR_ORDER_STORAGE_KEY, useSidebarProjects } from '@/project/sidebar-projects';
+import { useEndpoints } from '@/state/endpoints';
 import { useSettings } from '@/state/settings';
+import { useTasks } from '@/state/tasks';
+import { chatInfoOf } from '../../testing/chat-info';
 import { mount, until, type Mounted } from '../../testing/dom';
 import { FakeMachine } from '../../testing/fake-machine';
 import { openFakeWorkspace, type FakeWorkspace } from '../../testing/fake-workspace';
@@ -21,6 +25,21 @@ const CHATS: ProjectSummary = {
 };
 const LOOSE: ProjectView = { kind: 'chat', id: 'loose', name: 'Quick question', node: {} };
 const MAIN = emptyCanvas();
+// A hidden agent: it stands in no view of its project.
+const HELPER_ID = 'helper';
+const TASK: Task = {
+    id: 'task-helper',
+    projectId: CHATS.projectId,
+    parentId: LOOSE.id,
+    childId: HELPER_ID,
+    title: 'Look it up',
+    prompt: 'Look it up',
+    status: 'open',
+    result: null,
+    createdAt: 1,
+    settledAt: null,
+    wake: 'pending'
+};
 
 const previous = { scope: useSettings.getState().sidebarScope, everywhere: useSettings.getState().needsYouAllProjects };
 
@@ -51,6 +70,7 @@ afterEach(async () => {
     await page.unmount();
     useSettings.setState({ sidebarScope: previous.scope, needsYouAllProjects: previous.everywhere });
     workspace.close();
+    useTasks.setState({ byEndpoint: {} });
     localStorage.removeItem(SIDEBAR_ORDER_STORAGE_KEY);
 });
 
@@ -69,5 +89,19 @@ describe('Chats in the sidebar while another project is open', () => {
         await until(() => waiting() !== null);
         expect(waiting()!.textContent).toContain('Quick question');
         expect(headings()).toEqual([]);
+    });
+
+    test('puts a chat whose hidden sub-agent waits in "Needs you"', async () => {
+        useSettings.setState({ sidebarScope: 'current', needsYouAllProjects: true });
+        await page.renderApp();
+        await act(async () => {
+            machine.emit('chat.status', { chatId: LOOSE.id, info: chatInfoOf(LOOSE.id, { status: 'running' }) });
+            machine.emit('chat.status', { chatId: HELPER_ID, info: chatInfoOf(HELPER_ID, { status: 'needs-you' }) });
+        });
+        await until(() => waiting() === null);
+        await act(async () => useTasks.getState().putTask(useEndpoints.getState().activeId, TASK));
+        await until(() => waiting() !== null);
+        expect(waiting()!.textContent).toContain('Quick question');
+        expect(waiting()!.textContent).toContain('agent');
     });
 });
