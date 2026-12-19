@@ -778,6 +778,10 @@ describe('a render of a file or a note, which the desktop app captures', () => {
         expect(style).toContain(`--render-ground: color-mix(in srgb, ${NODE_ACCENT_COLORS.yellow} 20%, var(--surface-raised))`);
         expect(style).toContain('background-color: var(--render-ground)');
         expect(taken[0]?.html).toContain('data-theme="dark"');
+
+        expect(await outsideAct(() => api.host.render({ node: { id: 'gray-note' } }, { format: 'png', theme: 'dark' }))).toEqual({ ok: true, value: PNG });
+        // The picture's height rounds up to a whole pixel, so the document under the note wears its paper too.
+        expect(taken[1]?.html).toContain('html, body { background: rgb(40, 40, 40); }');
     });
 
     test('lays a PDF of a note on its paper, its page margins too, in the theme asked', async () => {
@@ -873,14 +877,15 @@ describe('a render of a file or a note, which the desktop app captures', () => {
 
         expect(boardHtml).toContain('The plan file.');
         expect(boardHtml).toContain('Ship it.');
-        expect(boardHtml).toContain('data:image/svg+xml;base64,');
         expect(boardHtml).toContain('data:image/png;base64,');
-        // The print rules give every picture `height: auto`, unlayered, so a drawing or a diagram holds its node's box itself.
-        const pictures = boardHtml?.match(/<img[^>]*data:image\/svg\+xml[^>]*>/g) ?? [];
+        // Drawn as markup, since a picture of its own would load no font of the page and draw a hand in a fallback. The print
+        // rules give every `svg` `height: auto`, unlayered, so a drawing or a diagram holds its node's box itself.
+        const pictures = boardHtml?.match(/<div role="img"[^>]*><svg[^>]*>/g) ?? [];
 
+        expect(boardHtml).not.toContain('data:image/svg+xml');
         expect(pictures.length).toBeGreaterThan(0);
         for (const picture of pictures) {
-            expect(picture).toContain('height: 100%');
+            expect(picture).toMatch(/height: ?100%/);
         }
         expect(boardHtml).toContain('Shell');
         expect(boardHtml).toContain('data-theme="dark"');
@@ -959,6 +964,27 @@ describe('a render of a file or a note, which the desktop app captures', () => {
             { path: '/work/a/build.log', within: '/work/a', offset: 0, length: 64 * 1024 }
         ]);
         expect(html).toMatch(/data-scene-node="photo"(?:(?!data-scene-node=).)*data-render-omitted="limit"[^>]*>Too large to be drawn in an export/s);
+    });
+
+    test('draws a file the machine refuses as too large as its frame, and the rest of the canvas around it', async () => {
+        const taken = camera();
+
+        machine.answer('fs.readBytes', (read) => {
+            if (read.path === '/work/a/build.log') {
+                throw new TransportError('too-large', `${read.path} is larger than 33554432 bytes`);
+            }
+
+            return answerFile(read);
+        });
+
+        const api = loaded(READS);
+        const restore = fetchableBlobs();
+
+        expect(await outsideAct(() => api.host.render({ view: { id: 'large' } }, { format: 'png', scale: 1 })).finally(restore)).toEqual({
+            ok: true,
+            value: PNG
+        });
+        expect(taken[0]?.html).toMatch(/data-scene-node="log"(?:(?!data-scene-node=).)*data-render-omitted="limit"[^>]*>Too large to be drawn in an export/s);
     });
 
     test('draws only the nodes it asked permission for, never one added to the canvas while it draws', async () => {

@@ -38,6 +38,8 @@ export interface KindExportRequest {
     page: ExtensionRenderPage;
     css?: string;
     title?: string;
+    /* The color a drawing or a diagram lies on inside a frame of a canvas; the canvas's own background without it. */
+    ground?: string;
     projectId: string;
     /* The machine the call began on, whose link `link` is; a node on another machine is read through that one's. */
     endpointId: string;

@@ -96,6 +96,20 @@ describe('a snapshot', () => {
         expect(container.querySelector('script')).not.toBeNull();
     });
 
+    test('keeps the words of a path that opens a file, without the button or where the file is', async () => {
+        const container = containerOf(
+            '<p>See <button type="button" data-file-path="src/main.ts" data-file-cwd="/work/a"><code>main.ts</code></button> first.</p>'
+        );
+
+        const html = await snapshot(container, { format: 'pdf', theme: 'light', privatePaths: ['/work/a'] }, depsOf());
+        const root = parsed(html).querySelector('[data-render-root]');
+
+        expect(root?.textContent).toContain('See main.ts first.');
+        expect(root?.querySelector('code')?.textContent).toBe('main.ts');
+        expect(root?.querySelector('button')).toBeNull();
+        expect(html).not.toContain('/work/a');
+    });
+
     test('keeps a link to the web, a mail or a place in the document, and drops active and local ones', async () => {
         const container = containerOf(`
             <a id="web" href="https://example.com">Web</a>

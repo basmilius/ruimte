@@ -17,6 +17,8 @@ export interface DiagramPicture {
     content: DiagramContent;
     layout: DiagramLayout;
     scope?: Element;
+    /* The color it lies on; the background of the canvas without it. */
+    ground?: string;
     scale?: number;
     /* Hears the size of a PNG in pixels before a canvas of it is made, and throws for one that is too large. */
     fits?: (width: number, height: number) => void;
@@ -28,12 +30,12 @@ export function diagramSvg(store: DiagramSource): string {
     return paintDiagramSvg({ content, layout });
 }
 
-export function paintDiagramSvg({ content, layout, scope }: DiagramPicture): string {
+export function paintDiagramSvg({ content, layout, scope, ground }: DiagramPicture): string {
     return toSvg(content, {
         layout,
         palette: readPalette(scope),
         paper: readPaper(scope),
-        background: readCanvasBackground(scope),
+        background: ground ?? readCanvasBackground(scope),
         font: readFontStacks(scope).sans
     });
 }

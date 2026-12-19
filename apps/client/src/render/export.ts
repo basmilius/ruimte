@@ -20,6 +20,8 @@ function resolvedGround(container: HTMLElement): string {
 export async function exportDocument<Result>(request: ExportRequest<Result>): Promise<Result> {
     const layout = pageLayout(request.page);
     const { image, format } = request;
+    // A PNG lies on it too: the height rounds up to a whole pixel, and the last row would show the theme's surface.
+    const ground = image === undefined ? request.ground : image.frame?.ground;
     // A PNG is laid out by its image alone, and every other document by its page.
     if ((format === 'png') !== (image !== undefined)) {
         throw new RenderError('failed', 'A PNG comes with its image size, and only a PNG does');
@@ -49,7 +51,7 @@ export async function exportDocument<Result>(request: ExportRequest<Result>): Pr
                     format,
                     theme: request.theme,
                     ...(image === undefined ? { page: request.page } : {}),
-                    ...(image === undefined && request.ground !== undefined ? { ground: resolvedGround(container) } : {}),
+                    ...(ground === undefined ? {} : { ground: resolvedGround(container) }),
                     privatePaths: request.privatePaths,
                     ...(request.css === undefined ? {} : { css: request.css }),
                     ...(request.title === undefined ? {} : { title: request.title })

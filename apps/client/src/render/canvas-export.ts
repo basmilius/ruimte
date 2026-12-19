@@ -9,7 +9,6 @@ import {
     type ProjectNode,
     type ProjectText
 } from '@ruimte/contracts';
-import { base64Of } from '@/base64';
 import { accentColor, notePaperFill } from '@/canvas-model/accents';
 import { inTheme, readCanvasColors, readFontStacks, type CanvasColors } from '@/canvas-model/drawing-palette';
 import { basenameOf } from '@/paths/file-path';
@@ -63,9 +62,10 @@ function titleOf(node: ProjectNode): string {
 
 /*
  * The SVG of a drawing or a diagram node, or null for one that has nothing to draw: on a canvas an empty drawing is an
- * empty frame, not a failure of the whole canvas. A permission, a limit or a window that moved still fails it.
+ * empty frame, not a failure of the whole canvas. A permission, a limit or a window that moved still fails it. It lies on
+ * `ground`, the color of the frame around it.
  */
-async function vectorOf(request: KindExportRequest, node: ProjectNode): Promise<string | null> {
+async function vectorOf(request: KindExportRequest, node: ProjectNode, ground: string): Promise<string | null> {
     const exporter = exportKindRegistry.find(node.kind);
 
     if (exporter === undefined) {
@@ -73,7 +73,7 @@ async function vectorOf(request: KindExportRequest, node: ProjectNode): Promise<
     }
 
     try {
-        const bytes = await exporter.export({ ...request, subject: { from: 'node', node }, format: 'svg' });
+        const bytes = await exporter.export({ ...request, subject: { from: 'node', node }, format: 'svg', ground });
 
         return new TextDecoder().decode(bytes);
     } catch (e) {
@@ -156,7 +156,7 @@ async function sceneSvg(request: KindExportRequest, scene: Scene): Promise<strin
     const others: string[] = [];
 
     for (const [index, node] of scene.nodes.entries()) {
-        const vector = isVector(node) ? await vectorOf(request, node) : null;
+        const vector = isVector(node) ? await vectorOf(request, node, colors.frame) : null;
 
         request.between();
 
@@ -180,11 +180,11 @@ async function sceneSvg(request: KindExportRequest, scene: Scene): Promise<strin
 }
 
 /* What a node holds on the stage below its title; every read happens here, before anything is drawn. */
-async function bodyOf(request: KindExportRequest, node: ProjectNode): Promise<SceneBody> {
+async function bodyOf(request: KindExportRequest, node: ProjectNode, index: number, ground: string): Promise<SceneBody> {
     if (isVector(node)) {
-        const vector = await vectorOf(request, node);
+        const vector = await vectorOf(request, node, ground);
 
-        return vector === null ? { kind: 'frame' } : { kind: 'picture', url: `data:image/svg+xml;base64,${base64Of(new TextEncoder().encode(vector))}` };
+        return vector === null ? { kind: 'frame' } : { kind: 'picture', svg: prefixSvgIds(vector, `n${index}-`) };
     }
 
     if (node.kind === 'file') {
@@ -230,10 +230,11 @@ async function scenePng(request: KindExportRequest, scene: Scene): Promise<Uint8
     // makes up for it, so only the bounds of the picture hold; within them the shell's scale stays below 2.
     const fit = Math.min(1, RENDER_PNG_MAX_WIDTH / scene.width);
 
+    const { frame } = inTheme(request.theme, (scope) => readCanvasColors(scope));
     const nodes: SceneNodePart[] = [];
 
-    for (const node of scene.nodes) {
-        const body = await bodyOf(request, node);
+    for (const [index, node] of scene.nodes.entries()) {
+        const body = await bodyOf(request, node, index, frame);
 
         request.between();
         nodes.push({

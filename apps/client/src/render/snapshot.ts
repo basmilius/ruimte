@@ -287,6 +287,11 @@ function nameOf(url: string): string {
 
 /* What only works on screen leaves the copy, and nothing in it runs, loads, sends or names a local path. */
 export function cleanOwnDom(root: HTMLElement, privatePaths: readonly string[]): void {
+    // A path in markdown is a button that opens the file, and its words belong to the sentence, so only the button goes.
+    for (const link of [...root.querySelectorAll('button[data-file-path]')]) {
+        link.replaceWith(...link.childNodes);
+    }
+
     for (const element of [...root.querySelectorAll(REMOVED_ELEMENTS)]) {
         element.remove();
     }

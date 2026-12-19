@@ -324,6 +324,15 @@ describe('the render stage', () => {
         expect([red.value?.page.color, blue.value?.page.color]).toEqual(['rgb(255, 0, 0)', 'rgb(0, 0, 255)']);
     });
 
+    test('draws foreign HTML with a picture on the web as its alt text, rather than fail on a picture it took the address of', async () => {
+        const staged = await render({ kind: 'html', html: '<p>Before <img src="https://example.com/a.png" alt="A chart"> after</p>' });
+
+        await until(() => staged.done);
+
+        expect(staged.value?.images).toEqual([]);
+        expect(staged.value?.text).toContain('Before A chart after');
+    });
+
     test('fails for a component that throws, with what it threw', async () => {
         function Throws(): never {
             throw new Error('No data');

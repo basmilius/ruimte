@@ -1873,11 +1873,15 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
             }
 
             const denied = hasPermission(extension, 'files.read') ? null : missingPermissionMessage(extension.manifest.name, 'files.read');
+            // In full, since the pictures and links of a document count from its folder, which a bare name does not have. A path
+            // outside the project stays as it was given, for the read to refuse.
+            const folder = useProject.getState().current?.folder;
+            const full = folder === undefined ? path : (extensionProjectPath(folder, path) ?? path);
 
             // The view loads with the first document; until then a render waits on it, as on what it reads.
             return (
                 <Suspense fallback={<span data-render-pending="the file document" />}>
-                    <View path={path} read={readDocumentFile} denied={denied} />
+                    <View path={full} read={readDocumentFile} denied={denied} />
                 </Suspense>
             );
         },

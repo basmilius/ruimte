@@ -44,7 +44,7 @@ export const drawingExportKind: ExportKindDefinition = {
         // Each painter reads its colors before its first await, so the scope may go as soon as it returned.
         const picture = inTheme(request.theme, (scope) =>
             request.format === 'svg'
-                ? painters.paintDrawingSvg({ elements, background: true, scope })
+                ? painters.paintDrawingSvg({ elements, background: request.ground ?? true, scope })
                 : painters.paintDrawingPng({ elements, background: true, scope, scale: request.scale, fits: assertImageFits })
         );
 

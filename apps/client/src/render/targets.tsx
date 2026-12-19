@@ -8,6 +8,7 @@ import type { RenderTarget, SceneBody, SceneNodePart, SceneTarget } from '@/rend
 import { Failed, FileRead, Pending } from './document';
 import { StageImage } from './images';
 import { MemberBoundary, Omitted } from './member';
+import { fillingSvg } from './scene';
 import { failureOf, readStageFile, readStageFileHead, useStageSources, type Failure } from './sources';
 
 /*
@@ -67,7 +68,18 @@ function HtmlTarget({ html, scope }: { html: string; scope: number }) {
     useLayoutEffect(() => {
         const element = holder.current;
 
-        element?.replaceChildren(foreignHtmlFragment(html, element.ownerDocument, scope));
+        if (element === null) {
+            return;
+        }
+
+        const fragment = foreignHtmlFragment(html, element.ownerDocument, scope);
+
+        // What it would have fetched went with its address, and a picture without one counts as broken, here and in the shell.
+        for (const image of fragment.querySelectorAll('img:not([src])')) {
+            image.replaceWith(image.getAttribute('alt') ?? '');
+        }
+
+        element.replaceChildren(fragment);
     }, [html, scope]);
 
     return <div ref={holder} {...{ [FOREIGN_SCOPE_ATTRIBUTE]: scope }} />;
@@ -75,9 +87,9 @@ function HtmlTarget({ html, scope }: { html: string; scope: number }) {
 
 function SceneNodeBody({ body, title, scope }: { body: SceneBody; title: string; scope: number }) {
     if (body.kind === 'picture') {
-        // Inline, since the print rules give every picture `height: auto` outside a layer, which beats `h-full`: the picture
-        // would take its own proportions at the node's width and spill out of its box.
-        return <img src={body.url} alt={title} decoding="sync" className="block object-contain" style={{ width: '100%', height: '100%' }} />;
+        // As markup and not as an `<img>`, which loads no font of the page: a drawing would fall back from its hand. Ruimte's
+        // own painters wrote it, with every text escaped.
+        return <div role="img" aria-label={title} className="h-full" dangerouslySetInnerHTML={{ __html: fillingSvg(body.svg) }} />;
     }
 
     if (body.kind === 'document') {

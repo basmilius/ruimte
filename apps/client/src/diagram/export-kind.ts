@@ -38,7 +38,7 @@ export const diagramExportKind: ExportKindDefinition = {
         // Each painter reads its colors before its first await, so the scope may go as soon as it returned.
         const picture = inTheme(request.theme, (scope) =>
             request.format === 'svg'
-                ? painters.paintDiagramSvg({ ...diagram, scope })
+                ? painters.paintDiagramSvg({ ...diagram, scope, ...(request.ground === undefined ? {} : { ground: request.ground }) })
                 : painters.paintDiagramPng({ ...diagram, scope, scale: request.scale, fits: assertImageFits })
         );
 
