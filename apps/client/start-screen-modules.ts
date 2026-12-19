@@ -26,8 +26,6 @@ export const START_SCREEN_MODULES: readonly string[] = [
     'attention/system-notification.ts',
     'attention/wait-ask.ts',
     'base64.ts',
-    'browser/page-hold.ts',
-    'browser/page-snapshots.ts',
     'canvas-model/accents.ts',
     'canvas-model/camera-history.ts',
     'canvas-model/camera-slice.ts',

@@ -10,11 +10,11 @@ import { base64Of } from '@/base64';
 import { pageSnapshots } from '@/browser/page-snapshots';
 import { browserRegistry, useBrowser, type BrowserState } from '@/clients/browser/registry';
 import { desktop } from '@/desktop/bridge';
-import { liveCanvas, subscribeCanvases } from '@/state/canvas';
 import { useDocument } from '@/state/document';
 import { LOCAL_ENDPOINT_ID } from '@/state/endpoints';
 import { endpointKey, isOfEndpoint, splitKey } from '@/state/keys';
 import { useProject } from '@/state/project';
+import { nodesOfView, subscribeViewNodes } from '@/state/view-nodes';
 import type { Transport } from '@/transport-api/transport';
 import { fireAndForget, orNull } from '@/transport-api/transport';
 import { machineAnswers } from '@/transport/features';
@@ -174,8 +174,7 @@ function targetOf(endpointId: string, browserId: string): BrowserControlTarget |
             matches.push({ projectId: current.projectId, kind: 'view', id: browserId });
         }
         if (view.kind === 'canvas' && !view.hidden) {
-            const canvas = liveCanvas(view.id);
-            const node = canvas ? canvas.nodes[browserId] : view.nodes.find((candidate) => candidate.id === browserId);
+            const node = nodesOfView(view).find((candidate) => candidate.id === browserId);
             if (node?.kind === 'browser') {
                 matches.push({ projectId: current.projectId, kind: 'node', id: browserId });
             }
@@ -311,6 +310,12 @@ export function startPageHolds(): () => void {
             subscriptions: [
                 () => {
                     clearInterval(refresh);
+                    // Closing a workspace can leave this window's machine connection open.
+                    if (link.status === 'open') {
+                        for (const key of told.keys()) {
+                            void fireAndForget('browser.release', link.request('browser.release', { browserId: splitKey(key).id }));
+                        }
+                    }
                     reset();
                 },
                 link.subscribeStatus((status) => {
@@ -320,8 +325,7 @@ export function startPageHolds(): () => void {
                 }),
                 useBrowser.subscribe(() => report()),
                 useProject.subscribe(() => report()),
-                useDocument.subscribe(() => report()),
-                subscribeCanvases(() => report()),
+                subscribeViewNodes(() => report()),
                 link.on('browser.drive', (payload) => {
                     const key = endpointKey(endpointId, payload.browserId);
                     const page = held.get(key);
