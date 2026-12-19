@@ -62,3 +62,18 @@ Voor de handmatige controle reserveerden we in het proefproces met `reservedPort
 ## Voor hervatting
 
 Toets in de proef een afzonderlijke controle voor bestuurbare gasten bij de daadwerkelijke bestemmingscontrole in Electron. De machine kent ook dynamische reserveringen. Bij ontbrekende of verouderde informatie moet bediening uit blijven. Toets ook bestaande pagina’s, omleidingen, kaders en achtergrondverzoeken. Alleen expliciete navigatieopdrachten filteren mist de geteste klik. Behoud gewone lokale ontwikkelpagina’s voor gebruikers. Herhaal de proef met een lege testontvanger en eis nul verzoeken voordat de productimplementatie begint.
+
+## Herproef met afscherming
+
+In dezelfde geïsoleerde opstelling kreeg alleen de bestuurde gast een controle op gereserveerde bestemmingen. De tijdelijke brug verwijderde bij het sluiten van de verbinding de luisteraar en ontkoppelde de debugger expliciet.
+
+| Controle | Playwright | playwright-cli 0.1.26 |
+| --- | --- | --- |
+| Bestaande aanmelding en markering | Behouden, verbinding in 26 milliseconden | Behouden bij attach en snapshot |
+| Gewone klik naar gereserveerde testontvanger | Geen verzoek | Geen verzoek via klik vanuit de pagina |
+| Achtergrondverzoek, omleiding en ingesloten kader naar dezelfde ontvanger | Geen verzoek | Niet herhaald |
+| Tweede concept en markering | Ongewijzigd | Ongewijzigd |
+| Focus verborgen venster bij begin en einde | Geen focus | Geen focus |
+| Debugger na loskoppelen op beide gasten en hoofdvenster | Overal los | Overal los |
+
+Dit is bewijs voor de tijdelijke brug. De volledige route, actuele poortinformatie van de machine en bediening tijdens gebruik van een ander venster vergen nog afzonderlijke controle.

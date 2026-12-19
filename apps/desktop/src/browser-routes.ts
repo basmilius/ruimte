@@ -1,5 +1,5 @@
 import type { BrowserRouteBinding, BrowserRouteBlocked } from '@ruimte/desktop-bridge';
-import { browserDestinationAllowed, parseBrowserRoute } from './browser-route-policy';
+import { browserDestinationAllowed, controlDestinationAllowed, parseBrowserRoute } from './browser-route-policy';
 import { electron } from './electron';
 import type { MachinePorts } from './main/machine-ports';
 import { allowGuestPermission, BROWSER_PARTITION, hardenGuestPreferences } from './web-guards';
@@ -11,7 +11,8 @@ const { app, ipcMain, session, webContents } = electron;
 export function installBrowserRoutes(
     isAppSender: (event: Electron.IpcMainInvokeEvent) => boolean,
     guestPreload: string,
-    ownsMachinePartition: MachinePorts['owns']
+    ownsMachinePartition: MachinePorts['owns'],
+    control?: (guest: Electron.WebContents) => { reserved: readonly number[] | undefined } | undefined
 ): {
     attachApp(contents: Electron.WebContents): void;
 } {
@@ -22,6 +23,12 @@ export function installBrowserRoutes(
     browser.setPermissionRequestHandler((_contents, permission, callback) => callback(allowGuestPermission(permission)));
     browser.setPermissionCheckHandler((_contents, permission) => allowGuestPermission(permission));
     browser.setDevicePermissionHandler(() => false);
+
+    function allowedFor(guest: Electron.WebContents | undefined, url: string): boolean {
+        if (!browserDestinationAllowed(guest ? routes.get(guest) : undefined, url)) return false;
+        const policy = guest && control?.(guest);
+        return !policy || controlDestinationAllowed(url, policy.reserved);
+    }
 
     function blocked(guest: Electron.WebContents | undefined, url: string): void {
         const host = guest?.hostWebContents;
@@ -34,7 +41,7 @@ export function installBrowserRoutes(
     // will-navigate alone misses. Unattributed requests cannot establish a machine-owner route.
     browser.webRequest.onBeforeRequest((details, callback) => {
         const guest = details.webContents;
-        const allowed = browserDestinationAllowed(guest ? routes.get(guest) : undefined, details.url);
+        const allowed = allowedFor(guest, details.url);
         if (!allowed && details.resourceType === 'mainFrame') {
             blocked(guest, details.url);
         }
@@ -46,7 +53,7 @@ export function installBrowserRoutes(
             return;
         }
         const guardDestination = (event: { url: string; isMainFrame: boolean; preventDefault(): void }): void => {
-            if (!browserDestinationAllowed(routes.get(guest), event.url)) {
+            if (!allowedFor(guest, event.url)) {
                 event.preventDefault();
                 if (event.isMainFrame) {
                     blocked(guest, event.url);
