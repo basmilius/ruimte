@@ -452,6 +452,13 @@ public enum WireSchema {
         "project-id-or-folder": { result, _ in
             !(result["projectId"]?.stringValue?.isEmpty ?? true) || !(result["folder"]?.stringValue?.isEmpty ?? true)
         },
+        "encoded-message-size": { result, parameters in
+            guard let limit = parameters["maxBytes"]?.numberValue else { return false }
+            let encoder = JSONEncoder()
+            encoder.outputFormatting = .withoutEscapingSlashes
+            guard let data = try? encoder.encode(JSONValue.object(result)) else { return false }
+            return Double(data.count) <= limit
+        },
     ]
 
     private static func refinementHolds(_ refinement: JSONValue, _ result: [String: JSONValue]) -> Bool {

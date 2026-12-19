@@ -3,6 +3,12 @@
 exports[`every reply and event field keeps its vocabulary 1`] = `
 [
   "event accounts.changed #/properties/statuses/items/properties/state = ["checking", "disabled", "failed", "folder-missing", "not-found", "ready", "signed-out", "unavailable"]",
+  "event browser.controlChanged #/properties/status = ["disabled", "enabled", "in-use", "revoking", "unavailable"]",
+  "event browser.controlChanged #/properties/target/properties/kind = ["node", "view"]",
+  "event browser.controlClose #/properties/binding/properties/target/properties/kind = ["node", "view"]",
+  "event browser.controlClosed #/properties/binding/properties/target/properties/kind = ["node", "view"]",
+  "event browser.controlCommand #/properties/binding/properties/target/properties/kind = ["node", "view"]",
+  "event browser.controlPorts #/properties/binding/properties/target/properties/kind = ["node", "view"]",
   "event chat.event #/properties/event/oneOf/0/properties/item/oneOf/1/properties/uiQueries/properties/blocks/additionalProperties/properties/links/additionalProperties/properties/state = ["chip", "plain"]",
   "event chat.event #/properties/event/oneOf/0/properties/item/oneOf/1/properties/uiQueries/properties/blocks/additionalProperties/properties/places/additionalProperties/properties/state = ["found", "missing"]",
   "event chat.event #/properties/event/oneOf/0/properties/item/oneOf/1/properties/uiQueries/properties/blocks/additionalProperties/properties/readings/additionalProperties/properties/state = ["failed", "fresh", "refused"]",
@@ -219,6 +225,10 @@ exports[`every reply and event field keeps its vocabulary 1`] = `
   "reply artifact.list #/properties/artifacts/items/properties/latest/properties/origin/properties/provenance/properties/maker = ["agent", "person", "routine"]",
   "reply artifact.list #/properties/artifacts/items/properties/latest/properties/provenance/properties/maker = ["agent", "person", "routine"]",
   "reply auth.sessions #/properties/sessions/items/properties/origin = ["link", "statement"]",
+  "reply browser.controlSet #/properties/targets/items/properties/status = ["disabled", "enabled", "in-use", "revoking", "unavailable"]",
+  "reply browser.controlSet #/properties/targets/items/properties/target/properties/kind = ["node", "view"]",
+  "reply browser.controlState #/properties/targets/items/properties/status = ["disabled", "enabled", "in-use", "revoking", "unavailable"]",
+  "reply browser.controlState #/properties/targets/items/properties/target/properties/kind = ["node", "view"]",
   "reply chat.attach #/properties/events/items/oneOf/0/properties/item/oneOf/1/properties/uiQueries/properties/blocks/additionalProperties/properties/links/additionalProperties/properties/state = ["chip", "plain"]",
   "reply chat.attach #/properties/events/items/oneOf/0/properties/item/oneOf/1/properties/uiQueries/properties/blocks/additionalProperties/properties/places/additionalProperties/properties/state = ["found", "missing"]",
   "reply chat.attach #/properties/events/items/oneOf/0/properties/item/oneOf/1/properties/uiQueries/properties/blocks/additionalProperties/properties/readings/additionalProperties/properties/state = ["failed", "fresh", "refused"]",

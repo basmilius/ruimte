@@ -149,8 +149,135 @@ export const BrowserPageStateSchema = z.object({
     error: z.string().max(1024).nullable()
 });
 
-/* A client telling the daemon it has this page open, and where the page stands now. */
-export const BrowserHoldPayloadSchema = z.object({ state: BrowserPageStateSchema });
+const BrowserControlVersionSchema = z.literal(1);
+export const BrowserControlTargetSchema = z.strictObject({
+    projectId: BrowserIdSchema,
+    kind: z.enum(['node', 'view']),
+    id: BrowserIdSchema
+});
+
+export const BrowserControlBindingSchema = z.strictObject({
+    version: BrowserControlVersionSchema,
+    target: BrowserControlTargetSchema,
+    pageId: BrowserIdSchema,
+    generation: BrowserIdSchema,
+    route: BrowserIdSchema
+});
+
+export const BrowserControlHoldSchema = BrowserControlBindingSchema.omit({ generation: true }).extend({
+    partition: BrowserIdSchema
+});
+
+/* A control identity is rechecked against the saved setting before a hold may bind a page. */
+export const BrowserHoldPayloadSchema = z.object({
+    state: BrowserPageStateSchema,
+    control: BrowserControlHoldSchema.optional()
+});
+
+const BrowserControlMessageSchema = z.strictObject({
+    binding: BrowserControlBindingSchema,
+    seq: z.int().nonnegative()
+});
+const BrowserControlCallSchema = BrowserControlMessageSchema.extend({
+    requestId: BrowserIdSchema
+});
+const BrowserControlMethodSchema = z.string().min(1).max(256);
+const BrowserControlObjectSchema = z.record(z.string(), z.json());
+const BrowserControlErrorSchema = z.strictObject({
+    code: z.int(),
+    message: z.string().min(1).max(1024)
+});
+
+export const BROWSER_CONTROL_COMMAND_MAX_BYTES = 1024 * 1024;
+export const BROWSER_CONTROL_REPLY_MAX_BYTES = 1024 * 1024;
+export const BROWSER_CONTROL_EVENT_MAX_BYTES = 256 * 1024;
+
+const browserControlEncoder = new TextEncoder();
+
+function browserControlFits(message: unknown, limit: number): boolean {
+    return browserControlEncoder.encode(JSON.stringify(message)).byteLength <= limit;
+}
+
+export const BrowserControlCommandSchema = BrowserControlCallSchema.extend({
+    /* Absolute Unix time in milliseconds so each recipient can reject an expired command independently. */
+    deadline: z.int().positive(),
+    method: BrowserControlMethodSchema,
+    params: BrowserControlObjectSchema
+}).refine((message) => browserControlFits(message, BROWSER_CONTROL_COMMAND_MAX_BYTES), 'Browser control command exceeds the byte limit');
+
+function browserControlReplyFits(message: unknown): boolean {
+    return browserControlFits(message, BROWSER_CONTROL_REPLY_MAX_BYTES);
+}
+
+export const BrowserControlReplySchema = z.union([
+    BrowserControlCallSchema.extend({ result: BrowserControlObjectSchema }).refine(browserControlReplyFits, 'Browser control reply exceeds the byte limit'),
+    BrowserControlCallSchema.extend({ error: BrowserControlErrorSchema }).refine(browserControlReplyFits, 'Browser control reply exceeds the byte limit')
+]);
+
+export const BrowserControlEventSchema = BrowserControlMessageSchema.extend({
+    method: BrowserControlMethodSchema,
+    params: BrowserControlObjectSchema
+}).refine((message) => browserControlFits(message, BROWSER_CONTROL_EVENT_MAX_BYTES), 'Browser control event exceeds the byte limit');
+
+export const BrowserControlCloseSchema = BrowserControlMessageSchema;
+export const BrowserControlClosedSchema = BrowserControlMessageSchema;
+
+/* The holder applies the daemon's current port reservations before running a command for this binding. */
+export const BrowserControlPortsSchema = BrowserControlMessageSchema.extend({
+    reservedPorts: z.array(DevServerPortSchema).max(65535)
+});
+
+const BrowserControlSetTargetSchema = z.strictObject({
+    version: BrowserControlVersionSchema,
+    target: BrowserControlTargetSchema,
+    expectedGeneration: BrowserIdSchema.nullable()
+});
+
+export const BrowserControlSetPayloadSchema = z.union([
+    BrowserControlSetTargetSchema.extend({
+        enabled: z.literal(true),
+        pageId: BrowserIdSchema,
+        route: BrowserIdSchema
+    }),
+    BrowserControlSetTargetSchema.extend({ enabled: z.literal(false) }),
+    z.strictObject({
+        version: BrowserControlVersionSchema,
+        projectId: BrowserIdSchema,
+        stopAll: z.literal(true)
+    })
+]);
+
+export const BrowserControlStatePayloadSchema = z.strictObject({
+    version: BrowserControlVersionSchema,
+    projectId: BrowserIdSchema
+});
+
+export const BrowserControlStatusSchema = z.enum(['disabled', 'enabled', 'unavailable', 'in-use', 'revoking']);
+export const BrowserControlChangedSchema = z.strictObject({
+    version: BrowserControlVersionSchema,
+    target: BrowserControlTargetSchema,
+    enabled: z.boolean(),
+    generation: BrowserIdSchema.nullable(),
+    status: BrowserControlStatusSchema,
+    agentName: z.string().min(1).max(256).optional()
+});
+
+export const BrowserControlStateResultSchema = BrowserControlStatePayloadSchema.extend({
+    targets: z.array(BrowserControlChangedSchema)
+});
+
+export type BrowserControlTarget = z.infer<typeof BrowserControlTargetSchema>;
+export type BrowserControlBinding = z.infer<typeof BrowserControlBindingSchema>;
+export type BrowserControlHold = z.infer<typeof BrowserControlHoldSchema>;
+export type BrowserControlCommand = z.infer<typeof BrowserControlCommandSchema>;
+export type BrowserControlReply = z.infer<typeof BrowserControlReplySchema>;
+export type BrowserControlEvent = z.infer<typeof BrowserControlEventSchema>;
+export type BrowserControlClose = z.infer<typeof BrowserControlCloseSchema>;
+export type BrowserControlClosed = z.infer<typeof BrowserControlClosedSchema>;
+export type BrowserControlPorts = z.infer<typeof BrowserControlPortsSchema>;
+export type BrowserControlSet = z.infer<typeof BrowserControlSetPayloadSchema>;
+export type BrowserControlChanged = z.infer<typeof BrowserControlChangedSchema>;
+export type BrowserControlState = z.infer<typeof BrowserControlStateResultSchema>;
 
 /* One ask, to the clients holding that page. `askId` is what the answer comes back under. */
 export const BrowserDriveEventSchema = z.object({
@@ -213,11 +340,22 @@ export const BROWSER_REQUEST_SCHEMAS = {
     'browser.devServers': { payload: BrowserDevServersPayloadSchema, result: BrowserDevServersResultSchema },
     'browser.hold': { payload: BrowserHoldPayloadSchema, result: EmptySchema },
     'browser.release': { payload: BrowserTargetPayloadSchema, result: EmptySchema },
-    'browser.driveResult': { payload: BrowserDriveResultPayloadSchema, result: EmptySchema }
+    'browser.driveResult': { payload: BrowserDriveResultPayloadSchema, result: EmptySchema },
+    'browser.controlSet': { payload: BrowserControlSetPayloadSchema, result: BrowserControlStateResultSchema },
+    'browser.controlState': { payload: BrowserControlStatePayloadSchema, result: BrowserControlStateResultSchema },
+    'browser.controlReply': { payload: BrowserControlReplySchema, result: EmptySchema },
+    'browser.controlEvent': { payload: BrowserControlEventSchema, result: EmptySchema },
+    'browser.controlClose': { payload: BrowserControlCloseSchema, result: EmptySchema },
+    'browser.controlClosed': { payload: BrowserControlClosedSchema, result: EmptySchema }
 } as const;
 
 export const BROWSER_EVENT_SCHEMAS = {
     'browser.frame': BrowserFrameSchema,
     'browser.status': BrowserInfoSchema,
-    'browser.drive': BrowserDriveEventSchema
+    'browser.drive': BrowserDriveEventSchema,
+    'browser.controlChanged': BrowserControlChangedSchema,
+    'browser.controlCommand': BrowserControlCommandSchema,
+    'browser.controlClose': BrowserControlCloseSchema,
+    'browser.controlClosed': BrowserControlClosedSchema,
+    'browser.controlPorts': BrowserControlPortsSchema
 } as const;

@@ -32,6 +32,18 @@ struct WireSchemaTests {
         }
     }
 
+    @Test func browserControlCountsEncodedBytes() throws {
+        let fixtures = try #require(wireFixture()["validations"]?.arrayValue)
+        let schema = "event.browser.controlCommand"
+        let command = try #require(fixtures.first { $0["schema"]?.stringValue == schema && $0["valid"] == .bool(true) })
+        var input = try #require(command["input"]?.objectValue)
+        input["params"] = .object(["expression": .string(String(repeating: "x", count: 349_000))])
+        #expect(try WireSchema.validate(schema, .object(input)) == .object(input))
+
+        input["params"] = .object(["expression": .string(String(repeating: "é", count: 524_288))])
+        #expect(throws: (any Error).self) { try WireSchema.validate(schema, .object(input)) }
+    }
+
     @Test func aKnownNodeWithANewerWordReadsAsUnknownAndReadsTheSameAgain() throws {
         let node = { (id: String, platform: String) -> JSONValue in
             .object([

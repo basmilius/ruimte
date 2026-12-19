@@ -9,6 +9,12 @@
         "signed-out",
         "unavailable"
     ],
+    "event.browser.controlChanged #/properties/status": ["disabled", "enabled", "in-use", "revoking", "unavailable"],
+    "event.browser.controlChanged #/properties/target/properties/kind": ["node", "view"],
+    "event.browser.controlClose #/properties/binding/properties/target/properties/kind": ["node", "view"],
+    "event.browser.controlClosed #/properties/binding/properties/target/properties/kind": ["node", "view"],
+    "event.browser.controlCommand #/properties/binding/properties/target/properties/kind": ["node", "view"],
+    "event.browser.controlPorts #/properties/binding/properties/target/properties/kind": ["node", "view"],
     "event.chat.event #/properties/event/oneOf/0/properties/item/oneOf/1/properties/uiQueries/properties/blocks/additionalProperties/properties/links/additionalProperties/properties/state": [
         "chip",
         "plain"
@@ -366,20 +372,7 @@
     "event.endpoint.changed #/properties/agentIntegrations/properties/providers/items/properties/state": ["off", "on", "unset"],
     "event.endpoint.changed #/properties/keepAwake": ["always", "off", "working"],
     "event.endpoint.changed #/properties/nameSource": ["chosen", "default"],
-    "event.git.progress #/properties/phase": [
-        "branch",
-        "commit",
-        "done",
-        "failed",
-        "fetch",
-        "merge",
-        "pull",
-        "push",
-        "rebase",
-        "stage",
-        "start",
-        "stash"
-    ],
+    "event.git.progress #/properties/phase": ["branch", "commit", "done", "failed", "fetch", "merge", "pull", "push", "rebase", "stage", "start", "stash"],
     "event.git.status #/properties/status/properties/files/items/properties/state": ["conflicted", "staged", "unstaged", "untracked"],
     "event.git.status #/properties/status/properties/operation": ["cherry-pick", "merge", "rebase", "revert"],
     "event.language.status #/properties/status/properties/sidecars/items/properties/state": ["crashed", "idle", "ready", "starting"],
@@ -641,6 +634,10 @@
     ],
     "request.artifact.list.result #/properties/artifacts/items/properties/latest/properties/provenance/properties/maker": ["agent", "person", "routine"],
     "request.auth.sessions.result #/properties/sessions/items/properties/origin": ["link", "statement"],
+    "request.browser.controlSet.result #/properties/targets/items/properties/status": ["disabled", "enabled", "in-use", "revoking", "unavailable"],
+    "request.browser.controlSet.result #/properties/targets/items/properties/target/properties/kind": ["node", "view"],
+    "request.browser.controlState.result #/properties/targets/items/properties/status": ["disabled", "enabled", "in-use", "revoking", "unavailable"],
+    "request.browser.controlState.result #/properties/targets/items/properties/target/properties/kind": ["node", "view"],
     "request.chat.attach.result #/properties/events/items/oneOf/0/properties/item/oneOf/1/properties/uiQueries/properties/blocks/additionalProperties/properties/links/additionalProperties/properties/state": [
         "chip",
         "plain"
@@ -736,7 +733,12 @@
         "fresh",
         "refused"
     ],
-    "request.chat.attach.result #/properties/events/items/oneOf/3/properties/items/items/oneOf/10/properties/outcome": ["cancelled", "declined", "saved", "timed-out"],
+    "request.chat.attach.result #/properties/events/items/oneOf/3/properties/items/items/oneOf/10/properties/outcome": [
+        "cancelled",
+        "declined",
+        "saved",
+        "timed-out"
+    ],
     "request.chat.attach.result #/properties/events/items/oneOf/3/properties/items/items/oneOf/3/properties/changes/items/properties/kind": [
         "add",
         "delete",
@@ -968,14 +970,7 @@
     ],
     "request.chat.list.result #/properties/chats/items/properties/limit/properties/kind": ["overload", "usage"],
     "request.chat.move.result #/properties/summary/properties/nameSource": ["chosen", "folder"],
-    "request.chat.moveInfo.result #/properties/refusal/anyOf/0/properties/reason": [
-        "agents",
-        "messages",
-        "not-in-chats",
-        "owed",
-        "tasks",
-        "working"
-    ],
+    "request.chat.moveInfo.result #/properties/refusal/anyOf/0/properties/reason": ["agents", "messages", "not-in-chats", "owed", "tasks", "working"],
     "request.chat.removeVisual.result #/properties/visuals/items/properties/layout": ["inline", "wide"],
     "request.chat.search.result #/properties/hits/items/properties/author": ["agent", "person"],
     "request.chat.subagent.result #/properties/items/items/oneOf/1/properties/uiQueries/properties/blocks/additionalProperties/properties/links/additionalProperties/properties/state": [
@@ -1712,9 +1707,19 @@
         "terminal",
         "unknown"
     ],
-    "request.project.sidebar.result #/properties/projects/items/properties/drawn/items/properties/nodes/items/properties/kind": ["browser", "chat", "device", "terminal"],
+    "request.project.sidebar.result #/properties/projects/items/properties/drawn/items/properties/nodes/items/properties/kind": [
+        "browser",
+        "chat",
+        "device",
+        "terminal"
+    ],
     "request.project.sidebar.result #/properties/projects/items/properties/drawn/items/properties/nodes/items/properties/titleSource": ["auto", "user"],
-    "request.project.sidebar.result #/properties/projects/items/properties/drawn/items/properties/self/anyOf/0/properties/kind": ["browser", "chat", "device", "terminal"],
+    "request.project.sidebar.result #/properties/projects/items/properties/drawn/items/properties/self/anyOf/0/properties/kind": [
+        "browser",
+        "chat",
+        "device",
+        "terminal"
+    ],
     "request.project.sidebar.result #/properties/projects/items/properties/drawn/items/properties/self/anyOf/0/properties/titleSource": ["auto", "user"],
     "request.project.sidebar.result #/properties/projects/items/properties/drawn/items/properties/titleSource": ["auto", "user"],
     "request.project.sidebar.result #/properties/projects/items/properties/summary/properties/nameSource": ["chosen", "folder"],

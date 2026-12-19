@@ -1004,6 +1004,42 @@ const validationInputs: { schema: string; input: unknown }[] = [
         input: { id: 'machine-1', name: 'Mac', icon: null, brokerUrl: null, publicKey: key, issuedAt: 0, signature: 'S'.repeat(86) }
     }
 ];
+const browserControlTarget = { projectId: 'project', kind: 'node', id: 'browser' };
+const browserControlHold = { version: 1, target: browserControlTarget, pageId: 'page', route: 'route', partition: 'persist:ruimte' };
+const browserControlBinding = { version: 1, target: browserControlTarget, pageId: 'page', route: 'route', generation: 'generation' };
+const browserControlMessage = { binding: browserControlBinding, seq: 2 };
+const browserControlReply = { ...browserControlMessage, requestId: 'request', result: { elements: [{ visible: true }, null] } };
+const browserControlCommand = {
+    ...browserControlMessage,
+    requestId: 'request',
+    deadline: 1_800_000_000_000,
+    method: 'Runtime.evaluate',
+    params: { expression: 'document.title' }
+};
+const browserPageState = { browserId: 'browser', url: '', title: '', loading: false, canGoBack: false, canGoForward: false, error: null };
+for (const schema of [
+    'request.browser.controlClose.payload',
+    'request.browser.controlClosed.payload',
+    'event.browser.controlClose',
+    'event.browser.controlClosed'
+]) {
+    validationInputs.push(
+        { schema, input: browserControlMessage },
+        { schema, input: { ...browserControlMessage, binding: { ...browserControlBinding, version: 2 } } },
+        { schema, input: { ...browserControlMessage, seq: -1 } }
+    );
+}
+validationInputs.push(
+    { schema: 'event.browser.controlCommand', input: browserControlCommand },
+    { schema: 'event.browser.controlCommand', input: { ...browserControlCommand, params: [] } },
+    { schema: 'request.browser.controlReply.payload', input: browserControlReply },
+    { schema: 'request.browser.controlReply.payload', input: { ...browserControlReply, error: { code: 1, message: 'Failure' } } },
+    { schema: 'request.browser.controlSet.payload', input: { version: 1, projectId: 'project', stopAll: true } },
+    { schema: 'request.browser.controlSet.payload', input: { version: 1, target: browserControlTarget, enabled: true, expectedGeneration: null } },
+    { schema: 'request.browser.hold.payload', input: { state: browserPageState } },
+    { schema: 'request.browser.hold.payload', input: { state: browserPageState, control: browserControlHold } },
+    { schema: 'request.browser.hold.payload', input: { state: browserPageState, control: { ...browserControlHold, version: 2 } } }
+);
 // A stored node, text, layout and view keep a key this version does not know, so an iPhone save writes it back.
 const keptFieldsContent = {
     name: 'Kept',
