@@ -12,6 +12,8 @@ import {
     isUint8Array,
     lazyComponentProblem,
     pickFileProblem,
+    renderPermission,
+    renderProblem,
     saveFileProblem,
     shortcutProblem,
     writeBytesProblem
@@ -724,6 +726,39 @@ export function clientApi(host: TestHost) {
                     }
 
                     return { name: picked.name, bytes: picked.bytes.slice(), ...(picked.path === undefined ? {} : { path: picked.path }) };
+                });
+            },
+            render<Props = {}>(target: PublicClient.RenderTarget<Props>, options: PublicClient.RenderOptions) {
+                assertShape(renderProblem(target, options));
+
+                return host.settle('host.render', [target, options], async () => {
+                    const permission = renderPermission(target);
+
+                    if (permission !== null) {
+                        host.permit(permission);
+                    }
+
+                    const answer = host.answers.render;
+
+                    if (answer === undefined) {
+                        throw new Refused('unavailable', 'Rendering to PDF needs the desktop app');
+                    }
+
+                    if ('file' in target) {
+                        host.inProject(target.file);
+                    }
+
+                    const bytes: unknown = await answer(target as PublicClient.RenderTarget<unknown>, options);
+
+                    if (!isUint8Array(bytes)) {
+                        throw new Refused('failed', 'render under answers has to give a Uint8Array');
+                    }
+
+                    if (bytes.byteLength > EXTENSION_FILE_MAX_BYTES) {
+                        throw new Refused('limit', fileTooLargeMessage('The document'));
+                    }
+
+                    return new Uint8Array(bytes);
                 });
             },
             openSettings(): void {

@@ -3,7 +3,6 @@ import { useChats, useProvidersStore } from '@adecore/agents-react/state';
 import { ErrorBoundary } from '@adecore/ui';
 import * as format from '@adecore/ui/format';
 import {
-    BYTES_CHUNK_MAX,
     assertShape,
     EXTENSION_FILE_MAX_BYTES,
     extensionActionCall,
@@ -21,6 +20,8 @@ import {
     lazyComponentProblem,
     missingPermissionMessage,
     pickFileProblem,
+    renderPermission,
+    renderProblem,
     saveFileProblem,
     type ExtensionActionInput,
     type ExtensionActionName,
@@ -28,6 +29,7 @@ import {
     type ExtensionDatabaseValue,
     type ExtensionErrorCode,
     type ExtensionManifest,
+    type ExtensionRenderPage,
     type ExtensionResult,
     type NodeAccent,
     type ReadRequestMap,
@@ -66,8 +68,9 @@ import { namedIcon } from '@/extensions/host/named-icon';
 import { extensionRequest } from '@/extensions/machine-request';
 import { baseContext, nodeInfoIn, useNodeInfo, useNodeSources, type NodeInfo } from '@/extensions/slots';
 import { focusView } from '@/extensions/view-focus';
-import { isUnderFolder } from '@/paths/file-path';
+import { basenameOf, isUnderFolder } from '@/paths/file-path';
 import { revealNode } from '@/project/views';
+import { RenderError, renderExport, type RenderTarget } from '@/render-port/render-port';
 import { canvasOfNode, focusedCanvas, useCanvas, useCanvasStore, type CanvasState } from '@/state/canvas';
 import { currentEndpointId, useEndpointId } from '@/state/current-endpoint';
 import { useDocument } from '@/state/document';
@@ -85,13 +88,14 @@ import {
 import { endpointKey } from '@/state/keys';
 import { useProject } from '@/state/project';
 import { nodeStatus, nodeWaitAsk, useSessions } from '@/state/sessions';
+import { isUnsavedDraft, useTextDrafts } from '@/state/text-drafts';
 import { useTheme as useUiTheme } from '@/state/theme';
 import { useToasts } from '@/state/toasts';
 import { useUi } from '@/state/ui';
 import { IS_STATION } from '@/station';
 import { openFileLink } from '@/surface/panels/file-links';
 import { machineTransport, TransportError, type Transport } from '@/transport';
-import { readFilePiece } from '@/transport-api/piece';
+import { FileBytesError, readFileWithin } from '@/transport-api/file-bytes';
 import { fireAndForget, orNull } from '@/transport-api/transport';
 import { machineAnswers } from '@/transport/features';
 import { uploadPieces } from '@/transport/upload-pieces';
@@ -358,6 +362,50 @@ async function pickedFile(extensions: readonly string[]): Promise<{ name: string
     return { name: opened.name, bytes: opened.bytes, path: opened.path };
 }
 
+/* What `host.render` is handed, as the API names it. */
+type PublicRenderTarget<Props> = { file: string } | { component: LazyComponent<Props>; props?: Props } | { html: string };
+
+interface PublicRenderOptions {
+    format: 'pdf';
+    theme?: 'light' | 'dark';
+    page?: ExtensionRenderPage;
+    css?: string;
+    title?: string;
+}
+
+/* A component of an extension as the stage draws it: under its own name for the hooks, and with no boundary, so a throw fails the render. */
+function renderedComponent<Props>(extension: LoadedExtension, load: LazyComponent<Props>, props: Props | undefined): RenderTarget {
+    const wrapped = async () => {
+        const { default: Inner } = await load();
+
+        // oxlint-disable-next-line react/only-export-components -- Made per render, and never hot-reloaded.
+        function Rendered(inner: object) {
+            return (
+                <ExtensionContext value={extension}>
+                    <NodeContext value={null}>{createElement(Inner as ComponentType<object>, inner)}</NodeContext>
+                </ExtensionContext>
+            );
+        }
+
+        return { default: Rendered };
+    };
+
+    return { kind: 'component', load: wrapped, ...(props === undefined ? {} : { props: props as object }) };
+}
+
+/*
+ * A file a person edits in Ruimte and did not save yet is printed as the machine holds it, so they hear before it goes
+ * that the export is not what they see.
+ */
+function warnUnsaved(extension: LoadedExtension, endpointId: string, path: string): void {
+    if (isUnsavedDraft(useTextDrafts.getState().rows[endpointKey(endpointId, path)])) {
+        useToasts.getState().show({
+            kind: 'success',
+            title: i18next.t('shell:extensions.renderUnsaved', { name: extension.manifest.name, file: basenameOf(path) })
+        });
+    }
+}
+
 /*
  * The machine and project a call began on, taken before its first await. Every later step goes over this one link,
  * never the facade that follows the window, and a step after an await is refused once the window shows another.
@@ -472,38 +520,17 @@ function overLimit(e: unknown): unknown {
     return e instanceof TransportError && e.code === 'too-large' ? new Refused('limit', e.message) : e;
 }
 
-/*
- * Every byte of a file inside the project, in pieces that each name the version of the first, so the machine refuses a
- * piece of a file that changed in between rather than hand back a mix of two. `between` runs after every piece.
- */
+/* Every byte of a file inside the project, up to the bound of the API, under the code an extension reads. */
 async function readWholeFile(link: Transport, read: { path: string; within: string }, between: () => void): Promise<Uint8Array> {
-    let whole: Uint8Array | null = null;
-    let version: string | undefined;
-    let offset = 0;
-
-    do {
-        const piece = await readFilePiece(link, { ...read, offset, length: BYTES_CHUNK_MAX, ...(version === undefined ? {} : { version }) });
-
-        between();
-
-        if (whole === null) {
-            if (piece.size > EXTENSION_FILE_MAX_BYTES) {
-                throw new Refused('limit', fileTooLargeMessage(read.path));
-            }
-
-            whole = new Uint8Array(piece.size);
-            version = piece.version;
+    try {
+        return (await readFileWithin(link, read, { maxBytes: EXTENSION_FILE_MAX_BYTES, between })).bytes;
+    } catch (e) {
+        if (!(e instanceof FileBytesError)) {
+            throw e;
         }
 
-        if (piece.offset !== offset || (piece.bytes.byteLength === 0 && offset < whole.byteLength) || offset + piece.bytes.byteLength > whole.byteLength) {
-            throw new Refused('failed', `The machine answered a piece of ${read.path} that does not fit`);
-        }
-
-        whole.set(piece.bytes, offset);
-        offset += piece.bytes.byteLength;
-    } while (offset < whole.byteLength);
-
-    return whole;
+        throw new Refused(e.code, e.code === 'limit' ? fileTooLargeMessage(read.path) : e.message);
+    }
 }
 
 /* The canvas a new node goes on. A view that is no canvas reads a blank store without a view, which saves nothing. */
@@ -1549,6 +1576,70 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
                 assertShape(pickFileProblem(options));
 
                 return settle('host.pickFile', () => pickedFile(options?.extensions ?? []));
+            },
+            render<Props = {}>(target: PublicRenderTarget<Props>, options: PublicRenderOptions) {
+                assertShape(renderProblem(target, options));
+
+                return settle('host.render', async () => {
+                    const permission = renderPermission(target);
+
+                    if (permission !== null) {
+                        permit(permission);
+                    }
+
+                    const print = desktop()?.renderDocument;
+
+                    if (print === undefined) {
+                        throw new Refused('unavailable', 'Rendering to PDF needs the desktop app');
+                    }
+
+                    const scope = callScope();
+                    const folder = useProject.getState().current?.folder ?? null;
+                    let staged: RenderTarget;
+
+                    if ('file' in target) {
+                        const read = readInProject(target.file);
+
+                        assertAnswers(scope.link, 'fs.readBytes');
+                        warnUnsaved(extension, scope.endpointId, read.path);
+                        staged = { kind: 'file', path: read.path };
+                    } else if ('component' in target) {
+                        staged = renderedComponent(extension, target.component, target.props);
+                    } else {
+                        staged = { kind: 'html', html: target.html };
+                    }
+
+                    const title = options.title ?? ('file' in target ? basenameOf(target.file) : undefined);
+                    let bytes: Uint8Array;
+
+                    try {
+                        bytes = await renderExport({
+                            target: staged,
+                            within: folder ?? '',
+                            link: scope.link,
+                            theme: options.theme ?? useUiTheme.getState().resolved,
+                            page: options.page ?? {},
+                            privatePaths: folder === null ? [] : [folder],
+                            print: (request) => print(request),
+                            // A window that moved to another machine or project, or an extension that went, gets no document.
+                            between: () => {
+                                assertScope(scope);
+                                assertLive();
+                            },
+                            ...(options.css === undefined ? {} : { css: options.css }),
+                            ...(title === undefined ? {} : { title })
+                        });
+                    } catch (e) {
+                        throw e instanceof RenderError ? new Refused(e.code, e.message) : e;
+                    }
+
+                    // The document is bound, but a PDF of it can still weigh more, and no file an extension writes may.
+                    if (bytes.byteLength > EXTENSION_FILE_MAX_BYTES) {
+                        throw new Refused('limit', fileTooLargeMessage('The document'));
+                    }
+
+                    return bytes;
+                });
             },
             openSettings: whileLive(() => {
                 const own = useContributions.getState().settingsSections.some((section) => section.id === id);

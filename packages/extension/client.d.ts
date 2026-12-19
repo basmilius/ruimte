@@ -499,6 +499,36 @@ export interface PickedFile {
     path?: string;
 }
 
+/**
+ * What `host.render` draws. `file` is a file of the project, as it is saved, drawn as Ruimte shows it: markdown with its
+ * frontmatter, pictures and diagrams, code as a code block, or a picture; an HTML file or one that is no text is not
+ * drawn. Needs `files.read`, which covers every picture the file names, and each of those must be inside the project
+ * too, so a picture on the web fails the render. `component` is a component of the extension's own, drawn with `props`;
+ * it signals what it still waits on with `data-render-pending` on an element. `html` is markup, cleaned of scripts,
+ * handlers, frames and anything it would fetch before it is drawn; its styles hold only for itself, and global rules
+ * such as `@font-face` and `@page` are left out.
+ */
+export type RenderTarget<Props = {}> = { file: string } | { component: LazyComponent<Props>; props?: Props } | { html: string };
+
+/** The page a render is printed on: A4 portrait with margins unless it says otherwise. */
+export interface RenderPage {
+    size?: 'A4' | 'A3' | 'Letter' | 'Legal';
+    orientation?: 'portrait' | 'landscape';
+    /** `none` prints edge to edge. */
+    margins?: 'default' | 'none';
+}
+
+export interface RenderOptions {
+    format: 'pdf';
+    /** The theme the document is drawn in, whatever the window's own. The window's by default. */
+    theme?: 'light' | 'dark';
+    page?: RenderPage;
+    /** Rules after Ruimte's own print rules, so they win. */
+    css?: string;
+    /** The title of the document. The file's name for a file. */
+    title?: string;
+}
+
 export const host: {
     /** Marks work that is no action as busy: a spinner on `nodes` until it is done, which also stops it through the signal. */
     busy<Value>(work: { title: string; nodes?: NodeRef[] }, run: (signal: AbortSignal) => Value | Promise<Value>): Promise<Value>;
@@ -521,6 +551,18 @@ export const host: {
      * answers `unavailable`.
      */
     pickFile(options?: { extensions?: string[] }): Promise<Result<PickedFile | null>>;
+    /**
+     * Draws `target` out of view in this window, waits until it settled (pictures, fonts, diagrams and whatever the
+     * component marks `data-render-pending`) and answers the bytes of the PDF, writing nothing. A file outside the project,
+     * or one that names a picture outside it or on the web, answers `outside-project`; a file that is HTML or no text
+     * `unavailable`; what does not settle within 30 seconds, or does not print within 30 more, `timeout`; content that
+     * failed, such as a diagram that cannot be drawn or a component that throws, `failed`; and a document past 32 MiB
+     * `limit`. A window renders one call at a time with two waiting, so a call takes about a minute at most, and one
+     * that waits behind two others up to about two. A call while three are going answers `limit` at once, so render a
+     * batch one after another. Only the desktop app prints, so in a browser it answers `unavailable`. Throws for a target
+     * or options of the wrong shape.
+     */
+    render<Props = {}>(target: RenderTarget<Props>, options: RenderOptions): Promise<Result<Uint8Array>>;
     openSettings(): void;
     confirm(options: { title: string; body: string; danger?: boolean }): Promise<boolean>;
     /** Null when the person dismissed it. */
