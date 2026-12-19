@@ -45,6 +45,13 @@ describe('a tree told against the last one', () => {
         expect(diffTree(before, rememberTree(stateOf(INBOX, { instance: 'run-2' })))).toMatchObject({ kind: 'full' });
     });
 
+    test('a different window with identical handles and title still needs a whole tree', () => {
+        const before = rememberTree({ ...stateOf(INBOX), windowID: 'first' });
+        const after = rememberTree({ ...stateOf(INBOX), windowID: 'second' });
+
+        expect(diffTree(before, after)).toEqual({ kind: 'full', reason: 'a new window' });
+    });
+
     test('tells a sheet that closed as the lines that went', () => {
         const withSheet = rememberTree(stateOf([...INBOX, '  [30] Sheet "save" (0,0 400x200)'], { sheet: 'save' }));
         expect(diffTree(withSheet, rememberTree(stateOf(INBOX)))).toMatchObject({ kind: 'diff', gone: 1, lines: ['-   [30] Sheet "save" (0,0 400x200)'] });

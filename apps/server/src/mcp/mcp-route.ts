@@ -45,7 +45,7 @@ export async function visibleTools(caller: string, host: AgentHost, tools: reado
         host: onHost
     };
 
-    return tools.filter((tool) => shown[tool.audience]);
+    return tools.filter((tool) => shown[tool.audience] && (tool.name !== 'computer_sequence' || host.computer?.supportsSequence?.() === true));
 }
 
 /* A refusal as a model reads it: the code and sentence first, then only what the call would accept. */

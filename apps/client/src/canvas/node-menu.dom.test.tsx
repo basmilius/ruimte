@@ -98,6 +98,9 @@ describe('the menu of a chat node', () => {
         await openSubmenu('Move to');
         expect(menuItem('New canvas…')).not.toBeNull();
         expect(menuItem('Other')).not.toBeNull();
+        // Escape closes one layer: the submenu first, then the menu.
+        await pressKey(document.querySelector('[role="menu"]')!, 'Escape');
+        await until(() => document.querySelectorAll('[role="menu"]').length === 1);
         await pressKey(document.querySelector('[role="menu"]')!, 'Escape');
         await until(() => document.querySelector('[role="menu"]') === null);
 

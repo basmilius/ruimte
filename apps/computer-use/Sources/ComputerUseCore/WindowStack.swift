@@ -8,13 +8,15 @@ public struct StackedWindow: Equatable, Sendable {
     public let layer: Int
     public let frame: CGRect
     public let alpha: Double
+    public let onScreen: Bool
 
-    public init(id: UInt32, pid: Int32, layer: Int, frame: CGRect, alpha: Double = 1) {
+    public init(id: UInt32, pid: Int32, layer: Int, frame: CGRect, alpha: Double = 1, onScreen: Bool = true) {
         self.id = id
         self.pid = pid
         self.layer = layer
         self.frame = frame
         self.alpha = alpha
+        self.onScreen = onScreen
     }
 }
 
@@ -25,10 +27,18 @@ public enum WindowStack {
         windows.first { $0.pid != ignoring && $0.alpha > 0 && $0.frame.contains(point) }?.pid
     }
 
-    /// Whether the app the agent works in has a normal window on the Space the person looks at. Only on-screen windows
-    /// are listed, so a window on another Space is missing; the phantom cursor then has nothing to point at there.
-    public static func showsApp(_ pid: Int32, in windows: [StackedWindow]) -> Bool {
-        windows.contains { $0.pid == pid && $0.layer == 0 && $0.alpha > 0 }
+    /// AX gives us a frame, not a window number. Include other Spaces when matching it so that an identical
+    /// window on this Space cannot stand in for the one the agent is working in.
+    public static func cursorTarget(pid: Int32, frame: CGRect, in windows: [StackedWindow]) -> StackedWindow? {
+        guard !frame.isEmpty else {
+            return nil
+        }
+        let matches = windows.filter {
+            $0.pid == pid && $0.layer == 0 && $0.alpha > 0
+                && abs($0.frame.minX - frame.minX) <= 1 && abs($0.frame.minY - frame.minY) <= 1
+                && abs($0.frame.maxX - frame.maxX) <= 1 && abs($0.frame.maxY - frame.maxY) <= 1
+        }
+        return matches.count == 1 ? matches.first : nil
     }
 
     /// Whether other apps' normal windows in front of the window hide all of it. Only the normal layer counts:

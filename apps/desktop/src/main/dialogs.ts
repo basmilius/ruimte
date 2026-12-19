@@ -4,6 +4,7 @@ import { rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { isWebLink } from '@adecore/shell';
 import { EXTENSION_FILE_MAX_BYTES } from '@ruimte/contracts/extension-client';
+import { computerUseAppPath } from '@ruimte/service/runtime';
 import { allFilesLabel, openDialogPlan, parseOpenPathRequest, parseSavePathRequest } from '../database-bridge';
 import { electron } from '../electron';
 import { copyablePaths, copyFilesOnWindows, fileClipboard, osClipboardFormat } from '../file-clipboard';
@@ -27,6 +28,20 @@ async function askSavePath(window: Electron.BrowserWindow, suggestedName: string
     const filters = saveDialogFilters(suggestedName, mime);
 
     return savedPath(await dialog.showSaveDialog(window, { defaultPath: suggestedName, ...(filters.length === 0 ? {} : { filters }) }));
+}
+
+export function installComputerUseReveal(ipc: DesktopIpc, repoRoot: string): void {
+    const path = computerUseAppPath(app.isPackaged ? { resources: process.resourcesPath } : { apps: join(repoRoot, 'apps') });
+
+    ipc.handle('shell:reveal-computer-use', () => {
+        if (!existsSync(path)) {
+            return false;
+        }
+
+        shell.showItemInFolder(path);
+
+        return true;
+    });
 }
 
 export function installDialogs(ipc: DesktopIpc, language: () => string | undefined): void {

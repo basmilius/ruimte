@@ -2,7 +2,7 @@ import type { ChatCore, ComposerPreference } from '@adecore/agents/chat';
 import type { AgentLineageStore } from '@adecore/agents/coordination';
 import { narrowerMode, type ChatProvider } from '@adecore/agents/providers';
 import type { AgentInfo, AgentKind, AgentLaunch, ChatCreatePayload, ChatInfo, RuntimeMode } from '@ruimte/contracts';
-import type { AgentStart, AgentStartHost, NodeAccount } from '../agent-calls/host.ts';
+import type { AccountEntry, AgentStart, AgentStartHost, NodeAccount } from '../agent-calls/host.ts';
 import type { PendingPromptStore } from '../agent-calls/pending-prompts.ts';
 import { openerOf } from '../opener.ts';
 import { DEFAULT_RUNTIME_MODE, launchedMode } from '../providers/launch.ts';
@@ -128,6 +128,7 @@ interface AgentStartHostDeps {
     /* The agent nodes a caller holds open, which caps one caller in a loop. */
     openedCount(callerId: string): number;
     accountsOff?(projectId: string, kind: AgentKind): readonly string[];
+    accounts?(): readonly AccountEntry[];
 }
 
 /* What the tools start an agent node through, the same for the daemon and the test daemon. */
@@ -151,7 +152,8 @@ export function agentStartHost(deps: AgentStartHostDeps): AgentStartHost {
         terminalModePreference: () => deps.chats.composerPreferences.terminalMode(),
         preferredSelection: (kind) => deps.chats.composerPreferences.for(kind).selection,
         openedCount: (callerId) => deps.openedCount(callerId),
-        accountsOff: (projectId, kind) => deps.accountsOff?.(projectId, kind) ?? []
+        accountsOff: (projectId, kind) => deps.accountsOff?.(projectId, kind) ?? [],
+        accounts: () => deps.accounts?.() ?? []
     };
 }
 

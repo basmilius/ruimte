@@ -128,26 +128,41 @@ enum CanvasNodeSections {
 
     /// What an agent reads along its lines and what it works on, by the titles of the nodes at their other ends.
     static func links(of id: String, in canvas: JSONValue) -> String? {
-        let titles = Dictionary(
-            canvas.list("nodes").map { ($0.stableID, $0.text("title")) }, uniquingKeysWith: { first, _ in first })
-        let edges = canvas.list("edges")
-        let reads = edges.filter { $0.text("to") == id && $0.text("role") != "target" }
-            .compactMap { titles[$0.text("from")] }
-        let works = edges.filter { $0.text("from") == id && $0.text("role") == "target" }
-            .compactMap { titles[$0.text("to")] }
-        var parts: [String] = []
-        if !reads.isEmpty {
-            parts.append(
-                String(
-                    localized: "reads \(reads.formatted(.list(type: .and)))",
-                    comment: "%@ names the nodes a chat reads along its lines"))
+        Links(canvas).of(id)
+    }
+
+    /// The titles at the other ends of every node's lines, read in one pass over the canvas.
+    struct Links {
+        private var reads: [String: [String]] = [:]
+        private var works: [String: [String]] = [:]
+
+        init(_ canvas: JSONValue) {
+            let titles = Dictionary(
+                canvas.list("nodes").map { ($0.stableID, $0.text("title")) }, uniquingKeysWith: { first, _ in first })
+            for edge in canvas.list("edges") {
+                if edge.text("role") == "target" {
+                    if let title = titles[edge.text("to")] { works[edge.text("from"), default: []].append(title) }
+                } else if let title = titles[edge.text("from")] {
+                    reads[edge.text("to"), default: []].append(title)
+                }
+            }
         }
-        if !works.isEmpty {
-            parts.append(
-                String(
-                    localized: "works on \(works.formatted(.list(type: .and)))",
-                    comment: "%@ names the nodes a chat works on"))
+
+        func of(_ id: String) -> String? {
+            var parts: [String] = []
+            if let reads = reads[id] {
+                parts.append(
+                    String(
+                        localized: "reads \(reads.formatted(.list(type: .and)))",
+                        comment: "%@ names the nodes a chat reads along its lines"))
+            }
+            if let works = works[id] {
+                parts.append(
+                    String(
+                        localized: "works on \(works.formatted(.list(type: .and)))",
+                        comment: "%@ names the nodes a chat works on"))
+            }
+            return parts.isEmpty ? nil : parts.joined(separator: ", ")
         }
-        return parts.isEmpty ? nil : parts.joined(separator: ", ")
     }
 }

@@ -264,6 +264,14 @@ final class ChatTimelineCollection: UICollectionView {
         scroll(to: geometry.bottom, animated: animated)
     }
 
+    func scrollToTop(animated: Bool) {
+        cancelProgrammaticScroll()
+        expansion = nil
+        readingAnchor = nil
+        viewport.readHere()
+        scroll(to: -adjustedContentInset.top, animated: animated)
+    }
+
     private func scroll(to offset: CGFloat, animated: Bool) {
         scrollingToTarget = animated && abs(contentOffset.y - offset) >= 1
         setContentOffset(CGPoint(x: contentOffset.x, y: offset), animated: scrollingToTarget)
@@ -294,6 +302,19 @@ final class ChatTimelineCollection: UICollectionView {
         return true
     }
 
+    /// A page that went in above while the reader drags or the thread glides leaves the rows they see where they were.
+    /// The anchor names every row in view, since loading the rest of a turn can fold the first ones away. The layout
+    /// attributes say where they went without a layout pass, which would build cells at the old offset first. Then
+    /// the scroll goes on from there at its own speed.
+    func keepInPlace(_ anchor: ChatReadingAnchor) {
+        guard let itemTop, let offset = anchor.offset(inset: adjustedContentInset.top, itemTop: itemTop),
+            abs(contentOffset.y - offset) >= 0.5
+        else { return }
+        adjustingOffset = true
+        contentOffset = CGPoint(x: contentOffset.x, y: offset)
+        adjustingOffset = false
+    }
+
     func targetOffset(_ proposed: CGPoint) -> CGPoint {
         guard !userIsScrolling, !scrollingToTarget, !viewport.followsLatest, let itemTop,
             let offset = readingAnchor?.offset(inset: adjustedContentInset.top, itemTop: itemTop)
@@ -308,8 +329,9 @@ final class ChatTimelineCollection: UICollectionView {
                     || $0.bottomInset != adjustedContentInset.bottom
             } ?? false
         let animatesViewport = resizingViewport && !UIAccessibility.isReduceMotionEnabled
-        // Keyboard and composer resizing inherit their enclosing animation; streamed row sizing stays immediate.
-        if userIsScrolling || scrollingToTarget || animatesViewport {
+        // Keyboard and composer resizing inherit their enclosing animation; streamed row sizing stays immediate, also
+        // for a row of an earlier page that takes its real height while the reader scrolls past it.
+        if scrollingToTarget || animatesViewport {
             super.layoutSubviews()
         } else {
             UIView.performWithoutAnimation { super.layoutSubviews() }
@@ -875,12 +897,11 @@ final class ChatTimelineController: UIViewController, UICollectionViewDelegate, 
         displayLink?.invalidate()
         displayLink = nil
         guard let (values, revision) = pendingUpdate, !applyingSnapshot else { return }
-        // A prepend waits for the finger to lift so its reading anchor can be restored.
-        if collection.userIsScrolling, let first = source.snapshot().itemIdentifiers.first,
-            values.first?.id != first
-        {
-            return
-        }
+        // Idle passes of the layout restore the reading anchor, and a scroll blocks them, so a page that goes in
+        // above during one holds the rows in view itself.
+        let first = source.snapshot().itemIdentifiers.first
+        let prepends = first != nil && values.first?.id != first
+        let held = collection.userIsScrolling && prepends ? visibleAnchor() : nil
         pendingUpdate = nil
         collection.prepareForContentChange()
         let interactionRevision = collection.viewport.interactionRevision
@@ -923,6 +944,10 @@ final class ChatTimelineController: UIViewController, UICollectionViewDelegate, 
                 self.fulfillItemScroll()
                 self.scheduleUpdate()
             }
+            // Right after the apply, which a main-queue caller gets synchronously: the completion can come a frame
+            // later, and that frame would show the shifted rows. While the snapshot still counts as applying, so the
+            // offset of the moment before the shift asks for no page.
+            if let held { collection.keepInPlace(held) }
         }
     }
 
@@ -936,6 +961,12 @@ final class ChatTimelineController: UIViewController, UICollectionViewDelegate, 
     func scrollViewWillBeginDragging(_ scrollView: UIScrollView) { collection.beginUserScroll() }
     func scrollViewDidScroll(_ scrollView: UIScrollView) { reportViewportPosition() }
     func scrollViewDidEndScrollingAnimation(_ scrollView: UIScrollView) { collection.finishProgrammaticScroll() }
+    /// The system's own scroll to the top is no scroll the timeline knows of, so its layout passes would put the
+    /// reader back where they read; the timeline runs it as one of its own.
+    func scrollViewShouldScrollToTop(_ scrollView: UIScrollView) -> Bool {
+        collection.scrollToTop(animated: !UIAccessibility.isReduceMotionEnabled)
+        return false
+    }
     func collectionView(
         _ collectionView: UICollectionView, targetContentOffsetForProposedContentOffset proposedContentOffset: CGPoint
     ) -> CGPoint {
@@ -1365,7 +1396,8 @@ struct ChatObservedRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             if let bookmark = bookmarkable ? presentation?.bookmarks[record.id] : nil {
-                ChatBookmarkMarker(bookmark: bookmark).frame(maxWidth: MobileMetrics.chatColumn).frame(maxWidth: .infinity)
+                ChatBookmarkMarker(bookmark: bookmark).frame(maxWidth: MobileMetrics.chatColumn).frame(
+                    maxWidth: .infinity)
             }
             ChatTimelineRow(record: record, client: client, chatID: chatID, presentation: presentation)
                 .modifier(
@@ -1442,6 +1474,10 @@ private struct ChatTimelineRow: View {
                 }
                 .environment(\.markdownTableBleed, ChatTimeline.rowInset)
                 .environment(\.chatNamesReferences, true)
+                // A message sent since changes no older reply.
+                .transformEnvironment(\.chatReferenceLookup) { lookup in
+                    lookup.referenced.removeAll { $0.at > reply.createdAt }
+                }
                 .environment(\.chatReplySource, replySource(reply))
                 .accessibilityElement(children: .contain).accessibilityLabel("Agent")
             case .thinking(let thought):

@@ -47,7 +47,7 @@ test('the editor helper can choose Antigravity while only its CLI is installed',
         kind: 'antigravity',
         installed: true,
         capabilities: { terminal: true, chat: false },
-        models: [{ slug: 'gemini-3.8-flash', name: 'Gemini Flash', legacy: false, isDefault: true, options: [] }]
+        models: [{ slug: 'gemini-helium', name: 'Gemini Helium', legacy: false, isDefault: true, options: [] }]
     } as unknown as ProviderInfo;
-    expect(editorAgentOn([provider], { provider: 'antigravity', model: null }, 'terminal')).toEqual({ provider: 'antigravity', model: 'gemini-3.8-flash' });
+    expect(editorAgentOn([provider], { provider: 'antigravity', model: null }, 'terminal')).toEqual({ provider: 'antigravity', model: 'gemini-helium' });
 });

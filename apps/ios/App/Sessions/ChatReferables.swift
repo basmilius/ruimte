@@ -119,21 +119,22 @@ enum ChatReferables {
             placed.section = section
             return placed
         }
-        return own + others.flatMap { entry -> [ChatReferable] in
-            guard let project = entry["project"] else { return [] }
-            let id = project.text("projectId")
-            let name = project.text("name")
-            let step = ChatReferenceStep(id: id, name: name, kind: "project")
-            return entry.list("items").compactMap { item -> ChatReferable? in
-                guard isOffered(item.text("kind")) else { return nil }
-                let inside = item["canvas"].map {
-                    [ChatReferenceStep(id: $0.text("id"), name: $0.text("name"), kind: "canvas")]
+        return own
+            + others.flatMap { entry -> [ChatReferable] in
+                guard let project = entry["project"] else { return [] }
+                let id = project.text("projectId")
+                let name = project.text("name")
+                let step = ChatReferenceStep(id: id, name: name, kind: "project")
+                return entry.list("items").compactMap { item -> ChatReferable? in
+                    guard isOffered(item.text("kind")) else { return nil }
+                    let inside = item["canvas"].map {
+                        [ChatReferenceStep(id: $0.text("id"), name: $0.text("name"), kind: "canvas")]
+                    }
+                    return ChatReferable(
+                        id: item.text("id"), name: item.text("name"), kind: item.text("kind"), group: .views,
+                        trail: [step] + (inside ?? []), section: ChatReferenceSection(id: id, name: name))
                 }
-                return ChatReferable(
-                    id: item.text("id"), name: item.text("name"), kind: item.text("kind"), group: .views,
-                    trail: [step] + (inside ?? []), section: ChatReferenceSection(id: id, name: name))
             }
-        }
     }
 
     /// A text on a canvas is no view or node kind of the project, so the table does not hold it.
@@ -168,11 +169,11 @@ enum ChatReferables {
         items.contains { !chatsOnly || $0.kind == "chat" }
     }
 
-    /// The ids a person pointed at in a thread, with `@` before `#` existed or with `#`. Only a user item counts.
-    static func referenced(_ items: [ChatItem]) -> [String] {
-        var seen = Set<String>()
-        return items.compactMap(\.userItem).flatMap { ($0.chats ?? []) + ($0.references ?? []) }.filter {
-            seen.insert($0).inserted
+    /// What a person pointed at in a thread, with `@` before `#` existed or with `#`, oldest first. Only a user item
+    /// counts.
+    static func referenced(_ items: [ChatItem]) -> [ChatThreadReference] {
+        items.compactMap(\.userItem).sorted { $0.createdAt < $1.createdAt }.flatMap { item in
+            ((item.chats ?? []) + (item.references ?? [])).map { ChatThreadReference(id: $0, at: item.createdAt) }
         }
     }
 
@@ -215,7 +216,8 @@ enum ChatReferables {
     }
 
     /// Where a text nobody typed through the picker, such as a reply, spells `#Name` for one of `items` by exactly its
-    /// name. The longest name wins; a name more than one carries stays text, unless one of those is in `referenced`.
+    /// name. The longest name wins; a name more than one carries stays text, unless `referenced` holds one of
+    /// those; the last one there wins.
     static func namedRanges(
         in text: String, items: [ChatReferable], referenced: [String], excluded: [NSRange] = []
     ) -> [ChatDraftToken] {
@@ -226,7 +228,6 @@ enum ChatReferables {
             byName[item.name, default: []].append(item.id)
         }
         names.sort { ($0 as NSString).length > ($1 as NSString).length }
-        let preferred = Set(referenced)
         let source = text as NSString
         var found: [ChatDraftToken] = []
         var index = source.range(of: "#").location
@@ -243,7 +244,7 @@ enum ChatReferables {
             }
             let to = from + 1 + (name.map { ($0 as NSString).length } ?? 0)
             let ids = name.flatMap { byName[$0] } ?? []
-            let id = ids.first { preferred.contains($0) } ?? (ids.count == 1 ? ids.first : nil)
+            let id = referenced.last { ids.contains($0) } ?? (ids.count == 1 ? ids.first : nil)
             let range = NSRange(location: from, length: to - from)
             if let id, !excluded.contains(where: { NSIntersectionRange($0, range).length > 0 }) {
                 found.append(ChatDraftToken(range: range, value: id, kind: "#"))

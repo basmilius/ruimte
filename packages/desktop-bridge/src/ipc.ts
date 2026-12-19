@@ -83,6 +83,7 @@ export const IPC_INVOKE = {
     'dialog:open-file': invoke<[request: OpenFileRequest], OpenedFile | null>(),
     'shell:open-external': invoke<[url: string]>(),
     'shell:open-system-settings': invoke<[url: string]>(),
+    'shell:reveal-computer-use': invoke<[], boolean>(),
     'image:open': invoke<[suggestedName: string, bytes: Uint8Array, mime: string]>(),
     'clipboard:copy-files': invoke<[paths: string[]], boolean>(),
     'save-stream:begin': invoke<[suggestedName: string, mime: string], string | null>(),

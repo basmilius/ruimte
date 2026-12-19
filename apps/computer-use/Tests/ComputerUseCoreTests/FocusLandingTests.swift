@@ -2,6 +2,19 @@ import ComputerUseCore
 import Testing
 
 struct FocusLandingTests {
+    @Test func changingWindowOrFieldInterruptsInput() {
+        #expect(!FocusLanding.unchanged(window: 1, focused: 2, owner: 2, currentWindow: 3, currentFocus: 2, currentOwner: 2))
+        #expect(!FocusLanding.unchanged(window: 1, focused: 2, owner: 2, currentWindow: 1, currentFocus: 3, currentOwner: 3))
+        #expect(!FocusLanding.unchanged(window: 1, focused: 2, owner: 2, currentWindow: 1, currentFocus: nil, currentOwner: nil))
+        #expect(!FocusLanding.unchanged(window: 1, focused: nil, owner: nil, currentWindow: 1, currentFocus: 3, currentOwner: nil))
+    }
+
+    @Test func onlyAKnownSharedOwnerCanChangeSuggestions() {
+        #expect(FocusLanding.unchanged(window: 1, focused: 2, owner: 4, currentWindow: 1, currentFocus: 3, currentOwner: 4))
+        #expect(!FocusLanding.unchanged(window: 1, focused: 2, owner: nil, currentWindow: 1, currentFocus: 3, currentOwner: nil))
+        #expect(FocusLanding.unchanged(window: 1, focused: nil, owner: nil, currentWindow: 1, currentFocus: nil, currentOwner: nil))
+    }
+
     /// TextEdit's window as accessibility reports it: a text area in a scroll area, and a toolbar with the font size
     /// combo box, which holds the text field an app hands the focus to.
     private let parents: [String: String] = [
