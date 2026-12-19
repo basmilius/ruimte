@@ -75,6 +75,33 @@ describe('BrowserPages', () => {
         expect(Buffer.from((await driving)!.image!).toString()).toBe('png');
     });
 
+    test('a revoked screenshot cannot settle its old ask or the next generation', async () => {
+        const pages = new BrowserPages();
+        const told = clientOf(pages, 'client-1');
+        const other = clientOf(pages, 'client-2');
+        pages.hold('client-1', stateOf('page-1'));
+        pages.hold('client-2', stateOf('page-1'));
+        const target = { projectId: 'project', id: 'page-1', kind: 'node' } as const;
+        const binding = { version: 1, generation: 'one', pageId: 'page', route: 'local', target } as const;
+        const first = { clientId: 'client-1', binding };
+        const before = pages.drive('page-1', { kind: 'shot' }, first);
+        const oldAsk = (told.at(-1)!.payload as { askId: string }).askId;
+        pages.revoke(first);
+        const second = { ...first, binding: { ...binding, generation: 'two' } };
+        const after = pages.drive('page-1', { kind: 'shot' }, second);
+        const newAsk = (told.at(-1)!.payload as { askId: string }).askId;
+        const current = (recipient: BrowserControlRecipient) => recipient === second;
+
+        pages.settle('client-1', { askId: oldAsk, image: Buffer.from('old page').toString('base64') }, current);
+        pages.settle('client-2', { askId: newAsk, image: Buffer.from('other holder').toString('base64') }, current);
+        pages.settle('client-1', { askId: newAsk, image: Buffer.from('current page').toString('base64') }, current);
+        expect(other).toHaveLength(0);
+        const revoked = await before;
+        expect(revoked?.state).toBeNull();
+        expect(revoked?.image).toBeUndefined();
+        expect(Buffer.from((await after)!.image!).toString()).toBe('current page');
+    });
+
     test('a page released, and a client that went away, are pages nobody holds any more', async () => {
         const pages = new BrowserPages();
         clientOf(pages, 'client-1');

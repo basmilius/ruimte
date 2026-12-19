@@ -1,6 +1,7 @@
 import { ToolRefusal } from '@adecore/agents/context';
 import { Server, WebStandardStreamableHTTPServerTransport, type CallToolResult } from '@modelcontextprotocol/server';
 import type { ServerActions } from '../actions/server-actions.ts';
+import { browserAccessRefusal } from '../agent-calls/browser-access.ts';
 import type { AgentHost } from '../agent-calls/host.ts';
 import { callerKind } from '../agent-calls/tasks.ts';
 import { AgentFiles } from '../agent-files/files.ts';
@@ -68,7 +69,13 @@ async function imageContents(paths: readonly string[], context: ToolContext): Pr
 }
 
 /* Runs one tool for the caller; every refusal becomes an error result, and only a tool that broke is logged. */
-export async function callTool(tools: readonly Tool[], name: string, input: Readonly<Record<string, unknown>>, context: ToolContext): Promise<CallToolResult> {
+export async function callTool(
+    tools: readonly Tool[],
+    name: string,
+    input: Readonly<Record<string, unknown>>,
+    context: ToolContext,
+    guardResponse?: (current: () => boolean) => void
+): Promise<CallToolResult> {
     const tool = tools.find((candidate) => candidate.name === name);
 
     if (tool === undefined) {
@@ -78,6 +85,14 @@ export async function callTool(tools: readonly Tool[], name: string, input: Read
     try {
         const outcome = await tool.run(input, context);
         const images = await imageContents(outcome.images, context);
+        if (outcome.browserShot !== undefined) {
+            if (context.external !== undefined || !context.localSessionCurrent) {
+                throw browserAccessRefusal();
+            }
+            const { data, current } = outcome.browserShot.take({ caller: context.caller, current: context.localSessionCurrent });
+            guardResponse?.(current);
+            images.push({ type: 'image', data, mimeType: 'image/png' });
+        }
 
         return { content: [{ type: 'text', text: outcome.lines.join('\n') }, ...images] };
     } catch (e) {
@@ -146,12 +161,35 @@ export async function handleMcpRequest(request: Request, deps: McpDeps): Promise
         }))
     }));
 
-    server.setRequestHandler('tools/call', async (call) =>
-        callTool(await visibleTools(caller, deps.host, deps.tools), call.params.name, call.params.arguments ?? {}, toolContext(identity, deps))
+    const screenshotReplies = new Map<string | number, () => boolean>();
+    server.setRequestHandler('tools/call', async (call, context) =>
+        callTool(await visibleTools(caller, deps.host, deps.tools), call.params.name, call.params.arguments ?? {}, toolContext(identity, deps), (current) => {
+            screenshotReplies.set(context.mcpReq.id, () => !request.signal.aborted && !context.mcpReq.signal.aborted && current());
+        })
     );
 
     const transport = new WebStandardStreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
     await server.connect(transport);
 
-    return transport.handleRequest(request);
+    const response = await transport.handleRequest(request);
+    if (screenshotReplies.size === 0 || !response.ok) {
+        return response;
+    }
+
+    response.headers.set('cache-control', 'no-store');
+    // The transport can await other calls in a batch after a screenshot is ready.
+    const revoked = new Set([...screenshotReplies].filter(([, current]) => !current()).map(([id]) => id));
+    if (revoked.size === 0) {
+        return response;
+    }
+
+    type ToolReply = { id: string | number; result?: CallToolResult };
+    const decoded = (await response.json()) as ToolReply | ToolReply[];
+    const refusal = browserAccessRefusal();
+    for (const reply of Array.isArray(decoded) ? decoded : [decoded]) {
+        if (reply.result && (revoked.has(reply.id) || screenshotReplies.get(reply.id)?.() === false)) {
+            reply.result = refusalResult(refusal.code, refusal.message, []);
+        }
+    }
+    return Response.json(decoded, { status: response.status, headers: response.headers });
 }

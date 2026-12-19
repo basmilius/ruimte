@@ -12,6 +12,7 @@ let timers: Map<number, { run: () => void; at: number }>;
 let clock: number;
 let revoked: string[];
 let made: number;
+let drawn: () => Promise<void>;
 let snapshots: PageSnapshots;
 
 const PNG = new Uint8Array([1, 2, 3]);
@@ -40,6 +41,7 @@ beforeEach(() => {
     clock = 0;
     revoked = [];
     made = 0;
+    drawn = async () => undefined;
     let nextTimer = 0;
     snapshots = new PageSnapshots({
         capture: (key) =>
@@ -56,7 +58,7 @@ beforeEach(() => {
         },
         clearTimer: (timer) => timers.delete(timer as number),
         now: () => clock,
-        drawn: async () => undefined
+        drawn: () => drawn()
     });
 });
 
@@ -215,4 +217,39 @@ describe('a picture an agent asks for', () => {
         expect(await shot).toBe(PNG);
         expect(snapshots.of('a').revealing).toBe(0);
     });
+});
+
+test('drops a screenshot after revocation or replacement while the guest capture is pending', async () => {
+    let current = true;
+    const revokedShot = snapshots.photograph('a', () => current);
+    current = false;
+    captures[0]!.resolve(PNG);
+    expect(await revokedShot).toBeNull();
+
+    const replacedShot = snapshots.photograph('b');
+    snapshots.forget('b');
+    const freshShot = snapshots.photograph('b');
+    captures[1]!.resolve(PNG);
+    expect(await replacedShot).toBeNull();
+    expect(snapshots.of('b').revealing).toBe(1);
+    captures[2]!.resolve(PNG);
+    expect(await freshShot).toBe(PNG);
+});
+
+test('a guest that stays undrawn fails promptly without serving its old plate', async () => {
+    snapshots.settle('a', true, 200);
+    captures[0]!.resolve(PNG);
+    await settleAll();
+    expect(snapshots.of('a').imageUrl).toBe('blob:1');
+
+    const frame = Promise.withResolvers<void>();
+    drawn = () => frame.promise;
+    const shot = snapshots.photograph('a');
+    tick(HIDE_DEADLINE_MS);
+    expect(await shot).toBeNull();
+    expect(snapshots.of('a').revealing).toBe(0);
+    frame.resolve();
+    await settleAll();
+    expect(captures).toHaveLength(1);
+    expect(snapshots.of('a').imageUrl).toBe('blob:1');
 });

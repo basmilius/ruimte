@@ -1,5 +1,3 @@
-import { randomUUID } from 'node:crypto';
-import { rm } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { AttachmentStore, BookmarkStore, ChatCore, ChatStore, ClaudeTitleReader, VisualStore } from '@adecore/agents/chat';
 import { AgentLineageStore, NoticeNotes, NoticeStore, TaskStore, restartBackgroundLimits, unshownNotes, type Clock } from '@adecore/agents/coordination';
@@ -47,7 +45,6 @@ import { ModeApprovals, personModeOf } from '../sessions/mode-approvals.ts';
 import { prepareShellIntegration, type ShellEnvironment } from '../sessions/shell-integration.ts';
 import { SnapshotStore, scheduleSnapshots, type SnapshotSchedule } from '../sessions/snapshot-store.ts';
 import { ShortTextModels } from '../short-text/model.ts';
-import { writeShot } from '../shots.ts';
 import { RUIMTE_SKILLS } from '../skills/catalog.ts';
 import { RuimteSkills } from '../skills/ruimte-skills.ts';
 import { withSkillTitlesRead } from '../skills/skill-note.ts';
@@ -286,9 +283,7 @@ export async function wireAgents({ runtime, identity, stores, providers, compute
         isCurrent: (recipient) => later.devices().browserControl.isCurrent(recipient),
         title: (id) => index().titleFor(id),
         connect: (target, generation, name, current) => later.devices().playwright.connect(target, generation, name, current),
-        drive: (target, action, recipient) => later.devices().browserDriver.driveControlled(target, action, recipient),
-        writeShot: (_id, bytes) => writeShot(config.home, randomUUID(), bytes),
-        discardShot: (path) => bestEffort('Discard revoked browser screenshot', rm(path, { force: true }))
+        drive: (target, action, recipient) => later.devices().browserDriver.driveControlled(target, action, recipient)
     });
     const context: ContextStore = new ContextStore({
         sources: (targetId) =>

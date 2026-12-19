@@ -1,10 +1,12 @@
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { ToolRefusal } from '@adecore/agents/context';
 import { homeFolder } from '@ruimte/service/home';
 import type { Reclaimed } from './maintenance/maintenance.ts';
 import { sweepFolder } from './maintenance/sweep-folder.ts';
+import { MCP_MAX_IMAGE_BYTES } from './ruimte-mcp.ts';
 
-/* A shot is read once, by the agent that asked for it; a day later it is only a file nobody opens. */
+/* Files from the existing capture tools are kept for a day. */
 const SHOT_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 
 /* A person saves a capture or a recording where they want it; the machine's copy is gone after a week. */
@@ -91,4 +93,35 @@ export function pngSize(image: Uint8Array): { width: number; height: number } | 
     const width = view.getUint32(16);
     const height = view.getUint32(20);
     return width > 0 && height > 0 ? { width, height } : null;
+}
+
+export interface LocalBrowserCaller {
+    caller: string;
+    current(): boolean;
+}
+
+/* Only the request holding this object can take the image. No shared storage or lookup key is needed. */
+export interface BrowserShot {
+    take(session: LocalBrowserCaller): { data: string; current(): boolean };
+}
+
+export function browserShot(session: LocalBrowserCaller, current: () => boolean, image: Uint8Array | undefined): BrowserShot {
+    if (image === undefined || image.byteLength > MCP_MAX_IMAGE_BYTES || pngSize(image) === null) {
+        throw new ToolRefusal('shot-failed', 'The approved page could not provide a screenshot within the image limit');
+    }
+
+    let pending: Uint8Array | undefined = image;
+    return {
+        take(asking) {
+            if (asking.caller !== session.caller || asking.current !== session.current) {
+                throw new ToolRefusal('browser-control-required', 'This screenshot belongs to its original request');
+            }
+            const bytes = pending;
+            pending = undefined;
+            if (bytes === undefined || !current()) {
+                throw new ToolRefusal('browser-control-required', 'The approved page screenshot is no longer available');
+            }
+            return { data: Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength).toString('base64'), current };
+        }
+    };
 }

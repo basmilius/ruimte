@@ -11,8 +11,7 @@ function accessOf({ actor, context }: ServerActionCall) {
     const { projectId } = context.place;
     const { browsers } = context.host;
     return {
-        drive: (id: string, action: BrowserDriveAction) => browsers.drive(actor.id, projectId, id, action),
-        shot: (id: string) => browsers.shot(actor.id, projectId, id)
+        drive: (id: string, action: BrowserDriveAction) => browsers.drive(actor.id, projectId, id, action)
     };
 }
 
@@ -44,8 +43,8 @@ export const browserActions: ActionHandlers<ServerActionContext> = {
         const outcome = await accessOf(call).drive(nodeId, { kind: 'go', url });
         return { output: { ...outcomeOf(nodeId, outcome), assigned: null } };
     },
-    'browser.screenshot': async ({ nodeId }, call) => {
-        const { outcome, path } = await accessOf(call).shot(nodeId);
-        return { output: { ...outcomeOf(nodeId, outcome), path } };
+    'browser.screenshot': () => {
+        // The action's path output cannot deliver a private image to a live agent request.
+        throw browserAccessRefusal();
     }
 };

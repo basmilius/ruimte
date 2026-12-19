@@ -71,7 +71,7 @@ function settled(key: string): Promise<void> {
 }
 
 /* One ask from an agent, carried out on the page this client holds under that node. */
-async function answer(endpointId: string, event: BrowserDriveEvent): Promise<BrowserDriveResult> {
+async function answer(endpointId: string, event: BrowserDriveEvent, current: () => boolean): Promise<BrowserDriveResult> {
     const key = endpointKey(endpointId, event.browserId);
     if (!browserRegistry.has(key)) {
         return { askId: event.askId, error: 'This client no longer has that page open' };
@@ -83,7 +83,7 @@ async function answer(endpointId: string, event: BrowserDriveEvent): Promise<Bro
     const action = event.action;
     if (action.kind === 'shot') {
         // A page past the render distance is hidden, and only drawn again for a moment can it be photographed.
-        const image = await pageSnapshots.photograph(key);
+        const image = await pageSnapshots.photograph(key, current);
         return image === null
             ? { askId: event.askId, state: state(), error: 'This client could not photograph the page' }
             : { askId: event.askId, state: state(), image: base64Of(image) };
@@ -328,7 +328,7 @@ export function startPageHolds(): () => void {
                     const allowed = (): boolean =>
                         link.status === 'open' && (supportsControl() ? page !== undefined && held.get(key) === page && page.relay.allows(payload.askId) : true);
                     if (allowed()) {
-                        void answer(endpointId, payload).then(async (result) => {
+                        void answer(endpointId, payload, allowed).then(async (result) => {
                             if (allowed()) {
                                 await fireAndForget('browser.driveResult', link.request('browser.driveResult', result));
                             }

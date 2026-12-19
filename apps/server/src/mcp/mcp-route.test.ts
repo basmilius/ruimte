@@ -382,8 +382,6 @@ describe('http', () => {
                 return [{ version: 1 as const, target, enabled: true, generation: binding.generation, status: 'enabled' as const }];
             },
             drive: async () => null,
-            writeShot: async () => '',
-            discardShot: async () => {},
             isCurrent: () => true,
             connect: async (_target: BrowserControlTarget, generation: string, _name: string, current: () => boolean) => {
                 expect(generation).toBe(binding.generation);
@@ -408,6 +406,75 @@ describe('http', () => {
         live = false;
         expect(granted?.()).toBe(false);
         expect((await invoke('browser_connect', { id: 'other-browser' })).status).toBe(401);
+    });
+
+    test('delivers an approved screenshot inline without consulting paths or exposing page state', async () => {
+        const target = { projectId: 'p1', kind: 'node', id: 'browser' } as const;
+        const recipient = { binding: { target, version: 1, generation: 'current-generation', pageId: 'page', route: 'local' }, clientId: 'holder' } as const;
+        const image = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==', 'base64');
+        let granted = true;
+        let revokeAtDelivery = false;
+        let checks = 0;
+        const local = {
+            ...deps,
+            callerFolders: () => {
+                throw new Error('A browser shot must not need a path');
+            },
+            host: {
+                ...deps.host,
+                browsers: agentBrowserAccess({
+                    sessionPlace: deps.host.projects.locate,
+                    locate: () => PLACE,
+                    recipient: async () => (granted ? recipient : null),
+                    isCurrent: () => {
+                        checks += 1;
+                        if (revokeAtDelivery && checks === 5) {
+                            granted = false;
+                        }
+                        return granted;
+                    },
+                    drive: async () => ({
+                        image,
+                        state: {
+                            browserId: 'browser',
+                            url: 'https://secret.test',
+                            title: 'Private page',
+                            loading: false,
+                            canGoBack: false,
+                            canGoForward: false,
+                            error: null
+                        }
+                    })
+                })
+            }
+        };
+        const invoke = () =>
+            handleMcpRequest(
+                post({ jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'browser_shot', arguments: { id: 'browser' } } }, 'tok-chat'),
+                local
+            );
+        const response = await invoke();
+        expect(response.headers.get('cache-control')).toBe('no-store');
+        const first = await response.json();
+        expect(first).toMatchObject({
+            result: {
+                content: [
+                    { type: 'text', text: 'Screenshot of the approved browser page' },
+                    { type: 'image', data: image.toString('base64'), mimeType: 'image/png' }
+                ]
+            }
+        });
+        expect(checks).toBe(5);
+
+        checks = 0;
+        revokeAtDelivery = true;
+        const second = await (await invoke()).json();
+        expect(second).toMatchObject({
+            result: { isError: true, content: [{ type: 'text', text: expect.stringContaining('refused browser-control-required') }] }
+        });
+        for (const secret of ['secret.test', 'Private page', image.toString('base64'), '.png']) {
+            expect(JSON.stringify(second)).not.toContain(secret);
+        }
     });
 
     test('an unknown token gets 401', async () => {

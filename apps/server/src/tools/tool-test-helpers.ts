@@ -18,7 +18,13 @@ export interface ToolAnswer {
 
 /* A call for a tool that reads no file the agent names; one that does gets `files` of its own. */
 export function toolCall(caller: string, host: AgentHost): ToolCaller {
-    return { caller, host, actions: serverActions, files: () => Promise.reject(new Error('This test hands the tool no files')) };
+    return {
+        caller,
+        host,
+        localSessionCurrent: () => true,
+        actions: serverActions,
+        files: () => Promise.reject(new Error('This test hands the tool no files'))
+    };
 }
 
 /* A call of a client elsewhere whose credential has this mode ceiling, in the project that credential reached. */

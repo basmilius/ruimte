@@ -186,7 +186,6 @@ export class CanvasFixture {
     readonly folder: string;
     readonly outside: string;
     readonly worktree: string;
-    readonly shotPath: string;
     readonly startClaims: StartClaims;
     readonly devices: DeviceDriver;
     tasks!: TaskStore;
@@ -202,7 +201,6 @@ export class CanvasFixture {
         this.folder = join(root, 'repo');
         this.outside = join(root, 'elsewhere');
         this.worktree = join(root, 'worktree');
-        this.shotPath = join(root, 'home', 'screenshots', 'page.png');
         this.startClaims = new StartClaims(join(root, 'home'));
         this.devices = new DeviceDriver({
             home: root,
@@ -613,10 +611,19 @@ const PARTS: readonly HostSource<CanvasFixture>[] = [
                     recipient: async (target) => (target.id === fixture.knobs.approvedBrowser ? recipient : null),
                     drive: async (target, action) => {
                         fixture.driven.push({ browserId: target.id, action });
-                        return { state: pageStand(target.id), ...(action.kind === 'shot' ? { image: new Uint8Array([0]) } : {}) };
+                        return {
+                            state: pageStand(target.id),
+                            ...(action.kind === 'shot'
+                                ? {
+                                      image: Buffer.from(
+                                          'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==',
+                                          'base64'
+                                      )
+                                  }
+                                : {})
+                        };
                     },
-                    writeShot: async () => fixture.shotPath,
-                    discardShot: async () => undefined
+                    isCurrent: (active) => active === recipient && fixture.knobs.approvedBrowser !== null
                 })
             };
         }

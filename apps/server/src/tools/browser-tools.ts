@@ -2,6 +2,7 @@ import { CodedError } from '@adecore/agents';
 import { ToolRefusal } from '@adecore/agents/context';
 import type { ActionOutput } from '@ruimte/actions';
 import { z } from 'zod';
+import { browserAccessRefusal } from '../agent-calls/browser-access.ts';
 import { field, yesNo } from '../agent-calls/host.ts';
 import { defineActionTool, runAction } from './action-tool.ts';
 import { defineTool, defineToolkit, VIEW_INPUT, type ToolCall } from './tool.ts';
@@ -86,23 +87,24 @@ const browserHistory = defineTool('browser', {
     }
 });
 
-const browserShot = defineActionTool('browser', {
+const browserShot = defineTool('browser', {
     name: 'browser_shot',
-    action: 'browser.screenshot',
     description: 'Takes a picture of an approved browser in your project.',
     annotations: { readOnly: true },
     input: z.object({ id: ID_INPUT, view: VIEW_INPUT }),
     async run(input, call) {
-        const shot = await runAction(call, 'browser.screenshot', { nodeId: input.id, viewId: input.view ?? null });
-
-        if (!shot.open || shot.path === null) {
-            return ['open\tno\tNobody has this page open right now, so there was nothing to photograph'];
+        if (call.external !== undefined || !call.localSessionCurrent || !call.host.browsers) {
+            throw browserAccessRefusal();
         }
-
-        const [, ...stand] = pageLines(shot);
-        call.image(shot.path);
-
-        return ['open\tyes\tThe page answered', `shot\t${field(shot.path)}\tRead it with your own tools`, ...stand];
+        try {
+            call.browserShot(await call.host.browsers.shot(localSession(call), input.id));
+            return ['Screenshot of the approved browser page'];
+        } catch (error) {
+            if (error instanceof CodedError && !(error instanceof ToolRefusal)) {
+                throw new ToolRefusal(error.code, error.message);
+            }
+            throw error;
+        }
     }
 });
 

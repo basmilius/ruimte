@@ -120,7 +120,7 @@ describe('browser tools', () => {
         await fx.invoke('browser_history', { id, action: 'back' });
         await fx.invoke('browser_history', { id, action: 'forward' });
         await fx.invoke('browser_history', { id, action: 'stop' });
-        expect((await fx.invoke('browser_shot', { id })).lines[1]).toContain(fx.shotPath);
+        expect((await fx.invoke('browser_shot', { id })).lines).toEqual(['Screenshot of the approved browser page']);
         expect(fx.driven).toEqual(
             (
                 [
@@ -159,13 +159,16 @@ describe('browser tools', () => {
         const input = { nodeId: id, viewId: null };
         const external = externalToolCall(host, place, 'supervised');
         expect((await toolAnswer('browser_state', { id }, external)).lines[0]).toStartWith('refused\tbrowser-control-required\t');
+        expect((await toolAnswer('browser_shot', { id }, external)).lines[0]).toStartWith('refused\tbrowser-control-required\t');
         const extension = extensionActionCall(host, place, 'extension');
         const crossed = serverActionCall(host, place, 'term-1', false, undefined, { ...place, projectId: 'other' });
         for (const call of [extension, crossed]) {
-            expect(await serverActions.execute('browser.inspect', input, call)).toMatchObject({
-                status: 'failed',
-                error: { code: 'browser-control-required' }
-            });
+            for (const action of ['browser.inspect', 'browser.screenshot'] as const) {
+                expect(await serverActions.execute(action, input, call)).toMatchObject({
+                    status: 'failed',
+                    error: { code: 'browser-control-required' }
+                });
+            }
         }
         expect(fx.driven).toEqual([]);
     });
