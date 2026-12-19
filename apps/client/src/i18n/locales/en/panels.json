@@ -80,6 +80,12 @@
         "locationUnavailable": "Ruimte does not know which machine this file is on.",
         "wrongMachine": "Open this file in the workspace of the machine that owns it.",
         "cannotShow": "{{name}} ({{mime}}, {{size}}) cannot be shown here.",
+        "document": {
+            "failed": "Could not show {{name}}. {{reason}}",
+            "imageNotIncluded": "Image not included",
+            "imageNotIncludedNamed": "Image not included: {{alt}}",
+            "notDrawable": "{{name}} is no document, code or image that can be shown here."
+        },
         "empty": {
             "findInFiles": "Find in files"
         },

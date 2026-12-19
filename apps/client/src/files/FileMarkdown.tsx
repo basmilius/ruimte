@@ -1,14 +1,13 @@
 import { DisplayImage, Markdown, useFileLinkCwd } from '@adecore/agents-react/chat/ui';
 import { ScrollArea } from '@adecore/ui';
-import { type ComponentProps } from 'react';
+import { useContext } from 'react';
 import { useTranslation } from 'react-i18next';
+import { DocumentImageContext, type ImageProps } from '@/files/document-image';
 import { parseMarkdownDocument, markdownImagePath, markdownImageStyle } from '@/files/markdown-document';
 import { FILE_HTML_PLUGINS } from '@/files/markdown-html';
 import { useFileRead } from '@/files/use-file-read';
 import { useEndpointId } from '@/state/current-endpoint';
 import { useMachineUrl } from '@/transport/machine-url';
-
-type ImageProps = Pick<ComponentProps<'img'>, 'src' | 'alt' | 'title' | 'width' | 'height' | 'style'>;
 
 function LocalImage({ path, ...props }: ImageProps & { path: string }) {
     const { state } = useFileRead(path);
@@ -21,10 +20,14 @@ function LocalImage({ path, ...props }: ImageProps & { path: string }) {
     return <img {...props} src={bytes.url ?? undefined} loading="lazy" referrerPolicy="no-referrer" />;
 }
 
-function DocumentImage({ src, alt, title, width, height }: ImageProps) {
+export function DocumentImage({ src, alt, title, width, height }: ImageProps) {
     const folder = useFileLinkCwd();
+    const draw = useContext(DocumentImageContext);
     const path = markdownImagePath(src ?? '', folder);
     const props = { alt, title, width, height, style: markdownImageStyle(width, height) };
+    if (draw !== null) {
+        return draw({ ...props, src, path });
+    }
     return path === null ? (
         <DisplayImage {...props} src={src || undefined} loading="lazy" referrerPolicy="no-referrer" />
     ) : (

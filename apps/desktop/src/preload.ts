@@ -122,6 +122,9 @@ const bridge = {
     idleState: (thresholdSeconds) => invoke('power:idle-state', thresholdSeconds),
     setAgentActivity: (activity) => send('agents:activity', activity),
     saveFile: (suggestedName, bytes, mime) => invoke('dialog:save-file', suggestedName, bytes, mime),
+    renderDocument: (request) => invoke('render:document', request),
+    renderFormats: ['pdf', 'png'],
+    printDocument: (request) => invoke('render:print', request),
     saveFileStream: {
         begin: (suggestedName, mime) => invoke('save-stream:begin', suggestedName, mime),
         write: (id, bytes) => invoke('save-stream:write', id, bytes),
@@ -131,6 +134,7 @@ const bridge = {
     openImage: (suggestedName, bytes, mime) => invoke('image:open', suggestedName, bytes, mime),
     chooseSavePath: (request) => invoke('dialog:choose-save-path', request),
     chooseOpenPath: (request) => invoke('dialog:choose-open-path', request),
+    openFile: (request) => invoke('dialog:open-file', request),
     /* Only where the shell knows how to reach the file manager's clipboard (`file-clipboard.ts`), so elsewhere the client offers no copy. */
     copyFiles:
         process.platform === 'darwin' || process.platform === 'linux' || process.platform === 'win32'

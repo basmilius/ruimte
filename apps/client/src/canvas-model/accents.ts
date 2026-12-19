@@ -21,6 +21,11 @@ export function accentColor(id: string | null | undefined): string | undefined {
     return NODE_ACCENTS.find((entry) => entry.id === id)?.color;
 }
 
+/* What a line drawn on a canvas is stroked with: an accent as itself, and ink, muted and accent as the theme's. */
+export function lineStroke(stroke: string): string {
+    return accentColor(stroke) ?? (stroke === 'accent' ? 'var(--accent)' : stroke === 'muted' ? 'var(--text-muted)' : 'var(--text)');
+}
+
 /*
  * A line to what a node draws beside itself (`DerivedSet.tsx`): about half the weight of a line a person
  * drew. Solid, mixed into the canvas ground rather than made transparent, or the branches where the
@@ -70,6 +75,16 @@ const PAPER_CLASSES: Record<NotePaper, string> = {
     rose: 'bg-paper-rose',
     neutral: 'bg-paper-neutral'
 };
+
+/*
+ * What a note is painted with, in the theme it stands in: a colored paper is its color over the raised surface, the way a
+ * colored node's header is, and the neutral one a sheet of its own. A PNG of a note wears the same.
+ */
+export function notePaperFill(paper: NotePaper | null): string {
+    const color = accentColor(paper ?? 'yellow');
+
+    return color === undefined ? 'var(--paper-neutral)' : `color-mix(in srgb, ${color} 20%, var(--surface-raised))`;
+}
 
 export function notePaperClass(paper: NotePaper | null): string {
     return PAPER_CLASSES[paper ?? 'yellow'];
