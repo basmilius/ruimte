@@ -84,6 +84,9 @@ export const EXTENSION_CALLS_WITHOUT_PERMISSION: readonly string[] = [
     'host.busy',
     'host.notify',
     'host.pickFolder',
+    // The dialog is the person's consent, and it reaches only the file they chose.
+    'host.saveFile',
+    'host.pickFile',
     'host.openSettings',
     'host.confirm',
     'host.prompt',
@@ -181,6 +184,79 @@ export function extensionProjectPath(folder: string, path: string): string | nul
     }
 
     return joined;
+}
+
+/* The most `host.saveFile` writes and `host.pickFile` reads, the bound of one read or write of a machine's file. */
+export const EXTENSION_FILE_MAX_BYTES = 32 * 1024 * 1024;
+
+/*
+ * The longest name `host.saveFile` suggests, in UTF-8 bytes, within the 255 a file system takes per name: APFS and ext4
+ * count bytes, NTFS counts UTF-16 units, of which a name never has more than it has UTF-8 bytes.
+ */
+export const SAVE_FILE_NAME_MAX_BYTES = 200;
+
+/* Why a file is past `EXTENSION_FILE_MAX_BYTES`, as `host.saveFile` and `host.pickFile` answer it with `limit`. */
+export function fileTooLargeMessage(name: string): string {
+    return `${name} is larger than ${EXTENSION_FILE_MAX_BYTES / 1024 / 1024} MiB`;
+}
+
+/* An argument of the wrong shape, the one thing a call of the client API throws for, in the client host and the test host alike. */
+export function assertShape(problem: string | null): void {
+    if (problem !== null) {
+        throw new TypeError(problem);
+    }
+}
+
+const FILE_NAME_BYTES = new TextEncoder();
+const PICK_EXTENSIONS_MAX = 16;
+const PICK_EXTENSION = /^[a-z0-9]{1,10}$/i;
+const MIME = /^[a-z0-9][a-z0-9!#$&^_.+-]*\/[a-z0-9][a-z0-9!#$&^_.+-]*$/i;
+
+/*
+ * Why the file `host.saveFile` is handed is of the wrong shape, or null when it is right: a name a save dialog can suggest,
+ * never a path and at most `SAVE_FILE_NAME_MAX_BYTES` in UTF-8, a MIME type and bytes. Its size is no question of shape:
+ * past the bound the call answers `limit`.
+ */
+export function saveFileProblem(file: unknown): string | null {
+    const { name, bytes, mime } = (typeof file === 'object' && file !== null ? file : {}) as { name?: unknown; bytes?: unknown; mime?: unknown };
+
+    if (typeof name !== 'string' || name.trim() === '' || name === '.' || name === '..' || /[/\\\0]/.test(name)) {
+        return 'saveFile: name is a file name, not a path';
+    }
+
+    if (FILE_NAME_BYTES.encode(name).length > SAVE_FILE_NAME_MAX_BYTES) {
+        return `saveFile: name is at most ${SAVE_FILE_NAME_MAX_BYTES} bytes in UTF-8`;
+    }
+
+    if (!(bytes instanceof Uint8Array)) {
+        return 'saveFile: bytes is a Uint8Array';
+    }
+
+    if (typeof mime !== 'string' || !MIME.test(mime)) {
+        return 'saveFile: mime is a MIME type, such as application/pdf';
+    }
+
+    return null;
+}
+
+/* Why what `host.pickFile` is handed is of the wrong shape, or null when it is right: at most 16 extensions, each without a dot. */
+export function pickFileProblem(options: unknown): string | null {
+    if (options === undefined) {
+        return null;
+    }
+
+    const extensions = typeof options === 'object' && options !== null ? (options as { extensions?: unknown }).extensions : null;
+
+    if (
+        extensions !== undefined &&
+        (!Array.isArray(extensions) ||
+            extensions.length > PICK_EXTENSIONS_MAX ||
+            !extensions.every((extension) => typeof extension === 'string' && PICK_EXTENSION.test(extension)))
+    ) {
+        return `pickFile: extensions are at most ${PICK_EXTENSIONS_MAX} of a few letters or digits without a dot, such as md`;
+    }
+
+    return null;
 }
 
 /* What an extension's `locales/<language>.json` holds: words, by key, nested as deep as it likes. */

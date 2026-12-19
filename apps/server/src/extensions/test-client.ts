@@ -4,7 +4,16 @@ import { parseExtensionActionInput, type ExtensionActionName } from '@ruimte/con
  * what the host holds or what the test scripted, and a hook reads the host as React draws. Held to the public types, so a
  * member the API gains and the fake lacks breaks the check rather than an author's test.
  */
-import { extensionWord, lazyComponentProblem, shortcutProblem } from '@ruimte/contracts/extension-client';
+import {
+    assertShape,
+    EXTENSION_FILE_MAX_BYTES,
+    extensionWord,
+    fileTooLargeMessage,
+    lazyComponentProblem,
+    pickFileProblem,
+    saveFileProblem,
+    shortcutProblem
+} from '@ruimte/contracts/extension-client';
 import { contextSelection } from '@ruimte/contracts/extension-context';
 import { NODE_ACCENT_COLORS } from '@ruimte/contracts/node-accents';
 import type * as PublicClient from '../../../../packages/extension/client';
@@ -659,6 +668,62 @@ export function clientApi(host: TestHost) {
                 host.notifications.push({ text, tone: options?.tone ?? 'neutral', ...(options?.action === undefined ? {} : { action: options.action.title }) });
             },
             pickFolder: async (initial?: string) => host.ask('folder', initial ?? '', host.answers.pickFolder ?? null),
+            saveFile: (file: { name: string; bytes: Uint8Array; mime: string }) => {
+                assertShape(saveFileProblem(file));
+
+                return host.settle('host.saveFile', [file], () => {
+                    if (file.bytes.length > EXTENSION_FILE_MAX_BYTES) {
+                        throw new Refused('limit', fileTooLargeMessage(file.name));
+                    }
+
+                    const answer = host.answers.saveFile;
+
+                    if (answer === undefined) {
+                        throw new Refused('unavailable', 'Saving a file needs the desktop app');
+                    }
+
+                    // What the extension changes in its array after the call is not what was saved, as on disk.
+                    const bytes = file.bytes.slice();
+                    const path = host.ask(
+                        'save',
+                        file.name,
+                        typeof answer === 'function' ? answer({ name: file.name, mime: file.mime, size: bytes.length }) : answer
+                    );
+
+                    if (path !== null) {
+                        host.saved.push({ name: file.name, mime: file.mime, bytes, path });
+                    }
+
+                    return path;
+                });
+            },
+            pickFile: (options?: { extensions?: string[] }) => {
+                assertShape(pickFileProblem(options));
+
+                const extensions = [...(options?.extensions ?? [])];
+
+                return host.settle('host.pickFile', options === undefined ? [] : [options], () => {
+                    const answer = host.answers.pickFile;
+
+                    if (answer === undefined) {
+                        throw new Refused('unavailable', 'Picking a file needs the desktop app');
+                    }
+
+                    const picked = typeof answer === 'function' ? answer({ extensions }) : answer;
+
+                    host.ask('file', extensions.join(', '), picked === null ? null : picked.name);
+
+                    if (picked === null) {
+                        return null;
+                    }
+
+                    if (picked.bytes.length > EXTENSION_FILE_MAX_BYTES) {
+                        throw new Refused('limit', fileTooLargeMessage(picked.name));
+                    }
+
+                    return { name: picked.name, bytes: picked.bytes.slice(), ...(picked.path === undefined ? {} : { path: picked.path }) };
+                });
+            },
             openSettings(): void {
                 host.opened.push({ kind: 'settings' });
             },

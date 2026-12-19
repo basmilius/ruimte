@@ -7,6 +7,9 @@ import {
     extensionCallPermission,
     extensionProjectPath,
     extensionWord,
+    pickFileProblem,
+    SAVE_FILE_NAME_MAX_BYTES,
+    saveFileProblem,
     wordsOver
 } from './extension-client.ts';
 
@@ -126,6 +129,62 @@ describe('the permission of each call', () => {
 
         expect(documented.length).toBeGreaterThan(5);
         expect(documented.filter((entry) => extensionCallPermission(entry.call) !== entry.documented)).toEqual([]);
+    });
+});
+
+describe('a file an extension saves or picks', () => {
+    const bytes = new Uint8Array([1, 2, 3]);
+
+    test('saves under a file name with a MIME type, bytes of any size', () => {
+        expect(saveFileProblem({ name: 'report.pdf', bytes, mime: 'application/pdf' })).toBeNull();
+        expect(saveFileProblem({ name: 'image (1).svg', bytes: new Uint8Array(), mime: 'image/svg+xml' })).toBeNull();
+    });
+
+    test('takes a name of up to 200 bytes in UTF-8, counted in bytes and not in characters', () => {
+        const file = (name: string) => ({ name, bytes, mime: 'text/plain' });
+
+        expect(SAVE_FILE_NAME_MAX_BYTES).toBe(200);
+        expect(saveFileProblem(file(`${'a'.repeat(196)}.txt`))).toBeNull();
+        expect(saveFileProblem(file(`${'a'.repeat(197)}.txt`))).toBe('saveFile: name is at most 200 bytes in UTF-8');
+        // Two bytes each: 98 of them and `.txt` make 200, one more makes 202 in 103 characters.
+        expect(saveFileProblem(file(`${'é'.repeat(98)}.txt`))).toBeNull();
+        expect(saveFileProblem(file(`${'é'.repeat(99)}.txt`))).toStartWith('saveFile: name ');
+        // Four bytes and two UTF-16 units each: 49 make 196 bytes in 98 units.
+        expect(saveFileProblem(file(`${'😀'.repeat(49)}.txt`))).toBeNull();
+        expect(saveFileProblem(file(`${'😀'.repeat(50)}.txt`))).toStartWith('saveFile: name ');
+    });
+
+    test.each([
+        [{ name: 'out/report.pdf', bytes, mime: 'application/pdf' }, 'name'],
+        [{ name: '..\\report.pdf', bytes, mime: 'application/pdf' }, 'name'],
+        [{ name: '..', bytes, mime: 'application/pdf' }, 'name'],
+        [{ name: ' ', bytes, mime: 'application/pdf' }, 'name'],
+        [{ name: 'a'.repeat(201), bytes, mime: 'application/pdf' }, 'name'],
+        [{ name: `${'é'.repeat(99)}.pdf`, bytes, mime: 'application/pdf' }, 'name'],
+        [{ name: 'report.pdf', bytes: [1, 2, 3], mime: 'application/pdf' }, 'bytes'],
+        [{ name: 'report.pdf', bytes: 'abc', mime: 'application/pdf' }, 'bytes'],
+        [{ name: 'report.pdf', bytes, mime: 'pdf' }, 'mime'],
+        [{ name: 'report.pdf', bytes }, 'mime'],
+        [null, 'name']
+    ])('refuses %p for its %s', (file, part) => {
+        expect(saveFileProblem(file)).toStartWith(`saveFile: ${part} `);
+    });
+
+    test('picks from extensions without a dot, or from any file', () => {
+        expect(pickFileProblem(undefined)).toBeNull();
+        expect(pickFileProblem({})).toBeNull();
+        expect(pickFileProblem({ extensions: ['md', 'PNG', 'tar7'] })).toBeNull();
+    });
+
+    test.each([
+        [null],
+        ['md'],
+        [{ extensions: 'md' }],
+        [{ extensions: ['.md'] }],
+        [{ extensions: ['m/d'] }],
+        [{ extensions: Array.from({ length: 17 }, () => 'md') }]
+    ])('refuses to pick with %p', (options) => {
+        expect(pickFileProblem(options)).toStartWith('pickFile: ');
     });
 });
 
