@@ -45,7 +45,8 @@ export const agentFeature = defineAgentFeature({
                 sessions,
                 lineage,
                 openedCount: (callerId) => openedAgentCount({ lineage, hiddenAgents: store.hiddenAgents, tasks, outbox, chats, sessions }, callerId),
-                accountsOff: (projectId, kind) => store.index.accountsOf(projectId)?.[kind]?.off ?? []
+                accountsOff: (projectId, kind) => store.index.accountsOf(projectId)?.[kind]?.off ?? [],
+                accounts: () => Object.entries(providers.accounts.snapshot().accounts).map(([id, entry]) => ({ id, kind: entry.kind, label: entry.label }))
             }),
             requests: chatRequests(chats),
             forks: { fork: (input, opener) => forkForAgent(forkDeps, input, opener) },

@@ -54,11 +54,15 @@ final class Overlay {
 
     /// Called when the person pauses, takes over or stops, with what an agent command answers from then on.
     var onInterrupt: ((AgentError) -> Void)?
+    var onEnd: (() -> Void)?
+    private(set) var spaceGeneration = 0
     private(set) var control = SessionControl()
     private let configPath: String
     private var config = OverlayConfig()
     private var window: NSWindow?
     private let stage = CALayer()
+    private let windowMask = CALayer()
+    private var cursorWindowID: CGWindowID?
     private let cursor = PhantomCursor()
     private var screen: NSScreen?
     /// Screen-local, y down; nil until the cursor first goes somewhere.
@@ -96,6 +100,8 @@ final class Overlay {
     init(configPath: String) {
         self.configPath = configPath
         stage.isGeometryFlipped = true
+        windowMask.backgroundColor = NSColor.black.cgColor
+        stage.mask = windowMask
         stage.addSublayer(cursor.layer)
         cursor.layer.isHidden = true
         menu.onTogglePause = { [weak self] in
@@ -109,6 +115,7 @@ final class Overlay {
         }
         NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.activeSpaceDidChangeNotification, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated {
+                self?.spaceGeneration += 1
                 self?.followSpace()
             }
         }
@@ -122,6 +129,14 @@ final class Overlay {
         NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
     }
 
+    private func reloadConfig() {
+        let fresh = OverlayConfig.load(from: configPath)
+        if config.language != fresh.language {
+            step = fresh.step(for: control.agentState, target: look.target)
+        }
+        config = fresh
+    }
+
     var refusal: AgentError? {
         control.refusal
     }
@@ -131,16 +146,16 @@ final class Overlay {
         control.clearStop()
     }
 
-    /// Starts the session, or keeps it going, on the screen of the point. In the background, `app` names the app
-    /// the agent works in; the cursor still shows where it acts, even over another app, so the work stays visible.
+    /// Starts the session, or keeps it going, on the screen of the point.
     func begin(near globalPoint: CGPoint?, background app: String?) {
         background = app
         endTask?.cancel()
+        endTask = nil
         holdTask?.cancel()
         takeover.reset()
         config = OverlayConfig.load(from: configPath)
         let anchor = globalPoint ?? cursorGlobalPoint ?? SyntheticInput.currentPointer()
-        guard let target = Geometry.screen(containingGlobal: anchor) else {
+        guard let target = Geometry.screen(containingGlobal: anchor) ?? NSScreen.main else {
             return
         }
         if window == nil {
@@ -150,7 +165,6 @@ final class Overlay {
             place(on: target)
         }
         window?.alphaValue = 1
-        window?.orderFrontRegardless()
         if !control.isActive {
             control.begin(at: now)
             hotkeys.register()
@@ -158,6 +172,8 @@ final class Overlay {
             installActivationObserver()
             let tick = Timer(timeInterval: 1, repeats: true) { [weak self] _ in
                 MainActor.assumeIsolated {
+                    self?.reloadConfig()
+                    self?.followSpace()
                     self?.refreshChrome()
                 }
             }
@@ -173,20 +189,37 @@ final class Overlay {
     func operating(in frame: CGRect?, pid: pid_t) {
         operatedFrame = frame
         operatedPid = pid
-        followSpace()
+        let target = frame.flatMap {
+            WindowStack.cursorTarget(pid: pid, frame: $0, in: WindowCapture.stack(includingOtherSpaces: true))
+        }
+        cursorWindowID = target?.id
+        placeCursor(above: target)
     }
 
-    /// The overlay is on every Space, but the cursor shows only on the one where the app the agent works in has a window,
-    /// so a person on another Space does not see it point at their own work.
+    /// Between actions only the original window can bring the cursor back, even if its app has other windows.
     private func followSpace() {
-        let hidden = operatedPid.map { !WindowStack.showsApp($0, in: WindowCapture.onScreenStack()) } ?? false
-        guard stage.isHidden != hidden else {
+        guard let cursorWindowID else {
             return
         }
+        let target = WindowCapture.onScreenStack().first {
+            $0.id == cursorWindowID && $0.pid == operatedPid && $0.layer == 0 && $0.alpha > 0
+        }
+        placeCursor(above: target)
+    }
+
+    /// Let the window server handle occlusion, including partial overlaps while a person drags a window.
+    /// Also clip the travel arc and click ring where the target ends.
+    private func placeCursor(above target: StackedWindow?) {
+        guard let window, let screen, let target, target.onScreen, control.isActive else {
+            window?.orderOut(nil)
+            return
+        }
+        let local = CGRect(origin: Geometry.local(target.frame.origin, on: screen), size: target.frame.size)
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        stage.isHidden = hidden
+        windowMask.frame = local
         CATransaction.commit()
+        window.order(.above, relativeTo: Int(target.id))
     }
 
     /// The app is about to come up by the agent's own doing, which is not the person bringing it forward.
@@ -208,7 +241,10 @@ final class Overlay {
         guard let personsApp, !personsApp.isTerminated else {
             return .left
         }
-        let sinceMouseDown = CGEventSource.secondsSinceLastEventType(.hidSystemState, eventType: .leftMouseDown)
+        let sinceMouseDown = min(
+            CGEventSource.secondsSinceLastEventType(.hidSystemState, eventType: .leftMouseDown),
+            CGEventSource.secondsSinceLastEventType(.hidSystemState, eventType: .rightMouseDown)
+        )
         let sinceKey = min(
             CGEventSource.secondsSinceLastEventType(.hidSystemState, eventType: .keyDown),
             CGEventSource.secondsSinceLastEventType(.hidSystemState, eventType: .flagsChanged)
@@ -228,6 +264,21 @@ final class Overlay {
             activationNote = nil
         }
         return activationNote
+    }
+
+    /// A locally verified sequence can advance faster than a glide can finish.
+    func point(at globalPoint: CGPoint) {
+        guard let screen else {
+            return
+        }
+        let target = Geometry.local(globalPoint, on: screen)
+        cursorPoint = target
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        cursor.layer.removeAnimation(forKey: "position")
+        cursor.layer.position = target
+        cursor.layer.isHidden = false
+        CATransaction.commit()
     }
 
     /// Moves the cursor to the target, showing `state` on the way; the real pointer stays put.
@@ -444,6 +495,7 @@ final class Overlay {
             let pid = activated?.processIdentifier
             let operatedName = activated?.localizedName ?? "the operated app"
             MainActor.assumeIsolated {
+                self?.followSpace()
                 guard let self, let pid, self.background != nil, pid == self.operatedPid else {
                     return
                 }
@@ -493,8 +545,6 @@ final class Overlay {
         guard control.isActive, screen != nil else {
             return
         }
-        // Once a second as well: the app can move its window to another Space without the person switching.
-        followSpace()
         handBackIfQuiet()
         let shown = control.shownState
         let time = SessionControl.clock(control.elapsed(at: now))
@@ -524,12 +574,14 @@ final class Overlay {
     }
 
     private func endSession() {
+        onEnd?()
         if control.isActive {
             control.end(at: now)
         }
         for task in [holdTask, idleTask, endTask] {
             task?.cancel()
         }
+        endTask = nil
         tick?.invalidate()
         tick = nil
         hotkeys.unregister()
@@ -543,7 +595,9 @@ final class Overlay {
         activationObserver = nil
         background = nil
         operatedPid = nil
-        followSpace()
+        activationGrace = 0
+        operatedFrame = nil
+        cursorWindowID = nil
         menu.hide()
         look = ActionLook(state: .idle)
         cursorPoint = nil
@@ -571,8 +625,8 @@ final class Overlay {
         window.hasShadow = false
         window.ignoresMouseEvents = true
         window.isReleasedWhenClosed = false
-        window.level = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.assistiveTechHighWindow)))
-        window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
+        window.level = .normal
+        window.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary, .stationary, .ignoresCycle]
         window.sharingType = .none
         let root = NSView()
         root.wantsLayer = true

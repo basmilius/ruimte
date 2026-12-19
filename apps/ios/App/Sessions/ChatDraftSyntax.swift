@@ -136,7 +136,8 @@ enum ChatDraftSyntax {
                 let range = NSRange(location: match.range.location, length: match.range.length - trimmed)
                 guard !code.contains(where: { NSIntersectionRange($0, range).length > 0 }) else { return nil }
                 let cli = source.substring(with: match.range(at: 2))
-                return ChatDraftToken(range: range, value: cli + "/" + id, kind: source.substring(with: match.range(at: 1)))
+                return ChatDraftToken(
+                    range: range, value: cli + "/" + id, kind: source.substring(with: match.range(at: 1)))
             }
     }
 
@@ -154,6 +155,21 @@ enum ChatDraftSyntax {
         return tokens(in: text, mentions: [], skills: [], references: references).map(\.value).filter {
             seen.insert($0).inserted
         }
+    }
+
+    /// `text` with each `#name` of `sent`, by id, spelled under the title its reference has in `current`.
+    static func renaming(_ text: String, from sent: [String: String], to current: [ChatDraftReference]) -> String {
+        let renamed = current.filter { sent[$0.id] != nil && sent[$0.id] != $0.title && !$0.title.isEmpty }
+        guard !renamed.isEmpty else { return text }
+        let titles = Dictionary(renamed.map { ($0.id, $0.title) }) { first, _ in first }
+        // Every sent name takes part, so a renamed one never matches inside a longer name that kept its own.
+        let names = sent.map { ChatDraftReference(id: $0.key, title: $0.value) }
+        let result = NSMutableString(string: text)
+        for token in tokens(in: text, mentions: [], skills: [], references: names).reversed() {
+            guard let title = titles[token.value] else { continue }
+            result.replaceCharacters(in: token.range, with: "#" + title)
+        }
+        return result as String
     }
 
     /// `text` with a `#name` in front for each picked reference it no longer spells, so a chat attached beside the

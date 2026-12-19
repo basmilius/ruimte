@@ -6,7 +6,7 @@ export interface EditorModelPrice {
 }
 
 /* The catalog has no prices for Grok or Gemini; their economy variants are the fallback there. */
-const ECONOMY_MODELS = /(?:^|[-.])(?:haiku|luna|mini|flash)(?:[-.]|$)|build-fast/i;
+const ECONOMY_MODELS = /(?:^|[-.])(?:haiku|luna|mini|flash|helium)(?:[-.]|$)|build-fast/i;
 
 function priceOf(model: ModelInfo, table: Readonly<Record<string, EditorModelPrice>>): number {
     const price = table[model.slug];

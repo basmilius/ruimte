@@ -1,9 +1,11 @@
-import { Button, Pill } from '@adecore/ui';
+import { Button, FormError, Pill } from '@adecore/ui';
 import { SettingsRow } from '@adecore/ui/settings';
 import type { ComputerGrant } from '@ruimte/contracts';
 import clsx from 'clsx';
+import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { COMPUTER_GRANTS, setupLine, type ComputerSetup, type GrantState } from '@/computer/setup';
+import { desktop } from '@/desktop/bridge';
 
 const PHASE_DOTS: Record<ComputerSetup['phase'], string> = {
     unknown: 'bg-text-faint',
@@ -39,11 +41,41 @@ interface GrantRowsProps {
     onOpen(grant: ComputerGrant): void;
 }
 
-/* A row per permission the helper needs, with where it stands and, on this Mac, the pane that grants it. */
+function ComputerUseHelper({ reveal }: { reveal: () => Promise<boolean> }) {
+    const { t } = useTranslation('settings');
+    const [failed, setFailed] = useState(false);
+    const name = import.meta.env.DEV ? 'Ruimte Computer Use Dev' : 'Ruimte Computer Use';
+
+    const show = async (): Promise<void> => {
+        try {
+            setFailed(!(await reveal()));
+        } catch {
+            setFailed(true);
+        }
+    };
+
+    return (
+        <SettingsRow
+            label={name}
+            description={t('computer.helper.description')}
+            control={
+                <Button variant="secondary" onClick={() => void show()}>
+                    {t('computer.helper.reveal')}
+                </Button>
+            }
+        >
+            {failed && <FormError>{t('computer.helper.failed', { name })}</FormError>}
+        </SettingsRow>
+    );
+}
+
 export function GrantRows({ setup, local, busy, searchable = false, onOpen }: GrantRowsProps) {
     const { t } = useTranslation('settings');
-    return COMPUTER_GRANTS.map((grant) => {
+    const reveal = local && setup.phase === 'grants' ? desktop()?.revealComputerUse : undefined;
+
+    const rows = COMPUTER_GRANTS.map((grant) => {
         const state: GrantState = setup[grant];
+
         return (
             <SettingsRow
                 key={grant}
@@ -65,4 +97,11 @@ export function GrantRows({ setup, local, busy, searchable = false, onOpen }: Gr
             />
         );
     });
+
+    return (
+        <>
+            {rows}
+            {reveal && <ComputerUseHelper reveal={reveal} />}
+        </>
+    );
 }

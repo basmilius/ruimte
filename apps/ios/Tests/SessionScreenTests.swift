@@ -63,13 +63,15 @@ final class SessionScreenTests: XCTestCase {
         model.draft = "Keep this draft"
         await model.addAttachment(data: Data("file".utf8), name: "note.txt", mime: "text/plain")
         await model.send()
-        XCTAssertEqual(model.draft, "Keep this draft")
+        // The attachment stands in the draft as a pill at the caret.
+        let kept = "\(ChatAttachmentText.object) Keep this draft"
+        XCTAssertEqual(model.draft, kept)
         XCTAssertEqual(model.attachments.count, 1)
         XCTAssertNotNil(model.sendProblem)
         XCTAssertTrue(model.sendUncertain)
         await model.composition.flush()
         let restored = ChatModel(client: client, chatID: id, draftRoot: root)
-        XCTAssertEqual(restored.draft, "Keep this draft")
+        XCTAssertEqual(restored.draft, kept)
         XCTAssertEqual(restored.attachments.count, 1)
     }
 
@@ -169,7 +171,7 @@ final class SessionScreenTests: XCTestCase {
     }
 }
 
-private final class InvalidationFlag: Sendable {
+final class InvalidationFlag: Sendable {
     private let state = Mutex(false)
     var raised: Bool {
         get { state.withLock { $0 } }

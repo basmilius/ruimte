@@ -44,10 +44,36 @@ function inheritedAccount(call: AgentCall, kind: AgentKind, projectId: string): 
 const ACCOUNT_TOKEN =
     /(?<=^|[\s([{"'“‘])@(?:account:([a-z0-9][a-z0-9-]*)\/([a-z][a-z0-9_-]{0,63})(?![a-z0-9_-])|model:([a-z0-9][a-z0-9-]*):([a-z][a-z0-9_-]{0,63})\/)/g;
 
-/* The CLIs a person named this account for with either token, in the messages of their own turns of the calling chat. */
+/* The label of an account as a whole phrase in any case, so "Claude Two" names it and "Claude Twofold" does not. */
+function labelPattern(label: string): RegExp {
+    const escaped = label.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+    return new RegExp(`(?<![\\p{L}\\p{N}_])${escaped}(?![\\p{L}\\p{N}_])`, 'iu');
+}
+
+/* The id of the account a call means: its id as given, else the one account of the child's CLI with that label in any case. */
+function accountId(call: AgentCall, kind: AgentKind, account: string): string {
+    const entries = call.host.starts.accounts?.() ?? [];
+
+    if (entries.some((entry) => entry.id === account)) {
+        return account;
+    }
+
+    const wanted = account.trim().toLocaleLowerCase();
+    const labeled = entries.filter((entry) => entry.kind === kind && entry.label?.trim().toLocaleLowerCase() === wanted);
+
+    return labeled.length === 1 ? labeled[0]!.id : account;
+}
+
+/*
+ * The CLIs a person named this account for, in the messages of their own turns of the calling chat: with either
+ * token, or with the account's label in plain words.
+ */
 async function accountNamedFor(call: AgentCall, account: string): Promise<Set<string>> {
     const items = (await call.host.chatThreads?.items(call.caller)) ?? [];
     const agentTurns = new Set(items.flatMap((item) => (item.kind === 'turn' && item.origin === 'agent' ? [item.id] : [])));
+    const entry = call.host.starts.accounts?.().find((candidate) => candidate.id === account) ?? null;
+    const label = entry?.label?.trim() ? labelPattern(entry.label) : null;
     const clis = new Set<string>();
 
     for (const item of items) {
@@ -60,34 +86,42 @@ async function accountNamedFor(call: AgentCall, account: string): Promise<Set<st
                 clis.add((found[1] ?? found[3])!);
             }
         }
+
+        if (entry !== null && label?.test(item.text)) {
+            clis.add(entry.kind);
+        }
     }
 
     return clis;
 }
 
 /*
- * The account a call names for a child, or the inherited one when it names none. An agent may pass on
- * only an account a person spelled in its own chat, for the CLI the child runs, on this machine, and
- * one the project offers.
+ * The account a call names for a child, by id or label, or the inherited one when it names none. An agent
+ * may pass on only an account a person named in its own chat, for the CLI the child runs, on this machine,
+ * and one the project offers.
  */
 export async function namedAccount(
     call: AgentCall,
     kind: AgentKind,
     projectId: string,
-    account: string | null | undefined,
+    asked: string | null | undefined,
     machine: string | null | undefined
 ): Promise<string | undefined> {
-    if (account == null) {
+    if (asked == null) {
         return inheritedAccount(call, kind, projectId);
     }
     if (machine != null) {
         throw new ToolRefusal('account-elsewhere', `account names an account of this machine, and the agent runs on ${machine}; leave account out`);
     }
 
+    const account = accountId(call, kind, asked);
     const named = await accountNamedFor(call, account);
 
     if (named.size === 0) {
-        throw new ToolRefusal('account-not-named', `account takes only an account a person named in this chat as @account:<cli>/${account}; leave account out`);
+        throw new ToolRefusal(
+            'account-not-named',
+            `account takes only an account a person named in this chat, by its name or as @account:<cli>/${account}; leave account out`
+        );
     }
     if (!named.has(kind)) {
         throw new ToolRefusal('account-other-cli', `${account} was named for ${[...named].join(', ')}, and the agent runs ${kind}`);

@@ -1667,6 +1667,11 @@
             "unknown": "Checking…"
         },
         "open": "Open System Settings",
+        "helper": {
+            "description": "If this app isn't listed in System Settings, drag it from Finder into the permissions list.",
+            "reveal": "Show in Finder",
+            "failed": "Couldn't show {{name}} in Finder."
+        },
         "restartNote": "Screen Recording takes effect when you return to this window.",
         "checkAgain": "Check again",
         "remote": "Allow these on {{machine}} itself, in System Settings > Privacy & Security.",

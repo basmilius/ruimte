@@ -102,7 +102,41 @@ export const MACHINE_ACTIONS = {
             within: computerElement.nullish().describe('Only this element of the last state and what is inside it'),
             ...computerStateCut
         }),
-        output: computerState
+        output: computerState.extend({
+            sequence: z.object({ reference: z.string().min(1), elements: z.array(computerElement) }).optional()
+        })
+    },
+    'computer.sequence': {
+        title: 'Fill text fields in an app',
+        description: 'Sets up to five text fields from one inspected window and checks each change before continuing.',
+        effect: 'external',
+        domain: 'machine',
+        actors: AGENT,
+        input: z.strictObject({
+            app: z.string().min(1),
+            reference: z.string().min(1).max(256),
+            steps: z
+                .array(
+                    z.strictObject({
+                        element: z.number().int().min(0).max(1_000_000),
+                        value: z
+                            .string()
+                            .max(500)
+                            .refine((value) => !/\p{Cc}/u.test(value), 'A value cannot contain control characters')
+                    })
+                )
+                .min(1)
+                .max(5)
+                .refine((steps) => new Set(steps.map((step) => step.element)).size === steps.length, 'Use each element only once')
+        }),
+        output: z.object({
+            confirmed: z.array(computerElement),
+            uncertain: computerElement.nullable(),
+            skipped: z.array(computerElement),
+            reason: z.string().nullable(),
+            state: computerState.nullable(),
+            stateError: z.string().nullable()
+        })
     },
     'computer.read': {
         title: 'Read an element of an app',

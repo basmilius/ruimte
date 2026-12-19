@@ -24,7 +24,7 @@ function providers(...installed: string[]): AssistProviders {
 describe('the default editor model', () => {
     test.each([
         [['claude', 'codex', 'grok', 'agy'], 'claude', 'claude-haiku-5-5'],
-        [['agy'], 'antigravity', 'gemini-3.8-flash']
+        [['agy'], 'antigravity', 'gemini-helium']
     ] as const)('uses the cheapest model of the first installed provider in %j', async (installed, kind, model) => {
         const result = await selectAssistAgent(providers(...installed));
         expect(result.provider.kind).toBe(kind);
