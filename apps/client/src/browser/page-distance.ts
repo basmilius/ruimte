@@ -12,6 +12,8 @@ export interface PageDistance {
     onCanvas: boolean;
     /* The node has the keyboard (`bodyFocusId`). */
     active: boolean;
+    /* A recording shows the page, from the moment it starts until it ends: a hidden guest gives no frames. */
+    recording: boolean;
     /* A pinch, a pan or a drag is under way. */
     gesturing: boolean;
     /* The page already went far, or is on its way there. */
@@ -28,11 +30,11 @@ export interface PageDistance {
  * would otherwise be drawn.
  *
  * The active page stays live: someone typing in it who zooms out for a moment keeps what they were
- * filling in. Back on the line or closer, a page comes back at once; past it, it goes only once the
+ * filling in. So does a page that is being recorded, which Chromium would otherwise give no frames of. Back on the line or closer, a page comes back at once; past it, it goes only once the
  * camera rested there for `FAR_AFTER_MS` with no gesture running.
  */
 export function pageFar(page: PageDistance): boolean {
-    if (!page.onCanvas || page.maximized || page.active || rendersAtZoom(page.distance, page.zoom)) {
+    if (!page.onCanvas || page.maximized || page.active || page.recording || rendersAtZoom(page.distance, page.zoom)) {
         return false;
     }
     if (page.wasFar) {

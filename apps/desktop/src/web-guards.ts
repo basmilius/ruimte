@@ -78,7 +78,9 @@ export function allowGuestPermission(permission: string): boolean {
 /*
  * What the app's own page uses: notifications for agents, reading and writing the clipboard, full screen
  * from the menu, and the microphone for dictation and Voice (`media`, audio alone). A screen capture
- * reaches Electron as `display-capture` or as `media` with video.
+ * reaches Electron as `display-capture` or as `media` with video. `display-capture` is only for a window
+ * that armed a capture (`page-capture.ts`), whose display media handler then answers with that window or
+ * a guest it hosts and nothing else; `media` with video stays refused, so no camera ever turns on.
  */
 const APP_PERMISSIONS: ReadonlySet<string> = new Set(['notifications', 'clipboard-read', 'clipboard-sanitized-write', 'fullscreen']);
 
@@ -87,11 +89,16 @@ interface AppPermissionAsk {
     /* Whether the asking page is the main frame of one of the app's windows; a subframe (a visual, an extension's frame) never is. */
     readonly appMainFrame: boolean;
     readonly mediaTypes: readonly string[];
+    /* Whether that window holds a capture grant it has not used yet. */
+    readonly armedCapture: boolean;
 }
 
 export function allowAppPermission(ask: AppPermissionAsk): boolean {
     if (!ask.appMainFrame) {
         return false;
+    }
+    if (ask.permission === 'display-capture') {
+        return ask.armedCapture;
     }
     if (ask.permission === 'media') {
         return ask.mediaTypes.length === 1 && ask.mediaTypes[0] === 'audio';

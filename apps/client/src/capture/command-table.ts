@@ -1,0 +1,30 @@
+import { Camera, Square, Video } from 'lucide-react';
+import { type CommandSpec } from '@/commands/types';
+
+/*
+ * Record and Take picture open the picker; while a recording runs, Record's key stops it, so one key
+ * starts and ends a clip. The rows sit in the View menu, so a page that holds the keyboard still has them.
+ */
+export const CAPTURE_COMMANDS = {
+    'capture-record': {
+        key: 'captureRecord',
+        icon: Video,
+        binds: 'workspace',
+        palette: true,
+        menu: { menu: 'view', group: 'capture', order: 10, when: (context) => context.capture.video, enabled: (context) => !context.capture.recording }
+    },
+    'capture-picture': {
+        key: 'capturePicture',
+        icon: Camera,
+        binds: 'workspace',
+        palette: true,
+        menu: { menu: 'view', group: 'capture', order: 20, when: (context) => context.capture.photo }
+    },
+    'capture-stop': {
+        key: 'captureStop',
+        icon: Square,
+        keyOf: 'capture-record',
+        palette: true,
+        menu: { menu: 'view', group: 'capture', order: 30, when: (context) => context.capture.video, enabled: (context) => context.capture.recording }
+    }
+} satisfies Record<string, CommandSpec>;

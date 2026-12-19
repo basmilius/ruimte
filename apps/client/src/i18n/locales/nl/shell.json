@@ -956,7 +956,10 @@
             "attentionQueue": "Aandachtswachtrij openen",
             "chatTextLarger": "Grotere chattekst",
             "chatTextSmaller": "Kleinere chattekst",
-            "chatTextReset": "Standaard chattekstgrootte"
+            "chatTextReset": "Standaard chattekstgrootte",
+            "captureRecord": "Ruimte opnemen",
+            "capturePicture": "Foto van Ruimte maken",
+            "captureStop": "Opname stoppen"
         },
         "sections": {
             "recent": "Recent",
@@ -1320,7 +1323,10 @@
         "attentionQueue": "Aandachtswachtrij",
         "chatTextLarger": "Grotere chattekst",
         "chatTextSmaller": "Kleinere chattekst",
-        "chatTextReset": "Standaard chattekstgrootte"
+        "chatTextReset": "Standaard chattekstgrootte",
+        "captureRecord": "Opnemen…",
+        "capturePicture": "Foto maken…",
+        "captureStop": "Opname stoppen"
     },
     "addToMachine": {
         "title": "Toevoegen aan een andere machine",
@@ -1482,5 +1488,69 @@
             "body_other": "{{extension}} vraagt om ze te verwijderen."
         },
         "stopRun": "{{title}} stoppen"
+    },
+    "capture": {
+        "rail": {
+            "open": "Foto of opname",
+            "starting": "Opname start",
+            "saving": "Opname wordt opgeslagen",
+            "stop": "Opname stoppen",
+            "recording": "Opname van {{label}}, {{time}}"
+        },
+        "picker": {
+            "label": "Kies wat je vastlegt",
+            "kind": "Foto of opname",
+            "photo": "Foto",
+            "video": "Opname",
+            "hint": "Wijs het venster, een weergave of een node aan. Klik of druk op Enter om te bevestigen, Escape om te annuleren.",
+            "hintPreset": "Druk op Enter of klik om te bevestigen, Escape om te annuleren.",
+            "takePicture": "Foto maken",
+            "startRecording": "Opname starten",
+            "pointElsewhere": "Iets anders aanwijzen",
+            "window": "Dit venster",
+            "zoomHint": "Deze node staat kleiner dan zijn eigen maat, dus een opname wordt zachter. Zoom in of maximaliseer hem voor een scherpere video.",
+            "coveredHint": "Wat over deze node ligt, zoals een andere node of een menu, komt ook in beeld.",
+            "videoUnavailable": "Opnemen vraagt een nieuwere versie van de desktopapp."
+        },
+        "notice": {
+            "pictureCopied": "Foto gekopieerd",
+            "pictureSaved": "Foto opgeslagen",
+            "recordingCopied": "Opname gekopieerd",
+            "recordingSaved": "Opname opgeslagen",
+            "showInFinder": "Toon in Finder",
+            "showInFolder": "Toon in map",
+            "saveAs": "Opslaan als…",
+            "unsaved": "Opname niet opgeslagen",
+            "unsavedHint": "Het bestand kon niet worden geschreven. De opname blijft bewaard tot je het opnieuw probeert of hem weggooit.",
+            "discard": "Weggooien",
+            "pictureFailed": "Foto maken lukte niet",
+            "recordFailed": "Opname starten lukte niet",
+            "saveFailed": "Opname opslaan lukte niet",
+            "endedBecause": "Opname gestopt: {{reason}}",
+            "lost": "Opname verloren",
+            "closeHeld": "Er loopt nog een opname",
+            "closeHeldUnsaved": "Een opname is nog niet opgeslagen",
+            "closeHeldHint": "Ruimte hield dit venster open zodat de opname niet verloren gaat.",
+            "stopAndClose": "Stoppen en sluiten",
+            "discardAndClose": "Weggooien en sluiten"
+        },
+        "problem": {
+            "busy": "Er loopt al een opname van dit venster, of er wacht er een om opgeslagen te worden.",
+            "noVideo": "Wat je koos gaf geen beeld om op te nemen.",
+            "noFrames": "Wat je koos tekende niets, dus er was niets om op te nemen.",
+            "unsupported": "Deze desktopapp kan dit niet opnemen. Werk Ruimte bij en probeer het opnieuw.",
+            "encoderFailed": "Deze computer kon de video niet coderen.",
+            "timeLimit": "de grens van 5 minuten is bereikt",
+            "memoryLimit": "de opname bereikte het maximum dat in het geheugen mag staan",
+            "sourceEnded": "wat werd opgenomen leverde geen beelden meer",
+            "sourceGone": "wat werd opgenomen is gesloten",
+            "sourceHidden": "wat werd opgenomen staat niet meer in beeld",
+            "saveFailed": "Het bestand kon niet in Downloads worden geschreven.",
+            "notOnScreen": "Wat je koos staat niet in beeld. Breng het in beeld en probeer het opnieuw.",
+            "refused": "De desktopapp stond deze opname niet toe. Probeer het opnieuw.",
+            "notDrawn": "macOS tekende het venster niet. Haal het naar voren en probeer het opnieuw.",
+            "notKept": "De foto kon niet gekopieerd of opgeslagen worden.",
+            "notHeld": "Dit bestand wordt niet meer vastgehouden. Kopieer het via Toon in Finder."
+        }
     }
 }

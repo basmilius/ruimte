@@ -2,6 +2,7 @@ import { UsageLimitsCard } from '@adecore/agents-react/usage';
 import { IconButton, WorkspaceRail, WorkspaceRailSeparator, WorkspaceRailSpacer } from '@adecore/ui';
 import { ArrowDownToLine, ChartNoAxesColumn, RotateCw, Search, Settings } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
+import { CaptureButton } from '@/capture/CaptureButton';
 import { desktop, hasOverlayControls } from '@/desktop/bridge';
 import { LaunchChip } from '@/launches/LaunchChip';
 import { askMachineUpdateAgain, showsPendingRestart } from '@/machine-ui/machine-update';
@@ -49,12 +50,10 @@ export function ShellRail() {
                 active={paletteOpen}
                 onClick={() => useUi.getState().setPaletteOpen(true)}
             />
-            {!scratch && (
-                <>
-                    <WorkspaceRailSeparator />
-                    <LaunchChip />
-                </>
-            )}
+            <WorkspaceRailSeparator />
+            {!scratch && <LaunchChip />}
+            {/* A picture or recording of this window is no matter of the project, so the Chats project has it too. */}
+            <CaptureButton />
             {hasPanelButtons && (
                 <>
                     <WorkspaceRailSeparator />

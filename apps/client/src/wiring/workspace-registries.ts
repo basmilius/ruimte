@@ -1,3 +1,4 @@
+import { installCapture } from '@/capture/install';
 import { InlineEditFeature } from '@/editor-ai/inline-edit';
 import { provideInlineEdit } from '@/language/ruimte-editor-language';
 import { installPanels } from '@/wiring/panels';
@@ -18,6 +19,7 @@ export function installWorkspaceRegistries(): void {
     }
     installed = true;
     provideInlineEdit((language) => new InlineEditFeature(language));
+    installCapture();
     installPanels();
     installWorkspaceEffects();
     installWorkspaceDialogs();

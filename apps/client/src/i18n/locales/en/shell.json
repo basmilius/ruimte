@@ -956,7 +956,10 @@
             "attentionQueue": "Open attention queue",
             "chatTextLarger": "Larger Chat Text",
             "chatTextSmaller": "Smaller Chat Text",
-            "chatTextReset": "Default Chat Text Size"
+            "chatTextReset": "Default Chat Text Size",
+            "captureRecord": "Record Ruimte",
+            "capturePicture": "Take a picture of Ruimte",
+            "captureStop": "Stop recording"
         },
         "sections": {
             "recent": "Recent",
@@ -1320,7 +1323,10 @@
         "attentionQueue": "Attention Queue",
         "chatTextLarger": "Larger Chat Text",
         "chatTextSmaller": "Smaller Chat Text",
-        "chatTextReset": "Default Chat Text Size"
+        "chatTextReset": "Default Chat Text Size",
+        "captureRecord": "Record…",
+        "capturePicture": "Take Picture…",
+        "captureStop": "Stop Recording"
     },
     "addToMachine": {
         "title": "Add to another machine",
@@ -1482,5 +1488,69 @@
             "body_other": "{{extension}} asks to remove them."
         },
         "stopRun": "Stop {{title}}"
+    },
+    "capture": {
+        "rail": {
+            "open": "Picture or recording",
+            "starting": "Starting recording",
+            "saving": "Saving recording",
+            "stop": "Stop recording",
+            "recording": "Recording {{label}}, {{time}}"
+        },
+        "picker": {
+            "label": "Choose what to capture",
+            "kind": "Picture or recording",
+            "photo": "Picture",
+            "video": "Recording",
+            "hint": "Point at the window, a view or a node. Click or press Enter to confirm, Escape to cancel.",
+            "hintPreset": "Press Enter or click to confirm, Escape to cancel.",
+            "takePicture": "Take picture",
+            "startRecording": "Start recording",
+            "pointElsewhere": "Point at something else",
+            "window": "This window",
+            "zoomHint": "This node is drawn smaller than its own size, so a recording is softer. Zoom in or maximize it for a sharper video.",
+            "coveredHint": "Whatever lies over this node, such as another node or a menu, shows too.",
+            "videoUnavailable": "Recording needs a newer version of the desktop app."
+        },
+        "notice": {
+            "pictureCopied": "Picture copied",
+            "pictureSaved": "Picture saved",
+            "recordingCopied": "Recording copied",
+            "recordingSaved": "Recording saved",
+            "showInFinder": "Show in Finder",
+            "showInFolder": "Show in folder",
+            "saveAs": "Save as…",
+            "unsaved": "Recording not saved",
+            "unsavedHint": "The file could not be written. The recording is kept until you try again or discard it.",
+            "discard": "Discard",
+            "pictureFailed": "Could not take the picture",
+            "recordFailed": "Could not start the recording",
+            "saveFailed": "Could not save the recording",
+            "endedBecause": "Recording stopped: {{reason}}",
+            "lost": "Recording lost",
+            "closeHeld": "A recording is still running",
+            "closeHeldUnsaved": "A recording is not saved yet",
+            "closeHeldHint": "Ruimte kept this window open so the recording is not lost.",
+            "stopAndClose": "Stop and close",
+            "discardAndClose": "Discard and close"
+        },
+        "problem": {
+            "busy": "Another recording of this window is running or waits to be saved.",
+            "noVideo": "What was chosen gave no picture to record.",
+            "noFrames": "What was chosen drew nothing, so there was nothing to record.",
+            "unsupported": "This desktop app cannot record this. Update Ruimte and try again.",
+            "encoderFailed": "This computer could not encode the video.",
+            "timeLimit": "it reached the limit of 5 minutes",
+            "memoryLimit": "it reached the most a recording may hold in memory",
+            "sourceEnded": "what it recorded stopped giving frames",
+            "sourceGone": "what it recorded was closed",
+            "sourceHidden": "what it recorded is no longer on screen",
+            "saveFailed": "The file could not be written into Downloads.",
+            "notOnScreen": "What was chosen is not on screen. Bring it into view and try again.",
+            "refused": "The desktop app did not allow this recording. Try again.",
+            "notDrawn": "macOS did not draw the window. Bring it to the front and try again.",
+            "notKept": "The picture could not be copied or saved.",
+            "notHeld": "This file is no longer held. Use Show in Finder to copy it."
+        }
     }
 }

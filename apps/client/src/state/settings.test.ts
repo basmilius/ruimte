@@ -15,11 +15,21 @@ test.each([
     ['voiceConfirmDestructiveActions', true],
     ['keepAwakeOnBattery', false],
     ['onboardingSeen', false],
-    ['onboardingIntroSeen', false]
+    ['onboardingIntroSeen', false],
+    ['capturePointer', true],
+    ['captureCopyAfter', true]
 ] as const)('%s is %p until a person flips it, and nothing but a boolean flips it', (key, fallback) => {
     expect(settingsFrom({ accent: 'blue' })[key]).toBe(fallback);
     expect(settingsFrom({ [key]: !fallback })[key]).toBe(!fallback);
     expect(settingsFrom({ [key]: fallback ? 0 : 'yes' } as Partial<Settings>)[key]).toBe(fallback);
+});
+
+test('a recording runs at 60 frames a second until a person picks 24 or 30, and any other rate reads as 60', () => {
+    expect(settingsFrom({}).captureFps).toBe(60);
+    expect(settingsFrom({ captureFps: 24 }).captureFps).toBe(24);
+    expect(settingsFrom({ captureFps: 30 }).captureFps).toBe(30);
+    expect(settingsFrom({ captureFps: 120 } as unknown as Partial<Settings>).captureFps).toBe(60);
+    expect(settingsFrom({ captureFps: '30' } as unknown as Partial<Settings>).captureFps).toBe(60);
 });
 
 /* A value a newer or an older client stored falls back, never reaches the surface that reads it. */
@@ -34,7 +44,8 @@ test.each([
     ['sidebarNodeSort', 'canvas', 'status', 'size'],
     ['sidebarNodeSortThen', 'recent', 'name', 'size'],
     ['sidebarScope', 'current', 'all-open', 'all'],
-    ['terminalFont', 'editor', 'fira', 'comic']
+    ['terminalFont', 'editor', 'fira', 'comic'],
+    ['captureScale', 'screen', 'standard', 'retina']
 ] as const)('%s starts on %p, keeps %p and reads %p as the start', (key, fallback, valid, unknown) => {
     expect(settingsFrom({})[key]).toBe(fallback);
     expect(settingsFrom({ [key]: valid } as Partial<Settings>)[key]).toBe(valid);

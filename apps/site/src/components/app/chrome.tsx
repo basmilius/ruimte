@@ -1,6 +1,7 @@
 'use client';
 
 import {
+    Aperture,
     ChartNoAxesColumn,
     ChevronDown,
     CircleCheck,
@@ -215,15 +216,19 @@ function RailSeparator() {
 }
 
 /**
- * `shell/ShellRail.tsx`: search, the launches, the panels and Routines, and at the foot Usage and Settings.
- * An extension's panel gets a toggle in a group of its own, after Routines (`PanelControls.tsx`).
+ * `shell/ShellRail.tsx`: search, the launches, the capture button, the panels and Routines, and at the foot
+ * Usage and Settings. An extension's panel gets a toggle in a group of its own, after Routines
+ * (`PanelControls.tsx`). `capture` is the capture button while its picker is open (`open`) or while a view
+ * or node is recorded (the time, under a red dot, `capture/CaptureButton.tsx`).
  */
 export function Rail({
     panel,
-    extension
+    extension,
+    capture
 }: {
     readonly panel?: RailPanel;
     readonly extension?: { readonly icon: LucideIcon; readonly open: boolean; readonly badge?: string };
+    readonly capture?: 'open' | { readonly time: string };
 }) {
     // `.ade-workspace[data-side-panel] > .ade-workspace-rail`: an open panel gets a line between it and the rail.
     const panelOpen = panel !== undefined || extension?.open === true;
@@ -235,6 +240,14 @@ export function Rail({
             <IconButton icon={Search} />
             <span className="mt-[3px] mb-1 h-px w-5 shrink-0 bg-border" />
             <IconButton icon={Play} />
+            {typeof capture === 'object' ? (
+                <span className="flex w-10 shrink-0 flex-col items-center gap-0.5 rounded-md py-1 text-xs text-text">
+                    <span className="size-2 rounded-full bg-status-error" />
+                    <span className="tabular-nums">{capture.time}</span>
+                </span>
+            ) : (
+                <IconButton icon={Aperture} active={capture === 'open'} />
+            )}
             <RailSeparator />
             <IconButton icon={Folder} active={panel === 'files'} />
             <IconButton icon={GitBranch} active={panel === 'git'} />

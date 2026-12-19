@@ -3,6 +3,7 @@ import { BrowserContextMenu } from '@/browser/BrowserContextMenu';
 import { createGuestCanvasInput } from '@/browser/guest-canvas-input';
 import { oncePerFrame } from '@/browser/once-per-frame';
 import { belowSinceOf, pageFar, wakeAt } from '@/browser/page-distance';
+import { canvasPagePlace, maximizedPageHeight, TOOLBAR_PX } from '@/browser/page-place';
 import { pageSnapshots, usePageSnapshots } from '@/browser/page-snapshots';
 import { pageClipPath, type PageHole } from '@/canvas-model/page-clip';
 import { RENDER_DISTANCE_ZOOM, rendersAtZoom } from '@/canvas-model/render-distance';
@@ -17,10 +18,6 @@ import { useSettings } from '@/state/settings';
 import { isSpaceDown, subscribeSpacePan } from '@/surface/canvas/space-pan';
 import { nodesOverBrowsers } from '@/surface/canvas/stacking';
 import { focusCellOfView, watchGuestFocus } from '@/surface/guest-focus';
-
-// The browser toolbar sits under the frame's header, both above the page.
-const TOOLBAR_PX = 37;
-const NODE_BORDER_PX = 1;
 
 /*
  * The open view a page belongs to, and whether it stands on its canvas. The live canvases are asked
@@ -201,6 +198,7 @@ function DesktopWebviewParking() {
             for (const { key, host, clip, nodeId, view, cell } of pages) {
                 wantsFar.set(key, false);
                 if (view === null || cell === null) {
+                    pageSnapshots.placed(key, null);
                     inputs.get(key)?.end();
                     tellCanvas(key, false, false);
                     // Both boxes are hidden here; a child marked visible would still show through a parent marked hidden.
@@ -219,6 +217,7 @@ function DesktopWebviewParking() {
 
                 // A view of its own is one page over the whole cell; there is no canvas under it.
                 if (!view.onCanvas) {
+                    pageSnapshots.placed(key, { width: rect.width, height: rect.height });
                     inputs.get(key)?.end();
                     tellCanvas(key, false, false);
                     host.dataset.square = '';
@@ -249,6 +248,14 @@ function DesktopWebviewParking() {
                    already hides one goes first; the host, its parent and the guest stay as they are. */
                 let far = false;
                 if (shown) {
+                    const lens = canvas!.camera;
+                    // In sight of its cell at all, which is what a recording of the view or the window keeps live.
+                    const inSight =
+                        maximized === nodeId ||
+                        (lens.x + node!.x * lens.zoom < rect.width &&
+                            lens.x + (node!.x + node!.w) * lens.zoom > 0 &&
+                            lens.y + node!.y * lens.zoom < rect.height &&
+                            lens.y + (node!.y + node!.h) * lens.zoom > 0);
                     const below = maximized === null && !rendersAtZoom(distance, canvas!.camera.zoom);
                     const since = belowSinceOf(belowSince.get(key) ?? null, below, now);
                     if (since === null) {
@@ -262,6 +269,7 @@ function DesktopWebviewParking() {
                         maximized: maximized === nodeId,
                         onCanvas: true,
                         active: isNodeActive(canvas!.bodyFocusId, nodeId),
+                        recording: pageSnapshots.recording(key, view.viewId, inSight),
                         gesturing: canvas!.gesturing || canvas!.panning,
                         wasFar: pageSnapshots.goingFar(key),
                         belowSince: since,
@@ -295,28 +303,27 @@ function DesktopWebviewParking() {
                         ? 'auto'
                         : 'none';
                 if (!shown) {
+                    pageSnapshots.placed(key, null);
                     continue;
                 }
                 // Maximized, the node fills the canvas at actual size and nothing stands on it.
                 if (maximized === nodeId) {
+                    pageSnapshots.placed(key, drawn ? { width: rect.width, height: maximizedPageHeight(rect.height) } : null);
                     host.dataset.square = '';
                     host.style.width = `${rect.width}px`;
-                    host.style.height = `${Math.max(1, rect.height - GROUP_HEADER_PX - TOOLBAR_PX)}px`;
+                    host.style.height = `${maximizedPageHeight(rect.height)}px`;
                     host.style.transform = `translate(0px, ${GROUP_HEADER_PX + TOOLBAR_PX}px)`;
                     host.style.clipPath = '';
                     continue;
                 }
                 const { camera } = canvas!;
                 // The parked page sits above the frame, so it must leave its border uncovered.
-                const pageLeft = node!.x + NODE_BORDER_PX;
-                const left = camera.x + pageLeft * camera.zoom;
-                const pageTop = node!.y + NODE_BORDER_PX + GROUP_HEADER_PX + TOOLBAR_PX;
-                const top = camera.y + pageTop * camera.zoom;
-                const width = Math.max(1, node!.w - NODE_BORDER_PX * 2);
-                const height = Math.max(1, node!.h - NODE_BORDER_PX * 2 - GROUP_HEADER_PX - TOOLBAR_PX);
+                const { pageLeft, pageTop, left, top, width, height } = canvasPagePlace(node!, camera);
                 host.style.width = `${width}px`;
                 host.style.height = `${height}px`;
                 host.style.transform = `translate(${left}px, ${top}px) scale(${camera.zoom})`;
+                // The size before the camera's scale, so a recording of the page is as large at any zoom.
+                pageSnapshots.placed(key, drawn ? { width, height } : null);
                 /* A page cannot go under a node, so it cuts a hole for every node standing on it and
                    the canvas under the layer shows through. The hole is in the page's own pixels,
                    which the camera's scale is applied to afterwards. */
@@ -392,6 +399,8 @@ function DesktopWebviewParking() {
         });
         // A picture that came in, or a far page drawn again for one, moves the hosts as well.
         const offSnapshots = usePageSnapshots.subscribe(schedule);
+        // A recording that starts or ends holds pages live or lets them go.
+        const offHolds = pageSnapshots.subscribeHolds(schedule);
         /* A far page that finished loading something new, such as a page an agent drives, gets a new picture. */
         const offLoads = useBrowser.subscribe((state, previous) => {
             for (const [key, row] of Object.entries(state.byKey)) {
@@ -411,6 +420,7 @@ function DesktopWebviewParking() {
             offSpace();
             offDistance();
             offSnapshots();
+            offHolds();
             offLoads();
             if (wake !== null) {
                 clearTimeout(wake);
