@@ -83,7 +83,7 @@ export function ProjectAddMenu({ model }: { model: ProjectMenuModel }) {
     );
 }
 
-export function ProjectMenu() {
+export function ProjectMenu({ extraItems }: { extraItems?: ReactNode }) {
     const { t } = useTranslation('shell');
     const model = useProjectMenu();
     const { current, currentEndpointId, machine, machineIcon } = model;
@@ -125,6 +125,7 @@ export function ProjectMenu() {
                 before={chatsRowOf(model)}
             >
                 <OpenFolderItem />
+                {extraItems}
             </ProjectSwitcher>
             {model.dialogs}
         </>

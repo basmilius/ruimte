@@ -1,5 +1,6 @@
 import { AGENT_WORKSPACE_DIALOGS } from '@/agents/workspace-dialogs';
 import { ATTENTION_DIALOGS } from '@/attention/dialogs';
+import { BROWSER_CONTROL_DIALOGS } from '@/browser/control-ui';
 import { CANVAS_DIALOGS } from '@/canvas/dialogs';
 import { CHAT_WORKSPACE_DIALOGS } from '@/chat/workspace-dialogs';
 import { CONFLICT_DIALOGS } from '@/conflicts/dialog';
@@ -19,6 +20,7 @@ import { WORKTREE_DIALOGS } from '@/worktrees/dialogs';
 export function installWorkspaceDialogs(): void {
     workspaceDialogs.add(
         ...CANVAS_DIALOGS,
+        ...BROWSER_CONTROL_DIALOGS,
         ...CHAT_WORKSPACE_DIALOGS,
         ...VIEW_DIALOGS,
         ...AGENT_WORKSPACE_DIALOGS,

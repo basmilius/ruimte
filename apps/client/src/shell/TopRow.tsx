@@ -1,6 +1,7 @@
 import { ErrorBoundary, lazyNamed, LazyBoundary, WorkspaceTopRow, useWindowControlsInset } from '@adecore/ui';
 import clsx from 'clsx';
 import { useTranslation } from 'react-i18next';
+import { BrowserControlOverviewItem } from '@/browser/BrowserControlItems';
 import { STRIP_PADDING_PX, hasLogoMenu, hasOverlayControls } from '@/desktop/bridge';
 import { ProjectMenu } from '@/project/ProjectMenu';
 import { StationMenu } from '@/shell/menu/StationMenu';
@@ -67,7 +68,7 @@ export function TopRow() {
                     </LazyBoundary>
                 </ErrorBoundary>
             ) : (
-                <ProjectMenu />
+                <ProjectMenu extraItems={<BrowserControlOverviewItem />} />
             )}
             {/* Out of the row while there is no dot, so its gap does not push the separator away from the project. With
                 tabs the dot sits on the tab in front, and this region only speaks. */}

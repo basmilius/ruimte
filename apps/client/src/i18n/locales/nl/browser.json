@@ -74,5 +74,35 @@
     },
     "node": {
         "fallbackTitle": "Browser"
+    },
+    "control": {
+        "allow": "Agentbediening toestaan",
+        "scope": "Alle agents in dit project",
+        "off": "Agentbediening uit",
+        "allowed": "Agentbediening toegestaan",
+        "inUse": "Agentbediening in gebruik",
+        "inUseBy": "In gebruik door {{agent}}",
+        "revoking": "Agentbediening wordt gestopt…",
+        "saved": "Toestemming opgeslagen. Geen geverifieerde pagina beschikbaar.",
+        "unverified": "Deze pagina kan niet worden geverifieerd voor agentbediening.",
+        "holder": "Open deze pagina in het venster dat haar beheert om agentbediening toe te staan.",
+        "otherHolder": "{{status}} · Pagina in beheer bij een ander venster",
+        "legacy": "Deze machine gebruikt nog de oude regels voor browsertoegang. Werk de machine bij om agentbediening te beheren.",
+        "offline": "Verbinding verbroken. De status van agentbediening is onbevestigd.",
+        "loading": "Agentbediening wordt gecontroleerd…",
+        "readFailed": "De status van agentbediening kon niet worden bevestigd.",
+        "changed": "Agentbediening is gewijzigd. Open het menu en probeer het opnieuw.",
+        "enableFailed": "Agentbediening toestaan is niet gelukt.",
+        "stopFailed": "Het stoppen van agentbediening en het wissen van de opgeslagen toestemming konden niet worden bevestigd. Probeer het opnieuw.",
+        "toolbar": "Agentbediening. {{status}}",
+        "overview": "Agentbediening van browsers",
+        "overviewDescription": "Beheer browsertoestemming voor alle agents in dit project, ook voor gesloten pagina’s.",
+        "empty": "Er staat geen browsertoestemming aan.",
+        "unnamedNode": "Browsernode",
+        "unnamedView": "Browserweergave",
+        "stop": "Stop agentbediening",
+        "stopNamed": "Stop agentbediening voor {{name}}",
+        "stopAll": "Stop alles en wis toestemming",
+        "warning": "Alle huidige en toekomstige agents in dit project kunnen op deze pagina namens jou handelen, formulieren verzenden en gegevens gebruiken die de website met andere pagina’s deelt. De toestemming volgt deze browser naar andere websites waar je al kunt zijn aangemeld en blijft na een herstart aan. Uitschakelen stopt nieuwe opdrachten. Al verzonden formulieren, gelezen gegevens en eerder gestarte scripts kunnen gevolgen blijven hebben."
     }
 }
