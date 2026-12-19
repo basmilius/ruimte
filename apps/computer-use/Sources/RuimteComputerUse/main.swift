@@ -29,6 +29,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        agent?.prepareForTermination()
         if server != nil {
             unlink(home.socketPath)
         }

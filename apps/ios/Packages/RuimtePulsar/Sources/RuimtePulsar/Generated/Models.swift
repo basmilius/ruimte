@@ -3987,8 +3987,9 @@ public struct ChatUserItem: Codable, Sendable, Equatable {
     public let `uiChoice`: ChatUserItemUiChoice?
     public let `quoteSource`: ChatUserItemQuoteSource?
     public let `references`: [String]?
+    public let `referenceNames`: [String: String]?
 
-    public init(`id`: String, `createdAt`: Double, `turnId`: String?, `kind`: String = "user", `text`: String, `mentions`: [String]? = nil, `skills`: [String]? = nil, `chats`: [String]? = nil, `attachments`: [ChatUserItemAttachmentsItem]? = nil, `uiChoice`: ChatUserItemUiChoice? = nil, `quoteSource`: ChatUserItemQuoteSource? = nil, `references`: [String]? = nil) {
+    public init(`id`: String, `createdAt`: Double, `turnId`: String?, `kind`: String = "user", `text`: String, `mentions`: [String]? = nil, `skills`: [String]? = nil, `chats`: [String]? = nil, `attachments`: [ChatUserItemAttachmentsItem]? = nil, `uiChoice`: ChatUserItemUiChoice? = nil, `quoteSource`: ChatUserItemQuoteSource? = nil, `references`: [String]? = nil, `referenceNames`: [String: String]? = nil) {
         self.`id` = `id`
         self.`createdAt` = `createdAt`
         self.`turnId` = `turnId`
@@ -4001,6 +4002,7 @@ public struct ChatUserItem: Codable, Sendable, Equatable {
         self.`uiChoice` = `uiChoice`
         self.`quoteSource` = `quoteSource`
         self.`references` = `references`
+        self.`referenceNames` = `referenceNames`
     }
 
     public init(from decoder: Decoder) throws {
@@ -4017,6 +4019,7 @@ public struct ChatUserItem: Codable, Sendable, Equatable {
         `uiChoice` = try container.decodeIfPresent(ChatUserItemUiChoice.self, forKey: .`uiChoice`)
         `quoteSource` = try container.decodeIfPresent(ChatUserItemQuoteSource.self, forKey: .`quoteSource`)
         `references` = try container.decodeIfPresent([String].self, forKey: .`references`)
+        `referenceNames` = try container.decodeIfPresent([String: String].self, forKey: .`referenceNames`)
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -4033,6 +4036,7 @@ public struct ChatUserItem: Codable, Sendable, Equatable {
         try container.encodeIfPresent(`uiChoice`, forKey: .`uiChoice`)
         try container.encodeIfPresent(`quoteSource`, forKey: .`quoteSource`)
         try container.encodeIfPresent(`references`, forKey: .`references`)
+        try container.encodeIfPresent(`referenceNames`, forKey: .`referenceNames`)
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -4048,6 +4052,7 @@ public struct ChatUserItem: Codable, Sendable, Equatable {
         case `uiChoice` = "uiChoice"
         case `quoteSource` = "quoteSource"
         case `references` = "references"
+        case `referenceNames` = "referenceNames"
     }
 }
 

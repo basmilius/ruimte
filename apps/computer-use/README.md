@@ -24,7 +24,7 @@ The daemon starts the helper with its home:
 open -g "<path>/Ruimte Computer Use.app" --args --home "$RUIMTE_HOME"
 ```
 
-Without `--home` the helper takes `~/.ruimte`, or `~/.ruimte-dev` for the dev app. macOS runs one instance per bundle id, so a helper serving another home must quit first.
+Without `--home` the helper takes `~/.ruimte`, or `~/.ruimte-dev` for the dev app. macOS runs one instance per bundle id, so a helper serving another home must quit first. Enabling computer use or starting a daemon with it enabled starts the helper. It stays running between commands, even after the cursor session ends. The daemon asks it to quit on disable or shutdown.
 
 Its files sit under `$RUIMTE_HOME/computer-use/` (mode `0700`):
 
@@ -38,9 +38,17 @@ A connection carries one request: the client writes one JSON object and half-clo
 
 - The helper accepts a connection only from a process of the same user.
 - It accepts a request only when `secret` matches `local.key`, read again per request and compared in constant time. A request without it gets a `home-refused` failure (its message starts with `refused:`) before anything else is read.
-- The reply is `{"ok": true, "result": {...}}` or `{"ok": false, "error": "...", "code": "..."}`. `code` appears only for refusals a caller branches on (`paused`, `taken-over`, `stopped`, `needs-front`).
+- The reply is `{"ok": true, "result": {...}}` or `{"ok": false, "error": "...", "code": "..."}`. `code` appears only for refusals a caller branches on (`paused`, `taken-over`, `stopped`, `needs-front`, `desktop-changed`, `desktop-unavailable`, `timeout`).
 
 The commands are those `cu` sends, with field names in `Wire.swift`. `doctor` also takes `grant` (`accessibility` or `screenRecording`) to ask macOS for one grant without opening the pane; `cu` has no flag for it.
+
+The daemon reads `doctor.desktop` before listing or operating apps. Its token changes when the helper starts or observes a lock, unlock or user switch. The daemon echoes it as `desktopToken` so a request that spent time waiting for permission or connecting to the socket cannot cross that change. The token grants no access. Older helpers omit `desktop` and cannot provide this check. Commands for an app also carry an absolute `deadlineMs` in Unix milliseconds.
+
+To check the real socket on an unlocked Mac, build the dev helper and run this from the repository root. The test starts two successive copies with a temporary home. It sends no input and requests no screenshots or permissions.
+
+```sh
+RUIMTE_COMPUTER_USE_TEST_APP="$PWD/apps/computer-use/dist/Ruimte Computer Use Dev.app" bun run test:devices ./apps/server/src/computer/desktop-session.device.integration.test.ts
+```
 
 Acting commands run one at a time, in order. `wait` only reads and may take two minutes, so it runs beside the queue; a pause, take-over or stop cancels it too. Every state carries `instance`, a UUID per helper run, because handles restart at 0 after a restart.
 
@@ -134,7 +142,7 @@ One line per meaningful element: controls, anything with a title, value or descr
     [36] Button "Save" id="OKButton" (679,469 81x26)
 ```
 
-- `[N]` is the handle for `--element`, stable for the same element and never reused until `instance` changes. A handle of the state before the last still works while its element answers, or, when the app made a new object for it, while the last state lists exactly one element with the same role, label and identifier.
+- `[N]` is the handle for `--element`, stable for the same element and never reused until `instance` changes. Within the same window a handle of the state before the last still works while its element answers, or, when the app made a new object for it, while the last state lists exactly one element with the same role, label and identifier. A change of window discards old handles and screenshot coordinates.
 - Frames are screen points, top-left origin of the main display. A mouse event on an `offscreen` element is refused until `scroll --element` brings it in.
 - The tree stops at 500 elements and 60 levels by default (`truncated` says why). `--find T` reads up to 5000 elements and keeps matches with their ancestors. `--within N` lists only element `N`.
 - `screenshot.path` is a PNG of the window alone, at most 1280 px wide, without other apps or the overlay. Map a pixel with `screenX = origin.x + px / scale`.
@@ -146,6 +154,7 @@ Without `--front`, a command never activates the app, moves the real pointer or 
 
 - `click --element` uses `AXPress`, `AXFocused` for a field without a press, or `AXShowMenu` for `--button right`.
 - `type` and `key` refocus the element (`KeyAim.swift`), raise its window with `AXMain`, and post keys to the app's process (`CGEvent.postToPid`), one character every 40 ms. `note` says when the focused value did not change. A native text field outside a web area gets text without a newline or tab in one write of `AXSelectedText` instead (`method` says which), once its value shows the write landed.
+- A background input checks the original window and focus again after the cursor moves and before each character or key combination. A change of field interrupts the remaining input. For example, when Tab moves to another field, inspect it before sending more text. Already sent keys cannot be withdrawn.
 - `scroll --element` uses page actions or the scroll bar's value, and in Chromium `AXScrollToVisible` (about half a page per step).
 - `open` starts an app without activating it. The read commands and `menu` work as in front.
 - When the operated app comes forward by itself during an action or a launch (Chromium, Electron and Safari do), the app the person had in front goes back there, unless they clicked or pressed a key in the half second before: that switch is theirs and takes over. When macOS refuses to put the person's app back, the helper logs it and the operated app stays in front. That holds the session as a take-over does, with code `taken-over` and an error that says macOS kept the app in front. During the ten seconds a launch may bring its app forward, nothing takes over, and the action's `note` says so instead.
@@ -164,9 +173,43 @@ Every result has `target`: the role, label, identifier and window acted on.
 
 - Before a mouse event on an element, the helper hit-tests the point and refuses unless it finds that element or a descendant. `click --x --y` is refused when another app's window covers the point.
 - `type` takes at most 500 characters and `key` at most 50 combos per call, refused before anything is typed.
-- `set-value` reads the value back for up to a second; `note` says when it differs.
+- `set-value` registers for value changes before the write and reads back immediately. A notification from the watched element wakes the reader. Only a matching value confirms the write. The helper also checks every 100 ms for up to a second if notifications are missing. It never repeats the write.
 - `drag` releases the button also when the person interrupts. Only its start is hit-tested.
-- `wait` reads every 250 ms and answers with the final state, also on timeout.
+- `wait` by value uses the same notification mechanism with a 250 ms fallback. Waiting for text to appear or disappear still polls the window every 250 ms. Both return the final state or a reading error.
+
+### Guarded form entry
+
+The agent can use `computer_sequence` for several known text values in one visible window. This is an agent tool, separate from the commands of the debugging CLI. The helper advertises support in `doctor`. The usual per-app grants and session controls apply.
+
+1. Call `computer_state` with `app` and `no_screenshot: true`, without `find`, `within` or `front`. An eligible window returns a `sequence` row with a single-use reference and the eligible element numbers. Use individual actions if the row is absent.
+2. Send the reference, the same app and one to five distinct fields. Each value may have up to 500 UTF-16 code units and no control characters. A step sets a value directly. No step presses Return, submits a form or brings an app forward.
+
+```json
+{
+    "app": "Computer Use Sample",
+    "reference": "<reference from the sequence row>",
+    "steps": [
+        { "element": 2, "value": "Leiden" },
+        { "element": 4, "value": "Breestraat" },
+        { "element": 6, "value": "1" }
+    ]
+}
+```
+
+The reference expires after two minutes or when the session, turn, grant or inspected state changes. The daemon holds the Mac for the sequence and checks the caller, app, process, grants and time remaining before each step. The helper checks the original window and field again, including its initial value, availability and any accessible dialog. Each helper token works once. The entire call has 45 seconds. A pause, stop, takeover, unexpected dialog, Space switch or unconfirmed write ends the sequence. An AX write already sent cannot be retracted.
+
+The reply gives the element numbers confirmed, possibly written but unconfirmed, and skipped. A safe final read shows changes against the last tree the agent saw, without a picture. If the read fails, the individual confirmations still stand. Inspect uncertain fields before deciding what to do next. Apps with custom dialogs that expose no accessibility signal require particular care.
+
+### Manual comparison
+
+Build the disposable sample with `sh Fixtures/build-form.sh` from this folder. It prints a temporary app path and does not launch anything. Open it for the joint test, allow it for this turn and reset between trials. Only the sample's three fields are written. It has no submit action.
+
+- Use a new unsaved TextEdit document for one field. Compare the direct write with a read of the same element.
+- In Computer Use Sample, read the current field numbers and enter the example values. Check the three actual values and the sample's write counts of 1, 1, 1.
+- With the dialog option checked, the sheet must open at Street. Number must remain empty. Check counts of 1, 1, 0 and the report of the skipped field. Dismiss and reset manually.
+- Separately, switch to another full-screen app after reading the sample. Verify a direct read and a single eligible native write without focus or Space changes. A sequence must stop on the switch. Repeat with a minimized window, another window of the same app and Ruimte Dev.
+
+Set `RUIMTE_COMPUTER_TIMINGS=1` on the dev daemon to print one local line per computer tool with milliseconds, helper requests, text bytes and image count. It omits app names, field values, errors, paths and images. Measure model turns and end-to-end time separately. For a freshly launched helper, `RUIMTE_COMPUTER_OBSERVER=0` uses polling alone and `RUIMTE_COMPUTER_SEQUENCE=0` disables the new tool independently. Compare single actions with screenshots, AX-only actions with polling and with notifications, single actions with only a final state, and the sequence. Use the same initial conditions and verify results before comparing median and p95.
 
 ### Menus
 
@@ -174,9 +217,13 @@ Every result has `target`: the role, label, identifier and window acted on.
 
 ### The phantom cursor
 
-During a session the helper draws its own click-through cursor, which never appears in a screenshot, and only on the Space where the operated app has a window on screen. The real pointer only visits a point for a mouse event and returns. A session ends on a stop, on `done`, or two minutes after the last command, unless it waits on the person or the person holds it.
+During a session the helper draws its own click-through cursor immediately above the operated window. macOS layers covering windows above the cursor. The cursor is clipped to the target and hidden when the window is off the active Space or its frame matches several windows of the app. The helper's screenshots exclude the cursor. The helper restores the pointer after a mouse event only while the original app still has focus and the session is valid. A session ends on a stop, on `done`, or two minutes after the last command, unless it waits on the person or the person holds it.
 
 ### Pause, take over, stop
+
+The helper cancels queued work and drops its window references when it observes a screen lock or console switch. After returning, read a fresh state of the target app in the same turn before sending input. A new `open` can also supply that state if the app has a window. No interrupted action is replayed. A display waking up does not clear a lock. The distributed lock notifications are advisory and can be missed, especially at startup. The console and login checks alone cannot prove that a Mac is unlocked.
+
+In an AppKit trial on December 18, 2026, the sample app's counter advanced throughout a 14.5 second lock. The helper failed 17 consecutive reads, including after display wake. Live readings returned around unlock. The trial used no screenshots or input.
 
 - The menu bar item holds the title, the step, pause, take over and stop. ⌥Space or the menu pauses and resumes; ⌥⎋ or the menu stops. Both keys are registered only during a session and never reach the app in front. A key another app holds is logged, and the menu then shows no shortcut.
 - The person takes over with a click, or more than 12 points of mouse movement within half a second, inside the window the agent acts in. In the background, only bringing that app forward or clicking its window takes over. The helper marks its own events so they never count.
@@ -200,7 +247,9 @@ The menu bar item (`StatusMenu.swift`) shows a template arrow and the time, or, 
 ## Known limitations
 
 - `cmd+z` on AZERTY or Dvorak presses the US-position key, since keys are ANSI key codes. `type` is unaffected.
-- Only the key window is read, with its sheet and open menus. A window on another Space cannot be read or captured, since accessibility sees only the Space the person looks at; the refusal says so, and the person brings it over. Reaching it anyway takes private SkyLight calls, which in a trial (2026-11-09) also brought the app forward, so the helper does not use them. A minimized window gives its last frame.
+- A full state reads the key window, its sheet and open menus. A window on another Space may be missing from `AXWindows` even while its focused or main window reference and existing elements still answer. In an AppKit trial (2026-12-18), `read`, `set-value` and `state --no-screenshot` kept working after a different app went full screen. Starting with the target already on another Space failed.
+- A saved, live AX window can still supply a read when the key window disappears and the original window can be identified. Old pixels are invalid after a Space switch. Off-Space background writes are restricted to a single direct value change in an unchanged native text field with a live key window. Chromium and Electron cannot use that path. The helper skips screenshots of windows it cannot uniquely identify on the current Space.
+- When accessibility loses the window, the missing reading cannot satisfy `wait --gone` and breaks the three equal readings needed for `settled`. A wait for an element value checks that its original window is still available before reading that element.
 - The screenshot composes the app's windows in stacking order, so another window of the same app can show behind the key window.
 - Autocorrect and smart substitutions in the target app still apply.
 - Some apps report an `AXPress` as done without acting. Click on coordinates then.

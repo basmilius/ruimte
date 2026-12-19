@@ -107,13 +107,16 @@ enum ChatFileChanges {
 struct ChatDiffView: View {
     let diff: String
     @State private var showAll = false
+    @Environment(\.dynamicTypeSize) private var typeSize
     private var lines: [String] { diff.components(separatedBy: "\n") }
     var body: some View {
+        let lines = lines
+        let shown = showAll ? lines : Array(lines.prefix(400))
+        let width = MonospacedWidth.widest(shown, typeSize: typeSize) + 24
         VStack(alignment: .leading, spacing: 0) {
-            // A plain stack: a lazy one does not report the width of its widest line, so nothing scrolled sideways.
             ScrollView(.horizontal) {
-                VStack(alignment: .leading, spacing: 0) {
-                    ForEach(Array((showAll ? lines : Array(lines.prefix(400))).enumerated()), id: \.offset) { _, line in
+                LazyVStack(alignment: .leading, spacing: 0) {
+                    ForEach(Array(shown.enumerated()), id: \.offset) { _, line in
                         Text(line.isEmpty ? " " : line)
                             .font(.system(.caption, design: .monospaced)).textSelection(.enabled)
                             .fixedSize(horizontal: true, vertical: false)
@@ -123,7 +126,7 @@ struct ChatDiffView: View {
                                     : line.hasPrefix("-") ? MobileStyle.statusError : MobileStyle.muted
                             )
                             .padding(.horizontal, 12).padding(.vertical, 2)
-                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .frame(minWidth: width, maxWidth: .infinity, alignment: .leading)
                             .background(
                                 line.hasPrefix("+")
                                     ? MobileStyle.positive.opacity(0.08)

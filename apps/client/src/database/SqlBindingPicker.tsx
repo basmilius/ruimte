@@ -179,7 +179,11 @@ function DatabaseSubmenu({
             <Menu.Popup className="min-w-48">
                 <Menu.RadioGroup
                     value={checked ? (database ?? '') : null}
-                    onValueChange={(next: string) => {
+                    onValueChange={(next) => {
+                        if (next === null) {
+                            return;
+                        }
+
                         onPick(next === '' ? null : next);
                     }}
                 >

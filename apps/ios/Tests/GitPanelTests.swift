@@ -1,4 +1,5 @@
 import RuimtePulsar
+import SwiftUI
 import XCTest
 
 @testable import Ruimte
@@ -127,5 +128,13 @@ final class GitPanelTests: XCTestCase {
         XCTAssertEqual(days.prefix(2).map(\.title), ["Today", "Yesterday"])
         XCTAssertEqual(GitPanel.historyTime(at[0], now: now, calendar: calendar), "2h")
         XCTAssertNotEqual(GitPanel.historyTime(at[1], now: now, calendar: calendar), "20h")
+    }
+
+    @MainActor func testALongLineFarBelowTheVisibleRowsOfAPatchStillScrollsSideways() async throws {
+        let diff = (["@@ -1,300 +1,301 @@"] + Array(repeating: " short", count: 300) + [ChatDiffViewTests.long])
+            .joined(separator: "\n")
+        let scrollView = try await ChatDiffViewTests.horizontalScrollView(
+            in: ScrollView([.horizontal, .vertical]) { GitPatchView(diff: diff) }.frame(width: 300, height: 200))
+        XCTAssertGreaterThan(scrollView.contentSize.width, scrollView.bounds.width + 100)
     }
 }
