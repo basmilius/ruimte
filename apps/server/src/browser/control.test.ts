@@ -1,11 +1,14 @@
-import { afterEach, describe, expect, test } from 'bun:test';
+import { afterEach, describe, expect, jest, mock, test } from 'bun:test';
 import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { BrowserControlHold, BrowserControlTarget } from '@ruimte/contracts';
 import type { ClientConnection, SessionEvent } from '../wire.ts';
+import { BrowserControlChannel } from './control-channel.ts';
 import { BrowserControlStore, type BrowserControlPermission } from './control-store.ts';
 import { BrowserControl } from './control.ts';
+import { BrowserDriver } from './drive.ts';
+import { BrowserPages } from './pages.ts';
 
 const target: BrowserControlTarget = { projectId: 'project', kind: 'node', id: 'node' };
 const hold: BrowserControlHold = { version: 1, target, pageId: 'page', route: 'local', partition: 'persist:ruimte' };
@@ -122,11 +125,12 @@ describe('browser control', () => {
         await expect(control.incoming(holder, { ...event, binding: { ...binding, pageId: 'forged' } })).rejects.toMatchObject({ code: 'forbidden' });
 
         const disabled = await control.set(direct, { version: 1, target, enabled: false, expectedGeneration: binding.generation });
-        expect(disabled.targets).toMatchObject([{ status: 'disabled' }]);
+        expect(disabled.targets).toMatchObject([{ status: 'revoking' }]);
         expect(revoked).toEqual([binding.generation]);
         expect(events).toContainEqual({ event: 'browser.controlClose', payload: { binding, seq: 0 } });
         expect(() => control.closed(other, binding, 0)).toThrow();
         control.closed(holder, binding, 0);
+        expect((await control.state(holder, target.projectId)).targets).toMatchObject([{ status: 'disabled' }]);
         expect(() => control.closed(holder, binding, 0)).toThrow();
         await expect(control.set(holder, enable)).rejects.toMatchObject({ code: 'browser-control-stale' });
         expect(await control.send(active, { event: 'browser.controlPorts', payload: { binding, seq: 3, reservedPorts: [] } })).toBe(false);
@@ -220,5 +224,140 @@ describe('browser control', () => {
         expect(await storage.load()).toEqual([]);
         await writeFile(file, JSON.stringify({ version: 999, machineId: 'machine', permissions: [] }));
         expect(await storage.load()).toEqual([]);
+    });
+});
+
+describe('controlled browser delivery', () => {
+    test('reserves one holder, rejects forged replies and withdraws pending actions on revocation', async () => {
+        const { control, holder, other, direct, events, otherEvents } = fixture(memory);
+        const pages = new BrowserPages();
+        const legacy: SessionEvent[] = [];
+        const otherLegacy: SessionEvent[] = [];
+        pages.subscribe(holder.id, (event) => legacy.push(event));
+        pages.subscribe(other.id, (event) => otherLegacy.push(event));
+        const state = { browserId: target.id, url: 'https://example.com', title: '', loading: false, canGoBack: false, canGoForward: false, error: null };
+        pages.hold(holder.id, state);
+        pages.hold(other.id, { ...state, url: 'https://other.example' });
+        control.onRevoked((recipient) => pages.revoke(recipient));
+        let currentPorts = [4210];
+        const channel = new BrowserControlChannel(control, () => currentPorts);
+        const manager = { drive: mock(async () => null), capture: mock(async () => null), text: mock(async () => null) };
+        const driver = new BrowserDriver('/unused', manager, pages, control, channel);
+        await control.hold(holder, target.id, hold);
+        await control.set(holder, enable);
+        const first = (await control.recipient(target))!;
+
+        const driving = driver.driveControlled(target, { kind: 'back' }, first);
+        await new Promise<void>((resolve) => setTimeout(resolve, 0));
+        expect(legacy.map(({ event }) => event)).toEqual(['browser.drive']);
+        expect(otherLegacy).toEqual([]);
+        expect(manager.drive).not.toHaveBeenCalled();
+        await expect(driver.reserve(target, 'Codex')).rejects.toMatchObject({ code: 'browser-control-busy' });
+        const ask = legacy[0]!;
+        if (ask.event !== 'browser.drive') {
+            throw new Error('Expected a browser drive message');
+        }
+        pages.settle(holder.id, { askId: ask.payload.askId, state }, (recipient) => control.isCurrent(recipient));
+        expect(await driving).toEqual({ state });
+
+        const received: string[] = [];
+        const reservation = await driver.reserve(target, 'Codex', {
+            expectedGeneration: first.binding.generation,
+            onEvent: ({ method }) => received.push(method)
+        });
+        expect((await control.state(holder, target.projectId)).targets).toMatchObject([{ status: 'in-use', agentName: 'Codex' }]);
+        await expect(driver.driveControlled(target, { kind: 'reload' }, first)).rejects.toMatchObject({ code: 'browser-control-busy' });
+        currentPorts = [4210, 4317];
+        const command = reservation.drive({ method: 'Page.enable', params: {} });
+        const rejected = command.catch((error: unknown) => error);
+        await new Promise<void>((resolve) => setTimeout(resolve, 0));
+        expect(events.at(-2)).toMatchObject({ event: 'browser.controlPorts', payload: { reservedPorts: [4210, 4317] } });
+        const dispatched = events.at(-1)!;
+        if (dispatched.event !== 'browser.controlCommand') {
+            throw new Error('Expected a browser control command');
+        }
+        const { binding, requestId, seq } = dispatched.payload;
+        expect(otherEvents.some(({ event }) => event === 'browser.controlCommand' || event === 'browser.controlPorts')).toBe(false);
+        const spontaneous = { binding, seq: 1, method: 'Page.loadEventFired', params: {} };
+        await control.incoming(holder, spontaneous);
+        await expect(control.incoming(holder, spontaneous)).rejects.toMatchObject({ code: 'forbidden' });
+        expect(received).toEqual(['Page.loadEventFired']);
+        const reply = { binding, requestId, seq, result: {} };
+        await expect(control.incoming(other, reply)).rejects.toMatchObject({ code: 'forbidden' });
+        await expect(control.incoming(holder, { ...reply, requestId: 'forged' })).rejects.toMatchObject({ code: 'forbidden' });
+        const disabled = await control.set(direct, { version: 1, enabled: false, target, expectedGeneration: binding.generation });
+        expect(await rejected).toMatchObject({ code: 'browser-control-unavailable' });
+        expect(disabled.targets).toMatchObject([{ status: 'revoking' }]);
+        control.closed(holder, binding, 0);
+        await control.set(holder, { ...enable, expectedGeneration: disabled.targets[0]!.generation });
+        await expect(control.incoming(holder, reply)).rejects.toMatchObject({ code: 'forbidden' });
+        await expect(driver.reserve(target, 'Codex', { expectedGeneration: binding.generation })).rejects.toMatchObject({
+            code: 'browser-control-unavailable'
+        });
+        control.detachAll(holder.id);
+    });
+
+    test('delivers a matching reply once and cancels the next ask when its connection is removed', async () => {
+        const { control, holder, events } = fixture(memory);
+        await control.hold(holder, target.id, hold);
+        await control.set(holder, enable);
+        const channel = new BrowserControlChannel(control, () => [4210]);
+        const closed = mock(() => {});
+        const reservation = await channel.reserve(target, 'Codex', { onClose: closed });
+        const command = reservation.drive({ method: 'Page.enable', params: {} });
+        await new Promise<void>((resolve) => setTimeout(resolve, 0));
+        const dispatched = events.at(-1)!;
+        if (dispatched.event !== 'browser.controlCommand') {
+            throw new Error('Expected a browser control command');
+        }
+        const { binding, requestId, seq } = dispatched.payload;
+        const reply = { binding, requestId, seq, result: {} };
+        await control.incoming(holder, reply);
+        expect(await command).toEqual(reply);
+        await expect(control.incoming(holder, reply)).rejects.toMatchObject({ code: 'forbidden' });
+
+        const next = reservation.drive({ method: 'Page.enable', params: {} });
+        const rejected = next.catch((error: unknown) => error);
+        control.detachAll(holder.id);
+        expect(await rejected).toMatchObject({ code: 'browser-control-unavailable' });
+        expect(closed).toHaveBeenCalledTimes(1);
+        expect(await control.recipient(target)).toBeNull();
+    });
+
+    test('expires an unrefreshed binding and rejects a reply received at its command deadline', async () => {
+        jest.setSystemTime(1_000);
+        try {
+            const { control, holder, events } = fixture(memory);
+            await control.hold(holder, target.id, hold);
+            await control.set(holder, enable);
+            const first = (await control.recipient(target))!;
+            const channel = new BrowserControlChannel(control, () => [4210]);
+            const reservation = await channel.reserve(target, 'Codex');
+            const command = reservation.drive({ method: 'Page.enable', params: {} });
+            const rejected = command.catch((error: unknown) => error);
+            await new Promise<void>((resolve) => setTimeout(resolve, 0));
+            const dispatched = events.at(-1)!;
+            if (dispatched.event !== 'browser.controlCommand') {
+                throw new Error('Expected a browser control command');
+            }
+            const { binding, requestId, seq, deadline } = dispatched.payload;
+            jest.setSystemTime(7_000);
+            await control.hold(holder, target.id, hold);
+            jest.setSystemTime(13_000);
+            await control.hold(holder, target.id, hold);
+            jest.setSystemTime(deadline);
+            expect(await control.recipient(target)).toBe(first);
+            await expect(control.incoming(holder, { binding, requestId, seq, result: {} })).rejects.toMatchObject({ code: 'forbidden' });
+            // A hold arriving after expiry cannot renew a generation even before its timer runs.
+            jest.setSystemTime(21_000);
+            await control.hold(holder, target.id, hold);
+            expect(await rejected).toMatchObject({ code: 'browser-control-unavailable' });
+            expect(await control.recipient(target)).toBeNull();
+            control.closed(holder, first.binding, 0);
+            expect((await control.recipient(target))?.binding.generation).not.toBe(first.binding.generation);
+            control.detachAll(holder.id);
+        } finally {
+            jest.setSystemTime();
+        }
     });
 });

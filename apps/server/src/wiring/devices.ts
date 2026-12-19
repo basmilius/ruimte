@@ -1,5 +1,6 @@
 import { resolve } from 'node:path';
 import type { Area } from '../area.ts';
+import { BrowserControlChannel } from '../browser/control-channel.ts';
 import type { BrowserControl } from '../browser/control.ts';
 import { BrowserDriver } from '../browser/drive.ts';
 import { BrowserManager } from '../browser/manager.ts';
@@ -91,13 +92,17 @@ export function wireDevices(
     computer: ComputerUse,
     lifecycle: NodeLifecycle,
     machineHome: MachineHome,
-    seams: Pick<DaemonSeams, 'visualLauncher'>
-): Omit<DevicesBundle, 'browserControl'> {
+    seams: Pick<DaemonSeams, 'visualLauncher'>,
+    browserControl: BrowserControl,
+    deniedPorts: () => number[]
+): DevicesBundle {
     const { config, compiled, sourceDir } = runtime;
     const liveStreams = new LiveStreamHub();
     const browsers = BrowserManager.withBun(config.home, liveStreams);
     const browserPages = new BrowserPages();
-    const browserDriver = new BrowserDriver(config.home, browsers, browserPages);
+    browserControl.onRevoked((recipient) => browserPages.revoke(recipient));
+    const channel = new BrowserControlChannel(browserControl, deniedPorts);
+    const browserDriver = new BrowserDriver(config.home, browsers, browserPages, browserControl, channel);
     const deviceHelperCommand = compiled ? [process.execPath, 'device-helper'] : [process.execPath, resolve(sourceDir, 'main.ts'), 'device-helper'];
     const visualRenderer = new VisualRenderer(seams.visualLauncher);
     const deviceBridge = physicalStreamHelperPath(compiled, process.execPath, resolve(sourceDir, '../..'));
@@ -133,7 +138,7 @@ export function wireDevices(
     const deviceWatch = new DeviceWatch(devices);
     const deviceDriver = new DeviceDriver({ home: config.home, manager: devices, gate: deviceControl });
     deviceDriver.follow(lifecycle);
-    return { computer, liveStreams, browsers, browserPages, browserDriver, visualRenderer, devices, deviceControl, deviceWatch, deviceDriver };
+    return { computer, liveStreams, browsers, browserPages, browserControl, browserDriver, visualRenderer, devices, deviceControl, deviceWatch, deviceDriver };
 }
 
 /* What an agent claims of a device and the renderer of visuals belong to no request; they go between the browsers and the devices. */

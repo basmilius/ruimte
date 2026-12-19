@@ -119,6 +119,7 @@ describe('browser handlers', () => {
             access: { sessionId: null, reachability: 'loopback', desktop: true },
             send: (frame) => frames.push(frame)
         };
+        const disconnect = control.connect(desktop, () => {});
         const unverified: ClientConnection = { ...desktop, id: 'unverified', access: { sessionId: null, reachability: 'loopback' } };
         const state = { browserId: target.id, url: 'https://example.com', title: '', loading: false, canGoBack: false, canGoForward: false, error: null };
         const registration = { version: 1, target, pageId: 'guest', route: 'local', partition: 'persist:ruimte' };
@@ -148,6 +149,7 @@ describe('browser handlers', () => {
             error: { code: 'forbidden' }
         });
         expect(await request(desktop, 'browser.release', { browserId: target.id })).toMatchObject({ ok: true });
+        disconnect();
         expect(await control.recipient(target)).toBeNull();
     });
 });

@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import type { BrowserPageState } from '@ruimte/contracts';
 import type { SessionEvent } from '../wire.ts';
+import type { BrowserControlRecipient } from './control.ts';
 import { BrowserPages } from './pages.ts';
 
 function stateOf(browserId: string, url = 'https://example.com'): BrowserPageState {
@@ -29,21 +30,27 @@ describe('BrowserPages', () => {
         expect(pages.state('page-1')).toBeNull();
     });
 
-    test('an ask reaches every client holding that page, and the first answer is the one it takes', async () => {
+    test('only the selected holder receives and can settle a controlled ask', async () => {
         const pages = new BrowserPages();
         const first = clientOf(pages, 'client-1');
         const second = clientOf(pages, 'client-2');
         pages.hold('client-1', stateOf('page-1'));
         pages.hold('client-2', stateOf('page-1'));
 
-        const driving = pages.drive('page-1', { kind: 'go', url: 'https://example.com/two' });
+        expect(await pages.drive('page-1', { kind: 'back' })).toBeNull();
+        const recipient: BrowserControlRecipient = {
+            clientId: 'client-1',
+            binding: { version: 1, generation: 'generation', pageId: 'page', route: 'local', target: { projectId: 'project', id: 'page-1', kind: 'node' } }
+        };
+        const driving = pages.drive('page-1', { kind: 'go', url: 'https://example.com/two' }, recipient);
         const asked = first.at(-1);
         expect(asked).toMatchObject({ event: 'browser.drive', payload: { browserId: 'page-1', action: { kind: 'go', url: 'https://example.com/two' } } });
-        expect(second).toHaveLength(1);
+        expect(second).toHaveLength(0);
 
         const askId = (asked!.payload as { askId: string }).askId;
-        pages.settle({ askId, state: stateOf('page-1', 'https://example.com/two') });
-        pages.settle({ askId, state: stateOf('page-1', 'https://example.com/three') });
+        pages.settle('client-2', { askId, state: stateOf('page-1', 'https://example.com/forged') }, () => true);
+        pages.settle('client-1', { askId, state: stateOf('page-1', 'https://example.com/two') }, () => true);
+        pages.settle('client-1', { askId, state: stateOf('page-1', 'https://example.com/late') }, () => true);
         expect((await driving)?.state?.url).toBe('https://example.com/two');
     });
 
@@ -64,7 +71,7 @@ describe('BrowserPages', () => {
 
         const driving = pages.drive('page-1', { kind: 'shot' });
         const askId = (told.at(-1)!.payload as { askId: string }).askId;
-        pages.settle({ askId, image: Buffer.from('png').toString('base64') });
+        pages.settle('client-1', { askId, image: Buffer.from('png').toString('base64') }, () => true);
         expect(Buffer.from((await driving)!.image!).toString()).toBe('png');
     });
 

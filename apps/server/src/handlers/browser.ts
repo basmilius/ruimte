@@ -118,8 +118,8 @@ function registerRequests(dispatcher: Dispatcher, { browsers, pages, control, st
         control.closed(client, payload.binding, payload.seq);
         return {};
     });
-    dispatcher.register('browser.driveResult', (payload) => {
-        pages.settle(payload);
+    dispatcher.register('browser.driveResult', (payload, client) => {
+        pages.settle(client.id, payload, (recipient) => control.isCurrent(recipient));
         return {};
     });
     // Outside the gate: it opens no browser and only reports which local ports answer.

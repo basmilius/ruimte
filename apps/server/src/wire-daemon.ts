@@ -117,7 +117,10 @@ export async function wireDaemon({ runtime, launcher, seams, shutdown }: WireInp
     await projects.store.warmIndex();
     const git = provide('git', wireGit(home, identity, machine.machineHome, agents, work, projects.store.peers, seams));
     const browserControl = await wireBrowserControl(home, identity.id, machine.auth, projects.store, stores.lifecycle);
-    const devices = provide('devices', { ...wireDevices(runtime, computer, stores.lifecycle, machine.machineHome, seams), browserControl });
+    const devices = provide(
+        'devices',
+        wireDevices(runtime, computer, stores.lifecycle, machine.machineHome, seams, browserControl, () => later.tunnels().deniedPorts())
+    );
     const usage = provide('usage', wireUsage(config, providers, agents, projects.store, seams));
     const processes = provide(
         'processes',

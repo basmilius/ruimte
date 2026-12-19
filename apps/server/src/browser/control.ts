@@ -31,6 +31,8 @@ interface Page {
     identity: BrowserControlHold;
     location: string;
     owner: string;
+    lease?: ReturnType<typeof setTimeout>;
+    expiresAt?: number;
 }
 
 export interface BrowserControlRecipient {
@@ -58,6 +60,8 @@ function mayManage(client: ClientConnection): boolean {
     );
 }
 
+const PAGE_LEASE_MS = 8_000;
+
 export class BrowserControl {
     private readonly sinks = new ClientSinks();
     private readonly clients = new Map<string, ClientConnection>();
@@ -67,6 +71,7 @@ export class BrowserControl {
     private readonly active = new Map<string, BrowserControlRecipient>();
     private readonly revisions = new Map<string, BrowserControlChanged>();
     private readonly closing = new Map<string, BrowserControlRecipient>();
+    private readonly busy = new Map<BrowserControlRecipient, { agentName?: string }>();
     private readonly storage: BrowserControlStorage;
     private readonly host: ControlHost;
     private readonly permissions = new Map<string, BrowserControlPermission>();
@@ -95,6 +100,7 @@ export class BrowserControl {
         this.clients.set(client.id, client);
         const unsubscribe = this.sinks.subscribe(client.id, sink);
         return () => {
+            this.detachAll(client.id);
             this.clients.delete(client.id);
             this.observers.delete(client.id);
             unsubscribe();
@@ -139,11 +145,15 @@ export class BrowserControl {
             refused();
         }
         const owner = await this.ownerFor(client, identity.target.projectId);
-        if (!current()) {
+        if (!current() || this.clients.get(client.id) !== client) {
             return false;
         }
         const key = keyOf(identity.target);
-        const existing = this.pages.get(key);
+        let existing = this.pages.get(key);
+        if (existing?.expiresAt !== undefined && this.active.has(key) && Date.now() >= existing.expiresAt) {
+            this.dropPage(key, existing);
+            existing = undefined;
+        }
         if (existing && existing.client !== client) {
             refused();
         }
@@ -172,9 +182,13 @@ export class BrowserControl {
                 refused();
             }
         }
-        const page = { client, identity, location, owner };
+        const page = existing ?? { client, identity, location, owner };
         this.pages.set(key, page);
-        this.activate(key, page);
+        if (this.active.has(key)) {
+            this.refreshLease(key, page);
+        } else {
+            this.activate(key, page);
+        }
         return true;
     }
 
@@ -190,12 +204,13 @@ export class BrowserControl {
     detachAll(clientId: string): void {
         for (const [key, page] of this.pages) {
             if (page.client.id === clientId) {
-                this.dropPage(key, page);
+                this.dropPage(key, page, false);
             }
         }
         for (const [generation, recipient] of this.closing) {
             if (recipient.clientId === clientId) {
                 this.closing.delete(generation);
+                this.publishCurrent(recipient.binding.target);
             }
         }
     }
@@ -211,6 +226,7 @@ export class BrowserControl {
 
     private dropPage(key: string, page: Page, tellHolder = true): void {
         this.pages.delete(key);
+        clearTimeout(page.lease);
         const wasActive = this.revoke(key, tellHolder);
         if (wasActive) {
             this.changed(page.identity.target, this.permissions.has(key), false);
@@ -221,6 +237,7 @@ export class BrowserControl {
         if (
             this.active.has(key) ||
             !this.permissions.has(key) ||
+            this.closingFor(page.identity.target) ||
             this.pages.get(key) !== page ||
             !mayManage(page.client) ||
             !this.host.holds(page.client.id, page.identity.target.projectId) ||
@@ -231,7 +248,15 @@ export class BrowserControl {
         const { target, pageId, route } = page.identity;
         const generation = randomUUID();
         this.active.set(key, { clientId: page.client.id, binding: { version: 1, target, pageId, generation, route } });
+        this.refreshLease(key, page);
         this.changed(target, true, true, generation);
+    }
+
+    private refreshLease(key: string, page: Page): void {
+        clearTimeout(page.lease);
+        page.expiresAt = Date.now() + PAGE_LEASE_MS;
+        page.lease = setTimeout(() => this.dropPage(key, page), PAGE_LEASE_MS);
+        page.lease.unref();
     }
 
     private revoke(key: string, tellHolder = true): boolean {
@@ -240,6 +265,8 @@ export class BrowserControl {
             return false;
         }
         this.active.delete(key);
+        clearTimeout(this.pages.get(key)?.lease);
+        this.busy.delete(active);
         const client = this.clients.get(active.clientId);
         if (tellHolder && client && !client.closed) {
             for (const [generation, previous] of this.closing) {
@@ -256,20 +283,63 @@ export class BrowserControl {
         return true;
     }
 
-    private changed(target: BrowserControlTarget, enabled: boolean, active: boolean, generation = randomUUID()): void {
+    private changed(target: BrowserControlTarget, enabled: boolean, active: boolean, generation: string = randomUUID()): void {
         const value: BrowserControlChanged = {
             version: 1,
             target,
             enabled,
             generation,
-            status: active ? 'enabled' : enabled ? 'unavailable' : 'disabled'
+            status: active ? 'enabled' : this.closingFor(target) ? 'revoking' : enabled ? 'unavailable' : 'disabled'
         };
+        const recipient = this.active.get(keyOf(target));
+        const agentName = recipient && this.busy.get(recipient)?.agentName;
+        if (agentName) {
+            value.status = 'in-use';
+            value.agentName = agentName;
+        }
         this.revisions.set(keyOf(target), value);
         for (const [clientId, client] of this.clients) {
             if ((client.access?.desktop === true || this.observers.has(clientId)) && mayManage(client) && this.host.holds(clientId, target.projectId)) {
                 this.sinks.to(clientId, { event: 'browser.controlChanged', payload: value });
             }
         }
+    }
+
+    private closingFor(target: BrowserControlTarget): boolean {
+        return [...this.closing.values()].some((recipient) => keyOf(recipient.binding.target) === keyOf(target));
+    }
+
+    private publishCurrent(target: BrowserControlTarget): void {
+        const key = keyOf(target);
+        const active = this.active.get(key);
+        this.changed(target, this.permissions.has(key), active !== undefined, active?.binding.generation ?? this.revisions.get(key)?.generation ?? undefined);
+    }
+
+    acquire(recipient: BrowserControlRecipient, agentName?: string): (() => void) | null {
+        if (!this.isCurrent(recipient) || this.busy.has(recipient)) {
+            return null;
+        }
+        const claim = { agentName: agentName?.trim().slice(0, 256) || (agentName === undefined ? undefined : 'Agent') };
+        this.busy.set(recipient, claim);
+        if (claim.agentName) {
+            this.publishCurrent(recipient.binding.target);
+        }
+        return () => {
+            if (this.busy.get(recipient) !== claim) {
+                return;
+            }
+            this.busy.delete(recipient);
+            if (claim.agentName) {
+                const { target } = recipient.binding;
+                const key = keyOf(target);
+                const page = this.pages.get(key);
+                this.revoke(key);
+                this.changed(target, this.permissions.has(key), false);
+                if (page) {
+                    this.activate(key, page);
+                }
+            }
+        };
     }
 
     private overview(projectId: string, owner: string): BrowserControlState {
@@ -401,13 +471,16 @@ export class BrowserControl {
         return active && page && page.owner === (await this.host.owner()) && this.isCurrent(active) ? active : null;
     }
 
-    private isCurrent(recipient: BrowserControlRecipient): boolean {
+    isCurrent(recipient: BrowserControlRecipient): boolean {
         const { target } = recipient.binding;
         const key = keyOf(target);
         const page = this.pages.get(key);
         return (
             this.active.get(key) === recipient &&
             page !== undefined &&
+            page.expiresAt !== undefined &&
+            Date.now() < page.expiresAt &&
+            this.clients.get(recipient.clientId) === page.client &&
             mayManage(page.client) &&
             this.host.holds(page.client.id, target.projectId) &&
             this.host.location(target) === page.location
@@ -427,7 +500,7 @@ export class BrowserControl {
         }
         if (outbound.event === 'browser.controlCommand') {
             const parsed = BrowserControlCommandSchema.safeParse(outbound.payload);
-            if (!parsed.success) {
+            if (!parsed.success || parsed.data.deadline <= Date.now()) {
                 return false;
             }
             this.sinks.to(recipient.clientId, { event: outbound.event, payload: parsed.data });
@@ -455,7 +528,7 @@ export class BrowserControl {
         if (
             !active ||
             !this.isCurrent(active) ||
-            active.clientId !== client.id ||
+            this.clients.get(active.clientId) !== client ||
             !sameBinding(active.binding, message.binding) ||
             !this.receive?.(active, message)
         ) {
@@ -465,12 +538,13 @@ export class BrowserControl {
 
     async close(client: ClientConnection, binding: BrowserControlBinding, seq: number): Promise<void> {
         const active = await this.recipient(binding.target);
-        if (!active || !this.isCurrent(active) || active.clientId !== client.id || !sameBinding(active.binding, binding)) {
+        if (!active || !this.isCurrent(active) || this.clients.get(active.clientId) !== client || !sameBinding(active.binding, binding)) {
             refused();
         }
         const key = keyOf(binding.target);
         const page = this.pages.get(key);
         if (page) {
+            this.pendingHolds.delete(JSON.stringify([client.id, binding.target.id]));
             this.dropPage(key, page, false);
         }
         this.sinks.to(client.id, { event: 'browser.controlClosed', payload: { binding, seq } });
@@ -478,10 +552,18 @@ export class BrowserControl {
 
     closed(client: ClientConnection, binding: BrowserControlBinding, seq: number): void {
         const active = this.closing.get(binding.generation);
-        if (!active || active.clientId !== client.id || !sameBinding(active.binding, binding) || seq !== 0) {
+        if (!active || this.clients.get(active.clientId) !== client || !sameBinding(active.binding, binding) || seq !== 0) {
             refused();
         }
         this.closing.delete(binding.generation);
+        const key = keyOf(binding.target);
+        const page = this.pages.get(key);
+        if (page) {
+            this.activate(key, page);
+        }
+        if (!this.active.has(key)) {
+            this.publishCurrent(binding.target);
+        }
     }
 }
 
