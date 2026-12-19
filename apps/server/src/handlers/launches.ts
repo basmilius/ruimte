@@ -12,8 +12,8 @@ interface LaunchesDeps {
 
 /*
  * Every request here comes from a client, so it speaks for a person: a start may approve, a stop may force. A card that
- * asks for an approval is answered wherever it shows, a phone or another computer of the account too, as a chat's
- * approval is; its yes approves only what the card shows.
+ * asks for an approval is answered by any client the machine let in, and its yes approves only what the card shows. The
+ * desktop and the web client show the cards; the iPhone app shows none yet and still asks with its own start's `approve`.
  */
 export function launchesArea(deps: LaunchesDeps): Area {
     const { store, runner, approvals } = deps;
