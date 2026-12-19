@@ -48,11 +48,11 @@ const localMachineBridge = {
     }
 } satisfies Pick<DesktopBridge, 'localSecret' | 'takeStartupMs' | 'countUsage' | 'backgroundService'>;
 
-/* Quick Look reads the folder a project has on this disk, so only a shell with a machine of its own offers it. */
-const quickLookBridge = {
+const localMacBridge = {
+    revealComputerUse: () => invoke('shell:reveal-computer-use'),
     previewFile: (path) => invoke('quick-look:show', path),
     closeFilePreview: () => send('quick-look:close')
-} satisfies Pick<DesktopBridge, 'previewFile' | 'closeFilePreview'>;
+} satisfies Pick<DesktopBridge, 'previewFile' | 'closeFilePreview' | 'revealComputerUse'>;
 
 const bridge = {
     extensions: {
@@ -179,7 +179,7 @@ const bridge = {
         choose: (mode) => invoke('machine:choose', mode)
     },
     ...(machineMode === 'local' ? localMachineBridge : {}),
-    ...(machineMode === 'local' && process.platform === 'darwin' ? quickLookBridge : {}),
+    ...(machineMode === 'local' && process.platform === 'darwin' ? localMacBridge : {}),
     pulsar: {
         addressBook: () => invoke('pulsar:address-book'),
         listen: () => invoke('pulsar:login-listen'),

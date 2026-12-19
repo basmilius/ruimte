@@ -5,6 +5,7 @@
  * the app a card is about.
  */
 interface OverlayWords {
+    language: 'en' | 'nl';
     menuTitle: string;
     pause: string;
     resume: string;
@@ -22,6 +23,7 @@ export interface PresenceWords {
 }
 
 const ENGLISH: OverlayWords = {
+    language: 'en',
     menuTitle: 'Ruimte is using this Mac',
     pause: 'Pause',
     resume: 'Resume',
@@ -49,6 +51,7 @@ const ENGLISH: OverlayWords = {
 };
 
 const DUTCH: OverlayWords = {
+    language: 'nl',
     menuTitle: 'Ruimte bedient deze Mac',
     pause: 'Pauzeren',
     resume: 'Hervatten',
@@ -85,7 +88,8 @@ const OVERLAY: Record<string, OverlayWords> = { en: ENGLISH, nl: DUTCH };
 /* The language of a tag such as `nl-NL`, or English for one the interface does not have. */
 function languageOf(language: string | undefined): string {
     const base = (language ?? 'en').toLowerCase().split(/[-_]/)[0] ?? 'en';
-    return base in OVERLAY ? base : 'en';
+
+    return Object.hasOwn(OVERLAY, base) ? base : 'en';
 }
 
 export function overlayWords(language: string | undefined): OverlayWords {

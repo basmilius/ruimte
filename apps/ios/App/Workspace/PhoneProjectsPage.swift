@@ -29,11 +29,12 @@ struct PhoneProjectsPage: View {
                             : String(localized: "Open a project on a machine, or pick one from Recent."))
                 }
                 let groups = groups
+                let board = now.board
                 ForEach(groups) { group in
                     Section {
                         machineHeading(group, first: group.id == groups.first?.id, date: timeline.date)
                         ForEach(group.rows) { overview in
-                            projectRows(overview, offline: group.reach == .offline, date: timeline.date)
+                            projectRows(overview, board: board, offline: group.reach == .offline, date: timeline.date)
                         }
                     }
                     .listSectionSeparator(.hidden)
@@ -106,7 +107,9 @@ struct PhoneProjectsPage: View {
 
     /// A project, and under it what moves in it. Of an offline machine nothing is known to move, and its project stands
     /// in gray so its mark does not draw the eye.
-    @ViewBuilder private func projectRows(_ overview: ProjectOverviewRow, offline: Bool, date: Date) -> some View {
+    @ViewBuilder private func projectRows(_ overview: ProjectOverviewRow, board: NowBoard, offline: Bool, date: Date)
+        -> some View
+    {
         let session = runtime.session(for: overview.row.machine)
         Button {
             openProject(overview.row.workspace(runtime), nil)
@@ -123,7 +126,7 @@ struct PhoneProjectsPage: View {
         .accessibilityIdentifier(overview.accessibilityID)
         .contextMenu { menu(overview) }
         // What works, waits on you or just finished stands under its project, always; the rest is a tap away.
-        ForEach(offline ? [] : ProjectOverview.moving(overview.row.id, board: now.board)) { entry in
+        ForEach(offline ? [] : ProjectOverview.moving(overview.row.id, board: board)){ entry in
             Button {
                 openView(entry.target)
             } label: {

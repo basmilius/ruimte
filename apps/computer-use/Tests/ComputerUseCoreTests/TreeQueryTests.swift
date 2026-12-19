@@ -69,6 +69,23 @@ struct WaitConditionTests {
         #expect(!WaitCondition.value(element: 1, "100").holds([], value: nil))
     }
 
+    @Test func losingTheTreeDoesNotProveTextDisappeared() {
+        #expect(!WaitCondition.gone("Exporting").holds(nil, value: nil))
+        #expect(!WaitCondition.text("Done").holds(nil, value: nil))
+        #expect(WaitCondition.value(element: 1, "100").holds(nil, value: "100"))
+    }
+
+    @Test func stabilityNeedsThreeConsecutiveSuccessfulReadings() {
+        var stability = TreeStability()
+        let readings: [[String]?] = [nil, nil, nil, ["Exporting"], ["Done"], ["Done"], nil, ["Done"], ["Done"]]
+        for reading in readings {
+            let settled = stability.observe(reading)
+            #expect(!settled)
+        }
+        let settled = stability.observe(["Done"])
+        #expect(settled)
+    }
+
     @Test func saysWhatItWaitsFor() {
         #expect(WaitCondition.text("Saved").summary == "\"Saved\" to appear")
         #expect(WaitCondition.gone("Exporting").summary == "\"Exporting\" to go")

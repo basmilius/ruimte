@@ -56,7 +56,7 @@ function host(everything: boolean): AgentHost {
             locate: () => ({ projectId: 'p1', folder: '/nowhere/repo', standing: 'node', canvasId: 'main' }),
             read: async () => content()
         },
-        computer: { enabled: everything },
+        computer: { enabled: everything, supportsSequence: () => everything },
         databases: { list: async () => (everything ? [{ id: 'db0' }] : []) },
         hosts: { registry: { present: async () => everything } }
     } as unknown as AgentHost;

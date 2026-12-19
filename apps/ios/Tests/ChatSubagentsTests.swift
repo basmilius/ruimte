@@ -77,6 +77,40 @@ final class ChatSubagentsTests: XCTestCase {
         XCTAssertEqual(reads, 2)
     }
 
+    @MainActor func testAStreamedWordLeavesWhatTheChatScreenReadsAlone() {
+        let model = ChatModel(client: SubagentMachine(), chatID: "chat")
+        let turn = { (id: String, state: String) in
+            ChatWire.item(["id": .string(id), "kind": .string("turn"), "turnId": .string(id), "state": .string(state)])
+        }
+        let reply = ChatWire.item([
+            "id": .string("reply"), "kind": .string("assistant"), "turnId": .string("t2"), "text": .string("Hi"),
+            "streaming": .bool(true),
+        ])
+        model.attached(
+            .object([
+                "info": ChatWire.info(),
+                "items": .array([
+                    turn("t1", "done"), agentValue("a", extra: ["childId": .string("child")]), turn("t2", "running"),
+                    reply,
+                ]),
+            ]), since: nil)
+        let read = {
+            (model.subagentRows.map(\.id), model.presentation.lastSettledTurnID, model.presentation.turnIDs)
+        }
+        XCTAssertTrue(read() == (["a"], "t1", ["t1", "t2"]))
+        let invalidated = InvalidationFlag()
+        withObservationTracking {
+            _ = read()
+        } onChange: {
+            invalidated.raised = true
+        }
+        model.receive(.object(["type": .string("delta"), "itemId": .string("reply"), "text": .string(" there")]))
+        XCTAssertFalse(invalidated.raised)
+        model.receive(.object(["type": .string("item"), "item": agentValue("a", status: "done", finished: 5)]))
+        XCTAssertTrue(invalidated.raised)
+        XCTAssertEqual(model.subagentRows.map(\.status), [.done])
+    }
+
     @MainActor func testTheBarNamesTheModelTheKindWhereItRunsAndWhatItSpent() {
         let item = agent(
             "a",

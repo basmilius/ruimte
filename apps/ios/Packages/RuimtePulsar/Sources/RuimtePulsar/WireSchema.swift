@@ -64,8 +64,71 @@ public enum JSONValue: Codable, Sendable, Equatable {
     public var numberValue: Double? { if case .number(let value) = self { value } else { nil } }
     public var boolValue: Bool? { if case .bool(let value) = self { value } else { nil } }
 
+    /// Built from `JSONSerialization`, about four times faster than `JSONDecoder`, whose `init(from:)` above throws an
+    /// error for every type a value is not. A document `JSONSerialization` refuses still gets `JSONDecoder`'s verdict,
+    /// and so does one holding a byte order mark: `JSONSerialization` drops U+FEFF from the start of a string, which
+    /// would change a file's contents.
     public static func decode(_ data: Data) throws -> JSONValue {
-        try JSONDecoder().decode(JSONValue.self, from: replacingLoneSurrogates(in: data))
+        let cleaned = replacingLoneSurrogates(in: data)
+        guard !holdsByteOrderMark(cleaned),
+            let object = try? JSONSerialization.jsonObject(with: cleaned, options: .fragmentsAllowed)
+        else {
+            return try JSONDecoder().decode(JSONValue.self, from: cleaned)
+        }
+        return JSONValue(serialized: object)
+    }
+
+    /// U+FEFF as UTF-8 or as a `﻿` escape in any case.
+    static func holdsByteOrderMark(_ data: Data) -> Bool {
+        data.withUnsafeBytes { (bytes: UnsafeRawBufferPointer) -> Bool in
+            var index = 0
+            while index + 2 < bytes.count {
+                let byte = bytes[index]
+                if byte == 0xEF, bytes[index + 1] == 0xBB, bytes[index + 2] == 0xBF {
+                    return true
+                }
+                if byte == UInt8(ascii: "\\"), index + 5 < bytes.count, bytes[index + 1] == UInt8(ascii: "u"),
+                    bytes[index + 2] | 0x20 == UInt8(ascii: "f"), bytes[index + 3] | 0x20 == UInt8(ascii: "e"),
+                    bytes[index + 4] | 0x20 == UInt8(ascii: "f"), bytes[index + 5] | 0x20 == UInt8(ascii: "f")
+                {
+                    return true
+                }
+                // An escaped backslash is two bytes, so `\\ufeff` is no escape of U+FEFF.
+                index += byte == UInt8(ascii: "\\") ? 2 : 1
+            }
+            return false
+        }
+    }
+
+    private init(serialized object: Any) {
+        switch object {
+        case let dictionary as NSDictionary:
+            var members = [String: JSONValue](minimumCapacity: dictionary.count)
+            for case (let key as String, let value) in dictionary {
+                members[key] = JSONValue(serialized: value)
+            }
+            self = .object(members)
+        case let array as NSArray:
+            self = .array(array.map(JSONValue.init(serialized:)))
+        case let string as NSString:
+            self = .string(string as String)
+        case let number as NSNumber:
+            self = JSONValue(number: number)
+        default:
+            self = .null
+        }
+    }
+
+    private init(number: NSNumber) {
+        if CFGetTypeID(number) == CFBooleanGetTypeID() {
+            self = .bool(number.boolValue)
+        } else if number is NSDecimalNumber, let value = Double(number.stringValue) {
+            // Past 17 digits or `Int64`, `JSONSerialization` keeps the decimal, whose `doubleValue` can land one step
+            // off the nearest double. Parsing its digits rounds like `JSONDecoder` does.
+            self = .number(value)
+        } else {
+            self = .number(number.doubleValue)
+        }
     }
 
     /// `JSON.stringify` writes half of a surrogate pair as an escape of its own, which `JSONDecoder` refuses along with
@@ -144,6 +207,12 @@ public enum WireSchema {
             throw WireValidationError.invalid("Missing generated schemas")
         }
         return try JSONValue.decode(Data(contentsOf: url))
+    }
+
+    /// Loads the schemas off the caller's thread at launch, so the first frame on the main actor finds them ready. A
+    /// static `let` initializes once under a lock, so a validation that comes first waits for this load.
+    public static func preload() {
+        Task.detached(priority: .userInitiated) { _ = schemas }
     }
 
     /// The generated schema of `name`, for a choice the app offers from what the wire takes, such as the languages of

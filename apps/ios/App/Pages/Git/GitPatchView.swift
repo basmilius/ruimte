@@ -86,24 +86,34 @@ struct GitPatchView: View {
     @AppStorage(Settings.diffLayout) private var layout
     @Environment(\.horizontalSizeClass) private var horizontal
     @Environment(\.verticalSizeClass) private var vertical
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    private static let numberWidth: CGFloat = 34
+    private static let numberSpacing: CGFloat = 8
 
     private var splits: Bool { layout == "split" && (horizontal == .regular || vertical == .compact) }
 
     var body: some View {
         let lines = GitPatch.lines(diff)
-        VStack(alignment: .leading, spacing: 0) {
+        let widest = MonospacedWidth.widest(
+            lines.lazy.filter { $0.kind != .hunk && $0.kind != .meta }.map(\.text), typeSize: typeSize)
+        let column = Self.numberWidth + Self.numberSpacing + widest
+        // Selection stays on every line: iOS selects within one text anyway, and a lazy stack keeps it cheap.
+        LazyVStack(alignment: .leading, spacing: 0) {
             if splits {
                 ForEach(Array(GitPatch.pairs(lines).enumerated()), id: \.offset) { _, pair in
                     HStack(spacing: 0) {
-                        cell(pair.0, side: .removed).frame(maxWidth: .infinity, alignment: .leading)
+                        cell(pair.0, side: .removed, widest: widest)
+                            .frame(minWidth: column, maxWidth: .infinity, alignment: .leading)
                         MobileStyle.hairline.frame(width: 1)
-                        cell(pair.1, side: .added).frame(maxWidth: .infinity, alignment: .leading)
+                        cell(pair.1, side: .added, widest: widest)
+                            .frame(minWidth: column, maxWidth: .infinity, alignment: .leading)
                     }
                 }
             } else {
                 ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
                     if line.kind != .meta {
-                        cell(line, side: nil)
+                        cell(line, side: nil, widest: widest)
                     }
                 }
             }
@@ -112,7 +122,7 @@ struct GitPatchView: View {
         .textSelection(.enabled)
     }
 
-    @ViewBuilder private func cell(_ line: GitPatchLine?, side: GitPatchLine.Kind?) -> some View {
+    @ViewBuilder private func cell(_ line: GitPatchLine?, side: GitPatchLine.Kind?, widest: CGFloat) -> some View {
         if let line, line.kind == .hunk {
             // The first hunk's header says nothing a reader needs; between two, the lines left out.
             if let gap = line.gap, gap > 0 {
@@ -121,18 +131,19 @@ struct GitPatchView: View {
                     Text("\(gap) unchanged lines")
                 }
                 .foregroundStyle(MobileStyle.faint)
-                .padding(.leading, 42)
+                .padding(.leading, Self.numberWidth + Self.numberSpacing)
                 .padding(.vertical, 6)
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
         } else if let line {
             let number = side == .removed ? line.old : side == .added ? line.new : (line.new ?? line.old)
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
+            HStack(alignment: .firstTextBaseline, spacing: Self.numberSpacing) {
                 Text(number.map(String.init) ?? "").foregroundStyle(MobileStyle.faint)
-                    .frame(width: 34, alignment: .trailing)
+                    .frame(width: Self.numberWidth, alignment: .trailing)
                 Text(line.text.isEmpty ? " " : line.text)
                     .foregroundStyle(line.kind == .hunk ? MobileStyle.muted : MobileStyle.text)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .fixedSize(horizontal: true, vertical: false)
+                    .frame(minWidth: widest, maxWidth: .infinity, alignment: .leading)
             }
             .padding(.vertical, 1)
             .background(ground(line.kind))

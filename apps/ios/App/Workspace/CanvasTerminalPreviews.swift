@@ -9,8 +9,11 @@ import RuimteTransport
 /// cards draw.
 @MainActor @Observable
 final class CanvasTerminalPreviews {
-    /// The screen of each followed terminal as lines of text, without the empty rows under the last one.
-    private(set) var lines: [String: [String]] = [:]
+    /// The screen of each followed terminal as lines of text, without the empty rows under the last one. Not observed,
+    /// so output four times a second reaches the cards through `changed` instead of the whole canvas page.
+    @ObservationIgnored private(set) var lines: [String: [String]] = [:]
+    /// Called with every screen and the terminals whose screen moved or went.
+    @ObservationIgnored var changed: (@MainActor (_ screens: [String: [String]], _ ids: Set<String>) -> Void)?
     @ObservationIgnored private let client: any MachineRequesting
     @ObservationIgnored private var followed: [String: Followed] = [:]
     @ObservationIgnored private var pending = Set<String>()
@@ -53,11 +56,13 @@ final class CanvasTerminalPreviews {
 
     /// Follows these sessions and lets go of the rest.
     func follow(_ ids: Set<String>) {
-        for id in Set(followed.keys).subtracting(ids) {
+        let gone = Set(followed.keys).subtracting(ids)
+        for id in gone {
             let attachment = followed.removeValue(forKey: id)?.attachment
             lines[id] = nil
             Task { await attachment?.release() }
         }
+        if !gone.isEmpty { changed?(lines, gone) }
         let added = ids.subtracting(followed.keys)
         for id in added {
             followed[id] = Followed(attachment: client.acquireAttachment(.session, id: id))
@@ -116,11 +121,16 @@ final class CanvasTerminalPreviews {
             publishing = nil
             let ids = pending
             pending.removeAll()
+            var moved = Set<String>()
             for id in ids {
                 guard let entry = followed[id] else { continue }
                 let read = Self.text(of: entry.terminal)
-                if lines[id] != read { lines[id] = read }
+                if lines[id] != read {
+                    lines[id] = read
+                    moved.insert(id)
+                }
             }
+            if !moved.isEmpty { changed?(lines, moved) }
         }
     }
 

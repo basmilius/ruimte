@@ -1,3 +1,4 @@
+import Observation
 import RuimtePulsar
 import RuimteShared
 import XCTest
@@ -400,4 +401,29 @@ final class NowBoardTests: XCTestCase {
         XCTAssertEqual(NowSections.grid(columns: 3).map(\.spacing), [MobileSpacing.medium, MobileSpacing.medium, nil])
         XCTAssertEqual(NowSections.grid(columns: 0).count, 1, "A count under one is the phone's single column")
     }
+
+    @MainActor func testADerivedValueIsBuiltOnceUntilWhatItReadChanges() {
+        let feed = MemoFeed()
+        var builds = 0
+        let memo = ObservedMemo {
+            builds += 1
+            return feed.projects.count
+        }
+        XCTAssertEqual(memo.value, 0)
+        XCTAssertEqual(memo.value, 0)
+        XCTAssertEqual(builds, 1)
+
+        let told = InvalidationFlag()
+        withObservationTracking { _ = memo.value } onChange: { told.raised = true }
+        feed.projects.append("app")
+        XCTAssertTrue(told.raised, "A reader of the cached value hears the change")
+        XCTAssertEqual(memo.value, 1)
+        XCTAssertEqual(builds, 2)
+        XCTAssertEqual(memo.value, 1)
+        XCTAssertEqual(builds, 2)
+    }
+}
+
+@MainActor @Observable private final class MemoFeed {
+    var projects: [String] = []
 }

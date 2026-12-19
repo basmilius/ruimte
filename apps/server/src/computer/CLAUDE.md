@@ -10,7 +10,9 @@
 - One agent operates the Mac at a time (`presence.ts`), until its turn ends, its node closes or it exits. Others get `busy`, or queue with `wait`.
 - Work stays behind the person's unless `front`; what needs the front refuses with `needs-front` and is never retried in front.
 - A pause or take-over makes calls wait within the same budget, then refuse with `paused` or `taken-over`. The helper hands a take-over back once the person rested 5 seconds (`SessionControl.handBackIfQuiet`), so a held call goes on. A cut-off action is never resent. A stop tells every agent that used computer use `stopped` once, drops every this-time grant, and then clears.
-- The tree an agent last saw lives in the daemon (`tree-diff.ts`) and goes with the node or when computer use is turned off.
+- The daemon rechecks the turn and app grant at the socket write and before returning the result. Only the initial status check can launch a helper for an agent call. A missing helper ends the action.
+- A change in the helper's desktop token or availability retires the turn, sequence references and remembered trees. The token stays between daemon and helper. A reported desktop change never authorizes a retry.
+- The tree an agent last saw lives in the daemon (`tree-diff.ts`) and also goes with the node or when computer use is turned off.
 
 ## Product rules
 
