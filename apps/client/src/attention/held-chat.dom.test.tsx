@@ -35,6 +35,7 @@ describe('the chat a Needs you card holds', () => {
 
         function Probe() {
             useHeldChat(KEY);
+            // oxlint-disable-next-line react/globals -- The probe counts its own renders.
             renders += 1;
 
             return null;
