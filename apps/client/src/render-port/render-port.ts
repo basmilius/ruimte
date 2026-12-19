@@ -1,4 +1,4 @@
-import type { ExtensionErrorCode, ExtensionRenderPage } from '@ruimte/contracts';
+import type { ExtensionErrorCode, ExtensionRenderPage, ProjectText } from '@ruimte/contracts';
 import type { RenderDocumentRequest, RenderDocumentResult } from '@ruimte/desktop-bridge';
 import type { ComponentType } from 'react';
 import type { Transport } from '@/transport-api/transport';
@@ -13,13 +13,73 @@ export type RenderTheme = 'light' | 'dark';
 /*
  * What is drawn. A file is read as the machine holds it, never from an open editor, and drawn as a document: markdown,
  * code or an image. Markdown is text such as a note's, drawn as a file at `path` would be, which its links and pictures
- * count from. A component is an extension's own, loaded lazily. HTML is foreign markup, cleaned before it is drawn.
+ * count from. A component is an extension's own, loaded lazily. HTML is foreign markup, cleaned before it is drawn. A
+ * scene is nodes of a canvas where they stand in the world, with the lines between them and the texts and lines drawn on
+ * it, in a box of its own.
  */
 export type RenderTarget =
-    | { kind: 'file'; path: string }
-    | { kind: 'markdown'; text: string; path: string }
+    // `head` reads only the beginning of a file of text, as much as a frame on a canvas shows (`readStageFileHead`).
+    | { kind: 'file'; path: string; head?: true }
+    // `foreign: 'placeholder'` draws a picture on the web or outside the project as a placeholder with its alt text, for a
+    // chat whose text an agent wrote, where a file or a note fails on one.
+    | { kind: 'markdown'; text: string; path: string; foreign?: 'placeholder' }
     | { kind: 'component'; load: () => Promise<{ default: ComponentType<object> }>; props?: object }
-    | { kind: 'html'; html: string };
+    | { kind: 'html'; html: string }
+    | SceneTarget;
+
+/*
+ * What a node of a scene holds below its title: a picture as a data URL, such as a drawing's SVG, a document drawn as its
+ * own target, held to the bottom of the node with `end` as a chat node holds its last turns, or nothing, for a kind that
+ * is drawn as its frame and title alone. `omitted` says why a node that has content is drawn as its frame anyway, known
+ * before the stage was asked, and `reason` says it in a sentence that names no path, where the code alone says too little.
+ */
+export type SceneBody =
+    | { kind: 'picture'; url: string }
+    | { kind: 'document'; target: Exclude<RenderTarget, SceneTarget>; end?: true }
+    | { kind: 'frame'; omitted?: ExtensionErrorCode; reason?: string };
+
+export interface SceneNodePart {
+    id: string;
+    kind: string;
+    title: string;
+    /* Where it stands in the world, and its size, in world units. */
+    x: number;
+    y: number;
+    w: number;
+    h: number;
+    body: SceneBody;
+    /* What the node is painted with in place of the raised surface, such as a note's paper (`notePaperFill`). */
+    ground?: string;
+}
+
+/* A line drawn on a canvas, in world coordinates: its stroke as the canvas names it (`lineStroke`), and its arrowheads. */
+export interface SceneMark {
+    id: string;
+    d: string;
+    arrows: readonly string[];
+    stroke: string;
+    width: number;
+    dash?: string;
+}
+
+/*
+ * The box is in world coordinates: its corner `x`, `y` may be negative, and one world unit is one CSS pixel. A group lies
+ * under the lines, the drawn lines and the texts, and every other node over them, as on the canvas.
+ */
+export interface SceneTarget {
+    kind: 'scene';
+    x: number;
+    y: number;
+    width: number;
+    height: number;
+    /* Back to front. */
+    nodes: readonly SceneNodePart[];
+    edges: readonly { id: string; d: string }[];
+    marks: readonly SceneMark[];
+    texts: readonly ProjectText[];
+    /* How much smaller than one CSS pixel per world unit the scene is laid out, below 1 for one wider than a page can be. */
+    fit?: number;
+}
 
 /* Time as the stage reads it. A frame of the page is optional: a covered window gets none, and a timer stands in. */
 export interface RenderClock {
@@ -40,6 +100,8 @@ export interface StageRequest {
     width: number;
     /* The padding and ground of a PNG of a node, inside `width`. */
     frame?: ImageFrame;
+    /* A CSS color, read in the theme of the render, that what is drawn lies on; a frame's ground wins. */
+    ground?: string;
     /* How long the stage waits for what it draws to settle; 30 seconds by default. */
     deadlineMs?: number;
     /* The page's own by default. */
@@ -71,6 +133,11 @@ export interface ExportRequest {
     theme: RenderTheme;
     page: ExtensionRenderPage;
     image?: ImageOutput;
+    /*
+     * A CSS color, read in the theme of the render, that every page of a PDF lies on, its margins too, such as a note's
+     * paper; the theme's surface without it. A PNG takes its ground from `image.frame`.
+     */
+    ground?: string;
     css?: string;
     title?: string;
     /* Paths no attribute of the document may keep, such as the project folder. */

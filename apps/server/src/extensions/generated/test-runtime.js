@@ -6370,7 +6370,8 @@ var RENDER_ORIENTATIONS = ["portrait", "landscape"];
 var RENDER_MARGINS = ["default", "none"];
 var RENDER_FORMATS = ["pdf", "png", "svg"];
 var RENDER_THEMES = ["light", "dark"];
-var RENDER_TARGET_KEYS = ["file", "component", "html", "node", "view"];
+var RENDER_TARGET_KEYS = ["file", "component", "html", "node", "nodes", "view"];
+var RENDER_MAX_NODES = 500;
 var RENDER_PNG_MAX_WIDTH = 8192;
 var RENDER_PNG_MIN_SCALE = 0.5;
 var RENDER_PNG_MAX_SCALE = 4;
@@ -6378,8 +6379,11 @@ var RENDER_KINDS = {
   file: { formats: ["pdf", "png"], permissions: ["files.read"] },
   note: { formats: ["pdf", "png"], permissions: ["files.read"] },
   drawing: { formats: ["png", "svg"], permissions: [] },
-  diagram: { formats: ["png", "svg"], permissions: [] }
+  diagram: { formats: ["png", "svg"], permissions: [] },
+  chat: { formats: ["pdf", "png"], permissions: ["chats.read", "files.read"] },
+  canvas: { formats: ["png", "svg"], permissions: [] }
 };
+var RENDER_VECTOR_KINDS = ["drawing", "diagram", "group"];
 var DIRECT_RENDER_FORMATS = ["pdf", "png"];
 function renderKindOf(kind) {
   return Object.hasOwn(RENDER_KINDS, kind) ? RENDER_KINDS[kind] ?? null : null;
@@ -6393,7 +6397,7 @@ function oneOf(value, allowed) {
 function renderProblem(target, options) {
   const named = typeof target === "object" && target !== null ? RENDER_TARGET_KEYS.filter((key) => key in target) : [];
   if (named.length !== 1) {
-    return "render: target is one of { file }, { component }, { html }, { node } or { view }";
+    return "render: target is one of { file }, { component }, { html }, { node }, { nodes } or { view }";
   }
   const { file, component, props, html, node, view } = target;
   if (named[0] === "file" && (typeof file !== "string" || file === "")) {
@@ -6410,6 +6414,15 @@ function renderProblem(target, options) {
   }
   if (named[0] === "html" && typeof html !== "string") {
     return "render: html must be a string";
+  }
+  if (named[0] === "nodes") {
+    const refs = target.nodes;
+    if (!Array.isArray(refs) || refs.length === 0 || refs.length > RENDER_MAX_NODES || refs.some((ref) => typeof ref !== "object" || ref === null || typeof ref.id !== "string" || ref.id === "")) {
+      return `render: nodes is a list of 1 to ${RENDER_MAX_NODES} NodeRefs, { id }`;
+    }
+    if (new Set(refs.map((ref) => ref.id)).size !== refs.length) {
+      return "render: nodes names each node once";
+    }
   }
   for (const [key, ref] of [
     ["node", node],
@@ -6469,7 +6482,14 @@ function renderPermissions(target) {
   if ("file" in target) {
     return ["files.read"];
   }
-  return "node" in target || "view" in target ? ["context.read"] : [];
+  return "node" in target || "nodes" in target || "view" in target ? ["context.read"] : [];
+}
+function renderMemberPermissions(kinds) {
+  return [...new Set(kinds.flatMap((kind) => kind === "canvas" ? [] : renderKindOf(kind)?.permissions ?? []))];
+}
+function renderVectorProblem(kinds) {
+  const other = kinds.find((kind) => !RENDER_VECTOR_KINDS.includes(kind));
+  return other === undefined ? null : `A canvas renders to svg only while every node on it is a drawing, a diagram or a group, and this one holds a ${other}`;
 }
 function renderKindPermissions(kind) {
   return renderKindOf(kind)?.permissions ?? null;
@@ -7858,6 +7878,20 @@ function assertLazy(surface, what) {
   }
 }
 function renderedKind(host, target) {
+  if ("nodes" in target) {
+    const views = new Set;
+    for (const { id } of target.nodes) {
+      const node = host.nodes.get(id);
+      if (node === undefined) {
+        throw new Refused("not-found", `There is no node ${id} in this project`);
+      }
+      views.add(node.viewId);
+    }
+    if (views.size !== 1) {
+      throw new Refused("unavailable", "The nodes are not all on one canvas");
+    }
+    return "canvas";
+  }
   if ("node" in target) {
     const { id } = target.node;
     const node = host.nodes.get(id);
@@ -7875,6 +7909,16 @@ function renderedKind(host, target) {
     return view.kind;
   }
   return null;
+}
+function renderedMemberKinds(host, target) {
+  if ("nodes" in target) {
+    return target.nodes.flatMap(({ id }) => host.nodes.get(id)?.kind ?? []);
+  }
+  if ("view" in target) {
+    const { id } = target.view;
+    return [...host.nodes.values()].filter((node) => node.viewId === id && !node.hidden).map((node) => node.kind);
+  }
+  return [];
 }
 function useHost(host) {
   react().useSyncExternalStore((listener) => host.subscribe(listener), () => host.snapshot());
@@ -8403,9 +8447,16 @@ function clientApi(host) {
           for (const permission of (kind === null ? null : renderKindPermissions(kind)) ?? []) {
             host.permit(permission);
           }
+          for (const permission of kind === "canvas" ? renderMemberPermissions(renderedMemberKinds(host, target)) : []) {
+            host.permit(permission);
+          }
           const unavailable = renderUnavailable(kind, options.format);
           if (unavailable !== null) {
             throw new Refused("unavailable", unavailable);
+          }
+          const vectors = kind === "canvas" && options.format === "svg" ? renderVectorProblem(renderedMemberKinds(host, target)) : null;
+          if (vectors !== null) {
+            throw new Refused("unavailable", vectors);
           }
           const answer = host.answers.render;
           if (answer === undefined) {

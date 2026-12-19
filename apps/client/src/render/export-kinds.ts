@@ -5,15 +5,15 @@ import { filePathOf, type ExportKindDefinition, type KindExportRequest } from '@
 import { RENDER_IMAGE_WIDTH, RenderError, renderExport, type ImageFrame, type RenderTarget } from '@/render-port/render-port';
 
 /*
- * The kinds drawn on the stage as a document: a file as it is saved and a note's markdown. Both go the way of a file an
- * extension renders, so a PDF or a PNG of a node is the same as one of its file, and both need the shell.
+ * The kinds drawn on the stage as a document: a file as it is saved, a note's markdown and a chat's thread. Each goes the
+ * way of a file an extension renders, so a PDF or a PNG of a node is the same as one of its file, and each needs the shell.
  */
 
 // A PNG keeps the padding the node draws its text in: a file's markdown (`px-4 py-3`, `MarkdownFile`), a note's (`px-3 py-2.5`, `NoteNode`).
-const FILE_PADDING = { x: 16, y: 12 };
+export const FILE_PADDING = { x: 16, y: 12 };
 const NOTE_PADDING = { x: 12, y: 10 };
 
-async function staged(request: KindExportRequest, target: RenderTarget, title: string | undefined, frame: ImageFrame): Promise<Uint8Array> {
+export async function staged(request: KindExportRequest, target: RenderTarget, title: string | undefined, frame: ImageFrame): Promise<Uint8Array> {
     const print = request.print;
 
     if (print === null) {
@@ -39,6 +39,8 @@ async function staged(request: KindExportRequest, target: RenderTarget, title: s
         print,
         between: request.between,
         ...(request.format === 'png' ? { image: { width, scale: request.scale, frame } } : {}),
+        // A PDF keeps the page's margins in place of the padding, but lies on the same ground, a note on its paper.
+        ...(request.format !== 'png' && frame.ground !== undefined ? { ground: frame.ground } : {}),
         ...(request.css === undefined ? {} : { css: request.css }),
         ...(named === undefined ? {} : { title: named })
     });
@@ -75,5 +77,26 @@ export const noteExportKind: ExportKindDefinition = {
             padding: NOTE_PADDING,
             ground: notePaperFill(notePaperOf(node))
         });
+    }
+};
+
+/* A chat node or a chat view of its own, drawn as the markdown of its thread (`chat-document.ts`), loaded with the first one. */
+export const chatExportKind: ExportKindDefinition = {
+    id: 'chat',
+    onStage: true,
+    async export(request) {
+        return (await import('./chat-document')).exportChat(request);
+    }
+};
+
+/*
+ * A canvas view, or some nodes of one, drawn whole (`canvas-export.ts`). Only this stands in the start screen's chunks:
+ * the scene, its lines and its reads come with the first canvas rendered, as the stage does.
+ */
+export const canvasExportKind: ExportKindDefinition = {
+    id: 'canvas',
+    onStage: (format) => format !== 'svg',
+    async export(request) {
+        return (await import('./canvas-export')).exportCanvas(request);
     }
 };

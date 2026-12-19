@@ -17,7 +17,15 @@ import { createRegistry } from './create-registry';
  * is the contract's (`RENDER_KINDS`); this list holds only how each is drawn.
  */
 
-export type ExportSubject = { from: 'node'; node: ProjectNode } | { from: 'view'; view: ProjectView };
+/*
+ * `nodes` is what a canvas draws, in the order it stacks them: every node of a canvas view, none of a view of another
+ * kind, or some nodes of one canvas, such as a selection. They are read once, when the call asks for what they read, so
+ * what is drawn is what was asked for.
+ */
+export type ExportSubject =
+    | { from: 'node'; node: ProjectNode }
+    | { from: 'view'; view: ProjectView; nodes: readonly ProjectNode[] }
+    | { from: 'nodes'; view: ProjectView; nodes: readonly ProjectNode[] };
 
 export interface KindExportRequest {
     subject: ExportSubject;
@@ -32,6 +40,8 @@ export interface KindExportRequest {
     css?: string;
     title?: string;
     projectId: string;
+    /* The machine the call began on, whose link `link` is; a node on another machine is read through that one's. */
+    endpointId: string;
     /* The project folder, which every read stays inside. */
     within: string;
     link: Transport;
@@ -46,8 +56,11 @@ export interface KindExportRequest {
 export interface ExportKindDefinition {
     readonly id: string;
 
-    /* Drawn on the stage and printed or captured by the shell, so a call checks the shell takes its format first. */
-    readonly onStage: boolean;
+    /*
+     * Drawn on the stage and printed or captured by the shell, so a call checks the shell takes its format first; for a
+     * kind that draws some formats as vectors of its own, only for the formats the stage draws.
+     */
+    readonly onStage: boolean | ((format: ExtensionRenderFormat) => boolean);
 
     export(request: KindExportRequest): Promise<Uint8Array>;
 }
@@ -56,7 +69,20 @@ export const exportKindRegistry = createRegistry<ExportKindDefinition>('export k
 
 /* The view a drawing or diagram node mirrors, or the view itself, by the id its content is read under. */
 export function mirroredViewId(subject: ExportSubject): string | null {
+    if (subject.from === 'nodes') {
+        return null;
+    }
+
     return subject.from === 'view' ? subject.view.id : (subject.node.viewId ?? null);
+}
+
+/* The kind a subject renders as: a selection of nodes is drawn as the canvas it stands on. */
+export function subjectKind(subject: ExportSubject): string {
+    if (subject.from === 'nodes') {
+        return 'canvas';
+    }
+
+    return subject.from === 'node' ? subject.node.kind : subject.view.kind;
 }
 
 /* Throws `limit` for a PNG past the bounds of a picture Ruimte renders, a side or its area, before a canvas of it is made. */
@@ -81,6 +107,10 @@ export async function pictureBytes(picture: string | Blob | null, what: string):
 
 /* The stored path a file node or a file view shows, or null for a subject without one. */
 export function filePathOf(subject: ExportSubject): string | null {
+    if (subject.from === 'nodes') {
+        return null;
+    }
+
     if (subject.from === 'node') {
         return subject.node.path ?? null;
     }

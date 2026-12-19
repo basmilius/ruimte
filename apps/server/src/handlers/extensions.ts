@@ -3,6 +3,7 @@ import { cliExecutable, type ChatProvider } from '@adecore/agents/providers';
 import { isCanvasView, sourceOf, type ContextSource, type ExtensionDatabaseValue, type ProjectNode, type ProjectView } from '@ruimte/contracts';
 import { contextSelection } from '@ruimte/contracts/extension-context';
 import type { Area } from '../area.ts';
+import type { ChatDocument } from '../context/context-store.ts';
 import { type Dispatcher } from '../dispatcher.ts';
 import { errorText } from '../error-text.ts';
 import type { ExtensionHost } from '../extensions/extension-host.ts';
@@ -25,6 +26,8 @@ export interface ExtensionHandlerDeps {
 interface ExtensionsDeps extends ExtensionHandlerDeps {
     host: ExtensionHost;
     readChat(chatId: string): Promise<string>;
+    /* A chat for an export, or null when there is none. */
+    chatDocument(chatId: string, tail: number | null): Promise<ChatDocument | null>;
 }
 
 function nodesIn(views: readonly ProjectView[], of: { nodeIds?: readonly string[] | undefined; viewId?: string | undefined }): ProjectNode[] {
@@ -135,6 +138,16 @@ export function extensionsArea(deps: ExtensionsDeps): Area {
             registerExtensionAdmin(dispatcher, host);
             // The text of one chat as `chats.read` gives it, so a chat in a view of its own reads as well.
             dispatcher.register('extension.chatRead', async ({ chatId }) => ({ text: await deps.readChat(chatId) }));
+            // The same chat for a render, which the client draws as its thread does.
+            dispatcher.register('extension.chatDocument', async ({ chatId, tail }) => {
+                const document = await deps.chatDocument(chatId, tail ?? null);
+
+                if (document === null) {
+                    throw new ExtensionRefusal('not-found', `No chat ${chatId} on this machine`);
+                }
+
+                return document;
+            });
         },
         stop: [{ phase: 'drain', label: 'Stopping extensions', run: () => host.stopAll() }]
     };

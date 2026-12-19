@@ -77,3 +77,23 @@ export function readFontStacks(scope?: Element): Record<DrawingFont, string> {
         mono: tokenValue('--font-mono', scope) || DEFAULT_FONT_STACKS.mono
     };
 }
+
+/* The colors of a canvas around its drawings, which the drawing palette leaves out. */
+export interface CanvasColors {
+    ground: string;
+    line: string;
+    frame: string;
+    border: string;
+    text: string;
+    muted: string;
+    accent: string;
+}
+
+export function readCanvasColors(scope?: Element): CanvasColors {
+    const [ground, line, frame, border, text, muted, accent] = resolveColors(
+        ['--canvas-bg', '--edge-line', '--surface-raised', '--separator', '--text', '--text-muted', '--accent'],
+        scope
+    );
+
+    return { ground: ground!, line: line!, frame: frame!, border: border!, text: text!, muted: muted!, accent: accent! };
+}
