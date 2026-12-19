@@ -93,10 +93,18 @@ export interface WorldSeed {
      */
     dialogs?: { save: string | null; pick: Client.PickedFile | null };
     /*
-     * What the desktop app answers when it prints a document to PDF: its bytes, or a failure such as `timeout`. Without it
-     * the world has nothing to print with, as in a browser.
+     * What the desktop app answers when it prints a document: the bytes of a PDF and what the person does in the print
+     * dialog (`print` by default), or a failure such as `timeout`. Without it the world has nothing to print with, as in a
+     * browser.
      */
-    printer?: { pdf: Uint8Array } | { fails: { code: 'timeout' | 'limit' | 'failed'; message: string } };
+    printer?: { pdf: Uint8Array; dialog?: 'print' | 'cancel' } | { fails: { code: 'timeout' | 'limit' | 'failed'; message: string } };
+    /*
+     * The HTML document a render makes. Ruimte draws it on its stage, also without a desktop app, and only Ruimte draws
+     * it, so a test host answers this one instead.
+     */
+    htmlDocument?: string;
+    /* Text files of the project by their path inside it, as the machine holds them. */
+    files?: Record<string, string>;
     /* What the clipboard does with a rich copy: it takes it by default, refuses as a window without focus, or holds no such format. */
     clipboard?: 'refused' | 'unavailable';
 }
@@ -213,7 +221,7 @@ const CALLS: Readonly<Record<string, (api: typeof Client) => unknown>> = {
     'devices.tap': (api) => api.devices.tap({ node: REF, x: 1, y: 1 }),
     'devices.launch': (api) => api.devices.launch({ node: REF, app: 'app.ruimte' })
 };
-const HOOKS = new Set(['useAgents', 'useAgent', 'useSubagents', 'useUsageLimits', 'Chat']);
+const HOOKS = new Set(['useAgents', 'useAgent', 'useSubagents', 'useUsageLimits', 'Chat', 'FileDocument']);
 
 export function clientContract(open: OpenClientWorld): void {
     describe('the client contract', () => {
@@ -1120,7 +1128,8 @@ export function clientContract(open: OpenClientWorld): void {
                 reading.api.host.render({ node: { id: SEED.node.id } }, { format: 'svg' }),
                 reading.api.host.render({ html: '<p>Hi</p>' }, { format: 'svg' }),
                 reading.api.host.render({ node: { id: 'gone' } }, { format: 'png' }),
-                reading.api.host.render({ html: '<p>Hi</p>' }, { format: 'jpeg' } as never)
+                reading.api.host.render({ html: '<p>Hi</p>' }, { format: 'jpeg' } as never),
+                reading.api.host.render({ view: { id: SEED.view.id } }, { format: 'html' })
             ]);
 
             expect(answers).toStrictEqual([
@@ -1129,7 +1138,8 @@ export function clientContract(open: OpenClientWorld): void {
                 { ok: false, error: { code: 'unavailable', message: 'A note cannot be rendered to svg' } },
                 { ok: false, error: { code: 'unavailable', message: 'Only a drawing or a diagram renders to svg' } },
                 { ok: false, error: { code: 'not-found', message: 'There is no node gone in this project' } },
-                { ok: false, error: { code: 'unavailable', message: 'This Ruimte cannot render to jpeg' } }
+                { ok: false, error: { code: 'unavailable', message: 'This Ruimte cannot render to jpeg' } },
+                { ok: false, error: { code: 'unavailable', message: 'A canvas cannot be rendered to html' } }
             ]);
             expect(await reading.api.host.render({ node: { id: SEED.node.id } }, { format: 'png', width: 320, scale: 1 })).toStrictEqual({
                 ok: true,
@@ -1214,6 +1224,90 @@ export function clientContract(open: OpenClientWorld): void {
                     { format: 'pdf', title: 'Summary' }
                 )
             ).toStrictEqual({ ok: true, value: pdf });
+        });
+
+        test('draws a file of the project in a component of its own, in one side of the theme, and renders that to PDF', async () => {
+            const pdf = new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d, 0x31, 0x2e, 0x37]);
+            const world = await open({ 'files.read': 'Reads notes' }, { printer: { pdf }, files: { 'notes.md': '# Notes\n\nShip on Friday.' } });
+            const { api, ui, createElement: h } = world;
+
+            function Report() {
+                return h(ui.ThemeScope, { theme: 'dark' }, h('h1', null, 'Weekly'), h(api.FileDocument, { path: 'notes.md' }));
+            }
+
+            const screen = await world.render(Report);
+
+            await screen.until(() => screen.text().includes('Ship on Friday.'));
+            expect(screen.text()).toContain('Weekly');
+            expect(await api.host.render({ component: async () => ({ default: Report as never }) }, { format: 'pdf', title: 'Weekly' })).toStrictEqual({
+                ok: true,
+                value: pdf
+            });
+        });
+
+        test('makes an HTML document that carries what it shows, also where no desktop app prints', async () => {
+            const drawn = `<!doctype html><html data-theme="dark"><head><meta http-equiv="Content-Security-Policy" content="default-src 'none'"></head><body><h1>Report</h1></body></html>`;
+            const world = await open({}, { htmlDocument: drawn });
+            const made = await world.api.host.render({ html: '<h1>Report</h1>' }, { format: 'html', theme: 'dark' });
+
+            expect(made.ok).toBe(true);
+
+            const text = new TextDecoder().decode(made.ok ? made.value : new Uint8Array());
+
+            expect(text).toStartWith('<!doctype html>');
+            expect(text).toContain('data-theme="dark"');
+            expect(text).toContain('Content-Security-Policy');
+            expect(text).toContain('Report');
+            expect(await world.api.host.print({ html: '<h1>Report</h1>' })).toStrictEqual({
+                ok: false,
+                error: { code: 'unavailable', message: 'Printing needs the desktop app' }
+            });
+        });
+
+        test('prints through the system dialog and answers once, as printed or as refused for a dialog the person closed', async () => {
+            const pdf = new Uint8Array([0x25, 0x50, 0x44, 0x46]);
+            const printing = await open({}, { printer: { pdf, dialog: 'print' } });
+
+            expect(await printing.api.host.print({ html: '<h1>Report</h1>' }, { theme: 'light', page: { size: 'Letter' } })).toStrictEqual({
+                ok: true,
+                value: undefined
+            });
+
+            const canceling = await open({}, { printer: { pdf, dialog: 'cancel' } });
+
+            expect(await canceling.api.host.print({ html: '<h1>Report</h1>' })).toStrictEqual({
+                ok: false,
+                error: { code: 'refused', message: 'the print was canceled' }
+            });
+
+            const reading = await open({}, { printer: { pdf } });
+
+            expect(await reading.api.host.print({ file: 'notes.md' })).toStrictEqual({
+                ok: false,
+                error: { code: 'permission-denied', message: `${NAME} did not ask for the permission files.read in its manifest` }
+            });
+            expect(() => reading.api.host.print({} as never)).toThrow(TypeError);
+            expect(() => reading.api.host.print({ html: '<p>Hi</p>' }, { theme: 'sepia' } as never)).toThrow(TypeError);
+
+            // A node or a view prints only where it renders to a PDF, and asks what it reads first.
+            expect(await reading.api.host.print({ node: { id: SEED.node.id } })).toStrictEqual({
+                ok: false,
+                error: { code: 'permission-denied', message: `${NAME} did not ask for the permission context.read in its manifest` }
+            });
+
+            const viewing = await open(
+                { 'context.read': 'Reads', 'files.read': 'Reads' },
+                { nodes: [{ id: 'shell-1', kind: 'terminal', title: 'Shell', text: '$ ls' }], printer: { pdf } }
+            );
+
+            expect(await viewing.api.host.print({ node: { id: 'shell-1' } })).toStrictEqual({
+                ok: false,
+                error: { code: 'unavailable', message: 'A terminal cannot be printed' }
+            });
+            expect(await viewing.api.host.print({ view: { id: SEED.view.id } })).toStrictEqual({
+                ok: false,
+                error: { code: 'unavailable', message: 'A canvas cannot be printed' }
+            });
         });
 
         test('answers timeout when the print does not settle in time, and hands no bytes on', async () => {

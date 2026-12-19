@@ -120,14 +120,25 @@ export function useWaitingCount(viewId?: string): number {
     });
 }
 
+/* What the stores know of the agents a node delegated to, which no row of a background project names. */
+export interface DelegatedWork {
+    tasks: Readonly<Record<string, TasksById>>;
+    sessions: SessionsByKey;
+    chats: ChatStatuses;
+}
+
 /* Compact rows only know the project machine's statuses. Remote nodes stay out rather than opening a link for a badge. */
 export function sidebarWaitingNodes(
     views: readonly ProjectSidebarView[],
     statuses: Readonly<Record<string, AgentStatus>>,
+    { tasks, sessions, chats }: DelegatedWork,
     endpointId: string,
     snoozes: Snoozes
 ): { id: string; title: string; kind: 'chat' | 'terminal' }[] {
     const waiting = new Map<string, { id: string; title: string; kind: 'chat' | 'terminal' }>();
+    const counted = new Set(
+        views.flatMap((row) => [...row.nodes, ...(row.self === null ? [] : [row.self])]).flatMap((node) => [node.id, ...(node.chats ?? [])])
+    );
 
     for (const row of views) {
         for (const node of [...row.nodes, ...(row.self === null ? [] : [row.self])]) {
@@ -138,10 +149,12 @@ export function sidebarWaitingNodes(
             const ids = node.kind === 'chat' ? [node.id, ...(node.chats ?? [])] : [node.id];
 
             for (const id of ids) {
-                if (statuses[`${node.kind}:${id}`] === 'needs-you' && snoozeOf(snoozes, endpointId, id) === null) {
-                    if (!waiting.has(id)) {
-                        waiting.set(id, { id, title: node.title, kind: node.kind });
-                    }
+                if (waiting.has(id) || snoozeOf(snoozes, endpointId, id) !== null) {
+                    continue;
+                }
+
+                if (statuses[`${node.kind}:${id}`] === 'needs-you' || waitsThroughChild(id, tasks[endpointId], sessions, chats, endpointId, counted)) {
+                    waiting.set(id, { id, title: node.title, kind: node.kind });
                 }
             }
         }
@@ -153,10 +166,11 @@ export function sidebarWaitingNodes(
 export function sidebarWaitingCount(
     views: readonly ProjectSidebarView[],
     statuses: Readonly<Record<string, AgentStatus>>,
+    delegated: DelegatedWork,
     endpointId: string,
     snoozes: Snoozes
 ): number {
-    return sidebarWaitingNodes(views, statuses, endpointId, snoozes).length;
+    return sidebarWaitingNodes(views, statuses, delegated, endpointId, snoozes).length;
 }
 
 interface AttentionStore {

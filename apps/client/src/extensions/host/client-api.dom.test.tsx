@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, test } from 'bun:test';
+import { ThemeScope } from '@adecore/ui';
 import { BYTES_CHUNK_MAX, EXTENSION_FILE_MAX_BYTES, type ExtensionManifest, type ProjectSummary } from '@ruimte/contracts';
-import type { RenderDocumentRequest, RenderDocumentResult } from '@ruimte/desktop-bridge';
-import { act, createElement, type ComponentType } from 'react';
+import type { PrintDocumentRequest, PrintDocumentResult, RenderDocumentRequest, RenderDocumentResult } from '@ruimte/desktop-bridge';
+import { act, Component, createElement, type ComponentType, type ReactNode } from 'react';
 import { base64Of } from '@/base64';
 import { folderWatches } from '@/controllers/fs-watch';
 import type { OpenedFile } from '@/desktop/bridge';
@@ -28,7 +29,7 @@ import type { ClipboardContent } from '../../../../../packages/extension/client'
 import { clickOn, mount, until, type Mounted } from '../../../testing/dom';
 import { installDesktop, removeDesktop } from '../../../testing/dom-helpers';
 import { connectFakeMachine, FakeMachine } from '../../../testing/fake-machine';
-import { outsideAct, TurnClock } from '../../../testing/render-stage';
+import { loadsOf, outsideAct, TurnClock } from '../../../testing/render-stage';
 
 const PROJECT: ProjectSummary = {
     projectId: 'project-a',
@@ -53,6 +54,23 @@ const SECOND: Endpoint = {
 };
 
 let mounted: Mounted | null = null;
+
+/* Keeps what a child threw, as the boundary of a surface would show it. */
+class Caught extends Component<{ caught: string[]; children?: ReactNode }, { failed: boolean }> {
+    override state = { failed: false };
+
+    static getDerivedStateFromError() {
+        return { failed: true };
+    }
+
+    override componentDidCatch(error: unknown) {
+        this.props.caught.push(error instanceof Error ? error.message : String(error));
+    }
+
+    override render() {
+        return this.state.failed ? null : this.props.children;
+    }
+}
 let disconnect: (() => void) | null = null;
 
 /* This machine in front with `first`, and a second row behind `second` for the window to move to. */
@@ -1292,19 +1310,20 @@ describe('a render to PDF', () => {
     });
 
     /* A machine that serves these files of the project whole, and a window with the stage out of view, as a workspace has it. */
-    async function projectWith(files: Record<string, string>): Promise<FakeMachine> {
+    async function projectWith(files: Record<string, string | Uint8Array>): Promise<FakeMachine> {
         const machine = new FakeMachine();
 
         machine.answer('fs.readBytes', ({ path, offset, length }) => {
-            const text = files[path];
+            const served = files[path];
 
-            if (text === undefined) {
+            if (served === undefined) {
                 throw new TransportError('not-found', `${path} is not there`);
             }
 
-            const bytes = encoder.encode(text);
+            const bytes = typeof served === 'string' ? encoder.encode(served) : served;
+            const mime = typeof served === 'string' ? 'text/markdown' : 'image/png';
 
-            return { mime: 'text/markdown', size: bytes.byteLength, version: 'v1', offset, data: base64Of(bytes.subarray(offset, offset + length)) };
+            return { mime, size: bytes.byteLength, version: 'v1', offset, data: base64Of(bytes.subarray(offset, offset + length)) };
         });
         disconnect = connectFakeMachine(machine);
         useProject.setState({ current: PROJECT });
@@ -1350,6 +1369,130 @@ describe('a render to PDF', () => {
         expect(printed[0]?.html).toContain('All quiet.');
         expect(machine.requests('fs.readBytes').map(({ path, within }) => ({ path, within }))).toEqual([{ path: '/work/a/notes/plan.md', within: '/work/a' }]);
         expect(document.querySelectorAll('[data-render-stage]')).toHaveLength(0);
+    });
+
+    test('renders a component of its own with FileDocument in ThemeScope, waiting on the file, in the side of the scope', async () => {
+        const machine = await projectWith({ '/work/a/notes/plan.md': '# Plan\n\nAll quiet.\n' });
+        const printed = printer();
+        const { api } = loaded({ 'files.read': 'Reads notes' });
+
+        function Report() {
+            return createElement(
+                ThemeScope,
+                { theme: 'dark' },
+                createElement('h1', null, 'Weekly'),
+                createElement(api.FileDocument, { path: 'notes/plan.md' })
+            );
+        }
+
+        expect(await settled(() => api.host.render({ component: async () => ({ default: Report }) }, { format: 'pdf', theme: 'light' }))).toEqual({
+            ok: true,
+            value: PDF
+        });
+        expect(printed).toHaveLength(1);
+        expect(printed[0]?.html).toContain('Weekly');
+        expect(printed[0]?.html).toContain('All quiet.');
+        expect(printed[0]?.html).toMatch(/data-theme="dark"[^>]*>(?:(?!data-theme)[\s\S])*All quiet\./);
+        expect(machine.requests('fs.readBytes').map((request) => request.within)).toEqual(['/work/a']);
+    });
+
+    test('answers permission-denied for a FileDocument without files.read, and outside-project for a file outside the project', async () => {
+        await projectWith({});
+
+        const printed = printer();
+        const denied = loaded();
+        const Bare = () => createElement(denied.api.FileDocument, { path: 'notes/plan.md' });
+
+        expect(await settled(() => denied.api.host.render({ component: async () => ({ default: Bare }) }, { format: 'pdf' }))).toEqual({
+            ok: false,
+            error: { code: 'permission-denied', message: 'Probe did not ask for the permission files.read in its manifest' }
+        });
+
+        forgetExtension('acme.probe');
+
+        const reading = loaded({ 'files.read': 'Reads notes' });
+        const Outside = () => createElement(reading.api.FileDocument, { path: '../elsewhere.md' });
+
+        expect(await settled(() => reading.api.host.render({ component: async () => ({ default: Outside }) }, { format: 'pdf' }))).toMatchObject({
+            ok: false,
+            error: { code: 'outside-project' }
+        });
+        expect(printed).toEqual([]);
+    });
+
+    test('draws a file in a surface with its own reader, and throws there without files.read', async () => {
+        const machine = await projectWith({ '/work/a/notes/plan.md': '# Plan\n\nAll quiet.\n' });
+        const { api } = loaded({ 'files.read': 'Reads notes' });
+
+        mounted = mount();
+        await mounted.render(createElement(api.FileDocument, { path: 'notes/plan.md' }));
+        await until(() => mounted?.host.textContent?.includes('All quiet.') === true);
+        expect(machine.requests('fs.readBytes').map((request) => request.within)).toEqual(['/work/a']);
+        await mounted.unmount();
+
+        forgetExtension('acme.probe');
+
+        const denied = loaded();
+        const caught: string[] = [];
+
+        mounted = mount();
+        await mounted.render(createElement(Caught, { caught }, createElement(denied.api.FileDocument, { path: 'notes/plan.md' })));
+        await until(() => caught.length > 0);
+        expect(caught).toEqual(['Probe did not ask for the permission files.read in its manifest']);
+    });
+
+    test('draws the pictures of a file in a surface from inside the project alone, and a placeholder for the rest', async () => {
+        const machine = await projectWith({
+            '/work/a/notes/plan.md': '# Plan\n\n![shown](./pic.png)\n\n![far](/elders/x.png)\n\n![up](../pic.png)\n\n![web](https://example.com/x.png)\n',
+            '/work/a/notes/pic.png': new Uint8Array([137, 80, 78, 71])
+        });
+        const { api } = loaded({ 'files.read': 'Reads notes' });
+
+        mounted = mount();
+        await mounted.render(createElement(api.FileDocument, { path: 'notes/plan.md' }));
+        await until(() => mounted?.host.querySelector('img[alt="shown"][src^="blob:"]') !== null);
+        await until(() => mounted?.host.textContent?.includes('Image not included: web') === true);
+
+        expect(mounted.host.textContent).toContain('Image not included: far');
+        expect(mounted.host.textContent).toContain('Image not included: up');
+        expect(machine.requests('fs.readBytes').map(({ path, within }) => [path, within])).toEqual([
+            ['/work/a/notes/plan.md', '/work/a'],
+            ['/work/a/notes/pic.png', '/work/a']
+        ]);
+        expect(JSON.stringify(machine.sent)).not.toContain('elders');
+        expect(JSON.stringify(machine.sent)).not.toContain('../pic.png');
+    });
+
+    test('draws the picture of a file that lies in the project folder itself', async () => {
+        await projectWith({ '/work/a/readme.md': '![shown](img/pic.png)\n', '/work/a/img/pic.png': new Uint8Array([137, 80, 78, 71]) });
+
+        const { api } = loaded({ 'files.read': 'Reads notes' });
+
+        mounted = mount();
+        await mounted.render(createElement(api.FileDocument, { path: 'readme.md' }));
+        await until(() => mounted?.host.querySelector('img[alt="shown"][src^="blob:"]') !== null);
+    });
+
+    test('in a browser, without the desktop app, makes an HTML document and answers unavailable for a PDF, a PNG and a print', async () => {
+        await projectWith({ '/work/a/notes/plan.md': '# Plan\n\nAll quiet.\n' });
+        removeDesktop();
+
+        const { api } = loaded({ 'files.read': 'Reads notes' });
+        const html = await settled(() => api.host.render({ file: 'notes/plan.md' }, { format: 'html' }));
+
+        expect(html.ok ? new TextDecoder().decode(html.value) : html.error.message).toContain('All quiet.');
+        expect(await api.host.render({ file: 'notes/plan.md' }, { format: 'pdf' })).toEqual({
+            ok: false,
+            error: { code: 'unavailable', message: 'Rendering to PDF needs the desktop app' }
+        });
+        expect(await api.host.render({ file: 'notes/plan.md' }, { format: 'png' })).toEqual({
+            ok: false,
+            error: { code: 'unavailable', message: 'Rendering to PNG needs the desktop app' }
+        });
+        expect(await api.host.print({ file: 'notes/plan.md' })).toEqual({
+            ok: false,
+            error: { code: 'unavailable', message: 'Printing needs the desktop app' }
+        });
     });
 
     test('tells the person a file with changes not saved yet is printed as it is saved', async () => {
@@ -1399,6 +1542,128 @@ describe('a render to PDF', () => {
             ok: false,
             error: { code: 'limit', message: 'The document is larger than 32 MiB' }
         });
+    });
+
+    /* The shell's print dialog, which keeps each document it was handed and answers as the person does. */
+    function dialog(answer: PrintDocumentResult = { ok: true }): PrintDocumentRequest[] {
+        const printed: PrintDocumentRequest[] = [];
+
+        installDesktop({
+            printDocument: async (request) => {
+                printed.push(request);
+
+                return answer;
+            }
+        });
+
+        return printed;
+    }
+
+    test('makes the HTML document of a markdown file in a browser, carrying all it shows and naming no address of its own', async () => {
+        const png = Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNgYPj/HwADAgH/kXq5dwAAAABJRU5ErkJggg=='), (char) =>
+            char.charCodeAt(0)
+        );
+        const machine = await projectWith({
+            '/work/a/notes/plan.md':
+                '---\ntitle: Quarterly notes\n---\n# Plan\n\n![Chart](img/chart.png)\n\nAll quiet, see [the report](https://example.com/report).\n',
+            '/work/a/notes/img/chart.png': png
+        });
+
+        removeDesktop();
+
+        // happy-dom fetches no `blob:` URL, which a browser does: the snapshot reads the stage's pictures back that way.
+        const blobs = new Map<string, Blob>();
+        const { createObjectURL } = URL;
+        const realFetch = globalThis.fetch;
+
+        URL.createObjectURL = (blob: Blob) => {
+            const url = createObjectURL(blob);
+
+            blobs.set(url, blob);
+
+            return url;
+        };
+        globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+            const blob = blobs.get(String(input));
+
+            return blob === undefined ? realFetch(input, init) : new Response(blob);
+        }) as typeof fetch;
+
+        const { api } = loaded({ 'files.read': 'Reads notes' });
+        const made = await settled(() => api.host.render({ file: 'notes/plan.md' }, { format: 'html', theme: 'dark', page: { size: 'Letter' } })).finally(
+            () => {
+                URL.createObjectURL = createObjectURL;
+                globalThis.fetch = realFetch;
+            }
+        );
+
+        expect(made).toMatchObject({ ok: true });
+
+        const html = new TextDecoder().decode(made.ok ? made.value : new Uint8Array());
+
+        expect(html).toStartWith('<!doctype html>');
+        expect(html).toContain('<title>plan.md</title>');
+        expect(html).toContain('data-theme="dark"');
+        expect(html).toContain('Quarterly notes');
+        expect(html).toContain(
+            `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:;`
+        );
+        expect(html).toContain('src="data:image/png;base64,');
+        expect(html).toContain('href="https://example.com/report"');
+        expect(loadsOf(html)).toEqual([]);
+
+        for (const address of [location.origin, 'blob:', '/work/a', 'localhost', 'app://']) {
+            expect(html).not.toContain(address);
+        }
+
+        expect(machine.requests('fs.readBytes').map(({ path, within }) => ({ path, within }))).toEqual([
+            { path: '/work/a/notes/plan.md', within: '/work/a' },
+            { path: '/work/a/notes/img/chart.png', within: '/work/a' }
+        ]);
+        expect(document.querySelectorAll('[data-render-stage]')).toHaveLength(0);
+    });
+
+    test('prints through the system dialog once, and answers refused for a dialog the person closed', async () => {
+        await projectWith({});
+
+        const { api } = loaded();
+        const printed = dialog();
+
+        expect(await settled(() => api.host.print({ html: '<h1>Report</h1>' }, { theme: 'dark', page: { size: 'Letter', orientation: 'landscape' } }))).toEqual(
+            {
+                ok: true,
+                value: undefined
+            }
+        );
+        expect(printed).toHaveLength(1);
+        expect(printed[0]?.page).toEqual({ size: 'Letter', landscape: true, margins: 'default' });
+        expect(printed[0]?.html).toStartWith('<!doctype html>');
+        expect(printed[0]?.html).toContain('data-theme="dark"');
+        expect(printed[0]?.html).toContain('Report');
+
+        const canceled = dialog({ ok: false, code: 'refused', message: 'the print was canceled' });
+
+        expect(await settled(() => api.host.print({ html: '<h1>Report</h1>' }))).toEqual({
+            ok: false,
+            error: { code: 'refused', message: 'the print was canceled' }
+        });
+        expect(canceled).toHaveLength(1);
+        expect(printed).toHaveLength(1);
+    });
+
+    test('prints nothing without the dialog, as in a browser or a desktop app from before it, and asks files.read for a file first', async () => {
+        await projectWith({ '/work/a/plan.md': '# Plan\n' });
+
+        const printed = printer();
+        const { api } = loaded();
+
+        expect(await api.host.print({ html: '<p>Hi</p>' })).toEqual({ ok: false, error: { code: 'unavailable', message: 'Printing needs the desktop app' } });
+        expect(await api.host.print({ file: 'plan.md' })).toEqual({
+            ok: false,
+            error: { code: 'permission-denied', message: 'Probe did not ask for the permission files.read in its manifest' }
+        });
+        expect(printed).toEqual([]);
+        expect(() => api.host.print({ html: '<p>Hi</p>' }, { page: { size: 'A5' } } as never)).toThrow(TypeError);
     });
 
     test('answers limit for a PDF past 32 MiB, as the test host does', async () => {

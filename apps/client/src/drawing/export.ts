@@ -22,7 +22,8 @@ type DrawingSource = StoreApi<DrawingState>;
  */
 export interface DrawingPicture {
     elements: readonly DrawingElement[];
-    background: boolean;
+    /* A color fills the ground with it, true with the background of the canvas. */
+    background: boolean | string;
     scope?: Element;
     scale?: number;
     /* Hears the size of a PNG in pixels before a canvas of it is made, and throws for one that is too large. */
@@ -41,13 +42,21 @@ export function drawingSvg(store: DrawingSource, elements: readonly DrawingEleme
     return paintDrawingSvg({ elements, background: store.getState().exportBackground });
 }
 
+function groundOf({ background, scope }: DrawingPicture): string | null {
+    if (typeof background === 'string') {
+        return background;
+    }
+
+    return background ? readCanvasBackground(scope) : null;
+}
+
 export function paintDrawingSvg(picture: DrawingPicture): string {
     const { palette, paper, edge, fonts } = paintOptions(picture.scope);
     return toSvg(picture.elements, {
         palette,
         paper,
         edge,
-        background: picture.background ? readCanvasBackground(picture.scope) : null,
+        background: groundOf(picture),
         // Wrapped where the screen wraps, so the file shows the lines the person saw.
         measure: (element) => measureLineIn(element, fonts) ?? approximateMeasure(element.size, element.font)
     });
@@ -76,8 +85,10 @@ export async function paintDrawingPng(picture: DrawingPicture): Promise<Blob | n
     if (!ctx) {
         return null;
     }
-    if (picture.background) {
-        ctx.fillStyle = readCanvasBackground(picture.scope);
+    const ground = groundOf(picture);
+
+    if (ground !== null) {
+        ctx.fillStyle = ground;
         ctx.fillRect(0, 0, width, height);
     }
     ctx.setTransform(scale, 0, 0, scale, (DEFAULT_SVG_MARGIN - bounds.x) * scale, (DEFAULT_SVG_MARGIN - bounds.y) * scale);

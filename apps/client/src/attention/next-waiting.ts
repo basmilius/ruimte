@@ -1,3 +1,4 @@
+import { useChats } from '@adecore/agents-react/state';
 import { chatNameOf } from '@ruimte/contracts';
 import { showSidebarProject } from '@/project/sidebar-navigation';
 import { revealNode } from '@/project/views';
@@ -7,8 +8,10 @@ import { currentEndpointId } from '@/state/current-endpoint';
 import { useDocument } from '@/state/document';
 import { endpointKey, splitKey } from '@/state/keys';
 import { useProject } from '@/state/project';
+import { useSessions } from '@/state/sessions';
 import { useSettings } from '@/state/settings';
 import { useSnoozes } from '@/state/snooze';
+import { useTasks } from '@/state/tasks';
 import { projectNodes } from '@/state/view-nodes';
 import { nextWaiting, projectWaiting, useWaitingSince, type Waiting } from '@/state/waiting';
 import { bringPromptToFront } from '@/surface/canvas/prompt-stack';
@@ -37,6 +40,7 @@ function openProjectWaits(): ProjectWait[] {
     const nodes = projectNodes();
     const live = projectWaiting();
     const snoozes = useSnoozes.getState().byKey;
+    const delegated = { tasks: useTasks.getState().byEndpoint, sessions: useSessions.getState().byKey, chats: useChats.getState().statusByKey };
     const waits: ProjectWait[] = [];
 
     for (const key of [...new Set([...tabs, currentKey])]) {
@@ -64,7 +68,7 @@ function openProjectWaits(): ProjectWait[] {
             continue;
         }
 
-        for (const node of sidebarWaitingNodes([...background.views, ...(background.drawn ?? [])], snapshot.statuses, project.endpointId, snoozes)) {
+        for (const node of sidebarWaitingNodes([...background.views, ...(background.drawn ?? [])], snapshot.statuses, delegated, project.endpointId, snoozes)) {
             waits.push({
                 id: JSON.stringify([project.endpointId, project.id, node.id]),
                 endpointId: project.endpointId,

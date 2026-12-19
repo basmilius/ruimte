@@ -41,5 +41,22 @@ export type RenderErrorCode = 'limit' | 'timeout' | 'failed';
 
 export type RenderDocumentResult = { ok: true; bytes: Uint8Array } | { ok: false; code: RenderErrorCode; message: string };
 
+/*
+ * The same document handed to the system's print dialog from the hidden render window, on the same queue and
+ * under the same checks as a PDF. The person's choices in the dialog win over the page options.
+ */
+export interface PrintDocumentRequest {
+    html: string;
+    page: RenderPage;
+}
+
+/*
+ * `refused`: the person canceled the dialog. The rest as for a PDF, except that the time the dialog is open does not
+ * count against the deadline; a dialog without an answer for 15 minutes is closed, and answers `failed`.
+ */
+export type PrintErrorCode = RenderErrorCode | 'refused';
+
+export type PrintDocumentResult = { ok: true } | { ok: false; code: PrintErrorCode; message: string };
+
 /* Measured in UTF-8 bytes of the html, as the snapshot measures it. */
 export const RENDER_DOCUMENT_MAX_BYTES = 32 * 1024 * 1024;

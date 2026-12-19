@@ -206,6 +206,14 @@ function attributesOf(tag: string): [string, string][] {
 }
 
 /*
+ * An SVG that fills the element it is put in, with its proportions. The size is a style of its own, since the print rules
+ * give every `svg` `height: auto` outside a layer, which beats its attributes and a utility alike.
+ */
+export function fillingSvg(svg: string): string {
+    return nestedSvg(svg, { x: 0, y: 0, width: 100, height: 100 }).replace('<svg', '<svg style="display: block; width: 100%; height: 100%"');
+}
+
+/*
  * A whole SVG document as a picture of its own inside another, in the box given in the outer one's units: its root keeps
  * its own `viewBox`, or one made of its width and height, and is fit into the box whole.
  */

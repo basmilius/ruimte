@@ -1,18 +1,15 @@
-import { CodeBlock } from '@adecore/agents-react/chat/ui';
 import type { ProjectText } from '@ruimte/contracts';
-import { Component, lazy, Suspense, useContext, useEffect, useLayoutEffect, useRef, useState, type ComponentType, type ReactNode } from 'react';
+import { Component, lazy, Suspense, useLayoutEffect, useRef, useState, type ComponentType, type ReactNode } from 'react';
 import { accentColor, lineStroke } from '@/canvas-model/accents';
 import { DocumentImageContext, type DocumentImageProps } from '@/files/document-image';
 import { MarkdownDocument } from '@/files/MarkdownDocument';
 import { FOREIGN_SCOPE_ATTRIBUTE, foreignHtmlFragment } from '@/foreign-html';
-import { basenameOf } from '@/paths/file-path';
 import type { RenderTarget, SceneBody, SceneNodePart, SceneTarget } from '@/render-port/render-port';
-import { drawsImageMime, extensionOf, isHtmlName, isMarkdownName } from '@/surface/panels/file-kind';
+import { Failed, FileRead, Pending } from './document';
 import { StageImage } from './images';
 import { MemberBoundary, Omitted } from './member';
-import { useMemberOmits } from './member-failure';
-import { RENDER_ERROR, RENDER_ERROR_CODE, RENDER_PENDING } from './ready';
-import { failureOf, FRAME_HEAD_LINES, readStageFile, readStageFileHead, StageSourcesContext, type Failure } from './sources';
+import { fillingSvg } from './scene';
+import { failureOf, readStageFile, readStageFileHead, useStageSources, type Failure } from './sources';
 
 /*
  * What each target draws on the stage. A file is drawn as a document: markdown as the files panel reads it, code as a code
@@ -30,20 +27,6 @@ function drawForeignAsPlaceholder(props: DocumentImageProps) {
     return <StageImage {...props} foreign="placeholder" />;
 }
 
-function Failed({ failure }: { failure: Failure }) {
-    const omitted = useMemberOmits(failure);
-
-    if (omitted) {
-        return null;
-    }
-
-    return <div {...{ [RENDER_ERROR]: failure.message, [RENDER_ERROR_CODE]: failure.code }} />;
-}
-
-function Pending({ what }: { what: string }) {
-    return <span {...{ [RENDER_PENDING]: what }} />;
-}
-
 /* A throw of what it holds, or of a lazy import that failed, as a failure the stage reads. */
 class StageBoundary extends Component<{ children: ReactNode }, { failure: Failure | null }> {
     override state: { failure: Failure | null } = { failure: null };
@@ -57,85 +40,12 @@ class StageBoundary extends Component<{ children: ReactNode }, { failure: Failur
     }
 }
 
-type FileState = { status: 'reading' } | { status: 'read'; bytes: Uint8Array; mime: string } | ({ status: 'failed' } & Failure);
-
-function FileImage({ bytes, mime, name }: { bytes: Uint8Array; mime: string; name: string }) {
-    const [url] = useState(() => URL.createObjectURL(new Blob([bytes as Uint8Array<ArrayBuffer>], { type: mime })));
-
-    useEffect(() => () => URL.revokeObjectURL(url), [url]);
-
-    return <img src={url} alt={name} decoding="sync" className="block max-w-full" />;
-}
-
-/*
- * Text that is UTF-8, or null for bytes that are not, which no code block can show. The beginning of a file may end
- * inside a character, which `stream` leaves out, and only its first `FRAME_HEAD_LINES` lines are kept.
- */
-function textOf(bytes: Uint8Array, head: boolean): string | null {
-    try {
-        const text = new TextDecoder('utf-8', { fatal: true }).decode(bytes, { stream: head });
-
-        return head ? text.split('\n').slice(0, FRAME_HEAD_LINES).join('\n') : text;
-    } catch {
-        return null;
-    }
-}
-
-function FileDocument({ path, bytes, mime, head }: { path: string; bytes: Uint8Array; mime: string; head: boolean }) {
-    const name = basenameOf(path);
-
-    if (drawsImageMime(mime)) {
-        return <FileImage bytes={bytes} mime={mime} name={name} />;
-    }
-
-    const text = isHtmlName(name) ? null : textOf(bytes, head);
-
-    if (text === null) {
-        return <Failed failure={{ code: 'unavailable', message: `${name} is no document, code or image that can be rendered` }} />;
-    }
-
-    if (isMarkdownName(name)) {
-        return (
-            <DocumentImageContext.Provider value={drawStageImage}>
-                <MarkdownDocument path={path} text={text} />
-            </DocumentImageContext.Provider>
-        );
-    }
-
-    return <CodeBlock code={text.replace(/\n$/, '')} lang={extensionOf(name) || 'text'} />;
-}
-
-/* The file as the machine holds it now, so an edit not saved yet is not drawn; with `head`, its beginning alone. */
+/* The file as the machine holds it now, within the project the render began in; with `head`, its beginning alone. */
 function FileTarget({ path, head }: { path: string; head: boolean }) {
-    const sources = useContext(StageSourcesContext);
-    const [state, setState] = useState<FileState>({ status: 'reading' });
+    const sources = useStageSources();
+    const [read] = useState(() => (file: string) => (head ? readStageFileHead(sources, file) : readStageFile(sources, file)));
 
-    useEffect(() => {
-        if (sources === null) {
-            return;
-        }
-
-        let live = true;
-
-        (head ? readStageFileHead(sources, path) : readStageFile(sources, path)).then(
-            ({ bytes, mime }) => live && setState({ status: 'read', bytes, mime }),
-            (e: unknown) => live && setState({ status: 'failed', ...failureOf(e) })
-        );
-
-        return () => {
-            live = false;
-        };
-    }, [sources, path, head]);
-
-    if (state.status === 'failed') {
-        return <Failed failure={state} />;
-    }
-
-    if (state.status === 'reading') {
-        return <Pending what={`the file ${path}`} />;
-    }
-
-    return <FileDocument path={path} bytes={state.bytes} mime={state.mime} head={head} />;
+    return <FileRead path={path} read={read} staged head={head} />;
 }
 
 function ComponentTarget({ load, props }: { load: () => Promise<{ default: ComponentType<object> }>; props: object }) {
@@ -158,7 +68,18 @@ function HtmlTarget({ html, scope }: { html: string; scope: number }) {
     useLayoutEffect(() => {
         const element = holder.current;
 
-        element?.replaceChildren(foreignHtmlFragment(html, element.ownerDocument, scope));
+        if (element === null) {
+            return;
+        }
+
+        const fragment = foreignHtmlFragment(html, element.ownerDocument, scope);
+
+        // What it would have fetched went with its address, and a picture without one counts as broken, here and in the shell.
+        for (const image of fragment.querySelectorAll('img:not([src])')) {
+            image.replaceWith(image.getAttribute('alt') ?? '');
+        }
+
+        element.replaceChildren(fragment);
     }, [html, scope]);
 
     return <div ref={holder} {...{ [FOREIGN_SCOPE_ATTRIBUTE]: scope }} />;
@@ -166,9 +87,9 @@ function HtmlTarget({ html, scope }: { html: string; scope: number }) {
 
 function SceneNodeBody({ body, title, scope }: { body: SceneBody; title: string; scope: number }) {
     if (body.kind === 'picture') {
-        // Inline, since the print rules give every picture `height: auto` outside a layer, which beats `h-full`: the picture
-        // would take its own proportions at the node's width and spill out of its box.
-        return <img src={body.url} alt={title} decoding="sync" className="block object-contain" style={{ width: '100%', height: '100%' }} />;
+        // As markup and not as an `<img>`, which loads no font of the page: a drawing would fall back from its hand. Ruimte's
+        // own painters wrote it, with every text escaped.
+        return <div role="img" aria-label={title} className="h-full" dangerouslySetInnerHTML={{ __html: fillingSvg(body.svg) }} />;
     }
 
     if (body.kind === 'document') {
@@ -203,7 +124,7 @@ function SceneNode({ part, scene, scope }: { part: SceneNodePart; scene: SceneTa
             }
         >
             <div className="flex h-7 shrink-0 items-center gap-1.5 px-3 text-xs">
-                <span className="min-w-0 truncate font-medium text-text">{part.title}</span>
+                <span className="min-w-0 truncate font-medium">{part.title}</span>
                 <span className="shrink-0 text-text-muted">{part.kind}</span>
             </div>
             <div className="min-h-0 grow overflow-hidden">
@@ -226,7 +147,7 @@ function SceneText({ text, scene }: { text: ProjectText; scene: SceneTarget }) {
     return (
         <div
             data-scene-text={text.id}
-            className={`absolute rounded-sm px-1 py-0.5 leading-tight text-text ${text.bold === true ? 'font-bold' : 'font-medium'} ${text.italic === true ? 'italic' : ''}`}
+            className={`absolute rounded-sm px-1 py-0.5 leading-tight ${text.bold === true ? 'font-bold' : 'font-medium'} ${text.italic === true ? 'italic' : ''}`}
             style={{
                 left: text.x - scene.x,
                 top: text.y - scene.y,

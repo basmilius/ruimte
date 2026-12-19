@@ -18,13 +18,45 @@ async function* streamOf(pieces: string[], end: WorldSeed['streamEnd'], signal: 
 
 /* What the machine reports of a seeded agent, as the test host takes it. */
 /* The desktop app's print as the test host answers it: the bytes of the PDF, or the failure it gives. */
-function printerOf(printer: NonNullable<WorldSeed['printer']>): () => Uint8Array {
-    return () => {
+function printerOf(printer: WorldSeed['printer'], htmlDocument: string | undefined): (target: unknown, options: { format: string }) => Uint8Array {
+    return (_target, options) => {
+        if (options.format === 'html' && htmlDocument !== undefined) {
+            return new TextEncoder().encode(htmlDocument);
+        }
+
+        if (printer === undefined) {
+            throw refusal('unavailable', 'Rendering to PDF needs the desktop app');
+        }
+
         if ('fails' in printer) {
             throw refusal(printer.fails.code, printer.fails.message);
         }
 
         return printer.pdf;
+    };
+}
+
+/* The person in the desktop app's print dialog, as the test host answers it. */
+function dialogOf(printer: NonNullable<WorldSeed['printer']>): () => void {
+    return () => {
+        if ('fails' in printer) {
+            throw refusal(printer.fails.code, printer.fails.message);
+        }
+
+        if (printer.dialog === 'cancel') {
+            throw refusal('refused', 'the print was canceled');
+        }
+    };
+}
+
+/* The text of each file of the seed, and `not-found` for any other, as the machine answers a read. */
+function filesOf(files: Record<string, string>): (path: string) => string {
+    return (path) => {
+        if (!Object.hasOwn(files, path)) {
+            throw refusal('not-found', `${path} is not there`);
+        }
+
+        return files[path]!;
     };
 }
 
@@ -70,7 +102,9 @@ clientContract(async (permissions, seed = {}) => {
         answers: {
             ...(seed.server === undefined ? {} : { server: seed.server }),
             ...(seed.dialogs === undefined ? {} : { saveFile: seed.dialogs.save, pickFile: seed.dialogs.pick }),
-            ...(seed.printer === undefined ? {} : { render: printerOf(seed.printer) }),
+            ...(seed.printer === undefined && seed.htmlDocument === undefined ? {} : { render: printerOf(seed.printer, seed.htmlDocument) }),
+            ...(seed.printer === undefined ? {} : { print: dialogOf(seed.printer) }),
+            ...(seed.files === undefined ? {} : { 'files.readText': filesOf(seed.files) }),
             ...(seed.clipboard === undefined
                 ? {}
                 : {

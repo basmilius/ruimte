@@ -1,7 +1,20 @@
 import { describe, expect, test } from 'bun:test';
 import { RENDER_PNG_MAX_EDGE } from '@ruimte/contracts/extension-client';
 import type { RenderPdfRequest, RenderPngRequest } from '@ruimte/desktop-bridge';
-import { createRenderJobs, jobStopped, parseRenderRequest, pngCapture, pngLayout, RenderFailure, type RenderJob, type RenderJobsOptions } from './render-jobs';
+import {
+    createRenderJobs,
+    dialogPrint,
+    documentResult,
+    jobStopped,
+    parsePrintRequest,
+    parseRenderRequest,
+    pngCapture,
+    pngLayout,
+    printResult,
+    RenderFailure,
+    type RenderJob,
+    type RenderJobsOptions
+} from './render-jobs';
 
 const PAGE = { size: 'A4', landscape: false, margins: 'default' } as const;
 
@@ -384,5 +397,223 @@ describe('the capture of a PNG', () => {
             ok: false,
             code: 'limit'
         });
+    });
+});
+
+describe('a print to the system dialog', () => {
+    function printRequest(html = '<!doctype html><p>synthetic</p>') {
+        return { format: 'print', html, page: PAGE } as const;
+    }
+
+    /* The dialog of a window, answered when the test says so, and the job that ran it. */
+    function dialogOf(running: { job: RenderJob; resolve(bytes: Uint8Array): void; reject(error: unknown): void }) {
+        let answer: ((success: boolean, failureReason: string) => void) | null = null;
+        running.job.waitForPerson();
+        dialogPrint((given) => {
+            answer = given;
+        }).then(
+            () => running.resolve(new Uint8Array()),
+            (e: unknown) => running.reject(e)
+        );
+        return (success: boolean, failureReason: string) => answer?.(success, failureReason);
+    }
+
+    test('answers once when the person prints, even if the dialog answers again', async () => {
+        const { jobs, running } = harness();
+        const results: unknown[] = [];
+        const answer = jobs.submit(1, 'local:p', printRequest()).then((result) => {
+            results.push(printResult(result));
+            return result;
+        });
+        const respond = dialogOf(running[0]!);
+        respond(true, '');
+        respond(false, 'Print job canceled');
+        await answer;
+        await settle();
+        expect(results).toEqual([{ ok: true }]);
+    });
+
+    test('answers refused once when the person cancels', async () => {
+        const { jobs, running } = harness();
+        const results: unknown[] = [];
+        const answer = jobs.submit(1, 'local:p', printRequest()).then((result) => {
+            results.push(printResult(result));
+            return result;
+        });
+        const respond = dialogOf(running[0]!);
+        respond(false, 'Print job canceled');
+        respond(true, '');
+        await answer;
+        await settle();
+        expect(results).toEqual([{ ok: false, code: 'refused', message: 'the print was canceled' }]);
+    });
+
+    test("answers failed with Chromium's reason for any other end of the dialog", async () => {
+        await expect(dialogPrint((answer) => answer(false, 'Invalid printer settings'))).rejects.toMatchObject({
+            code: 'failed',
+            message: 'Invalid printer settings'
+        });
+        await expect(dialogPrint((answer) => answer(false, ''))).rejects.toMatchObject({ code: 'failed', message: 'the print failed' });
+    });
+
+    test('keeps no deadline of a render while the person is in the dialog, but keeps it until then', async () => {
+        const { jobs, running, advance } = harness();
+        const results: unknown[] = [];
+        const answer = jobs.submit(1, 'local:p', printRequest()).then((result) => {
+            results.push(result);
+            return result;
+        });
+        const respond = dialogOf(running[0]!);
+        advance(10 * 60_000);
+        await settle();
+        expect(results).toEqual([]);
+        respond(true, '');
+        expect(printResult(await answer)).toEqual({ ok: true });
+
+        const slow = jobs.submit(1, 'local:p', printRequest());
+        advance(30_000);
+        expect(printResult(await slow)).toMatchObject({ ok: false, code: 'timeout' });
+    });
+
+    test('closes a dialog that never answers after 15 minutes, answers failed and lets the window clean up', async () => {
+        let cleaned = false;
+        const { jobs, advance } = harness({
+            // As `main/render.ts` runs a print: every step races the job's end, so a dialog that never answers holds nothing.
+            run: async (job) => {
+                const stopped = jobStopped(job.signal, () => undefined);
+                try {
+                    job.waitForPerson();
+                    await Promise.race([dialogPrint(() => undefined), stopped]);
+                    return new Uint8Array();
+                } finally {
+                    cleaned = true;
+                }
+            }
+        });
+        const results: unknown[] = [];
+        const print = jobs.submit(1, 'local:p', printRequest()).then((result) => {
+            results.push(printResult(result));
+            return result;
+        });
+
+        advance(15 * 60_000 - 1);
+        await settle();
+        expect(results).toEqual([]);
+        expect(cleaned).toBe(false);
+
+        advance(1);
+        await print;
+        await settle();
+        expect(results).toEqual([{ ok: false, code: 'failed', message: 'the print dialog got no answer within 15 minutes, so it was closed' }]);
+        expect(cleaned).toBe(true);
+        expect(jobs.counts(1)).toEqual({ active: 0, waiting: 0 });
+    });
+
+    test('keeps the print whose dialog is up when the window turns to another project, and ends the rest of that project', async () => {
+        const { jobs, running } = harness();
+        const print = jobs.submit(1, 'local:a', printRequest());
+        const respond = dialogOf(running[0]!);
+        const pdf = jobs.submit(1, 'local:a', request());
+
+        jobs.projectIs(1, 'local:b');
+        expect(await pdf).toEqual({ ok: false, code: 'failed', message: 'the window turned to another project' });
+        expect(running[0]!.job.signal.aborted).toBe(false);
+
+        respond(true, '');
+        expect(printResult(await print)).toEqual({ ok: true });
+    });
+
+    test('answers once when the window closes while the dialog is up, and not again when the dialog gives up', async () => {
+        const { jobs, running } = harness();
+        const results: unknown[] = [];
+        const answer = jobs.submit(1, 'local:p', printRequest()).then((result) => {
+            results.push(printResult(result));
+            return result;
+        });
+        const respond = dialogOf(running[0]!);
+        jobs.cancelOwner(1, 'the window closed');
+        expect(running[0]!.job.signal.aborted).toBe(true);
+        respond(false, 'Print job canceled');
+        await answer;
+        await settle();
+        expect(results).toEqual([{ ok: false, code: 'failed', message: 'the window closed' }]);
+    });
+
+    test('waits behind a PDF of the same window, on the same queue', async () => {
+        const { jobs, running } = harness();
+        const pdf = jobs.submit(1, 'local:p', request());
+        const print = jobs.submit(1, 'local:p', printRequest('<p>print</p>'));
+        expect(jobs.counts(1)).toEqual({ active: 1, waiting: 1 });
+        running[0]!.resolve(new Uint8Array([1]));
+        await pdf;
+        expect(running).toHaveLength(2);
+        expect(running[1]!.job.request.format).toBe('print');
+        expect(jobs.take(running[1]!.job.token)).toBe('<p>print</p>');
+        running[1]!.resolve(new Uint8Array());
+        expect(printResult(await print)).toEqual({ ok: true });
+    });
+
+    test('lets renders of the window run while its dialog is up, and counts the dialog against no limit', async () => {
+        const { jobs, running } = harness();
+        const print = jobs.submit(1, 'local:p', printRequest());
+        const respond = dialogOf(running[0]!);
+        const renders = [request('<p>1</p>'), request('<p>2</p>'), request('<p>3</p>')].map((asked) => jobs.submit(1, 'local:p', asked));
+
+        expect(running).toHaveLength(2);
+        expect(jobs.take(running[1]!.job.token)).toBe('<p>1</p>');
+        expect(jobs.counts(1)).toEqual({ active: 1, waiting: 2 });
+        running[1]!.resolve(new Uint8Array([1]));
+        expect(await renders[0]).toEqual({ ok: true, bytes: new Uint8Array([1]) });
+        running[2]!.resolve(new Uint8Array([2]));
+        expect(await renders[1]).toEqual({ ok: true, bytes: new Uint8Array([2]) });
+        running[3]!.resolve(new Uint8Array([3]));
+        expect(await renders[2]).toEqual({ ok: true, bytes: new Uint8Array([3]) });
+
+        respond(true, '');
+        expect(printResult(await print)).toEqual({ ok: true });
+    });
+
+    test('keeps one dialog per window: a second print waits until the first is answered, with renders passing it', async () => {
+        const { jobs, running } = harness();
+        const first = jobs.submit(1, 'local:p', printRequest('<p>first</p>'));
+        const respond = dialogOf(running[0]!);
+        const second = jobs.submit(1, 'local:p', printRequest('<p>second</p>'));
+        const pdf = jobs.submit(1, 'local:p', request('<p>pdf</p>'));
+
+        expect(running.map((run) => run.job.request.html)).toEqual(['<p>first</p>', '<p>pdf</p>']);
+        running[1]!.resolve(new Uint8Array([1]));
+        await pdf;
+        expect(running).toHaveLength(2);
+
+        respond(false, 'Print job canceled');
+        expect(printResult(await first)).toMatchObject({ ok: false, code: 'refused' });
+        expect(running.map((run) => run.job.request.html)).toEqual(['<p>first</p>', '<p>pdf</p>', '<p>second</p>']);
+        running[2]!.resolve(new Uint8Array());
+        expect(printResult(await second)).toEqual({ ok: true });
+    });
+
+    test('ends the print whose dialog is up with the rest when the window closes, and is idle after', async () => {
+        const { jobs, running, idleCount } = harness();
+        const print = jobs.submit(1, 'local:p', printRequest());
+        dialogOf(running[0]!);
+        const pdf = jobs.submit(1, 'local:p', request());
+
+        jobs.cancelOwner(1, 'the window closed');
+        expect(printResult(await print)).toMatchObject({ ok: false, code: 'failed' });
+        expect(await pdf).toMatchObject({ ok: false, code: 'failed' });
+        expect(jobs.counts(1)).toEqual({ active: 0, waiting: 0 });
+        expect(idleCount()).toBe(1);
+    });
+
+    test('takes a request from the preload only in the shape of the bridge', () => {
+        expect(parsePrintRequest({ html: '<p>x</p>', page: PAGE })).toEqual({ html: '<p>x</p>', page: PAGE });
+        for (const value of [null, { html: 1, page: PAGE }, { html: '<p>x</p>' }, { html: '<p>x</p>', page: { ...PAGE, size: 'B5' } }]) {
+            expect(parsePrintRequest(value)).toBeNull();
+        }
+    });
+
+    test('never answers a PDF with the code of a canceled dialog', () => {
+        expect(documentResult({ ok: false, code: 'refused', message: 'x' })).toEqual({ ok: false, code: 'failed', message: 'x' });
+        expect(documentResult({ ok: false, code: 'limit', message: 'x' })).toEqual({ ok: false, code: 'limit', message: 'x' });
     });
 });

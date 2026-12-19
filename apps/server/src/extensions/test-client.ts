@@ -14,6 +14,7 @@ import {
     isUint8Array,
     lazyComponentProblem,
     pickFileProblem,
+    printProblem,
     renderKindPermissions,
     renderMemberPermissions,
     renderPermissions,
@@ -45,6 +46,41 @@ function assertLazy(surface: Lazy, what: string): void {
 
     if (problem !== null) {
         throw new TypeError(problem);
+    }
+}
+
+/*
+ * What Ruimte holds before it draws anything for a render or a print: the permissions of the target, of its kind and,
+ * for a canvas, of each node on it, then whether the kind renders to `format` at all, and an SVG of a canvas only of
+ * vectors. A print asks for `pdf`, since the shell prints what it would put in one.
+ */
+function holdRender(host: TestHost, target: object, format: string, call: 'render' | 'print'): void {
+    for (const permission of renderPermissions(target)) {
+        host.permit(permission);
+    }
+
+    // A node or a view asks what its kind reads too, all of it before anything is drawn.
+    const kind = renderedKind(host, target);
+
+    for (const permission of (kind === null ? null : renderKindPermissions(kind)) ?? []) {
+        host.permit(permission);
+    }
+
+    // A canvas reads what each of its nodes reads, so one node the extension may not read fails it whole.
+    for (const permission of kind === 'canvas' ? renderMemberPermissions(renderedMemberKinds(host, target)) : []) {
+        host.permit(permission);
+    }
+
+    const unavailable = renderUnavailable(kind, format);
+
+    if (unavailable !== null) {
+        throw new Refused('unavailable', call === 'print' && kind !== null ? `A ${kind} cannot be printed` : unavailable);
+    }
+
+    const vectors = kind === 'canvas' && format === 'svg' ? renderVectorProblem(renderedMemberKinds(host, target)) : null;
+
+    if (vectors !== null) {
+        throw new Refused('unavailable', vectors);
     }
 }
 
@@ -611,6 +647,39 @@ export function clientApi(host: TestHost) {
                 typeof PublicClient.Chat
             >;
         },
+        /*
+         * A file as a test reads it: the text `files.readText` answers for its path, in an article named after it, marked
+         * `data-render-pending` until it is there, or why it could not be read. Ruimte draws the document; a test reads its text.
+         */
+        FileDocument({ path }: { path: string }) {
+            host.hookPermission('FileDocument');
+
+            const module = react();
+            const [read, setRead] = module.useState<{ text: string } | null>(null);
+
+            module.useEffect(() => {
+                let live = true;
+                const settle = (text: string) => live && setRead({ text });
+
+                Promise.resolve()
+                    .then(() => {
+                        host.inProject(path);
+
+                        return host.scripted<string>('files.readText', [path]);
+                    })
+                    .then(settle, (e: unknown) => settle(e instanceof Error ? e.message : String(e)));
+
+                return () => {
+                    live = false;
+                };
+            }, [path]);
+
+            return module.createElement(
+                'article',
+                { 'aria-label': path, ...(read === null ? { 'data-render-pending': `the file ${path}` } : {}) },
+                read?.text ?? ''
+            ) as ReturnType<typeof PublicClient.FileDocument>;
+        },
         // Only a node of the canvas the surface is on, the one in front unless it draws a node: any other reads as unknown.
         useNode: (id: string) => {
             useHost(host);
@@ -803,38 +872,15 @@ export function clientApi(host: TestHost) {
                 assertShape(renderProblem(target, options));
 
                 return host.settle('host.render', [target, options], async () => {
-                    for (const permission of renderPermissions(target)) {
-                        host.permit(permission);
-                    }
-
-                    // A node or a view asks what its kind reads too, all of it before anything is drawn.
-                    const kind = renderedKind(host, target);
-
-                    for (const permission of (kind === null ? null : renderKindPermissions(kind)) ?? []) {
-                        host.permit(permission);
-                    }
-
-                    // A canvas reads what each of its nodes reads, so one node the extension may not read fails it whole.
-                    for (const permission of kind === 'canvas' ? renderMemberPermissions(renderedMemberKinds(host, target)) : []) {
-                        host.permit(permission);
-                    }
-
-                    const unavailable = renderUnavailable(kind, options.format);
-
-                    if (unavailable !== null) {
-                        throw new Refused('unavailable', unavailable);
-                    }
-
-                    const vectors = kind === 'canvas' && options.format === 'svg' ? renderVectorProblem(renderedMemberKinds(host, target)) : null;
-
-                    if (vectors !== null) {
-                        throw new Refused('unavailable', vectors);
-                    }
+                    holdRender(host, target, options.format, 'render');
 
                     const answer = host.answers.render;
 
                     if (answer === undefined) {
-                        throw new Refused('unavailable', `Rendering to ${options.format.toUpperCase()} needs the desktop app`);
+                        // Ruimte draws an HTML document in a browser too, but only Ruimte draws it; a test says what it is.
+                        throw options.format === 'html'
+                            ? new Refused('unavailable', 'The test host draws no HTML document: answer render under answers')
+                            : new Refused('unavailable', `Rendering to ${options.format.toUpperCase()} needs the desktop app`);
                     }
 
                     if ('file' in target) {
@@ -852,6 +898,25 @@ export function clientApi(host: TestHost) {
                     }
 
                     return new Uint8Array(bytes);
+                });
+            },
+            print<Props = {}>(target: PublicClient.RenderTarget<Props>, options?: PublicClient.PrintOptions) {
+                assertShape(printProblem(target, options));
+
+                return host.settle('host.print', options === undefined ? [target] : [target, options], async () => {
+                    holdRender(host, target, 'pdf', 'print');
+
+                    const answer = host.answers.print;
+
+                    if (answer === undefined) {
+                        throw new Refused('unavailable', 'Printing needs the desktop app');
+                    }
+
+                    if ('file' in target) {
+                        host.inProject(target.file);
+                    }
+
+                    await answer(target as PublicClient.RenderTarget<unknown>, options ?? {});
                 });
             },
             openSettings(): void {

@@ -204,6 +204,17 @@ export function useChat(id: string): ChatSummary | null;
  * its thread and its composer, by the id `agents.start` answered without a `folder`.
  */
 export function Chat(props: { id: string }): ReactElement;
+/**
+ * Needs `files.read`. A file of the project drawn as Ruimte shows it in a document, the same as `host.render` draws a
+ * `{ file }`: markdown with its frontmatter, pictures and diagrams, code as a code block, or a picture; an HTML file or
+ * one that is no text says it cannot be drawn. It reads the file and its pictures as they are saved, inside the project
+ * and with this extension's own permission, wherever it stands: in a surface of the extension, where a picture outside
+ * the project or on the web is a placeholder that names it by its alt text, or in a component it hands `host.render` or
+ * `host.print`, which wait until it and every picture and diagram in it are drawn and answer what it fails with, such as
+ * `outside-project` for such a picture. Without `files.read` it throws in a surface, and a render or print with it
+ * answers `permission-denied`. Wrap it in `ThemeScope` of `@ruimte/extension/ui` to draw it in one side of the theme.
+ */
+export function FileDocument(props: { path: string }): ReactElement;
 
 /** What an agent may do without asking, from asking for everything to asking for nothing. */
 export type AgentMode = 'supervised' | 'auto-accept-edits' | 'auto' | 'full-access';
@@ -511,13 +522,13 @@ export interface PickedFile {
  * `node` and `view` are a node on any canvas of the open project, or one of its views, drawn whole whatever is selected
  * in it. Both need `context.read`, and then what the kind reads: a file node or view and a note `files.read` too, for
  * the pictures their markdown names, a drawing or a diagram nothing more; a call short of any of them answers
- * `permission-denied` before anything is drawn. A file or a note renders to `pdf` and `png`, a drawing or a diagram to
- * `png` and `svg`, and a chat, a node or a view of its own, to `pdf` and `png` with `chats.read` and `files.read`: its
- * whole thread as the machine keeps it, never only what its view shows, drawn as the chat draws it. Its plans come first
- * as lists of their steps, then what the person and the agent wrote, each tool call as the one line of its row, a
- * question with its answer and a sub-agent as one line with its title; no output of a tool, id or usage. A chat node on
- * another machine is read there while this window is connected to it, and answers `unavailable` otherwise, as a chat
- * on a machine from before this release does. A picture in a chat on the web or outside the project is a placeholder,
+ * `permission-denied` before anything is drawn. A file or a note renders to `pdf`, `png` and `html`, a drawing or a
+ * diagram to `png` and `svg`, and a chat, a node or a view of its own, to `pdf`, `png` and `html` with `chats.read` and
+ * `files.read`: its whole thread as the machine keeps it, never only what its view shows, drawn as the chat draws it.
+ * Its plans come first as lists of their steps, then what the person and the agent wrote, each tool call as the one
+ * line of its row, a question with its answer and a sub-agent as one line with its title; no output of a tool, id or
+ * usage. A chat node on another machine is read there while this window is connected to it, and answers `unavailable`
+ * otherwise, as a chat on a machine from before this release does. A picture in a chat on the web or outside the project is a placeholder,
  * "Image not included" with its alt text, where a file or a note answers `outside-project`. Every other kind answers
  * `unavailable`, naming it. A PNG of a file, a note or a chat wears the node's padding, and a PNG or a PDF of a note
  * lies on its own paper in the theme asked, the margins of each page too.
@@ -543,7 +554,7 @@ export type RenderTarget<Props = {}> =
     | { nodes: NodeRef[] }
     | { view: ViewRef };
 
-/** The page a render is printed on: A4 portrait with margins unless it says otherwise. */
+/** The page a render or print is laid out on: A4 portrait with margins unless it says otherwise. */
 export interface RenderPage {
     size?: 'A4' | 'A3' | 'Letter' | 'Legal';
     orientation?: 'portrait' | 'landscape';
@@ -551,17 +562,27 @@ export interface RenderPage {
     margins?: 'default' | 'none';
 }
 
-export interface RenderOptions {
-    /** `svg` only for a drawing or a diagram, which are vectors. A format this Ruimte does not know answers `unavailable`. */
-    format: 'pdf' | 'png' | 'svg';
-    /** The theme it is drawn in, whatever the window's own. The window's by default. */
+/** How `host.print` draws its target: as `host.render` does, with no format to choose. */
+export interface PrintOptions {
+    /** The theme the document is drawn in, whatever the window's own. The window's by default. */
     theme?: 'light' | 'dark';
-    /** For a `pdf` only. */
+    /** For a `pdf`, an `html` document and a print only. */
     page?: RenderPage;
-    /** Rules after Ruimte's own print rules, so they win. Not for a drawing or a diagram, which bring their own look. */
+    /**
+     * Rules after Ruimte's own print rules, so they win. They go in as given, so a URL in them stays in an HTML document.
+     * Not for a drawing or a diagram, which bring their own look.
+     */
     css?: string;
     /** The title of the document. The file's name for a file. */
     title?: string;
+}
+
+export interface RenderOptions extends PrintOptions {
+    /**
+     * `pdf` for the bytes of a PDF, `png` for a picture, `svg` only for a drawing or a diagram, which are vectors, and
+     * `html` for the document itself as UTF-8. A format this Ruimte does not know answers `unavailable`.
+     */
+    format: 'pdf' | 'png' | 'svg' | 'html';
     /**
      * For a `png` only: the width a document lays out at, in CSS pixels from 1 to 8192. A node's own width by default,
      * else 800. A drawing, a diagram or a canvas is as large as what it holds.
@@ -595,19 +616,35 @@ export const host: {
     pickFile(options?: { extensions?: string[] }): Promise<Result<PickedFile | null>>;
     /**
      * Draws `target` out of view in this window, waits until it settled (pictures, fonts, diagrams and whatever the
-     * component marks `data-render-pending`) and answers the bytes of the PDF, PNG or SVG, writing nothing. A file outside
-     * the project, or one that names a picture outside it or on the web, answers `outside-project`, where a chat draws a
-     * placeholder; a file that is HTML or no text `unavailable`; a node or view not in the open project `not-found`; what
-     * does not settle within 30 seconds, or does not print within 30 more, `timeout`; content that failed, such as a
-     * diagram that cannot be drawn or a component that throws, `failed`; and a document or file past 32 MiB, or a PNG past
-     * 32 million pixels or longer than 16384 pixels on a side (its width or height times `scale`), `limit`. A window renders one document at a time with
-     * two waiting, so a call takes about a minute at most, and one that waits behind two others up to about two. A call
-     * while three are going answers `limit` at once, so render a batch one after another. Only the desktop app prints and
-     * captures a document. In a browser, or a desktop app from before it, a PDF and a PNG of anything but a drawing or a
-     * diagram answer `unavailable`, as does a format this Ruimte does not know. Throws for a target or options of the
-     * wrong shape.
+     * component marks `data-render-pending`) and answers the bytes of the PDF, PNG, SVG or HTML document, writing
+     * nothing. `html` is one self-contained document in UTF-8: the fonts it uses and every picture come along as data
+     * URLs, its CSP lets nothing run or load, and it names no address of Ruimte, the machine or a local path, so it opens
+     * offline as it is. A file, a note and a chat render to `html`; a drawing, a diagram and a canvas, whose `svg` is
+     * what they are, answer `unavailable`. A file outside the project, or one that names a picture outside it or on the
+     * web, answers `outside-project`, where a chat draws a placeholder; a file that is HTML or no text `unavailable`; a
+     * node or view not in the open project `not-found`; what does not settle within 30 seconds, or does not print within
+     * 30 more, `timeout`; content that failed, such as a diagram that cannot be drawn or a component that throws,
+     * `failed`; and a document or file past 32 MiB, or a PNG past 32 million pixels or longer than 16384 pixels on a side
+     * (its width or height times `scale`), `limit`. A window renders one document at a time with two waiting, so a call
+     * takes about a minute at most, and one that waits behind two others up to about two. A call while three are going
+     * answers `limit` at once, so render a batch one after another. A print whose dialog is open is not one of them: a
+     * render runs past it. Only the desktop app prints and captures a document. In a browser, or a desktop app from
+     * before it, a PDF and a PNG of anything but a drawing or a diagram answer `unavailable`, as does a format this
+     * Ruimte does not know; `html` works in a browser too. Throws for a target or options of the wrong shape.
      */
     render<Props = {}>(target: RenderTarget<Props>, options: RenderOptions): Promise<Result<Uint8Array>>;
+    /**
+     * Draws `target` as `host.render` does and hands the document to the system's print dialog, answering once the
+     * person printed it or closed the dialog, which answers `refused`. The time the dialog is open does not count against
+     * the 30 seconds to print, and an open dialog holds up no `render`: renders of this window run and count as before
+     * while the person takes their time, and only another print waits until the dialog closed. The dialog stays when the
+     * window turns to another project. One that got no answer within 15 minutes is closed, and the call answers `failed`
+     * saying so. Answers what `render` answers to a `pdf` otherwise, so a node or a view prints when it renders to a
+     * `pdf` (a file, a note, a chat) and any other kind answers `unavailable`; so does a browser, where there is no print
+     * dialog for a document of its own, and a desktop app from before it. Throws for a target or options of the wrong
+     * shape.
+     */
+    print<Props = {}>(target: RenderTarget<Props>, options?: PrintOptions): Promise<Result<void>>;
     openSettings(): void;
     confirm(options: { title: string; body: string; danger?: boolean }): Promise<boolean>;
     /** Null when the person dismissed it. */

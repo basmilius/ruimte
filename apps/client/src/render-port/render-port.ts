@@ -1,5 +1,5 @@
 import type { ExtensionErrorCode, ExtensionRenderPage, ProjectText } from '@ruimte/contracts';
-import type { RenderDocumentRequest, RenderDocumentResult } from '@ruimte/desktop-bridge';
+import type { RenderDocumentRequest, RenderPage } from '@ruimte/desktop-bridge';
 import type { ComponentType } from 'react';
 import type { Transport } from '@/transport-api/transport';
 
@@ -28,13 +28,13 @@ export type RenderTarget =
     | SceneTarget;
 
 /*
- * What a node of a scene holds below its title: a picture as a data URL, such as a drawing's SVG, a document drawn as its
+ * What a node of a scene holds below its title: a picture as the SVG of a drawing or a diagram, a document drawn as its
  * own target, held to the bottom of the node with `end` as a chat node holds its last turns, or nothing, for a kind that
  * is drawn as its frame and title alone. `omitted` says why a node that has content is drawn as its frame anyway, known
  * before the stage was asked, and `reason` says it in a sentence that names no path, where the code alone says too little.
  */
 export type SceneBody =
-    | { kind: 'picture'; url: string }
+    | { kind: 'picture'; svg: string }
     | { kind: 'document'; target: Exclude<RenderTarget, SceneTarget>; end?: true }
     | { kind: 'frame'; omitted?: ExtensionErrorCode; reason?: string };
 
@@ -125,8 +125,19 @@ export interface ImageFrame {
     ground?: string;
 }
 
-/* A whole export: drawn on the stage, taken as one document and printed by the shell, as a PDF or with `image` a PNG. */
-export interface ExportRequest {
+/*
+ * The document a stage took: for the shell, a `pdf` on its page or a `png` at its width and scale, which its render
+ * window loads with data URLs alone; or an `html` document a person keeps, which carries nothing it could not open
+ * offline.
+ */
+export type TakenDocument = RenderDocumentRequest | { format: 'html'; html: string; page: RenderPage };
+
+/*
+ * A whole export: drawn on the stage, taken as one document and handed on by `deliver`, which the caller chose. A `png`
+ * is laid out as its `image` says.
+ */
+export interface ExportRequest<Result> {
+    format: 'pdf' | 'png' | 'html';
     target: RenderTarget;
     within: string;
     link: Transport;
@@ -142,9 +153,9 @@ export interface ExportRequest {
     title?: string;
     /* Paths no attribute of the document may keep, such as the project folder. */
     privatePaths: readonly string[];
-    /* The shell's print or capture of a document, which the caller found on the bridge. */
-    print: (request: RenderDocumentRequest) => Promise<RenderDocumentResult>;
-    /* Throws once the call should go no further, between its steps: the window moved, or the extension went. */
+    /* What becomes of the document: the shell prints it, or it is handed back as it is. Throws a `RenderError`. */
+    deliver: (document: TakenDocument) => Promise<Result>;
+    /* Throws once the call should go no further, between its steps up to `deliver`: the window moved, or the extension went. */
     between: () => void;
     deadlineMs?: number;
     clock?: RenderClock;
@@ -160,8 +171,8 @@ export class RenderError extends Error {
     }
 }
 
-/* The bytes of the printed document. It throws a `RenderError` for what went wrong, and takes the stage down either way. */
-export type ExportRun = (request: ExportRequest) => Promise<Uint8Array>;
+/* What `deliver` made of the document. It throws a `RenderError` for what went wrong, and takes the stage down either way. */
+export type ExportRun = <Result>(request: ExportRequest<Result>) => Promise<Result>;
 
 let run: ExportRun | null = null;
 
@@ -169,10 +180,34 @@ export function provideRender(exporter: ExportRun): void {
     run = exporter;
 }
 
-export function renderExport(request: ExportRequest): Promise<Uint8Array> {
+export function renderExport<Result>(request: ExportRequest<Result>): Promise<Result> {
     if (run === null) {
         return Promise.reject(new RenderError('unavailable', 'This window has no render stage'));
     }
 
     return run(request);
+}
+
+/* The bytes of a file of the project and their kind, read for one extension under its own `files.read`. */
+export type DocumentFileReader = (path: string) => Promise<{ bytes: Uint8Array; mime: string }>;
+
+/*
+ * What an extension's `<FileDocument>` draws, bound to that extension: the file at `path`, read with `read` outside the
+ * stage and within the render's own project on it. `denied` is why the extension may not read it, null when it may.
+ */
+export interface FileDocumentProps {
+    path: string;
+    read: DocumentFileReader;
+    denied: string | null;
+}
+
+let fileDocument: ComponentType<FileDocumentProps> | null = null;
+
+/* Handed over from `wiring`, since the document view draws with the files and the render stage above this folder. */
+export function provideFileDocument(component: ComponentType<FileDocumentProps>): void {
+    fileDocument = component;
+}
+
+export function fileDocumentView(): ComponentType<FileDocumentProps> | null {
+    return fileDocument;
 }

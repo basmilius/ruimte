@@ -167,6 +167,13 @@ async function confirmDialog(label: string): Promise<void> {
     await clickOn(([...dialog.querySelectorAll('button')] as HTMLElement[]).find((button) => button.textContent?.trim() === label) ?? null);
 }
 
+async function clickWith(element: Element | undefined, modifiers: Pick<MouseEventInit, 'metaKey' | 'shiftKey'>): Promise<void> {
+    expect(element).toBeDefined();
+    await act(async () => {
+        element!.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, ...modifiers }));
+    });
+}
+
 async function openPanel(): Promise<void> {
     await act(async () => useUi.getState().setPanel({ open: true, kind: 'output' }));
 }
@@ -251,6 +258,56 @@ describe('the Output panel', () => {
         await until(() => machine.requests('artifact.remove').length === 1);
         expect(machine.requests('artifact.remove')[0]).toEqual({ artifactId: 'deps' });
         await until(() => text().includes('50 B freed'));
+    });
+
+    test('Cmd-click and Shift-click select rows, and Remove takes them all in one request', async () => {
+        machine.answer('artifact.removeMany', () => ({ artifacts: 2, removed: 3, freedBytes: 70 }));
+        await openPanel();
+        await until(() => text().includes('Dependency report'));
+
+        await clickWith(panelRow('Dependency report'), { metaKey: true });
+        await until(() => text().includes('1 selected'));
+        expect(useFiles.getState().tabs.some((tab) => tab.key === artifactTabKey('deps'))).toBe(false);
+
+        await clickWith(panelRow('Nightly screenshots'), { shiftKey: true });
+        await until(() => text().includes('2 selected'));
+
+        await clickOn(buttonWithText('Remove…'));
+        await until(() => (document.querySelector('[role="dialog"]')?.textContent ?? '').includes('Remove 2 items?'));
+        expect(document.querySelector('[role="dialog"]')!.textContent).toContain('3 versions');
+        await confirmDialog('Remove');
+        await until(() => machine.requests('artifact.removeMany').length === 1);
+        expect(machine.requests('artifact.removeMany')[0]).toEqual({ artifactIds: ['deps', 'shots'] });
+        expect(machine.requests('artifact.remove')).toHaveLength(0);
+        await until(() => text().includes('70 B freed'));
+        expect(text()).toContain('shown');
+    });
+
+    test('Select turns a click into a pick, and Select all takes only what the filters show', async () => {
+        await openPanel();
+        await until(() => text().includes('Dependency report'));
+        await clickOn(barButton('Select'));
+        await clickOn(panelRow('Nightly screenshots') ?? null);
+        await until(() => text().includes('1 selected'));
+        expect(useFiles.getState().tabs.some((tab) => tab.key === artifactTabKey('shots'))).toBe(false);
+
+        await clickOn(buttonWithText('Select all'));
+        await until(() => text().includes('2 selected'));
+        expect(text()).not.toContain('Beacon build');
+
+        await clickOn(barButton('Select'));
+        await until(() => text().includes('shown'));
+        expect(text()).not.toContain('selected');
+    });
+
+    test('a machine that cannot remove several at once offers no selecting', async () => {
+        const all = Object.keys(REQUEST_SCHEMAS) as RequestType[];
+        await act(async () => machine.answersOnly(all.filter((type) => type !== 'artifact.removeMany')));
+        await openPanel();
+        await until(() => text().includes('Dependency report'));
+        expect(barButton('Select')).toBeNull();
+        await clickWith(panelRow('Dependency report'), { metaKey: true });
+        await until(() => useFiles.getState().tabs.some((tab) => tab.key === artifactTabKey('deps')));
     });
 
     test('a project with nothing saved says so, also while another project has output', async () => {

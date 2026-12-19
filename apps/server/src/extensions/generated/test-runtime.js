@@ -6024,6 +6024,14 @@ var ArtifactRemoveResultSchema = object({
   removed: number2().int().nonnegative(),
   freedBytes: number2().int().nonnegative()
 });
+var ArtifactRemoveManyPayloadSchema = object({
+  artifactIds: array(ArtifactIdSchema).min(1).max(1e4)
+});
+var ArtifactRemoveManyResultSchema = object({
+  artifacts: number2().int().nonnegative(),
+  removed: number2().int().nonnegative(),
+  freedBytes: number2().int().nonnegative()
+});
 var ArtifactCleanupResultSchema = object({
   proposals: array(ArtifactCleanupProposalSchema).optional(),
   removed: number2().int().nonnegative().optional(),
@@ -6202,6 +6210,7 @@ var EXTENSION_CLIENT_PERMISSIONS = {
   useSubagents: "agents.status",
   useUsageLimits: "usage.read",
   Chat: "agents.start",
+  FileDocument: "files.read",
   ...Object.fromEntries(Object.entries(EXTENSION_ACTIONS).map(([action, permission]) => [extensionActionCall(action), permission]))
 };
 function extensionCallPermission(call) {
@@ -6368,7 +6377,7 @@ function copyContentRefusal(content) {
 var RENDER_PAPER_SIZES = ["A4", "A3", "Letter", "Legal"];
 var RENDER_ORIENTATIONS = ["portrait", "landscape"];
 var RENDER_MARGINS = ["default", "none"];
-var RENDER_FORMATS = ["pdf", "png", "svg"];
+var RENDER_FORMATS = ["pdf", "png", "svg", "html"];
 var RENDER_THEMES = ["light", "dark"];
 var RENDER_TARGET_KEYS = ["file", "component", "html", "node", "nodes", "view"];
 var RENDER_MAX_NODES = 500;
@@ -6376,15 +6385,15 @@ var RENDER_PNG_MAX_WIDTH = 8192;
 var RENDER_PNG_MIN_SCALE = 0.5;
 var RENDER_PNG_MAX_SCALE = 4;
 var RENDER_KINDS = {
-  file: { formats: ["pdf", "png"], permissions: ["files.read"] },
-  note: { formats: ["pdf", "png"], permissions: ["files.read"] },
+  file: { formats: ["pdf", "png", "html"], permissions: ["files.read"] },
+  note: { formats: ["pdf", "png", "html"], permissions: ["files.read"] },
   drawing: { formats: ["png", "svg"], permissions: [] },
   diagram: { formats: ["png", "svg"], permissions: [] },
-  chat: { formats: ["pdf", "png"], permissions: ["chats.read", "files.read"] },
+  chat: { formats: ["pdf", "png", "html"], permissions: ["chats.read", "files.read"] },
   canvas: { formats: ["png", "svg"], permissions: [] }
 };
 var RENDER_VECTOR_KINDS = ["drawing", "diagram", "group"];
-var DIRECT_RENDER_FORMATS = ["pdf", "png"];
+var DIRECT_RENDER_FORMATS = ["pdf", "png", "html"];
 function renderKindOf(kind) {
   return Object.hasOwn(RENDER_KINDS, kind) ? RENDER_KINDS[kind] ?? null : null;
 }
@@ -6395,53 +6404,20 @@ function oneOf(value, allowed) {
   return value === undefined || allowed.includes(value);
 }
 function renderProblem(target, options) {
-  const named = typeof target === "object" && target !== null ? RENDER_TARGET_KEYS.filter((key) => key in target) : [];
-  if (named.length !== 1) {
-    return "render: target is one of { file }, { component }, { html }, { node }, { nodes } or { view }";
-  }
-  const { file, component, props, html, node, view } = target;
-  if (named[0] === "file" && (typeof file !== "string" || file === "")) {
-    return "render: file is the path of a file of the project";
-  }
-  if (named[0] === "component") {
-    const lazy = lazyComponentProblem({ component }, "render");
-    if (lazy !== null) {
-      return lazy;
-    }
-    if (props !== undefined && (typeof props !== "object" || props === null)) {
-      return "render: props must be an object";
-    }
-  }
-  if (named[0] === "html" && typeof html !== "string") {
-    return "render: html must be a string";
-  }
-  if (named[0] === "nodes") {
-    const refs = target.nodes;
-    if (!Array.isArray(refs) || refs.length === 0 || refs.length > RENDER_MAX_NODES || refs.some((ref) => typeof ref !== "object" || ref === null || typeof ref.id !== "string" || ref.id === "")) {
-      return `render: nodes is a list of 1 to ${RENDER_MAX_NODES} NodeRefs, { id }`;
-    }
-    if (new Set(refs.map((ref) => ref.id)).size !== refs.length) {
-      return "render: nodes names each node once";
-    }
-  }
-  for (const [key, ref] of [
-    ["node", node],
-    ["view", view]
-  ]) {
-    if (named[0] === key && (typeof ref !== "object" || ref === null || typeof ref.id !== "string" || ref.id === "")) {
-      return `render: ${key} is a ${key === "node" ? "NodeRef" : "ViewRef"}, { id }`;
-    }
+  const wrong = renderTargetProblem(target, "render");
+  if (wrong !== null) {
+    return wrong;
   }
   if (typeof options !== "object" || options === null) {
     return `render: options name a format, one of ${RENDER_FORMATS.join(", ")}`;
   }
-  const { format, theme, page, css, title, width, scale } = options;
+  const { format, page, width, scale } = options;
   if (typeof format !== "string" || format === "") {
     return `render: format is one of ${RENDER_FORMATS.join(", ")}`;
   }
   const known = isRenderFormat(format);
-  if (known && page !== undefined && format !== "pdf") {
-    return "render: page is for a pdf";
+  if (known && page !== undefined && format !== "pdf" && format !== "html") {
+    return "render: page is for a pdf or html";
   }
   if (known && (width !== undefined || scale !== undefined) && format !== "png") {
     return "render: width and scale are for a png";
@@ -6452,29 +6428,86 @@ function renderProblem(target, options) {
   if (scale !== undefined && (typeof scale !== "number" || !(scale >= RENDER_PNG_MIN_SCALE && scale <= RENDER_PNG_MAX_SCALE))) {
     return `render: scale is a number from ${RENDER_PNG_MIN_SCALE} to ${RENDER_PNG_MAX_SCALE}`;
   }
+  return renderLayoutProblem(options, "render");
+}
+function printProblem(target, options) {
+  const wrong = renderTargetProblem(target, "print");
+  if (wrong !== null) {
+    return wrong;
+  }
+  if (options === undefined) {
+    return null;
+  }
+  if (typeof options !== "object" || options === null) {
+    return "print: options must be an object";
+  }
+  return renderLayoutProblem(options, "print");
+}
+function renderTargetProblem(target, call) {
+  const named = typeof target === "object" && target !== null ? RENDER_TARGET_KEYS.filter((key) => key in target) : [];
+  if (named.length !== 1) {
+    return `${call}: target is one of { file }, { component }, { html }, { node }, { nodes } or { view }`;
+  }
+  const { file, component, props, html, node, view } = target;
+  if (named[0] === "file" && (typeof file !== "string" || file === "")) {
+    return `${call}: file is the path of a file of the project`;
+  }
+  if (named[0] === "component") {
+    const lazy = lazyComponentProblem({ component }, call);
+    if (lazy !== null) {
+      return lazy;
+    }
+    if (props !== undefined && (typeof props !== "object" || props === null)) {
+      return `${call}: props must be an object`;
+    }
+  }
+  if (named[0] === "html" && typeof html !== "string") {
+    return `${call}: html must be a string`;
+  }
+  if (named[0] === "nodes") {
+    const refs = target.nodes;
+    if (!Array.isArray(refs) || refs.length === 0 || refs.length > RENDER_MAX_NODES || refs.some((ref) => typeof ref !== "object" || ref === null || typeof ref.id !== "string" || ref.id === "")) {
+      return `${call}: nodes is a list of 1 to ${RENDER_MAX_NODES} NodeRefs, { id }`;
+    }
+    if (new Set(refs.map((ref) => ref.id)).size !== refs.length) {
+      return `${call}: nodes names each node once`;
+    }
+  }
+  for (const [key, ref] of [
+    ["node", node],
+    ["view", view]
+  ]) {
+    if (named[0] === key && (typeof ref !== "object" || ref === null || typeof ref.id !== "string" || ref.id === "")) {
+      return `${call}: ${key} is a ${key === "node" ? "NodeRef" : "ViewRef"}, { id }`;
+    }
+  }
+  return null;
+}
+function renderLayoutProblem(options, call) {
+  const { theme, page, css, title } = options;
   if (!oneOf(theme, RENDER_THEMES)) {
-    return "render: theme is light or dark";
+    return `${call}: theme is light or dark`;
   }
   if (page !== undefined) {
     if (typeof page !== "object" || page === null) {
-      return "render: page must be an object";
+      return `${call}: page must be an object`;
     }
     const { size, orientation, margins } = page;
     if (!oneOf(size, RENDER_PAPER_SIZES)) {
-      return `render: page.size is one of ${RENDER_PAPER_SIZES.join(", ")}`;
+      return `${call}: page.size is one of ${RENDER_PAPER_SIZES.join(", ")}`;
     }
     if (!oneOf(orientation, RENDER_ORIENTATIONS)) {
-      return `render: page.orientation is one of ${RENDER_ORIENTATIONS.join(", ")}`;
+      return `${call}: page.orientation is one of ${RENDER_ORIENTATIONS.join(", ")}`;
     }
     if (!oneOf(margins, RENDER_MARGINS)) {
-      return `render: page.margins is one of ${RENDER_MARGINS.join(", ")}`;
+      return `${call}: page.margins is one of ${RENDER_MARGINS.join(", ")}`;
     }
   }
   if (css !== undefined && typeof css !== "string") {
-    return "render: css must be a string";
+    return `${call}: css must be a string`;
   }
   if (title !== undefined && typeof title !== "string") {
-    return "render: title must be a string";
+    return `${call}: title must be a string`;
   }
   return null;
 }
@@ -7877,6 +7910,26 @@ function assertLazy(surface, what) {
     throw new TypeError(problem);
   }
 }
+function holdRender(host, target, format, call) {
+  for (const permission of renderPermissions(target)) {
+    host.permit(permission);
+  }
+  const kind = renderedKind(host, target);
+  for (const permission of (kind === null ? null : renderKindPermissions(kind)) ?? []) {
+    host.permit(permission);
+  }
+  for (const permission of kind === "canvas" ? renderMemberPermissions(renderedMemberKinds(host, target)) : []) {
+    host.permit(permission);
+  }
+  const unavailable = renderUnavailable(kind, format);
+  if (unavailable !== null) {
+    throw new Refused("unavailable", call === "print" && kind !== null ? `A ${kind} cannot be printed` : unavailable);
+  }
+  const vectors = kind === "canvas" && format === "svg" ? renderVectorProblem(renderedMemberKinds(host, target)) : null;
+  if (vectors !== null) {
+    throw new Refused("unavailable", vectors);
+  }
+}
 function renderedKind(host, target) {
   if ("nodes" in target) {
     const views = new Set;
@@ -8296,6 +8349,23 @@ function clientApi(host) {
       const chat = host.chats.get(id);
       return react().createElement("section", { "aria-label": chat?.title ?? id }, chat === undefined ? `No chat ${id}` : chat.text);
     },
+    FileDocument({ path }) {
+      host.hookPermission("FileDocument");
+      const module = react();
+      const [read, setRead] = module.useState(null);
+      module.useEffect(() => {
+        let live = true;
+        const settle = (text) => live && setRead({ text });
+        Promise.resolve().then(() => {
+          host.inProject(path);
+          return host.scripted("files.readText", [path]);
+        }).then(settle, (e) => settle(e instanceof Error ? e.message : String(e)));
+        return () => {
+          live = false;
+        };
+      }, [path]);
+      return module.createElement("article", { "aria-label": path, ...read === null ? { "data-render-pending": `the file ${path}` } : {} }, read?.text ?? "");
+    },
     useNode: (id) => {
       useHost(host);
       const canvas = useSurfaceCanvas(host);
@@ -8440,27 +8510,10 @@ function clientApi(host) {
       render(target, options) {
         assertShape(renderProblem(target, options));
         return host.settle("host.render", [target, options], async () => {
-          for (const permission of renderPermissions(target)) {
-            host.permit(permission);
-          }
-          const kind = renderedKind(host, target);
-          for (const permission of (kind === null ? null : renderKindPermissions(kind)) ?? []) {
-            host.permit(permission);
-          }
-          for (const permission of kind === "canvas" ? renderMemberPermissions(renderedMemberKinds(host, target)) : []) {
-            host.permit(permission);
-          }
-          const unavailable = renderUnavailable(kind, options.format);
-          if (unavailable !== null) {
-            throw new Refused("unavailable", unavailable);
-          }
-          const vectors = kind === "canvas" && options.format === "svg" ? renderVectorProblem(renderedMemberKinds(host, target)) : null;
-          if (vectors !== null) {
-            throw new Refused("unavailable", vectors);
-          }
+          holdRender(host, target, options.format, "render");
           const answer = host.answers.render;
           if (answer === undefined) {
-            throw new Refused("unavailable", `Rendering to ${options.format.toUpperCase()} needs the desktop app`);
+            throw options.format === "html" ? new Refused("unavailable", "The test host draws no HTML document: answer render under answers") : new Refused("unavailable", `Rendering to ${options.format.toUpperCase()} needs the desktop app`);
           }
           if ("file" in target) {
             host.inProject(target.file);
@@ -8473,6 +8526,20 @@ function clientApi(host) {
             throw new Refused("limit", fileTooLargeMessage("The document"));
           }
           return new Uint8Array(bytes);
+        });
+      },
+      print(target, options) {
+        assertShape(printProblem(target, options));
+        return host.settle("host.print", options === undefined ? [target] : [target, options], async () => {
+          holdRender(host, target, "pdf", "print");
+          const answer = host.answers.print;
+          if (answer === undefined) {
+            throw new Refused("unavailable", "Printing needs the desktop app");
+          }
+          if ("file" in target) {
+            host.inProject(target.file);
+          }
+          await answer(target, options ?? {});
         });
       },
       openSettings() {
@@ -8978,6 +9045,7 @@ var ANSWERS = Object.keys({
   pickFile: true,
   render: true,
   copy: true,
+  print: true,
   overlays: true,
   server: true,
   "agents.run": true,
