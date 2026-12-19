@@ -106,8 +106,8 @@ const GROUP_RULE = /^@(media|supports|container|layer|scope)\b/i;
  * report's `body { background: white }` would turn the whole window white while it is drawn. Every rule goes in `@scope`
  * of `[data-render-foreign="<scope>"]`, with `html`, `body` and `:root` read as that element, and every other at-rule is
  * left out: what is global by nature (`@font-face`, `@keyframes`, `@page`, `@property` and the like) would reach the
- * whole page, and a PDF plays no animation anyway. Parsed by the target page's own CSS parser, so the rules come out as
- * the browser reads them.
+ * whole page, and a PDF or a PNG plays no animation anyway. Parsed by the target page's own CSS parser, so the rules
+ * come out as the browser reads them.
  */
 export function scopeForeignCss(css: string, target: Document, scope: number): string {
     const Sheet = target.defaultView?.CSSStyleSheet;

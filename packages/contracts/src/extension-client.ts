@@ -89,7 +89,7 @@ export const EXTENSION_CALLS_WITHOUT_PERMISSION: readonly string[] = [
     // The dialog is the person's consent, and it reaches only the file they chose.
     'host.saveFile',
     'host.pickFile',
-    // A file asks `files.read`, which depends on the target, so the call asks it itself (`renderPermission`).
+    // What it asks depends on the target and, for a node or a view, on its kind, so the call asks it itself (`renderPermissions`).
     'host.render',
     'host.openSettings',
     'host.confirm',
@@ -286,14 +286,148 @@ export function pickFileProblem(options: unknown): string | null {
 
     return null;
 }
+/* The formats `host.copy` puts on the clipboard in one entry. */
+export const EXTENSION_COPY_FORMATS = ['text', 'html', 'png'] as const;
+export type ExtensionCopyFormat = (typeof EXTENSION_COPY_FORMATS)[number];
+
+/* The most pixels of a picture `host.copy` decodes onto the clipboard or the render window captures: the one bound for both. */
+export const EXTENSION_IMAGE_MAX_PIXELS = 32 * 1000 * 1000;
+
+const PNG_SIGNATURE = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
+
+/*
+ * The width and height a PNG says it has, read from its header without decoding a pixel, or null for bytes that are no
+ * PNG: the signature, then `IHDR` as the first chunk, of 13 bytes, with a width and height above zero.
+ */
+export function pngSize(bytes: Uint8Array): { width: number; height: number } | null {
+    if (bytes.length < 33 || PNG_SIGNATURE.some((byte, index) => bytes[index] !== byte)) {
+        return null;
+    }
+
+    const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    const type = String.fromCharCode(bytes[12], bytes[13], bytes[14], bytes[15]);
+
+    if (view.getUint32(8) !== 13 || type !== 'IHDR') {
+        return null;
+    }
+
+    const width = view.getUint32(16);
+    const height = view.getUint32(20);
+
+    return width > 0 && height > 0 ? { width, height } : null;
+}
+
+/*
+ * Why what the rich `host.copy` is handed is of the wrong shape, or null when it is right: an object with at least one of
+ * `text` and `html` as a string or `png` as the bytes of a PNG. A format this Ruimte does not know is no question of shape
+ * but `unavailable` (`copyContentRefusal`), so an extension can copy what a later Ruimte adds and hear it is missing here.
+ */
+export function copyContentProblem(content: unknown): string | null {
+    if (typeof content !== 'object' || content === null || Array.isArray(content)) {
+        return 'copy: content is a string or an object with text, html or png';
+    }
+
+    const { text, html, png } = content as { text?: unknown; html?: unknown; png?: unknown };
+
+    if (Object.values(content).every((value) => value === undefined)) {
+        return 'copy: content has text, html or png';
+    }
+
+    if (text !== undefined && typeof text !== 'string') {
+        return 'copy: text must be a string';
+    }
+
+    if (html !== undefined && typeof html !== 'string') {
+        return 'copy: html must be a string';
+    }
+
+    if (png !== undefined && (!isUint8Array(png) || pngSize(png) === null)) {
+        return 'copy: png must be the bytes of a PNG image as a Uint8Array';
+    }
+
+    return null;
+}
+
+/*
+ * Why the rich `host.copy` answers no before it reaches the clipboard, for content of the right shape: a format this
+ * Ruimte does not know is `unavailable`, and a format past 32 MiB or a picture past `EXTENSION_IMAGE_MAX_PIXELS` is `limit`,
+ * found before a pixel is decoded. Null when it may go on.
+ */
+export function copyContentRefusal(content: object): { code: 'unavailable' | 'limit'; message: string } | null {
+    const unknown = Object.keys(content).filter(
+        (key) => !(EXTENSION_COPY_FORMATS as readonly string[]).includes(key) && (content as Record<string, unknown>)[key] !== undefined
+    );
+
+    if (unknown.length > 0) {
+        return { code: 'unavailable', message: `This Ruimte cannot copy ${unknown.join(', ')}` };
+    }
+
+    const { text, html, png } = content as { text?: string; html?: string; png?: Uint8Array };
+    const encoder = new TextEncoder();
+
+    for (const [format, value] of [
+        ['text', text],
+        ['html', html]
+    ] as const) {
+        // A UTF-16 unit is at most three bytes of UTF-8, so only a long text is measured.
+        if (value !== undefined && value.length * 3 > EXTENSION_FILE_MAX_BYTES && encoder.encode(value).byteLength > EXTENSION_FILE_MAX_BYTES) {
+            return { code: 'limit', message: `The ${format} to copy is larger than ${EXTENSION_FILE_MAX_BYTES / 1024 / 1024} MiB` };
+        }
+    }
+
+    if (png !== undefined) {
+        if (png.length > EXTENSION_FILE_MAX_BYTES) {
+            return { code: 'limit', message: `The png to copy is larger than ${EXTENSION_FILE_MAX_BYTES / 1024 / 1024} MiB` };
+        }
+
+        const size = pngSize(png);
+
+        if (size !== null && size.width * size.height > EXTENSION_IMAGE_MAX_PIXELS) {
+            return { code: 'limit', message: `The png to copy is ${size.width} by ${size.height}, more than ${EXTENSION_IMAGE_MAX_PIXELS} pixels` };
+        }
+    }
+
+    return null;
+}
 
 /* The paper, orientation and margins of a page `host.render` prints on: A4 portrait with margins unless it says otherwise. */
 export const RENDER_PAPER_SIZES = ['A4', 'A3', 'Letter', 'Legal'] as const;
 export const RENDER_ORIENTATIONS = ['portrait', 'landscape'] as const;
 export const RENDER_MARGINS = ['default', 'none'] as const;
-export const RENDER_FORMATS = ['pdf'] as const;
+export const RENDER_FORMATS = ['pdf', 'png', 'svg'] as const;
+export type ExtensionRenderFormat = (typeof RENDER_FORMATS)[number];
 const RENDER_THEMES = ['light', 'dark'];
-const RENDER_TARGET_KEYS = ['file', 'component', 'html'];
+const RENDER_TARGET_KEYS = ['file', 'component', 'html', 'node', 'view'];
+/*
+ * The bounds of a PNG, for the client and the shell alike: its layout width in CSS pixels, its scale, and its longest
+ * side in pixels of the result, beside `EXTENSION_IMAGE_MAX_PIXELS` for its area. Past the side or the area it is `limit`.
+ */
+export const RENDER_PNG_MAX_WIDTH = 8192;
+export const RENDER_PNG_MIN_SCALE = 0.5;
+export const RENDER_PNG_MAX_SCALE = 4;
+export const RENDER_PNG_MAX_EDGE = 16384;
+
+/*
+ * What a node or a view of each kind renders to, and the permissions it asks beside `context.read`. Every other kind
+ * answers `unavailable`. A file, a component or HTML handed in directly renders to `pdf` and `png`.
+ */
+export const RENDER_KINDS: Readonly<Record<string, { formats: readonly ExtensionRenderFormat[]; permissions: readonly string[] }>> = {
+    file: { formats: ['pdf', 'png'], permissions: ['files.read'] },
+    note: { formats: ['pdf', 'png'], permissions: ['files.read'] },
+    drawing: { formats: ['png', 'svg'], permissions: [] },
+    diagram: { formats: ['png', 'svg'], permissions: [] }
+};
+
+const DIRECT_RENDER_FORMATS: readonly ExtensionRenderFormat[] = ['pdf', 'png'];
+
+// `Object.hasOwn`, so a kind such as `constructor` reads nothing from the prototype.
+function renderKindOf(kind: string): (typeof RENDER_KINDS)[string] | null {
+    return Object.hasOwn(RENDER_KINDS, kind) ? (RENDER_KINDS[kind] ?? null) : null;
+}
+
+function isRenderFormat(format: string): format is ExtensionRenderFormat {
+    return (RENDER_FORMATS as readonly string[]).includes(format);
+}
 
 export type RenderPaperSize = (typeof RENDER_PAPER_SIZES)[number];
 export type RenderOrientation = (typeof RENDER_ORIENTATIONS)[number];
@@ -317,17 +451,18 @@ function oneOf(value: unknown, allowed: readonly string[]): boolean {
 
 /*
  * Why what `host.render` is handed is of the wrong shape, or null when it is right: one target, a file by its path, a
- * lazy component with its props or HTML, and options with a format it makes. Whether the file is inside the project is
- * no question of shape: outside it the call answers `outside-project`.
+ * lazy component with its props or HTML, and options that name a format. Whether the file is inside the project is no
+ * question of shape: outside it the call answers `outside-project`. Nor is a format this Ruimte does not know, which
+ * answers `unavailable` (`renderUnavailable`), so an extension can ask for what a later Ruimte adds and hear it is missing.
  */
 export function renderProblem(target: unknown, options: unknown): string | null {
     const named = typeof target === 'object' && target !== null ? RENDER_TARGET_KEYS.filter((key) => key in target) : [];
 
     if (named.length !== 1) {
-        return 'render: target is one of { file }, { component } or { html }';
+        return 'render: target is one of { file }, { component }, { html }, { node } or { view }';
     }
 
-    const { file, component, props, html } = target as { file?: unknown; component?: unknown; props?: unknown; html?: unknown };
+    const { file, component, props, html, node, view } = target as Record<string, unknown>;
 
     if (named[0] === 'file' && (typeof file !== 'string' || file === '')) {
         return 'render: file is the path of a file of the project';
@@ -349,14 +484,44 @@ export function renderProblem(target: unknown, options: unknown): string | null 
         return 'render: html must be a string';
     }
 
+    for (const [key, ref] of [
+        ['node', node],
+        ['view', view]
+    ] as const) {
+        if (
+            named[0] === key &&
+            (typeof ref !== 'object' || ref === null || typeof (ref as { id?: unknown }).id !== 'string' || (ref as { id: string }).id === '')
+        ) {
+            return `render: ${key} is a ${key === 'node' ? 'NodeRef' : 'ViewRef'}, { id }`;
+        }
+    }
+
     if (typeof options !== 'object' || options === null) {
         return `render: options name a format, one of ${RENDER_FORMATS.join(', ')}`;
     }
 
-    const { format, theme, page, css, title } = options as Record<string, unknown>;
+    const { format, theme, page, css, title, width, scale } = options as Record<string, unknown>;
 
-    if (format === undefined || !oneOf(format, RENDER_FORMATS)) {
+    if (typeof format !== 'string' || format === '') {
         return `render: format is one of ${RENDER_FORMATS.join(', ')}`;
+    }
+
+    const known = isRenderFormat(format);
+
+    if (known && page !== undefined && format !== 'pdf') {
+        return 'render: page is for a pdf';
+    }
+
+    if (known && (width !== undefined || scale !== undefined) && format !== 'png') {
+        return 'render: width and scale are for a png';
+    }
+
+    if (width !== undefined && (typeof width !== 'number' || !Number.isInteger(width) || width < 1 || width > RENDER_PNG_MAX_WIDTH)) {
+        return `render: width is a whole number of pixels from 1 to ${RENDER_PNG_MAX_WIDTH}`;
+    }
+
+    if (scale !== undefined && (typeof scale !== 'number' || !(scale >= RENDER_PNG_MIN_SCALE && scale <= RENDER_PNG_MAX_SCALE))) {
+        return `render: scale is a number from ${RENDER_PNG_MIN_SCALE} to ${RENDER_PNG_MAX_SCALE}`;
     }
 
     if (!oneOf(theme, RENDER_THEMES)) {
@@ -394,9 +559,44 @@ export function renderProblem(target: unknown, options: unknown): string | null 
     return null;
 }
 
-/* The permission a render of this target needs: a file is read, as `files.readBytes` reads it; a component or HTML needs none. */
-export function renderPermission(target: object): string | null {
-    return 'file' in target ? 'files.read' : null;
+/*
+ * The permissions a render of this target needs before it is looked at: a file is read, as `files.readBytes` reads it; a
+ * node or a view needs `context.read`, and then what its kind asks (`renderKindPermissions`); a component or HTML none.
+ */
+export function renderPermissions(target: object): readonly string[] {
+    if ('file' in target) {
+        return ['files.read'];
+    }
+
+    return 'node' in target || 'view' in target ? ['context.read'] : [];
+}
+
+/* What a node or a view of this kind asks beside `context.read`, or null for a kind that does not render. */
+export function renderKindPermissions(kind: string): readonly string[] | null {
+    return renderKindOf(kind)?.permissions ?? null;
+}
+
+/*
+ * Why a render to `format` is unavailable for what it draws, or null when it renders: a format this Ruimte does not
+ * know, or a node or a view by its kind, or null for a file, a component or HTML handed in directly. SVG is only for a
+ * drawing or a diagram, which are vectors.
+ */
+export function renderUnavailable(kind: string | null, format: string): string | null {
+    if (!isRenderFormat(format)) {
+        return `This Ruimte cannot render to ${format}`;
+    }
+
+    if (kind === null) {
+        return DIRECT_RENDER_FORMATS.includes(format) ? null : `Only a drawing or a diagram renders to ${format}`;
+    }
+
+    const renders = renderKindOf(kind);
+
+    if (renders === null) {
+        return `A ${kind} cannot be rendered`;
+    }
+
+    return renders.formats.includes(format) ? null : `A ${kind} cannot be rendered to ${format}`;
 }
 
 /* What an extension's `locales/<language>.json` holds: words, by key, nested as deep as it likes. */

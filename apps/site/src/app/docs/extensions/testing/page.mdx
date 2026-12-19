@@ -77,7 +77,7 @@ const host = await createTestHost({
 });
 ```
 
-`answers.render` stands in for the desktop app's print of `host.render`. It gets the target and options your extension passed and returns the bytes of the PDF. To answer a failure, such as `timeout`, throw `refusal(code, message)`. The test host checks the permission and the project folder first, as Ruimte does. Without `answers.render`, the call answers `unavailable`:
+`answers.render` stands in for what Ruimte makes for `host.render`. It gets the target and options your extension passed and returns the bytes of the PDF, PNG or SVG. To answer a failure, such as `timeout`, throw `refusal(code, message)`. The test host checks the permissions and the project folder first, as Ruimte does. A `node` or `view` has to be one the host holds, else the call answers `not-found`, and a kind or format Ruimte does not render answers `unavailable` before `answers.render` is asked. Without `answers.render`, the call answers `unavailable`:
 
 ```ts
 const host = await createTestHost({
@@ -88,6 +88,18 @@ const host = await createTestHost({
     },
     answers: {
         render: () => new Uint8Array([0x25, 0x50, 0x44, 0x46])
+    }
+});
+```
+
+The clipboard takes every rich `host.copy` unless `answers.copy` throws. Throw `refusal('refused', message)` to act like a window that has no focus, or `refusal('unavailable', message)` to act like one that cannot hold a format. `host.clipboard` lists each rich copy as your extension handed it over. Ruimte cleans the `html` and adds its text where you gave no `text`, but the test host does neither. `host.copied` still lists the plain text copies:
+
+```ts
+const host = await createTestHost({
+    answers: {
+        copy: () => {
+            throw refusal('refused', 'Document is not focused.');
+        }
     }
 });
 ```

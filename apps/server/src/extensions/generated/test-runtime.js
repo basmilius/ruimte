@@ -6304,21 +6304,98 @@ function pickFileProblem(options) {
   }
   return null;
 }
+var EXTENSION_COPY_FORMATS = ["text", "html", "png"];
+var EXTENSION_IMAGE_MAX_PIXELS = 32 * 1000 * 1000;
+var PNG_SIGNATURE = [137, 80, 78, 71, 13, 10, 26, 10];
+function pngSize(bytes) {
+  if (bytes.length < 33 || PNG_SIGNATURE.some((byte, index) => bytes[index] !== byte)) {
+    return null;
+  }
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const type = String.fromCharCode(bytes[12], bytes[13], bytes[14], bytes[15]);
+  if (view.getUint32(8) !== 13 || type !== "IHDR") {
+    return null;
+  }
+  const width = view.getUint32(16);
+  const height = view.getUint32(20);
+  return width > 0 && height > 0 ? { width, height } : null;
+}
+function copyContentProblem(content) {
+  if (typeof content !== "object" || content === null || Array.isArray(content)) {
+    return "copy: content is a string or an object with text, html or png";
+  }
+  const { text, html, png } = content;
+  if (Object.values(content).every((value) => value === undefined)) {
+    return "copy: content has text, html or png";
+  }
+  if (text !== undefined && typeof text !== "string") {
+    return "copy: text must be a string";
+  }
+  if (html !== undefined && typeof html !== "string") {
+    return "copy: html must be a string";
+  }
+  if (png !== undefined && (!isUint8Array(png) || pngSize(png) === null)) {
+    return "copy: png must be the bytes of a PNG image as a Uint8Array";
+  }
+  return null;
+}
+function copyContentRefusal(content) {
+  const unknown = Object.keys(content).filter((key) => !EXTENSION_COPY_FORMATS.includes(key) && content[key] !== undefined);
+  if (unknown.length > 0) {
+    return { code: "unavailable", message: `This Ruimte cannot copy ${unknown.join(", ")}` };
+  }
+  const { text, html, png } = content;
+  const encoder = new TextEncoder;
+  for (const [format, value] of [
+    ["text", text],
+    ["html", html]
+  ]) {
+    if (value !== undefined && value.length * 3 > EXTENSION_FILE_MAX_BYTES && encoder.encode(value).byteLength > EXTENSION_FILE_MAX_BYTES) {
+      return { code: "limit", message: `The ${format} to copy is larger than ${EXTENSION_FILE_MAX_BYTES / 1024 / 1024} MiB` };
+    }
+  }
+  if (png !== undefined) {
+    if (png.length > EXTENSION_FILE_MAX_BYTES) {
+      return { code: "limit", message: `The png to copy is larger than ${EXTENSION_FILE_MAX_BYTES / 1024 / 1024} MiB` };
+    }
+    const size = pngSize(png);
+    if (size !== null && size.width * size.height > EXTENSION_IMAGE_MAX_PIXELS) {
+      return { code: "limit", message: `The png to copy is ${size.width} by ${size.height}, more than ${EXTENSION_IMAGE_MAX_PIXELS} pixels` };
+    }
+  }
+  return null;
+}
 var RENDER_PAPER_SIZES = ["A4", "A3", "Letter", "Legal"];
 var RENDER_ORIENTATIONS = ["portrait", "landscape"];
 var RENDER_MARGINS = ["default", "none"];
-var RENDER_FORMATS = ["pdf"];
+var RENDER_FORMATS = ["pdf", "png", "svg"];
 var RENDER_THEMES = ["light", "dark"];
-var RENDER_TARGET_KEYS = ["file", "component", "html"];
+var RENDER_TARGET_KEYS = ["file", "component", "html", "node", "view"];
+var RENDER_PNG_MAX_WIDTH = 8192;
+var RENDER_PNG_MIN_SCALE = 0.5;
+var RENDER_PNG_MAX_SCALE = 4;
+var RENDER_KINDS = {
+  file: { formats: ["pdf", "png"], permissions: ["files.read"] },
+  note: { formats: ["pdf", "png"], permissions: ["files.read"] },
+  drawing: { formats: ["png", "svg"], permissions: [] },
+  diagram: { formats: ["png", "svg"], permissions: [] }
+};
+var DIRECT_RENDER_FORMATS = ["pdf", "png"];
+function renderKindOf(kind) {
+  return Object.hasOwn(RENDER_KINDS, kind) ? RENDER_KINDS[kind] ?? null : null;
+}
+function isRenderFormat(format) {
+  return RENDER_FORMATS.includes(format);
+}
 function oneOf(value, allowed) {
   return value === undefined || allowed.includes(value);
 }
 function renderProblem(target, options) {
   const named = typeof target === "object" && target !== null ? RENDER_TARGET_KEYS.filter((key) => key in target) : [];
   if (named.length !== 1) {
-    return "render: target is one of { file }, { component } or { html }";
+    return "render: target is one of { file }, { component }, { html }, { node } or { view }";
   }
-  const { file, component, props, html } = target;
+  const { file, component, props, html, node, view } = target;
   if (named[0] === "file" && (typeof file !== "string" || file === "")) {
     return "render: file is the path of a file of the project";
   }
@@ -6334,12 +6411,33 @@ function renderProblem(target, options) {
   if (named[0] === "html" && typeof html !== "string") {
     return "render: html must be a string";
   }
+  for (const [key, ref] of [
+    ["node", node],
+    ["view", view]
+  ]) {
+    if (named[0] === key && (typeof ref !== "object" || ref === null || typeof ref.id !== "string" || ref.id === "")) {
+      return `render: ${key} is a ${key === "node" ? "NodeRef" : "ViewRef"}, { id }`;
+    }
+  }
   if (typeof options !== "object" || options === null) {
     return `render: options name a format, one of ${RENDER_FORMATS.join(", ")}`;
   }
-  const { format, theme, page, css, title } = options;
-  if (format === undefined || !oneOf(format, RENDER_FORMATS)) {
+  const { format, theme, page, css, title, width, scale } = options;
+  if (typeof format !== "string" || format === "") {
     return `render: format is one of ${RENDER_FORMATS.join(", ")}`;
+  }
+  const known = isRenderFormat(format);
+  if (known && page !== undefined && format !== "pdf") {
+    return "render: page is for a pdf";
+  }
+  if (known && (width !== undefined || scale !== undefined) && format !== "png") {
+    return "render: width and scale are for a png";
+  }
+  if (width !== undefined && (typeof width !== "number" || !Number.isInteger(width) || width < 1 || width > RENDER_PNG_MAX_WIDTH)) {
+    return `render: width is a whole number of pixels from 1 to ${RENDER_PNG_MAX_WIDTH}`;
+  }
+  if (scale !== undefined && (typeof scale !== "number" || !(scale >= RENDER_PNG_MIN_SCALE && scale <= RENDER_PNG_MAX_SCALE))) {
+    return `render: scale is a number from ${RENDER_PNG_MIN_SCALE} to ${RENDER_PNG_MAX_SCALE}`;
   }
   if (!oneOf(theme, RENDER_THEMES)) {
     return "render: theme is light or dark";
@@ -6367,8 +6465,27 @@ function renderProblem(target, options) {
   }
   return null;
 }
-function renderPermission(target) {
-  return "file" in target ? "files.read" : null;
+function renderPermissions(target) {
+  if ("file" in target) {
+    return ["files.read"];
+  }
+  return "node" in target || "view" in target ? ["context.read"] : [];
+}
+function renderKindPermissions(kind) {
+  return renderKindOf(kind)?.permissions ?? null;
+}
+function renderUnavailable(kind, format) {
+  if (!isRenderFormat(format)) {
+    return `This Ruimte cannot render to ${format}`;
+  }
+  if (kind === null) {
+    return DIRECT_RENDER_FORMATS.includes(format) ? null : `Only a drawing or a diagram renders to ${format}`;
+  }
+  const renders = renderKindOf(kind);
+  if (renders === null) {
+    return `A ${kind} cannot be rendered`;
+  }
+  return renders.formats.includes(format) ? null : `A ${kind} cannot be rendered to ${format}`;
 }
 function wordsOver(english, own) {
   const merged = { ...english };
@@ -7150,6 +7267,7 @@ class TestHost {
   opened = [];
   panels = {};
   copied = [];
+  clipboard = [];
   saved = [];
   calls = [];
   logs = [];
@@ -7739,6 +7857,25 @@ function assertLazy(surface, what) {
     throw new TypeError(problem);
   }
 }
+function renderedKind(host, target) {
+  if ("node" in target) {
+    const { id } = target.node;
+    const node = host.nodes.get(id);
+    if (node === undefined) {
+      throw new Refused("not-found", `There is no node ${id} in this project`);
+    }
+    return node.kind;
+  }
+  if ("view" in target) {
+    const { id } = target.view;
+    const view = host.views.find((candidate) => candidate.id === id);
+    if (view === undefined) {
+      throw new Refused("not-found", `There is no view ${id} in this project`);
+    }
+    return view.kind;
+  }
+  return null;
+}
 function useHost(host) {
   react().useSyncExternalStore((listener) => host.subscribe(listener), () => host.snapshot());
 }
@@ -8259,13 +8396,20 @@ function clientApi(host) {
       render(target, options) {
         assertShape(renderProblem(target, options));
         return host.settle("host.render", [target, options], async () => {
-          const permission = renderPermission(target);
-          if (permission !== null) {
+          for (const permission of renderPermissions(target)) {
             host.permit(permission);
+          }
+          const kind = renderedKind(host, target);
+          for (const permission of (kind === null ? null : renderKindPermissions(kind)) ?? []) {
+            host.permit(permission);
+          }
+          const unavailable = renderUnavailable(kind, options.format);
+          if (unavailable !== null) {
+            throw new Refused("unavailable", unavailable);
           }
           const answer = host.answers.render;
           if (answer === undefined) {
-            throw new Refused("unavailable", "Rendering to PDF needs the desktop app");
+            throw new Refused("unavailable", `Rendering to ${options.format.toUpperCase()} needs the desktop app`);
           }
           if ("file" in target) {
             host.inProject(target.file);
@@ -8293,8 +8437,26 @@ function clientApi(host) {
       openUrl(url) {
         host.opened.push({ kind: "url", id: url });
       },
-      copy(text) {
-        host.copied.push(text);
+      copy: (content) => {
+        if (typeof content !== "object" || content === null) {
+          host.copied.push(content);
+          return;
+        }
+        assertShape(copyContentProblem(content));
+        const given = content;
+        return host.settle("host.copy", [content], async () => {
+          const refusal = copyContentRefusal(given);
+          if (refusal !== null) {
+            throw new Refused(refusal.code, refusal.message);
+          }
+          const entry = {
+            ...given.text === undefined ? {} : { text: given.text },
+            ...given.html === undefined ? {} : { html: given.html },
+            ...given.png === undefined ? {} : { png: given.png.slice() }
+          };
+          await host.answers.copy?.({ ...entry, ...entry.png === undefined ? {} : { png: entry.png.slice() } });
+          host.clipboard.push(entry);
+        });
       }
     },
     files: {
@@ -8724,6 +8886,7 @@ function publicHost(host, api) {
     opened: host.opened,
     panels: host.panels,
     copied: host.copied,
+    clipboard: host.clipboard,
     saved: host.saved,
     server: {
       get calls() {
@@ -8763,6 +8926,7 @@ var ANSWERS = Object.keys({
   saveFile: true,
   pickFile: true,
   render: true,
+  copy: true,
   overlays: true,
   server: true,
   "agents.run": true,

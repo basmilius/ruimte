@@ -2,12 +2,12 @@ import { CodeBlock } from '@adecore/agents-react/chat/ui';
 import { Component, lazy, Suspense, useContext, useEffect, useLayoutEffect, useRef, useState, type ComponentType, type ReactNode } from 'react';
 import { DocumentImageContext, type DocumentImageProps } from '@/files/document-image';
 import { MarkdownDocument } from '@/files/MarkdownDocument';
+import { FOREIGN_SCOPE_ATTRIBUTE, foreignHtmlFragment } from '@/foreign-html';
 import { basenameOf } from '@/paths/file-path';
 import type { RenderTarget } from '@/render-port/render-port';
 import { drawsImageMime, extensionOf, isHtmlName, isMarkdownName } from '@/surface/panels/file-kind';
 import { StageImage } from './images';
 import { RENDER_ERROR, RENDER_ERROR_CODE, RENDER_PENDING } from './ready';
-import { FOREIGN_SCOPE_ATTRIBUTE, foreignHtmlFragment } from './sanitize';
 import { failureOf, readStageFile, StageSourcesContext, type Failure } from './sources';
 
 /*
@@ -150,6 +150,14 @@ function TargetBody({ target, scope }: { target: RenderTarget; scope: number }) 
 
     if (target.kind === 'html') {
         return <HtmlTarget html={target.html} scope={scope} />;
+    }
+
+    if (target.kind === 'markdown') {
+        return (
+            <DocumentImageContext.Provider value={drawStageImage}>
+                <MarkdownDocument path={target.path} text={target.text} />
+            </DocumentImageContext.Provider>
+        );
     }
 
     return <ComponentTarget load={target.load} props={target.props ?? {}} />;

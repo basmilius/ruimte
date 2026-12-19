@@ -12,6 +12,20 @@ import type * as Ui from '../../../../packages/extension/ui';
 
 type Result<Value> = Client.Result<Value>;
 
+/* The header of a PNG of this size, all a copy reads of it before the clipboard decodes it. */
+function pngOf(width: number, height: number): Uint8Array {
+    const bytes = new Uint8Array(40);
+    const view = new DataView(bytes.buffer);
+
+    bytes.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+    view.setUint32(8, 13);
+    bytes.set([0x49, 0x48, 0x44, 0x52], 12);
+    view.setUint32(16, width);
+    view.setUint32(20, height);
+
+    return bytes;
+}
+
 export const NAME = 'POC contract';
 
 export const SEED = {
@@ -83,6 +97,8 @@ export interface WorldSeed {
      * the world has nothing to print with, as in a browser.
      */
     printer?: { pdf: Uint8Array } | { fails: { code: 'timeout' | 'limit' | 'failed'; message: string } };
+    /* What the clipboard does with a rich copy: it takes it by default, refuses as a window without focus, or holds no such format. */
+    clipboard?: 'refused' | 'unavailable';
 }
 
 export interface ClientWorld {
@@ -123,6 +139,8 @@ export interface ClientWorld {
     settingsSections(): string[];
     /* Each file `host.saveFile` wrote, where the person saved it, in order. */
     saved(): { path: string; bytes: Uint8Array }[];
+    /* Each rich copy the clipboard took, one entry each, in order. */
+    copied(): Promise<Client.ClipboardContent[]>;
 }
 
 export type OpenClientWorld = (permissions: Record<string, string>, seed?: WorldSeed) => Promise<ClientWorld>;
@@ -973,6 +991,42 @@ export function clientContract(open: OpenClientWorld): void {
             expect(world.saved()).toEqual([]);
         });
 
+        test('copies text as it always did, and every format of a rich copy as one entry', async () => {
+            const world = await open({});
+            const png = pngOf(3, 2);
+
+            expect(world.api.host.copy('Plain')).toBeUndefined();
+            expect(await world.api.host.copy({ text: 'Report', html: '<p>Report</p>', png })).toStrictEqual({ ok: true, value: undefined });
+            expect(await world.copied()).toEqual([{ text: 'Report', html: '<p>Report</p>', png }]);
+        });
+
+        test('answers refused when the clipboard will not take a copy, and unavailable when it holds no such format', async () => {
+            const refusing = await open({}, { clipboard: 'refused' });
+
+            expect(await refusing.api.host.copy({ text: 'Hi' })).toMatchObject({ ok: false, error: { code: 'refused' } });
+            expect(await refusing.copied()).toEqual([]);
+
+            const lacking = await open({}, { clipboard: 'unavailable' });
+
+            expect(await lacking.api.host.copy({ png: pngOf(1, 1) })).toMatchObject({ ok: false, error: { code: 'unavailable' } });
+            expect(await lacking.api.host.copy({ text: 'Hi', svg: '<svg/>' } as Client.ClipboardContent)).toStrictEqual({
+                ok: false,
+                error: { code: 'unavailable', message: 'This Ruimte cannot copy svg' }
+            });
+        });
+
+        test('holds a rich copy to 32 megapixels and throws for what is no PNG or no content', async () => {
+            const world = await open({});
+
+            expect(await world.api.host.copy({ png: pngOf(8000, 4001) })).toStrictEqual({
+                ok: false,
+                error: { code: 'limit', message: 'The png to copy is 8000 by 4001, more than 32000000 pixels' }
+            });
+            expect(() => world.api.host.copy({})).toThrow(TypeError);
+            expect(() => world.api.host.copy({ png: new Uint8Array([1, 2, 3]) })).toThrow(TypeError);
+            expect(await world.copied()).toEqual([]);
+        });
+
         test('saves bytes where the person points the dialog, and picks a file back as it was', async () => {
             const bytes = new Uint8Array([0, 255, 0x25, 0x50, 0x44, 0x46, 10, 13]);
             const world = await open(
@@ -1010,7 +1064,9 @@ export function clientContract(open: OpenClientWorld): void {
                 error: { code: 'unavailable', message: 'Rendering to PDF needs the desktop app' }
             });
             expect(() => world.api.host.render({} as never, { format: 'pdf' })).toThrow(TypeError);
-            expect(() => world.api.host.render({ html: '<p>Hi</p>' }, { format: 'png' } as never)).toThrow(TypeError);
+            expect(() => world.api.host.render({ html: '<p>Hi</p>' }, { format: 3 } as never)).toThrow(TypeError);
+            expect(() => world.api.host.render({ html: '<p>Hi</p>' }, { format: 'svg', scale: 2 })).toThrow(TypeError);
+            expect(() => world.api.host.render({ node: 'note-1' } as never, { format: 'png' })).toThrow(TypeError);
             expect(() => world.api.host.render({ html: '<p>Hi</p>' }, { format: 'pdf', page: { size: 'A5' } } as never)).toThrow(TypeError);
             expect(() => world.api.host.render({ component: ((props: object) => props) as never }, { format: 'pdf' })).toThrow(TypeError);
         });
@@ -1029,6 +1085,55 @@ export function clientContract(open: OpenClientWorld): void {
             expect(await reading.api.host.render({ file: '../elsewhere.md' }, { format: 'pdf' })).toMatchObject({
                 ok: false,
                 error: { code: 'outside-project' }
+            });
+        });
+
+        test('asks context.read for a node or a view, and answers which kinds and formats it renders', async () => {
+            const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47]);
+            const seed: WorldSeed = { nodes: [{ id: 'shell-1', kind: 'terminal', title: 'Shell', text: '$ ls' }] };
+            // A note's markdown may show a picture of the project, so a note reads files too.
+            const browser = await open({ 'context.read': 'Reads', 'files.read': 'Reads' }, seed);
+
+            expect(await browser.api.host.render({ node: { id: SEED.node.id } }, { format: 'png' })).toStrictEqual({
+                ok: false,
+                error: { code: 'unavailable', message: 'Rendering to PNG needs the desktop app' }
+            });
+
+            const without = await open({}, { printer: { pdf: png } });
+
+            expect(await without.api.host.render({ node: { id: SEED.node.id } }, { format: 'png' })).toStrictEqual({
+                ok: false,
+                error: { code: 'permission-denied', message: `${NAME} did not ask for the permission context.read in its manifest` }
+            });
+
+            const canvasOnly = await open({ 'context.read': 'Reads' }, { printer: { pdf: png } });
+
+            expect(await canvasOnly.api.host.render({ node: { id: SEED.node.id } }, { format: 'png' })).toStrictEqual({
+                ok: false,
+                error: { code: 'permission-denied', message: `${NAME} did not ask for the permission files.read in its manifest` }
+            });
+
+            const reading = await open({ 'context.read': 'Reads', 'files.read': 'Reads' }, { ...seed, printer: { pdf: png } });
+            const answers = await Promise.all([
+                reading.api.host.render({ node: { id: 'shell-1' } }, { format: 'png' }),
+                reading.api.host.render({ view: { id: SEED.view.id } }, { format: 'png' }),
+                reading.api.host.render({ node: { id: SEED.node.id } }, { format: 'svg' }),
+                reading.api.host.render({ html: '<p>Hi</p>' }, { format: 'svg' }),
+                reading.api.host.render({ node: { id: 'gone' } }, { format: 'png' }),
+                reading.api.host.render({ html: '<p>Hi</p>' }, { format: 'jpeg' } as never)
+            ]);
+
+            expect(answers).toStrictEqual([
+                { ok: false, error: { code: 'unavailable', message: 'A terminal cannot be rendered' } },
+                { ok: false, error: { code: 'unavailable', message: 'A canvas cannot be rendered' } },
+                { ok: false, error: { code: 'unavailable', message: 'A note cannot be rendered to svg' } },
+                { ok: false, error: { code: 'unavailable', message: 'Only a drawing or a diagram renders to svg' } },
+                { ok: false, error: { code: 'not-found', message: 'There is no node gone in this project' } },
+                { ok: false, error: { code: 'unavailable', message: 'This Ruimte cannot render to jpeg' } }
+            ]);
+            expect(await reading.api.host.render({ node: { id: SEED.node.id } }, { format: 'png', width: 320, scale: 1 })).toStrictEqual({
+                ok: true,
+                value: png
             });
         });
 

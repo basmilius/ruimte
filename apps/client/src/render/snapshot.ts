@@ -1,8 +1,8 @@
 import { RENDER_HOST_CSP_DIRECTIVES } from '@ruimte/csp';
 import { base64Of } from '@/base64';
+import { FOREIGN_SCOPE_ATTRIBUTE } from '@/foreign-html';
 import { pageLayout, type PageOptions } from './page';
 import printCss from './print.css?raw';
-import { FOREIGN_SCOPE_ATTRIBUTE } from './sanitize';
 
 /*
  * A laid-out container in the client's page made into one self-contained HTML document: what a print window prints, a
@@ -118,7 +118,10 @@ export async function snapshot(container: HTMLElement, options: SnapshotOptions,
     const appCss = await collectCss(container, used, options.format, budget);
     const layout = pageLayout(options.page);
     const ground = safeCssValue(used.pageBackground(container));
-    const pageCss = ground === null ? layout.css : `${layout.css}\n@page { background: ${ground}; }`;
+    const groundCss = ground === null ? '' : `\n@page { background: ${ground}; }`;
+    // A PNG has no page: it is captured at the width the stage laid it out at, and a page's content width would center
+    // anything wider at that width and push the rest out of the picture.
+    const pageCss = options.format === 'png' ? groundCss : `${layout.css}${groundCss}`;
     const html = documentOf({
         lang: doc.documentElement.lang || 'en',
         theme: options.theme,
