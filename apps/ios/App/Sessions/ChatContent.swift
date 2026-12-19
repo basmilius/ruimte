@@ -12,14 +12,20 @@ struct ChatContentContext {
     var workspace: MobileWorkspace? = nil
     var connected = false
     var scopeID: String? = nil
-    /// What a person pointed at with `#` in the thread.
-    var referenced: [String] = []
+    /// What a person pointed at with `#` in the thread, oldest first.
+    var referenced: [ChatThreadReference] = []
+}
+
+/// A `#` of a person in a thread, with the time of its message.
+struct ChatThreadReference: Equatable {
+    let id: String
+    let at: Double
 }
 
 /// What the views, nodes and chats of a thread stand for now, for the rows that draw them as chips.
 struct ChatReferenceLookup {
     var items: [ChatReferable] = []
-    var referenced: [String] = []
+    var referenced: [ChatThreadReference] = []
     /// False outside a project, where a reference cannot be told apart from one that left it.
     var known = false
 
@@ -365,6 +371,16 @@ enum ChatInlineMarks {
     /// Pads a pill on both sides. It never breaks, so the padding stays on the line of the text it pads.
     static let padding: Character = "\u{202F}"
 
+    private typealias Mark = (range: Range<Int>, kind: ChatPill.Kind, font: Font, link: URL?, trail: String)
+
+    private static func reference(
+        _ id: String, at range: Range<Int>, font: Font, lookup: ChatReferenceLookup
+    ) -> Mark {
+        let item = lookup.item(id)
+        let trail = item?.trail.map { "\($0.name) › " }.joined() ?? ""
+        return (range, .reference(item?.mark ?? ChatReferables.icon("text")), font, ChatReferables.url(id), trail)
+    }
+
     /// `source` with its inline code and the picked files and skills marked as pills, each padded on both sides.
     /// Inline code overrules a pick: `@a.ts` between backticks is code.
     static func marked(
@@ -372,8 +388,8 @@ enum ChatInlineMarks {
         references: ChatInlineReferences = ChatInlineReferences(),
         labels: (files: ChatAttachmentLabels, markdown: String)? = nil
     ) -> AttributedString {
-        var value = source
-        var pills: [(range: Range<Int>, kind: ChatPill.Kind, font: Font, link: URL?, trail: String)] = []
+        var value = references.named ? linked(source, lookup: references.lookup) : source
+        var pills: [Mark] = []
         let codeFont = ChatInlineFonts.code(around: font)
         let codeRuns = value.runs[\.inlinePresentationIntent].filter { $0.0?.contains(.code) == true }.map(\.1)
         for range in codeRuns {
@@ -390,12 +406,19 @@ enum ChatInlineMarks {
         let links = value.runs[\.link].filter { $0.0 != nil }.map { offsets($0.1, in: value) }
         let chipFont = ChatInlineFonts.chip(around: font)
         let lookup = references.lookup
+        if references.named {
+            for (link, range) in value.runs[\.link] {
+                guard let id = link.flatMap(ChatReferables.id(from:)) else { continue }
+                pills.append(reference(id, at: offsets(range, in: value), font: chipFont, lookup: lookup))
+            }
+        }
         var tokens = ChatDraftSyntax.allTokens(
             in: plain,
             picked: ChatDraftSyntax.tokens(
                 in: plain, mentions: mentions, skills: skills, references: references.picked, skillsByName: true))
         if references.named {
-            tokens += ChatReferables.namedRanges(in: plain, items: lookup.items, referenced: lookup.referenced)
+            tokens += ChatReferables.namedRanges(
+                in: plain, items: lookup.items, referenced: lookup.referenced.map(\.id))
         }
         for token in tokens {
             guard let range = Range(token.range, in: plain) else { continue }
@@ -405,9 +428,7 @@ enum ChatInlineMarks {
             switch token.kind {
             case "#":
                 guard !references.named || !links.contains(where: { $0.overlaps(span) }) else { continue }
-                let mark = lookup.item(token.value)?.mark ?? ChatReferables.icon("text")
-                let trail = lookup.item(token.value)?.trail.map { "\($0.name) › " }.joined() ?? ""
-                pills.append((span, .reference(mark), chipFont, ChatReferables.url(token.value), trail))
+                pills.append(reference(token.value, at: span, font: chipFont, lookup: lookup))
             case "$":
                 let kind: ChatPill.Kind = RuimteSkillNames.title(of: token.value) == nil ? .skill : .ruimteSkill
                 pills.append((span, kind, chipFont, nil, ""))
@@ -460,6 +481,28 @@ enum ChatInlineMarks {
             value.insert(pad, at: index(upper, in: value))
             if mark.word != nil { pad.swiftUI.kern = ChatInlineFonts.markKern(around: font) }
             value.insert(pad, at: index(pill.range.lowerBound, in: value))
+        }
+        return value
+    }
+
+    /// A reply with every `[Name](#id)` of a known id spelled `#Name`, under the name it has now, and linked to what it
+    /// opens. One whose id is not in the project keeps its words alone, since the link leads nowhere.
+    private static func linked(_ source: AttributedString, lookup: ChatReferenceLookup) -> AttributedString {
+        var value = source
+        for (link, sourceRange) in source.runs[\.link].reversed() {
+            guard let target = link?.absoluteString, target.hasPrefix("#"), target.count > 1 else { continue }
+            let id = target.dropFirst().removingPercentEncoding ?? String(target.dropFirst())
+            let span = offsets(sourceRange, in: source)
+            let range = index(span.lowerBound, in: value)..<index(span.upperBound, in: value)
+            var attributes = source[sourceRange].runs.first?.attributes ?? .init()
+            attributes.link = nil
+            guard let item = lookup.item(id), !item.name.isEmpty else {
+                value[range].link = nil
+                continue
+            }
+            attributes.link = ChatReferables.url(id)
+            attributes.inlinePresentationIntent = nil
+            value.replaceSubrange(range, with: AttributedString("#" + item.name, attributes: attributes))
         }
         return value
     }
@@ -539,6 +582,33 @@ enum ChatInlineFonts {
     }
 }
 
+/// The thumbnails drawn so far. A row scrolled out of view and back is built anew, and without them it would
+/// show its loading row again and grow once the picture came, which moves the thread under the reader.
+@MainActor private enum ChatInlineThumbnails {
+    private static let cache: NSCache<NSString, UIImage> = {
+        let cache = NSCache<NSString, UIImage>()
+        cache.countLimit = 200
+        return cache
+    }()
+    private static let encoder: JSONEncoder = {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = .sortedKeys
+        return encoder
+    }()
+
+    static func image(for resource: JSONValue) -> UIImage? {
+        key(resource).flatMap { cache.object(forKey: $0) }
+    }
+
+    static func remember(_ image: UIImage, for resource: JSONValue) {
+        if let key = key(resource) { cache.setObject(image, forKey: key) }
+    }
+
+    private static func key(_ resource: JSONValue) -> NSString? {
+        (try? encoder.encode(resource)).map { String(decoding: $0, as: UTF8.self) as NSString }
+    }
+}
+
 struct ChatInlineImage: View {
     let resource: JSONValue
     let name: String
@@ -548,6 +618,13 @@ struct ChatInlineImage: View {
     @Environment(\.chatImageGroup) private var group
     @State private var ownSources = ChatLightboxSources()
     @State private var image: UIImage?
+
+    init(resource: JSONValue, name: String, square: Bool = false) {
+        self.resource = resource
+        self.name = name
+        self.square = square
+        _image = State(initialValue: ChatInlineThumbnails.image(for: resource))
+    }
     @State private var failure = false
     @State private var lightbox: ChatLightboxStart?
 
@@ -586,6 +663,11 @@ struct ChatInlineImage: View {
             }
         }
         .task(id: resource) {
+            if let cached = ChatInlineThumbnails.image(for: resource) {
+                image = cached
+                failure = false
+                return
+            }
             guard let context else {
                 failure = true
                 return
@@ -598,6 +680,7 @@ struct ChatInlineImage: View {
                 }.value
                 try Task.checkCancellation()
                 image = thumbnail.map { UIImage(cgImage: $0) }
+                if let image { ChatInlineThumbnails.remember(image, for: resource) }
                 failure = image == nil
             } catch is CancellationError {} catch { failure = true }
         }

@@ -119,7 +119,8 @@ import XCTest
         XCTAssertNil(byID["canvas"]?.artwork)
         // The symbol stays the mark under it, for while the image loads or when it cannot.
         XCTAssertEqual(byID["chat-plan"]?.mark, "rocket")
-        let look = ChatReferenceChip.look("chat-plan", chat: false, lookup: ChatReferenceLookup(items: offered, known: true))
+        let look = ChatReferenceChip.look(
+            "chat-plan", chat: false, lookup: ChatReferenceLookup(items: offered, known: true))
         XCTAssertEqual(look.icon, "rocket")
         XCTAssertEqual(look.artwork, byID["chat-plan"]?.artwork)
         XCTAssertTrue(ChatReferables.project(views: views, chatID: "chat-lead").allSatisfy { $0.artwork == nil })
@@ -139,7 +140,8 @@ import XCTest
         let model = ChatModel(client: client, chatID: fixture.chatId, machineID: "machine", draftRoot: root)
         model.connected = true
         model.referenceSource = ChatReferenceSource(
-            items: { ChatReferables.project(views: ProjectWire.stored(fixture.views), chatID: fixture.chatId) }, viewReferences: { true })
+            items: { ChatReferables.project(views: ProjectWire.stored(fixture.views), chatID: fixture.chatId) },
+            viewReferences: { true })
         for pick in fixture.picks {
             model.draft += pick.typed
             model.composition.selection = NSRange(location: (model.draft as NSString).length, length: 0)
@@ -163,7 +165,8 @@ import XCTest
         let model = ChatModel(client: client, chatID: fixture.chatId, machineID: "machine", draftRoot: root)
         model.connected = true
         model.referenceSource = ChatReferenceSource(
-            items: { ChatReferables.project(views: ProjectWire.stored(fixture.views), chatID: fixture.chatId) }, viewReferences: { false })
+            items: { ChatReferables.project(views: ProjectWire.stored(fixture.views), chatID: fixture.chatId) },
+            viewReferences: { false })
         await model.search("#", query: "")
         XCTAssertEqual(Set(model.suggestions.compactMap(\.referable?.kind)), ["chat"])
         model.draft = "Ask #Release notes and #Research"
@@ -217,12 +220,12 @@ import XCTest
         XCTAssertNil(model.draftQuery)
     }
 
-    func testTheThreadNamesEveryIdAPersonPointedAtOnce() {
+    func testTheThreadNamesWhatAPersonPointedAtOldestFirst() {
         let items: [ChatItem] = [
-            .user(ChatUserItem(id: "u1", createdAt: 1, turnId: "t1", text: "a", chats: ["c1"], references: ["n1"])),
             .user(ChatUserItem(id: "u2", createdAt: 2, turnId: "t2", text: "b", references: ["n1", "v1"])),
+            .user(ChatUserItem(id: "u1", createdAt: 1, turnId: "t1", text: "a", chats: ["c1"], references: ["n1"])),
         ]
-        XCTAssertEqual(ChatReferables.referenced(items), ["c1", "n1", "v1"])
+        XCTAssertEqual(ChatReferables.referenced(items).map(\.id), ["c1", "n1", "n1", "v1"])
     }
 
     func testAChipOpensItsViewItsNodeOnItsCanvasOrTheCanvasOfAText() throws {

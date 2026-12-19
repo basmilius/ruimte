@@ -8,6 +8,44 @@ import SwiftUI
 import UniformTypeIdentifiers
 import WebKit
 
+/// The sorted listing and the git marks of a files page, built again only when what they come from changed: at a
+/// couple of thousand entries and changes, building them on every keystroke or git event took tens of milliseconds.
+@MainActor final class MachineFilesCache {
+    private var sortedSource: [FsEntry]?
+    private var sorted: [FsEntry] = []
+    private var filteredSearch: String?
+    private var filtered: [FsEntry] = []
+    private var marksSource: [GitCheckout]?
+    private var fileMarks = GitFileMarks()
+
+    /// The entries whose name holds `search`, folders above files, each group by name, as the desktop's panel orders
+    /// a folder.
+    func ordered(_ entries: [FsEntry], search: String) -> [FsEntry] {
+        if entries != sortedSource {
+            sortedSource = entries
+            sorted = entries.sorted { left, right in
+                let leftFolder = left.kind == .directory
+                if leftFolder != (right.kind == .directory) { return leftFolder }
+                return left.name.localizedStandardCompare(right.name) == .orderedAscending
+            }
+            filteredSearch = nil
+        }
+        if filteredSearch != search {
+            filteredSearch = search
+            filtered = search.isEmpty ? sorted : sorted.filter { $0.name.localizedCaseInsensitiveContains(search) }
+        }
+        return filtered
+    }
+
+    func marks(_ checkouts: [GitCheckout]) -> GitFileMarks {
+        if checkouts != marksSource {
+            marksSource = checkouts
+            fileMarks = GitFileMarks(checkouts)
+        }
+        return fileMarks
+    }
+}
+
 struct MachineFilesPage: View {
     let client: any MachineRequesting
     let path: String
@@ -30,19 +68,7 @@ struct MachineFilesPage: View {
         let path: String
         let directory: Bool
     }
-    private var entries: [FsEntry] {
-        listing?.entries.filter {
-            search.isEmpty || $0.name.localizedCaseInsensitiveContains(search)
-        } ?? []
-    }
-    /// Folders above files, each group by name, as the desktop's panel orders a folder.
-    private var ordered: [FsEntry] {
-        entries.sorted { left, right in
-            let leftFolder = left.kind == .directory
-            if leftFolder != (right.kind == .directory) { return leftFolder }
-            return left.name.localizedStandardCompare(right.name) == .orderedAscending
-        }
-    }
+    @State private var cache = MachineFilesCache()
 
     /// The folders from the top of the project, or of the machine, down to this one.
     private var steps: [String] {
@@ -72,7 +98,7 @@ struct MachineFilesPage: View {
     }
 
     var body: some View {
-        let fileMarks = GitFileMarks(marks?.checkouts ?? [])
+        let fileMarks = cache.marks(marks?.checkouts ?? [])
         let steps = steps
         PageList {
             PageCrumbs(steps: steps.map { MachinePath(inferring: $0).name($0) }) { index in
@@ -206,6 +232,7 @@ struct MachineFilesPage: View {
     }
 
     @ViewBuilder private func folderRows(_ fileMarks: GitFileMarks) -> some View {
+        let ordered = cache.ordered(listing?.entries ?? [], search: search)
         ForEach(ordered, id: \.path) { entry in
             let directory = entry.kind == .directory
             let mark = fileMarks.mark(path: entry.path, directory: directory)
@@ -224,7 +251,7 @@ struct MachineFilesPage: View {
             }
             .contextMenu { if let project { entryMenu(entry, directory: directory, project: project) } }
         }
-        if listing != nil && entries.isEmpty {
+        if listing != nil && ordered.isEmpty {
             PageNote(
                 text: search.isEmpty ? String(localized: "Empty folder") : String(localized: "No matching files"))
         }
@@ -271,7 +298,7 @@ struct MachineFilesPage: View {
     /// The diff of a changed file against what its repository last committed; nil for a file git sees no change in.
     private func changeTarget(_ path: String) -> GitDiffTarget? {
         guard let checkout = marks?.checkouts.first(where: { path.hasPrefix(($0.status?.root ?? $0.path) + "/") }),
-            GitFileMarks(marks?.checkouts ?? []).mark(path: path, directory: false) != nil
+            cache.marks(marks?.checkouts ?? []).mark(path: path, directory: false) != nil
         else { return nil }
         let root = checkout.status?.root ?? checkout.path
         return GitDiffTarget(cwd: root, path: String(path.dropFirst(root.count + 1)), staged: false, commit: nil)

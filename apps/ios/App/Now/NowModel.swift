@@ -10,6 +10,15 @@ final class NowModel {
     private(set) var feeds: [String: NowFeed] = [:]
     let answers = NowAnswers()
     @ObservationIgnored private var contextID = ""
+    // Several views read the board, the entries and the activity on every event, and each read built them again.
+    @ObservationIgnored private lazy var inputsMemo = ObservedMemo { [unowned self] in buildInputs() }
+    @ObservationIgnored private lazy var boardMemo = ObservedMemo { [unowned self] in
+        NowBoard.build(inputsMemo.value)
+    }
+    @ObservationIgnored private lazy var entriesMemo = ObservedMemo { [unowned self] in
+        NowBoard.entries(inputsMemo.value)
+    }
+    @ObservationIgnored private lazy var activityMemo = ObservedMemo { [unowned self] in buildActivity() }
 
     func reconcile(runtime: AppRuntime) {
         runtime.reconcile(&feeds, context: &contextID)
@@ -33,7 +42,9 @@ final class NowModel {
         }
     }
 
-    var inputs: [NowMachineInput] {
+    var inputs: [NowMachineInput] { inputsMemo.value }
+
+    private func buildInputs() -> [NowMachineInput] {
         feeds.values.map { feed in
             let attention = feed.session.attention
             let machineID = feed.session.machine.id
@@ -115,7 +126,7 @@ final class NowModel {
         return line.map { MobileAccountTag(kind: $0.kind, name: $0.name, color: $0.color) }
     }
 
-    var board: NowBoard { NowBoard.build(inputs) }
+    var board: NowBoard { boardMemo.value }
 
     /// What waits on a person across Now and Scheduled, which the badge on Now counts.
     func waiting(with scheduled: ScheduledModel) -> Int {
@@ -123,7 +134,9 @@ final class NowModel {
     }
 
     /// What each open project holds and how much of it waits on a person, from the same answers Now reads.
-    var activity: [UnifiedProjectRow.ID: ProjectActivity] {
+    var activity: [UnifiedProjectRow.ID: ProjectActivity] { activityMemo.value }
+
+    private func buildActivity() -> [UnifiedProjectRow.ID: ProjectActivity] {
         var result: [UnifiedProjectRow.ID: ProjectActivity] = [:]
         for input in inputs {
             let snoozed = Set(input.snoozes.keys)
@@ -141,7 +154,7 @@ final class NowModel {
         feeds[target.machineID]?.session.tasks.childTask(target.itemID)
     }
 
-    var entries: [ProjectViewEntry] { NowBoard.entries(inputs) }
+    var entries: [ProjectViewEntry] { entriesMemo.value }
     /// Whether any machine answered yet, which tells an empty Now from one still connecting.
     var loaded: Bool { feeds.values.contains(where: \.loaded) }
 
@@ -157,6 +170,37 @@ final class NowModel {
 
     func preview(of target: ProjectViewTarget) -> ProjectViewPreview? {
         NowBoard.preview(target, in: feeds[target.machineID]?.projects ?? [])
+    }
+}
+
+/// A value derived from observable state, built once and again only after something the build read changed. A reader
+/// observes `revision`, so it hears that change also when the value comes from the cache.
+@MainActor @Observable
+final class ObservedMemo<Value> {
+    @ObservationIgnored private let build: @MainActor () -> Value
+    @ObservationIgnored private var cached: Value?
+    private var revision = 0
+
+    init(_ build: @escaping @MainActor () -> Value) { self.build = build }
+
+    var value: Value {
+        _ = revision
+        if let cached { return cached }
+        let built = withObservationTracking { build() } onChange: { [weak self] in
+            // Called from the `willSet` of what changed, on the thread that changes it.
+            if Thread.isMainThread {
+                MainActor.assumeIsolated { self?.invalidate() }
+            } else {
+                Task { @MainActor in self?.invalidate() }
+            }
+        }
+        cached = built
+        return built
+    }
+
+    private func invalidate() {
+        cached = nil
+        revision &+= 1
     }
 }
 

@@ -1,3 +1,4 @@
+import Observation
 import RuimtePulsar
 import RuimteTransport
 import XCTest
@@ -49,6 +50,17 @@ final class AttentionStoreTests: XCTestCase {
         XCTAssertEqual(store.statuses["chat-1"], .idle)
         XCTAssertTrue(store.unseen.contains("chat-1"))
         XCTAssertEqual(machine.chatLists, 1)
+    }
+
+    @MainActor func testAnEqualStatusTellsNoReader() {
+        let store = AttentionStore(client: AttentionMachine(snapshot: .object([:])))
+        store.update("chat-1", status: .running)
+        let told = InvalidationFlag()
+        withObservationTracking { _ = store.statuses } onChange: { told.raised = true }
+        store.update("chat-1", status: .running)
+        XCTAssertFalse(told.raised)
+        store.update("chat-1", status: .idle)
+        XCTAssertTrue(told.raised)
     }
 
     private func entry(_ id: String, issued: Double, read: Double) -> JSONValue {

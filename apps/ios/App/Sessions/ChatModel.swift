@@ -56,6 +56,12 @@ final class ChatModel {
     var activitySubagents: [ChatSubagentItem] {
         activity.subagents(revision: subagentRevision, count: messageCount) { history.subagents + items }
     }
+    @ObservationIgnored private let rows = ChatActivityDerivation { $0.compactMap(\.subagentItem) }
+    /// Every subagent row of the thread, loaded or not, derived again only when a subagent row or the thread's length
+    /// moves.
+    var subagentRows: [ChatSubagentItem] {
+        rows.subagents(revision: subagentRevision, count: messageCount) { history.subagents + items }
+    }
     @ObservationIgnored private let workflowActivity = ChatWorkflowDerivation()
     /// The workflows the composer's chip speaks for, derived again only when a Workflow call or the thread's length
     /// moves.
@@ -99,29 +105,37 @@ final class ChatModel {
     @ObservationIgnored private lazy var live = LiveResource(
         client: client,
         events: [
-            .apply(.chatEvent, raw: { [weak self] payload in
-                guard let self, !self.loading, let envelope = try? payload.decoded(as: ChatEventEnvelope.self),
-                    envelope.chatId == self.chatID
-                else { return }
-                // Before applying, so an event that reloads the thread whole clears it again.
-                if let seq = envelope.seq { self.lastSeq = Int(seq) }
-                self.apply(envelope.event)
-            }),
+            .apply(
+                .chatEvent,
+                raw: { [weak self] payload in
+                    guard let self, !self.loading, let envelope = try? payload.decoded(as: ChatEventEnvelope.self),
+                        envelope.chatId == self.chatID
+                    else { return }
+                    // Before applying, so an event that reloads the thread whole clears it again.
+                    if let seq = envelope.seq { self.lastSeq = Int(seq) }
+                    self.apply(envelope.event)
+                }),
             .apply(.accountsChanged, as: AccountsSnapshot.self) { [weak self] snapshot in
                 self?.accounts = ProviderAccountList(snapshot)
             },
-            .apply(.chatBookmarks, raw: { [weak self] payload in
-                guard let self, payload["chatId"]?.stringValue == self.chatID else { return }
-                self.presentation.setBookmarks(ChatBookmarks.parse(payload["bookmarks"]?.arrayValue ?? []))
-            }),
-            .apply(.chatVisuals, raw: { [weak self] payload in
-                guard let self, payload["chatId"]?.stringValue == self.chatID else { return }
-                self.presentation.setVisuals(ChatVisuals.parse(payload.list("visuals")))
-            }),
-            .apply(.snoozeChanged, raw: { [weak self] payload in
-                guard let self else { return }
-                self.snoozedUntil = ChatSnooze.until(of: self.chatID, in: payload)
-            }),
+            .apply(
+                .chatBookmarks,
+                raw: { [weak self] payload in
+                    guard let self, payload["chatId"]?.stringValue == self.chatID else { return }
+                    self.presentation.setBookmarks(ChatBookmarks.parse(payload["bookmarks"]?.arrayValue ?? []))
+                }),
+            .apply(
+                .chatVisuals,
+                raw: { [weak self] payload in
+                    guard let self, payload["chatId"]?.stringValue == self.chatID else { return }
+                    self.presentation.setVisuals(ChatVisuals.parse(payload.list("visuals")))
+                }),
+            .apply(
+                .snoozeChanged,
+                raw: { [weak self] payload in
+                    guard let self else { return }
+                    self.snoozedUntil = ChatSnooze.until(of: self.chatID, in: payload)
+                }),
             .apply(.usageLimitsChanged, as: UsageLimits.self) { [weak self] limits in
                 guard let self, self.limits != nil else { return }
                 self.limits = limits

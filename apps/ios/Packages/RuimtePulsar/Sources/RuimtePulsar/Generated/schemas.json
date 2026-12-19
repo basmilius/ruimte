@@ -11628,6 +11628,15 @@
                   "items": {
                     "type": "string"
                   }
+                },
+                "referenceNames": {
+                  "type": "object",
+                  "propertyNames": {
+                    "type": "string"
+                  },
+                  "additionalProperties": {
+                    "type": "string"
+                  }
                 }
               },
               "required": [
@@ -13409,6 +13418,15 @@
                   "items": {
                     "type": "string"
                   }
+                },
+                "referenceNames": {
+                  "type": "object",
+                  "propertyNames": {
+                    "type": "string"
+                  },
+                  "additionalProperties": {
+                    "type": "string"
+                  }
                 }
               },
               "required": [
@@ -15182,6 +15200,15 @@
                         "references": {
                           "type": "array",
                           "items": {
+                            "type": "string"
+                          }
+                        },
+                        "referenceNames": {
+                          "type": "object",
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "additionalProperties": {
                             "type": "string"
                           }
                         }
@@ -18732,6 +18759,15 @@
                             "items": {
                               "type": "string"
                             }
+                          },
+                          "referenceNames": {
+                            "type": "object",
+                            "propertyNames": {
+                              "type": "string"
+                            },
+                            "additionalProperties": {
+                              "type": "string"
+                            }
                           }
                         },
                         "required": [
@@ -21042,6 +21078,15 @@
                 "references": {
                   "type": "array",
                   "items": {
+                    "type": "string"
+                  }
+                },
+                "referenceNames": {
+                  "type": "object",
+                  "propertyNames": {
+                    "type": "string"
+                  },
+                  "additionalProperties": {
                     "type": "string"
                   }
                 }
@@ -26697,6 +26742,15 @@
                   "items": {
                     "type": "string"
                   }
+                },
+                "referenceNames": {
+                  "type": "object",
+                  "propertyNames": {
+                    "type": "string"
+                  },
+                  "additionalProperties": {
+                    "type": "string"
+                  }
                 }
               },
               "required": [
@@ -30725,6 +30779,15 @@
                 "references": {
                   "type": "array",
                   "items": {
+                    "type": "string"
+                  }
+                },
+                "referenceNames": {
+                  "type": "object",
+                  "propertyNames": {
+                    "type": "string"
+                  },
+                  "additionalProperties": {
                     "type": "string"
                   }
                 }
@@ -86624,6 +86687,15 @@
                         "items": {
                           "type": "string"
                         }
+                      },
+                      "referenceNames": {
+                        "type": "object",
+                        "propertyNames": {
+                          "type": "string"
+                        },
+                        "additionalProperties": {
+                          "type": "string"
+                        }
                       }
                     },
                     "required": [
@@ -90170,6 +90242,15 @@
                         "references": {
                           "type": "array",
                           "items": {
+                            "type": "string"
+                          }
+                        },
+                        "referenceNames": {
+                          "type": "object",
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "additionalProperties": {
                             "type": "string"
                           }
                         }

@@ -3,6 +3,7 @@ import type { StateResult } from './helper-protocol.ts';
 /* The last whole tree one agent got for one app, which the next state after an action is told against. */
 export interface RememberedTree {
     instance: string | null;
+    windowID: string | null;
     pid: number;
     /* The handle of the window the tree starts at. */
     root: number | null;
@@ -40,6 +41,7 @@ export function rememberTree(state: StateResult): RememberedTree {
     }
     return {
         instance: state.instance ?? null,
+        windowID: state.windowID ?? null,
         pid: state.app.pid,
         root: state.tree.length === 0 ? null : handleOf(state.tree[0]!),
         sheet: state.window.sheet ?? null,
@@ -56,7 +58,8 @@ function wholeBecause(before: RememberedTree | undefined, after: RememberedTree)
     if (before.instance !== after.instance || before.pid !== after.pid) {
         return 'the app or Ruimte Computer Use started again, so the numbers start over';
     }
-    if (before.root !== after.root) {
+
+    if (before.windowID !== after.windowID || before.root !== after.root) {
         return 'a new window';
     }
     if (after.sheet !== null && before.sheet !== after.sheet) {
