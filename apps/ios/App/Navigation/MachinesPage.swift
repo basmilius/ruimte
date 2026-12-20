@@ -229,24 +229,12 @@ struct MachinePlanCard: View {
 
     var body: some View {
         Button(action: open) {
-            VStack(alignment: .leading, spacing: MobileSpacing.medium) {
-                HStack(spacing: 10) {
-                    ProviderMark(provider: line.kind, accountColor: line.color, size: 20)
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text(verbatim: line.name).font(.callout).lineLimit(1)
-                        Text(verbatim: [line.subtitle, machine].compactMap { $0 }.joined(separator: " · "))
-                            .font(.footnote).foregroundStyle(MobileStyle.muted).lineLimit(1)
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    PageChevron()
-                }
+            PlanCard(
+                kind: line.kind, color: line.color, name: line.name,
+                subtitle: [line.subtitle, machine].compactMap { $0 }.joined(separator: " · "), opens: true
+            ) {
                 MachinePlanWindows(content: line.content)
             }
-            .padding(.horizontal, MobileSpacing.large)
-            .padding(.vertical, 14)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(MobileStyle.panel, in: .rect(cornerRadius: MobileMetrics.cardRadius))
-            .overlay(RoundedRectangle(cornerRadius: MobileMetrics.cardRadius).strokeBorder(MobileStyle.hairline))
             .contentShape(.rect(cornerRadius: MobileMetrics.cardRadius))
         }
         .buttonStyle(.plain)
@@ -258,8 +246,39 @@ struct MachinePlanCard: View {
     }
 }
 
-/// The windows of an account: per window its name and how much is used, the bar in the color of that, and when it
-/// resets. An account whose numbers say nothing has its state instead.
+/// The card of an account's limits wherever they stand: the CLI's mark in the account's color, the account's name over
+/// a line about it, and its windows.
+struct PlanCard<Windows: View>: View {
+    let kind: String
+    let color: String?
+    let name: String
+    let subtitle: String
+    /// Whether a tap on the card leads somewhere, which its chevron says.
+    var opens = false
+    @ViewBuilder var windows: Windows
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: MobileSpacing.medium) {
+            HStack(spacing: 10) {
+                ProviderMark(provider: kind, accountColor: color, size: 20)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(verbatim: name).font(.callout).lineLimit(1)
+                    Text(verbatim: subtitle).font(.footnote).foregroundStyle(MobileStyle.muted).lineLimit(1)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                if opens { PageChevron() }
+            }
+            windows
+        }
+        .padding(.horizontal, MobileSpacing.large)
+        .padding(.vertical, 14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(MobileStyle.panel, in: .rect(cornerRadius: MobileMetrics.cardRadius))
+        .overlay(RoundedRectangle(cornerRadius: MobileMetrics.cardRadius).strokeBorder(MobileStyle.hairline))
+    }
+}
+
+/// The session and the week of an account. An account whose numbers say nothing has its state instead.
 struct MachinePlanWindows: View {
     let content: MachineLimitLine.Content
     var now: Date = .now
@@ -277,25 +296,54 @@ struct MachinePlanWindows: View {
     }
 
     private func window(_ name: String, _ bar: MachineLimitLine.Bar) -> some View {
+        PlanWindowRow(name: name, used: bar.used, resetsAt: bar.resetsAt, now: now)
+    }
+}
+
+/// One window of a plan: its name and how much is used, the bar in the color of that, and when it resets.
+struct PlanWindowRow: View {
+    let name: String
+    let used: Double
+    let resetsAt: Date?
+    /// How long the window runs, which places the mark of an even pace; nil leaves it out.
+    var duration: TimeInterval?
+    /// Whether how long the reset still takes stands behind it.
+    var countsDown = false
+    let now: Date
+
+    var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack {
                 Text(verbatim: name)
                 Spacer(minLength: MobileSpacing.small)
-                Text(verbatim: "\(Int((bar.used * 100).rounded()))%")
+                Text(verbatim: Format.percent((used * 100).rounded()))
                     .monospacedDigit()
-                    .foregroundStyle(bar.used >= 0.7 ? MobileMeter.color(bar.used) : MobileStyle.muted)
+                    .foregroundStyle(used >= 0.7 ? MobileMeter.color(used) : MobileStyle.muted)
             }
             .font(.footnote)
-            MobileMeter(value: bar.used)
-            if let resets = bar.resetsAt {
-                Text(
-                    "Resets \(Self.moment(resets, now: now))",
-                    comment: "%@ is when a limit starts over, such as Thu 14:00"
-                )
-                .font(.caption).foregroundStyle(MobileStyle.muted)
-                .padding(.top, MobileSpacing.xSmall)
+            MobileMeter(value: used, pace: Self.pace(resetsAt: resetsAt, duration: duration, now: now))
+            if let resetsAt {
+                resets(resetsAt)
+                    .font(.caption).foregroundStyle(MobileStyle.muted).monospacedDigit()
+                    .padding(.top, MobileSpacing.xSmall)
             }
         }
+        .accessibilityElement(children: .combine)
+    }
+
+    private func resets(_ date: Date) -> Text {
+        let moment = Self.moment(date, now: now)
+        if countsDown {
+            let left = Format.elapsedShort(milliseconds: max(0, date.timeIntervalSince(now)) * 1000)
+            return Text("Resets \(moment) · \(left)", comment: "When a limit resets, then how long until then")
+        }
+        return Text("Resets \(moment)", comment: "%@ is when a limit starts over, such as Thu 14:00")
+    }
+
+    /// How far through its window an even pace would be now, from 0 to 1.
+    static func pace(resetsAt: Date?, duration: TimeInterval?, now: Date) -> Double? {
+        guard let resetsAt, let duration, duration > 0 else { return nil }
+        return min(1, max(0, 1 - resetsAt.timeIntervalSince(now) / duration))
     }
 
     /// The time alone today, the weekday with it within a week, the date beyond.
@@ -308,12 +356,20 @@ struct MachinePlanWindows: View {
 /// A thin bar of how much is used, amber from 70% and red from 90%, as the desktop's limits color it.
 struct MobileMeter: View {
     let value: Double
+    /// Where a mark stands over the bar, from 0 to 1.
+    var pace: Double?
 
     var body: some View {
         GeometryReader { proxy in
             ZStack(alignment: .leading) {
                 Capsule().fill(MobileStyle.fill)
                 Capsule().fill(color).frame(width: proxy.size.width * min(max(value, 0), 1))
+            }
+            .overlay(alignment: .leading) {
+                if let pace {
+                    Rectangle().fill(MobileStyle.muted).frame(width: 2, height: 10)
+                        .offset(x: proxy.size.width * pace - 1)
+                }
             }
         }
         .frame(height: 4)

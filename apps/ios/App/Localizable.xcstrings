@@ -35,23 +35,6 @@
         }
       }
     },
-    "%@ used" : {
-      "comment" : "%@ is a percentage of a plan's limit",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ used"
-          }
-        },
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ gebruikt"
-          }
-        }
-      }
-    },
     "%@ · %@ free" : {
       "comment" : "Disk activity, then the free space of the disk",
       "localizations" : {
