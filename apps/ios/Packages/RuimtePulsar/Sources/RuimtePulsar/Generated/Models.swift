@@ -16484,50 +16484,60 @@ public struct VoiceKeyStatus: Codable, Sendable, Equatable {
 
 public struct VoicePreferencesState: Codable, Sendable, Equatable {
     public let `preferences`: VoiceMachinePreferences?
+    public let `supportsSpeechEagerness`: Bool?
 
-    public init(`preferences`: VoiceMachinePreferences?) {
+    public init(`preferences`: VoiceMachinePreferences?, `supportsSpeechEagerness`: Bool? = nil) {
         self.`preferences` = `preferences`
+        self.`supportsSpeechEagerness` = `supportsSpeechEagerness`
     }
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         `preferences` = try container.decode(VoiceMachinePreferences?.self, forKey: .`preferences`)
+        `supportsSpeechEagerness` = try container.decodeIfPresent(Bool.self, forKey: .`supportsSpeechEagerness`)
     }
 
     public func encode(to encoder: Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
         try container.encode(`preferences`, forKey: .`preferences`)
+        try container.encodeIfPresent(`supportsSpeechEagerness`, forKey: .`supportsSpeechEagerness`)
     }
 
     private enum CodingKeys: String, CodingKey {
         case `preferences` = "preferences"
+        case `supportsSpeechEagerness` = "supportsSpeechEagerness"
     }
 }
 
 public struct VoiceMachinePreferences: Codable, Sendable, Equatable {
     public let `language`: VoiceMachinePreferencesLanguage
     public let `voice`: VoiceMachinePreferencesVoice
+    public let `speechEagerness`: VoiceMachinePreferencesSpeechEagerness?
 
-    public init(`language`: VoiceMachinePreferencesLanguage, `voice`: VoiceMachinePreferencesVoice) {
+    public init(`language`: VoiceMachinePreferencesLanguage, `voice`: VoiceMachinePreferencesVoice, `speechEagerness`: VoiceMachinePreferencesSpeechEagerness? = nil) {
         self.`language` = `language`
         self.`voice` = `voice`
+        self.`speechEagerness` = `speechEagerness`
     }
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         `language` = try container.decode(VoiceMachinePreferencesLanguage.self, forKey: .`language`)
         `voice` = try container.decode(VoiceMachinePreferencesVoice.self, forKey: .`voice`)
+        `speechEagerness` = try container.decodeIfPresent(VoiceMachinePreferencesSpeechEagerness.self, forKey: .`speechEagerness`)
     }
 
     public func encode(to encoder: Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
         try container.encode(`language`, forKey: .`language`)
         try container.encode(`voice`, forKey: .`voice`)
+        try container.encodeIfPresent(`speechEagerness`, forKey: .`speechEagerness`)
     }
 
     private enum CodingKeys: String, CodingKey {
         case `language` = "language"
         case `voice` = "voice"
+        case `speechEagerness` = "speechEagerness"
     }
 }
 
@@ -16566,6 +16576,12 @@ public enum VoiceMachinePreferencesLanguage: String, CaseIterable, Codable, Send
 public enum VoiceMachinePreferencesVoice: String, CaseIterable, Codable, Sendable, Equatable {
     case `marin` = "marin"
     case `cedar` = "cedar"
+}
+
+public enum VoiceMachinePreferencesSpeechEagerness: String, CaseIterable, Codable, Sendable, Equatable {
+    case `low` = "low"
+    case `medium` = "medium"
+    case `high` = "high"
 }
 
 public struct VoiceStartResult: Codable, Sendable, Equatable {

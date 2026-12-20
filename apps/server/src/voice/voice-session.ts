@@ -187,8 +187,8 @@ export class VoiceSession {
                 throw new LiveError('voice-no-key', 'No OpenAI key for Voice is set on this machine');
             }
             const tools = daemonVoiceTools();
-            const { language, voice } = voicePreferencesFor(this.#deps.preferences(), payload);
-            const minting = live.mint(key, { language, voice, tools, sdp: payload.sdp }, signal);
+            const { language, voice, speechEagerness } = voicePreferencesFor(this.#deps.preferences(), payload);
+            const minting = live.mint(key, { language, voice, speechEagerness, tools, sdp: payload.sdp }, signal);
             // A mint that answers once the start ended would stay open at OpenAI, so it is closed again.
             minting.then(
                 (answer) => {

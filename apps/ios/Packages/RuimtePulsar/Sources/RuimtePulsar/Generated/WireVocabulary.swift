@@ -105,6 +105,7 @@ public enum WireVocabulary {
     /// `DEFAULT_VOICE_PREFERENCES`: what a machine speaks while no client set anything.
     public static let voiceDefaultLanguage: String = "en"
     public static let voiceDefaultVoice: String = "marin"
+    public static let voiceDefaultSpeechEagerness: String = "medium"
 }
 
 /// `SIGNING_PURPOSES`: the first line of every message the app signs, MACs or derives a key under.

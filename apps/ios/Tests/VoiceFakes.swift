@@ -17,6 +17,7 @@ import XCTest
     var keyPresent = true
     /// What the machine stores of how Voice talks; null for none.
     var preferences: JSONValue = .null
+    var supportsSpeechEagerness = true
     var refuseSet = false
     /// False for a confirmation the machine no longer holds.
     var acceptConfirm = true
@@ -49,7 +50,10 @@ import XCTest
             }
         case .voiceStop: return .object(["stopped": .bool(true)])
         case .voiceConfirm: return .object(["accepted": .bool(acceptConfirm)])
-        case .voicePreferences: return .object(["preferences": preferences])
+        case .voicePreferences:
+            var state = ["preferences": preferences]
+            if supportsSpeechEagerness { state["supportsSpeechEagerness"] = .bool(true) }
+            return .object(state)
         case .voiceSetPreferences:
             guard !refuseSet else { throw MachineClientError.invalid(type.rawValue) }
             preferences = payload

@@ -215,8 +215,7 @@ final class VoiceCoordinator {
 
     // MARK: How Voice talks
 
-    /// How Voice talks on a machine: what it stores, else the device's language with the default voice, which the
-    /// next start then sends.
+    /// Until the machine answers, offer only the language and voice that every version understands.
     func preferences(machineID: String) -> VoicePreferences {
         stored[machineID] ?? VoicePreferences(language: deviceLanguage(), voice: VoicePreferences.defaultVoice)
     }
@@ -251,12 +250,14 @@ final class VoiceCoordinator {
     func setPreferences(_ chosen: VoicePreferences, machineID: String, client: any MachineRequesting) async {
         let before = stored[machineID]
         stored[machineID] = chosen
-        let payload: JSONValue = .object(["language": .string(chosen.language), "voice": .string(chosen.voice)])
+        var payload: [String: JSONValue] = ["language": .string(chosen.language), "voice": .string(chosen.voice)]
+        if let speechEagerness = chosen.speechEagerness { payload["speechEagerness"] = .string(speechEagerness) }
         do {
             adopt(
                 try WireRequest.voiceSetPreferences.validateResult(
-                    try await client.request(.voiceSetPreferences, payload: payload))
-                    .decoded(as: VoicePreferencesState.self), machineID: machineID)
+                    try await client.request(.voiceSetPreferences, payload: .object(payload))
+                )
+                .decoded(as: VoicePreferencesState.self), machineID: machineID)
         } catch {
             stored[machineID] = before
         }
@@ -264,10 +265,14 @@ final class VoiceCoordinator {
 
     private func adopt(_ state: VoicePreferencesState, machineID: String) {
         guard let preferences = state.preferences else {
-            stored[machineID] = nil
+            stored[machineID] = VoicePreferences(
+                language: deviceLanguage(), voice: VoicePreferences.defaultVoice,
+                speechEagerness: state.supportsSpeechEagerness == true ? VoicePreferences.defaultSpeechEagerness : nil)
             return
         }
-        stored[machineID] = VoicePreferences(language: preferences.language.rawValue, voice: preferences.voice.rawValue)
+        stored[machineID] = VoicePreferences(
+            language: preferences.language.rawValue, voice: preferences.voice.rawValue,
+            speechEagerness: preferences.speechEagerness?.rawValue)
     }
 
     // MARK: Who holds it

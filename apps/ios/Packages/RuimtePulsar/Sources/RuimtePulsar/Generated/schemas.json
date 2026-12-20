@@ -87524,6 +87524,14 @@
                   "marin",
                   "cedar"
                 ]
+              },
+              "speechEagerness": {
+                "type": "string",
+                "enum": [
+                  "low",
+                  "medium",
+                  "high"
+                ]
               }
             },
             "required": [
@@ -87535,6 +87543,9 @@
             "type": "null"
           }
         ]
+      },
+      "supportsSpeechEagerness": {
+        "type": "boolean"
       }
     },
     "required": [
@@ -87611,6 +87622,14 @@
           "marin",
           "cedar"
         ]
+      },
+      "speechEagerness": {
+        "type": "string",
+        "enum": [
+          "low",
+          "medium",
+          "high"
+        ]
       }
     },
     "required": [
@@ -87667,6 +87686,14 @@
                   "marin",
                   "cedar"
                 ]
+              },
+              "speechEagerness": {
+                "type": "string",
+                "enum": [
+                  "low",
+                  "medium",
+                  "high"
+                ]
               }
             },
             "required": [
@@ -87678,6 +87705,9 @@
             "type": "null"
           }
         ]
+      },
+      "supportsSpeechEagerness": {
+        "type": "boolean"
       }
     },
     "required": [
@@ -106826,6 +106856,14 @@
                   "marin",
                   "cedar"
                 ]
+              },
+              "speechEagerness": {
+                "type": "string",
+                "enum": [
+                  "low",
+                  "medium",
+                  "high"
+                ]
               }
             },
             "required": [
@@ -106837,6 +106875,9 @@
             "type": "null"
           }
         ]
+      },
+      "supportsSpeechEagerness": {
+        "type": "boolean"
       }
     },
     "required": [

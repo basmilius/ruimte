@@ -248,6 +248,9 @@ describe('GPT-Live speech', () => {
             voiceInputDeviceId: 'default'
         });
         expect(settingsFrom({ voiceInputDeviceId: 42 as unknown as string }).voiceInputDeviceId).toBe('default');
+        expect(settingsFrom({ voiceSpeechEagerness: 'low' }).voiceSpeechEagerness).toBe('low');
+        expect(settingsFrom({ voiceSpeechEagerness: 'auto' as 'low' }).voiceSpeechEagerness).toBe('medium');
+        expect(settingsFrom({}).voiceSpeechEagerness).toBe('medium');
     });
 
     test('moves the earlier male and female choices to their named voices', () => {

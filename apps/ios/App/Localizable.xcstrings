@@ -30579,6 +30579,50 @@
         }
       }
     },
+    "Reply speed" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Antwoordsnelheid"
+          }
+        }
+      },
+      "comment" : "How soon Voice replies when a person pauses"
+    },
+    "Patient" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Geduldig"
+          }
+        }
+      },
+      "comment" : "A reply speed of Voice: more time to finish"
+    },
+    "Balanced" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gebalanceerd"
+          }
+        }
+      },
+      "comment" : "A reply speed of Voice: the default"
+    },
+    "Quick" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Snel"
+          }
+        }
+      },
+      "comment" : "A reply speed of Voice: replies earlier"
+    },
     "Voice runs in another window" : {
       "localizations" : {
         "nl" : {

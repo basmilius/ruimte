@@ -1622,6 +1622,23 @@
                 "default": "Default · recommended",
                 "recommended": "Recommended"
             },
+            "speechEagerness": {
+                "label": "Reply speed",
+                "description": "How soon Voice Control replies when you pause. Applies from the next conversation.",
+                "selectLabel": "Reply speed",
+                "low": {
+                    "label": "Patient",
+                    "description": "More time to finish"
+                },
+                "medium": {
+                    "label": "Balanced",
+                    "description": "Default"
+                },
+                "high": {
+                    "label": "Quick",
+                    "description": "Replies earlier"
+                }
+            },
             "confirm": {
                 "label": "Confirm deletions",
                 "description": "Ask before Voice Control deletes views or nodes. When off, spoken deletions run at once.",

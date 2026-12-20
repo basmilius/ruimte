@@ -9,8 +9,8 @@ const sameShape: Same<Omit<OpenAiLivePreferences, 'domains'>, Omit<LiveSessionPr
 const domainsFit: LiveSessionPreferences['domains'] extends string[] | undefined ? true : false = true;
 
 test('the shell parses what the page sends', () => {
-    const sent: OpenAiLivePreferences = { language: 'nl', voice: 'cedar', domains: ['workspace', 'future'] };
+    const sent: OpenAiLivePreferences = { language: 'nl', voice: 'cedar', speechEagerness: 'low', domains: ['workspace', 'future'] };
 
     expect(sameShape && domainsFit).toBe(true);
-    expect(parseOpenAiLivePreferences(sent)).toEqual({ language: 'nl', voice: 'cedar', domains: ['workspace'] });
+    expect(parseOpenAiLivePreferences(sent)).toEqual({ language: 'nl', voice: 'cedar', speechEagerness: 'low', domains: ['workspace'] });
 });
