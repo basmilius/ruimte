@@ -75,7 +75,7 @@ export function useSidebarGroups(enabled: boolean, active: SidebarProject, expan
                         : (snapshot?.state ?? 'loading');
                 const statusOf = (kind: string, id: string, stored: AgentStatus | null | undefined): AgentStatus | null =>
                     state === 'ready' ? (snapshot?.statuses[`${kind}:${id}`] ?? stored ?? null) : null;
-                // A machine this window no longer follows may have started a new turn since the mark was set.
+                // What a machine holds unread may be a wait, and the row says that itself.
                 const endedUnseen = (id: string, status: AgentStatus | null): boolean =>
                     status !== 'running' && status !== 'needs-you' && isUnseen(unseen, endpoint.id, id);
                 const node = ({ chats: later, ...value }: NonNullable<typeof views>[number]['nodes'][number]): SidebarNode => ({

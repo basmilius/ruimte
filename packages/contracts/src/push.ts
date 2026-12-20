@@ -63,7 +63,9 @@ export type PushAttentionEntry = z.infer<typeof PushAttentionEntrySchema>;
 export const PushAttentionResultSchema = z.object({
     entries: z.array(PushAttentionEntrySchema).max(1000),
     // When the machine started keeping entries a client may mark nodes from; what was issued before stays unmarked.
-    marksFrom: z.number().int().nonnegative().optional()
+    marksFrom: z.number().int().nonnegative().optional(),
+    // The entries cover every turn that ended, so a client marks nothing from statuses it saw itself. Absent from a machine that keeps alerts only.
+    turns: z.boolean().optional()
 });
 export const PushReadPayloadSchema = PushAttentionEntrySchema.pick({ nodeId: true, issuedAt: true });
 // Whether a person is at this client right now; a machine holds its pushes while one is.

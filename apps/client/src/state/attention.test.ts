@@ -33,7 +33,7 @@ function pass(input: Partial<AttentionPass>): AttentionPass {
         needsYou: new Set(),
         seen: new Set(),
         unseen: new Set(),
-        reported: new Set(['local:a', 'local:b']),
+        known: new Set(['local:a', 'local:b']),
         ...input
     };
 }
@@ -108,7 +108,7 @@ describe('which turns ended', () => {
         ['an agent that was working and is not any more', {}, ['local:a']],
         ['one still working did not', { working: new Set(['local:a']) }, []],
         ['one that stopped to ask did not, needs-you says so', { needsYou: new Set(['local:a']) }, []],
-        ['an agent whose status went away did not', { previous: new Set(['local:gone']) }, []]
+        ['a node that left the project did not', { previous: new Set(['local:gone']) }, []]
     ])('%s', (_name, input, expected) => {
         expect(settledSince(pass({ previous: new Set(['local:a']), ...input }))).toEqual(expected);
     });
@@ -122,7 +122,7 @@ describe('the marks', () => {
         ['looking at a marked node takes the mark off', { unseen: new Set(['local:a']), seen: new Set(['local:a']) }, []],
         ['an agent working again drops its mark', { unseen: new Set(['local:a']), working: new Set(['local:a']) }, []],
         ['a node that starts asking drops it', { unseen: new Set(['local:a']), needsYou: new Set(['local:a']) }, []],
-        ['a mark outlives the statuses a project switch empties', { unseen: new Set(['local:gone']) }, ['local:gone']]
+        ['a node that left the project takes its mark with it', { unseen: new Set(['local:gone']) }, []]
     ])('%s', (_name, input, expected) => {
         expect([...nextUnseen(pass(input))]).toEqual(expected);
     });

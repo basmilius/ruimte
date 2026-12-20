@@ -14941,27 +14941,32 @@ public struct SessionExitEvent: Codable, Sendable, Equatable {
 public struct PushAttentionResult: Codable, Sendable, Equatable {
     public let `entries`: [PushAttentionEntry]
     public let `marksFrom`: Int64?
+    public let `turns`: Bool?
 
-    public init(`entries`: [PushAttentionEntry], `marksFrom`: Int64? = nil) {
+    public init(`entries`: [PushAttentionEntry], `marksFrom`: Int64? = nil, `turns`: Bool? = nil) {
         self.`entries` = `entries`
         self.`marksFrom` = `marksFrom`
+        self.`turns` = `turns`
     }
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         `entries` = try container.decode([PushAttentionEntry].self, forKey: .`entries`)
         `marksFrom` = try container.decodeIfPresent(Int64.self, forKey: .`marksFrom`)
+        `turns` = try container.decodeIfPresent(Bool.self, forKey: .`turns`)
     }
 
     public func encode(to encoder: Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
         try container.encode(`entries`, forKey: .`entries`)
         try container.encodeIfPresent(`marksFrom`, forKey: .`marksFrom`)
+        try container.encodeIfPresent(`turns`, forKey: .`turns`)
     }
 
     private enum CodingKeys: String, CodingKey {
         case `entries` = "entries"
         case `marksFrom` = "marksFrom"
+        case `turns` = "turns"
     }
 }
 

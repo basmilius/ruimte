@@ -591,7 +591,7 @@ A device can set quiet hours with an optional `quietHours` on `push.subscribe` (
 - A finished turn and a process warning are dropped.
 - One timer, on the clock the outbox uses, waits for the soonest end while anything is held, and a `push.subscribe` that changes the hours looks again. At the end each held alert is checked as a held one is (snoozed, answered, limit lifted), gets a fresh expiry, goes to that device only, and the machine's counts are sent again. A restart forgets what was held.
 
-Read state lives in `push-attention.json`; a client acknowledges what a focused window shows with `push.read`.
+Read state lives in `push-attention.json`, one entry per node a person can open: an alert or a turn that ended, until the node runs again. A client acknowledges what a focused window shows with `push.read`, and the `push.attention` event takes the mark off on every other one. `push.attention` answers `turns: true` from a machine that keeps finished turns; for one without it the desktop marks the turns it sees end itself.
 
 ### One account per machine
 

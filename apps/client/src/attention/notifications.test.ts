@@ -1,14 +1,16 @@
 import { afterEach, beforeEach, expect, jest, test } from 'bun:test';
 import { useChats } from '@adecore/agents-react/state';
-import type { AgentRequest, AgentStatus, ChatRequestSummary } from '@ruimte/contracts';
+import type { AgentRequest, AgentStatus, ChatRequestSummary, PushAttentionEntry } from '@ruimte/contracts';
 import { isUnseen, startAttentionWatch, useAttention } from '@/state/attention';
 import { currentEndpointId } from '@/state/current-endpoint';
 import { useDocument } from '@/state/document';
 import { endpointKey } from '@/state/keys';
 import { useProject } from '@/state/project';
+import { watchPushAttention } from '@/state/push-attention';
 import { useSessions } from '@/state/sessions';
 import { useSettings } from '@/state/settings';
 import { useSnoozes } from '@/state/snooze';
+import type { Transport } from '@/transport-api/transport';
 import { chatInfoOf } from '../../testing/chat-info';
 import { notifyRequested, startAgentNotifications } from './notifications';
 import { setSoundPorts } from './sounds';
@@ -104,42 +106,47 @@ test('completed turns only leave an unread mark; needs-you and requested alerts 
     }
 });
 
-test('a mark stays when another project opens, and a turn that ends after the switch leaves one too', () => {
+test('a machine that keeps finished turns decides the marks, whichever project is open and whoever reads them', async () => {
     const restore = fakeNotifications([]);
-    const endpointId = currentEndpointId();
-    const key = endpointKey(endpointId, 'agent');
     const originalFrame = Object.getOwnPropertyDescriptor(globalThis, 'requestAnimationFrame');
     Object.defineProperty(globalThis, 'requestAnimationFrame', { configurable: true, value: () => 0 });
+    const endpointId = currentEndpointId();
+    const key = endpointKey(endpointId, 'agent');
     const unseen = (): boolean => isUnseen(useAttention.getState().unseen, endpointId, 'agent');
+    let receive = (_entry: PushAttentionEntry): void => undefined;
+    const transport = {
+        status: 'open',
+        on: (_event: string, listener: typeof receive) => {
+            receive = listener;
+            return () => undefined;
+        },
+        subscribeStatus: () => () => undefined,
+        request: async () => ({ entries: [], marksFrom: 0, turns: true })
+    } as unknown as Transport;
+    const stopPush = watchPushAttention(endpointId, transport);
     let stopAttention = () => {};
 
-    const openOther = (): void => {
-        useSessions.getState().clear(endpointId);
-        useDocument.getState().load({ version: 3, rev: 1, name: 'Other', color: '#000', views: [] }, null);
-    };
-
     try {
+        await settled();
         loadBuildTerminal();
         stopAttention = startAttentionWatch();
         setStatus(key, 'running');
         setStatus(key, 'idle');
-        openOther();
+        expect(unseen()).toBe(false);
+        receive({ nodeId: 'agent', issuedAt: 100, readThrough: 0 });
+        expect(unseen()).toBe(true);
+
+        useSessions.getState().clear(endpointId);
+        useDocument.getState().load({ version: 3, rev: 1, name: 'Other', color: '#000', views: [] }, null);
         setStatus(key, 'idle');
         expect(unseen()).toBe(true);
 
-        loadBuildTerminal();
-        setStatus(key, 'running');
+        // Read on a phone.
+        receive({ nodeId: 'agent', issuedAt: 100, readThrough: 100 });
         expect(unseen()).toBe(false);
-        openOther();
-        expect(unseen()).toBe(false);
-        useSessions.getState().setAttached(key, true);
-        expect(unseen()).toBe(false);
-        setStatus(key, 'running');
-        expect(unseen()).toBe(false);
-        setStatus(key, 'idle');
-        expect(unseen()).toBe(true);
     } finally {
         stopAttention();
+        stopPush();
         useSessions.getState().forget(key);
         useAttention.getState().setUnseen(new Set());
         useDocument.getState().load(null, null);
