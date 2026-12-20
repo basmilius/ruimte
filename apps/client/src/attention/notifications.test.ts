@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, jest, test } from 'bun:test';
 import { useChats } from '@adecore/agents-react/state';
 import type { AgentRequest, AgentStatus, ChatRequestSummary } from '@ruimte/contracts';
-import { startAttentionWatch, useAttention } from '@/state/attention';
+import { isUnseen, startAttentionWatch, useAttention } from '@/state/attention';
 import { currentEndpointId } from '@/state/current-endpoint';
 import { useDocument } from '@/state/document';
 import { endpointKey } from '@/state/keys';
@@ -101,6 +101,55 @@ test('completed turns only leave an unread mark; needs-you and requested alerts 
         useAttention.getState().setUnseen(new Set());
         useDocument.getState().load(null, null);
         restore();
+    }
+});
+
+test('a mark stays when another project opens, and a turn that ends after the switch leaves one too', () => {
+    const restore = fakeNotifications([]);
+    const endpointId = currentEndpointId();
+    const key = endpointKey(endpointId, 'agent');
+    const originalFrame = Object.getOwnPropertyDescriptor(globalThis, 'requestAnimationFrame');
+    Object.defineProperty(globalThis, 'requestAnimationFrame', { configurable: true, value: () => 0 });
+    const unseen = (): boolean => isUnseen(useAttention.getState().unseen, endpointId, 'agent');
+    let stopAttention = () => {};
+
+    const openOther = (): void => {
+        useSessions.getState().clear(endpointId);
+        useDocument.getState().load({ version: 3, rev: 1, name: 'Other', color: '#000', views: [] }, null);
+    };
+
+    try {
+        loadBuildTerminal();
+        stopAttention = startAttentionWatch();
+        setStatus(key, 'running');
+        setStatus(key, 'idle');
+        openOther();
+        setStatus(key, 'idle');
+        expect(unseen()).toBe(true);
+
+        loadBuildTerminal();
+        setStatus(key, 'running');
+        expect(unseen()).toBe(false);
+        openOther();
+        expect(unseen()).toBe(false);
+        useSessions.getState().setAttached(key, true);
+        expect(unseen()).toBe(false);
+        setStatus(key, 'running');
+        expect(unseen()).toBe(false);
+        setStatus(key, 'idle');
+        expect(unseen()).toBe(true);
+    } finally {
+        stopAttention();
+        useSessions.getState().forget(key);
+        useAttention.getState().setUnseen(new Set());
+        useDocument.getState().load(null, null);
+        restore();
+
+        if (originalFrame) {
+            Object.defineProperty(globalThis, 'requestAnimationFrame', originalFrame);
+        } else {
+            Reflect.deleteProperty(globalThis, 'requestAnimationFrame');
+        }
     }
 });
 

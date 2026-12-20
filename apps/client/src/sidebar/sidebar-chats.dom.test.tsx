@@ -2,7 +2,9 @@ import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { projectSidebarViews, type ProjectSummary, type ProjectView, type Task } from '@ruimte/contracts';
 import { act } from 'react';
 import { SIDEBAR_ORDER_STORAGE_KEY, useSidebarProjects } from '@/project/sidebar-projects';
+import { useAttention } from '@/state/attention';
 import { useEndpoints } from '@/state/endpoints';
+import { endpointKey } from '@/state/keys';
 import { useSettings } from '@/state/settings';
 import { useTasks } from '@/state/tasks';
 import { chatInfoOf } from '../../testing/chat-info';
@@ -71,6 +73,7 @@ afterEach(async () => {
     useSettings.setState({ sidebarScope: previous.scope, needsYouAllProjects: previous.everywhere });
     workspace.close();
     useTasks.setState({ byEndpoint: {} });
+    useAttention.getState().setUnseen(new Set());
     localStorage.removeItem(SIDEBAR_ORDER_STORAGE_KEY);
 });
 
@@ -89,6 +92,21 @@ describe('Chats in the sidebar while another project is open', () => {
         await until(() => waiting() !== null);
         expect(waiting()!.textContent).toContain('Quick question');
         expect(headings()).toEqual([]);
+    });
+
+    test('keeps the check of a chat nobody opened yet, until it works again', async () => {
+        useSettings.setState({ sidebarScope: 'all-open' });
+        machine.answer('chat.list', () => ({ chats: [{ chatId: LOOSE.id, status: 'idle' }] }) as never);
+        await page.renderApp();
+        const check = (): Element | null => page.host.querySelector(`[data-sidebar-row$="${LOOSE.id}"] .lucide-circle-check`);
+        await until(() => headings().length === 2);
+        expect(check()).toBeNull();
+
+        await act(async () => useAttention.getState().setUnseen(new Set([endpointKey(useEndpoints.getState().activeId, LOOSE.id)])));
+        await until(() => check() !== null);
+
+        await act(async () => machine.emit('chat.status', { chatId: LOOSE.id, info: chatInfoOf(LOOSE.id, { status: 'running' }) }));
+        await until(() => check() === null);
     });
 
     test('puts a chat whose hidden sub-agent waits in "Needs you"', async () => {

@@ -9,7 +9,7 @@ import { subscribeChatStatuses } from '@/state/chats';
 import { waitsThroughChild } from '@/state/delegation';
 import { useDocument } from '@/state/document';
 import { nodesInSight, seenNodes } from '@/state/in-sight';
-import { endpointKey, endpointOfNode } from '@/state/keys';
+import { dropEndpoint, endpointKey, endpointOfNode } from '@/state/keys';
 import { hasUnreadPushNotifications, seePushNotifications, subscribePushAttention, unreadOnMachine } from '@/state/push-attention';
 import { nodeStatus, useSessions, type SessionsByKey, type StatusOf } from '@/state/sessions';
 import { snoozeOf, useSnoozes, type Snoozes } from '@/state/snooze';
@@ -33,26 +33,33 @@ export interface AttentionPass {
     needsYou: ReadonlySet<string>;
     seen: ReadonlySet<string>;
     unseen: ReadonlySet<string>;
-    known: ReadonlySet<string>;
+    /* The nodes whose agent has a status in the stores. A project switch empties them until the machine lists its statuses again. */
+    reported: ReadonlySet<string>;
 }
 
 /*
  * Which turns ended between the pass before and this one. A turn that stopped to ask something did
- * not end, since that is a person's turn and the needs-you count is already about it. A node that left
- * the project did not end a turn either, it went.
+ * not end, since that is a person's turn and the needs-you count is already about it. A node without a
+ * status did not end a turn either, nothing is known of it.
  */
 export function settledSince(pass: AttentionPass): string[] {
-    return [...pass.previous].filter((key) => !pass.working.has(key) && !pass.needsYou.has(key) && pass.known.has(key));
+    return [...pass.previous].filter((key) => !pass.working.has(key) && !pass.needsYou.has(key) && pass.reported.has(key));
+}
+
+/* What the next pass compares with: a turn whose status went away still runs until a status says otherwise. */
+export function stillWorking(pass: AttentionPass): Set<string> {
+    return new Set([...pass.working, ...[...pass.previous].filter((key) => !pass.reported.has(key))]);
 }
 
 /*
  * Marking and clearing are the same rule read twice, which is why looking at a node while its turn
- * ends never leaves a mark behind, and looking at a marked node always takes it off.
+ * ends never leaves a mark behind, and looking at a marked node always takes it off. A mark outlives
+ * its project leaving the window, since nobody looked at the node by switching away.
  */
 export function nextUnseen(pass: AttentionPass): Set<string> {
     const next = new Set<string>();
     for (const key of [...pass.unseen, ...settledSince(pass)]) {
-        if (!pass.seen.has(key) && !pass.working.has(key) && !pass.needsYou.has(key) && pass.known.has(key)) {
+        if (!pass.seen.has(key) && !pass.working.has(key) && !pass.needsYou.has(key)) {
             next.add(key);
         }
     }
@@ -177,6 +184,7 @@ interface AttentionStore {
     /* Keyed with `endpointKey`. A plain record, so a render subscribes to the object it reads. */
     unseen: Record<string, true>;
     setUnseen(keys: ReadonlySet<string>): void;
+    forget(endpointId: string): void;
 }
 
 export const useAttention = create<AttentionStore>((set) => ({
@@ -195,6 +203,9 @@ export const useAttention = create<AttentionStore>((set) => ({
             }
             return { unseen };
         });
+    },
+    forget(endpointId) {
+        set((state) => ({ unseen: dropEndpoint(state.unseen, endpointId) }));
     }
 }));
 
@@ -212,6 +223,13 @@ export function useUnseen(nodeId: string): boolean {
     return useAttention((s) => isUnseen(s.unseen, endpointId, nodeId));
 }
 
+/* A node of a project this window had open, with the machine it runs on. */
+interface WatchedNode {
+    id: string;
+    kind: StatusOf['kind'];
+    endpointId: string;
+}
+
 /*
  * Keeps the marks, the counts and what the shell is told in step with the stores the hooks write
  * into. Every pass counts the project from scratch, so a subscription that misses a change only ever
@@ -219,6 +237,9 @@ export function useUnseen(nodeId: string): boolean {
  */
 export function startAttentionWatch(): () => void {
     let previous: ReadonlySet<string> = new Set<string>();
+    // The nodes of the projects this window left stay in here, so a turn that ends after the switch still leaves its mark.
+    const watched = new Map<string, WatchedNode>();
+    let inProject: ReadonlySet<string> = new Set<string>();
     let told = '';
 
     const pass = (): void => {
@@ -246,24 +267,56 @@ export function startAttentionWatch(): () => void {
             visibleOn.set(machine, (visibleOn.get(machine) ?? new Set<string>()).add(nodeId));
         }
         seePushNotifications(visibleOn);
+        inProject = new Set(nodes.map((node) => keyOf(node.id)));
+
+        for (const node of nodes) {
+            watched.set(keyOf(node.id), { id: node.id, kind: node.kind, endpointId: machineOfNode.get(node.id) ?? endpointId });
+        }
+
+        const working = new Set(groups.working.map(keyOf));
+        // A snoozed node still waits, so its turn has not ended and it earns no mark.
+        const needsYou = new Set([...groups.needsYou, ...groups.snoozed].map(keyOf));
+        const reported = new Set<string>();
+
+        for (const [key, { id, kind, endpointId: machine }] of watched) {
+            // A terminal that attaches has a row before its agent is known.
+            if (chats[key] !== undefined || sessions[key]?.agent !== undefined) {
+                reported.add(key);
+            }
+
+            if (inProject.has(key)) {
+                continue;
+            }
+
+            if (nodeStatus({ id, kind }, sessions, chats, machine) === 'needs-you') {
+                needsYou.add(key);
+            } else if (nodeWorking({ id, kind }, sessions, chats, machine)) {
+                working.add(key);
+            }
+        }
+
         const result: AttentionPass = {
-            working: new Set(groups.working.map(keyOf)),
+            working,
             previous,
-            // A snoozed node still waits, so its turn has not ended and it earns no mark.
-            needsYou: new Set([...groups.needsYou, ...groups.snoozed].map(keyOf)),
+            needsYou,
             seen: new Set([...visible].map(keyOf)),
             // The machine's own unread entries count too, since a turn that ended while no client was connected still leaves its mark.
             unseen: new Set([
                 ...Object.keys(useAttention.getState().unseen),
-                ...[...machines].flatMap((machine) => unreadOnMachine(machine).map((nodeId) => endpointKey(machine, nodeId)))
+                ...[...machines].flatMap((machine) =>
+                    unreadOnMachine(machine)
+                        .map((nodeId) => endpointKey(machine, nodeId))
+                        .filter((key) => inProject.has(key))
+                )
             ]),
-            known: new Set(nodes.map((node) => keyOf(node.id)))
+            reported
         };
         const marks = nextUnseen(result);
-        previous = result.working;
+        previous = stillWorking(result);
         useAttention.getState().setUnseen(marks);
-        // The marks this pass just set are part of the badge, so it counts them and not the old ones.
-        const activity = { working: groups.working.length, attention: groups.needsYou.length + marks.size };
+        // The marks this pass just set are part of the badge, so it counts them and not the old ones. Like the other counts it is about the open project.
+        const finished = [...marks].filter((key) => inProject.has(key)).length;
+        const activity = { working: groups.working.length, attention: groups.needsYou.length + finished };
         const line = `${activity.working}/${activity.attention}`;
         if (line !== told) {
             told = line;
@@ -291,8 +344,12 @@ export function startAttentionWatch(): () => void {
     const offSessions = useSessions.subscribe(pass);
     const offChats = subscribeChatStatuses(pass);
     const offCanvases = subscribeCanvases((_viewId, state, previous) => {
-        // Panning or zooming can only clear an existing mark or unread push notification; skip the pass when there are none.
-        if (onlyCameraMoved(state, previous) && Object.keys(useAttention.getState().unseen).length === 0 && !hasUnreadPushNotifications()) {
+        // Panning or zooming can only clear a mark of this project or an unread push notification; skip the pass when there are none.
+        if (
+            onlyCameraMoved(state, previous) &&
+            !Object.keys(useAttention.getState().unseen).some((key) => inProject.has(key)) &&
+            !hasUnreadPushNotifications()
+        ) {
             return;
         }
 

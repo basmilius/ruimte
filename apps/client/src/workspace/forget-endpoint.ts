@@ -2,6 +2,7 @@ import { useChats, useProviderAccountsStore, useProvidersStore, useUsageStore } 
 import { useBrowser } from '@/clients/browser/registry';
 import { dropClientLocalOf } from '@/clients/project/client-local';
 import { forgetCachedList } from '@/clients/project/list';
+import { useAttention } from '@/state/attention';
 import { useEndpoints } from '@/state/endpoints';
 import { isOfEndpoint } from '@/state/keys';
 import { useLastSeen } from '@/state/last-seen';
@@ -44,5 +45,6 @@ function forgetEndpointState(id: string): void {
     useProcessWarnings.getState().forget(id);
     useLastSeen.getState().forget(id);
     useSnoozes.getState().forget(id);
+    useAttention.getState().forget(id);
     dropClientLocalOf(browserStorage(), id);
 }
