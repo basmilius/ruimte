@@ -28,17 +28,15 @@ struct GitPage: View {
     @State private var segment = GitSegment.changes
     @State private var history = GitHistoryModel()
     @State private var commitModel: GitCommitModel?
-    @State private var committing = false
     @State private var showRepositories = false
     @State private var repositoryPage: String?
-    @State private var diff: GitDiffTarget?
+    @State private var places = GitPlaces()
     @State private var conflictFile: GitConflictTarget?
     @State private var note: String?
     @State private var detent = PresentationDetent.large
     @State private var changeFolder: GitFolderTarget?
     @State private var discarding: GitChangeEntry?
     @State private var branchSheet = false
-    @State private var opened: GitOpen?
     @State private var actions: GitBranchActions?
 
     init(
@@ -56,19 +54,14 @@ struct GitPage: View {
     private var checkouts: [GitCheckout] { repositories.checkouts }
     private var project: FilesProject? { workspace.map { FilesProject(workspace: $0, openView: openView) } }
     private var commit: GitCommitModel? { commitModel?.repositories === repositories ? commitModel : nil }
-    /// Every changed file of the page, which the diff steps through with its arrows.
-    private var allTargets: [GitDiffTarget] {
-        (GitChangeTree.entries(checkouts, named: repositories.named, untracked: false)
-            + GitChangeTree.entries(checkouts, named: repositories.named, untracked: true)).map(\.target)
-    }
 
     var body: some View {
         GitChangesList(
             client: client, repositories: repositories, folder: current, note: $note,
-            onDiff: { diff = $0 }, onConflict: { conflictFile = $0 }, onCommit: openCommit,
+            onDiff: { places.diff = $0 }, onConflict: { conflictFile = $0 }, onCommit: openCommit,
             commit: commit,
             onFolder: { key, untracked in changeFolder = GitFolderTarget(key: key, untracked: untracked) },
-            header: AnyView(headerRow), footer: AnyView(historyRows), project: project, open: { opened = $0 }
+            header: AnyView(headerRow), footer: AnyView(historyRows), project: project, open: { places.opened = $0 }
         )
         .task(id: ObjectIdentifier(repositories)) {
             if commitModel?.repositories !== repositories { commitModel = GitCommitModel(repositories: repositories) }
@@ -80,42 +73,24 @@ struct GitPage: View {
         .navigationDestination(item: $changeFolder) { target in
             GitChangeFolderPage(
                 client: client, repositories: repositories, untracked: target.untracked, prefix: target.key,
-                onDiff: { diff = $0 },
                 onDiscard: { discarding = $0 },
                 jump: { key in changeFolder = key.map { GitFolderTarget(key: $0, untracked: target.untracked) } },
-                project: project, open: { opened = $0 }, commit: commit, more: openCommit
+                project: project, commit: commit
             )
             .toolbar { NeedsYouToolbarItem() }
         }
-        .navigationDestination(item: $opened) { place in
-            Group {
-                switch place {
-                case .file(let path):
-                    FileContentPage(client: client, path: path, project: project)
-                case .reveal(let path):
-                    MachineFilesPage(client: client, path: path, project: project, marks: repositories)
-                        .environment(\.filesTrail, FilesTrail())
-                }
-            }
-            .toolbar { NeedsYouToolbarItem() }
-        }
+        .modifier(
+            GitPlaceDestinations(
+                client: client, repositories: repositories, project: project, commit: commit, places: $places,
+                note: $note)
+        )
         .mobileSheet(isPresented: $branchSheet) {
             GitBranchSheet(
                 client: client, repositories: repositories, folder: folder, worktrees: projectWorktrees, root: root,
                 workspace: workspace, switchRoot: switchRoot(to:))
         }
-        .navigationDestination(item: $diff) { target in
-            GitDiffPage(
-                client: client, target: target, siblings: target.commit == nil ? allTargets : [],
-                repositories: repositories, project: project)
-        }
         .navigationDestination(item: $conflictFile) { target in
             GitConflictFilePage(client: client, session: repositories.conflicts[path: target.cwd], path: target.path)
-        }
-        .navigationDestination(isPresented: $committing) {
-            if let commitModel {
-                GitCommitPage(client: client, model: commitModel) { note = $0 }
-            }
         }
         .navigationDestination(isPresented: $showRepositories) {
             GitRepositoriesPage(
@@ -305,7 +280,7 @@ struct GitPage: View {
                 GitHistoryRows(
                     client: client, history: history, named: repositories.named,
                     reload: { Task { await history.load(client: client, sources: checkouts) } },
-                    onOpen: { diff = $0 })
+                    onOpen: { places.diff = $0 })
             }
         }
     }
@@ -317,7 +292,7 @@ struct GitPage: View {
     /// The commit opens inside the sheet; what was typed stays while the sheet looks at the same checkout.
     private func openCommit() {
         if commitModel?.repositories !== repositories { commitModel = GitCommitModel(repositories: repositories) }
-        committing = true
+        places.committing = true
     }
 
     private func switchRoot(to path: String?) {

@@ -103,7 +103,7 @@ import UIKit
                 AnyView(
                     GitChangeFolderPage(
                         client: client, repositories: repositories, untracked: false,
-                        prefix: "apps/ios/App/Sessions", onDiff: { _ in }, onDiscard: { _ in }, jump: { _ in },
+                        prefix: "apps/ios/App/Sessions", onDiscard: { _ in }, jump: { _ in },
                         project: project, commit: commit))
             ),
         ]
