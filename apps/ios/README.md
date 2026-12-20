@@ -145,7 +145,7 @@ The machine runs Voice (`voice.start`, `voice.stop`, `voice.confirm`, events `vo
 - Voice continues in the background and on a locked screen (the `audio` background mode, `VoiceCoordinator.linkScene`). A call, another app taking the audio, or a dropped link ends Voice; what it started on the machine goes on.
 - The waveform is held to the desktop's math by fixtures (`VoiceWaveformBands`, `VoiceWaveformMeter`). Only the newest 256 samples per side stay in memory (`VoiceSampleWindow`); nothing is kept or logged.
 - The Live Activity (`VoiceLiveActivities`) is local only, without push. Its Mute and Stop are `LiveActivityIntent`s in `Shared/VoiceLive`.
-- Language and voice are the machine's (`voice.preferences`, `voice.setPreferences`). The phone keeps no copy.
+- Language, voice and reply speed (`speechEagerness`) are the machine's (`voice.preferences`, `voice.setPreferences`). The phone keeps no copy, and hides reply speed when a machine's stored preferences lack it.
 - Every build declares `NSMicrophoneUsageDescription` (in `project.yml`, worded in `InfoPlist.xcstrings`), so the App Store privacy label lists audio shared with OpenAI. `MicrophoneDeclarationTests` holds it.
 
 Run `swift test --package-path apps/ios/Packages/RuimteVoice`.

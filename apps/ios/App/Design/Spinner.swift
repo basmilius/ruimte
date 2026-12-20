@@ -1,7 +1,7 @@
 import SwiftUI
 
-/// Work in progress as the desktop draws it: three dots that leap over each other, in the foreground style around
-/// them, on the steps of an icon (12, 14, 16 or 20). With Reduce Motion they stand still.
+/// Work in progress, as `Spinner` of `@adecore/ui` draws it, in the color of the text around it. With Reduce Motion
+/// the bodies stand still.
 struct Spinner: View {
     var size: CGFloat = 16
     /// What runs, read by VoiceOver. Left out where the words beside it already say so, which hides the spinner.
@@ -11,16 +11,23 @@ struct Spinner: View {
     @State private var visible = false
 
     var body: some View {
-        let motion = SpinnerMotion(size: size)
-        TimelineView(.animation(paused: reduceMotion || !visible || scenePhase != .active)) { context in
-            let time = reduceMotion ? nil : context.date.timeIntervalSinceReferenceDate
-            Canvas { graphics, _ in
-                for step in 0..<3 {
-                    let center = motion.center(of: step, at: time)
-                    let dot = CGRect(
-                        x: center.x - motion.dot / 2, y: center.y - motion.dot / 2, width: motion.dot,
-                        height: motion.dot)
-                    graphics.fill(Path(ellipseIn: dot), with: .foreground)
+        TimelineView(
+            .animation(
+                minimumInterval: SpinnerMotion.step, paused: reduceMotion || !visible || scenePhase != .active)
+        ) { context in
+            let time = reduceMotion ? 0 : context.date.timeIntervalSinceReferenceDate
+            Canvas { graphics, canvas in
+                let scale = canvas.width / SpinnerMotion.box
+                for body in SpinnerMotion.bodies(at: time) {
+                    let radius = body.radius * scale
+                    var layer = graphics
+                    layer.opacity = body.opacity
+                    layer.fill(
+                        Path(
+                            ellipseIn: CGRect(
+                                x: body.center.x * scale - radius, y: body.center.y * scale - radius,
+                                width: radius * 2, height: radius * 2)),
+                        with: .foreground)
                 }
             }
         }
@@ -34,78 +41,49 @@ struct Spinner: View {
     }
 }
 
-/// The geometry and timing of the desktop's `.spinner` in `@adecore/ui/theme.css`, in points for its
-/// pixels. That spinner is Leap from loading-dev (https://github.com/jakubkrehel/loading), MIT, Copyright (c) 2026
-/// Jakub Krehel. Each dot turns half a circle over the other two around the middle of its hop, then slides back one
-/// gap at a time; the three are a third of a cycle apart, so at every moment one dot is in the air.
-struct SpinnerMotion: Equatable {
-    static let duration: TimeInterval = 1.8
-
-    let size: CGFloat
-    let dot: CGFloat
-    let gap: CGFloat
-    /// The left edge of the hop, the span one dot crosses.
-    let left: CGFloat
-    let top: CGFloat
-
-    init(size: CGFloat) {
-        self.size = size
-        dot = (size * 0.22).rounded()
-        gap = ((size - dot) / 2).rounded(.down)
-        left = size - dot - gap * 2
-        top = ((size - dot) / 2).rounded()
+/// The geometry and timing of `.spinner` in `@adecore/ui/theme.css`, in units of its box of 24: two bodies half a turn
+/// apart on an ellipse whose plane slowly turns. A body on the far half shrinks and fades.
+enum SpinnerMotion {
+    struct Body: Equatable {
+        let center: CGPoint
+        let radius: CGFloat
+        let opacity: Double
     }
 
-    /// Where dot `step` (0, 1 or 2) has its center `time` seconds into the clock, or at rest without a time.
-    func center(of step: Int, at time: TimeInterval?) -> CGPoint {
-        let middle = CGPoint(x: left + gap + dot / 2, y: top + dot / 2)
-        guard let time else {
-            return CGPoint(x: left + dot / 2 + CGFloat(step) * gap, y: middle.y)
-        }
-        let (turn, shift) = keyframe(Self.phase(of: step, at: time))
-        // A clockwise turn in a frame whose y points down, so the dot arcs over the top.
-        let angle = turn * .pi
-        return CGPoint(x: middle.x - gap * cos(angle) + shift, y: middle.y - gap * sin(angle))
+    static let box: CGFloat = 24
+    /// The motion moves in steps, so a spinner does not draw at the display's rate for as long as anything works.
+    static let step: TimeInterval = 1.0 / 15
+
+    private static let turnSteps = 24.0
+    private static let planeSteps = 90.0
+    private static let orbit = CGSize(width: 6.5, height: 3.6)
+    private static let far = (scale: 0.62, opacity: 0.5)
+    private static let nearScale = 1.12
+
+    /// The bodies `time` seconds into the clock, which every spinner shares. At zero they stand as they rest.
+    static func bodies(at time: TimeInterval) -> [Body] {
+        // The margin keeps a time on a step from rounding down to the one before it.
+        let steps = (time / step + 1e-6).rounded(.down)
+        let turn = angle(steps, of: turnSteps)
+        let plane = angle(steps, of: planeSteps)
+        return [
+            body(at: turn, radius: 4.4, plane: plane),
+            body(at: turn + .pi, radius: 3.3, plane: plane),
+        ]
     }
 
-    /// How far into its cycle dot `step` is, from 0 to 1. CSS starts each with a negative delay of `(step - 3) / 3`.
-    static func phase(of step: Int, at time: TimeInterval) -> Double {
-        let cycle = time / duration + Double(3 - step) / 3
-        return cycle - cycle.rounded(.down)
+    private static func angle(_ steps: Double, of count: Double) -> Double {
+        steps.truncatingRemainder(dividingBy: count) / count * 2 * .pi
     }
 
-    /// The half turn done (0 to 1) and the slide back (0 to minus two gaps) at `phase`, eased per stretch as CSS eases
-    /// between keyframes.
-    func keyframe(_ phase: Double) -> (turn: Double, shift: CGFloat) {
-        let landed = 0.3333
-        let halfway = 0.6666
-        if phase < landed {
-            return (Self.easeInOut(phase / landed), 0)
-        }
-        if phase < halfway {
-            return (1, -gap * Self.easeInOut((phase - landed) / (halfway - landed)))
-        }
-        return (1, -gap - gap * Self.easeInOut((phase - halfway) / (1 - halfway)))
-    }
-
-    /// CSS `ease-in-out`, `cubic-bezier(0.42, 0, 0.58, 1)`.
-    static func easeInOut(_ progress: Double) -> Double {
-        let clamped = min(1, max(0, progress))
-        let bezier = { (along: Double, first: Double, second: Double) -> Double in
-            let rest = 1 - along
-            return 3 * rest * rest * along * first + 3 * rest * along * along * second + along * along * along
-        }
-        var low = 0.0
-        var high = 1.0
-        var along = clamped
-        for _ in 0..<40 {
-            let x = bezier(along, 0.42, 0.58)
-            if abs(x - clamped) < 1e-7 {
-                break
-            }
-            if x < clamped { low = along } else { high = along }
-            along = (low + high) / 2
-        }
-        return bezier(along, 0, 1)
+    private static func body(at angle: Double, radius: CGFloat, plane: Double) -> Body {
+        let depth = (sin(angle) + 1) / 2
+        let x = -cos(angle) * orbit.width
+        let y = sin(angle) * orbit.height
+        return Body(
+            center: CGPoint(
+                x: box / 2 + x * cos(plane) - y * sin(plane), y: box / 2 + x * sin(plane) + y * cos(plane)),
+            radius: radius * (far.scale + (nearScale - far.scale) * depth),
+            opacity: far.opacity + (1 - far.opacity) * depth)
     }
 }

@@ -409,21 +409,70 @@ struct GitCommitDock: View {
     }
 }
 
+/// What a page of changes has opened on top of itself.
+struct GitPlaces {
+    var diff: GitDiffTarget?
+    var opened: GitOpen?
+    var committing = false
+}
+
+/// Pushes what a page of changes opens. Every page carries its own: pushed by a page further down the stack, a diff
+/// would replace the folders above that page and going back would skip them.
+struct GitPlaceDestinations: ViewModifier {
+    let client: any MachineRequesting
+    let repositories: GitRepositories
+    let project: FilesProject?
+    let commit: GitCommitModel?
+    @Binding var places: GitPlaces
+    @Binding var note: String?
+
+    /// Every changed file of the project, which the diff steps through with its arrows.
+    private var allTargets: [GitDiffTarget] {
+        [false, true].flatMap { untracked in
+            GitChangeTree.entries(repositories.checkouts, named: repositories.named, untracked: untracked)
+        }.map(\.target)
+    }
+
+    func body(content: Content) -> some View {
+        content
+            .navigationDestination(item: $places.opened) { place in
+                Group {
+                    switch place {
+                    case .file(let path):
+                        FileContentPage(client: client, path: path, project: project)
+                    case .reveal(let path):
+                        MachineFilesPage(client: client, path: path, project: project, marks: repositories)
+                            .environment(\.filesTrail, FilesTrail())
+                    }
+                }
+                .toolbar { NeedsYouToolbarItem() }
+            }
+            .navigationDestination(item: $places.diff) { target in
+                GitDiffPage(
+                    client: client, target: target, siblings: target.commit == nil ? allTargets : [],
+                    repositories: repositories, project: project)
+            }
+            .navigationDestination(isPresented: $places.committing) {
+                if let commit {
+                    GitCommitPage(client: client, model: commit) { note = $0 }
+                }
+            }
+    }
+}
+
 /// One folder of the changes: the path back up, a box for the whole folder, and what is in it.
 struct GitChangeFolderPage: View {
     let client: any MachineRequesting
     let repositories: GitRepositories
     let untracked: Bool
     let prefix: String
-    let onDiff: (GitDiffTarget) -> Void
     let onDiscard: (GitChangeEntry) -> Void
     let jump: (String?) -> Void
     var project: FilesProject?
-    var open: ((GitOpen) -> Void)?
     /// The commit box of the page below, which floats here too.
     var commit: GitCommitModel?
-    var more: () -> Void = {}
     @State private var deeper: String?
+    @State private var places = GitPlaces()
     @State private var note: String?
 
     /// The group of changes the folder stands in, under its name.
@@ -463,15 +512,16 @@ struct GitChangeFolderPage: View {
                 PageNote(text: note)
             }
             GitChangeRows(
-                client: client, repositories: repositories, entries: entries, prefix: prefix, onDiff: onDiff,
-                onDiscard: onDiscard, openFolder: { deeper = $0 }, project: project, open: open)
+                client: client, repositories: repositories, entries: entries, prefix: prefix,
+                onDiff: { places.diff = $0 }, onDiscard: onDiscard, openFolder: { deeper = $0 }, project: project,
+                open: { places.opened = $0 })
             if entries.isEmpty {
                 PageNote(text: String(localized: "Nothing changed here anymore."))
             }
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             if let commit {
-                GitCommitDock(client: client, model: commit, note: $note, more: more)
+                GitCommitDock(client: client, model: commit, note: $note) { places.committing = true }
             }
         }
         .navigationTitle(steps.last ?? String(localized: "Changes"))
@@ -479,14 +529,18 @@ struct GitChangeFolderPage: View {
         .navigationBarTitleDisplayMode(.inline)
         .navigationDestination(item: $deeper) { key in
             GitChangeFolderPage(
-                client: client, repositories: repositories, untracked: untracked, prefix: key, onDiff: onDiff,
+                client: client, repositories: repositories, untracked: untracked, prefix: key,
                 onDiscard: onDiscard,
                 jump: { target in
                     if target == prefix { deeper = nil } else { jump(target) }
-                }, project: project, open: open, commit: commit, more: more
+                }, project: project, commit: commit
             )
             .toolbar { NeedsYouToolbarItem() }
         }
+        .modifier(
+            GitPlaceDestinations(
+                client: client, repositories: repositories, project: project, commit: commit, places: $places,
+                note: $note))
     }
 
     /// A folder not wholly staged stages everything in it; a wholly staged one takes it all out.

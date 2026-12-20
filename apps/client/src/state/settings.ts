@@ -6,9 +6,11 @@ import {
     EditorAssistAgentSchema,
     type EditorAssistAgent,
     isLiveVoice,
+    isSpeechEagerness,
     isVoiceLanguage,
     WorktreeMergeStrategySchema,
     type LiveVoice,
+    type SpeechEagerness,
     type VoiceLanguage,
     type WorktreeMergeStrategy
 } from '@ruimte/contracts';
@@ -262,6 +264,8 @@ export interface Settings {
     /* Speech to Text's own; Voice speaks these two only on a machine that keeps no preferences of its own (`voice.preferences`). */
     voiceLanguage: VoiceLanguage;
     liveVoice: LiveVoice;
+    /* Stands in for a machine that keeps no speech eagerness of its own. */
+    voiceSpeechEagerness: SpeechEagerness;
     voiceInputDeviceId: string;
     /* Whether Voice pauses before deleting project data. */
     voiceConfirmDestructiveActions: boolean;
@@ -400,6 +404,7 @@ const DEFAULT_SETTINGS: Settings = {
     chatHideToolCalls: false,
     voiceLanguage: 'nl',
     liveVoice: DEFAULT_VOICE_PREFERENCES.voice,
+    voiceSpeechEagerness: DEFAULT_VOICE_PREFERENCES.speechEagerness,
     voiceInputDeviceId: 'default',
     voiceConfirmDestructiveActions: true,
     updatesAutoDownload: true,
@@ -529,6 +534,7 @@ export function settingsFrom(stored: Partial<Settings>): Settings {
             : (stored as Partial<Settings> & { voiceGender?: unknown }).voiceGender === 'male'
               ? 'cedar'
               : DEFAULT_SETTINGS.liveVoice,
+        voiceSpeechEagerness: isSpeechEagerness(stored.voiceSpeechEagerness) ? stored.voiceSpeechEagerness : DEFAULT_SETTINGS.voiceSpeechEagerness,
         voiceInputDeviceId:
             typeof stored.voiceInputDeviceId === 'string' && stored.voiceInputDeviceId.trim() !== ''
                 ? stored.voiceInputDeviceId

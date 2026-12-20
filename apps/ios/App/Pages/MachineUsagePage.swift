@@ -395,19 +395,12 @@ struct MachineUsagePage: View {
             .fixedSize(horizontal: false, vertical: true)
         }
         ForEach(sections) { section in
-            VStack(alignment: .leading, spacing: 12) {
-                HStack(spacing: 8) {
-                    ProviderMark(provider: section.kind, accountColor: section.color, size: 20)
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text(verbatim: section.name).font(.callout.weight(.semibold))
-                        Text(verbatim: Self.cardLine(section)).font(.footnote).foregroundStyle(MobileStyle.muted)
-                    }
-                    Spacer()
-                }
-                if section.quiet == nil, let entry = section.entry { UsageLimitProvenance(entry: entry) }
+            PlanCard(
+                kind: section.kind, color: section.color, name: section.name, subtitle: Self.cardLine(section)
+            ) {
                 limitRows(section)
+                if section.quiet == nil, let entry = section.entry { UsageLimitProvenance(entry: entry) }
             }
-            .modifier(UsageCard())
         }
     }
 
@@ -417,18 +410,25 @@ struct MachineUsagePage: View {
             EmptyView()
         case .notRead(let message):
             Text(message ?? String(localized: "Not read yet. Its limits appear once the machine has read them."))
-                .font(.callout).foregroundStyle(MobileStyle.muted)
+                .font(.footnote).foregroundStyle(MobileStyle.muted)
         case nil:
             if let provider = section.entry {
                 if let unavailable = provider.unavailable {
-                    Text(unavailable.message ?? unavailable.reason.rawValue).font(.callout)
+                    Text(unavailable.message ?? unavailable.reason.rawValue).font(.footnote)
                         .foregroundStyle(MobileStyle.muted)
                 }
-                ForEach(provider.windows, id: \.id) { window in
-                    LimitBar(
-                        label: window.label, used: window.used,
-                        resetsAt: window.resetsAt.map { Date(timeIntervalSince1970: Double($0) / 1000) },
-                        duration: window.durationMs.map { Double($0) / 1000 })
+                if !provider.windows.isEmpty {
+                    TimelineView(.periodic(from: .now, by: 60)) { context in
+                        VStack(alignment: .leading, spacing: MobileSpacing.medium) {
+                            ForEach(provider.windows, id: \.id) { window in
+                                PlanWindowRow(
+                                    name: window.label, used: window.used,
+                                    resetsAt: window.resetsAt.map { Date(timeIntervalSince1970: Double($0) / 1000) },
+                                    duration: window.durationMs.map { Double($0) / 1000 }, countsDown: true,
+                                    now: context.date)
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -525,62 +525,6 @@ struct MachineUsagePage: View {
     }
 }
 
-/// One window of a plan: how much is used, in amber from 70% and red from 90%, a mark where an even pace would stand
-/// now, and when it resets.
-struct LimitBar: View {
-    let label: String
-    let used: Double
-    let resetsAt: Date?
-    /// How long the window runs, which places the mark; nil leaves it out.
-    var duration: TimeInterval?
-
-    private var color: Color {
-        used >= 0.9 ? MobileStyle.statusError : used >= 0.7 ? MobileStyle.statusNeedsYou : MobileStyle.text
-    }
-
-    var body: some View {
-        TimelineView(.periodic(from: .now, by: 60)) { context in
-            VStack(alignment: .leading, spacing: 6) {
-                HStack {
-                    Text(label).font(.subheadline)
-                    Spacer()
-                    Text("\(Format.percent((used * 100).rounded())) used")
-                        .font(.subheadline)
-                        .foregroundStyle(used >= 0.7 ? color : MobileStyle.muted)
-                        .monospacedDigit()
-                }
-                ShareBar(fraction: used, color: color, height: 6)
-                    .overlay(alignment: .leading) {
-                        if let pace = Self.pace(resetsAt: resetsAt, duration: duration, now: context.date) {
-                            GeometryReader { proxy in
-                                Rectangle().fill(MobileStyle.muted).frame(width: 2, height: 14)
-                                    .offset(x: proxy.size.width * pace - 1, y: -4)
-                            }
-                        }
-                    }
-                if let resetsAt {
-                    Text(
-                        "Resets \(LimitBar.reset(resetsAt, now: context.date)) · \(Format.elapsedShort(milliseconds: max(0, resetsAt.timeIntervalSince(context.date)) * 1000))"
-                    )
-                    .font(.footnote).foregroundStyle(MobileStyle.muted).monospacedDigit()
-                }
-            }
-        }
-        .accessibilityElement(children: .combine)
-    }
-
-    /// How far through its window an even pace would be now, from 0 to 1.
-    static func pace(resetsAt: Date?, duration: TimeInterval?, now: Date) -> Double? {
-        guard let resetsAt, let duration, duration > 0 else { return nil }
-        return min(1, max(0, 1 - resetsAt.timeIntervalSince(now) / duration))
-    }
-
-    /// A reset today is a time, any later one carries its weekday, as the desktop's limits list writes it.
-    static func reset(_ date: Date, now: Date = Date()) -> String {
-        Format.isSameDay(date, now) ? Format.clock(date) : Format.weekdayClock(date)
-    }
-}
-
 /// A provider's logo in its chart color, as the desktop's `ChartLogo` draws it. A provider without a logo here, such as
 /// one only a newer machine knows, gets a dot in its color instead of another provider's mark.
 struct UsageProviderMark: View {
@@ -620,12 +564,6 @@ struct ShareBar: View {
         }
         .frame(height: height)
         .accessibilityHidden(true)
-    }
-}
-
-struct UsageCard: ViewModifier {
-    func body(content: Content) -> some View {
-        content.mobileCard(padding: 0).padding(.vertical, MobileSpacing.small)
     }
 }
 

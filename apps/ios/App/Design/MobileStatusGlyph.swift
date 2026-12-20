@@ -44,7 +44,7 @@ enum MobileTone: CaseIterable {
 }
 
 /// The subject's glyph in the color of its state, bare, in a column of one width so the titles of a list line up.
-/// Working leaps as the spinner, waiting is the hand and done the check, whatever the subject. Its label is the state, for a row that reads it out beside its
+/// Working is the spinner, waiting is the hand and done the check, whatever the subject. Its label is the state, for a row that reads it out beside its
 /// title. In an `HStack` on `.firstTextBaseline`, add `centeredOnFirstLine(of:)` so it sits on the first line.
 struct MobileStatusGlyph: View {
     let tone: MobileTone

@@ -1,6 +1,6 @@
 import { messageOf, Skeleton, Switch, Pill, Button, IconButton, Input, Select } from '@adecore/ui';
 import { SettingsRow } from '@adecore/ui/settings';
-import { LIVE_VOICES, VOICE_LANGUAGES, type LiveVoice } from '@ruimte/contracts';
+import { LIVE_VOICES, SPEECH_EAGERNESS, VOICE_LANGUAGES, type LiveVoice, type SpeechEagerness, type VoicePreferences } from '@ruimte/contracts';
 import i18next from 'i18next';
 import { Trash2 } from 'lucide-react';
 import { useEffect, useState, type FormEvent } from 'react';
@@ -44,17 +44,32 @@ export function VoicePane() {
     const displayStatus = sharedStatus ?? status;
     const localVoice = useSettings((state) => state.liveVoice);
     const localLanguage = useSettings((state) => state.voiceLanguage);
+    const localSpeechEagerness = useSettings((state) => state.voiceSpeechEagerness);
     const confirmDestructiveActions = useSettings((state) => state.voiceConfirmDestructiveActions);
     const updateSettings = useSettings((state) => state.update);
     const machine = useMachineVoicePreferences(useWindowEndpointId());
-    // A machine that stores none yet shows what this app used, and a pick stores both there.
-    const shown = machine.preferences ?? { language: localLanguage, voice: localVoice };
+
+    // A machine that stores none yet shows what this app used, and a pick stores all of it there.
+    const shown: Required<VoicePreferences> = {
+        language: localLanguage,
+        voice: localVoice,
+        speechEagerness: localSpeechEagerness,
+        ...machine.preferences
+    };
 
     const chooseVoice = (voice: LiveVoice): void => {
         if (machine.kept) {
             machine.set({ ...shown, voice });
         } else {
             updateSettings({ liveVoice: voice });
+        }
+    };
+
+    const chooseSpeechEagerness = (speechEagerness: SpeechEagerness): void => {
+        if (machine.kept) {
+            machine.set({ ...shown, speechEagerness });
+        } else {
+            updateSettings({ voiceSpeechEagerness: speechEagerness });
         }
     };
 
@@ -230,6 +245,24 @@ export function VoicePane() {
                             label={t('voice.conversation.voice.selectLabel')}
                             align="end"
                             onValueChange={chooseVoice}
+                        />
+                    }
+                />
+                <SettingsRow
+                    searchId="voice.speechEagerness"
+                    label={t('voice.conversation.speechEagerness.label')}
+                    description={t('voice.conversation.speechEagerness.description')}
+                    control={
+                        <Select
+                            value={shown.speechEagerness}
+                            items={SPEECH_EAGERNESS.map((item) => ({
+                                value: item,
+                                label: t(`voice.conversation.speechEagerness.${item}.label`),
+                                description: t(`voice.conversation.speechEagerness.${item}.description`)
+                            }))}
+                            label={t('voice.conversation.speechEagerness.selectLabel')}
+                            align="end"
+                            onValueChange={chooseSpeechEagerness}
                         />
                     }
                 />

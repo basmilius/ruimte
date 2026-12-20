@@ -567,6 +567,7 @@
         "vi",
         "zh"
     ],
+    "event.voice.preferences #/properties/preferences/anyOf/0/properties/speechEagerness": ["high", "low", "medium"],
     "event.voice.preferences #/properties/preferences/anyOf/0/properties/voice": ["cedar", "marin"],
     "request.accounts.create.result #/properties/statuses/items/properties/state": [
         "checking",
@@ -1892,6 +1893,7 @@
         "vi",
         "zh"
     ],
+    "request.voice.preferences.result #/properties/preferences/anyOf/0/properties/speechEagerness": ["high", "low", "medium"],
     "request.voice.preferences.result #/properties/preferences/anyOf/0/properties/voice": ["cedar", "marin"],
     "request.voice.setPreferences.result #/properties/preferences/anyOf/0/properties/language": [
         "ar",
@@ -1924,6 +1926,7 @@
         "vi",
         "zh"
     ],
+    "request.voice.setPreferences.result #/properties/preferences/anyOf/0/properties/speechEagerness": ["high", "low", "medium"],
     "request.voice.setPreferences.result #/properties/preferences/anyOf/0/properties/voice": ["cedar", "marin"],
     "request.tunnel.state.result #/properties/stage": [
         "cannot-install",

@@ -7,9 +7,12 @@ import SwiftUI
 /// the ones the machine takes, read from the generated schema, so the picker never offers what the machine refuses.
 struct VoicePreferences: Equatable {
     static let defaultVoice = WireVocabulary.voiceDefaultVoice
+    static let defaultSpeechEagerness = WireVocabulary.voiceDefaultSpeechEagerness
 
     var language: String
     var voice: String
+    /// How soon Voice replies when a person pauses; nil on an older machine, which keeps none.
+    var speechEagerness: String?
     // No switch for asking before a deletion: Voice on a machine deletes nothing yet. When it does, the choice rides on
     // `voice.start` and the machine's policy holds it, not this phone.
 
@@ -35,10 +38,18 @@ struct VoicePreferences: Equatable {
     }
 
     static func voiceName(_ id: String) -> String { id.capitalized }
+
+    static func speechEagernessName(_ eagerness: VoiceMachinePreferencesSpeechEagerness) -> String {
+        switch eagerness {
+        case .low: String(localized: "Patient")
+        case .medium: String(localized: "Balanced")
+        case .high: String(localized: "Quick")
+        }
+    }
 }
 
 /// Voice in Settings, per machine: whether it holds the OpenAI key, which a person sets on the machine itself, and the
-/// language and voice Voice speaks there, which the machine keeps.
+/// language, voice and reply speed of Voice there, which the machine keeps.
 struct VoiceSettingsPage: View {
     let runtime: AppRuntime
 
@@ -66,7 +77,7 @@ struct VoiceSettingsPage: View {
     }
 }
 
-/// One machine's key, language and voice, read again whenever its link comes back.
+/// One machine's key, language, voice and reply speed, read again whenever its link comes back.
 private struct VoiceMachineRows: View {
     let voice: VoiceCoordinator
     let session: SharedMachineSession
@@ -97,11 +108,20 @@ private struct VoiceMachineRows: View {
             }
             .pickerStyle(.menu)
             .accessibilityIdentifier("settings.voice.voice")
+            if voice.preferences(machineID: session.machine.id).speechEagerness != nil {
+                Picker("Reply speed", selection: choice(\.speechEagerness)) {
+                    ForEach(VoiceMachinePreferencesSpeechEagerness.allCases, id: \.self) { eagerness in
+                        Text(VoicePreferences.speechEagernessName(eagerness)).tag(Optional(eagerness.rawValue))
+                    }
+                }
+                .pickerStyle(.menu)
+                .accessibilityIdentifier("settings.voice.speechEagerness")
+            }
         }
     }
 
-    /// One field of what the machine keeps; a pick stores both, so a machine that stored none keeps what it showed.
-    private func choice(_ field: WritableKeyPath<VoicePreferences, String>) -> Binding<String> {
+    /// One field of what the machine keeps; a pick stores all, so a machine that stored none keeps what it showed.
+    private func choice<Value>(_ field: WritableKeyPath<VoicePreferences, Value>) -> Binding<Value> {
         let machineID = session.machine.id
         return Binding(
             get: { voice.preferences(machineID: machineID)[keyPath: field] },

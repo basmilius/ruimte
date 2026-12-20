@@ -58,7 +58,7 @@ function registerRequests(dispatcher: Dispatcher, { keys, preferences, sessions 
         },
         { owner: true }
     );
-    dispatcher.register('voice.preferences', () => ({ preferences: preferences.get() }));
+    dispatcher.register('voice.preferences', () => ({ preferences: preferences.get(), supportsSpeechEagerness: true }));
     dispatcher.register('voice.setPreferences', (payload) => ({ preferences: preferences.set(payload) }));
     dispatcher.register('voice.start', (payload, client) => sessions.start(client, payload), { count: ['voice.sessions'] });
     dispatcher.register('voice.stop', (payload, client) => sessions.stop(client, payload));

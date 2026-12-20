@@ -373,14 +373,14 @@ export async function startVoice(): Promise<void> {
             stream.getTracks().forEach((track) => track.stop());
             return;
         }
-        const [{ language, voice }, domains] = await Promise.all([voicePreferencesForStart(), currentVoiceDomains()]);
+        const [{ language, voice, speechEagerness }, domains] = await Promise.all([voicePreferencesForStart(), currentVoiceDomains()]);
         if (session !== next) {
             next.close();
             return;
         }
         completionDelivery = new VoiceCompletionDelivery((event) => next.send(event), { language, observer: voiceDeliveryObserver });
         startVoiceDiagnostics(domains);
-        await next.start(stream, { language, voice, domains });
+        await next.start(stream, { language, voice, speechEagerness, domains });
         if (session !== next) {
             next.close();
             return;
