@@ -198,8 +198,10 @@ export function launchApprovalWake(
         };
     }
 
+    const went = outcome.restart ? 'it restarted' : 'it started, unless it ran already: then it still runs what it ran before, until a restart';
+
     return {
-        text: `Approved: ${name}, as the card showed it, and it ${outcome.restart ? 'restarted' : 'started'}. launch_list shows whether it came up.`,
+        text: `Approved: ${name}, as the card showed it, and ${went}. launch_list shows whether it came up.`,
         label: 'Launch: approved'
     };
 }
@@ -258,6 +260,11 @@ export class LaunchApprovalRequests implements LaunchHolds {
     }
 
     held(start: HeldStart): string | null {
+        // The project may still be closing after its launches ended, and nothing would take a card raised now down.
+        if (this.projects.isClosing(start.projectId)) {
+            return null;
+        }
+
         const key = keyOf(start.projectId, start.launchId);
         const standing = this.pending.get(key);
         const parts = partsOf(start.members);

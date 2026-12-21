@@ -234,6 +234,14 @@ describe('a card for a held start', () => {
         expect(cards.held(held('last', null))).toBeNull();
     });
 
+    test('is not raised while the project closes', () => {
+        closing = true;
+
+        expect(cards.held(held('dev', 'chat-1'))).toBeNull();
+        expect(cards.list()).toEqual([]);
+        expect(heldKeys('chat-1')).toEqual([]);
+    });
+
     test('goes once nobody answered it in time, freeing its chat, waking nobody, and saying so at its next ask', () => {
         cards.held(held('dev', 'chat-1'));
         timers.advance(LAUNCH_APPROVAL_CARD_MS);

@@ -584,7 +584,9 @@ describe('a held start', () => {
         stop();
 
         expect(cards.list()).toEqual([]);
-        expect(woken).toEqual(['Approved: Run tests, as the card showed it, and it started. launch_list shows whether it came up.']);
+        expect(woken).toEqual([
+            'Approved: Run tests, as the card showed it, and it started, unless it ran already: then it still runs what it ran before, until a restart. launch_list shows whether it came up.'
+        ]);
     });
 
     test('a start that approves by itself approves and runs nothing once the launch changed after it was read', async () => {
