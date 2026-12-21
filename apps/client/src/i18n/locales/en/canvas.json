@@ -412,5 +412,10 @@
         "failed": "Could not move to \"{{view}}\"",
         "undoFailed": "Could not undo the move",
         "redoFailed": "Could not redo the move"
+    },
+    "capture": {
+        "screenshot": "Take screenshot…",
+        "record": "Record…",
+        "page": "Screenshot or recording of this page"
     }
 }

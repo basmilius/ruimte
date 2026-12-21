@@ -71,7 +71,8 @@ describe('appSubframeNavigation', () => {
 });
 
 describe('allowAppPermission', () => {
-    const main = (permission: string, mediaTypes: string[] = []) => allowAppPermission({ permission, appMainFrame: true, mediaTypes });
+    const main = (permission: string, mediaTypes: string[] = [], armedCapture = false) =>
+        allowAppPermission({ permission, appMainFrame: true, mediaTypes, armedCapture });
 
     test('the main frame of an app window gets what the page uses', () => {
         for (const permission of ['notifications', 'clipboard-read', 'clipboard-sanitized-write', 'fullscreen']) {
@@ -91,7 +92,23 @@ describe('allowAppPermission', () => {
 
     test('a subframe or a page outside the app windows gets nothing', () => {
         for (const permission of ['notifications', 'clipboard-sanitized-write', 'fullscreen', 'media']) {
-            expect(allowAppPermission({ permission, appMainFrame: false, mediaTypes: ['audio'] })).toBe(false);
+            expect(allowAppPermission({ permission, appMainFrame: false, mediaTypes: ['audio'], armedCapture: true })).toBe(false);
+        }
+    });
+
+    test('a window that armed a capture gets display-capture, and only that', () => {
+        expect(main('display-capture', [], true)).toBe(true);
+        expect(main('display-capture', ['video'], true)).toBe(true);
+        expect(allowAppPermission({ permission: 'display-capture', appMainFrame: false, mediaTypes: [], armedCapture: true })).toBe(false);
+    });
+
+    test('an armed capture never opens the camera or anything else', () => {
+        expect(main('media', ['video'], true)).toBe(false);
+        expect(main('media', ['audio', 'video'], true)).toBe(false);
+        expect(main('media', [], true)).toBe(false);
+
+        for (const permission of ['geolocation', 'openExternal', 'hid', 'usb', 'serial', 'midi', 'pointerLock', 'fileSystem', 'unknown']) {
+            expect(main(permission, [], true)).toBe(false);
         }
     });
 });

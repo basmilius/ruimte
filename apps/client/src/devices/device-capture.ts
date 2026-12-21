@@ -2,6 +2,7 @@ import type { DeviceCaptureResult, DeviceInfo } from '@ruimte/contracts';
 import i18next from 'i18next';
 import { createViewAction, placeViewOnCanvasAction } from '@/action-port/person-actions';
 import { base64Of } from '@/base64';
+import { captureFileName } from '@/capture/capture-file';
 import { recordingKey, useDevices } from '@/clients/devices/state';
 import { downloadBlob } from '@/download';
 import { canvasInReach } from '@/state/canvas-target';
@@ -17,20 +18,6 @@ const RECORDING_MAX_BYTES = 1024 * 1024 * 1024;
 const IMPORT_MAX_BYTES = 8 * 1024 * 1024;
 
 type Device = Pick<DeviceInfo, 'backendId' | 'platform' | 'deviceId' | 'name'>;
-
-function pad(value: number): string {
-    return String(value).padStart(2, '0');
-}
-
-/*
- * The name a capture is saved under, the way a Mac names a screenshot. It is a file name and not text
- * on screen, so it keeps one order that sorts and no character a file system refuses.
- */
-function captureFileName(deviceName: string, at: Date, extension: 'png' | 'mp4'): string {
-    const day = `${at.getFullYear()}-${pad(at.getMonth() + 1)}-${pad(at.getDate())}`;
-    const time = `${pad(at.getHours())}.${pad(at.getMinutes())}.${pad(at.getSeconds())}`;
-    return `${deviceName.replace(/[/\\:]/g, '-')} ${day} at ${time}.${extension}`;
-}
 
 /* A capture's file is new and never changes, so its path alone pins the version. */
 async function readCapture(endpointId: string, path: string, maxBytes: number, type: string): Promise<Blob> {

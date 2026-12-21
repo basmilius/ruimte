@@ -1,6 +1,6 @@
 # Client
 
-The rules of the React UI that hold across its folders. `README.md` is the map; the rules of one folder sit in a `CLAUDE.md` beside it (`src/browser`, `src/canvas`, `src/canvas-model`, `src/dictation`, `src/git`, `src/language`, `src/state`, `src/transport`).
+The rules of the React UI that hold across its folders. `README.md` is the map; the rules of one folder sit in a `CLAUDE.md` beside it (`src/browser`, `src/canvas`, `src/canvas-model`, `src/capture`, `src/dictation`, `src/git`, `src/language`, `src/state`, `src/transport`).
 
 ## Conventions
 

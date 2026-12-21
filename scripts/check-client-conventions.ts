@@ -38,6 +38,7 @@ export const DESIGN_OPTIONS: DesignOptions = {
         'apps/client/src/ui/EclipseStars.tsx',
         'apps/client/src/ui/galaxy/Galaxy.tsx',
         'apps/client/src/measure/scene.ts',
+        'apps/client/src/capture/paint.ts',
         'extensions/pets/client/sprite-colors.ts',
         'extensions/pets/client/catalog.ts',
         'extensions/pets/client/sketches.ts'

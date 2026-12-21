@@ -1,4 +1,5 @@
 import { CANVAS_COMMANDS } from '@/canvas/command-table';
+import { CAPTURE_COMMANDS } from '@/capture/command-table';
 import { CHAT_COMMANDS } from '@/chat/command-table';
 import type { CommandRelay } from '@/commands/behavior';
 import { generatedOf } from '@/commands/generated';
@@ -29,6 +30,8 @@ const HERE = new Set<string>([
         DIAGRAM_COMMANDS,
         FIND_COMMANDS,
         DICTATION_COMMANDS,
+        // A window records itself, so its keys start and stop its own recording.
+        CAPTURE_COMMANDS,
         VIEW_WINDOW_COMMANDS
     ].flatMap((table) => Object.keys(table)),
     'palette',

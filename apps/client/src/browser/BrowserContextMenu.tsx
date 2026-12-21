@@ -4,6 +4,7 @@ import { buildBrowserMenu, buildPreviewMenu, type BrowserMenuAction, type Browse
 import { menuPointFor } from '@/browser/menu-point';
 import { openLinkBeside } from '@/browser/open-beside';
 import { drivePage } from '@/browser/open-page';
+import { pageCapture } from '@/browser/page-capture';
 import { previewGuestOf } from '@/clients/browser/preview-guests';
 import { browserRegistry, useBrowser } from '@/clients/browser/registry';
 import { desktop, type BrowserContextAction } from '@/desktop/bridge';
@@ -40,7 +41,12 @@ export function BrowserContextMenu() {
                 const point = menuPointFor(params, rect, zoom);
                 const built = preview
                     ? buildPreviewMenu(params)
-                    : buildBrowserMenu({ ...params, canGoBack: state?.canGoBack ?? false, canGoForward: state?.canGoForward ?? false });
+                    : buildBrowserMenu({
+                          ...params,
+                          canGoBack: state?.canGoBack ?? false,
+                          canGoForward: state?.canGoForward ?? false,
+                          capture: pageCapture()?.ability() ?? { screenshot: false, video: false }
+                      });
                 if (built.length === 0) {
                     return;
                 }
@@ -102,6 +108,12 @@ export function BrowserContextMenu() {
                 return;
             case 'inspect':
                 ask('inspect', current.guest);
+                return;
+            case 'capture':
+                if (current.key !== null) {
+                    pageCapture()?.open(action.capture, splitKey(current.key).id);
+                }
+
                 return;
         }
     };

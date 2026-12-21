@@ -412,5 +412,10 @@
         "failed": "Verplaatsen naar \"{{view}}\" is niet gelukt",
         "undoFailed": "Verplaatsing ongedaan maken is niet gelukt",
         "redoFailed": "Verplaatsing opnieuw uitvoeren is niet gelukt"
+    },
+    "capture": {
+        "screenshot": "Screenshot maken…",
+        "record": "Opnemen…",
+        "page": "Screenshot of opname van deze pagina"
     }
 }

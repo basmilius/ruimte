@@ -25,8 +25,10 @@ function box(): HTMLElement | null {
     return document.querySelector<HTMLElement>('[role="checkbox"]');
 }
 
-async function open(choose: () => Promise<void> = async () => void order.push('choose')): Promise<void> {
-    installDesktop({ machine: machineBridge('local', { stopPreview: () => (previewFails ? Promise.reject(new Error('no answer')) : preview), choose }) });
+async function open(choose: () => Promise<void> = async () => void order.push('choose'), settleCaptures = async (): Promise<boolean> => true): Promise<void> {
+    installDesktop({
+        machine: machineBridge('local', { stopPreview: () => (previewFails ? Promise.reject(new Error('no answer')) : preview), choose, settleCaptures })
+    });
     page = mount();
     await page.render(<StopMachineRow />);
     await clickOn(buttonWithText('Stop using…'));
@@ -98,6 +100,22 @@ describe('stopping the machine this app runs', () => {
         await clickOn(buttonWithText('Stop and restart'));
         await until(() => order.length === 2);
         expect(order).toEqual(['leave', 'choose']);
+    });
+
+    test('a recording the person keeps leaves the machine on the account and running', async () => {
+        connect();
+        let asked = 0;
+        await open(undefined, async () => {
+            asked++;
+
+            return false;
+        });
+        await until(() => box() !== null);
+        await clickOn(boxLabel());
+        await clickOn(buttonWithText('Stop and restart'));
+        await until(() => asked === 1);
+        await until(() => !everything().includes('Stop using this computer as a machine?'));
+        expect(order).toEqual([]);
     });
 
     test('an account that refuses keeps the question open and stops nothing', async () => {

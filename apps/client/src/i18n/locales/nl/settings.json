@@ -632,7 +632,7 @@
         },
         "views": {
             "label": "Weergaven",
-            "description": "Canvassen, tekeningen en browserpagina's."
+            "description": "Canvassen, tekeningen, browserpagina's en Ruimte vastleggen."
         },
         "files": {
             "label": "Bestanden en Git",
@@ -752,6 +752,45 @@
             "swipe": {
                 "label": "Vegen tussen pagina's",
                 "description": "Veeg met twee vingers op het trackpad om terug of vooruit te gaan. Pagina's die zijwaarts scrollen houden het gebaar."
+            }
+        },
+        "capture": {
+            "title": "Opnemen",
+            "opensOn": {
+                "label": "Openen met",
+                "description": "Waarmee de opnameknop in de werkbalk begint.",
+                "options": {
+                    "last": "Laatst gebruikt",
+                    "video": "Opname",
+                    "screenshot": "Screenshot"
+                }
+            },
+            "folder": {
+                "label": "Opslaan in",
+                "description": "De map voor opnamen en screenshots. Ruimte gebruikt Downloads zolang een map die je koos ontbreekt.",
+                "choose": "Kiezen…",
+                "reset": "Herstellen",
+                "failed": "Map wijzigen lukte niet"
+            },
+            "fps": {
+                "label": "Beelden per seconde",
+                "description": "60 toont beweging zoals die ging. 24 en 30 geven kleinere bestanden."
+            },
+            "pointer": {
+                "label": "Aanwijzer tonen",
+                "description": "Tekent de muisaanwijzer in een opname."
+            },
+            "scale": {
+                "label": "Formaat",
+                "description": "Schermpixels zijn zo scherp als je scherm. Standaard geeft kleinere bestanden, die zachter ogen op een scherm met hoge resolutie.",
+                "options": {
+                    "screen": "Schermpixels",
+                    "standard": "Standaard"
+                }
+            },
+            "copyAfter": {
+                "label": "Kopiëren na afloop",
+                "description": "Zet een afgeronde opname of screenshot op het klembord, klaar om in een chat te plakken. Ruimte slaat het bestand hoe dan ook op."
             }
         }
     },

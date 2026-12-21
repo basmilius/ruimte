@@ -3,6 +3,7 @@ import { onClientActionLoadError } from '@/action-port/client-action-loader';
 import { startBreakReminder } from '@/attention/break-reminder';
 import { startAgentNotifications } from '@/attention/notifications';
 import { startPageHolds } from '@/browser/page-hold';
+import { startCaptureControls } from '@/capture/controls';
 import { startProjectList } from '@/clients/project/list';
 import { exposeTerminalTestHooks } from '@/clients/terminal/registry';
 import { startComputerWatch } from '@/computer/watch';
@@ -36,6 +37,7 @@ import { usePalette } from '@/state/palette';
 import { startSnoozeClock } from '@/state/snooze';
 import { useTheme } from '@/state/theme';
 import { startWaitingSinceWatch } from '@/state/waiting';
+import { IS_STATION } from '@/station';
 import { refuseStrayDrops } from '@/surface/canvas/drop';
 import { startTaskWatch } from '@/tasks/watch';
 import { startTelemetry } from '@/telemetry/report';
@@ -89,6 +91,20 @@ function followThemeInShell(): () => void {
         offTheme();
         offPalette();
     };
+}
+
+/*
+ * The recorder, the sources and the output of a window with a shell, decided once at boot since the shell
+ * never changes under a window. A chunk of its own, so the start screen does not carry the encoder.
+ */
+function startCapture(): Promise<unknown> | null {
+    if (IS_STATION || desktop() === null) {
+        return null;
+    }
+
+    return import('@/capture/install')
+        .then(({ installCaptureServices }) => installCaptureServices())
+        .catch((error: unknown) => console.warn('[capture] the recorder did not load', error));
 }
 
 /* The desktop app carries its own chunks, so one failing there is no deploy, and a reload would only drop every page. */
@@ -162,6 +178,9 @@ export const STEPS: readonly Step[] = [
     { name: 'showView', start: startShowViewWatch },
     { name: 'agentProjects', start: startAgentProjectWatch },
     { name: 'pageHolds', start: startPageHolds },
+    { name: 'capture', start: startCapture },
+    // With the window rather than its workspace: a recording of the window goes on when its project closes.
+    { name: 'captureControls', start: startCaptureControls },
     { name: 'animations', start: () => syncAnimations(['status-pulse']) },
     { name: 'keepAwake', start: () => startKeepAwake() },
     { name: 'keepAwakeMove', start: () => startKeepAwakeMove() },
