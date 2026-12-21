@@ -12,7 +12,7 @@ interface LaunchesDeps {
 
 /*
  * Every request here comes from a client, so it speaks for a person: a start may approve, a stop may force, and any
- * client the machine let in may answer a card. The iPhone app shows no cards yet and asks with its own start's `approve`.
+ * client the machine let in may answer a card.
  */
 export function launchesArea(deps: LaunchesDeps): Area {
     const { store, runner, approvals } = deps;

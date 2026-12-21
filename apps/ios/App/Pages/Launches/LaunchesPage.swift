@@ -36,6 +36,7 @@ struct LaunchesPage: View {
             if let problem = store.problem {
                 Label(problem, lucideIcon: "triangle-alert").foregroundStyle(MobileStyle.statusError)
             }
+            cardsSection
             content
         }
         .navigationTitle("Launches")
@@ -89,6 +90,24 @@ struct LaunchesPage: View {
                 launch.shared
                     ? "It goes from the project file, for everyone who shares the project."
                     : "It goes from the launches only you have on this machine.")
+        }
+    }
+
+    /// A card no row leads to otherwise: a launch that runs and waits to restart shows as running.
+    @ViewBuilder private var cardsSection: some View {
+        if !store.projectCards.isEmpty {
+            MobileSection("Needs you") {
+                ForEach(store.projectCards) { card in
+                    HStack(spacing: 12) {
+                        LaunchStatusIcon(phase: .held)
+                        Text(card.heading).frame(maxWidth: .infinity, alignment: .leading)
+                        Button("Review") { store.ask = .card(card) }
+                            .buttonStyle(.mobileCapsuleSmallProminent)
+                            .accessibilityLabel("Review \(card.name)")
+                    }
+                    .frame(minHeight: 48)
+                }
+            }
         }
     }
 
@@ -334,8 +353,19 @@ struct LaunchAskModifier: ViewModifier {
         return nil
     }
 
+    private var card: LaunchApproval? {
+        if case .card(let card) = store.ask { card } else { nil }
+    }
+
     func body(content: Content) -> some View {
         content
+            .mobileSheet(
+                item: Binding(
+                    get: { card },
+                    set: { if $0 == nil, card != nil { store.ask = nil } })
+            ) { card in
+                LaunchCardSheet(store: store, card: card)
+            }
             .mobileSheet(
                 isPresented: Binding(
                     get: { if case .held = store.ask { true } else { false } },
@@ -375,6 +405,118 @@ struct LaunchAskModifier: ViewModifier {
     }
 }
 
+/// The card of a held start. Closing it without an answer leaves the card, under Needs you on the Launches page.
+struct LaunchCardSheet: View {
+    let store: ProjectLaunches
+    let card: LaunchApproval
+
+    var body: some View {
+        let current = store.current(card)
+        let shown = current ?? card
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: MobileSpacing.medium) {
+                    Text(shown.heading).font(.headline).foregroundStyle(MobileStyle.text)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityAddTraits(.isHeader)
+                    LaunchCardDetails(card: shown)
+                    if current == nil {
+                        Text("This card is gone or was answered elsewhere.")
+                            .font(.footnote).foregroundStyle(MobileStyle.statusNeedsYou)
+                    }
+                    VStack(spacing: MobileSpacing.small) {
+                        Button(shown.confirmLabel) {
+                            store.ask = nil
+                            Task { await store.approve(shown) }
+                        }
+                        .buttonStyle(MobileCapsuleButtonStyle(prominent: true, size: .large))
+                        .disabled(current?.changed != false)
+                        Button("Not now") {
+                            store.ask = nil
+                            Task { await store.decline(shown) }
+                        }
+                        .buttonStyle(MobileCapsuleButtonStyle(size: .large))
+                        .disabled(current == nil)
+                    }
+                    .padding(.top, MobileSpacing.xSmall)
+                }
+                .padding(.horizontal, MobileSpacing.large)
+                .padding(.bottom, MobileSpacing.large)
+            }
+            .navigationTitle("Approve launch")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) { CloseButton { store.ask = nil } }
+            }
+        }
+        .presentationDetents([.medium, .large])
+    }
+}
+
+extension LaunchApproval {
+    var confirmLabel: String {
+        restart ? String(localized: "Approve and restart") : String(localized: "Approve and start")
+    }
+}
+
+/// What a yes on a card covers, and whether it still stands.
+struct LaunchCardDetails: View {
+    let card: LaunchApproval
+
+    var body: some View {
+        let name = VisibleText.of(card.name)
+        VStack(alignment: .leading, spacing: MobileSpacing.small) {
+            Text(
+                card.isGroup
+                    ? "\(name) starts these once you approve them:" : "It runs only once you approve it:"
+            )
+            .font(.footnote).foregroundStyle(MobileStyle.text)
+            LaunchHeldCommands(held: card.held, named: card.isGroup)
+            if card.changed {
+                Text("\(name) changed since this card asked. Start it again to see what it runs now.")
+                    .font(.caption).foregroundStyle(MobileStyle.statusNeedsYou)
+            } else {
+                Text("A change to a command, folder or variable asks again.")
+                    .font(.caption).foregroundStyle(MobileStyle.muted)
+            }
+        }
+        .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+/// Every launch an approval covers with its folder, command and variables, with nothing in them that hides what runs.
+struct LaunchHeldCommands: View {
+    let held: [LaunchHeld]
+    var named = false
+
+    var body: some View {
+        ForEach(held) { entry in
+            VStack(alignment: .leading, spacing: 4) {
+                if named {
+                    Text(verbatim: VisibleText.of(entry.label)).font(.caption).foregroundStyle(MobileStyle.muted)
+                }
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(verbatim: VisibleText.of(entry.cwd)).foregroundStyle(MobileStyle.muted)
+                    Text(verbatim: "$ \(VisibleText.of(entry.command))")
+                    ForEach((entry.env ?? [:]).sorted { $0.key < $1.key }, id: \.key) { variable in
+                        Text(verbatim: "\(VisibleText.of(variable.key))=\(Self.value(variable.value))")
+                    }
+                }
+                .font(.footnote.monospaced())
+                .textSelection(.enabled)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(14)
+                .background(MobileStyle.fill, in: RoundedRectangle(cornerRadius: MobileMetrics.tileRadius))
+            }
+        }
+    }
+
+    private static func value(_ value: String) -> String {
+        value == LaunchHeld.secretReference
+            ? String(localized: "Secret, kept on this machine") : VisibleText.of(value)
+    }
+}
+
 /// What a launch would run here, whole: every variable, the folder and the command, since the approval covers all
 /// three and a change to any of them asks again.
 struct LaunchApprovalSheet: View {
@@ -390,20 +532,7 @@ struct LaunchApprovalSheet: View {
                         .font(.subheadline)
                         .foregroundStyle(MobileStyle.muted)
                         .fixedSize(horizontal: false, vertical: true)
-                    ForEach(held) { entry in
-                        VStack(alignment: .leading, spacing: 3) {
-                            Text(verbatim: entry.cwd)
-                            Text(verbatim: "$ \(entry.command)")
-                            ForEach((entry.env ?? [:]).sorted { $0.key < $1.key }, id: \.key) { variable in
-                                Text(verbatim: "\(variable.key)=\(variable.value)")
-                            }
-                        }
-                        .font(.footnote.monospaced())
-                        .textSelection(.enabled)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(14)
-                        .background(MobileStyle.fill, in: RoundedRectangle(cornerRadius: MobileMetrics.tileRadius))
-                    }
+                    LaunchHeldCommands(held: held)
                     VStack(spacing: MobileSpacing.small) {
                         Button("Launch", action: onApprove)
                             .buttonStyle(MobileCapsuleButtonStyle(prominent: true, size: .large))

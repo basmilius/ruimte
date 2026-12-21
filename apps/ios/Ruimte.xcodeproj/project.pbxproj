@@ -188,6 +188,7 @@
 		4AE507512E4729CB64C4C9C2 /* UiNode.swift in Sources */ = {isa = PBXBuildFile; fileRef = 08529C872DCA3316BA11C0B8 /* UiNode.swift */; };
 		4B24983BBCA17EA6F22632D7 /* MachineIconState.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0E13420E1D28A681FA26B33B /* MachineIconState.swift */; };
 		4BCC0277359FFEEDEF4995E2 /* MachineIdentitySheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = C79EE3745DD51F5657919C72 /* MachineIdentitySheet.swift */; };
+		4C3341C5A2B8B0A1DD4314EF /* VisibleText.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8BFCF0F160A943227606FBC2 /* VisibleText.swift */; };
 		4C5C205BAEDEF0AC1865D2A3 /* LaunchesPage.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9DA742A0FF7D17442D13EE4F /* LaunchesPage.swift */; };
 		4CC6342774BC9BB612382475 /* VoiceCoordinatorTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2D13983F349B623F11B9F14E /* VoiceCoordinatorTests.swift */; };
 		4E0DAF34126168F83F9DA9A4 /* DesignScripts.swift in Sources */ = {isa = PBXBuildFile; fileRef = AB9FE9579BEA2554FF5CD852 /* DesignScripts.swift */; };
@@ -984,6 +985,7 @@
 		8ABABCDEEE659AD8B4D227A8 /* ProjectArtworkTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProjectArtworkTests.swift; sourceTree = "<group>"; };
 		8B642891456066D415114B58 /* FileAudioPlayer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FileAudioPlayer.swift; sourceTree = "<group>"; };
 		8BC7EEB4644997BC2EAB10D4 /* ChatLimits.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatLimits.swift; sourceTree = "<group>"; };
+		8BFCF0F160A943227606FBC2 /* VisibleText.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VisibleText.swift; sourceTree = "<group>"; };
 		8CAC77628D27B78B199B1C98 /* ruimte-string-rise.wav */ = {isa = PBXFileReference; lastKnownFileType = audio.wav; path = "ruimte-string-rise.wav"; sourceTree = "<group>"; };
 		8CD1F877F86D4A5649A9F58B /* RuimteVoice */ = {isa = PBXFileReference; lastKnownFileType = folder; name = RuimteVoice; path = Packages/RuimteVoice; sourceTree = SOURCE_ROOT; };
 		8D3D1432370C3B5FE5C56D58 /* AdecorePortTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AdecorePortTests.swift; sourceTree = "<group>"; };
@@ -1407,6 +1409,7 @@
 				7B9D2F7B581C924224681BA8 /* LaunchPath.swift */,
 				B54E0CEF22E8C588624D00B0 /* ProjectLaunches.swift */,
 				F4E0A56C099A54C1CA5FCB08 /* Slug.swift */,
+				8BFCF0F160A943227606FBC2 /* VisibleText.swift */,
 			);
 			path = Launches;
 			sourceTree = "<group>";
@@ -3005,6 +3008,7 @@
 				C0CA3D47E2360170B98EBE40 /* UsageWidgetRecorder.swift in Sources */,
 				0C50DA276AE717B500B6D27B /* ViewIconPicker.swift in Sources */,
 				1D6CEEA1B77289B22B60489B /* ViewSettingsSheet.swift in Sources */,
+				4C3341C5A2B8B0A1DD4314EF /* VisibleText.swift in Sources */,
 				A47BC0450085F4C6A03CF8B1 /* VoiceCoordinator.swift in Sources */,
 				AC1DE71C2AD27155DC6C07AF /* VoiceLiveActivity.swift in Sources */,
 				CA3626444021902912121783 /* VoiceLiveIntents.swift in Sources */,

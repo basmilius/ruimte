@@ -572,6 +572,10 @@ const typedRoots: [name: string, source: string, path: (string | number)[], keep
     ['LaunchStartResult', 'request.launch.start.result', []],
     ['LaunchHeld', 'request.launch.start.result', ['properties', 'held', 'items']],
     ['LaunchBusy', 'request.launch.start.result', ['properties', 'busy']],
+    // The cards are read one by one, so a card of a newer machine this app cannot read stays out alone.
+    ['LaunchApprovals', 'event.launch.approvals', [], ['approvals']],
+    ['LaunchApproval', 'event.launch.approvals', ['properties', 'approvals', 'items']],
+    ['LaunchApproveResult', 'request.launch.approve.result', []],
     ['LaunchesDetectResult', 'request.launches.detect.result', []],
     ['LaunchSuggestion', 'request.launches.detect.result', ['properties', 'suggestions', 'items']],
     ['LaunchConfig', 'request.launches.detect.result', ['properties', 'suggestions', 'items', 'properties', 'launch']],

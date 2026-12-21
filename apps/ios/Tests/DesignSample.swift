@@ -183,7 +183,8 @@ import RuimtePulsar
     ]
 
     /// The shells of dev and of release-check on Main still run; the one of ios build ended.
-    private static let ruimteSessions: [JSONValue] = [("dev", false), ("ios-build", true), ("release-check", false)].map {
+    private static let ruimteSessions: [JSONValue] = [("dev", false), ("ios-build", true), ("release-check", false)].map
+    {
         id, exited in
         .object([
             "sessionId": .string(id), "cwd": .string(ruimteFolder), "pid": .number(100), "cols": .number(80),
@@ -245,7 +246,8 @@ import RuimtePulsar
         return rows.map { row in
             .object([
                 "projectId": .string("ruimte"), "launchId": .string(row.id), "sessionId": .string("launch-\(row.id)"),
-                "kind": .string(row.kind), "state": .string(row.state), "exitCode": row.exit.map { .number($0) } ?? .null,
+                "kind": .string(row.kind), "state": .string(row.state),
+                "exitCode": row.exit.map { .number($0) } ?? .null,
                 "startedAt": .number(now - row.minutes * minute),
                 "endedAt": row.state == "exited" ? .number(now - row.minutes * minute + 10_000) : .null,
                 "port": row.id == "dev" ? .number(5173) : .null,
@@ -358,8 +360,11 @@ import RuimtePulsar
         case .chatAttach:
             return thread(payload.text("chatId"))
         case .launchesRead where payload.text("projectId") == "ruimte":
-            return .object(["rev": .number(1), "launches": .array(launches), "approved": .array(
-                ["dev", "docs", "migrate", "ios-build", "everything"].map { .string($0) })])
+            return .object([
+                "rev": .number(1), "launches": .array(launches),
+                "approved": .array(
+                    ["dev", "docs", "migrate", "ios-build", "everything"].map { .string($0) }),
+            ])
         case .launchList:
             return .object(["launches": .array(launchStatuses)])
         case .gitCapabilities:
@@ -375,7 +380,9 @@ import RuimtePulsar
                 return .object(fields)
             }
             func section(_ id: String, _ title: String, _ items: [JSONValue]) -> JSONValue {
-                .object(["type": .string("section"), "id": .string(id), "title": .string(title), "items": .array(items)])
+                .object([
+                    "type": .string("section"), "id": .string(id), "title": .string(title), "items": .array(items),
+                ])
             }
             func plan(_ id: String, _ title: String, created: String, _ items: [JSONValue]) -> JSONValue {
                 .object([
@@ -623,8 +630,8 @@ import RuimtePulsar
                     "files": .array([]), "truncated": .bool(false), "live": .bool(true),
                 ])
             case .skillList: .object(["skills": .array([])])
-            case .chatProposals, .gitMergeProposals, .tunnelProposals, .secretRequests:
-                .object(["proposals": .array([]), "requests": .array([])])
+            case .chatProposals, .gitMergeProposals, .tunnelProposals, .secretRequests, .launchApprovals:
+                .object(["proposals": .array([]), "requests": .array([]), "approvals": .array([])])
             default: nil
             }
         }

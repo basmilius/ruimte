@@ -1,6 +1,16 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "%@ changed since this card asked. Start it again to see what it runs now." : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ is veranderd sinds deze kaart het vroeg. Start het opnieuw om te zien wat het nu draait."
+          }
+        }
+      }
+    },
     "%@ name" : {
       "comment" : "Placeholder of a new view's name; %@ is its kind, such as Canvas",
       "localizations" : {
@@ -75,6 +85,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%1$@ laat je apparaten zijn sites niet openen. Ga in Ruimte op %2$@ naar Instellingen, Account, kies de machine en zet Je apparaten sites hier laten openen aan."
+          }
+        }
+      }
+    },
+    "%@ starts these once you approve them:" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ start deze zodra je ze goedkeurt:"
           }
         }
       }
@@ -393,6 +413,16 @@
         }
       }
     },
+    "A change to a command, folder or variable asks again." : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Een wijziging van een commando, map of variabele vraagt het opnieuw."
+          }
+        }
+      }
+    },
     "A notification when an agent asks something, and a Live Activity while agents work. Quiet while you sit at your Mac." : {
       "localizations" : {
         "en" : {
@@ -628,6 +658,46 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "App"
+          }
+        }
+      }
+    },
+    "Approve and restart" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Goedkeuren en herstarten"
+          }
+        }
+      }
+    },
+    "Approve and start" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Goedkeuren en starten"
+          }
+        }
+      }
+    },
+    "Approve launch" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Launch goedkeuren"
+          }
+        }
+      }
+    },
+    "Approving…" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Goedkeuren…"
           }
         }
       }
@@ -1000,6 +1070,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Kosten in %@"
+          }
+        }
+      }
+    },
+    "Could not ask to launch %@. Too many approvals are waiting on this machine. Answer one first." : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kon niet vragen om %@ te starten. Er wachten te veel goedkeuringen op deze machine. Beantwoord er eerst een."
           }
         }
       }
@@ -1392,6 +1472,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Hij draait dan niet meer op %@. Wat hij opleverde blijft in Output."
+          }
+        }
+      }
+    },
+    "It runs only once you approve it:" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Het draait pas als je het goedkeurt:"
           }
         }
       }
@@ -2514,6 +2604,16 @@
         }
       }
     },
+    "Review %@" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ bekijken"
+          }
+        }
+      }
+    },
     "Review changes" : {
       "localizations" : {
         "en" : {
@@ -2576,6 +2676,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Routine · %@"
+          }
+        }
+      }
+    },
+    "Run %@ on this machine?" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ op deze machine draaien?"
           }
         }
       }
@@ -2723,6 +2833,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Views en nodes zoeken"
+          }
+        }
+      }
+    },
+    "Secret, kept on this machine" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Secret, bewaard op deze machine"
           }
         }
       }
@@ -3102,6 +3222,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Dit kan niet ongedaan worden gemaakt."
+          }
+        }
+      }
+    },
+    "This card is gone or was answered elsewhere." : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Deze kaart is weg of elders beantwoord."
           }
         }
       }

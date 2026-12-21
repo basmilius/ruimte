@@ -1390,6 +1390,44 @@
       "cwd": "/work/up"
     }
   ],
+  "visibleText": [
+    {
+      "text": "bun run dev",
+      "visible": "bun run dev"
+    },
+    {
+      "text": "tab\tand\nnewline",
+      "visible": "tab\tand\nnewline"
+    },
+    {
+      "text": "safe\r\nrm -rf ~",
+      "visible": "safe␍\nrm -rf ~"
+    },
+    {
+      "text": "\u0000\u001b[2K",
+      "visible": "␀␛[2K␡<U+0085>"
+    },
+    {
+      "text": "a‮b⁦c​d‍e﻿f",
+      "visible": "a<U+202E>b<U+2066>c<U+200B>d<U+200D>e<U+FEFF>f"
+    },
+    {
+      "text": "line paragraph end",
+      "visible": "line<U+2028>paragraph<U+2029>end"
+    },
+    {
+      "text": "hangulㅤfillerᅟ͏",
+      "visible": "hangul<U+3164>filler<U+115F><U+034F>"
+    },
+    {
+      "text": "variation️ tag󠁁",
+      "visible": "variation<U+FE0F> tag<U+E0041>"
+    },
+    {
+      "text": "nbsp stays, é and 🚀 too",
+      "visible": "nbsp stays, é and 🚀 too"
+    }
+  ],
   "launchGap": [
     {
       "launch": {

@@ -504,7 +504,7 @@ export class LaunchApprovalRequests implements LaunchHolds {
     }
 
     /*
-     * A person starts the launch with an `approve` of its own, as the iPhone app does, while its card stands. The card
+     * A person starts the launch with an `approve` of its own, as a client from before the cards does, while its card stands. The card
      * waits for how that start goes and tells its chats that, or the approval would read as one that started nothing.
      */
     answeredByStart(projectId: string, launchId: string, members: readonly ResolvedLaunch[]): StartAnswered | null {

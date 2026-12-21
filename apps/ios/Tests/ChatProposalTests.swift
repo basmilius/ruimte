@@ -197,7 +197,8 @@ final class ChatProposalTests: XCTestCase {
 
     func testAnOlderMachineThatRefusesTheConfirmSaysWhere() async throws {
         let machine = ProposalMachine(answering: [.tunnelProposalConfirm])
-        machine.failure = MachineClientError.server(code: "forbidden", message: "Only a person on this machine may ask this")
+        machine.failure = MachineClientError.server(
+            code: "forbidden", message: "Only a person on this machine may ask this")
         let tunnelCard = try card(tunnel("t1"))
         let answers = ChatProposalAnswers()
         answers.update([tunnelCard])
@@ -209,7 +210,9 @@ final class ChatProposalTests: XCTestCase {
         XCTAssertEqual(answers.cards, [tunnelCard])
     }
 
-    private func merge(_ id: String, strategy: String = "merge", stale: Bool = false, createdAt: Double = 3) -> JSONValue {
+    private func merge(_ id: String, strategy: String = "merge", stale: Bool = false, createdAt: Double = 3)
+        -> JSONValue
+    {
         .object([
             "proposalId": .string(id), "chatId": .string("chat"), "branch": .string("lexer"), "into": .string("main"),
             "target": .string("/Users/person/repo"), "strategy": .string(strategy),
@@ -250,10 +253,12 @@ final class ChatProposalTests: XCTestCase {
         XCTAssertEqual(cards.map(\.id), ["merge:m1"], "a strategy this app cannot name stays out")
         let card = try XCTUnwrap(cards.first)
         XCTAssertEqual(card.heading, "Merge lexer into main")
-        XCTAssertEqual(card.actions(answers: machine.answers), ChatProposalActions(declines: true, confirms: true, note: nil))
+        XCTAssertEqual(
+            card.actions(answers: machine.answers), ChatProposalActions(declines: true, confirms: true, note: nil))
 
         let stale = try XCTUnwrap(ChatProposal(merge: merge("m3", stale: true).decoded(as: MergeProposal.self)))
-        XCTAssertEqual(stale.actions(answers: machine.answers), ChatProposalActions(declines: true, confirms: false, note: nil))
+        XCTAssertEqual(
+            stale.actions(answers: machine.answers), ChatProposalActions(declines: true, confirms: false, note: nil))
 
         let answers = ChatProposalAnswers()
         answers.update(cards)
@@ -262,6 +267,47 @@ final class ChatProposalTests: XCTestCase {
         XCTAssertEqual(machine.sent.last?.0, .gitMergeProposalConfirm)
         XCTAssertEqual(machine.sent.last?.1, .object(["proposalId": .string("m1")]))
         XCTAssertTrue(answers.cards.isEmpty)
+    }
+
+    func testALaunchCardStandsUnderItsChatAndTheYesSendsItsId() async throws {
+        func launch(_ id: String, chat: String?, restart: Bool = false, changed: Bool = false) -> JSONValue {
+            var card: [String: JSONValue] = [
+                "requestId": .string(id), "projectId": .string("p"), "launchId": .string("dev"),
+                "name": .string("dev\u{202e}"), "held": .array([]), "restart": .bool(restart),
+                "changed": .bool(changed), "createdAt": .number(1), "expiresAt": .number(2),
+            ]
+            if let chat { card["chatId"] = .string(chat) }
+            return .object(card)
+        }
+        let machine = ProposalMachine(answering: [.launchApprove, .launchDecline])
+        machine.replies[.launchApprove] = .object(["accepted": .bool(true)])
+        let store = ProposalStore(client: machine)
+        store.setLaunches(
+            LaunchApprovals(
+                approvals: .array([
+                    launch("l1", chat: "chat", restart: true), launch("l2", chat: "chat", changed: true),
+                    launch("l3", chat: nil),
+                ])))
+
+        let cards = store.cards(for: "chat")
+        XCTAssertEqual(cards.map(\.id), ["launch:l1", "launch:l2"])
+        XCTAssertEqual(store.launchCards(ofProject: "p").map(\.requestId), ["l3"])
+        let card = try XCTUnwrap(cards.first)
+        XCTAssertEqual(card.heading, "Run dev<U+202E> on this machine?")
+        XCTAssertEqual(card.label(.confirm, sending: false), "Approve and restart")
+        XCTAssertEqual(
+            card.actions(answers: machine.answers), ChatProposalActions(declines: true, confirms: true, note: nil))
+        XCTAssertEqual(
+            cards.last?.actions(answers: machine.answers),
+            ChatProposalActions(declines: true, confirms: false, note: nil))
+
+        let answers = ChatProposalAnswers()
+        answers.update(cards)
+        let reply = await answers.answer(card, .confirm, client: machine)
+        XCTAssertNotNil(reply)
+        XCTAssertEqual(machine.sent.last?.0, .launchApprove)
+        XCTAssertEqual(machine.sent.last?.1, .object(["requestId": .string("l1")]))
+        XCTAssertEqual(answers.cards.map(\.id), ["launch:l2"])
     }
 
     func testHeadingsFollowTheChange() throws {
