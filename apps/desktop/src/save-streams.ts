@@ -1,6 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { constants } from 'node:fs';
-import { copyFile, link, open, rename, rm, type FileHandle } from 'node:fs/promises';
+import { link, open, rename, rm, type FileHandle } from 'node:fs/promises';
 import { basename, dirname, extname, join } from 'node:path';
 
 /* Four times the largest piece of a `bytes.read`, so a page cannot hand the main process a whole file at once. */
@@ -54,16 +53,30 @@ function errorCode(error: unknown): unknown {
     return typeof error === 'object' && error !== null && 'code' in error ? error.code : undefined;
 }
 
-/* A hard link is atomic and exclusive; a disk without links (FAT, some network shares) gets an exclusive copy. */
-async function placeExclusive(from: string, to: string): Promise<void> {
+/*
+ * A hard link is atomic and exclusive. A disk without links (FAT, some network shares) gets the name
+ * claimed with an empty file first, which the finished one then replaces, so a half file never shows.
+ */
+export async function placeExclusive(from: string, to: string, hardLink: PlaceExclusive = link): Promise<void> {
     try {
-        await link(from, to);
+        await hardLink(from, to);
+
+        return;
     } catch (error) {
         if (errorCode(error) === 'EEXIST') {
             throw error;
         }
+    }
 
-        await copyFile(from, to, constants.COPYFILE_EXCL);
+    const claim = await open(to, 'wx');
+
+    try {
+        await claim.close();
+        await rename(from, to);
+    } catch (error) {
+        await rm(to, { force: true }).catch(reportDiscardFailure);
+
+        throw error;
     }
 }
 
@@ -148,7 +161,7 @@ export class SaveStreams {
     private readonly create: (path: string) => Promise<SaveFile>;
     private readonly place: PlaceExclusive;
 
-    constructor(create: (path: string) => Promise<SaveFile> = (path) => open(path, 'wx'), place: PlaceExclusive = placeExclusive) {
+    constructor(create: (path: string) => Promise<SaveFile> = (path) => open(path, 'wx'), place: PlaceExclusive = (from, to) => placeExclusive(from, to)) {
         this.create = create;
         this.place = place;
     }

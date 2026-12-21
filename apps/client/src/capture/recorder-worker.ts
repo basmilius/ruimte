@@ -1,4 +1,4 @@
-import type { CaptureSize } from '@/canvas-model/capture-size';
+import type { CaptureSize } from '@/capture/capture-size';
 import { KEY_FRAME_SECONDS } from './encoding';
 import { FRAME_BORDER } from './paint';
 import { drawPointer, type PointerContext } from './pointer-sprites';

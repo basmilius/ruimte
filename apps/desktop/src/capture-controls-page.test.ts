@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { controlsPageHtml, controlsWords, formatElapsed, parseControlsState } from './capture-controls-page';
+import { CONTROLS_COLORS, controlsPageHtml, controlsWords, formatElapsed, parseControlsState } from './capture-controls-page';
 
 describe('formatElapsed', () => {
     test('reads as a timer', () => {
@@ -31,6 +31,22 @@ describe('parseControlsState', () => {
             { startedAt: 1 }
         ]) {
             expect(parseControlsState(value)).toBeNull();
+        }
+    });
+});
+
+describe('CONTROLS_COLORS', () => {
+    test('are the tokens of the interface in both themes', async () => {
+        const css = await Bun.file(Bun.resolveSync('@adecore/ui/theme.css', import.meta.dir)).text();
+        const [light = '', dark = ''] = css.split('\n[data-theme="dark"] {');
+
+        for (const [theme, rules] of [
+            ['light', light],
+            ['dark', dark]
+        ] as const) {
+            for (const [name, value] of Object.entries(CONTROLS_COLORS[theme])) {
+                expect(rules).toContain(`\n    --${name}: ${value};`);
+            }
         }
     });
 });

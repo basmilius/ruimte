@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { captureFrameSize } from '@/canvas-model/capture-size';
+import { captureFrameSize } from '@/capture/capture-size';
 import { avcCodecsFor, bitrateFor, chooseEncoderConfig, encoderConfigs } from './encoding';
 
 const HD = captureFrameSize(960, 540, 2);

@@ -13,6 +13,37 @@ export const CONTROLS_STOP_CHANNEL = 'capture-controls:press-stop';
 export const CONTROLS_WIDTH = 248;
 export const CONTROLS_HEIGHT = 44;
 
+/*
+ * The tokens of `@adecore/ui/theme.css` this page draws with, since a `data:` document loads no
+ * stylesheet; a test holds them equal. The shell sets the app's theme as `prefers-color-scheme`.
+ */
+export const CONTROLS_COLORS = {
+    light: {
+        'surface-raised': '#ffffff',
+        'surface-hover': '#f3f3f5',
+        'surface-active': '#dcdce2',
+        border: 'rgb(0 0 0 / 0.11)',
+        text: '#18181b',
+        'text-muted': '#6f6f78',
+        'status-error': '#b91c1c'
+    },
+    dark: {
+        'surface-raised': '#18181c',
+        'surface-hover': '#202024',
+        'surface-active': '#28282e',
+        border: 'rgb(255 255 255 / 0.07)',
+        text: '#ececf1',
+        'text-muted': '#9a9aa6',
+        'status-error': '#f87171'
+    }
+} as const;
+
+function colorVariables(colors: Readonly<Record<string, string>>): string {
+    return Object.entries(colors)
+        .map(([name, value]) => `--${name}: ${value};`)
+        .join(' ');
+}
+
 /* As long as the controls show; the client names the view or node, which is never longer than this is wide. */
 const LABEL_MAX = 200;
 
@@ -69,14 +100,16 @@ export function controlsPageHtml(words: ControlsWords): string {
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">
 <title>${escapeHtml(words.title)}</title>
 <style>
-html, body { margin: 0; height: 100%; overflow: hidden; background: #1b1b1f; color: #ececf1; font: 13px/1 system-ui, -apple-system, sans-serif; user-select: none; cursor: default; }
-body { display: flex; align-items: center; gap: 8px; padding: 0 6px 0 12px; box-sizing: border-box; -webkit-app-region: drag; border: 1px solid #2e2e35; border-radius: 10px; }
-#dot { width: 8px; height: 8px; border-radius: 50%; background: #ef4444; flex: none; }
+:root { color-scheme: light dark; ${colorVariables(CONTROLS_COLORS.light)} }
+@media (prefers-color-scheme: dark) { :root { ${colorVariables(CONTROLS_COLORS.dark)} } }
+html, body { margin: 0; height: 100%; overflow: hidden; background: var(--surface-raised); color: var(--text); font: 14px/20px system-ui, -apple-system, sans-serif; user-select: none; cursor: default; }
+body { display: flex; align-items: center; gap: 8px; padding: 0 6px 0 12px; box-sizing: border-box; -webkit-app-region: drag; border: 1px solid var(--border); border-radius: 10px; }
+#dot { width: 8px; height: 8px; border-radius: 50%; background: var(--status-error); flex: none; }
 #time { font-variant-numeric: tabular-nums; flex: none; }
-#label { flex: 1; min-width: 0; color: #a1a1aa; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-#stop { -webkit-app-region: no-drag; flex: none; height: 30px; padding: 0 12px; border: 0; border-radius: 7px; background: #ef4444; color: #ffffff; font: inherit; font-weight: 600; cursor: pointer; }
-#stop:hover { background: #dc2626; }
-#stop:focus-visible { outline: 2px solid #ececf1; outline-offset: 2px; }
+#label { flex: 1; min-width: 0; color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#stop { -webkit-app-region: no-drag; flex: none; height: 30px; padding: 0 12px; border: 0; border-radius: 7px; background: var(--surface-hover); color: var(--text); font: inherit; font-weight: 600; cursor: pointer; }
+#stop:hover { background: var(--surface-active); }
+#stop:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
 </style>
 </head>
 <body>

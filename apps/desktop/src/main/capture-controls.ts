@@ -1,5 +1,6 @@
 import { join } from 'node:path';
 import {
+    CONTROLS_COLORS,
     CONTROLS_HEIGHT,
     CONTROLS_STATE_CHANNEL,
     CONTROLS_STOP_CHANNEL,
@@ -11,7 +12,7 @@ import {
 import { electron } from '../electron';
 import type { DesktopIpc } from './ipc';
 
-const { app, BrowserWindow, screen, session } = electron;
+const { app, BrowserWindow, nativeTheme, screen, session } = electron;
 
 /* In memory and of its own, so the controls' page shares nothing with the app or a guest and keeps nothing on disk. */
 const CONTROLS_PARTITION = 'ruimte-capture-controls';
@@ -80,7 +81,7 @@ export function installCaptureControls(ipc: DesktopIpc, options: CaptureControls
             alwaysOnTop: true,
             // The first click on the controls of an app in the back stops the recording, not only focuses the window.
             acceptFirstMouse: true,
-            backgroundColor: '#1b1b1f',
+            backgroundColor: CONTROLS_COLORS[nativeTheme.shouldUseDarkColors ? 'dark' : 'light']['surface-raised'],
             title: words.title,
             webPreferences: {
                 preload: join(options.here, 'capture-controls.cjs'),

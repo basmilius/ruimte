@@ -155,11 +155,31 @@ function installSaveStreams(ipc: DesktopIpc): void {
     const begin = createSaveDialog(streams);
     /*
      * A recording or a picture goes straight into Downloads, asking nobody where, so the page names only
-     * the file (`captureFileTarget`) and the shell publishes it under a free name. What a window wrote
-     * this way, by the ids of those saves, is the only thing it may show in the file manager.
+     * the file (`captureFileTarget`) and the shell publishes it under a free name. What a page wrote
+     * this way is the only thing it may show in the file manager, until it navigates or goes.
      */
-    const captures = new Map<string, number>();
-    const written = new Set<string>();
+    const captures = new Map<number, { saves: Set<string>; written: Set<string> }>();
+
+    const capturesOf = (contents: Electron.WebContents): { saves: Set<string>; written: Set<string> } => {
+        const known = captures.get(contents.id);
+
+        if (known !== undefined) {
+            return known;
+        }
+
+        const owner = contents.id;
+        const own = { saves: new Set<string>(), written: new Set<string>() };
+        captures.set(owner, own);
+
+        contents.on('did-navigate', () => {
+            own.saves.clear();
+            own.written.clear();
+        });
+
+        contents.once('destroyed', () => captures.delete(owner));
+
+        return own;
+    };
 
     ipc.handle('save-stream:begin', async (event, suggestedName: string, mime: string) => {
         const window = ipc.senderWindow(event);
@@ -168,26 +188,19 @@ function installSaveStreams(ipc: DesktopIpc): void {
     });
     ipc.handle('save-stream:write', (event, id: string, bytes: Uint8Array) => streams.write(event.sender.id, id, bytes));
     ipc.handle('save-stream:end', async (event, id: string) => {
-        const owner = event.sender.id;
-        const capture = captures.get(id) === owner;
-
-        const path = await streams.end(owner, id).finally(() => {
-            if (capture) {
-                captures.delete(id);
-            }
-        });
+        const own = captures.get(event.sender.id);
+        const capture = own?.saves.delete(id) === true;
+        const path = await streams.end(event.sender.id, id);
 
         if (capture) {
-            written.add(`${owner}:${path}`);
+            own.written.add(path);
         }
 
         return path;
     });
 
     ipc.handle('save-stream:abort', (event, id: string) => {
-        if (captures.get(id) === event.sender.id) {
-            captures.delete(id);
-        }
+        captures.get(event.sender.id)?.saves.delete(id);
 
         return streams.abort(event.sender.id, id);
     });
@@ -200,13 +213,13 @@ function installSaveStreams(ipc: DesktopIpc): void {
             throw new Error('Refused');
         }
 
-        captures.set(id, event.sender.id);
+        capturesOf(event.sender).saves.add(id);
 
         return id;
     });
 
     ipc.handle('capture:reveal', (event, path: unknown) => {
-        if (typeof path !== 'string' || !written.has(`${event.sender.id}:${path}`) || !existsSync(path)) {
+        if (typeof path !== 'string' || captures.get(event.sender.id)?.written.has(path) !== true || !existsSync(path)) {
             return false;
         }
 

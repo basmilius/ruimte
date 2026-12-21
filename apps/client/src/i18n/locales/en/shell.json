@@ -1527,6 +1527,8 @@
             "pictureFailed": "Could not take the picture",
             "recordFailed": "Could not start the recording",
             "saveFailed": "Could not save the recording",
+            "saveAsFailed": "Could not save a copy",
+            "showFailed": "Could not show the file",
             "endedBecause": "Recording stopped: {{reason}}",
             "lost": "Recording lost",
             "closeHeld": "A recording is still running",
@@ -1551,7 +1553,8 @@
             "refused": "The desktop app did not allow this recording. Try again.",
             "notDrawn": "The window was not drawn. Bring it to the front and try again.",
             "notKept": "Ruimte could not copy or save the picture.",
-            "notHeld": "Save as only works for the last picture or recording. You can copy this one from Downloads."
+            "notHeld": "Save as only works for the last picture or recording. You can copy this one from Downloads.",
+            "fileGone": "The file is no longer where Ruimte saved it."
         }
     }
 }

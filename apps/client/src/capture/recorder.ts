@@ -1,5 +1,5 @@
 import type { DesktopBridge } from '@ruimte/desktop-bridge';
-import { captureFrameSize } from '@/canvas-model/capture-size';
+import { captureFrameSize } from '@/capture/capture-size';
 import { desktop } from '@/desktop/bridge';
 import { captureFileName } from './capture-file';
 import { CaptureWriteAbandoned, forgetWritten, rememberWritten, writeCaptureFile } from './capture-output';

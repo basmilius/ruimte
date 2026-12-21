@@ -237,6 +237,24 @@ export function showUnsaved(recorder: CaptureRecorder, output: CaptureOutput): v
     });
 }
 
+async function showInFolder(reveal: (path: string) => Promise<boolean>, path: string): Promise<void> {
+    try {
+        if (!(await reveal(path))) {
+            throw new Error('capture-file-gone');
+        }
+    } catch (error) {
+        useToasts.getState().show({ kind: 'error', title: i18next.t('shell:capture.notice.showFailed'), description: captureErrorText(error) });
+    }
+}
+
+async function saveCopy(saveAs: (saved: SavedCapture) => Promise<void>, saved: SavedCapture): Promise<void> {
+    try {
+        await saveAs(saved);
+    } catch (error) {
+        useToasts.getState().show({ kind: 'error', title: i18next.t('shell:capture.notice.saveAsFailed'), description: captureErrorText(error) });
+    }
+}
+
 function showSaved(kind: CaptureKind, saved: SavedCapture, output: CaptureOutput, problem: string | null = null): void {
     if (kind === 'video') {
         if (saved.path === saidPath) {
@@ -257,10 +275,10 @@ function showSaved(kind: CaptureKind, saved: SavedCapture, output: CaptureOutput
             : [
                   {
                       label: i18next.t(bridge?.platform === 'darwin' ? 'shell:capture.notice.showInFinder' : 'shell:capture.notice.showInFolder'),
-                      run: () => void reveal(saved.path)
+                      run: () => void showInFolder(reveal, saved.path)
                   }
               ]),
-        ...(saveAs === undefined ? [] : [{ label: i18next.t('shell:capture.notice.saveAs'), run: () => void saveAs(saved) }])
+        ...(saveAs === undefined ? [] : [{ label: i18next.t('shell:capture.notice.saveAs'), run: () => void saveCopy(saveAs, saved) }])
     ];
 
     useToasts.getState().show({

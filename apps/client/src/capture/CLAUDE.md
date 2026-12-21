@@ -8,7 +8,7 @@ A picture or a recording a person takes of Ruimte itself: the whole window, one 
 - The first frames after a cut may still be the whole window. The worker holds back frames of another shape than the clip until one fits or `MISFIT_GRACE_MS` passed, so no clip opens on a flash of the window.
 - A source that ends by itself says why (`onEnded`: `gone` or `hidden`), and the recorder finishes, saves and says it (`source-gone`, `source-hidden`). A recording or an unsaved one holds the window's closing; the shell asks the person, since Electron drops a held close without a word.
 - A source is asked at twice the cadence and the recorder encodes on its own clock in a worker, with WebCodecs and Mediabunny into an MP4 with its index in front. `MediaRecorder` writes no duration into the file, so it is not used.
-- The size is fixed at the start with `captureFrameSize` (`canvas-model/capture-size.ts`): the source as laid out, before any canvas zoom, times the device pixel ratio, scaled down above 3840 by 2160 and padded to even sides. Canvas zoom never changes the size of a video.
+- The size is fixed at the start with `captureFrameSize` (`capture-size.ts`): the source as laid out, before any canvas zoom, times the device pixel ratio, scaled down above 3840 by 2160 and padded to even sides. Canvas zoom never changes the size of a video.
 - The recorder draws a pointer only when the frames do not already show Chromium's own (`pointerInFrames`), never a second one.
 - The controls of a running recording live in a window of the shell of their own, so a recording of this window never shows them.
 - Only a person starts a capture. No agent tool records, and there is no microphone; the microphone belongs to dictation and Voice.

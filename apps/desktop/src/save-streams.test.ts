@@ -3,7 +3,7 @@ import { EventEmitter } from 'node:events';
 import { link, mkdtemp, open, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { captureFileTarget, createSaveDialog, numberedName, SAVE_STREAM_PIECE_MAX, saveDialogFilters, SaveStreams } from './save-streams';
+import { captureFileTarget, createSaveDialog, numberedName, placeExclusive, SAVE_STREAM_PIECE_MAX, saveDialogFilters, SaveStreams } from './save-streams';
 
 const WINDOW = 1;
 const OTHER_WINDOW = 2;
@@ -268,6 +268,31 @@ describe('a recording or a picture saved into Downloads', () => {
 
         expect(await racing.end(WINDOW, id)).toBe(join(folder, 'clip 2.png'));
         expect(await readFile(target, 'utf8')).toBe('the other program');
+    });
+
+    describe('on a disk without hard links', () => {
+        const noLinks = async (): Promise<void> => {
+            throw Object.assign(new Error('Not supported'), { code: 'ENOTSUP' });
+        };
+
+        test('still lands under its name, and never over a file that is there', async () => {
+            const partial = join(folder, 'part');
+            const target = join(folder, 'clip.mp4');
+            await writeFile(partial, 'new');
+            await placeExclusive(partial, target, noLinks);
+
+            expect(await readFile(target, 'utf8')).toBe('new');
+
+            await writeFile(partial, 'newer');
+
+            await expect(placeExclusive(partial, target, noLinks)).rejects.toMatchObject({ code: 'EEXIST' });
+            expect(await readFile(target, 'utf8')).toBe('new');
+        });
+
+        test('leaves nothing under the name when the file cannot be placed', async () => {
+            await expect(placeExclusive(join(folder, 'missing'), join(folder, 'clip.mp4'), noLinks)).rejects.toMatchObject({ code: 'ENOENT' });
+            expect(await readdir(folder)).toEqual([]);
+        });
     });
 
     test('a failure other than a taken name ends the save and leaves no part behind', async () => {

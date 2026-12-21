@@ -1,5 +1,5 @@
 import { BufferTarget, EncodedPacket, EncodedVideoPacketSource, Mp4OutputFormat, Output } from 'mediabunny';
-import type { CaptureSize } from '@/canvas-model/capture-size';
+import type { CaptureSize } from '@/capture/capture-size';
 import { chooseEncoderConfig } from './encoding';
 import type { Encoding, FrameSurface, RecorderPorts } from './recorder-worker';
 

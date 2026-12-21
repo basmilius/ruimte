@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, spyOn, test } from 'bun:test';
 import type { DesktopBridge } from '@ruimte/desktop-bridge';
-import { captureFrameSize } from '@/canvas-model/capture-size';
+import { captureFrameSize } from '@/capture/capture-size';
 import { type FakeFiles, fakeFiles } from '../../testing/fake-capture-files';
 import { CAPTURE_PIECE_BYTES } from './capture-output';
 import { CaptureError, MAX_DURATION_MS, MEMORY_FINISH_BYTES, MEMORY_WARNING_BYTES, Recorder, type RecorderWorkerLink, TIME_WARNING_MS } from './recorder';

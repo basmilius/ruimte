@@ -1,5 +1,5 @@
 import type { CaptureGrant, CaptureTarget, DesktopBridge } from '@ruimte/desktop-bridge';
-import { captureFrameSize } from '@/canvas-model/capture-size';
+import { captureFrameSize } from '@/capture/capture-size';
 import type { CaptureScale, RecordingSettings } from '@/capture/types';
 
 /* Region Capture and Element Capture, which TypeScript's DOM library does not know yet. */

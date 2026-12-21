@@ -1,4 +1,4 @@
-import type { CaptureSize } from '@/canvas-model/capture-size';
+import type { CaptureSize } from '@/capture/capture-size';
 
 /*
  * The H.264 settings of a recording, from its size and cadence. A level too low for the size is refused

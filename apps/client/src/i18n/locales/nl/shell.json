@@ -1527,6 +1527,8 @@
             "pictureFailed": "Foto maken lukte niet",
             "recordFailed": "Opname starten lukte niet",
             "saveFailed": "Opname opslaan lukte niet",
+            "saveAsFailed": "Kopie opslaan lukte niet",
+            "showFailed": "Bestand tonen lukte niet",
             "endedBecause": "Opname gestopt: {{reason}}",
             "lost": "Opname verloren",
             "closeHeld": "Er loopt nog een opname",
@@ -1551,7 +1553,8 @@
             "refused": "De desktopapp stond deze opname niet toe. Probeer het opnieuw.",
             "notDrawn": "Het venster was niet getekend. Haal het naar voren en probeer het opnieuw.",
             "notKept": "Ruimte kon de foto niet kopiëren of opslaan.",
-            "notHeld": "Opslaan als werkt alleen voor de laatste foto of opname. Je kunt deze kopiëren uit Downloads."
+            "notHeld": "Opslaan als werkt alleen voor de laatste foto of opname. Je kunt deze kopiëren uit Downloads.",
+            "fileGone": "Het bestand staat niet meer waar Ruimte het opsloeg."
         }
     }
 }

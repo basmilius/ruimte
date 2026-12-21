@@ -1,4 +1,4 @@
-import type { CaptureSize } from '@/canvas-model/capture-size';
+import type { CaptureSize } from '@/capture/capture-size';
 
 /*
  * The seams between the parts of a capture, so the recorder, the sources and the controls are built

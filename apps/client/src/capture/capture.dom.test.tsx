@@ -172,6 +172,26 @@ describe('the capture button in the rail', () => {
         expect(everything()).not.toContain('Recording copied');
     });
 
+    test('says so when Save as or Show in Finder does not work', async () => {
+        capture.services.output.saveAs = async () => {
+            throw new Error('capture-not-held');
+        };
+
+        shell.bridge.captureFiles!.reveal = async () => false;
+        await open();
+        await act(async () => capture.recorder.endOnItsOwn({ path: '/Users/person/Downloads/Clip.mp4', copied: false }, null));
+        await until(() => everything().includes('Recording saved'));
+
+        await clickOn(buttonWithText('Save as…'));
+        await until(() => everything().includes('Could not save a copy'));
+        expect(everything()).toContain('Save as only works for the last picture or recording.');
+
+        await act(async () => capture.recorder.endOnItsOwn({ path: '/Users/person/Downloads/Other.mp4', copied: false }, null));
+        await clickOn(buttonWithText('Show in Finder'));
+        await until(() => everything().includes('Could not show the file'));
+        expect(everything()).toContain('The file is no longer where Ruimte saved it.');
+    });
+
     test('a recording that could not be written is kept, and Try again saves it once more', async () => {
         await open();
         await openPicker();

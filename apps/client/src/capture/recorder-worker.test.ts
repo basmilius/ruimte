@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { type CaptureSize, captureFrameSize } from '@/canvas-model/capture-size';
+import { type CaptureSize, captureFrameSize } from '@/capture/capture-size';
 import {
     type Encoding,
     FIRST_FRAME_TIMEOUT_MS,

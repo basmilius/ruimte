@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { canvasPagePlace, maximizedPageHeight } from '@/browser/page-place';
-import { captureFrameSize } from '@/canvas-model/capture-size';
+import { captureFrameSize } from '@/capture/capture-size';
 
 const node = { x: 100, y: 50, w: 962, h: 618 };
 

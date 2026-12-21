@@ -23,7 +23,9 @@ const PROBLEMS: Record<CaptureProblem, string> = {
 
 /* The codes the sources, the output and the shell throw with, by what a person can do about them. */
 const ERRORS: Record<string, string> = {
-    'page-gone': 'shell:capture.problem.sourceGone',
+    'page-gone': 'shell:capture.problem.notOnScreen',
+    'page-hidden': 'shell:capture.problem.notOnScreen',
+    'page-not-drawn': 'shell:capture.problem.notOnScreen',
     'capture-target-hidden': 'shell:capture.problem.notOnScreen',
     'capture-refused': 'shell:capture.problem.refused',
     'capture-unsupported': 'shell:capture.problem.unsupported',
@@ -32,7 +34,8 @@ const ERRORS: Record<string, string> = {
     'capture-no-track': 'shell:capture.problem.noVideo',
     'picture-failed': 'shell:capture.problem.notDrawn',
     'picture-not-kept': 'shell:capture.problem.notKept',
-    'capture-not-held': 'shell:capture.problem.notHeld'
+    'capture-not-held': 'shell:capture.problem.notHeld',
+    'capture-file-gone': 'shell:capture.problem.fileGone'
 };
 
 function isProblem(value: string): value is CaptureProblem {
