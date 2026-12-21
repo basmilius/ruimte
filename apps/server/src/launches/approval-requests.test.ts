@@ -16,6 +16,7 @@ let startResult: () => Promise<LaunchStartResult>;
 let approving: (() => Promise<void>) | null;
 let reading: (() => Promise<void>) | null;
 let holders: Record<string, string[]>;
+let closing: boolean;
 let cards: LaunchApprovalRequests;
 
 function resolved(id: string, command = `run ${id}`): ResolvedLaunch {
@@ -42,7 +43,7 @@ function held(launchId: string, chatId: string | null, overrides: Partial<HeldSt
     const launch = launches.get(launchId)!;
     const members = launch.launch.kind === 'group' ? (launch.launch.launches ?? []).map((id) => launches.get(id)!) : [launch];
 
-    return { projectId: launch.projectId, launchId, name: launch.launch.name, restart: false, replace: false, chatId, members, ...overrides };
+    return { projectId: launch.projectId, launchId, name: launch.launch.name, restart: false, chatId, members, ...overrides };
 }
 
 /* What runs now changes, as an edit on disk would. */
@@ -79,6 +80,7 @@ beforeEach(() => {
     approving = null;
     reading = null;
     holders = { p1: ['client'] };
+    closing = false;
     cards = new LaunchApprovalRequests({
         launches: {
             approveTogether: async (_projectId, select) => {
@@ -99,7 +101,7 @@ beforeEach(() => {
             },
             resolveAll: async () => [...launches.values()]
         },
-        projects: { holdersOf: (projectId) => holders[projectId] ?? [] },
+        projects: { holdersOf: (projectId) => holders[projectId] ?? [], isClosing: () => closing },
         starts: {
             start: (_projectId, launchId, options) => {
                 starts.push({ launchId, restart: false, options });
@@ -165,8 +167,8 @@ describe('a card for a held start', () => {
     test("a second held start of the same launch joins it, and a person asking takes a chat's card to the project", () => {
         const first = cards.held(held('dev', 'chat-1'));
 
-        expect(cards.held(held('dev', 'chat-2', { restart: true }))).toBe(first);
-        expect(cards.list()).toEqual([expect.objectContaining({ requestId: first, chatId: 'chat-1', restart: true })]);
+        expect(cards.held(held('dev', 'chat-2'))).toBe(first);
+        expect(cards.list()).toEqual([expect.objectContaining({ requestId: first, chatId: 'chat-1' })]);
         expect(heldKeys('chat-2')).toEqual([]);
 
         expect(cards.held(held('dev', null))).toBe(first);
@@ -175,6 +177,19 @@ describe('a card for a held start', () => {
         expect(heldKeys('chat-1')).toEqual([]);
 
         cards.decline(first!);
+        expect(woken.map((wake) => wake.chatId)).toEqual(['chat-1', 'chat-2']);
+    });
+
+    test('a restart of a launch whose card says start asks on a new card, so a yes to the old one restarts nothing', async () => {
+        const first = cards.held(held('dev', 'chat-1'));
+        const second = cards.held(held('dev', 'chat-2', { restart: true }));
+
+        expect(second).not.toBe(first);
+        expect(cards.list()).toEqual([expect.objectContaining({ requestId: second, chatId: 'chat-1', restart: true })]);
+        expect(await cards.approve(first!)).toEqual({ accepted: false });
+        expect(cards.held(held('dev', 'chat-1'))).toBe(second);
+
+        cards.decline(second!);
         expect(woken.map((wake) => wake.chatId)).toEqual(['chat-1', 'chat-2']);
     });
 
@@ -288,7 +303,7 @@ describe('who hears the cards', () => {
 
 describe("a person's answer", () => {
     test('a yes approves what the card shows, starts exactly that as the held start asked, and wakes every chat that asked once', async () => {
-        const requestId = cards.held(held('dev', 'chat-1', { restart: true, replace: true }))!;
+        const requestId = cards.held(held('dev', 'chat-1', { restart: true }))!;
         cards.held(held('dev', 'chat-2'));
 
         expect(await cards.approve(requestId)).toEqual({ accepted: true, start: { outcome: 'started' } });
@@ -297,7 +312,7 @@ describe("a person's answer", () => {
             {
                 launchId: 'dev',
                 restart: true,
-                options: { actor: 'person', replace: true, expect: [{ launchId: 'dev', digest: launchDigest(resolved('dev')) }] }
+                options: { actor: 'person', expect: [{ launchId: 'dev', digest: launchDigest(resolved('dev')) }] }
             }
         ]);
         expect(cards.list()).toEqual([]);
@@ -359,6 +374,42 @@ describe("a person's answer", () => {
         expect(cards.list()).toEqual([]);
         expect(woken).toEqual([]);
         expect(cards.takeUnheard('chat-1', 'p1', 'stack')).toBe('gone');
+    });
+
+    test('a group that already misses a launch is approved and started as the card shows it', async () => {
+        launches.set('stack', group('stack', ['dev', 'gone']));
+        const requestId = cards.held(held('stack', 'chat-1', { members: [launches.get('dev')!] }))!;
+        await cards.refresh('p1');
+
+        expect(cards.list()).toEqual([expect.objectContaining({ requestId, changed: false })]);
+        expect(await cards.approve(requestId)).toEqual({ accepted: true, start: { outcome: 'started' } });
+        expect(launches.get('dev')?.approved).toBe(true);
+    });
+
+    test('a yes while the project already closes, before its launches end, approves and starts nothing', async () => {
+        const requestId = cards.held(held('dev', null))!;
+        closing = true;
+
+        await expect(cards.approve(requestId)).rejects.toMatchObject({ code: 'launch-closed' });
+        expect(launches.get('dev')?.approved).toBe(false);
+        expect(starts).toEqual([]);
+    });
+
+    test('a chat that goes while a yes on its card does not go through hands the card to the next chat', async () => {
+        const gate = deferred();
+        reading = () => gate.promise;
+        const requestId = cards.held(held('dev', 'chat-1'))!;
+        cards.held(held('dev', 'chat-2'));
+        const answer = cards.approve(requestId);
+
+        cards.forget('chat-1');
+        edit('dev', 'something else');
+        gate.resolve();
+
+        await expect(answer).rejects.toMatchObject({ code: 'launch-changed' });
+        expect(cards.list()).toEqual([expect.objectContaining({ requestId, chatId: 'chat-2', changed: true })]);
+        expect(heldKeys('chat-1')).toEqual([]);
+        expect(heldKeys('chat-2')).toEqual([`launch-approval:${requestId}`]);
     });
 
     test('a project that closes while the yes approves starts nothing, and the card is gone', async () => {
@@ -499,7 +550,7 @@ describe('the launches changing while a card stands', () => {
         expect(woken).toEqual([
             {
                 chatId: 'chat-1',
-                text: 'Approved: Dev was approved on this machine outside its card, as the card showed it. Nothing started yet; launch_control starts it.',
+                text: 'Approved: Dev was approved on this machine outside its card, as the card showed it. The card started nothing; launch_list shows whether it ran since, and launch_control starts it.',
                 label: 'Launch: approved'
             }
         ]);

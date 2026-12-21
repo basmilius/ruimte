@@ -6,7 +6,7 @@ import { errorText } from '../error-text.ts';
 import { MAX_CARDS, MAX_CARDS_PER_CHAT, type ProposalChats, type ProposalWake } from '../proposal-cards.ts';
 import { realTimers, type Timers } from '../timers.ts';
 import { exitedChatOf, type SessionEvent, type SessionSink } from '../wire.ts';
-import { launchDigest, launchHeldOf, type ResolvedLaunch } from './store.ts';
+import { launchDigest, launchHeldOf, startedMembersOf, type ResolvedLaunch } from './store.ts';
 
 /* A card about a command this machine would run is decided on now; whoever still wants the launch starts it again. */
 export const LAUNCH_APPROVAL_CARD_MS = 60 * 60_000;
@@ -28,23 +28,30 @@ export interface HeldStart {
     launchId: string;
     name: string;
     restart: boolean;
-    replace: boolean;
     /* The AI chat of this machine whose start it is; null for a person, the project opening, or an agent with no chat of its own. */
     chatId: string | null;
     /* Every launch the start runs: the launch, or every launch of a group, approved ones too; the card asks about those that wait. */
     members: readonly ResolvedLaunch[];
 }
 
-/* What the runner tells the cards: a held start, and a project whose launches ended with it. */
+/* A start whose `approve` was the person's yes: what it came to, or null when it approved nothing after all. */
+export type StartAnswered = (outcome: { started: LaunchStartResult; restart: boolean } | { failed: string } | null) => void;
+
+/* What the runner tells the cards: a held start, a start that approves by itself, and a project whose launches ended with it. */
 export interface LaunchHolds {
     /* The id of the card that asks the person, or null when none could be raised. */
     held(start: HeldStart): string | null;
+    /* Null when no card asks exactly what this start approves. */
+    answeredByStart(projectId: string, launchId: string, members: readonly ResolvedLaunch[]): StartAnswered | null;
     ended(projectId: string): void;
 }
 
-/* Which clients have a project open, and so hear its cards. */
 interface ApprovalProjects {
+    /* The clients that have the project open, and so hear its cards. */
     holdersOf(projectId: string): string[];
+
+    /* From the first step of closing, before the launches end with the project. */
+    isClosing(projectId: string): boolean;
 }
 
 interface ApprovalLaunches {
@@ -54,7 +61,6 @@ interface ApprovalLaunches {
 
 export interface ApprovalStartOptions {
     actor: 'person';
-    replace: boolean;
     /* What the card verified; a start that finds anything else starts nothing. */
     expect: readonly LaunchPart[];
 }
@@ -94,7 +100,6 @@ interface Pending {
     group: boolean;
     /* Every launch the start runs and what each runs, approved ones too; a yes approves those that wait and starts all of them. */
     parts: readonly LaunchPart[];
-    replace: boolean;
     /* Every chat that asked for this launch while the card stood, which a person's answer wakes. */
     waking: Set<string>;
     changed: boolean;
@@ -135,19 +140,13 @@ function currentMembers(pending: Pick<Pending, 'card' | 'group'>, all: readonly 
         return null;
     }
 
-    if (!pending.group) {
-        return [launch];
-    }
-
-    const members = (launch.launch.launches ?? []).map((id) => all.find((entry) => entry.launch.id === id));
-
-    return members.every((member) => member !== undefined) ? members : null;
+    return startedMembersOf(launch, all);
 }
 
 function changedError(name: string): CodedError<string> {
     return new CodedError(
         'launch-changed',
-        `What ${name} runs changed since this card asked, so it stays unapproved and nothing started. Choose Not now and start it again to read what it runs now.`
+        `What ${name} runs changed since this card asked, so it stays unapproved and nothing started. Start it again to read what it runs now.`
     );
 }
 
@@ -169,7 +168,7 @@ export function launchApprovalWake(
 
     if ('elsewhere' in outcome) {
         return {
-            text: `Approved: ${name} was approved on this machine outside its card, as the card showed it. Nothing started yet; launch_control starts it.`,
+            text: `Approved: ${name} was approved on this machine outside its card, as the card showed it. The card started nothing; launch_list shows whether it ran since, and launch_control starts it.`,
             label: 'Launch: approved'
         };
     }
@@ -265,7 +264,10 @@ export class LaunchApprovalRequests implements LaunchHolds {
             return standing.card.requestId;
         }
 
-        if (standing !== undefined && !standing.changed && sameParts(standing.parts, parts)) {
+        // One that now has to restart asks anew, so a yes on its way never restarts what the card said it would start.
+        const restarts = start.restart && standing?.card.restart === false;
+
+        if (standing !== undefined && !standing.changed && !restarts && sameParts(standing.parts, parts)) {
             this.join(standing, start);
 
             return standing.card.requestId;
@@ -293,7 +295,6 @@ export class LaunchApprovalRequests implements LaunchHolds {
             owner,
             group: start.members.length !== 1 || start.members[0]!.launch.id !== start.launchId,
             parts,
-            replace: start.replace || standing?.replace === true,
             waking: new Set([...(standing?.waking ?? []), ...(this.carried.get(key) ?? [])]),
             changed: false,
             answering: false,
@@ -391,7 +392,7 @@ export class LaunchApprovalRequests implements LaunchHolds {
         this.publish(projectId);
 
         const key = keyOf(projectId, launchId);
-        const options: ApprovalStartOptions = { actor: 'person', replace: pending.replace, expect: pending.parts };
+        const options: ApprovalStartOptions = { actor: 'person', expect: pending.parts };
         let outcome: LaunchApproveOutcome;
 
         // A start that holds again raises a card of its own, which the chats that asked wait on as well.
@@ -490,6 +491,33 @@ export class LaunchApprovalRequests implements LaunchHolds {
         }
     }
 
+    /*
+     * A person starts the launch with an `approve` of its own, as the iPhone app does, while its card stands. The card
+     * waits for how that start goes and tells its chats that, or the approval would read as one that started nothing.
+     */
+    answeredByStart(projectId: string, launchId: string, members: readonly ResolvedLaunch[]): StartAnswered | null {
+        const pending = this.pending.get(keyOf(projectId, launchId));
+
+        if (pending === undefined || pending.answering || pending.changed || !sameParts(pending.parts, partsOf(members))) {
+            return null;
+        }
+
+        pending.answering = true;
+
+        return (outcome) => {
+            if (outcome === null) {
+                this.doneAnswering(pending);
+
+                return;
+            }
+
+            if (this.find(pending.card.requestId) === pending) {
+                this.settle(pending);
+                this.wake(pending, launchApprovalWake(pending.card.name, outcome));
+            }
+        };
+    }
+
     /* The project's launches ended with its last client: its cards go, also one a person is answering, which then starts nothing. */
     ended(projectId: string): void {
         this.openings.set(projectId, this.openingOf(projectId) + 1);
@@ -524,7 +552,7 @@ export class LaunchApprovalRequests implements LaunchHolds {
         const moved = new Set<string>();
 
         for (const pending of [...this.pending.values()]) {
-            if (pending.owner !== chatId || pending.answering) {
+            if (pending.owner !== chatId) {
                 continue;
             }
 
@@ -579,7 +607,7 @@ export class LaunchApprovalRequests implements LaunchHolds {
     }
 
     private requireOpening(pending: Pending): void {
-        if (this.openingOf(pending.card.projectId) !== pending.opening) {
+        if (this.projects.isClosing(pending.card.projectId) || this.openingOf(pending.card.projectId) !== pending.opening) {
             throw closedError(pending.card.name);
         }
     }
@@ -611,8 +639,6 @@ export class LaunchApprovalRequests implements LaunchHolds {
 
     /* Another held start of the same launch, running the same: the card stands, now also for this ask. */
     private join(pending: Pending, start: HeldStart): void {
-        pending.card.restart ||= start.restart;
-        pending.replace ||= start.replace;
         this.wakeLater(pending, start.chatId);
 
         // A person or the project asking takes a chat's card to the project's canvases, where they look; the chat still hears the answer.

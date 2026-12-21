@@ -9,7 +9,7 @@ import { countUsage } from '../stats/usage-stats.ts';
 import { realTimers } from '../timers.ts';
 import type { SessionSink } from '../wire.ts';
 import { partsOf, sameParts, type LaunchHolds, type LaunchPart } from './approval-requests.ts';
-import { LaunchError, launchHeldOf, type LaunchStore, type ResolvedLaunch } from './store.ts';
+import { LaunchError, launchHeldOf, startedMembersOf, type LaunchStore, type ResolvedLaunch } from './store.ts';
 
 export const STOP_GRACE_MS = 5_000;
 // How often a service that has not answered yet is asked again.
@@ -382,19 +382,59 @@ export class LaunchRunner {
                         launchId,
                         name: launch.launch.name,
                         restart,
-                        replace: options.replace === true,
                         chatId: options.chatId ?? null,
                         members
                     }) ?? null;
 
                 return { outcome: 'held', held: unapproved.map(launchHeldOf), ...(requestId === null ? {} : { requestId }) };
             }
-            await this.store.approve(
-                projectId,
-                unapproved.map((member) => member.launch.id)
-            );
+
+            return this.approveAndStart(projectId, launchId, members, options, restart);
         }
 
+        return this.startMembers(projectId, members, options, restart);
+    }
+
+    /* A start whose `approve` is the person's yes, which also answers the card that asks the same. */
+    private async approveAndStart(
+        projectId: string,
+        launchId: string,
+        members: readonly ResolvedLaunch[],
+        options: LaunchStartOptions,
+        restart: boolean
+    ): Promise<LaunchStartResult> {
+        const answered = this.holds?.answeredByStart(projectId, launchId, members) ?? null;
+
+        try {
+            await this.store.approve(
+                projectId,
+                members.filter((member) => !member.approved).map((member) => member.launch.id)
+            );
+        } catch (e) {
+            answered?.(null);
+
+            throw e;
+        }
+
+        try {
+            const started = await this.startMembers(projectId, members, options, restart);
+
+            answered?.({ started, restart });
+
+            return started;
+        } catch (e) {
+            answered?.({ failed: errorText(e) });
+
+            throw e;
+        }
+    }
+
+    private async startMembers(
+        projectId: string,
+        members: readonly ResolvedLaunch[],
+        options: LaunchStartOptions,
+        restart: boolean
+    ): Promise<LaunchStartResult> {
         const own = new Set(members.map((member) => launchSessionIdOf(projectId, member.launch.id)));
         const leaving = new Map<string, Run>();
         for (const member of members) {
@@ -465,13 +505,7 @@ export class LaunchRunner {
             return { launch, members: [launch] };
         }
 
-        const all = await this.store.resolveAll(projectId);
-
-        const members = (launch.launch.launches ?? [])
-            .map((id) => all.find((candidate) => candidate.launch.id === id))
-            .filter((member) => member !== undefined);
-
-        return { launch, members };
+        return { launch, members: startedMembersOf(launch, await this.store.resolveAll(projectId)) };
     }
 
     private async spawn(resolved: ResolvedLaunch, worktree: string | null = null): Promise<Run> {

@@ -2,7 +2,9 @@ import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { REQUEST_SCHEMAS, type LaunchApproval, type LaunchHeld, type LaunchStartResult, type ProjectView, type RequestType } from '@ruimte/contracts';
 import { act } from 'react';
 import { startLaunchApprovalWatch } from '@/launches/approval-watch';
+import { useLaunches } from '@/launches/state';
 import { useLaunchApprovals } from '@/state/launch-approvals';
+import { defaultProjectStore } from '@/state/project';
 import { useUi } from '@/state/ui';
 import { clickOn, mount, until, type Mounted } from '../../testing/dom';
 import { buttonWithText, everything } from '../../testing/dom-helpers';
@@ -198,6 +200,24 @@ describe('a held launch', () => {
         expect(everything()).not.toContain('This card is gone');
         started.resolve({ accepted: true });
         await until(() => !everything().includes('Run Dev on this machine?'));
+    });
+
+    test('a held start that answers after the person went to another project opens no dialog there', async () => {
+        const reply = Promise.withResolvers<LaunchStartResult>();
+
+        machine.answer('launch.start', () => reply.promise as never);
+        await open('chat');
+        await clickOn(startButton());
+
+        await act(async () => {
+            const { current } = defaultProjectStore.getState();
+            defaultProjectStore.setState({ current: { ...current!, projectId: 'project-other' } });
+            reply.resolve({ outcome: 'held', held: [HELD], requestId: CARD.requestId });
+            await reply.promise;
+        });
+
+        expect(useLaunches.getState().ask).toBeNull();
+        expect(everything()).not.toContain('on this machine?');
     });
 
     test('Not now in the chip declines the card', async () => {

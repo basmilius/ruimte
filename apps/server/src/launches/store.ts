@@ -226,6 +226,15 @@ function digestOf(resolved: Pick<ResolvedLaunch, 'command' | 'cwd' | 'env'>): st
     return JSON.stringify([resolved.command, resolved.cwd, sortedEnv(resolved.env)]);
 }
 
+/* What starting a launch runs: the launch itself, or the launches of a group the project still has, in its order. */
+export function startedMembersOf(launch: ResolvedLaunch, all: readonly ResolvedLaunch[]): ResolvedLaunch[] {
+    if (launch.launch.kind !== 'group') {
+        return [launch];
+    }
+
+    return (launch.launch.launches ?? []).map((id) => all.find((candidate) => candidate.launch.id === id)).filter((member) => member !== undefined);
+}
+
 /* What a launch waiting on approval would run, as a person reads it before saying yes. */
 export function launchHeldOf(resolved: ResolvedLaunch): LaunchHeld {
     return {
@@ -529,6 +538,7 @@ export class LaunchStore {
     approveTogether(projectId: string, select: (all: readonly ResolvedLaunch[]) => readonly ResolvedLaunch[] | null): Promise<boolean> {
         return this.writes.run(async () => {
             const state = await this.load(projectId);
+            await this.takeOutsideEdits(projectId, state);
             const selected = select(this.resolvedAll(projectId, state));
 
             if (selected === null) {

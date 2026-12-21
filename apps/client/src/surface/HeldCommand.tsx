@@ -28,7 +28,7 @@ export function HeldCommands({ held, group }: { held: readonly LaunchHeld[]; gro
         <ul className="flex min-w-0 flex-col gap-1.5">
             {held.map((launch) => (
                 <li key={launch.launchId} className="flex min-w-0 flex-col gap-1">
-                    {group && <span className="text-xs text-text-muted">{launch.name ?? launch.launchId}</span>}
+                    {group && <span className="text-xs text-text-muted">{visibleText(launch.name ?? launch.launchId)}</span>}
                     <HeldCommand held={launch} />
                 </li>
             ))}

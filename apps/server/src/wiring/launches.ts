@@ -49,7 +49,7 @@ export function wireLaunches({ home, stores, agents, work, projects, later }: La
     });
     const approvals = new LaunchApprovalRequests({
         launches: store,
-        projects: { holdersOf: (projectId) => projects.holdersOf(projectId) },
+        projects: { holdersOf: (projectId) => projects.holdersOf(projectId), isClosing: (projectId) => projects.isClosing(projectId) },
         // The runner is made below with these cards; a yes only reaches it once a client answers one.
         starts: {
             start: (projectId, launchId, options) => runner.start(projectId, launchId, options),

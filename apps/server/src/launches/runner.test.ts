@@ -485,17 +485,20 @@ describe('a held start', () => {
     let cards: LaunchApprovalRequests;
     let carded: LaunchRunner;
     let holds: string[];
+    let woken: string[];
 
     beforeEach(() => {
         holds = [];
+        woken = [];
         cards = new LaunchApprovalRequests({
             launches: store,
-            projects: { holdersOf: () => [] },
+            projects: { holdersOf: () => [], isClosing: () => false },
             starts: {
                 start: (projectId, launchId, options) => carded.start(projectId, launchId, options),
                 restart: (projectId, launchId, options) => carded.restart(projectId, launchId, options)
             },
             chats: { hold: (chatId) => holds.push(chatId), release: () => undefined },
+            answered: (_chatId, wake) => woken.push(wake.text),
             now: () => timers.now,
             timers
         });
@@ -516,13 +519,13 @@ describe('a held start', () => {
     test("of a person raises the project's card, and another held start of the launch joins it", async () => {
         await store.save('p1', 0, [server], ['run-server']);
         const first = await carded.start('p1', 'run-server', { actor: 'person' });
-        const again = await carded.restart('p1', 'run-server', { actor: 'agent', chatId: 'chat-1' });
+        const again = await carded.start('p1', 'run-server', { actor: 'agent', chatId: 'chat-1' });
 
         expect(first.outcome).toBe('held');
         expect(first.requestId).toBeString();
         expect(again.requestId).toBe(first.requestId!);
         expect(cards.list()).toEqual([
-            expect.objectContaining({ requestId: first.requestId, projectId: 'p1', launchId: 'run-server', name: 'Run server', restart: true, changed: false })
+            expect.objectContaining({ requestId: first.requestId, projectId: 'p1', launchId: 'run-server', name: 'Run server', restart: false, changed: false })
         ]);
         expect(cards.list()[0]).not.toHaveProperty('chatId');
         expect(holds).toEqual([]);
@@ -568,6 +571,20 @@ describe('a held start', () => {
         expect((await store.read('p1')).approved).toEqual(['run-tests']);
         expect(adapter.spawned.map((pty) => pty.options.args.at(-1))).toEqual([tests.command]);
         expect(cards.list()).toEqual([]);
+    });
+
+    test("a person's start that approves by itself answers the chat's card with how that start went", async () => {
+        await store.save('p1', 0, [tests], ['run-tests']);
+        const stop = store.subscribe('cards', () => void cards.refresh('p1'));
+        await carded.start('p1', 'run-tests', { actor: 'agent', chatId: 'chat-1' });
+
+        expect(await carded.start('p1', 'run-tests', { actor: 'person', approve: true })).toEqual({ outcome: 'started' });
+        // The refresh the approval caused reads the launches behind the start.
+        await store.resolveAll('p1');
+        stop();
+
+        expect(cards.list()).toEqual([]);
+        expect(woken).toEqual(['Approved: Run tests, as the card showed it, and it started. launch_list shows whether it came up.']);
     });
 
     test('a close that begins while a held start reads its launches leaves no card behind', async () => {

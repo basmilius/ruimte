@@ -81,7 +81,7 @@
         "body": "Het draait pas als je het goedkeurt:",
         "group": "{{name}} start deze zodra je ze goedkeurt:",
         "again": "Een wijziging van een commando, map of variabele vraagt het opnieuw.",
-        "changed": "{{name}} is veranderd sinds deze kaart het vroeg. Kies Niet nu en start het opnieuw.",
+        "changed": "{{name}} is veranderd sinds deze kaart het vroeg. Start het opnieuw om te zien wat het nu draait.",
         "gone": "Deze kaart is weg of elders beantwoord.",
         "confirm": "Goedkeuren en starten",
         "confirmRestart": "Goedkeuren en herstarten",

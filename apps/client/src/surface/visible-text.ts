@@ -1,39 +1,23 @@
 /*
- * The C0 controls but tab and newline, DEL and the C1 controls, and the marks that reorder or hide what follows them:
- * nothing a person reads before they approve a command may hide part of it.
+ * The control characters but tab and newline, the format characters (which reorder, hide or carry unseen text) and the
+ * line and paragraph separators: nothing a person reads before they approve a command may hide part of it.
  */
-function hides(code: number): boolean {
-    return (
-        (code < 0x20 && code !== 0x09 && code !== 0x0a) ||
-        (code >= 0x7f && code <= 0x9f) ||
-        (code >= 0x200b && code <= 0x200f) ||
-        (code >= 0x202a && code <= 0x202e) ||
-        (code >= 0x2060 && code <= 0x2064) ||
-        (code >= 0x2066 && code <= 0x2069) ||
-        code === 0xfeff
-    );
+const HIDES = /[^\P{Cc}\t\n]|\p{Cf}|\p{Zl}|\p{Zp}/gu;
+
+function pictureOf(character: string): string {
+    const code = character.codePointAt(0)!;
+
+    if (code < 0x20) {
+        return String.fromCodePoint(0x2400 + code);
+    }
+
+    return code === 0x7f ? '␡' : `<U+${code.toString(16).toUpperCase().padStart(4, '0')}>`;
 }
 
 /*
  * Text a person approves, with nothing in it that hides what runs: a control character becomes its picture (␍ for a
- * carriage return) and a mark that reorders or hides text its code point. Tabs and newlines stay.
+ * carriage return) and any other hidden character its code point. Tabs and newlines stay.
  */
 export function visibleText(text: string): string {
-    let shown = '';
-
-    for (const character of text) {
-        const code = character.codePointAt(0)!;
-
-        if (!hides(code)) {
-            shown += character;
-        } else if (code < 0x20) {
-            shown += String.fromCodePoint(0x2400 + code);
-        } else if (code === 0x7f) {
-            shown += '␡';
-        } else {
-            shown += `<U+${code.toString(16).toUpperCase().padStart(4, '0')}>`;
-        }
-    }
-
-    return shown;
+    return text.replace(HIDES, pictureOf);
 }

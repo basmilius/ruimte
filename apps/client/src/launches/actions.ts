@@ -122,6 +122,9 @@ export function followStart(
             title: i18next.t('launches:approval.noCard', { name: nameOfLaunch(owner, launchId) }),
             description: i18next.t('launches:approval.noCardDescription')
         });
+    } else if (target(owner) === null) {
+        // The person went to another project meanwhile; the card waits in its own.
+        return;
     } else if (promptStackShown()) {
         bringPromptToFront(launchApprovalPromptId(result.requestId));
     } else {
