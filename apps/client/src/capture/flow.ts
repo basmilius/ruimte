@@ -4,7 +4,7 @@ import { canCapture, canScreenshot } from '@/capture/availability';
 import { useCapturePicker } from '@/capture/picker-state';
 import { captureServices, type CaptureOutput } from '@/capture/ports';
 import { captureErrorText, problemText } from '@/capture/problems';
-import type { CaptureAim, CaptureKind, CaptureRecorder, FinishedCapture, RecordingSettings, SavedCapture } from '@/capture/types';
+import type { CaptureAim, CaptureKind, CaptureRecorder, FinishedCapture, RecordingSettings, RecordingState, SavedCapture } from '@/capture/types';
 import { desktop } from '@/desktop/bridge';
 import { useSettings } from '@/state/settings';
 import { useToasts } from '@/state/toasts';
@@ -118,9 +118,7 @@ async function settle(recorder: CaptureRecorder, output: CaptureOutput, save: ()
             return;
         }
 
-        if (recorder.current()?.phase === 'unsaved') {
-            showUnsaved(recorder, output);
-        }
+        showUnsaved(recorder, output);
     } catch (error) {
         if (recorder.current()?.phase === 'unsaved') {
             showUnsaved(recorder, output);
@@ -154,17 +152,34 @@ export function finished(done: FinishedCapture): void {
     }
 }
 
-/* The notice of a close the recording held, so a second try at closing does not stack another. */
+/* The notices about the recording a window holds, each shown once and only as long as they are true, so neither acts on a later recording. */
 let closeHeldId: string | null = null;
+let unsavedId: string | null = null;
+
+function isShown(id: string | null): boolean {
+    return id !== null && useToasts.getState().toasts.some((toast) => toast.id === id);
+}
+
+export function dropStaleNotices(phase: RecordingState['phase'] | null): void {
+    if (closeHeldId !== null && phase === null) {
+        useToasts.getState().dismiss(closeHeldId);
+        closeHeldId = null;
+    }
+
+    if (unsavedId !== null && phase !== 'unsaved') {
+        useToasts.getState().dismiss(unsavedId);
+        unsavedId = null;
+    }
+}
 
 /*
  * A close or quit the recording held back. Electron drops a held close without a word, so this says why
  * and offers the ways out.
  */
-export function showCloseHeld(recorder: CaptureRecorder, closeWindow: () => void): void {
+export function showCloseHeld(recorder: CaptureRecorder, output: CaptureOutput, closeWindow: () => void): void {
     const toasts = useToasts.getState();
 
-    if (closeHeldId !== null && toasts.toasts.some((toast) => toast.id === closeHeldId)) {
+    if (isShown(closeHeldId)) {
         return;
     }
 
@@ -184,7 +199,15 @@ export function showCloseHeld(recorder: CaptureRecorder, closeWindow: () => void
         description: i18next.t('shell:capture.notice.closeHeldHint'),
         actions: [
             ...(unsaved
-                ? []
+                ? [
+                      {
+                          label: i18next.t('common:action.retry'),
+                          run: () => {
+                              done();
+                              void settle(recorder, output, () => recorder.retrySave());
+                          }
+                      }
+                  ]
                 : [
                       {
                           label: i18next.t('shell:capture.notice.stopAndClose'),
@@ -212,9 +235,11 @@ export function showCloseHeld(recorder: CaptureRecorder, closeWindow: () => void
 }
 
 export function showUnsaved(recorder: CaptureRecorder, output: CaptureOutput): void {
-    const toasts = useToasts.getState();
+    if (recorder.current()?.phase !== 'unsaved' || isShown(unsavedId)) {
+        return;
+    }
 
-    const id = toasts.show({
+    unsavedId = useToasts.getState().show({
         kind: 'error',
         persist: true,
         title: i18next.t('shell:capture.notice.unsaved'),
@@ -222,17 +247,11 @@ export function showUnsaved(recorder: CaptureRecorder, output: CaptureOutput): v
         actions: [
             {
                 label: i18next.t('common:action.retry'),
-                run: () => {
-                    useToasts.getState().dismiss(id);
-                    void settle(recorder, output, () => recorder.retrySave());
-                }
+                run: () => void settle(recorder, output, () => recorder.retrySave())
             },
             {
                 label: i18next.t('shell:capture.notice.discard'),
-                run: () => {
-                    useToasts.getState().dismiss(id);
-                    recorder.discard();
-                }
+                run: () => recorder.discard()
             }
         ]
     });
@@ -271,7 +290,7 @@ function showSaved(kind: CaptureKind, saved: SavedCapture, output: CaptureOutput
     const saveAs = output.saveAs;
 
     const actions = [
-        ...(reveal === undefined
+        ...(reveal === undefined || saved.saveFailed === true
             ? []
             : [
                   {
@@ -281,6 +300,17 @@ function showSaved(kind: CaptureKind, saved: SavedCapture, output: CaptureOutput
               ]),
         ...(saveAs === undefined ? [] : [{ label: i18next.t('shell:capture.notice.saveAs'), run: () => void saveCopy(saveAs, saved) }])
     ];
+
+    if (saved.saveFailed === true) {
+        useToasts.getState().show({
+            kind: 'error',
+            title: i18next.t('shell:capture.notice.onlyCopied'),
+            description: i18next.t('shell:capture.notice.onlyCopiedHint'),
+            actions
+        });
+
+        return;
+    }
 
     useToasts.getState().show({
         kind: 'success',

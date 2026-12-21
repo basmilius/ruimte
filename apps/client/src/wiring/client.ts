@@ -3,6 +3,7 @@ import { onClientActionLoadError } from '@/action-port/client-action-loader';
 import { startBreakReminder } from '@/attention/break-reminder';
 import { startAgentNotifications } from '@/attention/notifications';
 import { startPageHolds } from '@/browser/page-hold';
+import { startCaptureControls } from '@/capture/controls';
 import { startProjectList } from '@/clients/project/list';
 import { exposeTerminalTestHooks } from '@/clients/terminal/registry';
 import { startComputerWatch } from '@/computer/watch';
@@ -178,6 +179,8 @@ export const STEPS: readonly Step[] = [
     { name: 'agentProjects', start: startAgentProjectWatch },
     { name: 'pageHolds', start: startPageHolds },
     { name: 'capture', start: startCapture },
+    // With the window rather than its workspace: a recording of the window goes on when its project closes.
+    { name: 'captureControls', start: startCaptureControls },
     { name: 'animations', start: () => syncAnimations(['status-pulse']) },
     { name: 'keepAwake', start: () => startKeepAwake() },
     { name: 'keepAwakeMove', start: () => startKeepAwakeMove() },

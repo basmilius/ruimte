@@ -146,7 +146,7 @@ describe('CaptureGrants', () => {
 
     test('a grant is taken once, by its own window', () => {
         const { table, used } = grants();
-        expect(table.arm(1, guest7)).toBe(CAPTURE_GRANT_MS);
+        table.arm(1, guest7);
         expect(table.armed(2)).toBeNull();
         expect(table.take(2)).toBeNull();
         expect(table.take(1)).toEqual(guest7);
@@ -176,17 +176,21 @@ describe('CaptureGrants', () => {
 
     test('ending takes back a grant that was never used, and ends one in use', () => {
         const { table, ended } = grants();
-        table.arm(1, guest7);
-        table.end(1, guest7);
+        const first = table.arm(1, window);
+        table.end(1, first);
         expect(table.take(1)).toBeNull();
         expect(ended).toEqual([]);
 
-        table.arm(1, window);
-        table.take(1);
-        table.end(1, guest7);
+        const second = table.arm(1, window);
+        table.end(1, first);
+        expect(table.take(1)).toEqual(window);
+
+        // The late cleanup of a start that was called off leaves the next one of its target alone.
+        table.end(1, first);
+        table.end(2, second);
         expect(table.inUse(1)).toEqual(window);
 
-        table.end(1, window);
+        table.end(1, second);
         expect(table.inUse(1)).toBeNull();
         expect(ended).toEqual([[1, window]]);
     });

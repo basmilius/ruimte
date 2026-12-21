@@ -1498,6 +1498,7 @@
             "starting": "Opname start",
             "saving": "Opname wordt opgeslagen",
             "stop": "Opname stoppen",
+            "unsaved": "Opname niet opgeslagen",
             "recording": "Opname van {{label}}, {{time}}"
         },
         "picker": {
@@ -1520,6 +1521,8 @@
             "screenshotSaved": "Screenshot opgeslagen",
             "recordingCopied": "Opname gekopieerd",
             "recordingSaved": "Opname opgeslagen",
+            "onlyCopied": "Screenshot gekopieerd, niet opgeslagen",
+            "onlyCopiedHint": "Ruimte kon het bestand niet opslaan. Je kunt hem nog wel plakken, of ergens anders opslaan.",
             "showInFinder": "Toon in Finder",
             "showInFolder": "Toon in map",
             "saveAs": "Opslaan als…",

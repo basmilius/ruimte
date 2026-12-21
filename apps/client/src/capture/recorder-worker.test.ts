@@ -60,7 +60,7 @@ function harness(options: { size?: CaptureSize; fps?: number; drawPointer?: bool
     const encoded: Encoded[] = [];
     const posted: FromWorker[] = [];
     const snapshots: Snapshot[] = [];
-    const state = { queueAt: (_tick: number) => 0, failure: null as string | null, cancelled: false, finished: false };
+    const state = { queueAt: (_tick: number) => 0, failure: null as string | null, cancelled: false, finished: false, throwAt: null as number | null };
     // The recording asks the queue once per tick, so the count of questions is the tick.
     let queueQuestions = 0;
     let onTick: (encodedSoFar: number) => void = () => undefined;
@@ -110,6 +110,10 @@ function harness(options: { size?: CaptureSize; fps?: number; drawPointer?: bool
     const encoding: Encoding<Snapshot> = {
         encode(frame, key) {
             expect(frame.closed).toBe(false);
+
+            if (encoded.length === state.throwAt) {
+                throw new Error('Lost the graphics process');
+            }
 
             encoded.push({ timestamp: frame.timestamp, duration: frame.duration, key });
         },
@@ -519,6 +523,33 @@ describe('serveRecorder', () => {
 
         expect(run.posted.map((message) => message.type)).toContain('sourceEnded');
         expect(done.type).toBe('done');
+    });
+
+    test('says a source ended only after its first frame, also when it gave just that one', async () => {
+        const run = harness();
+        run.controller.enqueue(sourceFrame(1));
+        run.controller.close();
+
+        run.onPost((message) => {
+            if (message.type === 'sourceEnded') {
+                run.handle({ type: 'stop' });
+            }
+        });
+
+        run.start();
+
+        expect((await run.ended()).type).toBe('done');
+        expect(run.posted.map((message) => message.type).slice(0, 2)).toEqual(['firstFrame', 'sourceEnded']);
+    });
+
+    test('fails with a last word when drawing, taking or encoding a frame throws', async () => {
+        const run = harness();
+        run.controller.enqueue(sourceFrame(1));
+        run.state.throwAt = 3;
+        run.start();
+
+        expect(await run.ended()).toEqual({ type: 'failed', problem: 'encoder-failed', message: 'Lost the graphics process' });
+        expect(run.state.cancelled).toBe(true);
     });
 
     test('a cancel ends without a file', async () => {

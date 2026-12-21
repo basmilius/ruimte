@@ -4,7 +4,12 @@ import { writeAtomicSync } from '@adecore/utils/fs';
 import type { CaptureFolder } from '@ruimte/desktop-bridge';
 
 function isFolder(path: string): boolean {
-    return statSync(path, { throwIfNoEntry: false })?.isDirectory() === true;
+    try {
+        return statSync(path).isDirectory();
+    } catch {
+        // Gone, or in a place the app may not read.
+        return false;
+    }
 }
 
 /*

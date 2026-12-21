@@ -15,6 +15,7 @@ import { MACHINE_ARGUMENT } from './machine-argument';
 import { decideMachineMode, hasInstallTraces, machineModeFile, parseModeOverride } from './machine-mode';
 import { installAgentActivity } from './main/activity';
 import { installCaptureControls } from './main/capture-controls';
+import { installCaptureHolds } from './main/capture-holds';
 import { serveDevExtensionFiles } from './main/dev-extension-files';
 import { installComputerUseReveal, installDialogs } from './main/dialogs';
 import { ClientExtensions, installExtensions } from './main/extensions';
@@ -158,6 +159,10 @@ function guardAppNavigation(contents: Electron.WebContents): void {
 
 const power = installPower(ipc);
 const agentActivity = installAgentActivity(ipc);
+const captureHolds = installCaptureHolds(ipc, {
+    language: () => interfaceLanguage.current() ?? app.getPreferredSystemLanguages()[0],
+    window: (id) => windows.all().find((window) => window.id === id)
+});
 const interfaceLanguage = installLanguage(ipc);
 
 /* A window that closes or reloads takes what it asked for with it; its page asks again once it is back. */
@@ -166,6 +171,7 @@ function dropWindowShares(windowId: number): void {
     agentActivity.drop(windowId);
     guests.capture.drop(windowId);
     captureControls.drop(windowId);
+    captureHolds.set(windowId, null);
 }
 
 /* Set when a quit needs no question: an install asked before it closed the windows, or the launcher's pipe closed. */
@@ -212,14 +218,19 @@ const pageKeys = createPageKeys();
  * installation owns when the choice said so. Under `bun dev` the relaunched app is no longer tied to
  * the launcher's pipe, so Ctrl+C in that terminal does not close it.
  */
-function relaunchApp(args?: string[]): void {
+async function relaunchApp(args?: string[]): Promise<void> {
+    // Before `app.relaunch`, which would otherwise wait for a later quit.
+    if (!(await captureHolds.settle())) {
+        return;
+    }
+
     quitConfirmed = true;
     app.relaunch({ ...(process.env.APPIMAGE ? { execPath: process.env.APPIMAGE } : {}), ...(args ? { args } : {}) });
     app.quit();
 }
 
-installMachineMode(ipc, { mode: machineMode, machine, store: machineModeStore, relaunch: () => relaunchApp() });
-installSafeMode(ipc, { argv: process.argv, relaunch: relaunchApp, askBeforeQuit: () => askBeforeQuit().catch(() => true) });
+installMachineMode(ipc, { mode: machineMode, machine, store: machineModeStore, relaunch: () => void relaunchApp() });
+installSafeMode(ipc, { argv: process.argv, relaunch: (args) => void relaunchApp(args), askBeforeQuit: () => askBeforeQuit().catch(() => true) });
 
 const menu = installMenu(ipc, {
     pageKeys,
@@ -403,6 +414,7 @@ const updates = installUpdates(ipc, {
     windows,
     machine,
     askBeforeQuit,
+    settleCaptures: () => captureHolds.settle(),
     confirmQuit: (confirmed) => {
         quitConfirmed = confirmed;
         // An install closes the windows before `before-quit` fires.
@@ -485,7 +497,10 @@ if (!app.requestSingleInstanceLock()) {
 
     windows.attach(app, {
         confirmQuit: async ({ update }) => {
-            if (!update && !quitConfirmed && !(await askBeforeQuit().catch(() => true))) {
+            const quits = update || ((quitConfirmed || (await askBeforeQuit().catch(() => true))) && (await captureHolds.settle()));
+
+            if (!quits) {
+                quitConfirmed = false;
                 machine.keepOnQuit();
                 windowChannels.setLeaving(false);
                 return false;

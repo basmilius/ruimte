@@ -1,11 +1,13 @@
 import { canCapture, canRecord, canTakeScreenshots } from '@/capture/availability';
 import { isRecording, stopCapture } from '@/capture/flow';
 import { openCapturePicker } from '@/capture/picker-state';
+import { captureServices } from '@/capture/ports';
 import type { CaptureKind } from '@/capture/types';
 import { defineBehaviors, takeKey, type KeyPress } from '@/commands/behavior';
 
 function record(): void {
-    if (isRecording()) {
+    // An unsaved recording comes first: stopping it again offers to save it once more.
+    if (captureServices()?.recorder.current() != null) {
         void stopCapture();
 
         return;

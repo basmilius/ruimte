@@ -188,6 +188,13 @@ export function aimBox(aim: CaptureAim, world: AimWorld = liveWorld): Box | null
     return box === null ? null : intersect(box, intersect(cell.box, whole) ?? cell.box);
 }
 
+/* How much larger than laid out an aim is drawn: the camera's zoom for a node on its canvas, else 1. */
+export function aimZoom(aim: CaptureAim, world: AimWorld = liveWorld): number {
+    const canvas = aim.kind === 'node' ? world.canvas(aim.viewId) : null;
+
+    return canvas === null || maximizedNodeOf(canvas) !== null ? 1 : canvas.camera.zoom;
+}
+
 /* The marking in the picker. */
 export function aimRect(aim: CaptureAim, world: AimWorld = liveWorld): DOMRect | null {
     const box = aimBox(aim, world);

@@ -35,10 +35,6 @@ export function parseCaptureTarget(value: unknown): CaptureTarget | null {
     return null;
 }
 
-function sameTarget(a: CaptureTarget, b: CaptureTarget): boolean {
-    return a.kind === b.kind && (a.kind === 'window' || (b.kind === 'guest' && a.webContentsId === b.webContentsId));
-}
-
 /* The part of a guest's `WebContents` the checks read. */
 export interface GuestContents<Page> {
     isDestroyed(): boolean;
@@ -77,8 +73,12 @@ export function guestOfAsker<Page, Window, Guest extends GuestContents<Page>>(
     return windowOf(guest) === asker.senderWindow && kind(guest);
 }
 
-interface Pending {
+interface Grant {
+    id: number;
     target: CaptureTarget;
+}
+
+interface Pending extends Grant {
     expiresAt: number;
 }
 
@@ -98,18 +98,20 @@ interface GrantsOptions {
  */
 export class CaptureGrants {
     private readonly pending = new Map<number, Pending>();
-    private readonly using = new Map<number, CaptureTarget>();
+    private readonly using = new Map<number, Grant>();
+    private lastId = 0;
     private readonly options: GrantsOptions;
 
     constructor(options: GrantsOptions) {
         this.options = options;
     }
 
-    /* Answers how long the grant waits. */
+    /* Answers the grant's id, which ends it. */
     arm(windowId: number, target: CaptureTarget): number {
-        this.pending.set(windowId, { target, expiresAt: this.options.now() + CAPTURE_GRANT_MS });
+        const id = ++this.lastId;
+        this.pending.set(windowId, { id, target, expiresAt: this.options.now() + CAPTURE_GRANT_MS });
 
-        return CAPTURE_GRANT_MS;
+        return id;
     }
 
     /* The waiting grant of a window, without taking it, for Electron's permission check. */
@@ -132,34 +134,31 @@ export class CaptureGrants {
     /* Takes the waiting grant, once; what it names is in use from here until it ends. */
     take(windowId: number): CaptureTarget | null {
         const target = this.armed(windowId);
+        const grant = this.pending.get(windowId);
 
-        if (target === null) {
+        if (target === null || grant === undefined) {
             return null;
         }
 
         this.pending.delete(windowId);
         this.release(windowId);
-        this.using.set(windowId, target);
+        this.using.set(windowId, { id: grant.id, target });
         this.options.onUse?.(windowId, target);
 
         return target;
     }
 
     inUse(windowId: number): CaptureTarget | null {
-        return this.using.get(windowId) ?? null;
+        return this.using.get(windowId)?.target ?? null;
     }
 
-    /* Ends a grant of this target, waiting or in use; another target of the window is left alone. */
-    end(windowId: number, target: CaptureTarget): void {
-        const waiting = this.pending.get(windowId);
-
-        if (waiting !== undefined && sameTarget(waiting.target, target)) {
+    /* Ends one grant, waiting or in use. A start that was called off ends late, so it never ends the next grant of its target. */
+    end(windowId: number, id: number): void {
+        if (this.pending.get(windowId)?.id === id) {
             this.pending.delete(windowId);
         }
 
-        const current = this.using.get(windowId);
-
-        if (current !== undefined && sameTarget(current, target)) {
+        if (this.using.get(windowId)?.id === id) {
             this.release(windowId);
         }
     }
@@ -172,10 +171,12 @@ export class CaptureGrants {
 
     /* A guest went: no window keeps a grant of it. */
     dropGuest(webContentsId: number): void {
-        const gone: CaptureTarget = { kind: 'guest', webContentsId };
-
-        for (const windowId of [...this.pending.keys(), ...this.using.keys()]) {
-            this.end(windowId, gone);
+        for (const grants of [this.pending, this.using]) {
+            for (const [windowId, { id, target }] of [...grants]) {
+                if (target.kind === 'guest' && target.webContentsId === webContentsId) {
+                    this.end(windowId, id);
+                }
+            }
         }
     }
 
@@ -187,7 +188,7 @@ export class CaptureGrants {
         }
 
         this.using.delete(windowId);
-        this.options.onEnd?.(windowId, current);
+        this.options.onEnd?.(windowId, current.target);
     }
 }
 

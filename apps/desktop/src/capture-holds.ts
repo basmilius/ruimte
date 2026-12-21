@@ -1,0 +1,131 @@
+import type { CaptureHold, CaptureHoldAnswer } from '@ruimte/desktop-bridge';
+
+/* How long a quit waits for a window to save its recording. */
+export const CAPTURE_SAVE_MS = 30_000;
+
+interface CaptureHoldsOptions {
+    /* Asks the person; null keeps the app open. `recording` is false when the only thing left is a recording that could not be saved. */
+    ask(recording: boolean): Promise<CaptureHoldAnswer | null>;
+
+    tell(windowId: number, answer: CaptureHoldAnswer): void;
+
+    /* Runs once after `ms`; answers how to call it off. */
+    later(run: () => void, ms: number): () => void;
+}
+
+/*
+ * The windows that hold a recording. A window with one refuses to close, and Electron reaches that only
+ * after a quit stopped the machine and closed other windows, so a quit settles them here first.
+ */
+export class CaptureHolds {
+    private readonly holds = new Map<number, CaptureHold>();
+    private readonly options: CaptureHoldsOptions;
+    private changed: (() => void) | null = null;
+    private settling: Promise<boolean> | null = null;
+
+    constructor(options: CaptureHoldsOptions) {
+        this.options = options;
+    }
+
+    /* Null once the window holds nothing, or went. */
+    set(windowId: number, hold: CaptureHold | null): void {
+        if (hold === null) {
+            this.holds.delete(windowId);
+        } else {
+            this.holds.set(windowId, hold);
+        }
+
+        this.changed?.();
+    }
+
+    /* Whether the app may quit: nothing is held, or the person chose what happens to it and it happened. */
+    settle(): Promise<boolean> {
+        this.settling ??= this.run().finally(() => {
+            this.settling = null;
+        });
+
+        return this.settling;
+    }
+
+    private async run(): Promise<boolean> {
+        if (this.holds.size === 0) {
+            return true;
+        }
+
+        const answer = await this.options.ask(this.isRecording());
+
+        if (answer === null) {
+            return false;
+        }
+
+        const released = this.released(answer);
+
+        for (const windowId of [...this.holds.keys()]) {
+            this.options.tell(windowId, answer);
+        }
+
+        return released;
+    }
+
+    private isRecording(): boolean {
+        return [...this.holds.values()].includes('recording');
+    }
+
+    /* A save that fails leaves only unsaved recordings behind, which their windows then offer to save again. */
+    private released(answer: CaptureHoldAnswer): Promise<boolean> {
+        return new Promise((resolve) => {
+            const finish = (free: boolean): void => {
+                this.changed = null;
+                cancel();
+                resolve(free);
+            };
+
+            const check = (): void => {
+                if (this.holds.size === 0) {
+                    finish(true);
+                } else if (answer === 'save' && !this.isRecording()) {
+                    finish(false);
+                }
+            };
+
+            const cancel = this.options.later(() => finish(false), CAPTURE_SAVE_MS);
+            this.changed = check;
+            check();
+        });
+    }
+}
+
+interface CaptureQuestion {
+    type: 'question';
+    buttons: string[];
+    defaultId: number;
+    cancelId: number;
+    message: string;
+    answers: readonly (CaptureHoldAnswer | null)[];
+}
+
+export function captureQuestion(recording: boolean, language: string | undefined): CaptureQuestion {
+    const dutch = language?.split('-')[0] === 'nl';
+    const discard = dutch ? 'Weggooien en afsluiten' : 'Discard and quit';
+    const cancel = dutch ? 'Annuleren' : 'Cancel';
+
+    if (!recording) {
+        return {
+            type: 'question',
+            buttons: [cancel, discard],
+            defaultId: 0,
+            cancelId: 0,
+            message: dutch ? 'Een opname is nog niet opgeslagen.' : 'A recording is not saved yet.',
+            answers: [null, 'discard']
+        };
+    }
+
+    return {
+        type: 'question',
+        buttons: [dutch ? 'Opslaan en afsluiten' : 'Save and quit', discard, cancel],
+        defaultId: 0,
+        cancelId: 2,
+        message: dutch ? 'Er loopt nog een opname.' : 'A recording is still running.',
+        answers: ['save', 'discard', null]
+    };
+}

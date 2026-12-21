@@ -100,7 +100,13 @@ export type CaptureTarget = { kind: 'window' } | { kind: 'guest'; webContentsId:
  * target, once, within `expiresInMs`. A tab source id for `getUserMedia` is no route, since Chromium
  * asks the camera permission for it, which stays closed.
  */
-export type CaptureGrant = { route: 'display-media'; expiresInMs: number };
+export type CaptureGrant = { route: 'display-media'; id: number; expiresInMs: number };
+
+/* What a window that refuses to close has: a recording from its start until it is saved, or one that could not be saved. */
+export type CaptureHold = 'recording' | 'unsaved';
+
+/* What a person chose for the recordings a quit found. */
+export type CaptureHoldAnswer = 'save' | 'discard';
 
 /* The mouse over a guest being recorded, in CSS pixels of the guest's page, with Chromium's cursor type. */
 export interface CapturePointerSample {
@@ -247,8 +253,8 @@ export interface DesktopBridge {
        or a browser guest it hosts, never another window, the screen or a camera. Null when refused. */
     armCapture?(target: CaptureTarget): Promise<CaptureGrant | null>;
 
-    /* Ends a grant and the pointer samples of its target, also one that was never used. */
-    endCapture?(target: CaptureTarget): void;
+    /* Ends the grant with this id and the pointer samples of its target, also one that was never used. */
+    endCapture?(grantId: number): void;
 
     /* Where the mouse is over a guest that is being recorded, read in the shell so a frame inside the
        page reports too. Only while a grant of that guest is in use. */
@@ -262,6 +268,11 @@ export interface DesktopBridge {
     showCaptureControls?(state: CaptureControlsState | null): void;
 
     onCaptureControlsStop?(listener: () => void): () => void;
+    /* Tells the shell this window holds a recording, so a quit asks before it stops the machine. Null lets go. */
+    setCaptureHold?(hold: CaptureHold | null): void;
+
+    /* The person quits and chose what happens to the recording of this window. */
+    onCaptureHoldAnswer?(listener: (answer: CaptureHoldAnswer) => void): () => void;
     /* A right-click inside a page. The shell says what the click landed on, the client draws the menu. */
     onBrowserContextMenu?(listener: (params: BrowserContextParams) => void): () => void;
     browserContextAction?(action: BrowserContextAction): void;

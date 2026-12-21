@@ -1,6 +1,6 @@
 import { IconButton, Tooltip, useNow } from '@adecore/ui';
 import { formatClockDuration } from '@adecore/ui/format';
-import { Square, Video } from 'lucide-react';
+import { Square, TriangleAlert, Video } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { useCaptureAbility } from '@/capture/availability';
 import { useRecording } from '@/capture/controls';
@@ -34,6 +34,18 @@ export function CaptureButton() {
                 disabled
                 label={recording.phase === 'starting' ? t('capture.rail.starting') : t('capture.rail.saving')}
                 tooltipSide="left"
+            />
+        );
+    }
+
+    if (recording?.phase === 'unsaved') {
+        return (
+            <IconButton
+                icon={TriangleAlert}
+                label={t('capture.rail.unsaved')}
+                tooltipSide="left"
+                className="text-status-needs-you hover:text-status-needs-you"
+                onClick={() => void stopCapture()}
             />
         );
     }

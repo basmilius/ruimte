@@ -173,11 +173,11 @@ export function captureOutput(deps: ScreenshotDeps = browserDeps, now: () => Dat
 
             const path = kept.path ?? captureFileName(label, at, 'png');
 
-            if (kept.path !== null) {
-                rememberWritten(kept.path, png, 'image/png');
+            if (kept.path !== null || kept.saveFailed) {
+                rememberWritten(path, png, 'image/png');
             }
 
-            return { path, copied: kept.copied };
+            return { path, copied: kept.copied, ...(kept.saveFailed ? { saveFailed: true } : {}) };
         }
     };
 

@@ -1,3 +1,5 @@
+import { captureName } from '@ruimte/desktop-bridge';
+
 function pad(value: number): string {
     return String(value).padStart(2, '0');
 }
@@ -11,5 +13,5 @@ export function captureFileName(title: string, at: Date, extension: 'png' | 'mp4
     const day = `${at.getFullYear()}-${pad(at.getMonth() + 1)}-${pad(at.getDate())}`;
     const time = `${pad(at.getHours())}.${pad(at.getMinutes())}.${pad(at.getSeconds())}`;
 
-    return `${title.replace(/[/\\:]/g, '-')} ${day} at ${time}.${extension}`;
+    return captureName(title, ` ${day} at ${time}.${extension}`);
 }

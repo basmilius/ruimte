@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test } from 'bun:test';
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { CaptureFolderStore } from './capture-folder';
@@ -41,6 +41,20 @@ test('falls back to Downloads while the chosen folder is gone, and comes back wi
     await mkdir(clips);
 
     expect(store().current().path).toBe(clips);
+});
+
+test.skipIf(process.platform === 'win32')('falls back to Downloads when the chosen folder cannot be read', async () => {
+    const locked = join(home, 'Locked');
+    const clips = join(locked, 'Clips');
+    await mkdir(clips, { recursive: true });
+    store().choose(clips);
+    await chmod(locked, 0o000);
+
+    try {
+        expect(store().current().chosen).toBe(false);
+    } finally {
+        await chmod(locked, 0o700);
+    }
 });
 
 test('reads a broken or odd file as no choice', async () => {

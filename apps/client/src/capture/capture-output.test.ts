@@ -185,6 +185,15 @@ describe('captureOutput', () => {
         expect(run.copies).toHaveLength(1);
     });
 
+    test('says a screenshot is only on the clipboard when the file could not be saved, and Save as still has it', async () => {
+        const run = output({ captureFiles: fakeFiles({ failBegin: true }) });
+        const saved = await run.value.saveScreenshot(png, 'Plan', true);
+        expect(saved).toMatchObject({ copied: true, saveFailed: true });
+
+        await run.value.saveAs!(saved);
+        expect(run.saveFiles).toHaveLength(1);
+    });
+
     test('fails a screenshot that was neither saved nor copied', async () => {
         const run = output({ captureFiles: fakeFiles({ failBegin: true }) }, 'fails');
         await expect(run.value.saveScreenshot(png, 'Plan', true)).rejects.toBeInstanceOf(ScreenshotNotKept);

@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import type { ProjectView } from '@ruimte/contracts';
-import { aimAtPoint, aimBox, labelOf, type AimWorld } from '@/capture/sources/aim';
+import { aimAtPoint, aimZoom, aimBox, labelOf, type AimWorld } from '@/capture/sources/aim';
 import type { CanvasNode } from '@/state/canvas';
 
 function node(id: string, patch: Partial<CanvasNode> = {}): CanvasNode {
@@ -48,6 +48,17 @@ function world(layout: Layout = {}): AimWorld {
         page: (id) => layout.pages?.[id]
     };
 }
+
+test('a node is drawn larger or smaller by the zoom of its canvas, and anything else as laid out', () => {
+    const aim = { kind: 'node', viewId: 'canvas', nodeId: 'a' } as const;
+    const at = (zoom: number, maximizedId?: string) => aimZoom(aim, world({ nodes: [node('a')], zoom, maximizedId }));
+
+    // What a recording divides the drawn size by, so a node records at one size at any zoom.
+    expect(aimBox(aim, world({ nodes: [node('a')], zoom: 0.5 }))!.width / at(0.5)).toBe(aimBox(aim, world({ nodes: [node('a')] }))!.width);
+    expect(at(0.5, 'a')).toBe(1);
+    expect(aimZoom({ kind: 'view', viewId: 'canvas' }, world({ zoom: 0.5 }))).toBe(1);
+    expect(aimZoom({ kind: 'window' }, world({ zoom: 0.5 }))).toBe(1);
+});
 
 describe('aiming at a point', () => {
     test('outside every cell is the whole window, such as the sidebar or the rail', () => {

@@ -178,6 +178,10 @@ class Recording<Frame extends { close(): void }> {
     private stopping = false;
     private cancelled = false;
     private sourceEnded = false;
+    /* Whether the recorder heard of the first frame; it ignores the end of a source it does not record yet. */
+    private announced = false;
+
+    private encoding: Encoding<Frame> | null = null;
     private reader: ReadableStreamDefaultReader<SourceFrame> | null = null;
     private readonly stats: RecordingStats = { frames: 0, repeatedFrames: 0, sourceFrames: 0, staleTicks: 0, lateTicks: 0 };
 
@@ -202,18 +206,22 @@ class Recording<Frame extends { close(): void }> {
         void this.reader?.cancel();
     }
 
+    /* Always ends with one last word to the recorder, which waits for it. */
     async run(): Promise<void> {
-        const { size, fps } = this.start;
-        let encoding: Encoding<Frame> | null;
-
         try {
-            encoding = await this.ports.openEncoding(size, fps);
+            await this.record();
         } catch (error) {
             this.end();
             this.post({ type: 'failed', problem: 'encoder-failed', message: messageOf(error) });
-
-            return;
+            // Last, since an encoder that broke may refuse this too.
+            this.encoding?.cancel();
         }
+    }
+
+    private async record(): Promise<void> {
+        const { size, fps } = this.start;
+        const encoding = await this.ports.openEncoding(size, fps);
+        this.encoding = encoding;
 
         if (encoding === null) {
             this.end();
@@ -236,7 +244,12 @@ class Recording<Frame extends { close(): void }> {
         }
 
         if (!this.cancelled) {
+            this.announced = true;
             this.post({ type: 'firstFrame' });
+
+            if (this.sourceEnded) {
+                this.post({ type: 'sourceEnded' });
+            }
         }
 
         const clock = this.ports.clock;
@@ -311,14 +324,9 @@ class Recording<Frame extends { close(): void }> {
             return;
         }
 
-        try {
-            const file = await encoding.finish();
-            this.end();
-            this.post({ type: 'done', file, stats: { ...this.stats } }, [file]);
-        } catch (error) {
-            this.end();
-            this.post({ type: 'failed', problem: 'encoder-failed', message: messageOf(error) });
-        }
+        const file = await encoding.finish();
+        this.end();
+        this.post({ type: 'done', file, stats: { ...this.stats } }, [file]);
     }
 
     private async read(): Promise<void> {
@@ -363,7 +371,10 @@ class Recording<Frame extends { close(): void }> {
 
         if (!this.stopping) {
             this.sourceEnded = true;
-            this.post({ type: 'sourceEnded' });
+
+            if (this.announced) {
+                this.post({ type: 'sourceEnded' });
+            }
         }
     }
 

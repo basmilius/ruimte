@@ -1,4 +1,3 @@
-import { startCaptureControls } from '@/capture/controls';
 import { watchHostSkills } from '@/chat/host-skills';
 import { watchReachedProjects } from '@/chat/reached-referables';
 import { ensureDatabaseConnections } from '@/database/connections';
@@ -17,7 +16,6 @@ export function installWorkspaceEffects(): void {
         { id: 'voice', mounted: () => stopVoice },
         { id: 'launch-watch', mounted: () => startLaunchWatch() },
         { id: 'view-windows', mounted: () => startViewWindows() },
-        { id: 'capture-controls', mounted: () => startCaptureControls() },
         // Only a chat in a workspace offers Ruimte's skills, so the start screen's chunk does without them.
         {
             id: 'host-skills',

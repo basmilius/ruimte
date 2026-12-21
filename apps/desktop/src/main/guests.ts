@@ -5,7 +5,7 @@ import { editFrameOf, runGuestEdit } from '../guest-edit';
 import { contextMenuPayload, editableMenuTemplate, editMenuPayload, guestActionAllowed, type BrowserContextAction, type GuestKind } from '../guest-menu';
 import { openInspectorWindow } from '../inspector-window';
 import { isMachineSession } from '../machine-ports/sessions';
-import { CaptureGrants, guestOfAsker, parseCaptureRect, parseCaptureTarget, POINTER_SAMPLE_MS, PointerTrack } from '../page-capture';
+import { CAPTURE_GRANT_MS, CaptureGrants, guestOfAsker, parseCaptureRect, parseCaptureTarget, POINTER_SAMPLE_MS, PointerTrack } from '../page-capture';
 import { BROWSER_PARTITION, PREVIEW_PARTITION } from '../web-guards';
 import type { DesktopIpc } from './ipc';
 
@@ -357,15 +357,14 @@ function installPageCapture(ipc: DesktopIpc, options: GuestsOptions): PageCaptur
             guest.once('destroyed', () => grants.dropGuest(guestId));
         }
 
-        return displayMedia ? { route: 'display-media', expiresInMs: grants.arm(window.id, target) } : null;
+        return displayMedia ? { route: 'display-media', id: grants.arm(window.id, target), expiresInMs: CAPTURE_GRANT_MS } : null;
     });
 
     ipc.on('capture:end', (event, value: unknown) => {
         const window = askingWindow(ipc, event);
-        const target = parseCaptureTarget(value);
 
-        if (window !== null && target !== null) {
-            grants.end(window.id, target);
+        if (window !== null && typeof value === 'number') {
+            grants.end(window.id, value);
         }
     });
 
@@ -410,7 +409,7 @@ function installPageCapture(ipc: DesktopIpc, options: GuestsOptions): PageCaptur
             const guest = recordableGuest(window, target.webContentsId);
 
             if (guest === null) {
-                grants.end(window.id, target);
+                grants.drop(window.id);
 
                 return null;
             }

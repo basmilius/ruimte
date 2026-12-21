@@ -87,7 +87,7 @@ const bridge = {
     capturePage: (webContentsId) => invoke('browser:capture', webContentsId),
     captureWindow: (rect) => invoke('capture:window', rect),
     armCapture: (target) => invoke('capture:arm', target),
-    endCapture: (target) => send('capture:end', target),
+    endCapture: (grantId) => send('capture:end', grantId),
     onCapturePointer: on('capture:pointer'),
     /* Straight into the folder a person set; writing, ending and aborting are the save streams' own channels. */
     captureFiles: {
@@ -102,6 +102,8 @@ const bridge = {
     },
     showCaptureControls: (state) => send('capture-controls:show', state),
     onCaptureControlsStop: on('capture-controls:stop'),
+    setCaptureHold: (hold) => send('capture:hold', hold),
+    onCaptureHoldAnswer: on('capture:hold-answer'),
     onBrowserContextMenu: on('browser:context-menu'),
     browserContextAction: (action) => send('browser:context-action', action),
     onEditMenu: on('page:edit-menu'),

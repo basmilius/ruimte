@@ -117,6 +117,9 @@ export interface SavedCapture {
 
     /* Whether the file is on the clipboard; only true once the shell confirmed it. */
     copied: boolean;
+
+    /* The clipboard is the only place it went: `path` is the name it would have had. */
+    saveFailed?: true;
 }
 
 /* A recording that is done: saved, or lost with the reason. One that could not be saved stays `unsaved` instead. */

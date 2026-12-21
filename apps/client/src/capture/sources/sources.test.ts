@@ -37,7 +37,7 @@ let timers: Map<number, { run: () => void; at: number }>;
 let nextTimer: number;
 let snapshots: PageSnapshots;
 let armed: CaptureTarget[];
-let ended: CaptureTarget[];
+let ended: number[];
 let grant: CaptureGrant | null;
 let asked: unknown[];
 let tracks: FakeTrack[];
@@ -121,10 +121,10 @@ function env(): SourceEnv {
             armCapture: async (target: CaptureTarget) => {
                 armed.push(target);
 
-                return grant;
+                return grant === null ? null : { ...grant, id: armed.length };
             },
-            endCapture: (target: CaptureTarget) => {
-                ended.push(target);
+            endCapture: (id: number) => {
+                ended.push(id);
             }
         },
         displayMedia: async (constraints: DisplayMediaStreamOptions) => {
@@ -160,7 +160,7 @@ beforeEach(() => {
     nextTimer = 0;
     armed = [];
     ended = [];
-    grant = { route: 'display-media', expiresInMs: 10_000 };
+    grant = { route: 'display-media', id: 1, expiresInMs: 10_000 };
     asked = [];
     tracks = [];
     zoom = 1;
@@ -222,10 +222,8 @@ describe('recording a browser node', () => {
         source.close();
         source.close();
         expect(tracks[0]!.stopped).toBe(true);
-        expect(ended).toEqual([
-            { kind: 'guest', webContentsId: 42 },
-            { kind: 'guest', webContentsId: 42 }
-        ]);
+        // Each source ends the grant it opened, though both are of one page.
+        expect(ended).toEqual([2, 1]);
 
         // Let go, the page is back under the distance rule and goes again.
         await settleAll();
@@ -235,11 +233,11 @@ describe('recording a browser node', () => {
         expect(snapshots.of(KEY).far).toBe(true);
     });
 
-    test('that the shell refuses ends the grant and gives the page back to the distance rule', async () => {
+    test('that the shell refuses gives the page back to the distance rule', async () => {
         await hiddenAtZoom(0.23);
         grant = null;
         await expect(openerFor(aim, settings, env())(new AbortController().signal)).rejects.toThrow('capture-refused');
-        expect(ended).toEqual([{ kind: 'guest', webContentsId: 42 }]);
+        expect(ended).toEqual([]);
         expect(snapshots.recording(KEY, 'canvas', false)).toBe(false);
         expect(tracks).toEqual([]);
     });
@@ -330,7 +328,7 @@ describe('recording the window', () => {
 
         source.close();
         expect(snapshots.recording(KEY, 'any view', true)).toBe(false);
-        expect(ended).toEqual([{ kind: 'window' }]);
+        expect(ended).toEqual([1]);
     });
 
     test('in a window macOS does not draw goes on after the deadline instead of waiting for a frame for good', async () => {

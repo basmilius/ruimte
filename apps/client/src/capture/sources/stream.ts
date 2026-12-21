@@ -56,6 +56,11 @@ export function throwIfAborted(signal: AbortSignal): void {
     }
 }
 
+export interface TargetStream {
+    stream: MediaStream;
+    endGrant(): void;
+}
+
 /*
  * Asks the shell to let this window record a target once and takes the stream it allowed, with the
  * size and the rate as constraints: without them Chromium picks a size of its own, with black bars.
@@ -68,7 +73,7 @@ export async function openTargetStream(
     settings: StreamSettings,
     deps: StreamDeps,
     signal: AbortSignal
-): Promise<MediaStream> {
+): Promise<TargetStream> {
     const bridge = deps.bridge;
 
     if (bridge?.armCapture === undefined) {
@@ -97,9 +102,13 @@ export async function openTargetStream(
             throwIfAborted(signal);
         }
 
-        return stream;
+        const { id } = grant;
+
+        return { stream, endGrant: () => bridge.endCapture?.(id) };
     } catch (error) {
-        bridge.endCapture?.(target);
+        if (grant !== null) {
+            bridge.endCapture?.(grant.id);
+        }
 
         throw error;
     }

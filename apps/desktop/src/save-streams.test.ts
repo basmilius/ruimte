@@ -205,7 +205,7 @@ describe('a recording or a screenshot saved into Downloads', () => {
             ['clip.mp4', 'image/png'],
             ['clip.png', 'video/mp4'],
             ['', 'video/mp4'],
-            [`${'x'.repeat(200)}.mp4`, 'video/mp4']
+            [`${'x'.repeat(300)}.mp4`, 'video/mp4']
         ]) {
             expect(captureFileTarget(folder, name, mime)).toBeNull();
         }

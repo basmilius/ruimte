@@ -1,4 +1,4 @@
-import type { CaptureFilesBridge } from '@ruimte/desktop-bridge';
+import { isCaptureName, type CaptureFilesBridge } from '@ruimte/desktop-bridge';
 
 export interface FakeFiles extends CaptureFilesBridge {
     begun: { name: string; mime: string }[];
@@ -37,6 +37,11 @@ export function fakeFiles(options: { failWrite?: number; failBegin?: boolean } =
         begin: async (name, mime) => {
             if (options.failBegin) {
                 throw new Error('Downloads is not writable');
+            }
+
+            // As the shell does.
+            if (!isCaptureName(name, mime)) {
+                throw new Error('Refused');
             }
 
             files.begun.push({ name, mime });

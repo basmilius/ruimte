@@ -1498,6 +1498,7 @@
             "starting": "Starting recording",
             "saving": "Saving recording",
             "stop": "Stop recording",
+            "unsaved": "Recording not saved",
             "recording": "Recording {{label}}, {{time}}"
         },
         "picker": {
@@ -1520,6 +1521,8 @@
             "screenshotSaved": "Screenshot saved",
             "recordingCopied": "Recording copied",
             "recordingSaved": "Recording saved",
+            "onlyCopied": "Screenshot copied, not saved",
+            "onlyCopiedHint": "Ruimte could not save the file. You can still paste it, or save it somewhere else.",
             "showInFinder": "Show in Finder",
             "showInFolder": "Show in folder",
             "saveAs": "Save as…",

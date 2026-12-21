@@ -1,4 +1,4 @@
-import type { CaptureControlsState, CaptureFilesBridge, DesktopBridge } from '@ruimte/desktop-bridge';
+import type { CaptureControlsState, CaptureFilesBridge, CaptureHold, CaptureHoldAnswer, DesktopBridge } from '@ruimte/desktop-bridge';
 import type { CaptureOutput, CaptureServices, CaptureSources } from '@/capture/ports';
 import type {
     CaptureAim,
@@ -184,17 +184,26 @@ export interface FakeCaptureShell {
     bridge: Partial<DesktopBridge>;
     controls: (CaptureControlsState | null)[];
     revealed: string[];
+    holds: (CaptureHold | null)[];
+    answerHold(answer: CaptureHoldAnswer): void;
     stop(): void;
 }
 
 /* The shell's side: what it was asked to show and reveal, and its floating stop button. */
 export function fakeCaptureShell(platform: DesktopBridge['platform'] = 'darwin'): FakeCaptureShell {
     const stops = new Set<() => void>();
+    const answers = new Set<(answer: CaptureHoldAnswer) => void>();
 
     const shell: FakeCaptureShell = {
         bridge: {},
         controls: [],
         revealed: [],
+        holds: [],
+        answerHold: (answer) => {
+            for (const listener of answers) {
+                listener(answer);
+            }
+        },
         stop: () => {
             for (const listener of stops) {
                 listener();
@@ -220,9 +229,17 @@ export function fakeCaptureShell(platform: DesktopBridge['platform'] = 'darwin')
     shell.bridge = {
         platform,
         captureWindow: async () => new Uint8Array([137, 80, 78, 71]),
-        armCapture: async () => ({ route: 'display-media', expiresInMs: 10_000 }),
+        armCapture: async () => ({ route: 'display-media', id: 1, expiresInMs: 10_000 }),
         endCapture: () => undefined,
         captureFiles: files,
+        setCaptureHold: (hold) => void shell.holds.push(hold),
+        onCaptureHoldAnswer: (listener) => {
+            answers.add(listener);
+
+            return () => {
+                answers.delete(listener);
+            };
+        },
         showCaptureControls: (state) => void shell.controls.push(state),
         onCaptureControlsStop: (listener) => {
             stops.add(listener);

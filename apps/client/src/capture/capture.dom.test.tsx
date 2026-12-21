@@ -3,6 +3,7 @@ import { isApplePlatform } from '@adecore/ui';
 import type { ProjectCanvasView, ProjectNode } from '@ruimte/contracts';
 import { act } from 'react';
 import { CapturePageButton } from '@/capture/CapturePageButton';
+import { startCaptureControls } from '@/capture/controls';
 import { useCapturePicker } from '@/capture/picker-state';
 import { provideCaptureServices } from '@/capture/ports';
 import { useSettings } from '@/state/settings';
@@ -61,6 +62,8 @@ async function openPicker(): Promise<void> {
     await until(() => picker() !== null);
 }
 
+let stopControls: () => void;
+
 beforeEach(() => {
     setSystemTime(NOW);
     useSettings.getState().update({ captureOpensOn: 'last', captureLastKind: 'video' });
@@ -71,11 +74,13 @@ beforeEach(() => {
     shell = fakeCaptureShell();
     installDesktop(shell.bridge);
     provideCaptureServices(capture.services);
+    stopControls = startCaptureControls();
 });
 
 afterEach(async () => {
     await page.unmount();
     workspace.close();
+    stopControls();
     provideCaptureServices(null);
     removeDesktop();
     useCapturePicker.getState().close();
@@ -211,6 +216,41 @@ describe('the capture button in the rail', () => {
         await clickOn(buttonWithText('Try again'));
         await until(() => everything().includes('Recording copied'));
         expect(capture.recorder.retries).toBe(1);
+    });
+
+    test('an unsaved recording stays within reach once its notice is dismissed, and its notice goes with it', async () => {
+        await open();
+        await openPicker();
+        await clickOn(buttonWithText('Start recording'));
+        await until(() => capture.recorder.starts.length === 1);
+        await act(async () => capture.recorder.begin(NOW.getTime()));
+        capture.recorder.nextSave = null;
+        await until(() => railButton('Stop recording') !== null);
+        await clickOn(railButton('Stop recording'));
+        await until(() => everything().includes('Recording not saved'));
+        await act(async () => useToasts.setState({ toasts: [] }));
+
+        await clickOn(railButton('Recording not saved'));
+        await until(() => buttonWithText('Try again') !== null);
+        await clickOn(railButton('Recording not saved'));
+        expect(useToasts.getState().toasts.filter((toast) => toast.title === 'Recording not saved')).toHaveLength(1);
+
+        // Nothing left to act on a recording that starts later.
+        await act(async () => capture.recorder.discard());
+        expect(useToasts.getState().toasts).toEqual([]);
+    });
+
+    test('a quit has the window save its recording, and the shell hears when it is free', async () => {
+        await open();
+        await openPicker();
+        await clickOn(buttonWithText('Start recording'));
+        await until(() => capture.recorder.starts.length === 1);
+        await act(async () => capture.recorder.begin(NOW.getTime()));
+        expect(shell.holds.at(-1)).toBe('recording');
+
+        await act(async () => shell.answerHold('save'));
+        await until(() => everything().includes('Recording copied'));
+        expect(shell.holds.at(-1)).toBeNull();
     });
 
     test('a recording that ended on its own says why, with the file to show', async () => {

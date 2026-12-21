@@ -1,11 +1,11 @@
 import { useSyncExternalStore } from 'react';
-import { finished, settling, showCloseHeld, showUnsaved, stopCapture } from '@/capture/flow';
+import { dropStaleNotices, finished, settling, showCloseHeld, showUnsaved, stopCapture } from '@/capture/flow';
 import { captureServices, subscribeCaptureServices, type CaptureServices } from '@/capture/ports';
 import type { RecordingState } from '@/capture/types';
 import { desktop } from '@/desktop/bridge';
 
 /*
- * The shell's floating controls follow the recording of this window: shown from the first usable frame,
+ * The shell's floating controls follow the recording of this window, also on the start screen: shown from the first usable frame,
  * hidden once it ends. Their stop button stops it, and a recording that could not be written on its own
  * offers to try again.
  */
@@ -51,6 +51,11 @@ function followRecorder(services: CaptureServices): () => void {
 
         const was = phase;
         phase = state?.phase ?? null;
+        dropStaleNotices(phase);
+
+        if (phase !== was) {
+            bridge?.setCaptureHold?.(phase === null ? null : phase === 'unsaved' ? 'unsaved' : 'recording');
+        }
 
         // Our own stop says an unsaved recording itself; one that ended on its own is said here.
         if (phase === 'unsaved' && was === 'saving' && !settling()) {
@@ -61,7 +66,7 @@ function followRecorder(services: CaptureServices): () => void {
     // The recorder holds the close itself; this only says so.
     const onLeave = (): void => {
         if (recorder.current() !== null) {
-            showCloseHeld(recorder, () => window.close());
+            showCloseHeld(recorder, output, () => window.close());
         }
     };
 
@@ -70,12 +75,22 @@ function followRecorder(services: CaptureServices): () => void {
     follow();
     const unsubscribe = recorder.subscribe(follow);
     const offStop = bridge?.onCaptureControlsStop?.(() => void stopCapture());
+
+    const offAnswer = bridge?.onCaptureHoldAnswer?.((answer) => {
+        if (answer === 'discard') {
+            recorder.discard();
+        } else {
+            void stopCapture();
+        }
+    });
+
     const offFinished = recorder.onFinished(finished);
 
     return () => {
         unsubscribe();
         window.removeEventListener('beforeunload', onLeave);
         offStop?.();
+        offAnswer?.();
         offFinished();
 
         if (shown !== null) {

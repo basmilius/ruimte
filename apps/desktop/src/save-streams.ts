@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { link, open, rename, rm, type FileHandle } from 'node:fs/promises';
 import { basename, dirname, extname, join } from 'node:path';
+import { isCaptureName } from '@ruimte/desktop-bridge';
 
 /* Four times the largest piece of a `bytes.read`, so a page cannot hand the main process a whole file at once. */
 export const SAVE_STREAM_PIECE_MAX = 1024 * 1024;
@@ -80,40 +81,12 @@ export async function placeExclusive(from: string, to: string, hardLink: PlaceEx
     }
 }
 
-const CAPTURE_MIMES: Readonly<Record<string, string>> = { '.mp4': 'video/mp4', '.png': 'image/png' };
-
-/* Longer than any name the client makes; the file systems stop at 255 bytes. */
-const CAPTURE_NAME_MAX = 120;
-
-function hasControlCharacter(text: string): boolean {
-    return [...text].some((character) => {
-        const code = character.charCodeAt(0);
-
-        return code < 0x20 || code === 0x7f;
-    });
-}
-
 /*
  * Where a recording or a screenshot goes in its folder: only a bare, visible file name ending in `.mp4` or
  * `.png`, of the matching type, so a page names a file and never a place. Null for anything else.
  */
 export function captureFileTarget(folder: string, name: unknown, mime: unknown): string | null {
-    if (typeof name !== 'string' || typeof mime !== 'string' || name.length === 0 || name.length > CAPTURE_NAME_MAX) {
-        return null;
-    }
-
-    // No folder, no hidden or relative name, nothing a file system on another platform refuses.
-    if (name !== name.trim() || name.startsWith('.') || /[/\\:*?"<>|]/.test(name) || hasControlCharacter(name) || basename(name) !== name) {
-        return null;
-    }
-
-    const extension = extname(name);
-
-    if (CAPTURE_MIMES[extension] !== mime) {
-        return null;
-    }
-
-    return join(folder, name);
+    return typeof name === 'string' && typeof mime === 'string' && isCaptureName(name, mime) ? join(folder, name) : null;
 }
 
 /* How far the numbers go before a save gives up; a folder with a thousand clips of one name is no folder a person keeps. */

@@ -1,4 +1,4 @@
-import type { CaptureRect, CaptureTarget, DesktopBridge } from '@ruimte/desktop-bridge';
+import type { CaptureRect, DesktopBridge } from '@ruimte/desktop-bridge';
 import { EVERY_VIEW, pageSnapshots, type PageSnapshots } from '@/browser/page-snapshots';
 import type { CaptureAim, OpenedSource, SourceOpener, SourcePointer } from '@/capture/types';
 import { guestDrawn, webContentsIdOf } from '@/clients/browser/preview-guests';
@@ -9,9 +9,19 @@ import { maximizedNodeOf, subscribeCanvases } from '@/state/canvas';
 import { currentEndpointId } from '@/state/current-endpoint';
 import { useDocument } from '@/state/document';
 import { endpointKey } from '@/state/keys';
-import { aimAtPoint, aimBox, aimRect, labelOf, liveWorld, type AimWorld, type Box } from './aim';
+import { aimAtPoint, aimBox, aimRect, aimZoom, labelOf, liveWorld, type AimWorld, type Box } from './aim';
 import { assemble, atMost, DRAWN_DEADLINE_MS, liveTimers, watchTarget, type TargetState, type Timers } from './opened';
-import { cutTo, liveStreamDeps, openTargetStream, pointerInFramesOf, stopStream, throwIfAborted, type StreamDeps, type StreamSettings } from './stream';
+import {
+    cutTo,
+    liveStreamDeps,
+    openTargetStream,
+    pointerInFramesOf,
+    stopStream,
+    throwIfAborted,
+    type StreamDeps,
+    type StreamSettings,
+    type TargetStream
+} from './stream';
 
 /*
  * The one way the rest of the client reaches a source: what to capture for an aim the
@@ -133,8 +143,6 @@ function aimState(aim: Exclude<CaptureAim, { kind: 'window' }>, env: SourceEnv):
  */
 async function openPage(key: string, settings: StreamSettings, env: SourceEnv, signal: AbortSignal): Promise<OpenedSource> {
     const letGo = await env.pages.live(key, signal);
-    let target: CaptureTarget | null = null;
-
     try {
         const size = env.pages.sizeOf(key);
         const webContentsId = env.webContentsId(key);
@@ -143,9 +151,7 @@ async function openPage(key: string, settings: StreamSettings, env: SourceEnv, s
             throw new Error('page-gone');
         }
 
-        target = { kind: 'guest', webContentsId };
-        const stream = await openTargetStream(target, size.width, size.height, settings, env.stream, signal);
-        const opened = target;
+        const { stream, endGrant } = await openTargetStream({ kind: 'guest', webContentsId }, size.width, size.height, settings, env.stream, signal);
         const pointer = guestPointer(env, webContentsId);
 
         return assemble({
@@ -155,7 +161,7 @@ async function openPage(key: string, settings: StreamSettings, env: SourceEnv, s
             pointerInFrames: pointerInFramesOf(stream),
             ...(pointer === undefined ? {} : { onPointer: pointer }),
             release: () => {
-                env.bridge?.endCapture?.(opened);
+                endGrant();
                 letGo();
             },
             watch: (end) =>
@@ -193,8 +199,7 @@ function underTransform(element: HTMLElement): boolean {
 async function openWindow(aim: CaptureAim, settings: StreamSettings, env: SourceEnv, signal: AbortSignal): Promise<OpenedSource> {
     const letGo = env.pages.holdView(aim.kind === 'window' ? EVERY_VIEW : aim.viewId);
     let restoreIsolation = (): void => {};
-    let stream: MediaStream | null = null;
-    const target: CaptureTarget = { kind: 'window' };
+    let opened: TargetStream | null = null;
 
     try {
         await atMost(env.drawn(), DRAWN_DEADLINE_MS, env.timers);
@@ -213,7 +218,8 @@ async function openWindow(aim: CaptureAim, settings: StreamSettings, env: Source
             cut = { element, box };
         }
 
-        stream = await openTargetStream(target, whole.width, whole.height, settings, env.stream, signal);
+        opened = await openTargetStream({ kind: 'window' }, whole.width, whole.height, settings, env.stream, signal);
+        const { stream, endGrant } = opened;
         let cssWidth = whole.width;
         let cssHeight = whole.height;
 
@@ -235,8 +241,10 @@ async function openWindow(aim: CaptureAim, settings: StreamSettings, env: Source
             const drawn = cut.element.getBoundingClientRect();
             const mode = await cutTo(stream, cut.element, restrict ? 'restrict' : 'crop', cut.box.width, cut.box.height, settings, env.stream);
             // Element Capture frames the element whole, also the part past the edge of its cell.
-            cssWidth = mode === 'restrict' ? drawn.width : cut.box.width;
-            cssHeight = mode === 'restrict' ? drawn.height : cut.box.height;
+            // The cut is as drawn, so the camera's zoom comes out of it: the size of a video never depends on it.
+            const zoom = mode === 'restrict' ? 1 : aimZoom(aim, env.world);
+            cssWidth = (mode === 'restrict' ? drawn.width : cut.box.width) / zoom;
+            cssHeight = (mode === 'restrict' ? drawn.height : cut.box.height) / zoom;
             throwIfAborted(signal);
         }
 
@@ -248,16 +256,16 @@ async function openWindow(aim: CaptureAim, settings: StreamSettings, env: Source
             cssHeight,
             pointerInFrames: pointerInFramesOf(stream),
             release: () => {
-                env.bridge?.endCapture?.(target);
+                endGrant();
                 restore();
                 letGo();
             },
             ...(aim.kind === 'window' ? {} : { watch: (end) => watchTarget(() => aimState(aim, env), env.layoutChanges, end, env.timers) })
         });
     } catch (error) {
-        if (stream !== null) {
-            stopStream(stream);
-            env.bridge?.endCapture?.(target);
+        if (opened !== null) {
+            stopStream(opened.stream);
+            opened.endGrant();
         }
 
         restoreIsolation();
