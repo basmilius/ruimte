@@ -13586,12 +13586,13 @@ public struct GitDiffResult: Codable, Sendable, Equatable {
     public let `files`: [GitDiffFile]?
     public let `truncated`: Bool?
     public let `commit`: GitCommit?
+    public let `oldPath`: String?
     public let `oldText`: String?
     public let `newText`: String?
     public let `newTextOmitted`: Bool?
     public let `newTextCheck`: String?
 
-    public init(`path`: String, `diff`: String, `added`: Int64, `deleted`: Int64, `binary`: Bool, `omitted`: GitDiffOmitted? = nil, `kind`: GitDiffKind? = nil, `files`: [GitDiffFile]? = nil, `truncated`: Bool? = nil, `commit`: GitCommit? = nil, `oldText`: String? = nil, `newText`: String? = nil, `newTextOmitted`: Bool? = nil, `newTextCheck`: String? = nil) {
+    public init(`path`: String, `diff`: String, `added`: Int64, `deleted`: Int64, `binary`: Bool, `omitted`: GitDiffOmitted? = nil, `kind`: GitDiffKind? = nil, `files`: [GitDiffFile]? = nil, `truncated`: Bool? = nil, `commit`: GitCommit? = nil, `oldPath`: String? = nil, `oldText`: String? = nil, `newText`: String? = nil, `newTextOmitted`: Bool? = nil, `newTextCheck`: String? = nil) {
         self.`path` = `path`
         self.`diff` = `diff`
         self.`added` = `added`
@@ -13602,6 +13603,7 @@ public struct GitDiffResult: Codable, Sendable, Equatable {
         self.`files` = `files`
         self.`truncated` = `truncated`
         self.`commit` = `commit`
+        self.`oldPath` = `oldPath`
         self.`oldText` = `oldText`
         self.`newText` = `newText`
         self.`newTextOmitted` = `newTextOmitted`
@@ -13620,6 +13622,7 @@ public struct GitDiffResult: Codable, Sendable, Equatable {
         `files` = try container.decodeIfPresent([GitDiffFile].self, forKey: .`files`)
         `truncated` = try container.decodeIfPresent(Bool.self, forKey: .`truncated`)
         `commit` = try container.decodeIfPresent(GitCommit.self, forKey: .`commit`)
+        `oldPath` = try container.decodeIfPresent(String.self, forKey: .`oldPath`)
         `oldText` = try container.decodeIfPresent(String.self, forKey: .`oldText`)
         `newText` = try container.decodeIfPresent(String.self, forKey: .`newText`)
         `newTextOmitted` = try container.decodeIfPresent(Bool.self, forKey: .`newTextOmitted`)
@@ -13638,6 +13641,7 @@ public struct GitDiffResult: Codable, Sendable, Equatable {
         try container.encodeIfPresent(`files`, forKey: .`files`)
         try container.encodeIfPresent(`truncated`, forKey: .`truncated`)
         try container.encodeIfPresent(`commit`, forKey: .`commit`)
+        try container.encodeIfPresent(`oldPath`, forKey: .`oldPath`)
         try container.encodeIfPresent(`oldText`, forKey: .`oldText`)
         try container.encodeIfPresent(`newText`, forKey: .`newText`)
         try container.encodeIfPresent(`newTextOmitted`, forKey: .`newTextOmitted`)
@@ -13655,6 +13659,7 @@ public struct GitDiffResult: Codable, Sendable, Equatable {
         case `files` = "files"
         case `truncated` = "truncated"
         case `commit` = "commit"
+        case `oldPath` = "oldPath"
         case `oldText` = "oldText"
         case `newText` = "newText"
         case `newTextOmitted` = "newTextOmitted"

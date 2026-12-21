@@ -50972,6 +50972,9 @@
               "refs"
             ]
           },
+          "oldPath": {
+            "type": "string"
+          },
           "oldText": {
             "type": "string"
           },
@@ -51602,6 +51605,9 @@
           "at",
           "refs"
         ]
+      },
+      "oldPath": {
+        "type": "string"
       },
       "oldText": {
         "type": "string"

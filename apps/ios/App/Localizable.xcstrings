@@ -32527,6 +32527,16 @@
         }
       }
     },
+    "Moved from %@, nothing else changed" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Verplaatst vanuit %@, verder is er niets veranderd"
+          }
+        }
+      }
+    },
     "Your packs" : {
       "localizations" : {
         "nl" : {

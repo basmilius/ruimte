@@ -116,6 +116,19 @@ describe('a diff opens its file at the line of the caret', () => {
         expect(menuItem('Open file at line 1')).not.toBeNull();
     });
 
+    test('a file that only moved says where it came from', async () => {
+        machine.answer('git.diff', () => ({
+            path: 'src/cart.ts',
+            oldPath: 'lib/cart.ts',
+            diff: 'diff --git a/lib/cart.ts b/src/cart.ts\nsimilarity index 100%\nrename from lib/cart.ts\nrename to src/cart.ts\n',
+            added: 0,
+            deleted: 0,
+            binary: false
+        }));
+        await act(async () => useFiles.getState().open(FILE, 8, { kind: 'diff', cwd: CWD, scope: 'worktree', staged: true }));
+        await until(() => document.body.textContent?.includes('Moved from lib/cart.ts, nothing else changed.') === true);
+    });
+
     test('reconstructs newText from newTextOmitted and still jumps to the exact source line', async () => {
         machine.answer('git.diff', () => ({
             path: 'src/cart.ts',
