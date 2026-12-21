@@ -211,7 +211,10 @@ export function fakeCaptureShell(platform: DesktopBridge['platform'] = 'darwin')
             shell.revealed.push(path);
 
             return true;
-        }
+        },
+        folder: async () => ({ path: '/Users/person/Downloads', chosen: false }),
+        chooseFolder: async () => ({ path: '/Users/person/Clips', chosen: true }),
+        resetFolder: async () => ({ path: '/Users/person/Downloads', chosen: false })
     };
 
     shell.bridge = {

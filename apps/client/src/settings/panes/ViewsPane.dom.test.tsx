@@ -4,7 +4,7 @@ import { provideCaptureServices } from '@/capture/ports';
 import { ViewsPane } from '@/settings/panes/ViewsPane';
 import { useSettings } from '@/state/settings';
 import { clickOn, mount, until, type Mounted } from '../../../testing/dom';
-import { everything, installDesktop, removeDesktop } from '../../../testing/dom-helpers';
+import { buttonWithText, everything, installDesktop, removeDesktop } from '../../../testing/dom-helpers';
 import { fakeCapture, fakeCaptureShell } from '../../../testing/fake-capture';
 
 let page: Mounted;
@@ -42,7 +42,7 @@ describe('Settings > Views > Capture', () => {
     afterEach(async () => {
         provideCaptureServices(null);
         removeDesktop();
-        await act(async () => useSettings.getState().update({ captureFps: 60 }));
+        await act(async () => useSettings.getState().update({ captureFps: 60, captureOpensOn: 'last' }));
     });
 
     test('is there in every desktop app that can capture, Linux too, and the frame rate it picks is the next recording’s', async () => {
@@ -61,6 +61,25 @@ describe('Settings > Views > Capture', () => {
 
         await clickOn([...document.querySelectorAll<HTMLElement>('[role="radio"]')].find((option) => option.textContent === '30') ?? null);
         expect(useSettings.getState().captureFps).toBe(30);
+    });
+
+    test('opens the picker on what a person sets, and saves in the folder they choose until they reset it', async () => {
+        installDesktop(fakeCaptureShell().bridge);
+        provideCaptureServices(fakeCapture().services);
+        page = mount();
+        await page.render(<ViewsPane />);
+        await until(() => tabNamed('Capture') !== null);
+        await clickOn(tabNamed('Capture'));
+        await until(() => everything().includes('/Users/person/Downloads'));
+        expect(buttonWithText('Reset')).toBeNull();
+
+        await clickOn(buttonWithText('Choose…'));
+        await until(() => everything().includes('/Users/person/Clips'));
+        await clickOn(buttonWithText('Reset'));
+        await until(() => everything().includes('/Users/person/Downloads'));
+
+        await clickOn([...document.querySelectorAll<HTMLElement>('[role="radio"]')].find((option) => option.textContent === 'Picture') ?? null);
+        expect(useSettings.getState().captureOpensOn).toBe('photo');
     });
 
     test('a shell that only photographs pages keeps the copy switch and leaves out the rows of a recording', async () => {

@@ -23,7 +23,7 @@ export interface CaptureSources {
     aimRect(aim: CaptureAim): DOMRect | null;
 }
 
-/* Where a picture goes once it is taken: into Downloads and, when asked, onto the clipboard. */
+/* Where a picture goes once it is taken: into the folder a person set and, when asked, onto the clipboard. */
 export interface CaptureOutput {
     savePicture(png: Uint8Array, label: string, copy: boolean): Promise<SavedCapture>;
 

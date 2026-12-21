@@ -1548,12 +1548,12 @@
             "sourceEnded": "what it recorded gave no picture anymore",
             "sourceGone": "what it recorded was closed",
             "sourceHidden": "what it recorded is no longer on screen",
-            "saveFailed": "Ruimte could not write the file into Downloads.",
+            "saveFailed": "Ruimte could not save the file.",
             "notOnScreen": "What you chose is not on screen. Bring it into view and try again.",
             "refused": "The desktop app did not allow this recording. Try again.",
             "notDrawn": "The window was not drawn. Bring it to the front and try again.",
             "notKept": "Ruimte could not copy or save the picture.",
-            "notHeld": "Save as only works for the last picture or recording. You can copy this one from Downloads.",
+            "notHeld": "Save as only works for the last picture or recording. You can copy this one from the folder it was saved in.",
             "fileGone": "The file is no longer where Ruimte saved it."
         }
     }

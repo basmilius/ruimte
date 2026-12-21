@@ -4,12 +4,13 @@ import { SettingsRow, SettingsTabs } from '@adecore/ui/settings';
 import { useTranslation } from 'react-i18next';
 import { NODE_SORT_THENS, NODE_SORTS, sortHasGroups } from '@/canvas-model/node-sort';
 import { RENDER_DISTANCES } from '@/canvas-model/render-distance';
-import { useCaptureAbility } from '@/capture/availability';
+import { useCaptureAbility, type CaptureAbility } from '@/capture/availability';
+import { CaptureFolderRow } from '@/capture/CaptureFolderRow';
 import { canSwipeBetweenPages } from '@/desktop/bridge';
 import { SettingsSection } from '@/machines/SettingsSection';
 import { NodeSizeSection } from '@/settings/NodeSizeSection';
 import { useTargetTab } from '@/settings/use-target-tab';
-import { CAPTURE_FPS_CHOICES, CAPTURE_SCALES, useSettings } from '@/state/settings';
+import { CAPTURE_FPS_CHOICES, CAPTURE_OPENS_ON, CAPTURE_SCALES, useSettings } from '@/state/settings';
 import { SettingSwitchRow } from '@/surface/SettingSwitchRow';
 
 type ViewTab = 'canvas' | 'drawing' | 'browser' | 'capture';
@@ -127,14 +128,31 @@ function DrawingTab() {
  * view rather than in a section of its own. Every desktop app has it; the rows of a recording only where the
  * shell can record.
  */
-function CaptureTab({ video }: { video: boolean }) {
+function CaptureTab({ photo, video }: CaptureAbility) {
     const { t } = useTranslation('settings');
     const fps = useSettings((s) => s.captureFps);
     const scale = useSettings((s) => s.captureScale);
+    const opensOn = useSettings((s) => s.captureOpensOn);
     const update = useSettings((s) => s.update);
 
     return (
         <SettingsSection>
+            {photo && video && (
+                <SettingsRow
+                    searchId="views.capture.opensOn"
+                    label={t('views.capture.opensOn.label')}
+                    description={t('views.capture.opensOn.description')}
+                    control={
+                        <Segmented
+                            value={opensOn}
+                            options={CAPTURE_OPENS_ON.map((id) => ({ id, label: t(`views.capture.opensOn.options.${id}`) }))}
+                            label={t('views.capture.opensOn.label')}
+                            onValueChange={(value) => update({ captureOpensOn: value })}
+                        />
+                    }
+                />
+            )}
+            <CaptureFolderRow />
             {video && (
                 <>
                     <SettingsRow
@@ -197,7 +215,7 @@ export function ViewsPane() {
                     <SettingSwitchRow id="views.browser.swipe" setting="browserSwipe" />
                 </SettingsSection>
             )}
-            {tab === 'capture' && <CaptureTab video={capture.video} />}
+            {tab === 'capture' && <CaptureTab photo={capture.photo} video={capture.video} />}
         </>
     );
 }

@@ -63,7 +63,10 @@ export function fakeFiles(options: { failWrite?: number; failBegin?: boolean } =
         abort: async (id) => {
             files.aborted.push(id);
         },
-        reveal: async () => true
+        reveal: async () => true,
+        folder: async () => ({ path: '/Users/person/Downloads', chosen: false }),
+        chooseFolder: async () => null,
+        resetFolder: async () => ({ path: '/Users/person/Downloads', chosen: false })
     };
 
     return files;

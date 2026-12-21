@@ -11,11 +11,13 @@ A picture or a recording a person takes of Ruimte itself: the whole window, one 
 - The size is fixed at the start with `captureFrameSize` (`capture-size.ts`): the source as laid out, before any canvas zoom, times the device pixel ratio, scaled down above 3840 by 2160 and padded to even sides. Canvas zoom never changes the size of a video.
 - The recorder draws a pointer only when the frames do not already show Chromium's own (`pointerInFrames`), never a second one.
 - The controls of a running recording live in a window of the shell of their own, so a recording of this window never shows them.
+- The folder is the shell's own (`apps/desktop/src/capture-folder.ts`), taken only from its folder dialog, so a page names a file and never a place.
+- A recording goes on while the window is on another Space or hidden, since Chromium keeps drawing what is captured. The controls are a panel that never activates the app or changes its process type, or macOS would take the person to another Space.
 - Only a person starts a capture. No agent tool records, and there is no microphone; the microphone belongs to dictation and Voice.
 
 ## Product rules
 
 Decisions the code cannot show. Do not reverse one without asking Bas.
 
-- Capture is Ruimte-wide, not a feature of one node: one button in the rail, a picker for the window, a view or a node (Bas and Jorden, December 17, 2026).
-- A finished recording goes to Downloads and, unless a person turned it off, onto the clipboard as a file, so it pastes into a chat at once.
+- Capture is Ruimte-wide, not a feature of one node: one button at the foot of the rail, under Voice, a picker for the window, a view or a node (Bas and Jorden, December 17, 2026).
+- A finished recording goes to Downloads, or the folder a person chose in Settings, and, unless a person turned it off, onto the clipboard as a file, so it pastes into a chat at once.

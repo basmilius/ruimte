@@ -756,6 +756,22 @@
         },
         "capture": {
             "title": "Opnemen",
+            "opensOn": {
+                "label": "Openen met",
+                "description": "Waarmee de opnameknop in de werkbalk begint.",
+                "options": {
+                    "last": "Laatst gebruikt",
+                    "video": "Opname",
+                    "photo": "Foto"
+                }
+            },
+            "folder": {
+                "label": "Opslaan in",
+                "description": "De map voor opnamen en foto's. Ruimte gebruikt Downloads zolang een map die je koos ontbreekt.",
+                "choose": "Kiezen…",
+                "reset": "Herstellen",
+                "failed": "Map wijzigen lukte niet"
+            },
             "fps": {
                 "label": "Beelden per seconde",
                 "description": "60 toont beweging zoals die ging. 24 en 30 geven kleinere bestanden."
@@ -774,7 +790,7 @@
             },
             "copyAfter": {
                 "label": "Kopiëren na afloop",
-                "description": "Zet een afgeronde opname of foto op het klembord, klaar om in een chat te plakken. Hij staat hoe dan ook in Downloads."
+                "description": "Zet een afgeronde opname of foto op het klembord, klaar om in een chat te plakken. Ruimte slaat het bestand hoe dan ook op."
             }
         }
     },

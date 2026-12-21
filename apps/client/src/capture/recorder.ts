@@ -20,7 +20,7 @@ import type {
 
 /*
  * The recorder of one window: it reserves the session, lets the source open, hands the frames to the
- * worker, watches the limits, and writes the file into Downloads. At most one recording per window, and
+ * worker, watches the limits, and hands the file to the shell to save. At most one recording per window, and
  * a recording that could not be saved is held until it is saved or discarded, so a new one never
  * replaces it. Every step after an await checks that its session is still the current one, since a stop
  * or a discard may have overtaken it.
@@ -430,7 +430,7 @@ export class Recorder implements CaptureRecorder {
 
         try {
             if (!files) {
-                throw new Error('This desktop app cannot write a recording into Downloads');
+                throw new Error('This desktop app cannot save a recording');
             }
 
             path = await writeCaptureFile(files, name, 'video/mp4', file, () => this.session === session);

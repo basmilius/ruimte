@@ -31,12 +31,12 @@ export function CapturePick() {
 function Mark({ x, y, w, h, label }: { readonly x: number; readonly y: number; readonly w: number; readonly h: number; readonly label: string }) {
     return (
         <motion.div
-            className="pointer-events-none absolute rounded-md border-2 border-accent bg-accent-soft/40"
+            className="pointer-events-none absolute flex items-center justify-center rounded-md border-2 border-accent bg-accent-soft/40"
             initial={false}
             animate={{ left: x, top: y, width: w, height: h }}
             transition={{ duration: 0.35, ease: EASE }}
         >
-            <span className="absolute -top-7 left-0 rounded-md bg-accent px-2 py-0.5 text-xs whitespace-nowrap text-accent-text">{label}</span>
+            <span className="rounded-md bg-accent px-2 py-0.5 text-xs whitespace-nowrap text-accent-text">{label}</span>
         </motion.div>
     );
 }

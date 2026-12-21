@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { isWebLink } from '@adecore/shell';
 import { EXTENSION_FILE_MAX_BYTES } from '@ruimte/contracts/extension-client';
 import { computerUseAppPath } from '@ruimte/service/runtime';
+import { CaptureFolderStore } from '../capture-folder';
 import { allFilesLabel, openDialogPlan, parseOpenPathRequest, parseSavePathRequest } from '../database-bridge';
 import { electron } from '../electron';
 import { copyablePaths, copyFilesOnWindows, fileClipboard, osClipboardFormat } from '../file-clipboard';
@@ -153,8 +154,9 @@ export function installDialogs(ipc: DesktopIpc, language: () => string | undefin
 function installSaveStreams(ipc: DesktopIpc): void {
     const streams = new SaveStreams();
     const begin = createSaveDialog(streams);
+    const folder = new CaptureFolderStore(join(app.getPath('userData'), 'capture-folder.json'), () => app.getPath('downloads'));
     /*
-     * A recording or a picture goes straight into Downloads, asking nobody where, so the page names only
+     * A recording or a picture goes straight into its folder (`capture-folder.ts`), asking nobody where, so the page names only
      * the file (`captureFileTarget`) and the shell publishes it under a free name. What a page wrote
      * this way is the only thing it may show in the file manager, until it navigates or goes.
      */
@@ -206,7 +208,7 @@ function installSaveStreams(ipc: DesktopIpc): void {
     });
 
     ipc.handle('save-stream:begin-capture', async (event, suggestedName: unknown, mime: unknown) => {
-        const target = captureFileTarget(app.getPath('downloads'), suggestedName, mime);
+        const target = captureFileTarget(folder.current().path, suggestedName, mime);
         const id = target !== null && ipc.senderWindow(event) !== null ? await begin(event.sender, async () => target, 'new-name') : null;
 
         if (id === null) {
@@ -217,6 +219,24 @@ function installSaveStreams(ipc: DesktopIpc): void {
 
         return id;
     });
+
+    ipc.handle('capture:folder', () => folder.current());
+
+    ipc.handle('capture:choose-folder', async (event) => {
+        const window = ipc.senderWindow(event);
+
+        if (window === null) {
+            return null;
+        }
+
+        const picked = openedPath(
+            await dialog.showOpenDialog(window, { properties: ['openDirectory', 'createDirectory'], defaultPath: folder.current().path })
+        );
+
+        return picked === null ? null : folder.choose(picked);
+    });
+
+    ipc.handle('capture:reset-folder', () => folder.choose(null));
 
     ipc.handle('capture:reveal', (event, path: unknown) => {
         if (typeof path !== 'string' || captures.get(event.sender.id)?.written.has(path) !== true || !existsSync(path)) {

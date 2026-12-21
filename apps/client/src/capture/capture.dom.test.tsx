@@ -63,6 +63,7 @@ async function openPicker(): Promise<void> {
 
 beforeEach(() => {
     setSystemTime(NOW);
+    useSettings.getState().update({ captureOpensOn: 'last', captureLastKind: 'video' });
     machine = new FakeMachine();
     capture = fakeCapture();
     capture.rects.set('node:main:note-1', new DOMRect(100, 120, 400, 300));
@@ -303,6 +304,24 @@ describe('a picture', () => {
         expect(capture.pictures[1]!.copy).toBe(false);
 
         await until(() => everything().includes('Picture saved'));
+    });
+
+    test('the rail opens the picker on the last kind taken, or always on the one a person set', async () => {
+        await open();
+        await openPicker();
+        expect(buttonWithText('Start recording')).not.toBeNull();
+        await act(async () => useCapturePicker.getState().setKind('photo'));
+        await pressKey(picker()!, 'Enter');
+        await until(() => capture.pictures.length === 1);
+
+        await openPicker();
+        expect(buttonWithText('Take picture')).not.toBeNull();
+        await pressKey(picker()!, 'Escape');
+        await until(() => picker() === null);
+
+        await act(async () => useSettings.getState().update({ captureOpensOn: 'video' }));
+        await openPicker();
+        expect(buttonWithText('Start recording')).not.toBeNull();
     });
 
     test('a window macOS did not draw says to bring it to the front', async () => {

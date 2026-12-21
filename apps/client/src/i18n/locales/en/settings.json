@@ -756,6 +756,22 @@
         },
         "capture": {
             "title": "Capture",
+            "opensOn": {
+                "label": "Open with",
+                "description": "What the capture button in the rail starts on.",
+                "options": {
+                    "last": "Last used",
+                    "video": "Recording",
+                    "photo": "Picture"
+                }
+            },
+            "folder": {
+                "label": "Save in",
+                "description": "The folder for recordings and pictures. Ruimte uses Downloads while a folder you chose is missing.",
+                "choose": "Choose…",
+                "reset": "Reset",
+                "failed": "Could not change the folder"
+            },
             "fps": {
                 "label": "Frames per second",
                 "description": "60 shows motion as it happened. 24 and 30 make smaller files."
@@ -774,7 +790,7 @@
             },
             "copyAfter": {
                 "label": "Copy when done",
-                "description": "Puts a finished recording or picture on the clipboard, ready to paste into a chat. It is saved in Downloads either way."
+                "description": "Puts a finished recording or picture on the clipboard, ready to paste into a chat. Ruimte saves the file either way."
             }
         }
     },

@@ -2,6 +2,7 @@ import { UsageLimitsCard } from '@adecore/agents-react/usage';
 import { IconButton, WorkspaceRail, WorkspaceRailSeparator, WorkspaceRailSpacer } from '@adecore/ui';
 import { ArrowDownToLine, ChartNoAxesColumn, RotateCw, Search, Settings } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
+import { useCaptureAbility } from '@/capture/availability';
 import { CaptureButton } from '@/capture/CaptureButton';
 import { desktop, hasOverlayControls } from '@/desktop/bridge';
 import { LaunchChip } from '@/launches/LaunchChip';
@@ -34,6 +35,7 @@ export function ShellRail() {
     const hasPanelButtons = useToolbarPanels(scratch).length > 0;
     // These draw nothing while they have nothing to say, and their separator goes with them.
     const voice = useVoice((s) => s.credential?.configured === true);
+    const capture = useCaptureAbility();
     const update = hasUpdate(useUpdates());
     const service = desktop()?.backgroundService ?? null;
     const serviceState = useBackgroundServiceState();
@@ -52,8 +54,6 @@ export function ShellRail() {
             />
             <WorkspaceRailSeparator />
             {!scratch && <LaunchChip />}
-            {/* A picture or recording of this window is no matter of the project, so the Chats project has it too. */}
-            <CaptureButton />
             {hasPanelButtons && (
                 <>
                     <WorkspaceRailSeparator />
@@ -65,7 +65,8 @@ export function ShellRail() {
             {restartPending && <PendingRestartButton />}
             <ConnectionDot />
             <VoiceButton />
-            {(voice || update || restartPending || connectionDot) && <WorkspaceRailSeparator />}
+            <CaptureButton />
+            {(voice || capture.photo || capture.video || update || restartPending || connectionDot) && <WorkspaceRailSeparator />}
             <UsageLimitsCard side="left" open={usagePeek}>
                 <IconButton icon={ChartNoAxesColumn} label={t('sidebar.usage')} tooltip={false} onClick={() => usageDialog.set(true)} />
             </UsageLimitsCard>

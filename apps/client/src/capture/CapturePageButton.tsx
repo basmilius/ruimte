@@ -1,5 +1,5 @@
 import { IconButton } from '@adecore/ui';
-import { Aperture } from 'lucide-react';
+import { Video } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { aimOfPage } from '@/capture/aims';
 import { useCaptureAbility } from '@/capture/availability';
@@ -16,7 +16,7 @@ export function CapturePageButton({ id, disabled }: { id: string; disabled: bool
 
     return (
         <IconButton
-            icon={Aperture}
+            icon={Video}
             size="sm"
             label={t('capture.page')}
             disabled={disabled}

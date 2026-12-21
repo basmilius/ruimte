@@ -1548,12 +1548,12 @@
             "sourceEnded": "wat werd opgenomen gaf geen beeld meer",
             "sourceGone": "wat werd opgenomen is gesloten",
             "sourceHidden": "wat werd opgenomen staat niet meer in beeld",
-            "saveFailed": "Ruimte kon het bestand niet in Downloads schrijven.",
+            "saveFailed": "Ruimte kon het bestand niet opslaan.",
             "notOnScreen": "Wat je koos staat niet in beeld. Breng het in beeld en probeer het opnieuw.",
             "refused": "De desktopapp stond deze opname niet toe. Probeer het opnieuw.",
             "notDrawn": "Het venster was niet getekend. Haal het naar voren en probeer het opnieuw.",
             "notKept": "Ruimte kon de foto niet kopiëren of opslaan.",
-            "notHeld": "Opslaan als werkt alleen voor de laatste foto of opname. Je kunt deze kopiëren uit Downloads.",
+            "notHeld": "Opslaan als werkt alleen voor de laatste foto of opname. Je kunt deze kopiëren uit de map waarin hij is opgeslagen.",
             "fileGone": "Het bestand staat niet meer waar Ruimte het opsloeg."
         }
     }

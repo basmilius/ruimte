@@ -12,9 +12,6 @@ import type { CaptureAim, CaptureKind } from '@/capture/types';
 /* A node drawn this much smaller than laid out is worth a word: the video keeps its size but loses detail. */
 const SOFT_BELOW = 0.995;
 
-/* The name of what is pointed at stands above its mark where it fits, so it never covers the title of a node. */
-const CHIP_ROOM = 30;
-
 interface Pointed {
     aim: CaptureAim;
     rect: DOMRect | null;
@@ -117,18 +114,12 @@ function PickerOverlay() {
             {rect !== null && (
                 <div
                     data-capture-mark=""
-                    aria-hidden
-                    className="pointer-events-none absolute rounded-md border-2 border-accent bg-accent-soft/40"
+                    className="pointer-events-none absolute flex items-center justify-center rounded-md border-2 border-accent bg-accent-soft/40"
                     style={{ left: Math.round(rect.left), top: Math.round(rect.top), width: Math.round(rect.width), height: Math.round(rect.height) }}
-                />
-            )}
-            {pointed !== null && rect !== null && (
-                <div
-                    className="pointer-events-none absolute flex items-center gap-1.5 rounded-md bg-accent px-2 py-0.5 text-xs text-accent-text shadow-float"
-                    style={{ left: Math.round(Math.max(8, rect.left)), top: Math.round(rect.top >= CHIP_ROOM ? rect.top - CHIP_ROOM : rect.top + 8) }}
-                    role="status"
                 >
-                    {pointed.aim.kind === 'window' ? t('capture.picker.window') : pointed.label}
+                    <div className="max-w-full truncate rounded-md bg-accent px-2 py-0.5 text-xs text-accent-text shadow-float" role="status">
+                        {pointed?.aim.kind === 'window' ? t('capture.picker.window') : pointed?.label}
+                    </div>
                 </div>
             )}
             <div

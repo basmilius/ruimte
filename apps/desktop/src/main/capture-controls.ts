@@ -79,6 +79,8 @@ export function installCaptureControls(ipc: DesktopIpc, options: CaptureControls
             fullscreenable: false,
             skipTaskbar: true,
             alwaysOnTop: true,
+            // A panel floats over full screen apps, and a press on it never brings Ruimte, and its Space, to the front.
+            ...(process.platform === 'darwin' ? { type: 'panel', focusable: false } : {}),
             // The first click on the controls of an app in the back stops the recording, not only focuses the window.
             acceptFirstMouse: true,
             backgroundColor: CONTROLS_COLORS[nativeTheme.shouldUseDarkColors ? 'dark' : 'light']['surface-raised'],
@@ -95,7 +97,8 @@ export function installCaptureControls(ipc: DesktopIpc, options: CaptureControls
         });
 
         controls.setAlwaysOnTop(true, 'floating');
-        controls.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+        // Without the skip macOS hides the app for a moment to change its process type, and may leave the person on another Space.
+        controls.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true, skipTransformProcessType: true });
         const contents = controls.webContents;
         contents.on('will-navigate', (event) => event.preventDefault());
         contents.on('will-attach-webview', (event) => event.preventDefault());

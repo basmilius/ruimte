@@ -1,6 +1,6 @@
 import { IconButton, Tooltip, useNow } from '@adecore/ui';
 import { formatClockDuration } from '@adecore/ui/format';
-import { Aperture, Square } from 'lucide-react';
+import { Square, Video } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { useCaptureAbility } from '@/capture/availability';
 import { useRecording } from '@/capture/controls';
@@ -9,7 +9,7 @@ import { openCapturePicker, useCapturePicker } from '@/capture/picker-state';
 import { useKeyOf } from '@/surface/shortcut-overrides';
 
 /*
- * The one door to a picture or recording of Ruimte, in the rail of every window. While a view or node is
+ * The one door to a picture or recording of Ruimte, at the foot of the rail of every window. While a view or node is
  * recorded it is a red dot with the time and stops it; a recording of the whole window shows only a plain
  * stop here, since the rail is in that video and the shell's floating controls keep the time.
  */
@@ -29,7 +29,7 @@ export function CaptureButton() {
     if (recording?.phase === 'starting' || recording?.phase === 'saving') {
         return (
             <IconButton
-                icon={Aperture}
+                icon={Video}
                 busy
                 disabled
                 label={recording.phase === 'starting' ? t('capture.rail.starting') : t('capture.rail.saving')}
@@ -62,7 +62,7 @@ export function CaptureButton() {
 
     return (
         <IconButton
-            icon={Aperture}
+            icon={Video}
             label={t('capture.rail.open')}
             kbd={recordKey}
             tooltipSide="left"

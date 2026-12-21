@@ -16,7 +16,7 @@ export class CaptureWriteAbandoned extends Error {
 }
 
 /*
- * Writes a capture into Downloads piece by piece. Each piece is a copy, not a view: a view crosses to
+ * Writes a capture through the shell piece by piece. Each piece is a copy, not a view: a view crosses to
  * the shell with the whole buffer under it. `stillWanted` is asked after every piece, so a discard stops
  * the write and leaves nothing under the name.
  */
@@ -47,7 +47,7 @@ export async function writeCaptureFile(
 }
 
 export interface KeptPicture {
-    /* Where it was written into Downloads; null on a desktop without `captureFiles`, which asked where. */
+    /* Where it was written; null on a desktop without `captureFiles`, which asked where. */
     path: string | null;
 
     /* Only true once the clipboard took it. */
@@ -87,7 +87,7 @@ async function copyOrFalse(copyImage: (png: Promise<Blob>) => Promise<void>, png
 }
 
 /*
- * Puts a picture on the clipboard as an image and writes it into Downloads. The clipboard takes a promise
+ * Puts a picture on the clipboard as an image and saves it. The clipboard takes a promise
  * at once, so the page's permission to write it holds while the shell takes the picture. A desktop
  * without `captureFiles` only copies it and saves it the old way. Fails only when there is no picture.
  */

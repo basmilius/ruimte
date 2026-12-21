@@ -113,7 +113,7 @@ export interface CapturePointerSample {
 }
 
 /*
- * A recording or a picture written into Downloads piece by piece, without asking where. The final name
+ * A recording or a picture written into its folder piece by piece, without asking where. The final name
  * is the suggested one, or the first free one with a number after it, and an existing file is never
  * replaced. A write that is not ended leaves nothing under that name.
  */
@@ -131,6 +131,20 @@ export interface CaptureFilesBridge {
 
     /* Shows a file this window wrote in this session in the file manager; false for any other path. */
     reveal(path: string): Promise<boolean>;
+
+    folder(): Promise<CaptureFolder>;
+
+    /* Asks in a folder dialog of the shell's own; null when the person cancels. */
+    chooseFolder(): Promise<CaptureFolder | null>;
+
+    /* Back to Downloads. */
+    resetFolder(): Promise<CaptureFolder>;
+}
+
+/* Where recordings and pictures go now; `chosen` is false for Downloads. */
+export interface CaptureFolder {
+    path: string;
+    chosen: boolean;
 }
 
 export interface CaptureControlsState {
@@ -240,7 +254,7 @@ export interface DesktopBridge {
        page reports too. Only while a grant of that guest is in use. */
     onCapturePointer?(listener: (sample: CapturePointerSample) => void): () => void;
 
-    /* Writes a recording or a picture into Downloads without a dialog, never over an existing file. */
+    /* Writes a recording or a picture into its folder without a dialog, never over an existing file. */
     captureFiles?: CaptureFilesBridge;
 
     /* The small window over everything that shows a running recording and stops it. It is a window of

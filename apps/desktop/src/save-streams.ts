@@ -94,7 +94,7 @@ function hasControlCharacter(text: string): boolean {
 }
 
 /*
- * Where a recording or a picture goes in Downloads: only a bare, visible file name ending in `.mp4` or
+ * Where a recording or a picture goes in its folder: only a bare, visible file name ending in `.mp4` or
  * `.png`, of the matching type, so a page names a file and never a place. Null for anything else.
  */
 export function captureFileTarget(folder: string, name: unknown, mime: unknown): string | null {
@@ -153,7 +153,7 @@ async function publishUnderNewName(partial: string, target: string, place: Place
  * Files a page writes piece by piece to a place a person picked. The bytes go to a hidden file beside
  * the target, which takes the target's name only at the end, so a save that breaks off never leaves a
  * half file under the name a person chose. An id answers only the owner (a window) that began it.
- * A recording or a picture goes to Downloads under a name the shell checked (`captureFileTarget`) and
+ * A recording or a picture goes to its folder under a name the shell checked (`captureFileTarget`) and
  * is published under a free name instead of replacing one.
  */
 export class SaveStreams {

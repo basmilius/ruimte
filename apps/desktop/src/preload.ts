@@ -89,13 +89,16 @@ const bridge = {
     armCapture: (target) => invoke('capture:arm', target),
     endCapture: (target) => send('capture:end', target),
     onCapturePointer: on('capture:pointer'),
-    /* Straight into Downloads; writing, ending and aborting are the save streams' own channels. */
+    /* Straight into the folder a person set; writing, ending and aborting are the save streams' own channels. */
     captureFiles: {
         begin: (suggestedName, mime) => invoke('save-stream:begin-capture', suggestedName, mime),
         write: (id, bytes) => invoke('save-stream:write', id, bytes),
         end: (id) => invoke('save-stream:end', id),
         abort: (id) => invoke('save-stream:abort', id),
-        reveal: (path) => invoke('capture:reveal', path)
+        reveal: (path) => invoke('capture:reveal', path),
+        folder: () => invoke('capture:folder'),
+        chooseFolder: () => invoke('capture:choose-folder'),
+        resetFolder: () => invoke('capture:reset-folder')
     },
     showCaptureControls: (state) => send('capture-controls:show', state),
     onCaptureControlsStop: on('capture-controls:stop'),
