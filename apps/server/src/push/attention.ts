@@ -62,6 +62,12 @@ export class PushAttention {
         return (this.entries.get(nodeId)?.readThrough ?? 0) >= issuedAt;
     }
 
+    isUnread(nodeId: string): boolean {
+        const entry = this.entries.get(nodeId);
+
+        return entry !== undefined && entry.readThrough < entry.issuedAt;
+    }
+
     private prune(): void {
         for (const [id, entry] of this.entries) {
             if (entry.issuedAt < this.now() - RETENTION_MS) {

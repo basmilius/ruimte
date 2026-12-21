@@ -39,8 +39,8 @@ const CANVAS_NODE_NOTE = `You work in a node on a canvas. \`context_list\` lists
 /* The brake below reads as "use your own means" exactly when the person asked for a second agent. */
 const NOT_A_SUBAGENT = 'An agent the person asks for is one of these, never a subagent of your own.';
 
-/* Without it an agent opens a fresh agent for a follow-up, which has none of the first one's context. */
-const FOLLOW_UP_NOTE = "For a follow-up, `task_new` on that agent's node keeps its chat and context.";
+/* Without it an agent opens a fresh agent for a correction or a follow-up, which has none of the first one's context. */
+const FOLLOW_UP_NOTE = '`notify` corrects its running task; for a follow-up, `task_new` keeps its context.';
 
 const AGENT_PERMISSION_NOTE =
     'Leave `mode` out unless the person asks for another permission mode; a read-only or review assignment does not imply `supervised`.';

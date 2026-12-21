@@ -20,6 +20,7 @@ export const coreFeature = defineAgentFeature({
             projects: store,
             enqueue,
             push: later.push,
+            giverOf: (chatId) => stores.tasks.openFor(chatId)?.parentId ?? null,
             steerMessages: () => identity.steerMessages
         }),
         snoozes: work.snoozes

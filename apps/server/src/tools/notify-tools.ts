@@ -9,7 +9,7 @@ const NEEDS_TEXT = 'notify needs text, the message to leave';
 const notify = defineActionTool('notify', {
     name: 'notify',
     action: 'agent.notify',
-    description: 'Messages the agent in a node your line runs into, waking a chat between turns.',
+    description: 'Messages a terminal or chat, or corrects a task its agent is working on.',
     input: z.object({
         id: z.string({ error: NEEDS_ID }).min(1, NEEDS_ID).describe('A terminal or chat node'),
         project: PROJECT_INPUT,

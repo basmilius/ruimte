@@ -45,6 +45,17 @@ const EMPTY: PageSnapshot = { far: false, imageUrl: null, takenAt: null, generat
 export const HIDE_DEADLINE_MS = 300;
 /* Pictures taken at once over every page, so zooming out over thirty pages is no spike of thirty. */
 export const MAX_CAPTURES = 2;
+/* How long a recording waits for a page it held live to be drawn before it gives up and lets the page go. */
+export const LIVE_DEADLINE_MS = 1500;
+
+/* A page as laid out in its node or cell, in CSS pixels before any canvas zoom. */
+export interface PageSize {
+    width: number;
+    height: number;
+}
+
+/* Every page of a view, or of every view in the window, while a recording of it runs. */
+export const EVERY_VIEW = '*';
 
 interface SnapshotDeps {
     capture(key: string): Promise<Uint8Array | null>;
@@ -81,6 +92,16 @@ export class PageSnapshots {
     private lives = 0;
     /* Asked again before a page goes: what made it go may have passed while its picture was taken. */
     private stillFar: (key: string) => boolean = () => true;
+    /* Recordings holding a page live, by page and by view, each counted so two never let go of each other's. */
+    private readonly pageHolds = new Map<string, number>();
+
+    private readonly viewHolds = new Map<string, number>();
+    private readonly holdListeners = new Set<() => void>();
+
+    /* Each page the layer drew in its last pass and how large, or null while it is not drawn. */
+    private readonly drawnPages = new Map<string, PageSize | null>();
+
+    private readonly drawnListeners = new Set<() => void>();
 
     constructor(deps: SnapshotDeps) {
         this.deps = deps;
@@ -150,7 +171,96 @@ export class PageSnapshots {
         return this.revealed(key);
     }
 
+    /*
+     * Keeps a page out of the render distance's reach while a recording shows it. Answers how to let go,
+     * after which the distance rule applies again; letting go twice is once.
+     */
+    holdPage(key: string): () => void {
+        return this.hold(this.pageHolds, key);
+    }
+
+    /* Keeps every page of a view (or of every view, `EVERY_VIEW`) live that is in sight of its cell. */
+    holdView(viewId: string): () => void {
+        return this.hold(this.viewHolds, viewId);
+    }
+
+    /* Whether a recording holds this page live; `inSight` says whether the page shows in its cell at all. */
+    recording(key: string, viewId: string, inSight: boolean): boolean {
+        return this.pageHolds.has(key) || (inSight && (this.viewHolds.has(viewId) || this.viewHolds.has(EVERY_VIEW)));
+    }
+
+    subscribeHolds(listener: () => void): () => void {
+        this.holdListeners.add(listener);
+
+        return () => {
+            this.holdListeners.delete(listener);
+        };
+    }
+
+    /* The layer says what it drew: the page's size before the camera, or null while it is hidden for any reason. */
+    placed(key: string, size: PageSize | null): void {
+        const before = this.drawnPages.get(key);
+
+        if (before !== undefined && (before === size || (before !== null && size !== null && before.width === size.width && before.height === size.height))) {
+            return;
+        }
+
+        this.drawnPages.set(key, size);
+        this.tellDrawn();
+    }
+
+    /* The page as the layer last drew it, or null while it is not drawn. */
+    sizeOf(key: string): PageSize | null {
+        return this.drawnPages.get(key) ?? null;
+    }
+
+    /* Whether the layer ever placed this page and has not forgotten it; false once it closed. */
+    hasPage(key: string): boolean {
+        return this.drawnPages.has(key);
+    }
+
+    subscribeDrawn(listener: () => void): () => void {
+        this.drawnListeners.add(listener);
+
+        return () => {
+            this.drawnListeners.delete(listener);
+        };
+    }
+
+    /*
+     * Holds a page live for a recording and resolves once it is drawn and the window drew it, so the
+     * shell has a frame to give. A page far past the render distance comes back first. A page that is
+     * not drawn within `LIVE_DEADLINE_MS` (folded, in a background tab, gone) or a start called off
+     * lets go again, so the distance rule is back, and rejects. Answers how to let go.
+     */
+    async live(key: string, signal: AbortSignal): Promise<() => void> {
+        const release = this.holdPage(key);
+
+        try {
+            await this.untilDrawn(key, signal);
+            // A window macOS does not draw (behind others, on another Space) runs no frame at all, so this is bounded too.
+            await this.atMost(this.deps.drawn(), LIVE_DEADLINE_MS);
+
+            if (signal.aborted) {
+                throw signal.reason ?? new Error('aborted');
+            }
+
+            if (this.sizeOf(key) === null) {
+                throw new Error('page-hidden');
+            }
+
+            return release;
+        } catch (error) {
+            release();
+
+            throw error;
+        }
+    }
+
     forget(key: string): void {
+        if (this.drawnPages.delete(key)) {
+            this.tellDrawn();
+        }
         this.endLeaving(key);
         this.widths.delete(key);
         this.queue = this.queue.filter((job) => job.key !== key);
@@ -169,12 +279,103 @@ export class PageSnapshots {
 
     keep(keys: readonly string[]): void {
         const kept = new Set(keys);
-        // A page that closed before it ever went far has a width and no entry.
-        for (const key of new Set([...Object.keys(usePageSnapshots.getState().byKey), ...this.widths.keys()])) {
+        // A page that closed before it ever went far has a width and no entry, and one never on a canvas only a size.
+        for (const key of new Set([...Object.keys(usePageSnapshots.getState().byKey), ...this.widths.keys(), ...this.drawnPages.keys()])) {
             if (!kept.has(key)) {
                 this.forget(key);
             }
         }
+    }
+
+    private hold(holds: Map<string, number>, id: string): () => void {
+        holds.set(id, (holds.get(id) ?? 0) + 1);
+        this.tellHolds();
+        let held = true;
+
+        return () => {
+            if (!held) {
+                return;
+            }
+
+            held = false;
+            const count = (holds.get(id) ?? 1) - 1;
+
+            if (count > 0) {
+                holds.set(id, count);
+            } else {
+                holds.delete(id);
+            }
+
+            this.tellHolds();
+        };
+    }
+
+    private tellHolds(): void {
+        for (const listener of [...this.holdListeners]) {
+            listener();
+        }
+    }
+
+    private tellDrawn(): void {
+        for (const listener of [...this.drawnListeners]) {
+            listener();
+        }
+    }
+
+    private atMost(wait: Promise<void>, ms: number): Promise<void> {
+        return new Promise((resolve) => {
+            const timer = this.deps.setTimer(resolve, ms);
+
+            void wait.finally(() => {
+                this.deps.clearTimer(timer);
+                resolve();
+            });
+        });
+    }
+
+    private untilDrawn(key: string, signal: AbortSignal): Promise<void> {
+        return new Promise((resolve, reject) => {
+            let timer: unknown = null;
+
+            const finish = (error: unknown): void => {
+                off();
+                signal.removeEventListener('abort', aborted);
+
+                if (timer !== null) {
+                    this.deps.clearTimer(timer);
+                }
+
+                if (error === null) {
+                    resolve();
+                } else {
+                    reject(error);
+                }
+            };
+
+            const check = (): void => {
+                if (this.sizeOf(key) !== null) {
+                    finish(null);
+                }
+            };
+
+            const aborted = (): void => finish(signal.reason ?? new Error('aborted'));
+            const off = this.subscribeDrawn(check);
+
+            if (signal.aborted) {
+                aborted();
+
+                return;
+            }
+
+            signal.addEventListener('abort', aborted);
+
+            timer = this.deps.setTimer(() => {
+                timer = null;
+                finish(new Error('page-not-drawn'));
+            }, LIVE_DEADLINE_MS);
+
+            check();
+        });
     }
 
     private go(key: string, generation: number): void {

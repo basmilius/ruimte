@@ -970,6 +970,7 @@ export function BackgroundRow({
                 {extraName && <span className="min-w-0 shrink truncate text-xs text-text-faint">{extraName}</span>}
                 <span className="grow" />
                 <span className={SNOOZE_MARKS}>
+                    {asked?.finished && !childWait && <UnseenMark />}
                     {childWait && status !== 'needs-you' && <ChildWaitLabel wait={childWait} />}
                     {ready && <RowStatus status={status} work={undefined} />}
                     {shared && <Icon icon={Users} size={12} className="shrink-0 text-text-faint" />}

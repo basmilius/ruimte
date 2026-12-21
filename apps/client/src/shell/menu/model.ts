@@ -126,6 +126,7 @@ const LAYOUT: Record<MenuContainer, readonly MenuGroup[]> = {
         { id: 'zoom', when: inWorkspace },
         { id: 'code-zoom', when: (context) => context.workspace && !context.settingsOpen },
         { id: 'theme' },
+        { id: 'capture', when: inWorkspace },
         {
             id: 'screen',
             extras: [

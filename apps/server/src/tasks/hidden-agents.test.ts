@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, expect, test } from 'bun:test';
+import { afterEach, beforeEach, expect, spyOn, test } from 'bun:test';
 import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -7,7 +7,7 @@ import { MAX_OPENED_PER_CALLER } from '../agent-calls/depth.ts';
 import { projectOverlays } from '../projects/overlays.ts';
 import { projectLinks } from '../projects/project-file-test-helpers.ts';
 import { ProjectStore } from '../projects/project-store.ts';
-import { bootTestDaemon, invokeTool, type TestDaemon } from '../testing/test-daemon.ts';
+import { bootTestDaemon, invokeTool, turnsOf, type TestDaemon } from '../testing/test-daemon.ts';
 
 let root: string;
 let home: string;
@@ -233,6 +233,46 @@ test('a hidden agent accepts a follow-up task from its parent', async () => {
     await daemon.until(() => daemon.tasks.get(followup)?.wake === 'sent');
     await daemon.worker.settled();
     expect(daemon.tasks.get(followup)?.result?.text).toContain('check the count');
+});
+
+/* A hidden agent in a turn its CLI keeps open until the next thing it is told. */
+async function workingOnMenus(daemon: TestDaemon): Promise<{ childId: string; taskId: string }> {
+    const lines = await invokeTool(daemon, 'chat-lead', 'agent_start', { cli: 'claude', task: 'Menus', prompt: 'slow' });
+    const [childId = '', , , , , taskId = ''] = lines[0]!.split('\t');
+    await daemon.until(() => turnsOf(daemon, childId).some((turn) => turn.state === 'running' && turn.deliveryPending !== true));
+
+    return { childId, taskId };
+}
+
+test('a correction joins the running turn of a hidden agent, and the result wakes the parent once', async () => {
+    const daemon = await boot();
+    await leadIdle(daemon);
+    const { childId, taskId } = await workingOnMenus(daemon);
+
+    const [answer] = await invokeTool(daemon, 'chat-lead', 'notify', { id: childId, text: 'use submenus' });
+    expect(answer).toContain('that result wakes you');
+    await daemon.until(() => daemon.tasks.get(taskId)?.wake === 'sent');
+    await daemon.worker.settled();
+
+    expect(daemon.notices.waiting(childId)).toEqual([]);
+    expect(daemon.tasks.get(taskId)).toMatchObject({ status: 'done' });
+    expect(daemon.tasks.get(taskId)?.result?.text).toContain('use submenus');
+    expect(turnsOf(daemon, 'chat-lead').filter((turn) => (turn.taskIds ?? []).includes(taskId))).toHaveLength(1);
+});
+
+test('a correction the running turn did not take opens a turn of its own before the task settles', async () => {
+    const daemon = await boot();
+    await leadIdle(daemon);
+    spyOn(daemon.chats, 'steerMessages').mockResolvedValue(false);
+    const { childId, taskId } = await workingOnMenus(daemon);
+    await invokeTool(daemon, 'chat-lead', 'notify', { id: childId, text: 'use submenus' });
+    await daemon.chats.send(childId, 'carry on', { delivery: 'steer' });
+    await daemon.until(() => daemon.tasks.get(taskId)?.wake === 'sent');
+    await daemon.worker.settled();
+
+    expect(turnsOf(daemon, childId).at(-1)).toMatchObject({ state: 'done', messageFrom: ['chat-lead'] });
+    expect(daemon.tasks.get(taskId)?.result?.text).toContain('use submenus');
+    expect(turnsOf(daemon, 'chat-lead').filter((turn) => (turn.taskIds ?? []).includes(taskId))).toHaveLength(1);
 });
 
 test('queued hidden agents count toward the concurrent agent limit', async () => {

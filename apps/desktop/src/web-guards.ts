@@ -1,5 +1,6 @@
 import type { NavigationVerdict } from '@adecore/shell';
-import { EXTENSION_FILES_PATH, VISUAL_HOST_PATH } from '@ruimte/csp';
+import { DESKTOP_APP_SCHEME } from '@ruimte/contracts';
+import { EXTENSION_FILES_PATH, RENDER_HOST_PATH, VISUAL_HOST_PATH } from '@ruimte/csp';
 
 /*
  * What the shell lets a page do, as pure decisions, so `entry.ts` only wires them to Electron's events.
@@ -13,6 +14,53 @@ export const PREVIEW_PARTITION = 'preview';
 
 /* The in-memory partition of another machine's local servers (`main/machine-ports.ts`); no `persist:`, so nothing stays on disk. */
 export const MACHINE_PARTITION_PREFIX = 'ruimte-machine-';
+
+/*
+ * The in-memory partition of the hidden render window (`main/render.ts`): no `persist:`, the app scheme
+ * answers only a job's document there, and no `<webview>` may name it (`hardenGuestPreferences`).
+ */
+export const RENDER_PARTITION = 'ruimte-render';
+
+// A job's host is its token and this, so a host of the app's page never answers as a job.
+const RENDER_HOST_SUFFIX = '.render';
+const RENDER_TOKEN = /^[0-9a-f]{32,62}$/;
+
+/*
+ * The address of a job's document. Each job is a host of its own, since Chromium keeps a page's zoom
+ * per host in a session and every render window shares one: a job would otherwise lay out at the
+ * zoom an earlier one left on the host.
+ */
+export function renderJobUrl(token: string): string {
+    return `${DESKTOP_APP_SCHEME}://${token}${RENDER_HOST_SUFFIX}${RENDER_HOST_PATH}`;
+}
+
+/* The token of a job's document address, or null for any other address, one with a query included. */
+export function renderJobToken(url: string): string | null {
+    const parsed = URL.parse(url);
+    if (
+        parsed === null ||
+        parsed.protocol !== `${DESKTOP_APP_SCHEME}:` ||
+        parsed.pathname !== RENDER_HOST_PATH ||
+        parsed.search !== '' ||
+        parsed.hash !== '' ||
+        parsed.port !== '' ||
+        parsed.username !== '' ||
+        parsed.password !== '' ||
+        !parsed.hostname.endsWith(RENDER_HOST_SUFFIX)
+    ) {
+        return null;
+    }
+    const token = parsed.hostname.slice(0, -RENDER_HOST_SUFFIX.length);
+    return RENDER_TOKEN.test(token) ? token : null;
+}
+
+/*
+ * What the render window may load: its job's document on the app scheme and the data URLs inside it.
+ * Everything else, the client and the network included, is canceled before it leaves.
+ */
+export function renderRequestAllowed(url: string): boolean {
+    return /^data:/i.test(url) || renderJobToken(url) !== null;
+}
 
 /* The System Settings panes the app's page may open: the two grants computer use needs, and nothing a URL could smuggle beside them. */
 const SYSTEM_SETTINGS_PANES: ReadonlySet<string> = new Set([
@@ -78,7 +126,9 @@ export function allowGuestPermission(permission: string): boolean {
 /*
  * What the app's own page uses: notifications for agents, reading and writing the clipboard, full screen
  * from the menu, and the microphone for dictation and Voice (`media`, audio alone). A screen capture
- * reaches Electron as `display-capture` or as `media` with video.
+ * reaches Electron as `display-capture` or as `media` with video. `display-capture` is only for a window
+ * that armed a capture (`page-capture.ts`), whose display media handler then answers with that window or
+ * a guest it hosts and nothing else; `media` with video stays refused, so no camera ever turns on.
  */
 const APP_PERMISSIONS: ReadonlySet<string> = new Set(['notifications', 'clipboard-read', 'clipboard-sanitized-write', 'fullscreen']);
 
@@ -87,11 +137,16 @@ interface AppPermissionAsk {
     /* Whether the asking page is the main frame of one of the app's windows; a subframe (a visual, an extension's frame) never is. */
     readonly appMainFrame: boolean;
     readonly mediaTypes: readonly string[];
+    /* Whether that window holds a capture grant it has not used yet. */
+    readonly armedCapture: boolean;
 }
 
 export function allowAppPermission(ask: AppPermissionAsk): boolean {
     if (!ask.appMainFrame) {
         return false;
+    }
+    if (ask.permission === 'display-capture') {
+        return ask.armedCapture;
     }
     if (ask.permission === 'media') {
         return ask.mediaTypes.length === 1 && ask.mediaTypes[0] === 'audio';

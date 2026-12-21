@@ -7,6 +7,15 @@ import { VOICE_DIR } from './key-store.ts';
 
 const PREFERENCES_FILE = 'preferences.json';
 
+/* An older file or client names no speech eagerness. Filling it in also tells a client that this machine keeps one. */
+function complete(preferences: VoicePreferences, before: VoicePreferences | null): VoicePreferences {
+    return {
+        language: preferences.language,
+        voice: preferences.voice,
+        speechEagerness: preferences.speechEagerness ?? before?.speechEagerness ?? DEFAULT_VOICE_PREFERENCES.speechEagerness
+    };
+}
+
 /*
  * How Voice on this machine talks, in `$RUIMTE_HOME/voice/preferences.json` beside the key. No secret: any
  * client that may use Voice reads and sets it, and every client hears a change, so the desktop and the phone
@@ -23,7 +32,8 @@ export class VoicePreferencesStore {
             VoicePreferencesSchema,
             'Voice follows its start'
         );
-        this.current = this.file.read();
+        const stored = this.file.read();
+        this.current = stored && complete(stored, null);
     }
 
     subscribe(clientId: string, sink: SessionSink): () => void {
@@ -36,7 +46,7 @@ export class VoicePreferencesStore {
     }
 
     set(preferences: VoicePreferences): VoicePreferences {
-        const next = { language: preferences.language, voice: preferences.voice };
+        const next = complete(preferences, this.current);
         this.file.write(next);
         this.current = next;
         this.sinks.emit({ event: 'voice.preferences', payload: { preferences: next } });
@@ -44,10 +54,11 @@ export class VoicePreferencesStore {
     }
 }
 
-/* What a session speaks: the machine's preferences first, then what the start carries, then English and marin. */
+/* How a session talks: the machine's preferences first, then what the start carries, then the defaults. A start carries no speech eagerness. */
 export function voicePreferencesFor(stored: VoicePreferences | null, start: { language?: VoiceLanguage; voice?: LiveVoice }): VoicePreferences {
     return {
         language: stored?.language ?? start.language ?? DEFAULT_VOICE_PREFERENCES.language,
-        voice: stored?.voice ?? start.voice ?? DEFAULT_VOICE_PREFERENCES.voice
+        voice: stored?.voice ?? start.voice ?? DEFAULT_VOICE_PREFERENCES.voice,
+        speechEagerness: stored?.speechEagerness ?? DEFAULT_VOICE_PREFERENCES.speechEagerness
     };
 }

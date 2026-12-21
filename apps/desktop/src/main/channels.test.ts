@@ -73,3 +73,25 @@ describe('what the preload bundles', () => {
         ).toEqual(['@adecore/shell/bridge', './machine-argument']);
     });
 });
+
+describe('the floating controls of a recording', () => {
+    const CONTROLS_PRELOAD = readFileSync(join(SOURCE, 'capture-controls-preload.ts'), 'utf8');
+    const CONTROLS_MAIN = readFileSync(join(SOURCE, 'main/capture-controls.ts'), 'utf8');
+
+    test('bundle only their page helpers and reach no channel of the app', () => {
+        const runtime = [...CONTROLS_PRELOAD.matchAll(/^import (type )?[^;]*? from '([^']+)'/gm)]
+            .filter((match) => match[1] === undefined)
+            .map((match) => match[2]);
+
+        const tables = [...Object.keys(IPC_INVOKE), ...Object.keys(IPC_SEND), ...Object.keys(IPC_EVENT)];
+
+        expect(runtime).toEqual(['./capture-controls-page']);
+        expect(tables.filter((channel) => CONTROLS_PRELOAD.includes(`'${channel}'`))).toEqual([]);
+        expect(CONTROLS_PRELOAD).not.toContain('contextBridge');
+    });
+
+    test('listen on their own window only, never on the app-wide ipc', () => {
+        expect(CONTROLS_MAIN).toContain('contents.ipc.on(CONTROLS_STOP_CHANNEL');
+        expect(CONTROLS_MAIN).not.toMatch(/\bipcMain\b/);
+    });
+});

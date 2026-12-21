@@ -463,6 +463,8 @@
         "diagram": "Diagram",
         "file": "Bestand",
         "design": "Design",
+        "artifact": "Output",
+        "routine": "Routine",
         "unknown": "Onbekend"
     },
     "dock": {
@@ -956,7 +958,10 @@
             "attentionQueue": "Aandachtswachtrij openen",
             "chatTextLarger": "Grotere chattekst",
             "chatTextSmaller": "Kleinere chattekst",
-            "chatTextReset": "Standaard chattekstgrootte"
+            "chatTextReset": "Standaard chattekstgrootte",
+            "captureRecord": "Ruimte opnemen",
+            "captureScreenshot": "Screenshot van Ruimte maken",
+            "captureStop": "Opname stoppen"
         },
         "sections": {
             "recent": "Recent",
@@ -1320,7 +1325,10 @@
         "attentionQueue": "Aandachtswachtrij",
         "chatTextLarger": "Grotere chattekst",
         "chatTextSmaller": "Kleinere chattekst",
-        "chatTextReset": "Standaard chattekstgrootte"
+        "chatTextReset": "Standaard chattekstgrootte",
+        "captureRecord": "Opnemen…",
+        "captureScreenshot": "Screenshot maken…",
+        "captureStop": "Opname stoppen"
     },
     "addToMachine": {
         "title": "Toevoegen aan een andere machine",
@@ -1473,6 +1481,7 @@
         "failed": "Deze extensie kon niet worden getoond",
         "surfaceFailed": "{{name}} kon niet worden getoond",
         "storageFailed": "{{name}} kon zijn gegevens niet opslaan",
+        "renderUnsaved": "{{name}} exporteert {{file}} zoals het is opgeslagen, zonder de wijzigingen die nog niet zijn opgeslagen",
         "newView": "Nieuwe {{name}}-weergave",
         "nodeNeeds": "Hiervoor is een extensie nodig",
         "removeNodes": {
@@ -1482,5 +1491,75 @@
             "body_other": "{{extension}} vraagt om ze te verwijderen."
         },
         "stopRun": "{{title}} stoppen"
+    },
+    "capture": {
+        "rail": {
+            "open": "Screenshot of opname",
+            "starting": "Opname start",
+            "saving": "Opname wordt opgeslagen",
+            "stop": "Opname stoppen",
+            "unsaved": "Opname niet opgeslagen",
+            "recording": "Opname van {{label}}, {{time}}"
+        },
+        "picker": {
+            "label": "Kies wat je vastlegt",
+            "kind": "Screenshot of opname",
+            "screenshot": "Screenshot",
+            "video": "Opname",
+            "hint": "Wijs het venster, een weergave of een node aan. Klik of druk op Enter om te bevestigen, Escape om te annuleren.",
+            "hintPreset": "Druk op Enter of klik om te bevestigen, Escape om te annuleren.",
+            "takeScreenshot": "Screenshot maken",
+            "startRecording": "Opname starten",
+            "pointElsewhere": "Iets anders aanwijzen",
+            "window": "Dit venster",
+            "zoomHint": "Deze node staat kleiner dan zijn eigen maat, dus een opname wordt zachter. Zoom in of maximaliseer hem voor een scherpere video.",
+            "coveredHint": "Wat over deze node ligt, zoals een andere node of een menu, komt ook in beeld.",
+            "videoUnavailable": "Opnemen vraagt een nieuwere versie van de desktopapp."
+        },
+        "notice": {
+            "screenshotCopied": "Screenshot gekopieerd",
+            "screenshotSaved": "Screenshot opgeslagen",
+            "recordingCopied": "Opname gekopieerd",
+            "recordingSaved": "Opname opgeslagen",
+            "onlyCopied": "Screenshot gekopieerd, niet opgeslagen",
+            "onlyCopiedHint": "Ruimte kon het bestand niet opslaan. Je kunt hem nog wel plakken, of ergens anders opslaan.",
+            "showInFinder": "Toon in Finder",
+            "showInFolder": "Toon in map",
+            "saveAs": "Opslaan als…",
+            "unsaved": "Opname niet opgeslagen",
+            "unsavedHint": "Ruimte kon het bestand niet schrijven. De opname blijft bewaard tot je het opnieuw probeert of hem weggooit.",
+            "discard": "Weggooien",
+            "screenshotFailed": "Screenshot maken lukte niet",
+            "recordFailed": "Opname starten lukte niet",
+            "saveFailed": "Opname opslaan lukte niet",
+            "saveAsFailed": "Kopie opslaan lukte niet",
+            "showFailed": "Bestand tonen lukte niet",
+            "endedBecause": "Opname gestopt: {{reason}}",
+            "lost": "Opname verloren",
+            "closeHeld": "Er loopt nog een opname",
+            "closeHeldUnsaved": "Een opname is nog niet opgeslagen",
+            "closeHeldHint": "Ruimte hield dit venster open zodat de opname niet verloren gaat.",
+            "stopAndClose": "Stoppen en sluiten",
+            "discardAndClose": "Weggooien en sluiten"
+        },
+        "problem": {
+            "busy": "Er loopt al een opname van dit venster, of er wacht er een om opgeslagen te worden.",
+            "noVideo": "Wat je koos gaf geen beeld om op te nemen.",
+            "noFrames": "Wat je koos tekende niets, dus er was niets om op te nemen.",
+            "unsupported": "Deze versie van de desktopapp kan dit niet. Werk Ruimte bij en probeer het opnieuw.",
+            "encoderFailed": "Deze computer kon de video niet maken.",
+            "timeLimit": "de grens van 5 minuten is bereikt",
+            "memoryLimit": "de opname werd te groot",
+            "sourceEnded": "wat werd opgenomen gaf geen beeld meer",
+            "sourceGone": "wat werd opgenomen is gesloten",
+            "sourceHidden": "wat werd opgenomen staat niet meer in beeld",
+            "saveFailed": "Ruimte kon het bestand niet opslaan.",
+            "notOnScreen": "Wat je koos staat niet in beeld. Breng het in beeld en probeer het opnieuw.",
+            "refused": "De desktopapp stond deze opname niet toe. Probeer het opnieuw.",
+            "notDrawn": "Het venster was niet getekend. Haal het naar voren en probeer het opnieuw.",
+            "notKept": "Ruimte kon de screenshot niet kopiëren of opslaan.",
+            "notHeld": "Opslaan als werkt alleen voor de laatste screenshot of opname. Je kunt deze kopiëren uit de map waarin hij is opgeslagen.",
+            "fileGone": "Het bestand staat niet meer waar Ruimte het opsloeg."
+        }
     }
 }

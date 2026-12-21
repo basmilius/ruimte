@@ -7,6 +7,8 @@ export const EXTENSION_ERROR_CODES = [
     'no-canvas',
     'not-found',
     'outside-project',
+    'exists',
+    'conflict',
     'refused',
     'limit',
     'timeout',

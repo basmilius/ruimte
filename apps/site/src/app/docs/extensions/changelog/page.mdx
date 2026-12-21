@@ -6,6 +6,72 @@ export const metadata = { title: 'Changes to the API' };
 
 API version `1` is a preview. It goes to a small group of invited developers first, and it can still change before Ruimte offers extensions to everyone. Every change lands on this page, newest first, with what an extension has to do about it.
 
+## 1, preview, a file as a document and one side of the theme (December 2026)
+
+- `FileDocument` in `@ruimte/extension/client` draws a file of the project as `host.render` draws a `{ file }`, in a surface or in a component you render. It needs `files.read`.
+- `ThemeScope` in `@ruimte/extension/ui` draws what is inside it in light or dark, whatever the window is in, code blocks and diagrams included.
+- `data-render-pending` is the attribute `host.render` and `host.print` wait on in a component of your own. It worked before; it is now documented under Styling.
+- In a surface, `FileDocument` loads pictures from inside the project only, with your `files.read`. A picture outside the project or on the web shows as a placeholder with its alt text.
+- `host.print` with its dialog open no longer holds up renders of the window, and does not count toward the three a window prints at a time. A second print waits until the dialog closes.
+- `host.print` keeps its dialog open when the window turns to another project. A dialog without an answer for 15 minutes is closed, and the call answers `failed`.
+- `files.readBytes` and `files.writeBytes` answer two new codes: `exists` for a name that is taken and `conflict` for a file that changed meanwhile. Both were `refused`.
+- `useTheme` answers the side of the `ThemeScope` around it, and so the theme a render asked for.
+- In the test host, `FileDocument` draws the text `answers['files.readText']` gives for its path.
+- An extension needs no change.
+
+## 1, preview, rendering to HTML and printing (December 2026)
+
+- `host.render(target, { format: 'html' })` answers a self-contained HTML document: fonts and pictures inside it, no scripts, nothing it loads. It works in a browser too. A file, a note and a chat render to HTML; a drawing, a diagram and a canvas answer `unavailable`, since their SVG is what they are.
+- `host.print(target, options)` opens the system's print dialog for the same targets, and answers `refused` when the person closes it without printing. A node or view prints when it renders to PDF: a file, a note or a chat. It prints in the light theme unless you set `theme`. In a browser it answers `unavailable`.
+- In the test host, `answers.render` also answers the HTML document, and `answers.print` answers the print dialog.
+- An extension needs no change.
+
+## 1, preview, rendering a canvas, a selection and a chat (December 2026)
+
+- `host.render` takes `{ nodes }`, some nodes of one canvas such as a selection, and renders a canvas view. Either is drawn whole in the order its nodes are stacked, with the lines between them, whatever is in sight or selected. It needs `context.read` and what each node on it needs, and renders to PNG, and to SVG while every node is a drawing, a diagram or a group.
+- A canvas view also draws the text and lines written on it; `{ nodes }` draws the nodes named alone.
+- A note on a canvas lies on its own paper in a PNG of the canvas, as on the canvas.
+- A PNG of a canvas is one pixel per unit of the canvas times `scale`, wider than 8192 units too, within the bounds of a PNG.
+- A node of a canvas that cannot be drawn, such as a PDF, a file outside the project or too large, a chat that cannot be read or a note with a picture on the web, is drawn as its frame with a line that says why, and the rest of the canvas is drawn. A file node draws only its beginning, as much as its frame shows.
+- A chat node or view renders to PDF and PNG with `chats.read` and `files.read`, as its whole thread drawn as the chat draws it: its plans first as lists of their steps, then the messages, each tool call as one line, a question with its answer and a sub-agent as one line with its title. A chat on a canvas shows the end of its thread, as much as its frame holds. A chat node on another machine is read there while Ruimte is connected to it, and answers `unavailable` otherwise, as a chat on a machine from before this release does. A picture in a chat on the web or outside the project is a placeholder with its alt text; in a file or a note it still answers `outside-project`.
+- A PDF of a note lies on its paper, the margins of every page too, as its PNG does.
+- A canvas view used to answer `unavailable`, and now renders. A chat did too.
+- In the test host, a canvas and `nodes` ask the permissions of every node on it before `answers.render` is asked.
+- An extension needs no change.
+
+## 1, preview, rendering nodes and views to PNG and SVG (December 2026)
+
+- `host.render` takes `{ node }` and `{ view }`, and `format: 'png'` and `'svg'` beside `'pdf'`. A file or a note renders to PDF and PNG, a drawing or a diagram to PNG and SVG, drawn whole whatever is selected. A node or view needs `context.read`, and a file node or view and a note `files.read` as well; every other kind, and a format this Ruimte does not know, answers `unavailable`.
+- A PNG takes `width` and `scale`, 2 by default, and answers `limit` past 32 megapixels or 16384 pixels on a side. A PNG of a file or a note keeps the node's padding, and a note its paper. A PNG of a drawing or a diagram, and every SVG, renders in a browser too.
+- `page` is for a PDF only, and `width` and `scale` for a PNG only: either one with another format throws.
+- In the test host, `answers.render` gets the node or view as you named it, after the host looked it up and asked its permissions.
+- An extension needs no change.
+
+## 1, preview, copying more than text (December 2026)
+
+- `host.copy({ text, html, png })` puts more than one format of one thing on the clipboard as one entry, and answers a `Result`. Ruimte cleans the `html`, and adds its text where you gave no `text`. A picture over 32 megapixels answers `limit`. A window that cannot hold a format answers `unavailable`, and one the browser or system will not let write answers `refused`.
+- `host.copy(text)` works as before and still answers nothing.
+- In the test host, `answers.copy` stands in for the clipboard, and `clipboard` lists each rich copy.
+- An extension needs no change.
+
+## 1, preview, rendering to PDF (December 2026)
+
+- `host.render(target, { format: 'pdf' })` draws a file of the project, a component of your own or HTML out of view, and answers the bytes of a PDF. You choose the theme, the page, extra `css` and a `title`. A file needs `files.read`. In a browser it answers `unavailable`.
+- In the test host, `answers.render` stands in for the print.
+- An extension needs no change.
+
+## 1, preview, bytes of a project file (December 2026)
+
+- `files.readBytes` reads a file of the project folder as a `Uint8Array`, and `files.writeBytes` writes one, each up to 32 MiB. `writeBytes` makes only a new file unless you pass `replace: true`. They need `files.read` and `files.write`, the permissions you already have for text. A batch can start every write at once. Ruimte writes two at a time and the rest wait their turn.
+- In the test host, the answers `files.readBytes` and `files.writeBytes` stand in for the machine.
+- An extension needs no change.
+
+## 1, preview, saving and picking files (December 2026)
+
+- `host.saveFile({ name, bytes, mime })` writes bytes to a file where the person points the save dialog, and `host.pickFile({ extensions })` reads a file the person picks. Both answer a `Result` with `value: null` when the person cancels, take at most 32 MiB, and answer `unavailable` outside the desktop app. Neither needs a permission.
+- In the test host, `answers.saveFile` and `answers.pickFile` answer the dialogs, and `saved` lists what was saved.
+- An extension needs no change.
+
 ## 1, preview, hidden chats under Needs you (December 2026)
 
 - A chat started with `hidden: true` shows under "Needs you" while it waits on the person. `agents.onShow` hears a person open it there, so your view can show that chat. In the test host, `showChat(id)` does what that person does.

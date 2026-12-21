@@ -236,24 +236,32 @@ describe('starting', () => {
         expect(clock.pending).toBe(1);
     });
 
-    test('speaks as the machine stores first, then as the start says, then English with marin', async () => {
-        const minted = async (payload: VoiceStartPayload): Promise<{ instructions: string; voice: unknown }> => {
+    test('speaks as the machine stores first, then as the start says, then English with marin and medium eagerness', async () => {
+        const minted = async (payload: VoiceStartPayload): Promise<{ instructions: string; voice: unknown; eagerness: unknown }> => {
             live = new FakeLive(clock);
             void sessions().start(client(`client-${++ids}`), payload);
             await settle();
-            const body = live.mints[0]!.body as { session: { instructions: string; audio: { output: { voice: unknown } } } };
-            return { instructions: body.session.instructions, voice: body.session.audio.output.voice };
+            const { session } = live.mints[0]!.body as {
+                session: { instructions: string; audio: { output: { voice: unknown } }; speech_eagerness: unknown };
+            };
+
+            return { instructions: session.instructions, voice: session.audio.output.voice, eagerness: session.speech_eagerness };
         };
         const { language: _language, voice: _voice, ...bare } = startPayload();
-        expect(await minted(bare as VoiceStartPayload)).toMatchObject({ instructions: expect.stringContaining('in English'), voice: 'marin' });
+        expect(await minted(bare as VoiceStartPayload)).toMatchObject({
+            instructions: expect.stringContaining('in English'),
+            voice: 'marin',
+            eagerness: 'medium'
+        });
         expect(await minted(startPayload({ language: 'nl', voice: 'cedar' }))).toMatchObject({
             instructions: expect.stringContaining('in Dutch'),
             voice: 'cedar'
         });
-        stored = { language: 'de', voice: 'marin' };
+        stored = { language: 'de', voice: 'marin', speechEagerness: 'low' };
         expect(await minted(startPayload({ language: 'nl', voice: 'cedar' }))).toMatchObject({
             instructions: expect.stringContaining('in German'),
-            voice: 'marin'
+            voice: 'marin',
+            eagerness: 'low'
         });
     });
 

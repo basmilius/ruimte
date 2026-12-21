@@ -2,7 +2,7 @@ import { useChats } from '@adecore/agents-react/state';
 import type { AgentStatus } from '@ruimte/contracts';
 import { useEffect, useMemo } from 'react';
 import { useCardWaits } from '@/attention/card-waits';
-import { sidebarWaitingCount, useWaitingCount } from '@/state/attention';
+import { isUnseen, sidebarWaitingCount, useAttention, useWaitingCount } from '@/state/attention';
 import { childWaitOf } from '@/state/delegation';
 import { useEndpoints } from '@/state/endpoints';
 import { listedEndpoints } from '@/state/local-machine';
@@ -40,6 +40,7 @@ export function useSidebarGroups(enabled: boolean, active: SidebarProject, expan
     const chats = useChats((state) => state.activityByKey);
     const tasks = useTasks((state) => state.byEndpoint);
     const waitingSince = useWaitingSince((state) => state.byKey);
+    const unseen = useAttention((state) => state.unseen);
     const cardWaits = useCardWaits();
     // Kept by hand: an effect depends on it.
     const result = useMemo(() => {
@@ -74,6 +75,9 @@ export function useSidebarGroups(enabled: boolean, active: SidebarProject, expan
                         : (snapshot?.state ?? 'loading');
                 const statusOf = (kind: string, id: string, stored: AgentStatus | null | undefined): AgentStatus | null =>
                     state === 'ready' ? (snapshot?.statuses[`${kind}:${id}`] ?? stored ?? null) : null;
+                // What a machine holds unread may be a wait, and the row says that itself.
+                const endedUnseen = (id: string, status: AgentStatus | null): boolean =>
+                    status !== 'running' && status !== 'needs-you' && isUnseen(unseen, endpoint.id, id);
                 const node = ({ chats: later, ...value }: NonNullable<typeof views>[number]['nodes'][number]): SidebarNode => ({
                     ...value,
                     draft: false,
@@ -82,6 +86,9 @@ export function useSidebarGroups(enabled: boolean, active: SidebarProject, expan
                         { status: statusOf(value.kind, value.id, value.status) },
                         ...(later ?? []).map((id) => ({ status: statusOf(value.kind, id, null) }))
                     ]),
+                    finished:
+                        endedUnseen(value.id, statusOf(value.kind, value.id, value.status)) ||
+                        (later ?? []).some((id) => endedUnseen(id, statusOf(value.kind, id, null))),
                     snoozedUntil: snoozeOf(snoozes, endpoint.id, value.id),
                     activity: activityOf(activities, endpoint.id, value.id),
                     wait: waitDetailsOf(value, sessions, chats, waitingSince, endpoint.id, cardWaits),
@@ -171,6 +178,7 @@ export function useSidebarGroups(enabled: boolean, active: SidebarProject, expan
         chats,
         tasks,
         waitingSince,
+        unseen,
         cardWaits
     ]);
     useEffect(() => {

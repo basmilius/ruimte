@@ -30,6 +30,7 @@ export const SECTIONS: readonly NavigationSection[] = [
                     { title: 'Projects and views', href: '/docs/guide/projects-and-views' },
                     { title: 'The canvas', href: '/docs/guide/canvas' },
                     { title: 'Browsers and devices', href: '/docs/guide/browsers-and-devices' },
+                    { title: 'Screenshots and recordings', href: '/docs/guide/screenshots-and-recordings' },
                     { title: 'Drawings and diagrams', href: '/docs/guide/drawings' }
                 ]
             },
@@ -95,6 +96,7 @@ export const SECTIONS: readonly NavigationSection[] = [
                     { title: 'Add a node', href: '/docs/extensions/how-to/node' },
                     { title: 'Add a button', href: '/docs/extensions/how-to/button' },
                     { title: 'Add a command', href: '/docs/extensions/how-to/command' },
+                    { title: 'Export to PDF', href: '/docs/extensions/how-to/export-pdf' },
                     { title: 'Add a settings page', href: '/docs/extensions/how-to/settings' },
                     { title: 'Server and secrets', href: '/docs/extensions/how-to/server' },
                     { title: 'Give agents a tool', href: '/docs/extensions/how-to/agent-tool' },

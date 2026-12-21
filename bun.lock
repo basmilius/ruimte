@@ -77,6 +77,7 @@
         "i18next": "^27.2.15",
         "lucide-react": "^1.94.0",
         "maplibre-gl": "~6.16.0",
+        "mediabunny": "1.66.8",
         "pdfjs-dist": "^6.5.438",
         "react": "^19.3.1",
         "react-dom": "^19.3.1",
@@ -359,6 +360,19 @@
         "react-dom": "^19.3.1",
       },
     },
+    "extensions/poc/export-pdf": {
+      "name": "@ruimte/extension-poc-export-pdf",
+      "version": "0.0.0",
+      "dependencies": {
+        "@ruimte/extension": "workspace:*",
+        "react": "^19.3.1",
+      },
+      "devDependencies": {
+        "@happy-dom/global-registrator": "^21.0.4",
+        "@types/react": "^19.3.3",
+        "react-dom": "^19.3.1",
+      },
+    },
     "extensions/poc/frame": {
       "name": "@ruimte/extension-poc-frame",
       "version": "0.0.0",
@@ -563,71 +577,71 @@
     "electron",
   ],
   "catalog": {
-    "@adecore/agent-contracts": "0.85.0",
-    "@adecore/agents": "0.85.0",
-    "@adecore/agents-react": "0.85.0",
-    "@adecore/charts": "0.85.0",
-    "@adecore/database": "0.85.0",
-    "@adecore/diagram": "0.85.0",
-    "@adecore/drawing": "0.85.0",
-    "@adecore/editor": "0.85.0",
-    "@adecore/editor-react": "0.85.0",
-    "@adecore/intelligent-ui": "0.85.0",
-    "@adecore/lsp": "0.85.0",
-    "@adecore/merge": "0.85.0",
-    "@adecore/plan": "0.85.0",
-    "@adecore/service": "0.85.0",
-    "@adecore/shell": "0.85.0",
-    "@adecore/terminal": "0.85.0",
-    "@adecore/ui": "0.85.0",
-    "@adecore/utils": "0.85.0",
+    "@adecore/agent-contracts": "0.86.1",
+    "@adecore/agents": "0.86.1",
+    "@adecore/agents-react": "0.86.1",
+    "@adecore/charts": "0.86.1",
+    "@adecore/database": "0.86.1",
+    "@adecore/diagram": "0.86.1",
+    "@adecore/drawing": "0.86.1",
+    "@adecore/editor": "0.86.1",
+    "@adecore/editor-react": "0.86.1",
+    "@adecore/intelligent-ui": "0.86.1",
+    "@adecore/lsp": "0.86.1",
+    "@adecore/merge": "0.86.1",
+    "@adecore/plan": "0.86.1",
+    "@adecore/service": "0.86.1",
+    "@adecore/shell": "0.86.1",
+    "@adecore/terminal": "0.86.1",
+    "@adecore/ui": "0.86.1",
+    "@adecore/utils": "0.86.1",
   },
   "packages": {
-    "@adecore/agent-contracts": ["@adecore/agent-contracts@0.85.0", "", { "dependencies": { "@adecore/intelligent-ui": "0.85.0", "@adecore/utils": "0.85.0", "zod": "^4.6.7" } }, "sha512-sC+pkN+b39HCp4+yJ7LqCgvQ7+zJQN9LP/Ik1WWSPGL1UXH8GLwW7HAJnbCALhtolnQ8LpyXupTF1L+sqH4R6A=="],
+    "@adecore/agent-contracts": ["@adecore/agent-contracts@0.86.1", "", { "dependencies": { "@adecore/intelligent-ui": "0.86.1", "@adecore/utils": "0.86.1", "zod": "^4.6.7" } }, "sha512-Ma+4/QTAFC/2HB3Q5tVxlP64ENSNWmbwP14rW6TUTSUViB/l3QTrGlGglKp3pThlAEevH/LuL5RdrEt2GqT0Ow=="],
 
-    "@adecore/agents": ["@adecore/agents@0.85.0", "", { "dependencies": { "@adecore/agent-contracts": "0.85.0", "@adecore/intelligent-ui": "0.85.0", "@adecore/utils": "0.85.0", "@anthropic-ai/claude-agent-sdk": "0.3.352", "zod": "^4.6.7" } }, "sha512-sZxxDISKXTa340Qle2mHS7zPx1YtpLR6ojnlX4RvijjZvfbhSPLUAKkYQ1We8FtinfZtfZEzecoAqDrk4dO5jQ=="],
+    "@adecore/agents": ["@adecore/agents@0.86.1", "", { "dependencies": { "@adecore/agent-contracts": "0.86.1", "@adecore/intelligent-ui": "0.86.1", "@adecore/utils": "0.86.1", "@anthropic-ai/claude-agent-sdk": "0.3.352", "zod": "^4.6.7" } }, "sha512-JHs1BKuAGk3Wkrf69GCwaqsQgJACdjPGj0Jk9/abX3HOA0c3vRSTiiSDUp70630mnAOG5j3l45Kd7z5jNI+Jng=="],
 
-    "@adecore/agents-react": ["@adecore/agents-react@0.85.0", "", { "dependencies": { "@adecore/agent-contracts": "0.85.0", "@adecore/editor": "0.85.0", "@adecore/editor-react": "0.85.0", "@adecore/intelligent-ui": "0.85.0", "@adecore/merge": "0.85.0", "@adecore/utils": "0.85.0", "@codemirror/commands": "^6.11.2", "@codemirror/language": "^6.13.1", "@codemirror/state": "^6.7.6", "@codemirror/view": "^6.44.3", "@lezer/common": "^1.5.7", "@lezer/highlight": "^1.2.5", "@lezer/markdown": "^1.8.3", "@pierre/diffs": "^1.7.3", "@tanstack/react-virtual": "^3.15.3", "clsx": "^2.1.1", "hast-util-to-jsx-runtime": "^2.3.7", "heic-to": "1.6.7", "lucide-react": "^1.94.0", "maplibre-gl": "^6.16.0", "pele": "1.13.0", "react-markdown": "^10.1.0", "remark-breaks": "^4.0.0", "remark-gfm": "^4.0.1", "remark-parse": "^11.0.0", "remark-rehype": "^11.1.2", "shiki": "^4.6.1", "simple-icons": "^16.41.0", "unified": "^11.0.5", "zod": "^4.6.7", "zustand": "^5.1.0" }, "peerDependencies": { "@adecore/ui": "^0.85.0", "i18next": "^26.4.2 || ^27.0.0", "react": "^19.3.0", "react-dom": "^19.3.0", "react-i18next": "^17.0.15 || ^18.0.0" } }, "sha512-U/TdcIQYI90Gb4mCLaszWjp+/N9T+4sxdwkvINmHPl+NHdgZOO2WwLEGMLVKdFT/+8LffyBLwazxnitEw4ex4A=="],
+    "@adecore/agents-react": ["@adecore/agents-react@0.86.1", "", { "dependencies": { "@adecore/agent-contracts": "0.86.1", "@adecore/editor": "0.86.1", "@adecore/editor-react": "0.86.1", "@adecore/intelligent-ui": "0.86.1", "@adecore/merge": "0.86.1", "@adecore/utils": "0.86.1", "@codemirror/commands": "^6.11.2", "@codemirror/language": "^6.13.1", "@codemirror/state": "^6.7.6", "@codemirror/view": "^6.44.3", "@lezer/common": "^1.5.7", "@lezer/highlight": "^1.2.5", "@lezer/markdown": "^1.8.3", "@pierre/diffs": "^1.7.3", "@tanstack/react-virtual": "^3.15.3", "clsx": "^2.1.1", "hast-util-to-jsx-runtime": "^2.3.7", "heic-to": "1.6.7", "lucide-react": "^1.94.0", "maplibre-gl": "^6.16.0", "pele": "1.13.0", "react-markdown": "^10.1.0", "remark-breaks": "^4.0.0", "remark-gfm": "^4.0.1", "remark-parse": "^11.0.0", "remark-rehype": "^11.1.2", "shiki": "^4.6.1", "simple-icons": "^16.41.0", "unified": "^11.0.5", "zod": "^4.6.7", "zustand": "^5.1.0" }, "peerDependencies": { "@adecore/ui": "^0.86.1", "i18next": "^26.4.2 || ^27.0.0", "react": "^19.3.0", "react-dom": "^19.3.0", "react-i18next": "^17.0.15 || ^18.0.0" } }, "sha512-nfm4eTpR88Om0mEfI1A2NT9W3zsGou77kfX79Clnw3DQ2nt6Bu3MfeXq2iwWFHIYxA2tGdH+0FJi6gkNHI51Kw=="],
 
-    "@adecore/charts": ["@adecore/charts@0.85.0", "", { "dependencies": { "@types/d3-scale": "^4.0.9", "@types/d3-shape": "^3.2.0", "clsx": "^2.1.1", "d3-scale": "^4.0.3", "d3-shape": "^3.2.1", "lucide-react": "^1.94.0" }, "peerDependencies": { "@adecore/ui": "^0.85.0", "i18next": "^26.4.2 || ^27.0.0", "react": "^19.3.0", "react-dom": "^19.3.0", "react-i18next": "^17.0.15 || ^18.0.0" } }, "sha512-6wujDqFYsQSVUG5qQQaVrH4C+cMAVs093g/CdiOHgFL++y+iHI12ufmlCHZgZuT4Q6AhW2BkEdpZOzp4bSNqfg=="],
+    "@adecore/charts": ["@adecore/charts@0.86.1", "", { "dependencies": { "@types/d3-scale": "^4.0.9", "@types/d3-shape": "^3.2.0", "clsx": "^2.1.1", "d3-scale": "^4.0.3", "d3-shape": "^3.2.1", "lucide-react": "^1.94.0" }, "peerDependencies": { "@adecore/ui": "^0.86.1", "i18next": "^26.4.2 || ^27.0.0", "react": "^19.3.0", "react-dom": "^19.3.0", "react-i18next": "^17.0.15 || ^18.0.0" } }, "sha512-/D8IMBD4b8koZa5vt7ZwrJHRprpmGaCwtMAW1i3wwCqA19BG58nnj3qzBh7GsSoFWFsQVNi+MO83lN8jIp35nw=="],
 
-    "@adecore/database": ["@adecore/database@0.85.0", "", { "dependencies": { "@adecore/utils": "0.85.0", "@base-ui/react": "^1.10.0", "clsx": "^2.1.1", "lucide-react": "^1.94.0" }, "optionalDependencies": { "@adecore/database-darwin-arm64": "0.85.0", "@adecore/database-linux-arm64": "0.85.0", "@adecore/database-linux-x64": "0.85.0", "@adecore/database-win32-x64": "0.85.0" }, "peerDependencies": { "@adecore/ui": "^0.85.0", "i18next": "^26.4.2 || ^27.0.0", "react": "^19.3.0", "react-dom": "^19.3.0", "react-i18next": "^17.0.15 || ^18.0.0" } }, "sha512-Kl4jXXSJWnUwrH817ZOdxsysnA+KygUoM6tNwF5m5SQb4roXOaEkkjl88/A7tPrkfmdG4qmSXo9A8e32QHPi8w=="],
+    "@adecore/database": ["@adecore/database@0.86.1", "", { "dependencies": { "@adecore/utils": "0.86.1", "@base-ui/react": "^1.10.0", "clsx": "^2.1.1", "lucide-react": "^1.94.0" }, "optionalDependencies": { "@adecore/database-darwin-arm64": "0.86.1", "@adecore/database-linux-arm64": "0.86.1", "@adecore/database-linux-x64": "0.86.1", "@adecore/database-win32-x64": "0.86.1" }, "peerDependencies": { "@adecore/ui": "^0.86.1", "i18next": "^26.4.2 || ^27.0.0", "react": "^19.3.0", "react-dom": "^19.3.0", "react-i18next": "^17.0.15 || ^18.0.0" } }, "sha512-L6846VcHNjsOX2lX6SsCim/8LNw2PWyLgzTv0kF7UGnz2PVkreWV7PnR96B5HjyWNRqQ3BtrSjAjTTOnOTvndA=="],
 
-    "@adecore/database-darwin-arm64": ["@adecore/database-darwin-arm64@0.85.0", "", { "os": "darwin", "cpu": "arm64" }, "sha512-/2vZ61BR62pDmdFtfUBo8X6mHsfMelRoyM3LkLPWfXY8ZQ1O5ZKJZGMma53e6izvN35YTtXWOFDz3mhIuUjACQ=="],
+    "@adecore/database-darwin-arm64": ["@adecore/database-darwin-arm64@0.86.1", "", { "os": "darwin", "cpu": "arm64" }, "sha512-qSF5WUJf8hHWNpmvUDiqNcH0ymESUStjcofJGSgsVf77d1GdIYqqsmRpGB8BajWDt8kHcMuBGY5AItWAc8N/WA=="],
 
-    "@adecore/database-linux-arm64": ["@adecore/database-linux-arm64@0.85.0", "", { "os": "linux", "cpu": "arm64", "libc": "glibc" }, "sha512-LiHqq/CGwX46T1Z3kKsGBKI7snlhDpFqzSF8sZC5NuGl1xsY/Lbm4HG3HVEc6GV63MW+qWUVHL3v0aSpWz9HNA=="],
+    "@adecore/database-linux-arm64": ["@adecore/database-linux-arm64@0.86.1", "", { "os": "linux", "cpu": "arm64", "libc": "glibc" }, "sha512-qeMqadDPzaD1IqLXUO2hZ2sOGZ507P+n4TLGYZg7Kr3Y1093rG+CDamiTs4c4gMx/PVFQ4obwRvzwjp1N1+MRw=="],
 
-    "@adecore/database-linux-x64": ["@adecore/database-linux-x64@0.85.0", "", { "os": "linux", "cpu": "x64", "libc": "glibc" }, "sha512-asBFp0WVj8nfmE+0XVQMNhZpsIamt90yir85EhMGKr9EIsVZ5u5WliRk2jIhHF69vh2Fsi7lYLF+uBNQt86Qsw=="],
+    "@adecore/database-linux-x64": ["@adecore/database-linux-x64@0.86.1", "", { "os": "linux", "cpu": "x64", "libc": "glibc" }, "sha512-siwOS3huMQUJdDZ7iWQY4sWwAJNDwwTZwT5FlRGbhchhRnu01e9cJXJpdJEV6p2Lhnl1LKEHjBKYesx/8MKPLw=="],
 
-    "@adecore/database-win32-x64": ["@adecore/database-win32-x64@0.85.0", "", { "os": "win32", "cpu": "x64" }, "sha512-Uj2knQ8+dBZNw97pZq6V71OAAlCZi+h0+dlRVSo5+W63raBhlG2A7gXwPHwe1qnj/iSG3R8MV84/fjggIhhTEg=="],
+    "@adecore/database-win32-x64": ["@adecore/database-win32-x64@0.86.1", "", { "os": "win32", "cpu": "x64" }, "sha512-35hxhxIbtz6KyVNoaZW4Hc025/PDAtpn8Rtiume/RJvQaOf9Fs6MfRz7M9n/CRcA2sqcDImBs+XaTuDK7i4GDA=="],
 
-    "@adecore/diagram": ["@adecore/diagram@0.85.0", "", { "dependencies": { "@adecore/drawing": "0.85.0", "@adecore/utils": "0.85.0", "zod": "^4.6.7" } }, "sha512-K/aHFBOrzX0DNEYO8D8VABOthgclKLWczLC1GHUVicevJ9qzjZWOzMzVhYrB2rQVYqrrHIbujeE9LdMrZ34xbw=="],
+    "@adecore/diagram": ["@adecore/diagram@0.86.1", "", { "dependencies": { "@adecore/drawing": "0.86.1", "@adecore/utils": "0.86.1", "zod": "^4.6.7" } }, "sha512-xCftnAobIbVkfv3Yaz7Is05kYaGka6ehjAXyUR31QfnskJHH0xi531zccFEta7ZBAIrWwto2/UmXyXLZ1cZCWw=="],
 
-    "@adecore/drawing": ["@adecore/drawing@0.85.0", "", { "dependencies": { "@adecore/utils": "0.85.0", "perfect-freehand": "^1.2.3", "roughjs": "^4.6.6", "zod": "^4.6.7" } }, "sha512-mJQBc2M+VIqLN5pVODSFxbX9iJnbMJiNIdX2a4HTaLxrrUno6cWrFaruK3wB51Gf+FCUYSP0F1caYr+ak7q03g=="],
+    "@adecore/drawing": ["@adecore/drawing@0.86.1", "", { "dependencies": { "@adecore/utils": "0.86.1", "perfect-freehand": "^1.2.3", "roughjs": "^4.6.6", "zod": "^4.6.7" } }, "sha512-xcljjgDejWBDLzeepQ7AxHjIXzdjWBttPY5+qSp7ptCMU/zjv2jE0ENZV5YCOI9k7NCVlcGCca6VDZCKGBv5fQ=="],
 
-    "@adecore/editor": ["@adecore/editor@0.85.0", "", { "dependencies": { "@adecore/editor-core": "0.85.0", "@adecore/utils": "0.85.0", "linkedom": "^0.18.15", "shiki": "^4.6.1" } }, "sha512-waBB57DkkyVBI2psCRP7PVC/nSx27kHwUTqqdrb/hlYsv5FU83fxXyaaBeNOrdM7KFCXJNxxKnDUnKsV+VXaJg=="],
+    "@adecore/editor": ["@adecore/editor@0.86.1", "", { "dependencies": { "@adecore/editor-core": "0.86.1", "@adecore/utils": "0.86.1", "linkedom": "^0.18.15", "shiki": "^4.6.1" } }, "sha512-6cSui1SKnT5s10kmhkswGrt5ujuk26jpf6jVpmLFA4KGO2OPFIcmNQgdqwSfvl6swg6ZloPf2kn6ITZeiN4sDA=="],
 
-    "@adecore/editor-core": ["@adecore/editor-core@0.85.0", "", { "dependencies": { "@adecore/utils": "0.85.0" } }, "sha512-SCMHZWW+QxkmP+GdZ6l6WQLQTU0FlV7QCzlZSN92SJo99OHJKyH2XqMQ+TAh91GJGnXzNXQKMuogUc2UD9LuUQ=="],
+    "@adecore/editor-core": ["@adecore/editor-core@0.86.1", "", { "dependencies": { "@adecore/utils": "0.86.1" } }, "sha512-OUdRkEPWYYDJT0jxEPDRlpr2HkZEekwhayO/mOH/QcL03pBJqCTGP8yq0/mHjI0TtUxaJj4rdivgZiYIfHgcnQ=="],
 
-    "@adecore/editor-react": ["@adecore/editor-react@0.85.0", "", { "dependencies": { "@adecore/editor": "0.85.0", "@adecore/lsp": "0.85.0", "@adecore/merge": "0.85.0", "emmet": "^2.4.11", "lucide-react": "^1.94.0", "react-markdown": "^10.1.0", "remark-breaks": "^4.0.0", "remark-gfm": "^4.0.1", "zustand": "^5.1.0" }, "peerDependencies": { "@adecore/ui": "^0.85.0", "i18next": "^26.5.12 || ^27.0.0", "react": "^19.3.1", "react-dom": "^19.3.1", "react-i18next": "^17.1.9 || ^18.0.0" } }, "sha512-IP2GgaeD/0TwYk6fmjAf8TE68zWTaW4egP5LaCzowDJ68/3g1+KqcpWiR5TFRlTDLiyHVPLez2qH1bRm/mtS0w=="],
+    "@adecore/editor-react": ["@adecore/editor-react@0.86.1", "", { "dependencies": { "@adecore/editor": "0.86.1", "@adecore/lsp": "0.86.1", "@adecore/merge": "0.86.1", "emmet": "^2.4.11", "lucide-react": "^1.94.0", "react-markdown": "^10.1.0", "remark-breaks": "^4.0.0", "remark-gfm": "^4.0.1", "zustand": "^5.1.0" }, "peerDependencies": { "@adecore/ui": "^0.86.1", "i18next": "^26.5.12 || ^27.0.0", "react": "^19.3.1", "react-dom": "^19.3.1", "react-i18next": "^17.1.9 || ^18.0.0" } }, "sha512-pYH+Zrn0F2GZb/Ub8mYyxaTc6OAyJd28F5dzK2eOULIynLC8CBjNDARR+hvR/8YCK+VKlkLnzHtqzLRViuZgFg=="],
 
-    "@adecore/intelligent-ui": ["@adecore/intelligent-ui@0.85.0", "", { "dependencies": { "zod": "^4.6.7" } }, "sha512-Qc2IA0uxnGS4v9ASZSdwZmS/OyZrQszrkn0Y2NoLfA3IznMywePLYcfKSzbDpkqDUa6eFi8Ddf1pKVWIRenrsQ=="],
+    "@adecore/intelligent-ui": ["@adecore/intelligent-ui@0.86.1", "", { "dependencies": { "zod": "^4.6.7" } }, "sha512-jTQFiLrOWZzNuZp3m/dpzHIwvmIc/UtgyJRU7aMXdVvEWH4ybp2FjDpd9Mxy545qlOYjEvsaM/qxPbpjcZJE+w=="],
 
-    "@adecore/lsp": ["@adecore/lsp@0.85.0", "", { "dependencies": { "@adecore/utils": "0.85.0" } }, "sha512-8mBJSQzNfmWED4w2DRdBoHW1nCvCjonAcI8aA4jUKIhIM+SrANA6TrYOouSH0k+GRhRH7GUO4gGN/kN8ZWAn1Q=="],
+    "@adecore/lsp": ["@adecore/lsp@0.86.1", "", { "dependencies": { "@adecore/utils": "0.86.1" } }, "sha512-igz/eTLXLBMHGb2xk4xPJXW3haCahlqhVUKVXa1GG8QnI0+OhAq/KsOOw9uLybU7O1LW9a/GeSrB56d3mH4CHA=="],
 
-    "@adecore/merge": ["@adecore/merge@0.85.0", "", {}, "sha512-vcEuDruBJ/Y2M179+pF9FpHz749O7x5jYXjpqb9tAHxOZqU395E337saqMBa2wclYvHCIbUU/8l2xDvSmnT1WA=="],
+    "@adecore/merge": ["@adecore/merge@0.86.1", "", {}, "sha512-dyf09e7aElSa2n3OgaNoh95+wChsiLIk8Yby574auDjp/2kCUx+j3Iu0ZoknKosNVMJGiS3CY5oktNUYHOoPSg=="],
 
-    "@adecore/plan": ["@adecore/plan@0.85.0", "", { "dependencies": { "zod": "^4.6.7" } }, "sha512-Y1ZJW4/eSQxlaw1Y0naPmyTiWYb1A+oJXzvMvNTUXD8qz41vM2SF6VLzzrwhIdCC120GkHP3UrX6fI6xqNjZjQ=="],
+    "@adecore/plan": ["@adecore/plan@0.86.1", "", { "dependencies": { "zod": "^4.6.7" } }, "sha512-I3JjfSK80lmCIASYiLvgdMNuJopnvW/MJSs9T2smiEbshYqiuO49QVRTZ/ojv8k7Y/h4A26x7I4rgPCkn05G5A=="],
 
-    "@adecore/service": ["@adecore/service@0.85.0", "", {}, "sha512-fNuuPuF+mU8edooBBcjVo0Gz5q2h9KYMJunhZ3WFLUDaGlj4ckAtfKe/Fqqre1DOD0YAhglqyGPyBRqbygHe+A=="],
+    "@adecore/service": ["@adecore/service@0.86.1", "", {}, "sha512-WYBTX0yjkAwGpzZEIXWmgE9N+SUn3cDTNdhMUIS5bVdkeLxQQWU3lHzib+T0NZZwQKI8EpiEptgozVfdt9EFzQ=="],
 
-    "@adecore/shell": ["@adecore/shell@0.85.0", "", { "dependencies": { "@adecore/utils": "0.85.0" }, "peerDependencies": { "electron": ">=44", "electron-updater": "^6.8.9" }, "optionalPeers": ["electron", "electron-updater"] }, "sha512-Q1/0K68S10MpTaNqPWJnUbhr87N4Jl+HnzzzypooHd4kxmT3hP54Xh9Y8sCF3B52eXhGjy3cuyoulp2uVu1eSA=="],
+    "@adecore/shell": ["@adecore/shell@0.86.1", "", { "dependencies": { "@adecore/utils": "0.86.1" }, "peerDependencies": { "electron": ">=44", "electron-updater": "^6.8.9" }, "optionalPeers": ["electron", "electron-updater"] }, "sha512-pFtV/JIbuTQzV4yYayXCn0Jgxte2NLhsa/uxnuo/Sai0YmQwDQtr5uvwk1dHwLULX1+pshEt5ow7ab2GrncyCg=="],
 
-    "@adecore/terminal": ["@adecore/terminal@0.85.0", "", { "dependencies": { "clsx": "^2.1.1" }, "peerDependencies": { "@xterm/addon-fit": "^0.11.0", "@xterm/addon-web-links": "^0.12.0", "@xterm/addon-webgl": "^0.19.0", "@xterm/xterm": "^6.0.0", "react": "^19.3.0", "react-dom": "^19.3.0" } }, "sha512-qcwTfE60petK05ifsgf9oxfil2DbYXi+umPcvHDTrGEMFHHexRKvhrHPh800ONh+bV8MRQBvoz9pP+hA1zRKrQ=="],
+    "@adecore/terminal": ["@adecore/terminal@0.86.1", "", { "dependencies": { "clsx": "^2.1.1" }, "peerDependencies": { "@xterm/addon-fit": "^0.11.0", "@xterm/addon-web-links": "^0.12.0", "@xterm/addon-webgl": "^0.19.0", "@xterm/xterm": "^6.0.0", "react": "^19.3.0", "react-dom": "^19.3.0" } }, "sha512-FoI96Z/pBAoWRZyMWLNypXdUF58rZTekxq4eZTj9xsgz0B1gD3V7sm/FWlXSdT1mjQbe23VMQLKIyYMgHhm3Og=="],
 
-    "@adecore/ui": ["@adecore/ui@0.85.0", "", { "dependencies": { "@base-ui/react": "^1.10.0", "@pierre/trees": "1.4.0", "@tanstack/react-virtual": "^3.15.3", "clsx": "^2.1.1", "lucide-react": "^1.94.0", "zustand": "^5.1.0" }, "peerDependencies": { "i18next": "^26.4.2 || ^27.0.0", "oxc-parser": ">=0.156.0 <0.164.0", "react": "^19.3.0", "react-dom": "^19.3.0", "react-i18next": "^17.0.15 || ^18.0.0" }, "optionalPeers": ["oxc-parser"] }, "sha512-S/k9q89DWPAVxFRQm2XD8ZbeMQWmReSr7MBGcRGs0P8jzKfQUzhOAWLnmUg5u1SDxuEmf46bq3K9T1ddV69jgA=="],
+    "@adecore/ui": ["@adecore/ui@0.86.1", "", { "dependencies": { "@base-ui/react": "^1.10.0", "@pierre/trees": "1.4.0", "@tanstack/react-virtual": "^3.15.3", "clsx": "^2.1.1", "lucide-react": "^1.94.0", "zustand": "^5.1.0" }, "peerDependencies": { "i18next": "^26.4.2 || ^27.0.0", "oxc-parser": ">=0.156.0 <0.164.0", "react": "^19.3.0", "react-dom": "^19.3.0", "react-i18next": "^17.0.15 || ^18.0.0" }, "optionalPeers": ["oxc-parser"] }, "sha512-93xmEZNqKD2Vq8JIdKFKe1Og7Mc/vwH8uo4hdKC1SRO5/bx+LEKuhjfX0fatvQxT1vdtP7Omqsiw3HvDzsxXLg=="],
 
-    "@adecore/utils": ["@adecore/utils@0.85.0", "", {}, "sha512-bitxC+gOr3QCl/Dm+weT1P1k8++LfzRg7ABFPhw2Dp8+dFciVGXDcN+NKdFOTIegf0VR/NzqroHIgLjsuodRZA=="],
+    "@adecore/utils": ["@adecore/utils@0.86.1", "", {}, "sha512-ujzK7xie5mvzOmGa+lJ47CkMPdof4UGqsTUckIkAP3+6mbpYZ8ebRlBsN1ZMHFVzrpdNAb2YHlxbyZmgsjOlUg=="],
 
     "@alloc/quick-lru": ["@alloc/quick-lru@5.3.0", "", {}, "sha512-U4+70Pc5ZS9osnCBCE5Jha/ciHM+Yp+CNMNC/7HvYbNRk1Ldd+f7qO65W5qfhu/TCv+/ozljlXXe9Nj8419DMA=="],
 
@@ -1282,6 +1296,8 @@
     "@ruimte/extension-poc-chat": ["@ruimte/extension-poc-chat@workspace:extensions/poc/chat"],
 
     "@ruimte/extension-poc-contract": ["@ruimte/extension-poc-contract@workspace:extensions/poc/contract"],
+
+    "@ruimte/extension-poc-export-pdf": ["@ruimte/extension-poc-export-pdf@workspace:extensions/poc/export-pdf"],
 
     "@ruimte/extension-poc-frame": ["@ruimte/extension-poc-frame@workspace:extensions/poc/frame"],
 

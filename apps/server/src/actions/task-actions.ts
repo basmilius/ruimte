@@ -82,7 +82,7 @@ export const taskActions: ActionHandlers<ServerActionContext> = {
         if (host.lineage.madeBy(nodeId) !== caller) {
             throw new ToolRefusal('not-yours', `${nodeId} is not a node you opened; a task only goes to an agent you opened yourself`, [
                 ...lines(),
-                `see\tnotify ${nodeId}\tsends it a message along a line, which it acts on itself and never reports back from`
+                `see\tnotify ${nodeId}\tsends it a message, which it acts on itself and never reports back from`
             ]);
         }
         if (host.projects.machineOfNode(nodeId) !== null) {
@@ -108,7 +108,11 @@ export const taskActions: ActionHandlers<ServerActionContext> = {
             throw new ToolRefusal(
                 'task-running',
                 `${nodeId} is working on the task "${field(running.title)}" and takes one at a time; wait for its result, which wakes you`,
-                [taskLine(running, caller), 'see\tagent_start task\topens another agent for work that cannot wait']
+                [
+                    taskLine(running, caller),
+                    `see\tnotify ${nodeId}\tcorrects or adds to the task it is working on, in the turn it is in`,
+                    'see\tagent_start task\topens another agent for work that cannot wait'
+                ]
             );
         }
         const state = await host.tasks.chatState(nodeId);

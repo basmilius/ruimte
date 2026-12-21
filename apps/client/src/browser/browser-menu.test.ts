@@ -33,6 +33,20 @@ describe('buildBrowserMenu', () => {
         expect(ids(buildBrowserMenu(input()))).toEqual([['back', 'forward', 'reload'], ['inspect']]);
     });
 
+    test('a screenshot and a recording of the page each come only where the window can take them, before Inspect', () => {
+        expect(ids(buildBrowserMenu(input({ capture: { screenshot: true, video: true } })))).toEqual([
+            ['back', 'forward', 'reload'],
+            ['capture-screenshot', 'capture-record'],
+            ['inspect']
+        ]);
+        expect(ids(buildBrowserMenu(input({ capture: { screenshot: true, video: false } })))[1]).toEqual(['capture-screenshot']);
+        expect(ids(buildBrowserMenu(input({ capture: { screenshot: false, video: false } })))).toEqual([['back', 'forward', 'reload'], ['inspect']]);
+        expect(find(buildBrowserMenu(input({ capture: { screenshot: false, video: true } })), 'capture-record')?.action).toEqual({
+            kind: 'capture',
+            capture: 'video'
+        });
+    });
+
     test('history rows follow what the page can still do', () => {
         const menu = buildBrowserMenu(input({ canGoBack: true }));
         expect(find(menu, 'back')?.disabled).toBe(false);

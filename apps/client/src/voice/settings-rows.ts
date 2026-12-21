@@ -23,6 +23,12 @@ export const VOICE_SETTINGS_ROWS: readonly SettingsSearchRow[] = [
     },
     { id: 'voice.voice', section: 'voice', label: 'settings:voice.conversation.voice.label', description: 'settings:voice.conversation.voice.description' },
     {
+        id: 'voice.speechEagerness',
+        section: 'voice',
+        label: 'settings:voice.conversation.speechEagerness.label',
+        description: 'settings:voice.conversation.speechEagerness.description'
+    },
+    {
         id: 'voice.confirm',
         section: 'voice',
         label: 'settings:voice.conversation.confirm.label',

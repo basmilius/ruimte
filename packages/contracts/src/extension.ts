@@ -1,4 +1,4 @@
-import { EmptySchema, RuntimeModeSchema } from '@adecore/agent-contracts';
+import { ChatItemSchema, EmptySchema, RuntimeModeSchema } from '@adecore/agent-contracts';
 import { z } from 'zod';
 
 /* What a person's Ruimte promises an extension. It moves only when an extension built for the old one stops working. */
@@ -261,6 +261,21 @@ export const ExtensionChatReadPayloadSchema = z.object({ chatId: z.string().min(
 
 export const ExtensionChatReadResultSchema = z.object({ text: z.string() });
 
+/* The most items of a thread a tail of `extension.chatDocument` asks, more than any chat node on a canvas shows. */
+export const EXTENSION_CHAT_DOCUMENT_MAX_TAIL = 2000;
+
+/*
+ * A chat for an export, which the client draws as the thread draws it: its plans as markdown task lists, and the items
+ * of its own thread, a subagent's work left out, with only what a row of the thread shows of each (no tool output).
+ * `tail` asks the last items alone and no plans, what a chat node on a canvas shows.
+ */
+export const ExtensionChatDocumentPayloadSchema = z.object({
+    chatId: z.string().min(1),
+    tail: z.number().int().min(1).max(EXTENSION_CHAT_DOCUMENT_MAX_TAIL).optional()
+});
+
+export const ExtensionChatDocumentResultSchema = z.object({ plans: z.array(z.string()), items: z.array(ChatItemSchema) });
+
 export const ExtensionAgentRunPayloadSchema = z.object({
     prompt: z.string().min(1),
     projectId: z.string().min(1),
@@ -272,6 +287,7 @@ export const ExtensionAgentRunResultSchema = z.object({ text: z.string() });
 export const EXTENSION_REQUEST_SCHEMAS = {
     'extension.contextRead': { payload: ExtensionContextReadPayloadSchema, result: ExtensionContextReadResultSchema },
     'extension.chatRead': { payload: ExtensionChatReadPayloadSchema, result: ExtensionChatReadResultSchema },
+    'extension.chatDocument': { payload: ExtensionChatDocumentPayloadSchema, result: ExtensionChatDocumentResultSchema },
     'extension.agentRun': { payload: ExtensionAgentRunPayloadSchema, result: ExtensionAgentRunResultSchema },
     'extension.list': { payload: EmptySchema, result: ExtensionListResultSchema },
     'extension.install': { payload: ExtensionInstallPayloadSchema, result: ExtensionInfoSchema },

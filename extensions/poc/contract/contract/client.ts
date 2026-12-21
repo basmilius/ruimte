@@ -4,13 +4,27 @@
  * Each world seeds `SEED` and gives the API of `poc.contract` with the permissions a scenario asks for.
  */
 import { describe, expect, test } from 'bun:test';
-import { EXTENSION_CLIENT_PERMISSIONS } from '@ruimte/contracts/extension-client';
+import { EXTENSION_CLIENT_PERMISSIONS, EXTENSION_FILE_MAX_BYTES } from '@ruimte/contracts/extension-client';
 import { NODE_ACCENT_COLORS } from '@ruimte/contracts/node-accents';
 import { act } from 'react';
 import type * as Client from '../../../../packages/extension/client';
 import type * as Ui from '../../../../packages/extension/ui';
 
 type Result<Value> = Client.Result<Value>;
+
+/* The header of a PNG of this size, all a copy reads of it before the clipboard decodes it. */
+function pngOf(width: number, height: number): Uint8Array {
+    const bytes = new Uint8Array(40);
+    const view = new DataView(bytes.buffer);
+
+    bytes.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+    view.setUint32(8, 13);
+    bytes.set([0x49, 0x48, 0x44, 0x52], 12);
+    view.setUint32(16, width);
+    view.setUint32(20, height);
+
+    return bytes;
+}
 
 export const NAME = 'POC contract';
 
@@ -73,6 +87,26 @@ export interface WorldSeed {
     providers?: { id: string; name: string }[];
     /* What is on screen of the canvas in front, at 100%; 1280 by 800 from its origin by default. */
     visible?: Client.CanvasArea;
+    /*
+     * The save and open dialogs of the desktop app, answered as the person does: where they save, the file they pick, or
+     * null for a canceled dialog. Without them the world has no dialog to save or pick with, as in a browser.
+     */
+    dialogs?: { save: string | null; pick: Client.PickedFile | null };
+    /*
+     * What the desktop app answers when it prints a document: the bytes of a PDF and what the person does in the print
+     * dialog (`print` by default), or a failure such as `timeout`. Without it the world has nothing to print with, as in a
+     * browser.
+     */
+    printer?: { pdf: Uint8Array; dialog?: 'print' | 'cancel' } | { fails: { code: 'timeout' | 'limit' | 'failed'; message: string } };
+    /*
+     * The HTML document a render makes. Ruimte draws it on its stage, also without a desktop app, and only Ruimte draws
+     * it, so a test host answers this one instead.
+     */
+    htmlDocument?: string;
+    /* Text files of the project by their path inside it, as the machine holds them. */
+    files?: Record<string, string>;
+    /* What the clipboard does with a rich copy: it takes it by default, refuses as a window without focus, or holds no such format. */
+    clipboard?: 'refused' | 'unavailable';
 }
 
 export interface ClientWorld {
@@ -111,6 +145,10 @@ export interface ClientWorld {
     focused(): string[];
     /* The sections of their own this extension has in the settings navigation. */
     settingsSections(): string[];
+    /* Each file `host.saveFile` wrote, where the person saved it, in order. */
+    saved(): { path: string; bytes: Uint8Array }[];
+    /* Each rich copy the clipboard took, one entry each, in order. */
+    copied(): Promise<Client.ClipboardContent[]>;
 }
 
 export type OpenClientWorld = (permissions: Record<string, string>, seed?: WorldSeed) => Promise<ClientWorld>;
@@ -124,6 +162,8 @@ const CALLS: Readonly<Record<string, (api: typeof Client) => unknown>> = {
     'files.write': (api) => api.files.write('notes.md', 'Hi'),
     'files.list': (api) => api.files.list('.'),
     'files.watch': (api) => api.files.watch('notes.md', () => undefined),
+    'files.readBytes': (api) => api.files.readBytes('report.pdf'),
+    'files.writeBytes': (api) => api.files.writeBytes('report.pdf', Uint8Array.from([1])),
     'git.status': (api) => api.git.status(),
     'git.diff': (api) => api.git.diff({ path: 'notes.md' }),
     'git.log': (api) => api.git.log(),
@@ -181,7 +221,7 @@ const CALLS: Readonly<Record<string, (api: typeof Client) => unknown>> = {
     'devices.tap': (api) => api.devices.tap({ node: REF, x: 1, y: 1 }),
     'devices.launch': (api) => api.devices.launch({ node: REF, app: 'app.ruimte' })
 };
-const HOOKS = new Set(['useAgents', 'useAgent', 'useSubagents', 'useUsageLimits', 'Chat']);
+const HOOKS = new Set(['useAgents', 'useAgent', 'useSubagents', 'useUsageLimits', 'Chat', 'FileDocument']);
 
 export function clientContract(open: OpenClientWorld): void {
     describe('the client contract', () => {
@@ -939,6 +979,363 @@ export function clientContract(open: OpenClientWorld): void {
             await world.fileChanged('notes/today.md');
 
             expect(heard).toBe(1);
+        });
+
+        test('saves and picks no file where no dialog can, and throws for a name that is a path', async () => {
+            const world = await open({});
+            const file = { name: 'report.bin', bytes: new Uint8Array([1, 2]), mime: 'application/octet-stream' };
+
+            expect(await world.api.host.saveFile(file)).toStrictEqual({
+                ok: false,
+                error: { code: 'unavailable', message: 'Saving a file needs the desktop app' }
+            });
+            expect(await world.api.host.pickFile({ extensions: ['bin'] })).toStrictEqual({
+                ok: false,
+                error: { code: 'unavailable', message: 'Picking a file needs the desktop app' }
+            });
+            expect(() => world.api.host.saveFile({ ...file, name: 'out/report.bin' })).toThrow(TypeError);
+            expect(() => world.api.host.saveFile({ ...file, mime: 'binary' })).toThrow(TypeError);
+            expect(() => world.api.host.pickFile({ extensions: ['.bin'] })).toThrow(TypeError);
+            expect(world.saved()).toEqual([]);
+        });
+
+        test('copies text as it always did, and every format of a rich copy as one entry', async () => {
+            const world = await open({});
+            const png = pngOf(3, 2);
+
+            expect(world.api.host.copy('Plain')).toBeUndefined();
+            expect(await world.api.host.copy({ text: 'Report', html: '<p>Report</p>', png })).toStrictEqual({ ok: true, value: undefined });
+            expect(await world.copied()).toEqual([{ text: 'Report', html: '<p>Report</p>', png }]);
+        });
+
+        test('answers refused when the clipboard will not take a copy, and unavailable when it holds no such format', async () => {
+            const refusing = await open({}, { clipboard: 'refused' });
+
+            expect(await refusing.api.host.copy({ text: 'Hi' })).toMatchObject({ ok: false, error: { code: 'refused' } });
+            expect(await refusing.copied()).toEqual([]);
+
+            const lacking = await open({}, { clipboard: 'unavailable' });
+
+            expect(await lacking.api.host.copy({ png: pngOf(1, 1) })).toMatchObject({ ok: false, error: { code: 'unavailable' } });
+            expect(await lacking.api.host.copy({ text: 'Hi', svg: '<svg/>' } as Client.ClipboardContent)).toStrictEqual({
+                ok: false,
+                error: { code: 'unavailable', message: 'This Ruimte cannot copy svg' }
+            });
+        });
+
+        test('holds a rich copy to 32 megapixels and throws for what is no PNG or no content', async () => {
+            const world = await open({});
+
+            expect(await world.api.host.copy({ png: pngOf(8000, 4001) })).toStrictEqual({
+                ok: false,
+                error: { code: 'limit', message: 'The png to copy is 8000 by 4001, more than 32000000 pixels' }
+            });
+            expect(() => world.api.host.copy({})).toThrow(TypeError);
+            expect(() => world.api.host.copy({ png: new Uint8Array([1, 2, 3]) })).toThrow(TypeError);
+            expect(await world.copied()).toEqual([]);
+        });
+
+        test('saves bytes where the person points the dialog, and picks a file back as it was', async () => {
+            const bytes = new Uint8Array([0, 255, 0x25, 0x50, 0x44, 0x46, 10, 13]);
+            const world = await open(
+                {},
+                { dialogs: { save: '/Users/someone/report.pdf', pick: { name: 'report.pdf', path: '/Users/someone/report.pdf', bytes } } }
+            );
+
+            expect(await world.api.host.saveFile({ name: 'report.pdf', bytes, mime: 'application/pdf' })).toStrictEqual({
+                ok: true,
+                value: '/Users/someone/report.pdf'
+            });
+            expect(world.saved()).toEqual([{ path: '/Users/someone/report.pdf', bytes }]);
+
+            const picked = await world.api.host.pickFile({ extensions: ['pdf'] });
+
+            expect(picked).toStrictEqual({ ok: true, value: { name: 'report.pdf', path: '/Users/someone/report.pdf', bytes } });
+        });
+
+        test('answers null and saves nothing when the person cancels a dialog', async () => {
+            const world = await open({}, { dialogs: { save: null, pick: null } });
+
+            expect(await world.api.host.saveFile({ name: 'report.pdf', bytes: new Uint8Array([1]), mime: 'application/pdf' })).toStrictEqual({
+                ok: true,
+                value: null
+            });
+            expect(await world.api.host.pickFile()).toStrictEqual({ ok: true, value: null });
+            expect(world.saved()).toEqual([]);
+        });
+
+        test('renders nothing where no desktop app prints, and throws for a target or options of the wrong shape', async () => {
+            const world = await open({});
+
+            expect(await world.api.host.render({ html: '<h1>Report</h1>' }, { format: 'pdf' })).toStrictEqual({
+                ok: false,
+                error: { code: 'unavailable', message: 'Rendering to PDF needs the desktop app' }
+            });
+            expect(() => world.api.host.render({} as never, { format: 'pdf' })).toThrow(TypeError);
+            expect(() => world.api.host.render({ html: '<p>Hi</p>' }, { format: 3 } as never)).toThrow(TypeError);
+            expect(() => world.api.host.render({ html: '<p>Hi</p>' }, { format: 'svg', scale: 2 })).toThrow(TypeError);
+            expect(() => world.api.host.render({ node: 'note-1' } as never, { format: 'png' })).toThrow(TypeError);
+            expect(() => world.api.host.render({ html: '<p>Hi</p>' }, { format: 'pdf', page: { size: 'A5' } } as never)).toThrow(TypeError);
+            expect(() => world.api.host.render({ component: ((props: object) => props) as never }, { format: 'pdf' })).toThrow(TypeError);
+        });
+
+        test('asks files.read to render a file, before anything else, and keeps the file inside the project', async () => {
+            const pdf = new Uint8Array([0x25, 0x50, 0x44, 0x46]);
+            const without = await open({}, { printer: { pdf } });
+
+            expect(await without.api.host.render({ file: 'notes.md' }, { format: 'pdf' })).toStrictEqual({
+                ok: false,
+                error: { code: 'permission-denied', message: `${NAME} did not ask for the permission files.read in its manifest` }
+            });
+
+            const reading = await open({ 'files.read': 'Reads' }, { printer: { pdf } });
+
+            expect(await reading.api.host.render({ file: '../elsewhere.md' }, { format: 'pdf' })).toMatchObject({
+                ok: false,
+                error: { code: 'outside-project' }
+            });
+        });
+
+        test('asks context.read for a node or a view, and answers which kinds and formats it renders', async () => {
+            const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47]);
+            const seed: WorldSeed = { nodes: [{ id: 'shell-1', kind: 'terminal', title: 'Shell', text: '$ ls' }] };
+            // A note's markdown may show a picture of the project, so a note reads files too.
+            const browser = await open({ 'context.read': 'Reads', 'files.read': 'Reads' }, seed);
+
+            expect(await browser.api.host.render({ node: { id: SEED.node.id } }, { format: 'png' })).toStrictEqual({
+                ok: false,
+                error: { code: 'unavailable', message: 'Rendering to PNG needs the desktop app' }
+            });
+
+            const without = await open({}, { printer: { pdf: png } });
+
+            expect(await without.api.host.render({ node: { id: SEED.node.id } }, { format: 'png' })).toStrictEqual({
+                ok: false,
+                error: { code: 'permission-denied', message: `${NAME} did not ask for the permission context.read in its manifest` }
+            });
+
+            const canvasOnly = await open({ 'context.read': 'Reads' }, { printer: { pdf: png } });
+
+            expect(await canvasOnly.api.host.render({ node: { id: SEED.node.id } }, { format: 'png' })).toStrictEqual({
+                ok: false,
+                error: { code: 'permission-denied', message: `${NAME} did not ask for the permission files.read in its manifest` }
+            });
+
+            const reading = await open({ 'context.read': 'Reads', 'files.read': 'Reads' }, { ...seed, printer: { pdf: png } });
+            const answers = await Promise.all([
+                reading.api.host.render({ node: { id: 'shell-1' } }, { format: 'png' }),
+                reading.api.host.render({ view: { id: SEED.view.id } }, { format: 'pdf' }),
+                reading.api.host.render({ node: { id: SEED.node.id } }, { format: 'svg' }),
+                reading.api.host.render({ html: '<p>Hi</p>' }, { format: 'svg' }),
+                reading.api.host.render({ node: { id: 'gone' } }, { format: 'png' }),
+                reading.api.host.render({ html: '<p>Hi</p>' }, { format: 'jpeg' } as never),
+                reading.api.host.render({ view: { id: SEED.view.id } }, { format: 'html' })
+            ]);
+
+            expect(answers).toStrictEqual([
+                { ok: false, error: { code: 'unavailable', message: 'A terminal cannot be rendered' } },
+                { ok: false, error: { code: 'unavailable', message: 'A canvas cannot be rendered to pdf' } },
+                { ok: false, error: { code: 'unavailable', message: 'A note cannot be rendered to svg' } },
+                { ok: false, error: { code: 'unavailable', message: 'Only a drawing or a diagram renders to svg' } },
+                { ok: false, error: { code: 'not-found', message: 'There is no node gone in this project' } },
+                { ok: false, error: { code: 'unavailable', message: 'This Ruimte cannot render to jpeg' } },
+                { ok: false, error: { code: 'unavailable', message: 'A canvas cannot be rendered to html' } }
+            ]);
+            expect(await reading.api.host.render({ node: { id: SEED.node.id } }, { format: 'png', width: 320, scale: 1 })).toStrictEqual({
+                ok: true,
+                value: png
+            });
+        });
+
+        test('renders a canvas or some nodes of one, asking first what every node on it reads', async () => {
+            const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47]);
+            const seed: WorldSeed = {
+                nodes: [
+                    { id: 'chat-1', kind: 'chat', title: 'Talk', text: 'Hello there' },
+                    { id: 'shell-1', kind: 'terminal', title: 'Shell', text: '$ ls' }
+                ],
+                printer: { pdf: png }
+            };
+            const denied = {
+                ok: false,
+                error: { code: 'permission-denied', message: `${NAME} did not ask for the permission chats.read in its manifest` }
+            } as const;
+            const only = await open({ 'context.read': 'Reads' }, seed);
+
+            // The note on the canvas asks files.read for the pictures it names, before the chat is asked about.
+            expect(await only.api.host.render({ view: { id: SEED.view.id } }, { format: 'png' })).toStrictEqual({
+                ok: false,
+                error: { code: 'permission-denied', message: `${NAME} did not ask for the permission files.read in its manifest` }
+            });
+
+            const context = await open({ 'context.read': 'Reads', 'files.read': 'Reads files' }, seed);
+
+            expect(
+                await Promise.all([
+                    context.api.host.render({ view: { id: SEED.view.id } }, { format: 'png' }),
+                    context.api.host.render({ nodes: [{ id: 'shell-1' }, { id: 'chat-1' }] }, { format: 'png' }),
+                    context.api.host.render({ nodes: [{ id: SEED.node.id }] }, { format: 'svg' }),
+                    context.api.host.render({ nodes: [{ id: SEED.node.id }, { id: 'gone' }] }, { format: 'png' })
+                ])
+            ).toStrictEqual([
+                denied,
+                denied,
+                {
+                    ok: false,
+                    error: {
+                        code: 'unavailable',
+                        message: 'A canvas renders to svg only while every node on it is a drawing, a diagram or a group, and this one holds a note'
+                    }
+                },
+                { ok: false, error: { code: 'not-found', message: 'There is no node gone in this project' } }
+            ]);
+            // A terminal is drawn as its frame and title alone, so it asks nothing beyond the note's.
+            expect(await context.api.host.render({ nodes: [{ id: SEED.node.id }, { id: 'shell-1' }] }, { format: 'png' })).toStrictEqual({
+                ok: true,
+                value: png
+            });
+            expect(() => context.api.host.render({ nodes: [] }, { format: 'png' })).toThrow(TypeError);
+            expect(() => context.api.host.render({ nodes: [{ id: 'shell-1' }, { id: 'shell-1' }] }, { format: 'png' })).toThrow(TypeError);
+
+            const reading = await open({ 'context.read': 'Reads', 'files.read': 'Reads files', 'chats.read': 'Reads chats' }, seed);
+
+            expect(await reading.api.host.render({ view: { id: SEED.view.id } }, { format: 'png' })).toStrictEqual({ ok: true, value: png });
+            expect(await reading.api.host.render({ node: { id: 'chat-1' } }, { format: 'pdf' })).toStrictEqual({ ok: true, value: png });
+        });
+
+        test('prints HTML and a component of its own to PDF, in the theme and on the page asked for', async () => {
+            const pdf = new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d, 0x31, 0x2e, 0x37]);
+            const world = await open({}, { printer: { pdf } });
+
+            expect(
+                await world.api.host.render(
+                    { html: '<h1>Report</h1><p>All quiet.</p>' },
+                    { format: 'pdf', theme: 'dark', page: { size: 'A4', orientation: 'landscape' } }
+                )
+            ).toStrictEqual({ ok: true, value: pdf });
+
+            function Summary({ total }: { total: number }) {
+                return world.createElement('p', null, `Total ${total}`);
+            }
+
+            expect(
+                await world.api.host.render(
+                    { component: async () => ({ default: Summary as never }), props: { total: 3 } },
+                    { format: 'pdf', title: 'Summary' }
+                )
+            ).toStrictEqual({ ok: true, value: pdf });
+        });
+
+        test('draws a file of the project in a component of its own, in one side of the theme, and renders that to PDF', async () => {
+            const pdf = new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d, 0x31, 0x2e, 0x37]);
+            const world = await open({ 'files.read': 'Reads notes' }, { printer: { pdf }, files: { 'notes.md': '# Notes\n\nShip on Friday.' } });
+            const { api, ui, createElement: h } = world;
+
+            function Report() {
+                return h(ui.ThemeScope, { theme: 'dark' }, h('h1', null, 'Weekly'), h(api.FileDocument, { path: 'notes.md' }));
+            }
+
+            const screen = await world.render(Report);
+
+            await screen.until(() => screen.text().includes('Ship on Friday.'));
+            expect(screen.text()).toContain('Weekly');
+            expect(await api.host.render({ component: async () => ({ default: Report as never }) }, { format: 'pdf', title: 'Weekly' })).toStrictEqual({
+                ok: true,
+                value: pdf
+            });
+        });
+
+        test('makes an HTML document that carries what it shows, also where no desktop app prints', async () => {
+            const drawn = `<!doctype html><html data-theme="dark"><head><meta http-equiv="Content-Security-Policy" content="default-src 'none'"></head><body><h1>Report</h1></body></html>`;
+            const world = await open({}, { htmlDocument: drawn });
+            const made = await world.api.host.render({ html: '<h1>Report</h1>' }, { format: 'html', theme: 'dark' });
+
+            expect(made.ok).toBe(true);
+
+            const text = new TextDecoder().decode(made.ok ? made.value : new Uint8Array());
+
+            expect(text).toStartWith('<!doctype html>');
+            expect(text).toContain('data-theme="dark"');
+            expect(text).toContain('Content-Security-Policy');
+            expect(text).toContain('Report');
+            expect(await world.api.host.print({ html: '<h1>Report</h1>' })).toStrictEqual({
+                ok: false,
+                error: { code: 'unavailable', message: 'Printing needs the desktop app' }
+            });
+        });
+
+        test('prints through the system dialog and answers once, as printed or as refused for a dialog the person closed', async () => {
+            const pdf = new Uint8Array([0x25, 0x50, 0x44, 0x46]);
+            const printing = await open({}, { printer: { pdf, dialog: 'print' } });
+
+            expect(await printing.api.host.print({ html: '<h1>Report</h1>' }, { theme: 'light', page: { size: 'Letter' } })).toStrictEqual({
+                ok: true,
+                value: undefined
+            });
+
+            const canceling = await open({}, { printer: { pdf, dialog: 'cancel' } });
+
+            expect(await canceling.api.host.print({ html: '<h1>Report</h1>' })).toStrictEqual({
+                ok: false,
+                error: { code: 'refused', message: 'the print was canceled' }
+            });
+
+            const reading = await open({}, { printer: { pdf } });
+
+            expect(await reading.api.host.print({ file: 'notes.md' })).toStrictEqual({
+                ok: false,
+                error: { code: 'permission-denied', message: `${NAME} did not ask for the permission files.read in its manifest` }
+            });
+            expect(() => reading.api.host.print({} as never)).toThrow(TypeError);
+            expect(() => reading.api.host.print({ html: '<p>Hi</p>' }, { theme: 'sepia' } as never)).toThrow(TypeError);
+
+            // A node or a view prints only where it renders to a PDF, and asks what it reads first.
+            expect(await reading.api.host.print({ node: { id: SEED.node.id } })).toStrictEqual({
+                ok: false,
+                error: { code: 'permission-denied', message: `${NAME} did not ask for the permission context.read in its manifest` }
+            });
+
+            const viewing = await open(
+                { 'context.read': 'Reads', 'files.read': 'Reads' },
+                { nodes: [{ id: 'shell-1', kind: 'terminal', title: 'Shell', text: '$ ls' }], printer: { pdf } }
+            );
+
+            expect(await viewing.api.host.print({ node: { id: 'shell-1' } })).toStrictEqual({
+                ok: false,
+                error: { code: 'unavailable', message: 'A terminal cannot be printed' }
+            });
+            expect(await viewing.api.host.print({ view: { id: SEED.view.id } })).toStrictEqual({
+                ok: false,
+                error: { code: 'unavailable', message: 'A canvas cannot be printed' }
+            });
+        });
+
+        test('answers timeout when the print does not settle in time, and hands no bytes on', async () => {
+            const world = await open({}, { printer: { fails: { code: 'timeout', message: 'The document was not printed within 30 s' } } });
+
+            expect(await world.api.host.render({ html: '<p>Slow</p>' }, { format: 'pdf' })).toStrictEqual({
+                ok: false,
+                error: { code: 'timeout', message: 'The document was not printed within 30 s' }
+            });
+        });
+
+        test('holds bytes to the project folder and to what one read or write carries, and throws on what is no bytes', async () => {
+            const world = await open({ 'files.read': 'Reads', 'files.write': 'Writes' });
+            // An array over the limit answers before it is copied, so a gigabyte handed over by mistake costs nothing.
+            const huge = Object.assign(new Uint8Array(EXTENSION_FILE_MAX_BYTES + 1), {
+                slice: (): never => {
+                    throw new Error('Copied an array over the limit');
+                }
+            });
+
+            expect(await world.api.files.readBytes('../elsewhere.pdf')).toMatchObject({ ok: false, error: { code: 'outside-project' } });
+            expect(await world.api.files.writeBytes('../elsewhere.pdf', Uint8Array.from([1]))).toMatchObject({ ok: false, error: { code: 'outside-project' } });
+            expect(await world.api.files.writeBytes('huge.bin', huge)).toMatchObject({
+                ok: false,
+                error: { code: 'limit' }
+            });
+            expect(() => world.api.files.writeBytes('text.bin', 'text' as never)).toThrow(TypeError);
+            expect(() => world.api.files.writeBytes('text.bin', Uint8Array.from([1]), { replace: 'yes' } as never)).toThrow(TypeError);
         });
 
         test('says nothing when it opens the view in front, and shows no failure for an action a person stopped', async () => {

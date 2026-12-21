@@ -31,6 +31,9 @@ export const DEFAULT_KEYS = {
     'flag-toggle': shortcut('Mod+Alt+F'),
     'launch-run': shortcut('Mod+Alt+R'),
     'launch-stop': shortcut('Mod+Alt+.'),
+    // R for record, which stops a running one too; S for a still. Neither is the editor's.
+    'capture-record': shortcut('Mod+Shift+R'),
+    'capture-screenshot': shortcut('Mod+Shift+S'),
     prompts: shortcut('Mod+Shift+P'),
     'needs-you-next': shortcut('Mod+Alt+P'),
     'attention-queue': shortcut('Mod+Alt+Shift+P'),

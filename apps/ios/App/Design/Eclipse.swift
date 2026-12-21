@@ -280,12 +280,32 @@ enum EclipseMotion {
     static func swing(_ time: Double, duration: Double, delay: Double) -> Double {
         let elapsed = (time - delay).truncatingRemainder(dividingBy: duration)
         let progress = (elapsed < 0 ? elapsed + duration : elapsed) / duration
-        let ease = SpinnerMotion.easeInOut
-        return progress < 0.5 ? ease(progress * 2) : 1 - ease(progress * 2 - 1)
+        return progress < 0.5 ? easeInOut(progress * 2) : 1 - easeInOut(progress * 2 - 1)
     }
 
     /// Degrees turned at `time` by a linear spin of `period` seconds a turn, the other way for a negative period.
     static func turn(_ time: Double, period: Double) -> Double {
         360 * time.truncatingRemainder(dividingBy: abs(period)) / period
+    }
+
+    /// CSS `ease-in-out`, `cubic-bezier(0.42, 0, 0.58, 1)`.
+    static func easeInOut(_ progress: Double) -> Double {
+        let clamped = min(1, max(0, progress))
+        let bezier = { (along: Double, first: Double, second: Double) -> Double in
+            let rest = 1 - along
+            return 3 * rest * rest * along * first + 3 * rest * along * along * second + along * along * along
+        }
+        var low = 0.0
+        var high = 1.0
+        var along = clamped
+        for _ in 0..<40 {
+            let x = bezier(along, 0.42, 0.58)
+            if abs(x - clamped) < 1e-7 {
+                break
+            }
+            if x < clamped { low = along } else { high = along }
+            along = (low + high) / 2
+        }
+        return bezier(along, 0, 1)
     }
 }

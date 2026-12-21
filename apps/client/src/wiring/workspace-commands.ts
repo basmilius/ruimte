@@ -3,6 +3,7 @@ import { ATTENTION_BEHAVIORS } from '@/attention/commands';
 import { BROWSER_KEY_HANDLERS } from '@/browser/browser-keys';
 import { CANVAS_BEHAVIORS, layoutPaletteRows, nodeMovePaletteRows } from '@/canvas/commands';
 import { CANVAS_KEY_HANDLERS, canvasKeys, gapKeys } from '@/canvas/workspace-keys';
+import { CAPTURE_BEHAVIORS } from '@/capture/commands';
 import { CHAT_BEHAVIORS, CHAT_KEY_HANDLERS } from '@/chat/commands';
 import { chatKeys } from '@/chat/workspace-keys';
 import { clearKeyHandlers, registerBehaviors, registerCanvasKeyHandlers, registerKeyHandlers } from '@/commands/behavior';
@@ -47,6 +48,7 @@ export function installWorkspaceCommands(replacing: boolean = import.meta.hot !=
     for (const table of [
         ATTENTION_BEHAVIORS,
         CANVAS_BEHAVIORS,
+        CAPTURE_BEHAVIORS,
         CHAT_BEHAVIORS,
         DATABASE_BEHAVIORS,
         DEVICE_BEHAVIORS,

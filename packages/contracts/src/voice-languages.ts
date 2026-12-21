@@ -38,12 +38,20 @@ export const VOICE_LANGUAGES = [
 
 export const LIVE_VOICES = ['marin', 'cedar'] as const;
 
+/* How soon GPT-Live takes a pause for the end of a turn: `low` leaves more time to finish, `high` replies earlier. */
+export const SPEECH_EAGERNESS = ['low', 'medium', 'high'] as const;
+
 export type VoiceLanguage = (typeof VOICE_LANGUAGES)[number]['id'];
 export type LiveVoice = (typeof LIVE_VOICES)[number];
+export type SpeechEagerness = (typeof SPEECH_EAGERNESS)[number];
 
 export function isVoiceLanguage(value: unknown): value is VoiceLanguage {
     return VOICE_LANGUAGES.some((language) => language.id === value);
 }
 export function isLiveVoice(value: unknown): value is LiveVoice {
     return LIVE_VOICES.some((voice) => voice === value);
+}
+
+export function isSpeechEagerness(value: unknown): value is SpeechEagerness {
+    return SPEECH_EAGERNESS.some((eagerness) => eagerness === value);
 }

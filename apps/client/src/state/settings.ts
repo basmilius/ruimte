@@ -6,9 +6,11 @@ import {
     EditorAssistAgentSchema,
     type EditorAssistAgent,
     isLiveVoice,
+    isSpeechEagerness,
     isVoiceLanguage,
     WorktreeMergeStrategySchema,
     type LiveVoice,
+    type SpeechEagerness,
     type VoiceLanguage,
     type WorktreeMergeStrategy
 } from '@ruimte/contracts';
@@ -80,6 +82,15 @@ export const FOLD_OUTLINES: readonly EditorFoldOutline[] = ['off', 'hover', 'alw
 export const TRAILING_WHITESPACE_MODES = ['off', 'modified', 'all'] as const;
 
 export type TrailingWhitespaceMode = (typeof TRAILING_WHITESPACE_MODES)[number];
+
+/* The frame rates a recording of Ruimte offers, and its scales: `screen` the device pixels, `standard` one per CSS pixel. */
+export const CAPTURE_FPS_CHOICES = [24, 30, 60] as const;
+export type CaptureFpsChoice = (typeof CAPTURE_FPS_CHOICES)[number];
+export const CAPTURE_SCALES = ['screen', 'standard'] as const;
+export type CaptureScaleChoice = (typeof CAPTURE_SCALES)[number];
+/* What the picker for a screenshot or a recording opens on. */
+export const CAPTURE_OPENS_ON = ['last', 'video', 'screenshot'] as const;
+export type CaptureOpensOn = (typeof CAPTURE_OPENS_ON)[number];
 
 export const MONO_FONTS = [
     { id: 'system', label: 'System', stack: 'ui-monospace, "SF Mono", Menlo, monospace' },
@@ -262,6 +273,8 @@ export interface Settings {
     /* Speech to Text's own; Voice speaks these two only on a machine that keeps no preferences of its own (`voice.preferences`). */
     voiceLanguage: VoiceLanguage;
     liveVoice: LiveVoice;
+    /* Stands in for a machine that keeps no speech eagerness of its own. */
+    voiceSpeechEagerness: SpeechEagerness;
     voiceInputDeviceId: string;
     /* Whether Voice pauses before deleting project data. */
     voiceConfirmDestructiveActions: boolean;
@@ -308,6 +321,14 @@ export interface Settings {
     browserSwipe: boolean;
     /* Whether a canvas shows a map of its nodes in the bottom right corner. Off, since it covers a corner of every canvas. */
     canvasMinimap: boolean;
+    /* What a recording of Ruimte uses. Copying when done holds for a screenshot too. */
+    captureFps: CaptureFpsChoice;
+    capturePointer: boolean;
+    captureScale: CaptureScaleChoice;
+    captureCopyAfter: boolean;
+    captureOpensOn: CaptureOpensOn;
+    /* What a person last took, which `captureOpensOn` follows on `last`; no row shows it. */
+    captureLastKind: 'video' | 'screenshot';
     /* The STUN servers a direct connection asks for this client's public address, separated by spaces.
        Empty offers the addresses of this machine's own interfaces only, which is enough on one network. */
     directStunServers: string;
@@ -400,6 +421,7 @@ const DEFAULT_SETTINGS: Settings = {
     chatHideToolCalls: false,
     voiceLanguage: 'nl',
     liveVoice: DEFAULT_VOICE_PREFERENCES.voice,
+    voiceSpeechEagerness: DEFAULT_VOICE_PREFERENCES.speechEagerness,
     voiceInputDeviceId: 'default',
     voiceConfirmDestructiveActions: true,
     updatesAutoDownload: true,
@@ -421,6 +443,12 @@ const DEFAULT_SETTINGS: Settings = {
     breakReminderMinutes: DEFAULT_BREAK_STRETCH,
     browserSwipe: true,
     canvasMinimap: false,
+    captureFps: 60,
+    capturePointer: true,
+    captureScale: 'screen',
+    captureCopyAfter: true,
+    captureOpensOn: 'last',
+    captureLastKind: 'video',
     directStunServers: DEFAULT_STUN_SERVER,
     language: LANGUAGE_SYSTEM,
     formatRegion: FORMAT_LANGUAGE,
@@ -529,6 +557,7 @@ export function settingsFrom(stored: Partial<Settings>): Settings {
             : (stored as Partial<Settings> & { voiceGender?: unknown }).voiceGender === 'male'
               ? 'cedar'
               : DEFAULT_SETTINGS.liveVoice,
+        voiceSpeechEagerness: isSpeechEagerness(stored.voiceSpeechEagerness) ? stored.voiceSpeechEagerness : DEFAULT_SETTINGS.voiceSpeechEagerness,
         voiceInputDeviceId:
             typeof stored.voiceInputDeviceId === 'string' && stored.voiceInputDeviceId.trim() !== ''
                 ? stored.voiceInputDeviceId
@@ -545,6 +574,12 @@ export function settingsFrom(stored: Partial<Settings>): Settings {
         breakReminderMinutes: breakStretchFrom(stored.breakReminderMinutes),
         browserSwipe: stored.browserSwipe !== false,
         canvasMinimap: stored.canvasMinimap === true,
+        captureFps: CAPTURE_FPS_CHOICES.find((fps) => fps === stored.captureFps) ?? DEFAULT_SETTINGS.captureFps,
+        capturePointer: stored.capturePointer !== false,
+        captureScale: CAPTURE_SCALES.find((scale) => scale === stored.captureScale) ?? DEFAULT_SETTINGS.captureScale,
+        captureCopyAfter: stored.captureCopyAfter !== false,
+        captureOpensOn: CAPTURE_OPENS_ON.find((kind) => kind === stored.captureOpensOn) ?? DEFAULT_SETTINGS.captureOpensOn,
+        captureLastKind: stored.captureLastKind === 'screenshot' ? 'screenshot' : 'video',
         worktreeMergeStrategy:
             WORKTREE_MERGE_STRATEGIES.find((strategy) => strategy === stored.worktreeMergeStrategy) ?? DEFAULT_SETTINGS.worktreeMergeStrategy,
         directStunServers: typeof stored.directStunServers === 'string' ? stored.directStunServers : DEFAULT_SETTINGS.directStunServers,

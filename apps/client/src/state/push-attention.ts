@@ -1,4 +1,5 @@
 import type { PushAttentionEntry } from '@ruimte/contracts';
+import { endpointKey, splitKey } from '@/state/keys';
 import { readOnEveryOpen, type Transport, fireAndForget } from '@/transport-api/transport';
 
 const changeListeners = new Set<() => void>();
@@ -11,6 +12,9 @@ export class PushAttentionSync {
     private generation = 0;
     // What the machine holds from before its marks start is left alone; null until it says.
     private marksFrom: number | null = null;
+    private turns = false;
+    // The nodes an event named since the link opened, which the list asked for then may lack.
+    private readonly fresh = new Set<string>();
     private disposed = false;
 
     private readonly transport: Transport;
@@ -18,13 +22,16 @@ export class PushAttentionSync {
     constructor(transport: Transport) {
         this.transport = transport;
         this.off = [
-            transport.on('push.attention', (entry) => this.receive(entry)),
+            transport.on('push.attention', (entry) => {
+                this.fresh.add(entry.nodeId);
+                this.receive(entry);
+            }),
             readOnEveryOpen(
                 transport,
                 () => void this.refresh(),
                 () => {
                     this.generation++;
-                    this.entries.clear();
+                    this.fresh.clear();
                 }
             )
         ];
@@ -64,15 +71,16 @@ export class PushAttentionSync {
         return [...this.entries.values()].filter((entry) => entry.readThrough < entry.issuedAt && entry.issuedAt >= from).map((entry) => entry.nodeId);
     }
 
-    /* Whether any entry on this machine still waits to be acknowledged when its node comes into view. */
-    hasUnread(): boolean {
-        for (const entry of this.entries.values()) {
-            if (entry.readThrough < entry.issuedAt) {
-                return true;
-            }
-        }
+    /* Whether the machine keeps every turn that ended, read on any client, so nothing here has to. */
+    keepsTurns(): boolean {
+        return this.turns;
+    }
 
-        return false;
+    /* Whether the entry of this node still waits to be acknowledged when it comes into view. */
+    awaitsRead(nodeId: string): boolean {
+        const entry = this.entries.get(nodeId);
+
+        return entry !== undefined && entry.readThrough < entry.issuedAt;
     }
 
     dispose(): void {
@@ -82,6 +90,17 @@ export class PushAttentionSync {
     }
 
     private receive(entry: PushAttentionEntry): void {
+        this.merge(entry);
+        this.changed();
+    }
+
+    private changed(): void {
+        for (const listener of changeListeners) {
+            listener();
+        }
+    }
+
+    private merge(entry: PushAttentionEntry): void {
         const previous = this.entries.get(entry.nodeId);
         const merged = {
             ...entry,
@@ -89,9 +108,6 @@ export class PushAttentionSync {
             readThrough: Math.max(entry.readThrough, previous?.readThrough ?? 0)
         };
         this.entries.set(entry.nodeId, merged);
-        for (const listener of changeListeners) {
-            listener();
-        }
         if (this.visible.has(entry.nodeId)) {
             this.markSeen(entry.nodeId);
         }
@@ -100,14 +116,25 @@ export class PushAttentionSync {
     private async refresh(): Promise<void> {
         const generation = this.generation;
         try {
-            const { entries, marksFrom } = await this.transport.request('push.attention', {});
+            const { entries, marksFrom, turns } = await this.transport.request('push.attention', {});
             if (generation !== this.generation) {
                 return;
             }
             this.marksFrom = marksFrom ?? null;
-            for (const entry of entries) {
-                this.receive(entry);
+            this.turns = turns === true;
+            const listed = new Set(entries.map((entry) => entry.nodeId));
+
+            for (const nodeId of this.entries.keys()) {
+                if (!listed.has(nodeId) && !this.fresh.has(nodeId)) {
+                    this.entries.delete(nodeId);
+                }
             }
+
+            for (const entry of entries) {
+                this.merge(entry);
+            }
+
+            this.changed();
         } catch {
             // A failed ask leaves the marks as they were; the next fresh link asks again.
         }
@@ -134,20 +161,20 @@ export function seePushNotifications(visibleOn: ReadonlyMap<string, ReadonlySet<
     }
 }
 
-/* What a machine still holds unread, which the marks start from after a client was away. */
-export function unreadOnMachine(endpointId: string): string[] {
-    return machines.get(endpointId)?.unread() ?? [];
+/* What every watched machine holds unread, keyed with `endpointKey`, for the nodes of every project on it. */
+export function unreadOnMachines(): string[] {
+    return [...machines].flatMap(([endpointId, sync]) => sync.unread().map((nodeId) => endpointKey(endpointId, nodeId)));
 }
 
-/* Whether any watched machine holds an unacknowledged push notification that panning into view would clear. */
-export function hasUnreadPushNotifications(): boolean {
-    for (const sync of machines.values()) {
-        if (sync.hasUnread()) {
-            return true;
-        }
-    }
+export function keepsTurns(endpointId: string): boolean {
+    return machines.get(endpointId)?.keepsTurns() ?? false;
+}
 
-    return false;
+/* Whether this node has an entry that panning it into view would acknowledge. */
+export function awaitsRead(key: string): boolean {
+    const { endpointId, id } = splitKey(key);
+
+    return machines.get(endpointId)?.awaitsRead(id) ?? false;
 }
 
 export function subscribePushAttention(listener: () => void): () => void {

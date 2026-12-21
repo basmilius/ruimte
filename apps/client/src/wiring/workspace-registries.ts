@@ -1,3 +1,4 @@
+import { installCapture } from '@/capture/install';
 import { InlineEditFeature } from '@/editor-ai/inline-edit';
 import { provideInlineEdit } from '@/language/ruimte-editor-language';
 import { launchApprovalAnswers } from '@/launches/approval-answer';
@@ -21,6 +22,7 @@ export function installWorkspaceRegistries(): void {
     installed = true;
     provideInlineEdit((language) => new InlineEditFeature(language));
     provideLaunchApprovalAnswers(launchApprovalAnswers);
+    installCapture();
     installPanels();
     installWorkspaceEffects();
     installWorkspaceDialogs();

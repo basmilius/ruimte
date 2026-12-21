@@ -13,6 +13,8 @@ interface UpdatesOptions {
     machine: Pick<Machine, 'controller' | 'stopsOnQuit'>;
     /* Asks the person whether the quit may end what it ends; true when nothing needs asking. */
     askBeforeQuit(stopsMachine: boolean): Promise<boolean>;
+    /* An install closes the windows, and one that holds a recording would refuse; false keeps the app open. */
+    settleCaptures(): Promise<boolean>;
     confirmQuit(confirmed: boolean): void;
 }
 
@@ -57,6 +59,11 @@ export function installUpdates(ipc: DesktopIpc, options: UpdatesOptions): Update
         ) {
             return;
         }
+
+        if (!(await options.settleCaptures())) {
+            return;
+        }
+
         options.confirmQuit(true);
         if (!updater.install()) {
             options.confirmQuit(false);
