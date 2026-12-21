@@ -69,6 +69,8 @@ export function StopMachineRow() {
         }
         // Before the machine leaves the account, which a restart that is called off would not take back.
         if ((await machine.settleCaptures?.()) === false) {
+            close(false);
+
             return;
         }
 
