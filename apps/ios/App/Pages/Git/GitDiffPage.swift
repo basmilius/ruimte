@@ -72,7 +72,10 @@ struct GitDiffPage: View {
                 RemotePageStatus(state: state) { Task { await load() } }
                 if let diff {
                     let files = diff.files ?? []
-                    if files.isEmpty {
+                    if let oldPath = diff.oldPath, diff.omitted == nil, diff.added == 0, diff.deleted == 0 {
+                        ContentUnavailableView(
+                            String(localized: "Moved from \(oldPath), nothing else changed"), lucideIcon: "file-text")
+                    } else if files.isEmpty {
                         patch(diff.diff, omitted: diff.omitted)
                     } else {
                         ForEach(files, id: \.path) { file in

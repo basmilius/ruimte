@@ -2130,7 +2130,7 @@ describe('model benchmarks', () => {
             id: 'claude-opus-5-5',
             name: 'Claude Opus 5.5',
             provider: 'claude',
-            legacy: false,
+            legacy: true,
             points: [
                 { effort: 'low', intelligence: 42.3, costPerTask: 0.55 },
                 { effort: 'max', intelligence: 57.6, costPerTask: 5.98 }

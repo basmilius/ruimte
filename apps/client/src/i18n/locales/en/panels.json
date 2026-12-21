@@ -58,6 +58,7 @@
             "binary": "Binary files have no diff.",
             "tooLarge": "This diff is too large to show."
         },
+        "onlyMoved": "Moved from {{path}}, nothing else changed.",
         "readAgain": "Read again",
         "readFailed": "Could not read the diff.",
         "reading": "Reading {{path}}…",

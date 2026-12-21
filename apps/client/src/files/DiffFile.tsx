@@ -191,6 +191,13 @@ function DiffBody({
             </DiffMessage>
         );
     }
+    if (state.diff.oldPath !== undefined && state.diff.added === 0 && state.diff.deleted === 0) {
+        return (
+            <DiffMessage>
+                <EmptyState icon={GitCompare}>{t('diff.onlyMoved', { path: state.diff.oldPath })}</EmptyState>
+            </DiffMessage>
+        );
+    }
     return (
         <ScrollArea axis="both" viewportRef={surface} className="grow" viewportClassName="file-diff flex flex-col">
             <LazyBoundary fallback={<div className="px-3 py-2 text-xs text-text-faint">{t('diff.loading')}</div>}>
