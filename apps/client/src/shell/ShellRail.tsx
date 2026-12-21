@@ -66,7 +66,7 @@ export function ShellRail() {
             <ConnectionDot />
             <VoiceButton />
             <CaptureButton />
-            {(voice || capture.photo || capture.video || update || restartPending || connectionDot) && <WorkspaceRailSeparator />}
+            {(voice || capture.screenshot || capture.video || update || restartPending || connectionDot) && <WorkspaceRailSeparator />}
             <UsageLimitsCard side="left" open={usagePeek}>
                 <IconButton icon={ChartNoAxesColumn} label={t('sidebar.usage')} tooltip={false} onClick={() => usageDialog.set(true)} />
             </UsageLimitsCard>

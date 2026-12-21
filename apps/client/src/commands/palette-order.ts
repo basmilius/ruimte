@@ -133,7 +133,7 @@ export const PALETTE_ORDER: readonly PaletteOrderEntry[] = [
     { rows: 'after-settle' },
     'launches-after-settle-off',
     'capture-record',
-    'capture-picture',
+    'capture-screenshot',
     'capture-stop',
     'theme',
     'keep-awake-off',

@@ -960,7 +960,7 @@
             "chatTextSmaller": "Kleinere chattekst",
             "chatTextReset": "Standaard chattekstgrootte",
             "captureRecord": "Ruimte opnemen",
-            "capturePicture": "Screenshot van Ruimte maken",
+            "captureScreenshot": "Screenshot van Ruimte maken",
             "captureStop": "Opname stoppen"
         },
         "sections": {
@@ -1327,7 +1327,7 @@
         "chatTextSmaller": "Kleinere chattekst",
         "chatTextReset": "Standaard chattekstgrootte",
         "captureRecord": "Opnemen…",
-        "capturePicture": "Screenshot maken…",
+        "captureScreenshot": "Screenshot maken…",
         "captureStop": "Opname stoppen"
     },
     "addToMachine": {
@@ -1503,11 +1503,11 @@
         "picker": {
             "label": "Kies wat je vastlegt",
             "kind": "Screenshot of opname",
-            "photo": "Screenshot",
+            "screenshot": "Screenshot",
             "video": "Opname",
             "hint": "Wijs het venster, een weergave of een node aan. Klik of druk op Enter om te bevestigen, Escape om te annuleren.",
             "hintPreset": "Druk op Enter of klik om te bevestigen, Escape om te annuleren.",
-            "takePicture": "Screenshot maken",
+            "takeScreenshot": "Screenshot maken",
             "startRecording": "Opname starten",
             "pointElsewhere": "Iets anders aanwijzen",
             "window": "Dit venster",
@@ -1516,8 +1516,8 @@
             "videoUnavailable": "Opnemen vraagt een nieuwere versie van de desktopapp."
         },
         "notice": {
-            "pictureCopied": "Screenshot gekopieerd",
-            "pictureSaved": "Screenshot opgeslagen",
+            "screenshotCopied": "Screenshot gekopieerd",
+            "screenshotSaved": "Screenshot opgeslagen",
             "recordingCopied": "Opname gekopieerd",
             "recordingSaved": "Opname opgeslagen",
             "showInFinder": "Toon in Finder",
@@ -1526,7 +1526,7 @@
             "unsaved": "Opname niet opgeslagen",
             "unsavedHint": "Ruimte kon het bestand niet schrijven. De opname blijft bewaard tot je het opnieuw probeert of hem weggooit.",
             "discard": "Weggooien",
-            "pictureFailed": "Screenshot maken lukte niet",
+            "screenshotFailed": "Screenshot maken lukte niet",
             "recordFailed": "Opname starten lukte niet",
             "saveFailed": "Opname opslaan lukte niet",
             "saveAsFailed": "Kopie opslaan lukte niet",

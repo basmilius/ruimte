@@ -9,7 +9,7 @@ import { openCapturePicker, useCapturePicker } from '@/capture/picker-state';
 import { useKeyOf } from '@/surface/shortcut-overrides';
 
 /*
- * The one door to a picture or recording of Ruimte, at the foot of the rail of every window. While a view or node is
+ * The one door to a screenshot or recording of Ruimte, at the foot of the rail of every window. While a view or node is
  * recorded it is a red dot with the time and stops it; a recording of the whole window shows only a plain
  * stop here, since the rail is in that video and the shell's floating controls keep the time.
  */
@@ -22,7 +22,7 @@ export function CaptureButton() {
     const live = recording?.phase === 'recording' && recording.startedAt !== null;
     const now = useNow(1_000, live);
 
-    if (!ability.photo && !ability.video) {
+    if (!ability.screenshot && !ability.video) {
         return null;
     }
 
@@ -67,7 +67,7 @@ export function CaptureButton() {
             kbd={recordKey}
             tooltipSide="left"
             active={pickerOpen}
-            onClick={() => openCapturePicker(ability.video ? null : 'photo')}
+            onClick={() => openCapturePicker(ability.video ? null : 'screenshot')}
         />
     );
 }

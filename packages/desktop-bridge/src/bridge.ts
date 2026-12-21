@@ -113,7 +113,7 @@ export interface CapturePointerSample {
 }
 
 /*
- * A recording or a picture written into its folder piece by piece, without asking where. The final name
+ * A recording or a screenshot written into its folder piece by piece, without asking where. The final name
  * is the suggested one, or the first free one with a number after it, and an existing file is never
  * replaced. A write that is not ended leaves nothing under that name.
  */
@@ -141,7 +141,7 @@ export interface CaptureFilesBridge {
     resetFolder(): Promise<CaptureFolder>;
 }
 
-/* Where recordings and pictures go now; `chosen` is false for Downloads. */
+/* Where recordings and screenshots go now; `chosen` is false for Downloads. */
 export interface CaptureFolder {
     path: string;
     chosen: boolean;
@@ -239,7 +239,7 @@ export interface DesktopBridge {
     openGuestDevTools(webContentsId: number): void;
     /* A png of a guest page, which is how an agent gets a picture of the page it drives. */
     capturePage?(webContentsId: number): Promise<Uint8Array | null>;
-    /* A png of this window as it is drawn, or of one rectangle of it in CSS pixels: a picture a person
+    /* A png of this window as it is drawn, or of one rectangle of it in CSS pixels: a screenshot a person
        takes of the window, a view or a node. */
     captureWindow?(rect?: CaptureRect): Promise<Uint8Array | null>;
 
@@ -254,7 +254,7 @@ export interface DesktopBridge {
        page reports too. Only while a grant of that guest is in use. */
     onCapturePointer?(listener: (sample: CapturePointerSample) => void): () => void;
 
-    /* Writes a recording or a picture into its folder without a dialog, never over an existing file. */
+    /* Writes a recording or a screenshot into its folder without a dialog, never over an existing file. */
     captureFiles?: CaptureFilesBridge;
 
     /* The small window over everything that shows a running recording and stops it. It is a window of

@@ -7,7 +7,7 @@ import { captureErrorText } from '@/capture/problems';
 import { desktop } from '@/desktop/bridge';
 import { useToasts } from '@/state/toasts';
 
-/* Where recordings and pictures go. The shell keeps it and opens the folder dialog itself. */
+/* Where recordings and screenshots go. The shell keeps it and opens the folder dialog itself. */
 export function CaptureFolderRow() {
     const { t } = useTranslation('settings');
     const files = desktop()?.captureFiles;

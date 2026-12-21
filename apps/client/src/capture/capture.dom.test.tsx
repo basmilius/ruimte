@@ -291,8 +291,8 @@ describe('a screenshot', () => {
         await pointAt(150, 200);
         await until(() => mark()!.style.left === '100px');
         await act(async () => picker()!.click());
-        await until(() => capture.pictures.length === 1);
-        expect(capture.pictures[0]).toEqual({ aim: NOTE_AIM, label: 'Node note-1', copy: true });
+        await until(() => capture.screenshots.length === 1);
+        expect(capture.screenshots[0]).toEqual({ aim: NOTE_AIM, label: 'Node note-1', copy: true });
 
         await until(() => everything().includes('Screenshot copied'));
 
@@ -300,8 +300,8 @@ describe('a screenshot', () => {
         await clickOn(railButton('Screenshot or recording'));
         await until(() => buttonWithText('Take screenshot') !== null);
         await pressKey(picker()!, 'Enter');
-        await until(() => capture.pictures.length === 2);
-        expect(capture.pictures[1]!.copy).toBe(false);
+        await until(() => capture.screenshots.length === 2);
+        expect(capture.screenshots[1]!.copy).toBe(false);
 
         await until(() => everything().includes('Screenshot saved'));
     });
@@ -310,9 +310,9 @@ describe('a screenshot', () => {
         await open();
         await openPicker();
         expect(buttonWithText('Start recording')).not.toBeNull();
-        await act(async () => useCapturePicker.getState().setKind('photo'));
+        await act(async () => useCapturePicker.getState().setKind('screenshot'));
         await pressKey(picker()!, 'Enter');
-        await until(() => capture.pictures.length === 1);
+        await until(() => capture.screenshots.length === 1);
 
         await openPicker();
         expect(buttonWithText('Take screenshot')).not.toBeNull();
@@ -325,13 +325,13 @@ describe('a screenshot', () => {
     });
 
     test('a window macOS did not draw says to bring it to the front', async () => {
-        capture.services.sources.pictureOf = async () => {
+        capture.services.sources.screenshotOf = async () => {
             throw new Error("Error invoking remote method 'capture:window': UnknownVizError");
         };
 
         await open();
         await openPicker();
-        await act(async () => useCapturePicker.getState().setKind('photo'));
+        await act(async () => useCapturePicker.getState().setKind('screenshot'));
         await until(() => buttonWithText('Take screenshot') !== null);
         await pressKey(picker()!, 'Enter');
         await until(() => everything().includes('Could not take the screenshot'));
@@ -339,7 +339,7 @@ describe('a screenshot', () => {
         expect(everything()).not.toContain('UnknownVizError');
     });
 
-    test('a shell that only photographs pages offers no recording', async () => {
+    test('a shell that only takes screenshots of pages offers no recording', async () => {
         removeDesktop();
         installDesktop({ platform: 'linux', capturePage: async () => new Uint8Array([1]) });
         await open();

@@ -131,8 +131,8 @@ export interface FakeCapture {
     under: (x: number, y: number) => CaptureAim;
 
     rects: Map<string, DOMRect>;
-    pictures: { aim: CaptureAim; label: string; copy: boolean }[];
-    pictureSaved: SavedCapture;
+    screenshots: { aim: CaptureAim; label: string; copy: boolean }[];
+    screenshotSaved: SavedCapture;
 }
 
 function aimKey(aim: CaptureAim): string {
@@ -147,8 +147,8 @@ export function fakeCapture(): FakeCapture {
         recorder,
         under: () => ({ kind: 'window' }),
         rects: new Map([['window', new DOMRect(0, 0, 1280, 800)]]),
-        pictures: [],
-        pictureSaved: { path: '/Users/person/Downloads/Ruimte 2026-12-17 at 14.03.22.png', copied: true }
+        screenshots: [],
+        screenshotSaved: { path: '/Users/person/Downloads/Ruimte 2026-12-17 at 14.03.22.png', copied: true }
     };
 
     let lastAim: CaptureAim = { kind: 'window' };
@@ -157,7 +157,7 @@ export function fakeCapture(): FakeCapture {
         openerFor: () => async () => {
             throw new Error('No source in this test.');
         },
-        pictureOf: async (aim) => {
+        screenshotOf: async (aim) => {
             lastAim = aim;
 
             return new Uint8Array([137, 80, 78, 71]);
@@ -168,10 +168,10 @@ export function fakeCapture(): FakeCapture {
     };
 
     const output: CaptureOutput = {
-        savePicture: async (_png, label, copy) => {
-            fake.pictures.push({ aim: lastAim, label, copy });
+        saveScreenshot: async (_png, label, copy) => {
+            fake.screenshots.push({ aim: lastAim, label, copy });
 
-            return { ...fake.pictureSaved, copied: fake.pictureSaved.copied && copy };
+            return { ...fake.screenshotSaved, copied: fake.screenshotSaved.copied && copy };
         }
     };
 

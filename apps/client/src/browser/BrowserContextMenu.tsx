@@ -45,7 +45,7 @@ export function BrowserContextMenu() {
                           ...params,
                           canGoBack: state?.canGoBack ?? false,
                           canGoForward: state?.canGoForward ?? false,
-                          capture: pageCapture()?.ability() ?? { photo: false, video: false }
+                          capture: pageCapture()?.ability() ?? { screenshot: false, video: false }
                       });
                 if (built.length === 0) {
                     return;

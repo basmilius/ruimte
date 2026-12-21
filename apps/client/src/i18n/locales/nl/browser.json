@@ -18,7 +18,7 @@
         },
         "inspect": "Element inspecteren",
         "capture": {
-            "picture": "Screenshot van pagina maken…",
+            "screenshot": "Screenshot van pagina maken…",
             "record": "Pagina opnemen…"
         }
     },

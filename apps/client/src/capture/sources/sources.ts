@@ -14,7 +14,7 @@ import { assemble, atMost, DRAWN_DEADLINE_MS, liveTimers, watchTarget, type Targ
 import { cutTo, liveStreamDeps, openTargetStream, pointerInFramesOf, stopStream, throwIfAborted, type StreamDeps, type StreamSettings } from './stream';
 
 /*
- * The one way the rest of the client reaches a source: what to record or photograph for an aim the
+ * The one way the rest of the client reaches a source: what to capture for an aim the
  * picker gave. The window is a stream of this window; a view is that stream cut to its cell; a node is
  * its page when it is a browser with one here, sharp at any zoom, and otherwise the window cut to the
  * node as drawn.
@@ -300,10 +300,10 @@ export function wholePixels(box: Box): CaptureRect {
 }
 
 /*
- * A png of an aim. A browser node's page is photographed itself, drawn for the moment if it is past the
+ * A png of an aim. A browser node's page is captured itself, drawn for the moment if it is past the
  * render distance; anything else is the window as drawn, or a rectangle of it.
  */
-export async function pictureOf(aim: CaptureAim, env: SourceEnv = liveSourceEnv()): Promise<Uint8Array> {
+export async function screenshotOf(aim: CaptureAim, env: SourceEnv = liveSourceEnv()): Promise<Uint8Array> {
     let png: Uint8Array | null = null;
 
     if (aim.kind === 'node' && env.world.canvas(aim.viewId)?.nodes[aim.nodeId]?.kind === 'browser') {
@@ -313,7 +313,7 @@ export async function pictureOf(aim: CaptureAim, env: SourceEnv = liveSourceEnv(
             png = await env.pages.photograph(key);
 
             if (png === null) {
-                throw new Error('picture-failed');
+                throw new Error('screenshot-failed');
             }
 
             return png;
@@ -323,7 +323,7 @@ export async function pictureOf(aim: CaptureAim, env: SourceEnv = liveSourceEnv(
     const capture = env.bridge?.captureWindow;
 
     if (capture === undefined) {
-        throw new Error('picture-unsupported');
+        throw new Error('screenshot-unsupported');
     }
 
     if (aim.kind === 'window') {
@@ -339,7 +339,7 @@ export async function pictureOf(aim: CaptureAim, env: SourceEnv = liveSourceEnv(
     }
 
     if (png === null) {
-        throw new Error('picture-failed');
+        throw new Error('screenshot-failed');
     }
 
     return png;

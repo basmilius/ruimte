@@ -79,10 +79,10 @@ describe('Settings > Views > Capture', () => {
         await until(() => everything().includes('/Users/person/Downloads'));
 
         await clickOn([...document.querySelectorAll<HTMLElement>('[role="radio"]')].find((option) => option.textContent === 'Screenshot') ?? null);
-        expect(useSettings.getState().captureOpensOn).toBe('photo');
+        expect(useSettings.getState().captureOpensOn).toBe('screenshot');
     });
 
-    test('a shell that only photographs pages keeps the copy switch and leaves out the rows of a recording', async () => {
+    test('a shell that only takes screenshots of pages keeps the copy switch and leaves out the rows of a recording', async () => {
         installDesktop({ platform: 'darwin', capturePage: async () => new Uint8Array([1]) });
         provideCaptureServices(fakeCapture().services);
         page = mount();

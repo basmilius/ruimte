@@ -414,7 +414,7 @@
         "redoFailed": "Verplaatsing opnieuw uitvoeren is niet gelukt"
     },
     "capture": {
-        "picture": "Screenshot maken…",
+        "screenshot": "Screenshot maken…",
         "record": "Opnemen…",
         "page": "Screenshot of opname van deze pagina"
     }

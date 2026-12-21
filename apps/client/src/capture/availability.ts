@@ -5,30 +5,30 @@ import { desktop } from '@/desktop/bridge';
 import { IS_STATION } from '@/station';
 
 /*
- * Whether this window can take a picture or a recording, each on its own: a shell that only photographs
- * pages still takes a picture of a page. Station and a browser tab have no shell, so neither, and a
+ * Whether this window can take a screenshot or a recording, each on its own: a shell that only captures
+ * pages still takes a screenshot of a page. Station and a browser tab have no shell, so neither, and a
  * streamed page (`BrowserStream`) only draws where there is no shell.
  */
 
-function shellPicturesWindow(): boolean {
+function shellCapturesWindow(): boolean {
     return !IS_STATION && typeof desktop()?.captureWindow === 'function';
 }
 
-function shellPicturesPages(): boolean {
+function shellCapturesPages(): boolean {
     return !IS_STATION && typeof desktop()?.capturePage === 'function';
 }
 
-export function canTakePictures(): boolean {
-    return captureServices() !== null && (shellPicturesWindow() || shellPicturesPages());
+export function canTakeScreenshots(): boolean {
+    return captureServices() !== null && (shellCapturesWindow() || shellCapturesPages());
 }
 
-/* A page of a browser node is photographed through its guest; anything else through the window. */
-export function canPicture(aim: CaptureAim, isPage: boolean): boolean {
+/* A page of a browser node is captured through its guest; anything else through the window. */
+export function canScreenshot(aim: CaptureAim, isPage: boolean): boolean {
     if (captureServices() === null) {
         return false;
     }
 
-    return shellPicturesWindow() || (aim.kind === 'node' && isPage && shellPicturesPages());
+    return shellCapturesWindow() || (aim.kind === 'node' && isPage && shellCapturesPages());
 }
 
 export function canRecord(): boolean {
@@ -45,24 +45,24 @@ export function canRecord(): boolean {
 }
 
 export function canCapture(kind: CaptureKind): boolean {
-    return kind === 'video' ? canRecord() : canTakePictures();
+    return kind === 'video' ? canRecord() : canTakeScreenshots();
 }
 
 export interface CaptureAbility {
-    photo: boolean;
+    screenshot: boolean;
     video: boolean;
 }
 
-const NONE: CaptureAbility = { photo: false, video: false };
+const NONE: CaptureAbility = { screenshot: false, video: false };
 let known: CaptureAbility = NONE;
 
 /* One object per answer, so `useSyncExternalStore` sees no change until there is one. */
 function ability(): CaptureAbility {
-    const photo = canTakePictures();
+    const screenshot = canTakeScreenshots();
     const video = canRecord();
 
-    if (photo !== known.photo || video !== known.video) {
-        known = { photo, video };
+    if (screenshot !== known.screenshot || video !== known.video) {
+        known = { screenshot, video };
     }
 
     return known;

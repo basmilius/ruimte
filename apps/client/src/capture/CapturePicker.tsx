@@ -29,7 +29,7 @@ function point(aim: CaptureAim): Pointed | null {
 }
 
 /*
- * The picker over the whole window, the way a video call shares a screen: picture or recording, then point
+ * The picker over the whole window, the way a video call shares a screen: screenshot or recording, then point
  * at the window, a view or a node. What lies under the mouse is marked; a click or Enter takes it, Escape
  * leaves. A shortcut opens it with its node already chosen.
  */
@@ -51,8 +51,9 @@ function PickerOverlay() {
     const root = useRef<HTMLDivElement>(null);
     const [pointing, setPointing] = useState(preset === null);
     const [pointed, setPointed] = useState<Pointed | null>(() => point(preset ?? { kind: 'window' }));
-    // A shell that cannot record still takes pictures, and the other way around.
-    const kind: CaptureKind = chosenKind === 'video' && !ability.video ? 'photo' : chosenKind === 'photo' && !ability.photo ? 'video' : chosenKind;
+    // A shell that cannot record still takes screenshots, and the other way around.
+    const kind: CaptureKind =
+        chosenKind === 'video' && !ability.video ? 'screenshot' : chosenKind === 'screenshot' && !ability.screenshot ? 'video' : chosenKind;
 
     // The keys reach the picker on its own element, so the page or editor under it hears none of them.
     useEffect(() => {
@@ -84,7 +85,7 @@ function PickerOverlay() {
     const rect = pointed?.rect ?? null;
 
     const kinds = [
-        ...(ability.photo ? [{ id: 'photo' as const, label: t('capture.picker.photo'), icon: Camera }] : []),
+        ...(ability.screenshot ? [{ id: 'screenshot' as const, label: t('capture.picker.screenshot'), icon: Camera }] : []),
         ...(ability.video ? [{ id: 'video' as const, label: t('capture.picker.video'), icon: Video }] : [])
     ];
 
@@ -146,7 +147,7 @@ function PickerOverlay() {
                         {t('common:action.cancel')}
                     </Button>
                     <Button variant="primary" size="sm" onClick={confirm}>
-                        {kind === 'photo' ? t('capture.picker.takePicture') : t('capture.picker.startRecording')}
+                        {kind === 'screenshot' ? t('capture.picker.takeScreenshot') : t('capture.picker.startRecording')}
                     </Button>
                 </div>
                 <p className="text-text-muted">{pointing ? t('capture.picker.hint') : t('capture.picker.hintPreset')}</p>

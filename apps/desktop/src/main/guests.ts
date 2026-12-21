@@ -213,7 +213,7 @@ export function installGuests(ipc: DesktopIpc, options: GuestsOptions): Guests {
     ipc.on('devtools:guest', (_event, id: number) => devTools(id));
 
     // For an agent that asked what the page it drives looks like, a file preview's snapshot and a person's
-    // picture of a node. Only a guest the asking window hosts; a guest's own preload has none of this.
+    // screenshot of a node. Only a guest the asking window hosts; a guest's own preload has none of this.
     ipc.handle('browser:capture', async (event, id: number) => {
         const guest = webContents.fromId(id);
         const asker = { sender: event.sender, senderWindow: ipc.senderWindow(event), mainFrame: event.senderFrame === event.sender.mainFrame };
@@ -271,7 +271,7 @@ function askingWindow(ipc: DesktopIpc, event: Electron.IpcMainInvokeEvent | Elec
 }
 
 /*
- * Recording this window or a guest it hosts, and a picture of the window. A grant is taken by the
+ * Recording this window or a guest it hosts, and a screenshot of the window. A grant is taken by the
  * window's next `getDisplayMedia()`, which the session's display media handler answers. A tab source id
  * for `getUserMedia` is never handed out: Chromium asks the camera's permission for it, which stays
  * refused (`web-guards.ts`).
@@ -369,7 +369,7 @@ function installPageCapture(ipc: DesktopIpc, options: GuestsOptions): PageCaptur
         }
     });
 
-    // A picture of the window as it is drawn, guests included, or of one rectangle of it.
+    // A screenshot of the window as it is drawn, guests included, or of one rectangle of it.
     ipc.handle('capture:window', async (event, value?: unknown) => {
         const window = askingWindow(ipc, event);
         const rect = value === undefined ? undefined : parseCaptureRect(value);

@@ -1,4 +1,4 @@
-import { canCapture, canRecord, canTakePictures } from '@/capture/availability';
+import { canCapture, canRecord, canTakeScreenshots } from '@/capture/availability';
 import { isRecording, stopCapture } from '@/capture/flow';
 import { openCapturePicker } from '@/capture/picker-state';
 import type { CaptureKind } from '@/capture/types';
@@ -27,10 +27,10 @@ function captureKey(kind: CaptureKind, run: () => void): (press: KeyPress) => bo
 
 export const CAPTURE_BEHAVIORS = defineBehaviors({
     'capture-record': { run: record, key: captureKey('video', record), offered: canRecord },
-    'capture-picture': {
-        run: () => openCapturePicker('photo'),
-        key: captureKey('photo', () => openCapturePicker('photo')),
-        offered: canTakePictures
+    'capture-screenshot': {
+        run: () => openCapturePicker('screenshot'),
+        key: captureKey('screenshot', () => openCapturePicker('screenshot')),
+        offered: canTakeScreenshots
     },
     'capture-stop': { run: () => void stopCapture(), offered: isRecording }
 });

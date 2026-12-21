@@ -762,7 +762,7 @@
                 "options": {
                     "last": "Laatst gebruikt",
                     "video": "Opname",
-                    "photo": "Screenshot"
+                    "screenshot": "Screenshot"
                 }
             },
             "folder": {

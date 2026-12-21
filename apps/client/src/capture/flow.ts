@@ -1,6 +1,6 @@
 import i18next from 'i18next';
 import { aimIsPage } from '@/capture/aims';
-import { canCapture, canPicture } from '@/capture/availability';
+import { canCapture, canScreenshot } from '@/capture/availability';
 import { useCapturePicker } from '@/capture/picker-state';
 import { captureServices, type CaptureOutput } from '@/capture/ports';
 import { captureErrorText, problemText } from '@/capture/problems';
@@ -10,8 +10,8 @@ import { useSettings } from '@/state/settings';
 import { useToasts } from '@/state/toasts';
 
 /*
- * What a confirmed pick does: a picture or the start of a recording, then what a person reads about how
- * it went. The picker closes first, so it is never in the picture.
+ * What a confirmed pick does: a screenshot or the start of a recording, then what a person reads about how
+ * it went. The picker closes first, so it is never in the screenshot.
  */
 
 export function recordingSettings(): RecordingSettings {
@@ -23,7 +23,7 @@ export function recordingSettings(): RecordingSettings {
 /* The recording last said, so a save the recorder reports and the result of its stop say one file once. */
 let saidPath: string | null = null;
 
-/* Two frames, so the window was drawn without the picker before it is photographed or recorded. */
+/* Two frames, so the window was drawn without the picker before it is captured. */
 function drawnWithoutPicker(): Promise<void> {
     return new Promise((resolve) => {
         requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
@@ -47,28 +47,28 @@ export async function confirmCapture(kind: CaptureKind, aim: CaptureAim): Promis
     useSettings.getState().update({ captureLastKind: kind });
     await drawnWithoutPicker();
 
-    if (kind === 'photo') {
-        await takePicture(aim);
+    if (kind === 'screenshot') {
+        await takeScreenshot(aim);
     } else {
         await startRecording(aim);
     }
 }
 
-async function takePicture(aim: CaptureAim): Promise<void> {
+async function takeScreenshot(aim: CaptureAim): Promise<void> {
     const services = captureServices();
 
-    if (services === null || !canPicture(aim, aimIsPage(aim))) {
+    if (services === null || !canScreenshot(aim, aimIsPage(aim))) {
         return;
     }
 
     const label = services.sources.labelOf(aim);
 
     try {
-        const png = await services.sources.pictureOf(aim);
-        const saved = await services.output.savePicture(png, label, useSettings.getState().captureCopyAfter);
-        showSaved('photo', saved, services.output);
+        const png = await services.sources.screenshotOf(aim);
+        const saved = await services.output.saveScreenshot(png, label, useSettings.getState().captureCopyAfter);
+        showSaved('screenshot', saved, services.output);
     } catch (error) {
-        useToasts.getState().show({ kind: 'error', title: i18next.t('shell:capture.notice.pictureFailed'), description: captureErrorText(error) });
+        useToasts.getState().show({ kind: 'error', title: i18next.t('shell:capture.notice.screenshotFailed'), description: captureErrorText(error) });
     }
 }
 
@@ -266,7 +266,7 @@ function showSaved(kind: CaptureKind, saved: SavedCapture, output: CaptureOutput
     }
 
     const bridge = desktop();
-    const words = kind === 'photo' ? 'picture' : 'recording';
+    const words = kind === 'screenshot' ? 'screenshot' : 'recording';
     const reveal = bridge?.captureFiles?.reveal;
     const saveAs = output.saveAs;
 

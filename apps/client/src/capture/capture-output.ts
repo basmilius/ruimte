@@ -46,7 +46,7 @@ export async function writeCaptureFile(
     }
 }
 
-export interface KeptPicture {
+export interface KeptScreenshot {
     /* Where it was written; null on a desktop without `captureFiles`, which asked where. */
     path: string | null;
 
@@ -57,7 +57,7 @@ export interface KeptPicture {
     saveFailed: boolean;
 }
 
-export interface PictureDeps {
+export interface ScreenshotDeps {
     bridge(): DesktopBridge | null;
 
     /* Null where the page has no clipboard. */
@@ -66,7 +66,7 @@ export interface PictureDeps {
     saveBlob(blob: Blob, name: string, mime: string): Promise<void>;
 }
 
-const browserDeps: PictureDeps = {
+const browserDeps: ScreenshotDeps = {
     bridge: desktop,
     copyImage: (png) => navigator.clipboard.write([new ClipboardItem({ 'image/png': png })]),
     saveBlob
@@ -87,14 +87,14 @@ async function copyOrFalse(copyImage: (png: Promise<Blob>) => Promise<void>, png
 }
 
 /*
- * Puts a picture on the clipboard as an image and saves it. The clipboard takes a promise
- * at once, so the page's permission to write it holds while the shell takes the picture. A desktop
- * without `captureFiles` only copies it and saves it the old way. Fails only when there is no picture.
+ * Puts a screenshot on the clipboard as an image and saves it. The clipboard takes a promise
+ * at once, so the page's permission to write it holds while the shell takes the screenshot. A desktop
+ * without `captureFiles` only copies it and saves it the old way. Fails only when there is no screenshot.
  */
-export async function keepPicture(png: Promise<Uint8Array | null>, title: string, at: Date, deps: PictureDeps = browserDeps): Promise<KeptPicture> {
+export async function keepScreenshot(png: Promise<Uint8Array | null>, title: string, at: Date, deps: ScreenshotDeps = browserDeps): Promise<KeptScreenshot> {
     const taken = png.then((bytes) => {
         if (bytes === null || bytes.byteLength === 0) {
-            throw new Error('No picture was taken');
+            throw new Error('No screenshot was taken');
         }
 
         return bytes;
@@ -106,7 +106,7 @@ export async function keepPicture(png: Promise<Uint8Array | null>, title: string
     try {
         bytes = await taken;
     } catch (error) {
-        // The clipboard waits on the same picture; settle it first, so its rejection is never unhandled.
+        // The clipboard waits on the same screenshot; settle it first, so its rejection is never unhandled.
         await copying;
 
         throw error;
@@ -124,7 +124,7 @@ export async function keepPicture(png: Promise<Uint8Array | null>, title: string
             await deps.saveBlob(pngBlob(bytes), name, 'image/png');
         }
     } catch (error) {
-        console.warn('[capture] the picture was not saved', error);
+        console.warn('[capture] the screenshot was not saved', error);
         saveFailed = true;
     }
 
@@ -150,25 +150,25 @@ export function writtenBytes(path: string): { bytes: Uint8Array; mime: string } 
     return lastWritten !== null && lastWritten.path === path ? { bytes: lastWritten.bytes, mime: lastWritten.mime } : null;
 }
 
-/* A picture that was neither copied nor saved, so its notice says it failed instead of where it went. */
-export class PictureNotKept extends Error {
+/* A screenshot that was neither copied nor saved, so its notice says it failed instead of where it went. */
+export class ScreenshotNotKept extends Error {
     constructor() {
-        super('picture-not-kept');
+        super('screenshot-not-kept');
     }
 }
 
 /*
- * Where a picture goes, for the controls: `keepPicture`, told not to copy when a person turned that off.
+ * Where a screenshot goes, for the controls: `keepScreenshot`, told not to copy when a person turned that off.
  * A desktop that wrote no path (no `captureFiles`) saved it the old way, so its notice names the file.
  */
-export function captureOutput(deps: PictureDeps = browserDeps, now: () => Date = () => new Date()): CaptureOutput {
+export function captureOutput(deps: ScreenshotDeps = browserDeps, now: () => Date = () => new Date()): CaptureOutput {
     const output: CaptureOutput = {
-        async savePicture(png, label, copy) {
+        async saveScreenshot(png, label, copy) {
             const at = now();
-            const kept = await keepPicture(Promise.resolve(png), label, at, copy ? deps : { ...deps, copyImage: null });
+            const kept = await keepScreenshot(Promise.resolve(png), label, at, copy ? deps : { ...deps, copyImage: null });
 
             if (kept.saveFailed && !kept.copied) {
-                throw new PictureNotKept();
+                throw new ScreenshotNotKept();
             }
 
             const path = kept.path ?? captureFileName(label, at, 'png');

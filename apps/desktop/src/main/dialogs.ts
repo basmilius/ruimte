@@ -156,7 +156,7 @@ function installSaveStreams(ipc: DesktopIpc): void {
     const begin = createSaveDialog(streams);
     const folder = new CaptureFolderStore(join(app.getPath('userData'), 'capture-folder.json'), () => app.getPath('downloads'));
     /*
-     * A recording or a picture goes straight into its folder (`capture-folder.ts`), asking nobody where, so the page names only
+     * A recording or a screenshot goes straight into its folder (`capture-folder.ts`), asking nobody where, so the page names only
      * the file (`captureFileTarget`) and the shell publishes it under a free name. What a page wrote
      * this way is the only thing it may show in the file manager, until it navigates or goes.
      */

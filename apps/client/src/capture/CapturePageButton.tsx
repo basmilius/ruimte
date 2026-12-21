@@ -10,7 +10,7 @@ export function CapturePageButton({ id, disabled }: { id: string; disabled: bool
     const { t } = useTranslation('canvas');
     const ability = useCaptureAbility();
 
-    if (!ability.photo && !ability.video) {
+    if (!ability.screenshot && !ability.video) {
         return null;
     }
 

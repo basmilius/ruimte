@@ -46,8 +46,8 @@ test.each([
     ['sidebarScope', 'current', 'all-open', 'all'],
     ['terminalFont', 'editor', 'fira', 'comic'],
     ['captureScale', 'screen', 'standard', 'retina'],
-    ['captureOpensOn', 'last', 'photo', 'both'],
-    ['captureLastKind', 'video', 'photo', 'both']
+    ['captureOpensOn', 'last', 'screenshot', 'both'],
+    ['captureLastKind', 'video', 'screenshot', 'both']
 ] as const)('%s starts on %p, keeps %p and reads %p as the start', (key, fallback, valid, unknown) => {
     expect(settingsFrom({})[key]).toBe(fallback);
     expect(settingsFrom({ [key]: valid } as Partial<Settings>)[key]).toBe(valid);

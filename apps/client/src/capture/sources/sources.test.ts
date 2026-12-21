@@ -3,7 +3,7 @@ import type { CaptureGrant, CaptureTarget } from '@ruimte/desktop-bridge';
 import { PageSnapshots, usePageSnapshots } from '@/browser/page-snapshots';
 import type { AimWorld } from '@/capture/sources/aim';
 import { DRAWN_DEADLINE_MS, GONE_GRACE_MS } from '@/capture/sources/opened';
-import { openerFor, pictureOf, wholePixels, type SourceEnv } from '@/capture/sources/sources';
+import { openerFor, screenshotOf, wholePixels, type SourceEnv } from '@/capture/sources/sources';
 import type { SourceEndReason } from '@/capture/types';
 import type { CanvasNode } from '@/state/canvas';
 
@@ -44,7 +44,7 @@ let tracks: FakeTrack[];
 let zoom: number;
 let collapsed: boolean;
 let pageGone: boolean;
-let photographed: string[];
+let captured: string[];
 
 function tick(ms: number): void {
     clock += ms;
@@ -166,11 +166,11 @@ beforeEach(() => {
     zoom = 1;
     collapsed = false;
     pageGone = false;
-    photographed = [];
+    captured = [];
 
     snapshots = new PageSnapshots({
         capture: async (key) => {
-            photographed.push(key);
+            captured.push(key);
 
             return PNG;
         },
@@ -357,12 +357,12 @@ describe('recording the window', () => {
     });
 });
 
-describe('a picture', () => {
+describe('a screenshot', () => {
     test('of a browser node is of its page, and of the window is the window', async () => {
         layerPass();
-        expect(await pictureOf(aim, env())).toBe(PNG);
-        expect(photographed).toEqual([KEY]);
-        expect(await pictureOf({ kind: 'window' }, env())).toBe(PNG);
+        expect(await screenshotOf(aim, env())).toBe(PNG);
+        expect(captured).toEqual([KEY]);
+        expect(await screenshotOf({ kind: 'window' }, env())).toBe(PNG);
     });
 
     test('of a node takes its rectangle in whole pixels, grown outward but not for the camera noise', () => {

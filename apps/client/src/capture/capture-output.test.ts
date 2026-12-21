@@ -6,9 +6,9 @@ import {
     CaptureWriteAbandoned,
     captureOutput,
     forgetWritten,
-    keepPicture,
-    PictureNotKept,
-    type PictureDeps,
+    keepScreenshot,
+    ScreenshotNotKept,
+    type ScreenshotDeps,
     rememberWritten,
     writeCaptureFile
 } from './capture-output';
@@ -55,7 +55,7 @@ describe('writeCaptureFile', () => {
     });
 });
 
-describe('keepPicture', () => {
+describe('keepScreenshot', () => {
     const at = new Date(2026, 11, 17, 14, 3, 22);
     let warn: ReturnType<typeof spyOn>;
 
@@ -71,7 +71,7 @@ describe('keepPicture', () => {
         const copied: Blob[] = [];
         const saved: string[] = [];
 
-        const value: PictureDeps = {
+        const value: ScreenshotDeps = {
             bridge: () => bridge as DesktopBridge | null,
             copyImage:
                 copy === 'none'
@@ -93,10 +93,10 @@ describe('keepPicture', () => {
         return { value, copied, saved };
     }
 
-    test('copies the picture as an image and writes it into Downloads', async () => {
+    test('copies the screenshot as an image and writes it into Downloads', async () => {
         const files = fakeFiles();
         const { value, copied } = deps({ captureFiles: files });
-        const kept = await keepPicture(Promise.resolve(bytesOf(100)), 'Canvas', at, value);
+        const kept = await keepScreenshot(Promise.resolve(bytesOf(100)), 'Canvas', at, value);
 
         expect(kept).toEqual({ path: '/Users/person/Downloads/Canvas 2026-12-17 at 14.03.22.png', copied: true, saveFailed: false });
         expect(files.begun).toEqual([{ name: 'Canvas 2026-12-17 at 14.03.22.png', mime: 'image/png' }]);
@@ -106,25 +106,25 @@ describe('keepPicture', () => {
 
     test('says copied only when the clipboard took it', async () => {
         const { value } = deps({ captureFiles: fakeFiles() }, 'fails');
-        expect(await keepPicture(Promise.resolve(bytesOf(10)), 'Canvas', at, value)).toMatchObject({ copied: false, saveFailed: false });
+        expect(await keepScreenshot(Promise.resolve(bytesOf(10)), 'Canvas', at, value)).toMatchObject({ copied: false, saveFailed: false });
     });
 
     test('on an older desktop only copies and saves the old way', async () => {
         const { value, saved } = deps({});
-        const kept = await keepPicture(Promise.resolve(bytesOf(10)), 'Canvas', at, value);
+        const kept = await keepScreenshot(Promise.resolve(bytesOf(10)), 'Canvas', at, value);
         expect(kept).toEqual({ path: null, copied: true, saveFailed: false });
         expect(saved).toEqual(['Canvas 2026-12-17 at 14.03.22.png']);
     });
 
     test('keeps the copy when Downloads cannot be written', async () => {
         const { value } = deps({ captureFiles: fakeFiles({ failBegin: true }) });
-        expect(await keepPicture(Promise.resolve(bytesOf(10)), 'Canvas', at, value)).toEqual({ path: null, copied: true, saveFailed: true });
+        expect(await keepScreenshot(Promise.resolve(bytesOf(10)), 'Canvas', at, value)).toEqual({ path: null, copied: true, saveFailed: true });
     });
 
-    test('fails without a picture, and copies and saves nothing', async () => {
+    test('fails without a screenshot, and copies and saves nothing', async () => {
         const files = fakeFiles();
         const { value, copied } = deps({ captureFiles: files });
-        await expect(keepPicture(Promise.resolve(null), 'Canvas', at, value)).rejects.toThrow('No picture was taken');
+        await expect(keepScreenshot(Promise.resolve(null), 'Canvas', at, value)).rejects.toThrow('No screenshot was taken');
         expect(copied).toEqual([]);
         expect(files.begun).toEqual([]);
     });
@@ -178,21 +178,21 @@ describe('captureOutput', () => {
     test('saves into Downloads, copies only when asked, and says copied only once the clipboard took it', async () => {
         const files = fakeFiles();
         const run = output({ captureFiles: files });
-        expect(await run.value.savePicture(png, 'Plan', true)).toEqual({ path: '/Users/person/Downloads/Plan 2026-12-17 at 14.03.22.png', copied: true });
+        expect(await run.value.saveScreenshot(png, 'Plan', true)).toEqual({ path: '/Users/person/Downloads/Plan 2026-12-17 at 14.03.22.png', copied: true });
         expect(run.copies).toHaveLength(1);
 
-        expect(await run.value.savePicture(png, 'Plan', false)).toMatchObject({ copied: false });
+        expect(await run.value.saveScreenshot(png, 'Plan', false)).toMatchObject({ copied: false });
         expect(run.copies).toHaveLength(1);
     });
 
-    test('fails a picture that was neither saved nor copied', async () => {
+    test('fails a screenshot that was neither saved nor copied', async () => {
         const run = output({ captureFiles: fakeFiles({ failBegin: true }) }, 'fails');
-        await expect(run.value.savePicture(png, 'Plan', true)).rejects.toBeInstanceOf(PictureNotKept);
+        await expect(run.value.saveScreenshot(png, 'Plan', true)).rejects.toBeInstanceOf(ScreenshotNotKept);
     });
 
     test('Save as writes the last capture again through the save dialog, and only that one', async () => {
         const run = output({ captureFiles: fakeFiles() });
-        const saved = await run.value.savePicture(png, 'Plan', false);
+        const saved = await run.value.saveScreenshot(png, 'Plan', false);
         await run.value.saveAs!(saved);
         expect(run.saveFiles).toEqual([{ name: 'Plan 2026-12-17 at 14.03.22.png', bytes: png, mime: 'image/png' }]);
 

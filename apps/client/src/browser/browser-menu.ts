@@ -8,8 +8,8 @@ const SEARCH_URL = 'https://www.google.com/search?q=';
 export interface BrowserMenuInput extends BrowserContextParams {
     canGoBack: boolean;
     canGoForward: boolean;
-    /* What this window can take of the page: a picture, a recording, each on its own. Absent offers neither. */
-    capture?: { photo: boolean; video: boolean };
+    /* What this window can take of the page: a screenshot, a recording, each on its own. Absent offers neither. */
+    capture?: { screenshot: boolean; video: boolean };
 }
 
 /*
@@ -29,7 +29,7 @@ export type BrowserMenuAction =
     | { kind: 'copy-image' }
     | { kind: 'save-image'; url: string }
     | { kind: 'inspect' }
-    | { kind: 'capture'; capture: 'photo' | 'video' };
+    | { kind: 'capture'; capture: 'screenshot' | 'video' };
 
 export interface BrowserMenuItem {
     id: string;
@@ -128,12 +128,12 @@ export function buildBrowserMenu(input: BrowserMenuInput): BrowserMenuItem[][] {
     // Each opens the picker with this page already chosen.
     const capture: BrowserMenuItem[] = [];
 
-    if (input.capture?.photo === true) {
+    if (input.capture?.screenshot === true) {
         capture.push({
-            id: 'capture-picture',
-            label: i18next.t('browser:menu.capture.picture'),
+            id: 'capture-screenshot',
+            label: i18next.t('browser:menu.capture.screenshot'),
             icon: Camera,
-            action: { kind: 'capture', capture: 'photo' }
+            action: { kind: 'capture', capture: 'screenshot' }
         });
     }
 

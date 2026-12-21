@@ -30,10 +30,10 @@ const ERRORS: Record<string, string> = {
     'capture-refused': 'shell:capture.problem.refused',
     'capture-unsupported': 'shell:capture.problem.unsupported',
     'capture-cut-unsupported': 'shell:capture.problem.unsupported',
-    'picture-unsupported': 'shell:capture.problem.unsupported',
+    'screenshot-unsupported': 'shell:capture.problem.unsupported',
     'capture-no-track': 'shell:capture.problem.noVideo',
-    'picture-failed': 'shell:capture.problem.notDrawn',
-    'picture-not-kept': 'shell:capture.problem.notKept',
+    'screenshot-failed': 'shell:capture.problem.notDrawn',
+    'screenshot-not-kept': 'shell:capture.problem.notKept',
     'capture-not-held': 'shell:capture.problem.notHeld',
     'capture-file-gone': 'shell:capture.problem.fileGone'
 };
@@ -54,7 +54,7 @@ export function captureErrorText(error: unknown): string {
 
     const message = messageOf(error);
 
-    // macOS draws no window that is hidden, minimized or on another space, and Chromium then fails the picture with this.
+    // macOS draws no window that is hidden, minimized or on another space, and Chromium then fails the screenshot with this.
     if (message.includes('UnknownVizError')) {
         return i18next.t('shell:capture.problem.notDrawn');
     }

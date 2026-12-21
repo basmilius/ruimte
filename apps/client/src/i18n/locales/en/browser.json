@@ -18,7 +18,7 @@
         },
         "inspect": "Inspect element",
         "capture": {
-            "picture": "Take screenshot of page…",
+            "screenshot": "Take screenshot of page…",
             "record": "Record page…"
         }
     },

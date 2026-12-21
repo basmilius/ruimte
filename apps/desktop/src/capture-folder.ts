@@ -8,7 +8,7 @@ function isFolder(path: string): boolean {
 }
 
 /*
- * Where recordings and pictures go. The shell keeps the choice and takes a new one only from its own
+ * Where recordings and screenshots go. The shell keeps the choice and takes a new one only from its own
  * folder dialog, so a page still never names a place to write to.
  */
 export class CaptureFolderStore {

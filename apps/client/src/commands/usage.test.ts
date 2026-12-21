@@ -23,7 +23,7 @@ const UNCOUNTED_ROWS = [
     'chat-turn-previous',
     'chat-turn-next',
     'capture-record',
-    'capture-picture',
+    'capture-screenshot',
     'capture-stop'
 ];
 

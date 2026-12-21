@@ -6,7 +6,7 @@ import type { CaptureSize } from '@/capture/capture-size';
  * read the state. The rules are in `apps/client/src/capture/CLAUDE.md`.
  */
 
-export type CaptureKind = 'video' | 'photo';
+export type CaptureKind = 'video' | 'screenshot';
 
 /* What a person pointed at in the picker. Later: the desktop or another window. */
 export type CaptureAim = { kind: 'window' } | { kind: 'view'; viewId: string } | { kind: 'node'; viewId: string; nodeId: string };

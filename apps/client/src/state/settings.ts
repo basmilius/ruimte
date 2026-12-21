@@ -88,8 +88,8 @@ export const CAPTURE_FPS_CHOICES = [24, 30, 60] as const;
 export type CaptureFpsChoice = (typeof CAPTURE_FPS_CHOICES)[number];
 export const CAPTURE_SCALES = ['screen', 'standard'] as const;
 export type CaptureScaleChoice = (typeof CAPTURE_SCALES)[number];
-/* What the picker for a picture or a recording opens on. */
-export const CAPTURE_OPENS_ON = ['last', 'video', 'photo'] as const;
+/* What the picker for a screenshot or a recording opens on. */
+export const CAPTURE_OPENS_ON = ['last', 'video', 'screenshot'] as const;
 export type CaptureOpensOn = (typeof CAPTURE_OPENS_ON)[number];
 
 export const MONO_FONTS = [
@@ -321,14 +321,14 @@ export interface Settings {
     browserSwipe: boolean;
     /* Whether a canvas shows a map of its nodes in the bottom right corner. Off, since it covers a corner of every canvas. */
     canvasMinimap: boolean;
-    /* What a recording of Ruimte uses. Copying when done holds for a picture too. */
+    /* What a recording of Ruimte uses. Copying when done holds for a screenshot too. */
     captureFps: CaptureFpsChoice;
     capturePointer: boolean;
     captureScale: CaptureScaleChoice;
     captureCopyAfter: boolean;
     captureOpensOn: CaptureOpensOn;
     /* What a person last took, which `captureOpensOn` follows on `last`; no row shows it. */
-    captureLastKind: 'video' | 'photo';
+    captureLastKind: 'video' | 'screenshot';
     /* The STUN servers a direct connection asks for this client's public address, separated by spaces.
        Empty offers the addresses of this machine's own interfaces only, which is enough on one network. */
     directStunServers: string;
@@ -579,7 +579,7 @@ export function settingsFrom(stored: Partial<Settings>): Settings {
         captureScale: CAPTURE_SCALES.find((scale) => scale === stored.captureScale) ?? DEFAULT_SETTINGS.captureScale,
         captureCopyAfter: stored.captureCopyAfter !== false,
         captureOpensOn: CAPTURE_OPENS_ON.find((kind) => kind === stored.captureOpensOn) ?? DEFAULT_SETTINGS.captureOpensOn,
-        captureLastKind: stored.captureLastKind === 'photo' ? 'photo' : 'video',
+        captureLastKind: stored.captureLastKind === 'screenshot' ? 'screenshot' : 'video',
         worktreeMergeStrategy:
             WORKTREE_MERGE_STRATEGIES.find((strategy) => strategy === stored.worktreeMergeStrategy) ?? DEFAULT_SETTINGS.worktreeMergeStrategy,
         directStunServers: typeof stored.directStunServers === 'string' ? stored.directStunServers : DEFAULT_SETTINGS.directStunServers,

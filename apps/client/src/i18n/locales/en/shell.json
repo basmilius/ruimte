@@ -960,7 +960,7 @@
             "chatTextSmaller": "Smaller Chat Text",
             "chatTextReset": "Default Chat Text Size",
             "captureRecord": "Record Ruimte",
-            "capturePicture": "Take a screenshot of Ruimte",
+            "captureScreenshot": "Take a screenshot of Ruimte",
             "captureStop": "Stop recording"
         },
         "sections": {
@@ -1327,7 +1327,7 @@
         "chatTextSmaller": "Smaller Chat Text",
         "chatTextReset": "Default Chat Text Size",
         "captureRecord": "Record…",
-        "capturePicture": "Take Screenshot…",
+        "captureScreenshot": "Take Screenshot…",
         "captureStop": "Stop Recording"
     },
     "addToMachine": {
@@ -1503,11 +1503,11 @@
         "picker": {
             "label": "Choose what to capture",
             "kind": "Screenshot or recording",
-            "photo": "Screenshot",
+            "screenshot": "Screenshot",
             "video": "Recording",
             "hint": "Point at the window, a view or a node. Click or press Enter to confirm, Escape to cancel.",
             "hintPreset": "Press Enter or click to confirm, Escape to cancel.",
-            "takePicture": "Take screenshot",
+            "takeScreenshot": "Take screenshot",
             "startRecording": "Start recording",
             "pointElsewhere": "Point at something else",
             "window": "This window",
@@ -1516,8 +1516,8 @@
             "videoUnavailable": "Recording needs a newer version of the desktop app."
         },
         "notice": {
-            "pictureCopied": "Screenshot copied",
-            "pictureSaved": "Screenshot saved",
+            "screenshotCopied": "Screenshot copied",
+            "screenshotSaved": "Screenshot saved",
             "recordingCopied": "Recording copied",
             "recordingSaved": "Recording saved",
             "showInFinder": "Show in Finder",
@@ -1526,7 +1526,7 @@
             "unsaved": "Recording not saved",
             "unsavedHint": "Ruimte could not write the file. It keeps the recording until you try again or discard it.",
             "discard": "Discard",
-            "pictureFailed": "Could not take the screenshot",
+            "screenshotFailed": "Could not take the screenshot",
             "recordFailed": "Could not start the recording",
             "saveFailed": "Could not save the recording",
             "saveAsFailed": "Could not save a copy",

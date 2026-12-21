@@ -179,7 +179,7 @@ describe('a save in pieces', () => {
     });
 });
 
-describe('a recording or a picture saved into Downloads', () => {
+describe('a recording or a screenshot saved into Downloads', () => {
     test('takes only a bare, visible mp4 or png name of the matching type', () => {
         expect(captureFileTarget(folder, 'Ruimte 2026-12-17 at 14.02.11.mp4', 'video/mp4')).toBe(join(folder, 'Ruimte 2026-12-17 at 14.02.11.mp4'));
         expect(captureFileTarget(folder, 'Canvas.png', 'image/png')).toBe(join(folder, 'Canvas.png'));
@@ -264,7 +264,7 @@ describe('a recording or a picture saved into Downloads', () => {
         });
 
         const id = await racing.begin(WINDOW, target, 'new-name');
-        await racing.write(WINDOW, id, bytes('picture'));
+        await racing.write(WINDOW, id, bytes('screenshot'));
 
         expect(await racing.end(WINDOW, id)).toBe(join(folder, 'clip 2.png'));
         expect(await readFile(target, 'utf8')).toBe('the other program');

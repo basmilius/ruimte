@@ -157,7 +157,7 @@ export function aimAtPoint(x: number, y: number, world: AimWorld = liveWorld): C
 
 /*
  * Where an aim stands in the window, cut to what shows of it: a node half past the edge of its cell is
- * marked, photographed and recorded as far as it shows. Null for an aim that is not on screen.
+ * marked and captured as far as it shows. Null for an aim that is not on screen.
  */
 export function aimBox(aim: CaptureAim, world: AimWorld = liveWorld): Box | null {
     const { width, height } = world.windowSize();

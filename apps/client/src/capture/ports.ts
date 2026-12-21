@@ -2,7 +2,7 @@ import type { CaptureAim, CaptureRecorder, SavedCapture, SourceOpener } from '@/
 
 /*
  * What the controls take from the rest of the capture: the recorder, the sources behind the picker and
- * where a picture goes. The controls are built apart from both, so they reach them only through here, and
+ * where a screenshot goes. The controls are built apart from both, so they reach them only through here, and
  * `wiring` hands the real ones in. Until it did, nothing offers a capture.
  */
 
@@ -11,7 +11,7 @@ export interface CaptureSources {
     openerFor(aim: CaptureAim): SourceOpener;
 
     /* A png of what the aim shows now. */
-    pictureOf(aim: CaptureAim): Promise<Uint8Array>;
+    screenshotOf(aim: CaptureAim): Promise<Uint8Array>;
 
     /* What the controls and the file name call it, such as the title of the view or node. */
     labelOf(aim: CaptureAim): string;
@@ -23,9 +23,9 @@ export interface CaptureSources {
     aimRect(aim: CaptureAim): DOMRect | null;
 }
 
-/* Where a picture goes once it is taken: into the folder a person set and, when asked, onto the clipboard. */
+/* Where a screenshot goes once it is taken: into the folder a person set and, when asked, onto the clipboard. */
 export interface CaptureOutput {
-    savePicture(png: Uint8Array, label: string, copy: boolean): Promise<SavedCapture>;
+    saveScreenshot(png: Uint8Array, label: string, copy: boolean): Promise<SavedCapture>;
 
     /* Another copy wherever a person chooses, through the shell's save dialog; absent where the shell has none. */
     saveAs?(saved: SavedCapture): Promise<void>;

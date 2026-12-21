@@ -124,11 +124,11 @@ function DrawingTab() {
 }
 
 /*
- * A picture or a recording of Ruimte itself, of the window, a view or a node, so it sits beside the kinds of
+ * A screenshot or a recording of Ruimte itself, of the window, a view or a node, so it sits beside the kinds of
  * view rather than in a section of its own. Every desktop app has it; the rows of a recording only where the
  * shell can record.
  */
-function CaptureTab({ photo, video }: CaptureAbility) {
+function CaptureTab({ screenshot, video }: CaptureAbility) {
     const { t } = useTranslation('settings');
     const fps = useSettings((s) => s.captureFps);
     const scale = useSettings((s) => s.captureScale);
@@ -137,7 +137,7 @@ function CaptureTab({ photo, video }: CaptureAbility) {
 
     return (
         <SettingsSection>
-            {photo && video && (
+            {screenshot && video && (
                 <SettingsRow
                     searchId="views.capture.opensOn"
                     label={t('views.capture.opensOn.label')}
@@ -201,7 +201,7 @@ export function ViewsPane() {
         'canvas',
         'drawing',
         ...(canSwipeBetweenPages() ? (['browser'] as const) : []),
-        ...(capture.photo || capture.video ? (['capture'] as const) : [])
+        ...(capture.screenshot || capture.video ? (['capture'] as const) : [])
     ];
     const [tab, setTab] = useTargetTab(tabOfTarget, 'canvas');
 
@@ -215,7 +215,7 @@ export function ViewsPane() {
                     <SettingSwitchRow id="views.browser.swipe" setting="browserSwipe" />
                 </SettingsSection>
             )}
-            {tab === 'capture' && <CaptureTab photo={capture.photo} video={capture.video} />}
+            {tab === 'capture' && <CaptureTab screenshot={capture.screenshot} video={capture.video} />}
         </>
     );
 }
