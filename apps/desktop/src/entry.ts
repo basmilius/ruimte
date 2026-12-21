@@ -229,7 +229,13 @@ async function relaunchApp(args?: string[]): Promise<void> {
     app.quit();
 }
 
-installMachineMode(ipc, { mode: machineMode, machine, store: machineModeStore, relaunch: () => void relaunchApp() });
+installMachineMode(ipc, {
+    mode: machineMode,
+    machine,
+    store: machineModeStore,
+    settleCaptures: () => captureHolds.settle(),
+    relaunch: () => void relaunchApp()
+});
 installSafeMode(ipc, { argv: process.argv, relaunch: (args) => void relaunchApp(args), askBeforeQuit: () => askBeforeQuit().catch(() => true) });
 
 const menu = installMenu(ipc, {
@@ -317,6 +323,7 @@ function createWindow(
     let recoveredAt = 0;
     // Without a page nobody answers a command, but Quit still has to be there.
     contents.on('render-process-gone', (_event, details) => {
+        dropWindowShares(id);
         menu.forget(id);
         if (windows.focused() === window) {
             menu.setStatic();

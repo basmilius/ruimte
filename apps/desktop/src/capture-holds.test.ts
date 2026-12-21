@@ -81,6 +81,30 @@ describe('a quit while windows hold a recording', () => {
         expect(await waiting).toBe(false);
     });
 
+    test('saves again what could not be saved before, beside a running recording', async () => {
+        const run = holdsWith('save');
+        run.holds.set(1, 'unsaved');
+        run.holds.set(2, 'recording');
+        const answer = run.holds.settle();
+        await turns();
+        // The running one is done before the other window says it tries again.
+        run.holds.set(2, null);
+        run.holds.set(1, 'recording');
+        run.holds.set(1, null);
+
+        expect(await answer).toBe(true);
+    });
+
+    test('goes on without a window that never answers a discard', async () => {
+        const run = holdsWith('discard');
+        run.holds.set(1, 'recording');
+        const answer = run.holds.settle();
+        await turns();
+        run.expire();
+
+        expect(await answer).toBe(true);
+    });
+
     test('offers only to discard what could not be saved, and asks once for two quits', async () => {
         const run = holdsWith('discard');
         run.holds.set(1, 'unsaved');

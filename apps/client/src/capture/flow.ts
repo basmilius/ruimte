@@ -106,6 +106,17 @@ export async function stopCapture(): Promise<void> {
     await settle(services.recorder, services.output, () => services.recorder.stop());
 }
 
+/* Ends a running recording, or tries the save of one that failed again. */
+export async function saveCapture(): Promise<void> {
+    const services = captureServices();
+
+    if (services?.recorder.current()?.phase === 'unsaved') {
+        await settle(services.recorder, services.output, () => services.recorder.retrySave());
+    } else {
+        await stopCapture();
+    }
+}
+
 async function settle(recorder: CaptureRecorder, output: CaptureOutput, save: () => Promise<SavedCapture | null>): Promise<void> {
     ownSave += 1;
 
@@ -154,6 +165,7 @@ export function finished(done: FinishedCapture): void {
 
 /* The notices about the recording a window holds, each shown once and only as long as they are true, so neither acts on a later recording. */
 let closeHeldId: string | null = null;
+let closeHeldPhase: RecordingState['phase'] | null = null;
 let unsavedId: string | null = null;
 
 function isShown(id: string | null): boolean {
@@ -161,7 +173,8 @@ function isShown(id: string | null): boolean {
 }
 
 export function dropStaleNotices(phase: RecordingState['phase'] | null): void {
-    if (closeHeldId !== null && phase === null) {
+    // Its actions are those of a running recording, so one that turns unsaved gets the notice of its own.
+    if (closeHeldId !== null && (phase === null || phase === 'unsaved') && phase !== closeHeldPhase) {
         useToasts.getState().dismiss(closeHeldId);
         closeHeldId = null;
     }
@@ -183,7 +196,8 @@ export function showCloseHeld(recorder: CaptureRecorder, output: CaptureOutput, 
         return;
     }
 
-    const unsaved = recorder.current()?.phase === 'unsaved';
+    closeHeldPhase = recorder.current()?.phase ?? null;
+    const unsaved = closeHeldPhase === 'unsaved';
 
     const done = (): void => {
         if (closeHeldId !== null) {

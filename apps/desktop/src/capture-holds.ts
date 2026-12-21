@@ -22,6 +22,8 @@ export class CaptureHolds {
     private readonly options: CaptureHoldsOptions;
     private changed: (() => void) | null = null;
     private settling: Promise<boolean> | null = null;
+    /* The windows whose save failed since the person answered. */
+    private readonly failed = new Set<number>();
 
     constructor(options: CaptureHoldsOptions) {
         this.options = options;
@@ -33,6 +35,10 @@ export class CaptureHolds {
             this.holds.delete(windowId);
         } else {
             this.holds.set(windowId, hold);
+        }
+
+        if (hold === 'unsaved') {
+            this.failed.add(windowId);
         }
 
         this.changed?.();
@@ -58,6 +64,7 @@ export class CaptureHolds {
             return false;
         }
 
+        this.failed.clear();
         const released = this.released(answer);
 
         for (const windowId of [...this.holds.keys()]) {
@@ -71,7 +78,10 @@ export class CaptureHolds {
         return [...this.holds.values()].includes('recording');
     }
 
-    /* A save that fails leaves only unsaved recordings behind, which their windows then offer to save again. */
+    /*
+     * A save that fails keeps the app open, and its window offers to try again. A window that does not
+     * answer a discard hangs, and has nothing left the person wants.
+     */
     private released(answer: CaptureHoldAnswer): Promise<boolean> {
         return new Promise((resolve) => {
             const finish = (free: boolean): void => {
@@ -83,12 +93,12 @@ export class CaptureHolds {
             const check = (): void => {
                 if (this.holds.size === 0) {
                     finish(true);
-                } else if (answer === 'save' && !this.isRecording()) {
+                } else if (answer === 'save' && [...this.holds.keys()].every((windowId) => this.failed.has(windowId))) {
                     finish(false);
                 }
             };
 
-            const cancel = this.options.later(() => finish(false), CAPTURE_SAVE_MS);
+            const cancel = this.options.later(() => finish(answer === 'discard'), CAPTURE_SAVE_MS);
             this.changed = check;
             check();
         });

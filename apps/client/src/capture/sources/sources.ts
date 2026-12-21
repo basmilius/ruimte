@@ -106,7 +106,7 @@ function guestPointer(env: SourceEnv, webContentsId: number) {
 
 /* A node on a canvas, or a view, as far as it still stands where it was aimed at. */
 function aimState(aim: Exclude<CaptureAim, { kind: 'window' }>, env: SourceEnv): TargetState {
-    if (env.world.view(aim.viewId) === undefined) {
+    if (env.world.view(aim.viewId) === undefined && env.world.looseLabel(aim.viewId) === null) {
         return 'gone';
     }
 
@@ -205,7 +205,7 @@ async function openWindow(aim: CaptureAim, settings: StreamSettings, env: Source
         await atMost(env.drawn(), DRAWN_DEADLINE_MS, env.timers);
         throwIfAborted(signal);
         const whole = env.world.windowSize();
-        let cut: { element: HTMLElement; box: Box } | null = null;
+        let cut: { element: HTMLElement; width: number; height: number } | null = null;
 
         if (aim.kind !== 'window') {
             const element = env.element(aim);
@@ -215,7 +215,9 @@ async function openWindow(aim: CaptureAim, settings: StreamSettings, env: Source
                 throw new Error('capture-target-hidden');
             }
 
-            cut = { element, box };
+            // As laid out: the camera's zoom comes out of what is drawn, so the size of a video never depends on it.
+            const zoom = aimZoom(aim, env.world);
+            cut = { element, width: box.width / zoom, height: box.height / zoom };
         }
 
         opened = await openTargetStream({ kind: 'window' }, whole.width, whole.height, settings, env.stream, signal);
@@ -239,12 +241,10 @@ async function openWindow(aim: CaptureAim, settings: StreamSettings, env: Source
             }
 
             const drawn = cut.element.getBoundingClientRect();
-            const mode = await cutTo(stream, cut.element, restrict ? 'restrict' : 'crop', cut.box.width, cut.box.height, settings, env.stream);
+            const mode = await cutTo(stream, cut.element, restrict ? 'restrict' : 'crop', cut.width, cut.height, settings, env.stream);
             // Element Capture frames the element whole, also the part past the edge of its cell.
-            // The cut is as drawn, so the camera's zoom comes out of it: the size of a video never depends on it.
-            const zoom = mode === 'restrict' ? 1 : aimZoom(aim, env.world);
-            cssWidth = (mode === 'restrict' ? drawn.width : cut.box.width) / zoom;
-            cssHeight = (mode === 'restrict' ? drawn.height : cut.box.height) / zoom;
+            cssWidth = mode === 'restrict' ? drawn.width : cut.width;
+            cssHeight = mode === 'restrict' ? drawn.height : cut.height;
             throwIfAborted(signal);
         }
 

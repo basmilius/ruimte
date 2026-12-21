@@ -44,6 +44,7 @@ function world(layout: Layout = {}): AimWorld {
                   }
                 : null,
         view: (viewId) => views.find((view) => view.id === viewId),
+        looseLabel: (viewId) => (viewId === 'src/main.ts' ? 'main.ts' : null),
         projectName: () => (layout.project === undefined ? 'Ruimte Dev' : layout.project),
         page: (id) => layout.pages?.[id]
     };
@@ -148,6 +149,11 @@ describe('the name of an aim', () => {
         expect(labelOf({ kind: 'node', viewId: 'canvas', nodeId: 'note' }, world({ nodes, pages }))).toBe('Ideas');
         expect(labelOf({ kind: 'node', viewId: 'canvas', nodeId: 'page' }, world({ nodes, pages }))).toBe('Pull requests');
         expect(labelOf({ kind: 'node', viewId: 'canvas', nodeId: 'named' }, world({ nodes, pages }))).toBe('Staging');
+    });
+
+    test('of a loose tab is what the tab is called', () => {
+        expect(labelOf({ kind: 'view', viewId: 'src/main.ts' }, world())).toBe('main.ts');
+        expect(labelOf({ kind: 'view', viewId: 'gone' }, world())).toBe('Ruimte');
     });
 
     test('of a browser view is its page, and a node without a title is called after its kind', () => {

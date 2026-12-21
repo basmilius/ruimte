@@ -23,6 +23,14 @@ class FakeTrack extends EventTarget {
         this.stopped = true;
     }
 
+    constraints: unknown = null;
+
+    async cropTo(): Promise<void> {}
+
+    async applyConstraints(constraints: unknown): Promise<void> {
+        this.constraints = constraints;
+    }
+
     getSettings(): Record<string, unknown> {
         return this.settings;
     }
@@ -110,6 +118,7 @@ function world(): AimWorld {
         cells: () => [{ viewId: 'canvas', box: { x: 0, y: 40, width: 1440, height: 860 } }],
         canvas: () => ({ nodes, order: Object.keys(nodes), hidden: new Set(), maximizedId: null, camera: { x: 0, y: 0, zoom } }),
         view: () => ({ id: 'canvas', kind: 'canvas', name: 'Canvas', nodes: [], texts: [], edges: [], layouts: [] }),
+        looseLabel: () => null,
         projectName: () => 'Ruimte Dev',
         page: () => ({ title: 'Ruimte', failed: false })
     };
@@ -352,6 +361,63 @@ describe('recording the window', () => {
         expect(source).not.toBeNull();
 
         source!.close();
+    });
+});
+
+describe('recording a part of the window', () => {
+    /* The window's own stream cut to an element, with what the cut was asked for. */
+    function cutEnv(): SourceEnv {
+        const base = env();
+        const element = { parentElement: null, isConnected: true, getBoundingClientRect: () => ({ width: 0, height: 0 }) } as unknown as HTMLElement;
+
+        return {
+            ...base,
+            element: () => element,
+            world: {
+                ...base.world,
+                cells: () => [...base.world.cells(), { viewId: 'src/main.ts', box: { x: 0, y: 0, width: 600, height: 400 } }],
+                canvas: (viewId) => {
+                    const canvas = base.world.canvas(viewId)!;
+                    const note = { id: 'note', kind: 'note', title: 'Note', x: 20, y: 20, w: 320, h: 240 } as CanvasNode;
+
+                    return { ...canvas, nodes: { note }, order: ['note'] };
+                },
+                view: (viewId) => (viewId === 'src/main.ts' ? undefined : base.world.view(viewId)),
+                looseLabel: (viewId) => (viewId === 'src/main.ts' ? 'main.ts' : null)
+            },
+            stream: { ...base.stream, cropTarget: { fromElement: async () => 'crop' } }
+        };
+    }
+
+    test('sizes a node as laid out at any zoom, for the video and for the frames it asks', async () => {
+        const { getComputedStyle: before } = globalThis;
+        globalThis.getComputedStyle = (() => ({ transform: 'none', isolation: 'isolate' })) as unknown as typeof before;
+
+        try {
+            const sizes: unknown[] = [];
+
+            for (const at of [0.5, 1]) {
+                zoom = at;
+                const source = await openerFor({ kind: 'node', viewId: 'canvas', nodeId: 'note' }, settings, cutEnv())(new AbortController().signal);
+                sizes.push({ width: source.cssWidth, height: source.cssHeight, asked: tracks.at(-1)!.constraints });
+                source.close();
+            }
+
+            expect(sizes[0]).toEqual(sizes[1]);
+            expect(sizes[1]).toMatchObject({ width: 320, height: 240, asked: { width: { max: 640 }, height: { max: 480 } } });
+        } finally {
+            globalThis.getComputedStyle = before;
+        }
+    });
+
+    test('goes on for a loose tab, which is no view of the project', async () => {
+        const source = await openerFor({ kind: 'view', viewId: 'src/main.ts' }, settings, cutEnv())(new AbortController().signal);
+        const heard: SourceEndReason[] = [];
+        source.onEnded?.((reason) => heard.push(reason));
+        tick(GONE_GRACE_MS * 2);
+        expect(heard).toEqual([]);
+
+        source.close();
     });
 });
 

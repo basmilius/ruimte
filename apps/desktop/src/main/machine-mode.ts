@@ -7,6 +7,8 @@ interface MachineModeOptions {
     mode: MachineMode;
     machine: Pick<Machine, 'stopPreview' | 'stopOnQuit' | 'removeOwnService'>;
     store: MachineModeFile;
+    /* A window that holds a recording would stop the restart halfway; false when the person keeps it, and then nothing changes. */
+    settleCaptures(): Promise<boolean>;
     /* Quits and starts the app again, without the question the page already asked. */
     relaunch(): void;
     /* Runs after the current call, so the reply reaches the page before the windows go. */
@@ -21,7 +23,7 @@ export function installMachineMode(ipc: DesktopIpc, options: MachineModeOptions)
     let switching = false;
 
     ipc.handle('machine:stop-preview', () => machine.stopPreview());
-    ipc.handle('machine:choose', (_event, next: unknown) => {
+    ipc.handle('machine:choose', async (_event, next: unknown) => {
         if (next !== 'local' && next !== 'none') {
             throw new Error('Unknown machine mode');
         }
@@ -31,6 +33,10 @@ export function installMachineMode(ipc: DesktopIpc, options: MachineModeOptions)
         const stopMachine = options.mode === 'local' && next === 'none';
         switching = true;
         try {
+            if (!(await options.settleCaptures())) {
+                throw new Error('A recording keeps the app open');
+            }
+
             // A write that fails rejects here, before anything stopped.
             store.write(next);
             if (stopMachine) {

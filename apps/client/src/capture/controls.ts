@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from 'react';
-import { dropStaleNotices, finished, settling, showCloseHeld, showUnsaved, stopCapture } from '@/capture/flow';
+import { dropStaleNotices, finished, settling, showCloseHeld, saveCapture, showUnsaved, stopCapture } from '@/capture/flow';
 import { captureServices, subscribeCaptureServices, type CaptureServices } from '@/capture/ports';
 import type { RecordingState } from '@/capture/types';
 import { desktop } from '@/desktop/bridge';
@@ -80,7 +80,7 @@ function followRecorder(services: CaptureServices): () => void {
         if (answer === 'discard') {
             recorder.discard();
         } else {
-            void stopCapture();
+            void saveCapture();
         }
     });
 

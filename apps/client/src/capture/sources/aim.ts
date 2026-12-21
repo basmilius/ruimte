@@ -7,9 +7,11 @@ import { shownViewIdsIn } from '@/layout/split';
 import { liveCanvas, maximizedNodeOf, type CanvasState } from '@/state/canvas';
 import { currentEndpointId } from '@/state/current-endpoint';
 import { useDocument } from '@/state/document';
+import { useFiles } from '@/state/files';
 import { endpointKey } from '@/state/keys';
 import { useProject } from '@/state/project';
 import { stackingOrder } from '@/surface/canvas/stacking';
+import { looseTabLabel } from '@/surface/panels/tab-label';
 
 /*
  * What a person points at in the picker, worked out from the layout and the canvases rather than from
@@ -35,6 +37,9 @@ export interface AimWorld {
 
     canvas(viewId: string): AimCanvas | null;
     view(viewId: string): ProjectView | undefined;
+    /* What a loose tab is called, such as a file or a diff, which is no view of the project; null when there is none. */
+    looseLabel(viewId: string): string | null;
+
     projectName(): string | null;
 
     /* The title the page of a browser node or view shows, and whether its load failed. */
@@ -60,6 +65,11 @@ export const liveWorld: AimWorld = {
     },
     canvas: (viewId) => liveCanvas(viewId),
     view: (viewId) => useDocument.getState().views.find((view) => view.id === viewId),
+    looseLabel: (viewId) => {
+        const tab = useFiles.getState().tabs.find((entry) => entry.key === viewId);
+
+        return tab === undefined ? null : looseTabLabel(tab);
+    },
     projectName: () => useProject.getState().current?.name ?? null,
     page: (id) => {
         const row = useBrowser.getState().byKey[endpointKey(currentEndpointId(), id)];
@@ -221,7 +231,7 @@ export function labelOf(aim: CaptureAim, world: AimWorld = liveWorld): string {
     const view = world.view(aim.viewId);
 
     if (aim.kind === 'view') {
-        return view === undefined ? 'Ruimte' : viewLabel(view, world);
+        return view === undefined ? (world.looseLabel(aim.viewId) ?? 'Ruimte') : viewLabel(view, world);
     }
 
     const node = world.canvas(aim.viewId)?.nodes[aim.nodeId];
