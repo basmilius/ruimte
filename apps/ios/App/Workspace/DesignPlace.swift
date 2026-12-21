@@ -158,18 +158,25 @@ enum DesignFiles {
         return name
     }
 
-    static func view(agent: String, name: String, path: String) -> JSONValue {
+    static func view(agent: String, name: String, path: String, account: String? = nil) -> JSONValue {
         .object([
             "id": .string("design-" + UUID().uuidString), "kind": .string("design"), "name": .string(name),
-            "node": .object(["provider": .string(agent), "providerFixed": .bool(true)]), "path": .string(path),
+            "node": node(agent: agent, account: account), "path": .string(path),
         ])
     }
 
-    static func chat(agent: (kind: String, name: String), count: Int) -> JSONValue {
+    static func chat(agent: (kind: String, name: String), count: Int, account: String? = nil) -> JSONValue {
         .object([
             "id": .string("chat-" + UUID().uuidString), "name": .string("\(agent.name) \(count + 1)"),
-            "node": .object(["provider": .string(agent.kind), "providerFixed": .bool(true)]),
+            "node": node(agent: agent.kind, account: account),
         ])
+    }
+
+    /// The chat of a design runs one CLI, on `account` where one is named, as a chat view's node does.
+    private static func node(agent: String, account: String?) -> JSONValue {
+        var node: [String: JSONValue] = ["provider": .string(agent), "providerFixed": .bool(true)]
+        if let account { node["account"] = .string(account) }
+        return .object(node)
     }
 
     static func adding(_ chat: JSONValue, to design: DesignPlace, in document: JSONValue) -> JSONValue {
