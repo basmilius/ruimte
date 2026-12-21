@@ -10,7 +10,7 @@ import { foundText, newSuggestions } from '@/launches/editing';
 import { LaunchApprovalDialog } from '@/launches/LaunchApprovalDialog';
 import { LaunchDot, LaunchStatusIcon } from '@/launches/LaunchControls';
 import { headlineOf, launchSections, type LaunchView } from '@/launches/model';
-import { useLaunches, useLaunchSuggestions, useProjectLaunches } from '@/launches/state';
+import { useLaunches, useLaunchMenuOpen, useLaunchSuggestions, useProjectLaunches } from '@/launches/state';
 import { useUi } from '@/state/ui';
 import { HeldCommands } from '@/surface/HeldCommand';
 
@@ -22,6 +22,7 @@ export function LaunchChip() {
     const pressed = useUi((s) => s.panel.open && s.panel.kind === 'launches');
     const ask = useLaunches((s) => s.ask);
     const view = headlineOf(views);
+    const menu = useLaunchMenuOpen();
 
     if (key === null) {
         return null;
@@ -33,7 +34,7 @@ export function LaunchChip() {
 
     return (
         <div className="flex shrink-0">
-            <Menu.Root>
+            <Menu.Root {...menu}>
                 <IconButton
                     render={<Menu.Trigger />}
                     label={t('menu.open')}

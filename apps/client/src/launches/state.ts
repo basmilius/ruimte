@@ -100,6 +100,18 @@ export function useProjectLaunches(): ProjectLaunches {
     return { key, projectId, folder, document, statuses, views };
 }
 
+/* A start keeps the menu of launches open to show how it goes; a question it raises closes the menu, which would stand over it. */
+export function useLaunchMenuOpen(): { open: boolean; onOpenChange: (open: boolean) => void } {
+    const asks = useLaunches((state) => state.ask !== null);
+    const [open, setOpen] = useState(false);
+
+    if (asks && open) {
+        setOpen(false);
+    }
+
+    return { open, onOpenChange: setOpen };
+}
+
 /* A project on another machine answers on that machine's localhost, which a page here cannot reach. */
 export function useAddressReachable(): boolean {
     const endpointId = useEndpointId();

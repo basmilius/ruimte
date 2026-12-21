@@ -108,6 +108,24 @@ describe('a held launch', () => {
         expect(machine.requests('launch.start').every((payload) => payload.approve !== true)).toBe(true);
     });
 
+    test.each(['the rail', 'the panel'])('a question a start from the menu of %s raises closes that menu', async (place) => {
+        machine.answer('launch.start', (): LaunchStartResult => {
+            machine.emit('launch.approvals', { approvals: [CARD] });
+
+            return { outcome: 'held', held: [HELD], requestId: CARD.requestId };
+        });
+        await open('chat');
+        const triggers = [...page.host.querySelectorAll<HTMLButtonElement>('button[aria-label="Launches"][aria-haspopup="menu"]')];
+        const trigger = triggers.find((button) => (button.closest('nav') !== null) === (place === 'the rail')) ?? null;
+        await clickOn(trigger);
+        await until(() => document.querySelector('[role="menu"] [aria-label="Launch Dev"]') !== null);
+
+        await clickOn(document.querySelector<HTMLElement>('[role="menu"] [aria-label="Launch Dev"]'));
+        await until(() => everything().includes('Run Dev on this machine?'));
+
+        await until(() => trigger?.getAttribute('aria-expanded') === 'false');
+    });
+
     test('Not now declines the card and starts nothing', async () => {
         machine.answer('launch.decline', () => ({ accepted: true }));
         await open();
