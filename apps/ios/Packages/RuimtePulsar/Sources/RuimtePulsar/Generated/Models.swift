@@ -10119,11 +10119,13 @@ public struct LaunchStartResult: Codable, Sendable, Equatable {
     public let `outcome`: LaunchStartResultOutcome
     public let `held`: [LaunchHeld]?
     public let `busy`: LaunchBusy?
+    public let `requestId`: String?
 
-    public init(`outcome`: LaunchStartResultOutcome, `held`: [LaunchHeld]? = nil, `busy`: LaunchBusy? = nil) {
+    public init(`outcome`: LaunchStartResultOutcome, `held`: [LaunchHeld]? = nil, `busy`: LaunchBusy? = nil, `requestId`: String? = nil) {
         self.`outcome` = `outcome`
         self.`held` = `held`
         self.`busy` = `busy`
+        self.`requestId` = `requestId`
     }
 
     public init(from decoder: Decoder) throws {
@@ -10131,6 +10133,7 @@ public struct LaunchStartResult: Codable, Sendable, Equatable {
         `outcome` = try container.decode(LaunchStartResultOutcome.self, forKey: .`outcome`)
         `held` = try container.decodeIfPresent([LaunchHeld].self, forKey: .`held`)
         `busy` = try container.decodeIfPresent(LaunchBusy.self, forKey: .`busy`)
+        `requestId` = try container.decodeIfPresent(String.self, forKey: .`requestId`)
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -10138,12 +10141,14 @@ public struct LaunchStartResult: Codable, Sendable, Equatable {
         try container.encode(`outcome`, forKey: .`outcome`)
         try container.encodeIfPresent(`held`, forKey: .`held`)
         try container.encodeIfPresent(`busy`, forKey: .`busy`)
+        try container.encodeIfPresent(`requestId`, forKey: .`requestId`)
     }
 
     private enum CodingKeys: String, CodingKey {
         case `outcome` = "outcome"
         case `held` = "held"
         case `busy` = "busy"
+        case `requestId` = "requestId"
     }
 }
 
@@ -10158,12 +10163,14 @@ public struct LaunchHeld: Codable, Sendable, Equatable {
     public let `command`: String
     public let `cwd`: String
     public let `env`: [String: String]?
+    public let `name`: String?
 
-    public init(`launchId`: String, `command`: String, `cwd`: String, `env`: [String: String]? = nil) {
+    public init(`launchId`: String, `command`: String, `cwd`: String, `env`: [String: String]? = nil, `name`: String? = nil) {
         self.`launchId` = `launchId`
         self.`command` = `command`
         self.`cwd` = `cwd`
         self.`env` = `env`
+        self.`name` = `name`
     }
 
     public init(from decoder: Decoder) throws {
@@ -10172,6 +10179,7 @@ public struct LaunchHeld: Codable, Sendable, Equatable {
         `command` = try container.decode(String.self, forKey: .`command`)
         `cwd` = try container.decode(String.self, forKey: .`cwd`)
         `env` = try container.decodeIfPresent([String: String].self, forKey: .`env`)
+        `name` = try container.decodeIfPresent(String.self, forKey: .`name`)
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -10180,6 +10188,7 @@ public struct LaunchHeld: Codable, Sendable, Equatable {
         try container.encode(`command`, forKey: .`command`)
         try container.encode(`cwd`, forKey: .`cwd`)
         try container.encodeIfPresent(`env`, forKey: .`env`)
+        try container.encodeIfPresent(`name`, forKey: .`name`)
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -10187,6 +10196,7 @@ public struct LaunchHeld: Codable, Sendable, Equatable {
         case `command` = "command"
         case `cwd` = "cwd"
         case `env` = "env"
+        case `name` = "name"
     }
 }
 
@@ -10219,6 +10229,127 @@ public struct LaunchBusy: Codable, Sendable, Equatable {
         case `projectId` = "projectId"
         case `launchId` = "launchId"
         case `port` = "port"
+    }
+}
+
+public struct LaunchApprovals: Codable, Sendable, Equatable {
+    public let `approvals`: JSONValue
+
+    public init(`approvals`: JSONValue) {
+        self.`approvals` = `approvals`
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        `approvals` = try container.decode(JSONValue.self, forKey: .`approvals`)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(`approvals`, forKey: .`approvals`)
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case `approvals` = "approvals"
+    }
+}
+
+public struct LaunchApproval: Codable, Sendable, Equatable {
+    public let `requestId`: String
+    public let `projectId`: String
+    public let `launchId`: String
+    public let `name`: String
+    public let `chatId`: String?
+    public let `held`: [LaunchHeld]
+    public let `restart`: Bool
+    public let `changed`: Bool
+    public let `createdAt`: Double
+    public let `expiresAt`: Double
+
+    public init(`requestId`: String, `projectId`: String, `launchId`: String, `name`: String, `chatId`: String? = nil, `held`: [LaunchHeld], `restart`: Bool, `changed`: Bool, `createdAt`: Double, `expiresAt`: Double) {
+        self.`requestId` = `requestId`
+        self.`projectId` = `projectId`
+        self.`launchId` = `launchId`
+        self.`name` = `name`
+        self.`chatId` = `chatId`
+        self.`held` = `held`
+        self.`restart` = `restart`
+        self.`changed` = `changed`
+        self.`createdAt` = `createdAt`
+        self.`expiresAt` = `expiresAt`
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        `requestId` = try container.decode(String.self, forKey: .`requestId`)
+        `projectId` = try container.decode(String.self, forKey: .`projectId`)
+        `launchId` = try container.decode(String.self, forKey: .`launchId`)
+        `name` = try container.decode(String.self, forKey: .`name`)
+        `chatId` = try container.decodeIfPresent(String.self, forKey: .`chatId`)
+        `held` = try container.decode([LaunchHeld].self, forKey: .`held`)
+        `restart` = try container.decode(Bool.self, forKey: .`restart`)
+        `changed` = try container.decode(Bool.self, forKey: .`changed`)
+        `createdAt` = try container.decode(Double.self, forKey: .`createdAt`)
+        `expiresAt` = try container.decode(Double.self, forKey: .`expiresAt`)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(`requestId`, forKey: .`requestId`)
+        try container.encode(`projectId`, forKey: .`projectId`)
+        try container.encode(`launchId`, forKey: .`launchId`)
+        try container.encode(`name`, forKey: .`name`)
+        try container.encodeIfPresent(`chatId`, forKey: .`chatId`)
+        try container.encode(`held`, forKey: .`held`)
+        try container.encode(`restart`, forKey: .`restart`)
+        try container.encode(`changed`, forKey: .`changed`)
+        try container.encode(`createdAt`, forKey: .`createdAt`)
+        try container.encode(`expiresAt`, forKey: .`expiresAt`)
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case `requestId` = "requestId"
+        case `projectId` = "projectId"
+        case `launchId` = "launchId"
+        case `name` = "name"
+        case `chatId` = "chatId"
+        case `held` = "held"
+        case `restart` = "restart"
+        case `changed` = "changed"
+        case `createdAt` = "createdAt"
+        case `expiresAt` = "expiresAt"
+    }
+}
+
+public struct LaunchApproveResult: Codable, Sendable, Equatable {
+    public let `accepted`: Bool
+    public let `start`: LaunchStartResult?
+    public let `failed`: String?
+
+    public init(`accepted`: Bool, `start`: LaunchStartResult? = nil, `failed`: String? = nil) {
+        self.`accepted` = `accepted`
+        self.`start` = `start`
+        self.`failed` = `failed`
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        `accepted` = try container.decode(Bool.self, forKey: .`accepted`)
+        `start` = try container.decodeIfPresent(LaunchStartResult.self, forKey: .`start`)
+        `failed` = try container.decodeIfPresent(String.self, forKey: .`failed`)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(`accepted`, forKey: .`accepted`)
+        try container.encodeIfPresent(`start`, forKey: .`start`)
+        try container.encodeIfPresent(`failed`, forKey: .`failed`)
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case `accepted` = "accepted"
+        case `start` = "start"
+        case `failed` = "failed"
     }
 }
 

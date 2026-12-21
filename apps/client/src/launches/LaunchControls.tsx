@@ -1,5 +1,4 @@
 import { Icon, IconButton, Spinner, type IconButtonSize } from '@adecore/ui';
-import { isSecretReference, type LaunchHeld } from '@ruimte/contracts';
 import clsx from 'clsx';
 import { Circle, CircleAlert, CircleCheck, CircleDot, CircleX, type LucideIcon } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
@@ -31,23 +30,6 @@ function dotClass(view: LaunchView): string {
         default:
             return 'bg-text-faint';
     }
-}
-
-/* One launch waiting on approval, with every variable the approval covers, since a change to those alone asks again. */
-export function HeldCommand({ held }: { held: LaunchHeld }) {
-    const { t } = useTranslation('launches');
-    return (
-        <code className="block rounded-md bg-surface-sunken px-2 py-1.5 font-mono break-all text-text">
-            {Object.entries(held.env ?? {}).map(([key, value]) => (
-                <span key={key} className="block">
-                    <span className="text-text-faint">{key}=</span>
-                    {isSecretReference(value) ? <span className="text-text-muted">{t('edit.secret')}</span> : value}
-                </span>
-            ))}
-            <span className="text-text-faint">{held.cwd} $ </span>
-            {held.command}
-        </code>
-    );
 }
 
 export function LaunchDot({ view, className }: { view: LaunchView; className?: string }) {

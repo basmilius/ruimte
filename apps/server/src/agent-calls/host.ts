@@ -46,8 +46,8 @@ export interface AgentHost {
     /* Ends the shell or the CLI behind a node; a canvas that is removed takes its sessions with it. */
     endSession(kind: 'terminal' | 'chat', nodeId: string): Promise<void>;
     messages: MessageHost;
-    /* What came from another machine and so never runs on the configuration of its files; absent on a host that works with none. */
-    untrusted?: Pick<UntrustedFolders, 'node' | 'inFolder' | 'fromPeer'>;
+    /* What came from another machine and so never runs on the configuration of its files. */
+    untrusted: Pick<UntrustedFolders, 'node' | 'inFolder' | 'fromPeer'>;
     /* When a person's snooze on a node ends, in epoch milliseconds; absent on a host without snoozes. */
     snoozes?: { until(nodeId: string): number | null };
     /* The machines this machine can give tasks to; absent on a host that links to none. */

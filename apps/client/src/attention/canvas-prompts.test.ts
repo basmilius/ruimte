@@ -1,7 +1,15 @@
 import { describe, expect, test } from 'bun:test';
 import type { ChatsById } from '@adecore/agents-react/state';
 import { PROMPT_SAMPLES } from '@adecore/agents-react/testing';
-import { CHAT_REQUEST_LIMITS, type AgentInfo, type ChatInfo, type ChatItem, type ComputerApproval, type SecretRequest } from '@ruimte/contracts';
+import {
+    CHAT_REQUEST_LIMITS,
+    type AgentInfo,
+    type ChatInfo,
+    type ChatItem,
+    type ComputerApproval,
+    type LaunchApproval,
+    type SecretRequest
+} from '@ruimte/contracts';
 import { isRuimtePrompt, waitingPrompt } from '@/prompts/ruimte-prompts';
 import { endpointKey } from '@/state/keys';
 import type { SessionsByKey } from '@/state/sessions';
@@ -78,6 +86,21 @@ function computerCard(nodeId: string, createdAt: number): ComputerApproval {
         command: 'state',
         createdAt,
         expiresAt: createdAt + 600_000
+    };
+}
+
+function launchCard(requestId: string, createdAt: number, overrides: Partial<LaunchApproval> = {}): LaunchApproval {
+    return {
+        requestId,
+        projectId: 'p1',
+        launchId: 'dev',
+        name: 'Dev',
+        held: [{ launchId: 'dev', command: 'bun dev', cwd: '/work/p1', name: 'Dev' }],
+        restart: false,
+        changed: false,
+        createdAt,
+        expiresAt: createdAt + 3_600_000,
+        ...overrides
     };
 }
 
@@ -222,6 +245,38 @@ describe('canvasPrompts', () => {
         const there = canvasPrompts(input({ nodes: [remote], chats, snoozes: { [endpointKey('other', 'docs')]: LATER } }));
         expect(here.prompts).toHaveLength(1);
         expect(there.snoozed).toHaveLength(1);
+    });
+
+    test("a launch's approval card stands under the chat that asked, and never on a terminal", () => {
+        const { prompts } = canvasPrompts(input({ launchApprovals: [launchCard('a', 10, { chatId: 'docs' }), launchCard('b', 20, { chatId: 'ios' })] }));
+        expect(prompts.map((prompt) => [kindOf(prompt), prompt.title, prompt.ownerId])).toEqual([
+            ['launch-approval', 'docs', 'docs'],
+            ['terminal-waiting', 'api', 'api'],
+            ['chat', 'merge', 'merge'],
+            ['terminal-waiting', 'ios', 'ios'],
+            ['chat', 'docs', 'docs']
+        ]);
+        expect(prompts[0]!.id).toBe('launch-approval:a');
+    });
+
+    test("a card of the project stands in the stack with no node, as the project's launches, and only on its own project", () => {
+        const own = launchCard('own', 10);
+        const other = launchCard('other', 5, { projectId: 'p2' });
+        const { prompts, snoozed } = canvasPrompts(
+            input({
+                project: { projectId: 'p1', approvals: [own, other, launchCard('chat', 15, { chatId: 'docs' })] },
+                snoozes: { [key('docs')]: LATER }
+            })
+        );
+        const card = prompts.find((prompt) => kindOf(prompt) === 'launch-approval')!;
+
+        expect(card).toMatchObject({ id: 'launch-approval:own', ownerId: 'launches:p1', title: 'Launches', provider: null, surface: 'project' });
+        expect(card.subject).toMatchObject({ kind: 'host', nodeId: 'launches:p1' });
+        expect(card.sourceNodeId).toBeUndefined();
+        // A snooze of a node holds none of the project's cards, and the card a chat raised is matched to its chat alone.
+        expect(prompts.filter((prompt) => kindOf(prompt) === 'launch-approval')).toHaveLength(1);
+        expect(snoozed.map((prompt) => prompt.title)).toEqual(['docs']);
+        expect(prompts[0]).toBe(card);
     });
 });
 
