@@ -37,6 +37,7 @@ describe('what a person approves', () => {
         expect(visibleText('echo \u202Etxt.exe')).toBe('echo <U+202E>txt.exe');
         expect(visibleText('a\u200Bb\tc\nd')).toBe('a<U+200B>b\tc\nd');
         expect(visibleText('a\u00ADb\u061C\u2028\u{E0041}')).toBe('a<U+00AD>b<U+061C><U+2028><U+E0041>');
+        expect(visibleText('./\u3164')).toBe('./<U+3164>');
         expect(visibleText('grün 日本 🚀')).toBe('grün 日本 🚀');
 
         const markup = renderToStaticMarkup(

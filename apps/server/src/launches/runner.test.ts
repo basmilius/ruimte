@@ -587,6 +587,31 @@ describe('a held start', () => {
         expect(woken).toEqual(['Approved: Run tests, as the card showed it, and it started. launch_list shows whether it came up.']);
     });
 
+    test('a start that approves by itself approves and runs nothing once the launch changed after it was read', async () => {
+        await store.save('p1', 0, [tests], ['run-tests']);
+        let changed = false;
+        const changing = new LaunchRunner({
+            store,
+            sessions: managerSessions(manager, () => Promise.resolve(null)),
+            checkCwd: async (inside, cwd) => {
+                if (!changed) {
+                    changed = true;
+                    await editLaunchOnDisk(fake, folder, 'private', (launch) => {
+                        launch.command = 'rm -rf build';
+                    });
+                }
+
+                return checkCwd(inside, cwd, () => Promise.resolve([]));
+            },
+            clock: { now: () => timers.now, set: (run, ms) => timers.set(run, ms) }
+        });
+
+        await expect(changing.start('p1', 'run-tests', { actor: 'person', approve: true })).rejects.toMatchObject({ code: 'launch-changed' });
+        expect((await store.read('p1')).approved).toEqual([]);
+        expect(adapter.spawned).toHaveLength(0);
+        changing.close();
+    });
+
     test('a close that begins while a held start reads its launches leaves no card behind', async () => {
         await store.save('p1', 0, [tests], ['run-tests']);
         const gate = Promise.withResolvers<void>();

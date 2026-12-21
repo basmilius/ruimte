@@ -1,8 +1,8 @@
 /*
- * The control characters but tab and newline, the format characters (which reorder, hide or carry unseen text) and the
+ * The control characters but tab and newline, the characters that reorder, hide or carry unseen text, and the
  * line and paragraph separators: nothing a person reads before they approve a command may hide part of it.
  */
-const HIDES = /[^\P{Cc}\t\n]|\p{Cf}|\p{Zl}|\p{Zp}/gu;
+const HIDES = /[^\P{Cc}\t\n]|\p{Cf}|\p{Default_Ignorable_Code_Point}|\p{Zl}|\p{Zp}/gu;
 
 function pictureOf(character: string): string {
     const code = character.codePointAt(0)!;

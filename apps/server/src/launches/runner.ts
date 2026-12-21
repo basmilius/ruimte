@@ -406,10 +406,19 @@ export class LaunchRunner {
         const answered = this.holds?.answeredByStart(projectId, launchId, members) ?? null;
 
         try {
-            await this.store.approve(
-                projectId,
-                members.filter((member) => !member.approved).map((member) => member.launch.id)
-            );
+            const parts = partsOf(members);
+
+            // What this start read is what it runs, so anything else that stands by now stays unapproved.
+            const approved = await this.store.approveTogether(projectId, (all) => {
+                const launch = all.find((candidate) => candidate.launch.id === launchId);
+                const now = launch === undefined ? [] : startedMembersOf(launch, all);
+
+                return sameParts(parts, partsOf(now)) ? now : null;
+            });
+
+            if (!approved) {
+                throw new LaunchError('launch-changed', 'What this launch runs changed while you approved it, so nothing started; start it again');
+            }
         } catch (e) {
             answered?.(null);
 

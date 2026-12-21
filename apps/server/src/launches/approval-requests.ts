@@ -187,8 +187,13 @@ export function launchApprovalWake(
     }
 
     if (started.outcome === 'held') {
+        const next =
+            started.requestId === undefined
+                ? 'too many cards already wait for a new one, so ask again later with launch_control'
+                : 'a new card asks the person; their answer wakes you';
+
         return {
-            text: `Approved: ${name}, as the card showed it, but what it runs changed again before it started, so nothing started and a new card asks the person; their answer wakes you.`,
+            text: `Approved: ${name}, as the card showed it, but what it runs changed again before it started, so nothing started. Next, ${next}.`,
             label: 'Launch: approved'
         };
     }

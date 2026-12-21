@@ -482,7 +482,7 @@ describe("a person's answer", () => {
             edit('dev', 'changed again');
             cards.held(held('dev', null));
 
-            return { outcome: 'held' };
+            return { outcome: 'held', requestId: cards.list()[0]!.requestId };
         };
 
         expect((await cards.approve(requestId)).start?.outcome).toBe('held');
@@ -495,6 +495,15 @@ describe("a person's answer", () => {
             ['chat-1', 'Launch: approved'],
             ['chat-1', 'Launch: not now']
         ]);
+    });
+
+    test('a start that holds again without room for a card promises the chat no answer', async () => {
+        const requestId = cards.held(held('dev', 'chat-1'))!;
+        startResult = async () => ({ outcome: 'held' });
+        await cards.approve(requestId);
+
+        expect(woken[0]?.text).toEndWith('Next, too many cards already wait for a new one, so ask again later with launch_control.');
+        expect(woken[0]?.text).not.toContain('wakes you');
     });
 
     test('a start that fails after the yes keeps the approval and says why', async () => {

@@ -180,7 +180,7 @@ describe('the launch tools', () => {
         expect(await call('launch_control', { action: 'start', launch: 'tests' })).toEqual([
             'waiting\ttests\tTests',
             'held\ttests\tbun test\t/tmp/p1',
-            'note\tNothing started: a card in your chat asks the person to approve it as listed. Their answer wakes you, and a yes starts it; do not ask again meanwhile. A card goes after an hour unanswered or with a restart of this machine, which wakes nobody; launch_control then says how it ended, or asks anew'
+            'note\tNothing started: a card in your chat asks the person to approve it as listed. Their answer wakes you, and a yes starts it; do not ask again meanwhile. A task you were given settles when your turn ends, so say in its result that this launch waits. A card goes after an hour unanswered or with a restart of this machine, which wakes nobody; launch_control then says how it ended, or asks anew'
         ]);
         expect(calls).toEqual(['start tests for chat-1']);
     });

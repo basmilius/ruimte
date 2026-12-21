@@ -95,7 +95,7 @@ describe('LaunchStore', () => {
         const shared = JSON.parse(await readFile(sharedPath(), 'utf8'));
         expect(shared.launches[0].origin).toEqual(origin);
         // An approval on this machine is the person's own yes, and it covers the command as it stands.
-        await store.approve('p1', ['run-server']);
+        await store.approveTogether('p1', (all) => all.filter((launch) => launch.launch.id === 'run-server'));
         expect((await store.read('p1')).approved).toContain('run-server');
     });
 
@@ -247,7 +247,7 @@ describe("an agent's save", () => {
             restartOnCrash: true,
             command: 'php -S 0.0.0.0:9000 -t public'
         });
-        await store.approve('p1', ['run-server']);
+        await store.approveTogether('p1', (all) => all.filter((launch) => launch.launch.id === 'run-server'));
         expect((await store.read('p1')).approved).toEqual(['run-server']);
     });
 

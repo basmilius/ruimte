@@ -498,19 +498,6 @@ export class LaunchStore {
         });
     }
 
-    /* A person's yes from a client before the approval cards, for a launch as it stands now; a group approves what it starts. */
-    approve(projectId: string, launchIds: readonly string[]): Promise<void> {
-        return this.writes.run(async () => {
-            const state = await this.load(projectId);
-            for (const resolved of this.resolvedAll(projectId, state)) {
-                if (launchIds.includes(resolved.launch.id) && resolved.launch.kind !== 'group') {
-                    await this.approvals.approve(state.folder, approvalKeyOf(resolved.launch.id), digestOf(resolved));
-                }
-            }
-            this.emitChanged(projectId, state);
-        });
-    }
-
     /*
      * An answer given for a launch as it was listed: approves only while what would run still hashes to `digest`, and says whether it
      * did. A launch edited between the list and the yes stays unapproved.
