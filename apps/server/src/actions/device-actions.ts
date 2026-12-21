@@ -43,7 +43,7 @@ async function targetOf({ host, place }: ServerActionContext, caller: string, id
     const canvases = content.views.filter(isCanvasView);
     const callerCanvas = canvases.find((view) => view.nodes.some((candidate) => candidate.id === caller));
 
-    if (callerCanvas?.hidden === true || host.untrusted?.fromPeer(caller) === true) {
+    if (callerCanvas?.hidden === true || host.untrusted.fromPeer(caller)) {
         throw new ToolRefusal('peer-no-device', 'Work another machine gave this one drives no device here');
     }
 

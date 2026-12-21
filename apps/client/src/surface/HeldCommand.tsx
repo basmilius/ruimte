@@ -4,10 +4,10 @@ import { visibleText } from '@/surface/visible-text';
 
 /*
  * One launch waiting on approval, with every variable the approval covers, since a change to those alone asks again.
- * The launches and the approval card in the prompt stack draw it alike, so both say exactly what a yes lets run.
  */
 export function HeldCommand({ held }: { held: LaunchHeld }) {
     const { t } = useTranslation('launches');
+
     return (
         <code className="block rounded-md bg-surface-sunken px-2 py-1.5 font-mono break-all whitespace-pre-wrap text-text">
             {Object.entries(held.env ?? {}).map(([key, value]) => (
@@ -19,5 +19,19 @@ export function HeldCommand({ held }: { held: LaunchHeld }) {
             <span className="text-text-faint">{visibleText(held.cwd)} $ </span>
             {visibleText(held.command)}
         </code>
+    );
+}
+
+/* Every launch a yes covers, each under its name when a group starts them. */
+export function HeldCommands({ held, group }: { held: readonly LaunchHeld[]; group: boolean }) {
+    return (
+        <ul className="flex min-w-0 flex-col gap-1.5">
+            {held.map((launch) => (
+                <li key={launch.launchId} className="flex min-w-0 flex-col gap-1">
+                    {group && <span className="text-xs text-text-muted">{launch.name ?? launch.launchId}</span>}
+                    <HeldCommand held={launch} />
+                </li>
+            ))}
+        </ul>
     );
 }

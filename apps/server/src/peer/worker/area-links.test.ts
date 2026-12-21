@@ -63,7 +63,7 @@ beforeEach(async () => {
         join(root, 'home'),
         projectLinks({
             endSession: async (kind, nodeId) => void ended.push(`${kind}:${nodeId}`),
-            launches: { opened: (id) => void launched.push(id), running: () => 0, end: async () => 0 }
+            launches: { opened: (id) => void launched.push(id), holdsChanged: () => undefined, running: () => 0, end: async () => 0 }
         }),
         projectOverlays(join(root, 'home')),
         new FakeWatch()

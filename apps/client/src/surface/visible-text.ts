@@ -16,8 +16,7 @@ function hides(code: number): boolean {
 
 /*
  * Text a person approves, with nothing in it that hides what runs: a control character becomes its picture (␍ for a
- * carriage return that would draw over the line) and a mark that reorders or hides text its code point. Tabs and
- * newlines stay, for a block that keeps them, so a command of several lines reads as several lines.
+ * carriage return) and a mark that reorders or hides text its code point. Tabs and newlines stay.
  */
 export function visibleText(text: string): string {
     let shown = '';

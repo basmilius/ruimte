@@ -1,4 +1,4 @@
-import type { LaunchApproval } from '@ruimte/contracts';
+import type { LaunchApproval, LaunchHeld } from '@ruimte/contracts';
 import { create } from 'zustand';
 
 interface LaunchApprovalStore {
@@ -43,6 +43,11 @@ export function launchApprovalOwnerOf(approval: Pick<LaunchApproval, 'chatId' | 
 
 export function projectLaunchesOwner(projectId: string): string {
     return `launches:${projectId}`;
+}
+
+/* Whether a start runs other launches than the one it names, so each needs its own name. */
+export function startsGroup(launchId: string, held: readonly LaunchHeld[]): boolean {
+    return held.length > 1 || held.some((launch) => launch.launchId !== launchId);
 }
 
 /* The id of a card's prompt in a stack, which a start that raised it brings to the front. */

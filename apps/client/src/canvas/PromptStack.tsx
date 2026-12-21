@@ -60,6 +60,7 @@ function isNodeless(prompt: CanvasPrompt): boolean {
 function showProjectOwner(prompt: CanvasPrompt): void {
     const { subject } = prompt;
     const data = subject.kind === 'host' && isRuimtePrompt(subject.prompt) ? subject.prompt.data : null;
+
     showLaunchOutput(data?.kind === 'launch-approval' ? data.approval.launchId : undefined);
 }
 
@@ -331,15 +332,19 @@ export function PromptStack({ viewId, dockShown }: { viewId: string; dockShown: 
     const goTo = (): void => {
         if (isNodeless(active)) {
             showProjectOwner(active);
+
             return;
         }
+
         focusNodeAction(viewId, designChatInFront(chatOrNodeId));
     };
     const reveal = (): void => {
         if (isNodeless(active)) {
             showProjectOwner(active);
+
             return;
         }
+
         const nodeId = designChatInFront(chatOrNodeId);
         focusNodeAction(viewId, nodeId);
         canvasStore.getState().activateNode(nodeId);

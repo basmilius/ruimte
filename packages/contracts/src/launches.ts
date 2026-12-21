@@ -158,7 +158,7 @@ export const LaunchHeldSchema = z.object({
     cwd: z.string(),
     // The variables it would run with, which the approval covers as well; absent when it sets none.
     env: LaunchConfigEnvSchema.optional(),
-    // What the launch chip shows it as; absent from a daemon before the approval cards.
+    // The launch's name; absent from a daemon before the approval cards.
     name: z.string().optional()
 });
 export type LaunchHeld = z.infer<typeof LaunchHeldSchema>;
@@ -205,7 +205,7 @@ export const LaunchApprovalSchema = z.object({
 });
 export type LaunchApproval = z.infer<typeof LaunchApprovalSchema>;
 
-// Every card of the machine at once, so a client that arrives late and one that missed a settle agree.
+// Every card of the projects this client has open, the whole list each time, so a client that missed one catches up.
 export const LaunchApprovalsSchema = z.object({ approvals: z.array(LaunchApprovalSchema).max(100) });
 
 export const LaunchApprovalAnswerPayloadSchema = z.object({ requestId: LaunchApprovalSchema.shape.requestId });

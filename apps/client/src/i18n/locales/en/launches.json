@@ -30,7 +30,6 @@
     "approve": {
         "title": "Run a command from the project file?",
         "description": "This launch runs on this machine only after you approve it.",
-        "cancel": "Cancel",
         "confirm": "Launch"
     },
     "busy": {
@@ -158,6 +157,6 @@
     },
     "approval": {
         "noCard": "Could not ask to launch {{name}}",
-        "noCardDescription": "Too many approvals already wait for you on this machine. Answer one of them, then launch it again."
+        "noCardDescription": "Too many approvals are waiting on this machine. Answer one first."
     }
 }

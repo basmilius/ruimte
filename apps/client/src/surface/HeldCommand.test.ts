@@ -34,8 +34,8 @@ describe('what a person approves', () => {
     test('a control character or a mark that hides text shows itself, in the command and in a variable', () => {
         expect(visibleText('echo safe\rrm -rf ~')).toBe('echo safe␍rm -rf ~');
         expect(visibleText('ls\u0007\u007F')).toBe('ls␇␡');
-        expect(visibleText('echo ‮txt.exe')).toBe('echo <U+202E>txt.exe');
-        expect(visibleText('a​b\tc\nd')).toBe('a<U+200B>b\tc\nd');
+        expect(visibleText('echo \u202Etxt.exe')).toBe('echo <U+202E>txt.exe');
+        expect(visibleText('a\u200Bb\tc\nd')).toBe('a<U+200B>b\tc\nd');
 
         const markup = renderToStaticMarkup(
             createElement(HeldCommand, { held: { launchId: 'dev', command: 'bun dev', cwd: '/work/app', env: { NODE_OPTIONS: 'x\u001b[2Kclean' } } })

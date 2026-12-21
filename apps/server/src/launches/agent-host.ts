@@ -21,9 +21,8 @@ export interface LaunchReading {
 export type LaunchSaved = Omit<AgentSave, 'rev'>;
 
 /*
- * A start as an agent hears it. A held one says where its card stands (under the chat that asked, under another chat
- * that asked first, or on the project's canvases) and how the last card of that chat for the launch ended when that woke
- * nobody, which the chat hears only here.
+ * A start as an agent hears it. A held one says where its card stands, and how the last card of that chat for the launch
+ * ended when that woke nobody, which the chat hears only here.
  */
 export interface AgentLaunchStart extends LaunchStartResult {
     card?: 'yours' | 'another-chat' | 'project';
@@ -49,6 +48,15 @@ export interface LaunchHost {
      * judges, and approves only what the save decided; `expected` is the launch as the agent read it (`LaunchStore.saveByAgent`).
      */
     save(projectId: string, launch: LaunchConfig, shared: boolean, options: Required<AgentSaveOptions>): Promise<LaunchSaved>;
+}
+
+/* Where a card stands for the chat that asked. */
+function cardFor(chatId: string | null, owner: string | null | undefined): AgentLaunchStart['card'] {
+    if (owner === null || owner === undefined) {
+        return 'project';
+    }
+
+    return owner === chatId ? 'yours' : 'another-chat';
 }
 
 /*
@@ -95,17 +103,20 @@ export function agentLaunches(
             // Taken before the start, so a start that runs leaves nothing stale for the next one.
             const previous = chatId === null ? null : cards.takeUnheard(chatId, projectId, launchId);
             const result = await (restart ? runner.restart(projectId, launchId, options) : runner.start(projectId, launchId, options));
+
             if (result.outcome !== 'held' || result.requestId === undefined) {
                 return result;
             }
-            const owner = cards.ownerOf(result.requestId);
-            const card = owner === null || owner === undefined ? 'project' : owner === chatId ? 'yours' : 'another-chat';
+
+            const card = cardFor(chatId, cards.ownerOf(result.requestId));
+
             return { ...result, card, ...(previous === null ? {} : { previous }) };
         },
         stop: (projectId, launchId) => runner.stop(projectId, launchId),
         entries: async (projectId) => (await store.read(projectId)).launches,
         save: async (projectId, launch, shared, options) => {
             const { rev: _rev, ...saved } = await store.saveByAgent(projectId, launch, shared, options);
+
             return saved;
         }
     };

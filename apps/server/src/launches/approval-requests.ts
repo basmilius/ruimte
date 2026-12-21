@@ -42,8 +42,13 @@ export interface LaunchHolds {
     ended(projectId: string): void;
 }
 
+/* Which clients have a project open, and so hear its cards. */
+interface ApprovalProjects {
+    holdersOf(projectId: string): string[];
+}
+
 interface ApprovalLaunches {
-    approveIfUnchanged(projectId: string, launchId: string, digest: string): Promise<boolean>;
+    approveTogether(projectId: string, select: (all: readonly ResolvedLaunch[]) => readonly ResolvedLaunch[] | null): Promise<boolean>;
     resolveAll(projectId: string): Promise<ResolvedLaunch[]>;
 }
 
@@ -62,6 +67,7 @@ interface ApprovalStarts {
 
 interface LaunchApprovalRequestsOptions {
     launches: ApprovalLaunches;
+    projects: ApprovalProjects;
     starts: ApprovalStarts;
     chats: ProposalChats;
     /* Owes a chat a turn with a person's answer (`deliver-answer`); absent in a test that only reads the cards. */
@@ -209,18 +215,13 @@ export function unheardNote(name: string, outcome: UnheardOutcome): string {
 }
 
 /*
- * The cards in which a held start of a launch asks a person to approve it, one per launch of a project: another held
- * start of the same launch joins the card that stands, or replaces it with one of a new id once what it runs changed.
- * A card raised by an AI chat of this machine stands under that chat and holds it at `needs-you`; any other belongs to
- * the project. A card keeps every launch the start runs and what each runs, and a yes first checks that all of it still
- * stands, then approves those that wait through their digests and starts exactly that, as the person. A yes or a Not now
- * wakes every chat that asked, once; a card that changed, expired or went with its project or launch wakes nothing, and
- * the next `launch_control` of the launch by such a chat hears how it ended. An approval given elsewhere (a person's
- * save, an external client with the approvals box, an agent in Full access) of exactly what the card shows takes the
- * card down and wakes its chats with that.
+ * The cards in which a held start asks a person to approve a launch, one per launch of a project. A yes approves and
+ * starts exactly what the card shows, or nothing. A person's answer wakes every chat that asked, once; a card that ended
+ * without one wakes nobody, and such a chat hears how it ended at its next `launch_control`. The rules are in `CLAUDE.md`.
  */
 export class LaunchApprovalRequests implements LaunchHolds {
     private readonly launches: ApprovalLaunches;
+    private readonly projects: ApprovalProjects;
     private readonly starts: ApprovalStarts;
     private readonly chats: ProposalChats;
     private readonly answered: (chatId: string, wake: ProposalWake) => void;
@@ -239,6 +240,7 @@ export class LaunchApprovalRequests implements LaunchHolds {
 
     constructor(options: LaunchApprovalRequestsOptions) {
         this.launches = options.launches;
+        this.projects = options.projects;
         this.starts = options.starts;
         this.chats = options.chats;
         this.answered = options.answered ?? (() => undefined);
@@ -270,7 +272,7 @@ export class LaunchApprovalRequests implements LaunchHolds {
         }
 
         // A card of the project stays one: it shows where the person who asked looks, whoever asks after.
-        const owner = standing === undefined ? start.chatId : start.chatId === null || standing.owner === null ? null : standing.owner;
+        const owner = standing === undefined || start.chatId === null ? start.chatId : standing.owner;
 
         if (this.limitReached(start.projectId, owner, standing)) {
             return null;
@@ -313,7 +315,7 @@ export class LaunchApprovalRequests implements LaunchHolds {
 
         pending.cancelExpiry = this.expireLater(pending);
         this.pending.set(key, pending);
-        this.publish();
+        this.publish(start.projectId);
 
         return pending.card.requestId;
     }
@@ -322,6 +324,18 @@ export class LaunchApprovalRequests implements LaunchHolds {
         return [...this.pending.values()]
             .map((pending) => ({ ...pending.card, ...(pending.owner === null ? {} : { chatId: pending.owner }), changed: pending.changed }))
             .sort((left, right) => left.createdAt - right.createdAt);
+    }
+
+    /* The cards of the projects this client has open. */
+    listFor(clientId: string): LaunchApproval[] {
+        return this.list().filter((card) => this.projects.holdersOf(card.projectId).includes(clientId));
+    }
+
+    /* This client opened or let go of a project, so the cards it hears are other ones now. */
+    holdsChanged(clientId: string): void {
+        if (this.pending.size > 0) {
+            this.tell(clientId);
+        }
     }
 
     /* Under which chat a standing card asks, null for a card of the project; undefined once it is gone. */
@@ -342,10 +356,8 @@ export class LaunchApprovalRequests implements LaunchHolds {
     }
 
     /*
-     * A person's yes. First checks that every launch the start runs still stands as the card read it, then approves those
-     * that wait through their digests and starts exactly that, as the person, with the `restart` and `replace` the held
-     * start asked. False when the card is gone already; a launch that changed since leaves the card standing, marked so,
-     * and refuses; a project that closed meanwhile starts nothing.
+     * A person's yes: approves what the card shows and starts it as the held start asked. Not accepted when the card is
+     * gone already. Throws when a launch changed since, which leaves the card standing and marked so, and when the project closed.
      */
     async approve(requestId: string): Promise<LaunchApproveOutcome> {
         const pending = this.find(requestId);
@@ -372,11 +384,12 @@ export class LaunchApprovalRequests implements LaunchHolds {
             throw e;
         }
 
+        const { projectId, launchId, name, restart } = pending.card;
+
         this.close(pending);
         this.starting.add(pending);
-        this.publish();
+        this.publish(projectId);
 
-        const { projectId, launchId, name, restart } = pending.card;
         const key = keyOf(projectId, launchId);
         const options: ApprovalStartOptions = { actor: 'person', replace: pending.replace, expect: pending.parts };
         let outcome: LaunchApproveOutcome;
@@ -473,7 +486,7 @@ export class LaunchApprovalRequests implements LaunchHolds {
         }
 
         if (moved) {
-            this.publish();
+            this.publish(projectId);
         }
     }
 
@@ -489,7 +502,7 @@ export class LaunchApprovalRequests implements LaunchHolds {
         }
 
         if (going.length > 0) {
-            this.publish();
+            this.publish(projectId);
         }
     }
 
@@ -508,7 +521,7 @@ export class LaunchApprovalRequests implements LaunchHolds {
             }
         }
 
-        let moved = false;
+        const moved = new Set<string>();
 
         for (const pending of [...this.pending.values()]) {
             if (pending.owner !== chatId || pending.answering) {
@@ -517,7 +530,7 @@ export class LaunchApprovalRequests implements LaunchHolds {
 
             const next = [...pending.waking][0];
 
-            moved = true;
+            moved.add(pending.card.projectId);
 
             if (next === undefined) {
                 this.close(pending);
@@ -529,8 +542,8 @@ export class LaunchApprovalRequests implements LaunchHolds {
             pending.owner = next;
         }
 
-        if (moved) {
-            this.publish();
+        for (const projectId of moved) {
+            this.publish(projectId);
         }
     }
 
@@ -543,31 +556,25 @@ export class LaunchApprovalRequests implements LaunchHolds {
     }
 
     /*
-     * Checks every launch the start runs against what the card read before writing a single approval, then approves those
-     * that wait, each only while it still runs what the card showed. Throws when anything changed or the project closed.
+     * Checks every launch the start runs against what the card read and approves those that wait, in one write, so a card
+     * approves all it shows or nothing. Throws when anything changed or the project closed.
      */
     private async approveParts(pending: Pending): Promise<void> {
         const { projectId, name } = pending.card;
-        const all = await this.launches.resolveAll(projectId);
+
+        const approved = await this.launches.approveTogether(projectId, (all) => {
+            this.requireOpening(pending);
+            const members = currentMembers(pending, all);
+
+            return members !== null && sameParts(pending.parts, partsOf(members)) ? members : null;
+        });
+
         this.requireOpening(pending);
 
-        const members = currentMembers(pending, all);
-
-        if (members === null || !sameParts(pending.parts, partsOf(members))) {
+        if (!approved) {
             this.markChanged(pending);
 
             throw changedError(name);
-        }
-
-        for (const member of members.filter((candidate) => !candidate.approved)) {
-            const approved = await this.launches.approveIfUnchanged(projectId, member.launch.id, launchDigest(member));
-            this.requireOpening(pending);
-
-            if (!approved) {
-                this.markChanged(pending);
-
-                throw changedError(name);
-            }
         }
     }
 
@@ -584,7 +591,7 @@ export class LaunchApprovalRequests implements LaunchHolds {
     private markChanged(pending: Pending): void {
         if (!pending.changed) {
             pending.changed = true;
-            this.publish();
+            this.publish(pending.card.projectId);
         }
     }
 
@@ -618,7 +625,7 @@ export class LaunchApprovalRequests implements LaunchHolds {
         pending.cancelExpiry();
         pending.card.expiresAt = this.now() + this.cardMs;
         pending.cancelExpiry = this.expireLater(pending);
-        this.publish();
+        this.publish(pending.card.projectId);
     }
 
     private wakeLater(pending: Pending, chatId: string | null): void {
@@ -683,10 +690,17 @@ export class LaunchApprovalRequests implements LaunchHolds {
 
     private settle(pending: Pending): void {
         this.close(pending);
-        this.publish();
+        this.publish(pending.card.projectId);
     }
 
-    private publish(): void {
-        this.sinks.emit({ event: 'launch.approvals', payload: { approvals: this.list() } });
+    /* Only the clients that have the project open hear its cards, as with `project.changed`. */
+    private publish(projectId: string): void {
+        for (const clientId of this.projects.holdersOf(projectId)) {
+            this.tell(clientId);
+        }
+    }
+
+    private tell(clientId: string): void {
+        this.sinks.to(clientId, { event: 'launch.approvals', payload: { approvals: this.listFor(clientId) } });
     }
 }

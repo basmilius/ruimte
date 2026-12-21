@@ -86,14 +86,13 @@ interface StartOptions {
 function promptStackShown(): boolean {
     const { views, layout, maximized } = useDocument.getState();
     const shown = maximized !== null ? [maximized] : layout === null ? [] : shownViewIdsIn(layout);
+
     return views.some((view) => shown.includes(view.id) && isCanvasView(view));
 }
 
 /*
- * What a start came to that a person has to settle. A held one raised a card, which comes to the front of the prompt
- * stack, or asks in the chip's dialog where no canvas shows one; either way the answer is the card's, bound to what it
- * showed. Only a machine before the cards gets the old yes that approves what runs now. A port that is taken asks
- * through the store's `ask` as well.
+ * What a start came to that a person has to settle. The card of a held one comes to the front of the prompt stack, or
+ * asks in the chip's dialog where no canvas shows it. Only a machine before the cards gets a yes that approves what runs now.
  */
 export function followStart(
     owner: LaunchOwner,
@@ -101,24 +100,32 @@ export function followStart(
     start: { restart: boolean; replace: boolean; approve: boolean; cards: boolean },
     result: LaunchStartResult
 ): void {
-    if (result.outcome === 'held' && result.held !== undefined) {
-        if (!start.cards) {
-            useLaunches.getState().setAsk({ kind: 'held', owner, launchId, restart: start.restart, held: result.held, replace: start.replace });
-        } else if (result.requestId === undefined) {
-            // The machine has cards but raised none: approving what runs now without one would skip what a card binds a yes to.
-            useToasts.getState().show({
-                kind: 'error',
-                title: i18next.t('launches:approval.noCard', { name: nameOfLaunch(owner, launchId) }),
-                description: i18next.t('launches:approval.noCardDescription')
-            });
-        } else if (promptStackShown()) {
-            bringPromptToFront(launchApprovalPromptId(result.requestId));
-        } else {
-            useLaunches.getState().setAsk({ kind: 'card', owner, launchId, requestId: result.requestId, held: result.held });
-        }
-    } else if (result.outcome === 'busy' && result.busy !== undefined) {
+    const { setAsk } = useLaunches.getState();
+
+    if (result.outcome === 'busy' && result.busy !== undefined) {
         // Stopping the holder sends the start again, with the yes a machine before the cards needs once more.
-        useLaunches.getState().setAsk({ kind: 'busy', owner, launchId, restart: start.restart, busy: result.busy, approve: start.approve });
+        setAsk({ kind: 'busy', owner, launchId, restart: start.restart, busy: result.busy, approve: start.approve });
+
+        return;
+    }
+
+    if (result.outcome !== 'held' || result.held === undefined) {
+        return;
+    }
+
+    if (!start.cards) {
+        setAsk({ kind: 'held', owner, launchId, restart: start.restart, held: result.held, replace: start.replace });
+    } else if (result.requestId === undefined) {
+        // The machine has cards but raised none: approving what runs now without one would skip what a card binds a yes to.
+        useToasts.getState().show({
+            kind: 'error',
+            title: i18next.t('launches:approval.noCard', { name: nameOfLaunch(owner, launchId) }),
+            description: i18next.t('launches:approval.noCardDescription')
+        });
+    } else if (promptStackShown()) {
+        bringPromptToFront(launchApprovalPromptId(result.requestId));
+    } else {
+        setAsk({ kind: 'card', owner, launchId, requestId: result.requestId, held: result.held });
     }
 }
 

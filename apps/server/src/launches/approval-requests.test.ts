@@ -13,8 +13,9 @@ let woken: Array<{ chatId: string; text: string; label: string }>;
 let launches: Map<string, ResolvedLaunch>;
 let starts: Array<{ launchId: string; restart: boolean; options: ApprovalStartOptions }>;
 let startResult: () => Promise<LaunchStartResult>;
-let approving: ((launchId: string) => Promise<void>) | null;
+let approving: (() => Promise<void>) | null;
 let reading: (() => Promise<void>) | null;
+let holders: Record<string, string[]>;
 let cards: LaunchApprovalRequests;
 
 function resolved(id: string, command = `run ${id}`): ResolvedLaunch {
@@ -77,26 +78,28 @@ beforeEach(() => {
     startResult = async () => ({ outcome: 'started' });
     approving = null;
     reading = null;
+    holders = { p1: ['client'] };
     cards = new LaunchApprovalRequests({
         launches: {
-            approveIfUnchanged: async (_projectId, launchId, digest) => {
-                await approving?.(launchId);
-                const current = launches.get(launchId);
+            approveTogether: async (_projectId, select) => {
+                await reading?.();
+                const selected = select([...launches.values()]);
 
-                if (current === undefined || launchDigest(current) !== digest) {
+                if (selected === null) {
                     return false;
                 }
 
-                launches.set(launchId, { ...current, approved: true });
+                await approving?.();
+
+                for (const launch of selected) {
+                    launches.set(launch.launch.id, { ...launch, approved: true });
+                }
 
                 return true;
             },
-            resolveAll: async () => {
-                await reading?.();
-
-                return [...launches.values()];
-            }
+            resolveAll: async () => [...launches.values()]
         },
+        projects: { holdersOf: (projectId) => holders[projectId] ?? [] },
         starts: {
             start: (_projectId, launchId, options) => {
                 starts.push({ launchId, restart: false, options });
@@ -159,7 +162,7 @@ describe('a card for a held start', () => {
         expect(cards.list()[0]?.held.map((entry) => entry.launchId)).toEqual(['tests']);
     });
 
-    test('a second held start of the same launch joins it, and a person asking takes a chat’s card to the project', () => {
+    test("a second held start of the same launch joins it, and a person asking takes a chat's card to the project", () => {
         const first = cards.held(held('dev', 'chat-1'));
 
         expect(cards.held(held('dev', 'chat-2', { restart: true }))).toBe(first);
@@ -252,6 +255,34 @@ describe('a card for a held start', () => {
 
         cards.decline(requestId);
         expect(woken.map((wake) => wake.chatId)).toEqual(['chat-2']);
+    });
+});
+
+describe('who hears the cards', () => {
+    test('only a client with the project open does, also when it opens or lets go of the project later', () => {
+        const heard: string[][] = [];
+        cards.subscribe('other', (event) => {
+            if (event.event === 'launch.approvals') {
+                heard.push(event.payload.approvals.map((card) => card.launchId));
+            }
+        });
+        holders = { p1: ['client'], p2: ['other'] };
+        launches.set('elsewhere', { ...resolved('elsewhere'), projectId: 'p2' });
+
+        cards.held(held('dev', null));
+        expect(heard).toEqual([]);
+        cards.held(held('elsewhere', null));
+        expect(heard).toEqual([['elsewhere']]);
+        expect(published.map((list) => list.map((card) => card.launchId))).toEqual([['dev']]);
+        expect(cards.listFor('client').map((card) => card.launchId)).toEqual(['dev']);
+
+        holders = { p1: ['client', 'other'], p2: ['other'] };
+        cards.holdsChanged('other');
+        expect(heard.at(-1)).toEqual(['dev', 'elsewhere']);
+
+        holders = { p1: ['client'], p2: [] };
+        cards.holdsChanged('other');
+        expect(heard.at(-1)).toEqual([]);
     });
 });
 

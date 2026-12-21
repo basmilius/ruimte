@@ -114,6 +114,7 @@ function sameEntry(current: LaunchConfigEntry | undefined, expected: LaunchConfi
     if (current === undefined || expected === null) {
         return current === undefined && expected === null;
     }
+
     return JSON.stringify(current) === JSON.stringify(expected);
 }
 
@@ -317,12 +318,10 @@ export class LaunchStore {
      * An agent's save of one launch, new or changed, through a tool. A launch that exists stays in its file with its
      * overlay; a new one goes where `shared` says. It never drops a secret, which only a person does.
      *
-     * `expected` is the launch as the agent read it (null for a new one), so a launch that changed between that read and
-     * this write (a hand edit of its overlay, a pull) is refused rather than saved over or approved along. With `approve`,
-     * which only an agent of this machine in Full access gets, the save approves what it decided and nothing else, under
-     * the same lock as the write: a new launch, or one that was approved as it stood and that this save changed. A launch
-     * that waited on a person before (a pull, a hand edit, an import) keeps waiting, since the agent's save did not decide
-     * what it runs. The task chosen to run after a worktree chat settles is approved for worktrees by the same rule.
+     * A launch that no longer stands as `expected` is refused rather than saved over or approved along. With `approve`
+     * the save approves only what it decided, under the same lock: a new launch, or its change of one that was approved. A
+     * launch that waited on a person before keeps waiting. The task chosen to run after a worktree chat settles follows
+     * the same rule for worktrees.
      */
     saveByAgent(projectId: string, launch: LaunchConfig, shared: boolean, options: AgentSaveOptions = {}): Promise<AgentSave> {
         return this.writes.run(async () => {
@@ -331,6 +330,7 @@ export class LaunchStore {
             const entries = this.documentOf(projectId, state).launches;
             const index = entries.findIndex((entry) => entry.id === launch.id);
             const existing = entries[index];
+
             if (options.expected !== undefined && !sameEntry(existing, options.expected)) {
                 throw new LaunchError(
                     'launch-changed',
@@ -339,16 +339,21 @@ export class LaunchStore {
                         : `${existing.name} changed since you read it; read it again and save once more`
                 );
             }
+
             const before = existing === undefined ? null : this.resolvedOne(projectId, state, launch.id);
+
             const entry: LaunchConfigEntry =
                 existing === undefined
                     ? { ...launch, shared }
                     : { ...launch, shared: existing.shared, ...(existing.overlay === undefined ? {} : { overlay: existing.overlay }) };
+
             await this.writeEntries(state, existing === undefined ? [...entries, entry] : entries.with(index, entry));
+
             const after = this.resolvedOne(projectId, state, launch.id);
             let approval: AgentSave['approval'] = 'held';
             let held: AgentSave['held'] = null;
             let worktrees = false;
+
             if (launch.kind === 'group') {
                 approval = this.documentOf(projectId, state).approved.includes(launch.id) ? 'kept' : 'held';
                 held = approval === 'held' ? 'group' : null;
@@ -360,10 +365,13 @@ export class LaunchStore {
             } else if (options.approve === true) {
                 held = 'outside';
             }
+
             if (options.approve === true && before !== null) {
                 worktrees = await this.approveChosenForWorktrees(projectId, before, after);
             }
+
             this.emitChanged(projectId, state);
+
             return { rev: state.rev, approval, held, worktrees };
         });
     }
@@ -376,12 +384,16 @@ export class LaunchStore {
         if (after.launch.kind !== 'task' || this.afterSettle?.choiceOf(projectId)?.launchId !== after.launch.id) {
             return false;
         }
+
         const was = worktreesDigestOf(before);
         const now = worktreesDigestOf(after);
+
         if (was === null || now === null || was === now || !this.approvals.has(before.folder, worktreesKeyOf(after.launch.id), was)) {
             return false;
         }
+
         await this.approvals.approve(after.folder, worktreesKeyOf(after.launch.id), now);
+
         return true;
     }
 
@@ -504,6 +516,29 @@ export class LaunchStore {
             }
 
             await this.approvals.approve(state.folder, approvalKeyOf(launchId), digestOf(resolved));
+            this.emitChanged(projectId, state);
+
+            return true;
+        });
+    }
+
+    /*
+     * A yes to several launches at once: `select` names them from the launches as they stand, or answers null to approve
+     * none. Both happen in one write, so nothing changes a launch between that check and the last approval.
+     */
+    approveTogether(projectId: string, select: (all: readonly ResolvedLaunch[]) => readonly ResolvedLaunch[] | null): Promise<boolean> {
+        return this.writes.run(async () => {
+            const state = await this.load(projectId);
+            const selected = select(this.resolvedAll(projectId, state));
+
+            if (selected === null) {
+                return false;
+            }
+
+            for (const resolved of selected.filter((entry) => !entry.approved)) {
+                await this.approvals.approve(state.folder, approvalKeyOf(resolved.launch.id), digestOf(resolved));
+            }
+
             this.emitChanged(projectId, state);
 
             return true;

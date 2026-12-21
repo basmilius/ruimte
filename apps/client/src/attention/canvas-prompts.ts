@@ -198,11 +198,14 @@ export function canvasPrompts({
             }
         }
     }
+
     if (project !== undefined) {
         const ownerId = projectLaunchesOwner(project.projectId);
+
         for (const approval of project.approvals) {
             if (approval.chatId === undefined && approval.projectId === project.projectId) {
                 const subject: PromptSubject = { kind: 'host', nodeId: ownerId, prompt: launchApprovalPrompt(endpointId, approval) };
+
                 prompts.push({
                     id: promptIdOf(subject),
                     subject,
@@ -214,6 +217,7 @@ export function canvasPrompts({
             }
         }
     }
+
     const ordered = orderPrompts(
         prompts.filter((prompt, index) => prompts.findIndex((other) => other.id === prompt.id) === index),
         (prompt) => isBlockingSubject(prompt.subject),

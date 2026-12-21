@@ -3,9 +3,8 @@ import type { LaunchApprovalAnswers } from '@/prompts/ruimte-prompts';
 import { machineTransport } from '@/transport';
 
 /*
- * A person's answer to a card that asks to approve a launch, straight to the machine that holds it. A yes resolves once
- * the machine approved what the card shows and tried the start; what that start still asks (a port that is taken, a
- * launch that changed again) and why it failed reach the person as a start of their own would.
+ * A person's answer to an approval card, straight to the machine that holds it. What the start after a yes still asks
+ * (a port that is taken, a launch that changed again), and why it failed, reach the person as a start of their own would.
  */
 export const launchApprovalAnswers: LaunchApprovalAnswers = {
     approve: async (endpointId, approval) => {

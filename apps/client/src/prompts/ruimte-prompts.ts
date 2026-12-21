@@ -45,6 +45,7 @@ let launchAnswers: LaunchApprovalAnswers | undefined;
 export function provideLaunchApprovalAnswers(answers: LaunchApprovalAnswers): () => void {
     const before = launchAnswers;
     launchAnswers = answers;
+
     return () => {
         launchAnswers = before;
     };

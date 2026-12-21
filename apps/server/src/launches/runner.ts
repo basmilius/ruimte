@@ -77,7 +77,7 @@ export interface LaunchStartOptions {
     replace?: boolean;
     /* The AI chat of this machine whose start it is, under which a card for a held start stands; absent for anyone else. */
     chatId?: string;
-    /* What a card a person said yes to verified: a start that finds other launches, or launches that run something else, starts none of them. */
+    /* What a card verified before the person's yes; a start that finds anything else starts nothing. */
     expect?: readonly LaunchPart[];
 }
 
@@ -359,19 +359,23 @@ export class LaunchRunner {
     private async runNow(projectId: string, launchId: string, options: LaunchStartOptions, restart: boolean): Promise<LaunchStartResult> {
         this.requireOpen(projectId);
         const { launch, members } = await this.launchAndMembers(projectId, launchId);
+
         for (const member of members) {
             await this.checkCwd(member.folder, member.cwd);
         }
         const unapproved = members.filter((member) => !member.approved);
+
         // What changed since the yes waits on a person again; what changed and is approved anyway was not what they said yes to.
         if (options.expect !== undefined && !sameParts(options.expect, partsOf(members)) && unapproved.length === 0) {
             throw new LaunchError('launch-changed', `${launch.launch.name} changed after its card was answered, so nothing started`);
         }
+
         if (unapproved.length > 0) {
             // Only a person's yes counts, given on a card; `approve` is that yes from a client before the cards.
             if (options.actor !== 'person' || options.approve !== true) {
                 // A close that began while this start read the launches must not leave a card behind for a project that is gone.
                 this.requireOpen(projectId);
+
                 const requestId =
                     this.holds?.held({
                         projectId,
@@ -382,6 +386,7 @@ export class LaunchRunner {
                         chatId: options.chatId ?? null,
                         members
                     }) ?? null;
+
                 return { outcome: 'held', held: unapproved.map(launchHeldOf), ...(requestId === null ? {} : { requestId }) };
             }
             await this.store.approve(
@@ -459,10 +464,13 @@ export class LaunchRunner {
         if (launch.launch.kind !== 'group') {
             return { launch, members: [launch] };
         }
+
         const all = await this.store.resolveAll(projectId);
+
         const members = (launch.launch.launches ?? [])
             .map((id) => all.find((candidate) => candidate.launch.id === id))
             .filter((member) => member !== undefined);
+
         return { launch, members };
     }
 

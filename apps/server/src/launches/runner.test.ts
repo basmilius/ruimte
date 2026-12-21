@@ -490,6 +490,7 @@ describe('a held start', () => {
         holds = [];
         cards = new LaunchApprovalRequests({
             launches: store,
+            projects: { holdersOf: () => [] },
             starts: {
                 start: (projectId, launchId, options) => carded.start(projectId, launchId, options),
                 restart: (projectId, launchId, options) => carded.restart(projectId, launchId, options)
@@ -579,6 +580,7 @@ describe('a held start', () => {
             checkCwd: async (inside, cwd) => {
                 reading = true;
                 await gate.promise;
+
                 return checkCwd(inside, cwd, () => Promise.resolve([]));
             },
             clock: { now: () => timers.now, set: (run, ms) => timers.set(run, ms) },
@@ -600,9 +602,9 @@ describe('a held start', () => {
     test("a yes's start that finds other launches than the card verified starts none of them", async () => {
         await store.save('p1', 0, [server, dev, stack]);
         const [serverNow] = await store.resolveAll('p1');
-        const expect_ = [{ launchId: 'run-server', digest: launchDigest(serverNow!) }];
+        const verified = [{ launchId: 'run-server', digest: launchDigest(serverNow!) }];
 
-        await expect(carded.start('p1', 'stack', { actor: 'person', expect: expect_ })).rejects.toMatchObject({ code: 'launch-changed' });
+        await expect(carded.start('p1', 'stack', { actor: 'person', expect: verified })).rejects.toMatchObject({ code: 'launch-changed' });
         expect(adapter.spawned).toHaveLength(0);
     });
 

@@ -7,13 +7,12 @@ import type { LaunchStore } from '../launches/store.ts';
 interface LaunchesDeps {
     store: LaunchStore;
     runner: LaunchRunner;
-    approvals: Pick<LaunchApprovalRequests, 'list' | 'approve' | 'decline' | 'subscribe'>;
+    approvals: Pick<LaunchApprovalRequests, 'listFor' | 'approve' | 'decline' | 'subscribe'>;
 }
 
 /*
- * Every request here comes from a client, so it speaks for a person: a start may approve, a stop may force. A card that
- * asks for an approval is answered by any client the machine let in, and its yes approves only what the card shows. The
- * desktop and the web client show the cards; the iPhone app shows none yet and still asks with its own start's `approve`.
+ * Every request here comes from a client, so it speaks for a person: a start may approve, a stop may force, and any
+ * client the machine let in may answer a card. The iPhone app shows no cards yet and asks with its own start's `approve`.
  */
 export function launchesArea(deps: LaunchesDeps): Area {
     const { store, runner, approvals } = deps;
@@ -58,7 +57,7 @@ function registerRequests(dispatcher: Dispatcher, { store, runner, approvals }: 
 
     dispatcher.register('launch.list', () => ({ launches: runner.list() }));
 
-    dispatcher.register('launch.approvals', () => ({ approvals: approvals.list() }));
+    dispatcher.register('launch.approvals', (_payload, client) => ({ approvals: approvals.listFor(client.id) }));
 
     dispatcher.register('launch.approve', ({ requestId }) => approvals.approve(requestId));
 

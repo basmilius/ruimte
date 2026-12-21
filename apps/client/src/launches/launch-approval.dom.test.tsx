@@ -94,7 +94,7 @@ describe('a held launch', () => {
         expect(text()).toContain('/work/atlas $ bun run dev');
         expect(text()).toContain('PORT=5173');
         expect(machine.requests('launch.start')).toEqual([{ projectId: PROJECT_ID, launchId: 'dev' }]);
-        // The card asks; the chip opens no popover of its own beside it.
+        // The card asks, and no dialog beside it.
         expect(everything()).not.toContain('Run a command from the project file?');
 
         await clickOn(buttonWithText('Approve and start'));
@@ -149,6 +149,7 @@ describe('a held launch', () => {
         await until(() => everything().includes('Run Dev on this machine?'));
 
         expect(everything()).toContain('/work/atlas $ bun run dev');
+        expect(buttonWithText('Cancel')).toBeNull();
         expect(everything()).not.toContain('Run a command from the project file?');
         await clickOn(buttonWithText('Approve and start'));
         await until(() => machine.requests('launch.approve').length === 1);
@@ -156,6 +157,47 @@ describe('a held launch', () => {
         expect(machine.requests('launch.approve')).toEqual([{ requestId: CARD.requestId }]);
         await until(() => !everything().includes('Run Dev on this machine?'));
         expect(machine.requests('launch.start')).toEqual([{ projectId: PROJECT_ID, launchId: 'dev' }]);
+    });
+
+    test('the dialog of a group names each launch it starts', async () => {
+        const held = [HELD, { ...HELD, launchId: 'api', name: 'API server', command: 'bun run api' }];
+
+        machine.answer('launch.start', (): LaunchStartResult => {
+            machine.emit('launch.approvals', { approvals: [{ ...CARD, name: 'Stack', held }] });
+
+            return { outcome: 'held', held, requestId: CARD.requestId };
+        });
+        await open('chat');
+
+        await clickOn(startButton());
+        await until(() => everything().includes('Stack starts these once you approve them:'));
+
+        expect(everything()).toContain('API server');
+    });
+
+    test('the dialog never calls the card gone while the start after its own yes runs', async () => {
+        const started = Promise.withResolvers<{ accepted: boolean }>();
+
+        machine.answer('launch.start', (): LaunchStartResult => {
+            machine.emit('launch.approvals', { approvals: [CARD] });
+
+            return { outcome: 'held', held: [HELD], requestId: CARD.requestId };
+        });
+        machine.answer('launch.approve', () => {
+            machine.emit('launch.approvals', { approvals: [] });
+
+            return started.promise as never;
+        });
+        await open('chat');
+
+        await clickOn(startButton());
+        await until(() => buttonWithText('Approve and start') !== null);
+        await clickOn(buttonWithText('Approve and start'));
+        await until(() => everything().includes('Approving'));
+
+        expect(everything()).not.toContain('This card is gone');
+        started.resolve({ accepted: true });
+        await until(() => !everything().includes('Run Dev on this machine?'));
     });
 
     test('Not now in the chip declines the card', async () => {
@@ -215,7 +257,7 @@ describe('a held launch', () => {
         await clickOn(startButton());
         await until(() => everything().includes('Could not ask to launch Dev'));
 
-        expect(everything()).toContain('Too many approvals already wait for you on this machine.');
+        expect(everything()).toContain('Too many approvals are waiting on this machine.');
         expect(everything()).not.toContain('Run a command from the project file?');
         expect(machine.requests('launch.start')).toEqual([{ projectId: PROJECT_ID, launchId: 'dev' }]);
     });

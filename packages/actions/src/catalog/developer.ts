@@ -647,7 +647,7 @@ export const DEVELOPER_ACTIONS = {
     'launch.create': {
         title: 'Add a launch',
         description:
-            'Adds a launch to the project: a service, a task or a group of launches. It starts only once approved on this machine as it stands; an agent in Full access approves its own save.',
+            'Adds a launch to the project: a service, a task or a group of launches. It starts only once approved on this machine as it stands. An agent in Full access approves its own save.',
         effect: 'shared',
         domain: 'developer',
         // Only an agent of this machine in Full access approves what it saves; anyone else's launch waits on a person's card.
@@ -663,7 +663,7 @@ export const DEVELOPER_ACTIONS = {
     'launch.edit': {
         title: 'Change a launch',
         description:
-            'Changes fields of a launch of the project; a change to what it runs waits on a person to approve it again before it starts, unless an agent in Full access saved it.',
+            'Changes fields of a launch of the project. A change to what it runs waits on a person to approve it again, unless an agent in Full access saved it.',
         effect: 'shared',
         domain: 'developer',
         actors: PERSON_AND_AGENT,
@@ -673,7 +673,7 @@ export const DEVELOPER_ACTIONS = {
     'launch.start': {
         title: 'Start a launch',
         description:
-            'Starts a launch approved on this machine as it stands now; one that already runs is left running, and one held for approval raises a card that asks a person.',
+            'Starts a launch approved on this machine as it stands now. One that already runs is left running, and one held for approval raises a card that asks a person.',
         effect: 'external',
         domain: 'developer',
         actors: PERSON_AGENT_AND_EXTENSION,
@@ -683,7 +683,7 @@ export const DEVELOPER_ACTIONS = {
     'launch.restart': {
         title: 'Restart a launch',
         description:
-            'Stops a launch approved on this machine and starts it again, or starts it when it did not run; one held for approval raises a card that asks a person.',
+            'Stops a launch approved on this machine and starts it again, or starts it when it did not run. One held for approval raises a card that asks a person.',
         effect: 'external',
         domain: 'developer',
         actors: PERSON_AGENT_AND_EXTENSION,
