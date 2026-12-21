@@ -29,7 +29,7 @@ import type {
 export const MAX_DURATION_MS = 5 * 60_000;
 // The warning comes this long before the time limit ends the recording.
 export const TIME_WARNING_MS = 30_000;
-// What the encoded chunks of one recording may hold in memory; the spike's heaviest clip was 6.2 MB per
+// What the encoded chunks of one recording may hold in memory; the heaviest clip measured was 6.2 MB per
 // 10 seconds, so this outlasts five minutes of all but the largest sizes.
 export const MEMORY_BUDGET_BYTES = 128 * 1024 * 1024;
 export const MEMORY_WARNING_BYTES = Math.round(MEMORY_BUDGET_BYTES * 0.8);
@@ -81,7 +81,7 @@ interface Session {
     /* Stops hearing why the source ended by itself. */
     stopEnded: (() => void) | null;
 
-    started: { resolve(): void; reject(error: Error): void };
+    readonly started: { resolve(): void; reject(error: Error): void };
 
     /* Waits for the worker's last word once a stop asked for it. */
     onEnd: ((end: WorkerEnd) => void) | null;
@@ -97,17 +97,16 @@ interface Session {
     repeatedFrames: number;
 }
 
+/* Listens only while a session exists, so it always holds the close. */
+function holdUnload(event: Event): void {
+    event.preventDefault();
+}
+
 export class Recorder implements CaptureRecorder {
     private session: Session | null = null;
     private readonly listeners = new Set<() => void>();
     private readonly finishedListeners = new Set<(finished: FinishedCapture) => void>();
     private readonly deps: RecorderDeps;
-
-    private readonly holdUnload = (event: Event): void => {
-        if (this.session !== null) {
-            event.preventDefault();
-        }
-    };
 
     constructor(deps: RecorderDeps) {
         this.deps = deps;
@@ -134,11 +133,7 @@ export class Recorder implements CaptureRecorder {
             throw new CaptureError('busy');
         }
 
-        let started!: Session['started'];
-
-        const startedPromise = new Promise<void>((resolve, reject) => {
-            started = { resolve, reject };
-        });
+        const started = Promise.withResolvers<void>();
 
         const session: Session = {
             state: { phase: 'starting', aim, label, startedAt: null, size: null, fps: settings.fps, repeatedFrames: 0, problem: null, warning: null },
@@ -160,7 +155,7 @@ export class Recorder implements CaptureRecorder {
         this.session = session;
         // The clip "Save as" could still copy is let go, so two recordings are never held at once.
         forgetWritten();
-        this.deps.host?.addEventListener('beforeunload', this.holdUnload);
+        this.deps.host?.addEventListener('beforeunload', holdUnload);
         this.changed();
 
         const signal = session.abort.signal;
@@ -198,7 +193,7 @@ export class Recorder implements CaptureRecorder {
         if (track === undefined) {
             this.failStart(session, 'no-video');
 
-            return startedPromise;
+            return started.promise;
         }
 
         let frames: ReadableStream<SourceFrame>;
@@ -208,7 +203,7 @@ export class Recorder implements CaptureRecorder {
         } catch {
             this.failStart(session, 'unsupported');
 
-            return startedPromise;
+            return started.promise;
         }
 
         const size = captureFrameSize(source.cssWidth, source.cssHeight, settings.scale === 'screen' ? this.deps.pixelRatio() : 1);
@@ -224,7 +219,7 @@ export class Recorder implements CaptureRecorder {
             session.stopPointer = source.onPointer((pointer) => worker.post({ type: 'pointer', pointer }, []));
         }
 
-        return startedPromise;
+        return started.promise;
     }
 
     async stop(): Promise<SavedCapture | null> {
@@ -516,7 +511,7 @@ export class Recorder implements CaptureRecorder {
 
         this.session = null;
         session.file = null;
-        this.deps.host?.removeEventListener('beforeunload', this.holdUnload);
+        this.deps.host?.removeEventListener('beforeunload', holdUnload);
         this.changed();
     }
 
@@ -546,7 +541,7 @@ interface TrackProcessorConstructor {
 }
 
 function framesOfTrack(track: MediaStreamTrack): ReadableStream<SourceFrame> {
-    // Chromium has it in the window as well as in a worker; the spike took the frames this way.
+    // Chromium has it in the window as well as in a worker, though TypeScript's DOM library does not know it.
     const Processor = (globalThis as { MediaStreamTrackProcessor?: TrackProcessorConstructor }).MediaStreamTrackProcessor;
 
     if (Processor === undefined) {

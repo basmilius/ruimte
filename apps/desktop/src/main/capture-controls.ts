@@ -43,9 +43,9 @@ function sealControlsSession(): Electron.Session {
 
 /*
  * The small window over everything that shows a running recording and stops it, one per window that
- * records. It is a window of its own, so a recording of the window never shows it (measured in the
- * spike, `m11`). Its page talks to the shell only over its own `webContents.ipc`, so it reaches none of
- * the app's channels, and a stop goes to the window that recorded.
+ * records. It is a window of its own, so a recording of the window never shows it. Its page talks to the
+ * shell only over its own `webContents.ipc`, so it reaches none of the app's channels, and a stop goes to
+ * the window that recorded.
  */
 export function installCaptureControls(ipc: DesktopIpc, options: CaptureControlsOptions): CaptureControls {
     let sealed: Electron.Session | null = null;

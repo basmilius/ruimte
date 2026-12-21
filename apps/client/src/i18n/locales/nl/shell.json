@@ -1521,7 +1521,7 @@
             "showInFolder": "Toon in map",
             "saveAs": "Opslaan als…",
             "unsaved": "Opname niet opgeslagen",
-            "unsavedHint": "Het bestand kon niet worden geschreven. De opname blijft bewaard tot je het opnieuw probeert of hem weggooit.",
+            "unsavedHint": "Ruimte kon het bestand niet schrijven. De opname blijft bewaard tot je het opnieuw probeert of hem weggooit.",
             "discard": "Weggooien",
             "pictureFailed": "Foto maken lukte niet",
             "recordFailed": "Opname starten lukte niet",
@@ -1538,19 +1538,19 @@
             "busy": "Er loopt al een opname van dit venster, of er wacht er een om opgeslagen te worden.",
             "noVideo": "Wat je koos gaf geen beeld om op te nemen.",
             "noFrames": "Wat je koos tekende niets, dus er was niets om op te nemen.",
-            "unsupported": "Deze desktopapp kan dit niet opnemen. Werk Ruimte bij en probeer het opnieuw.",
-            "encoderFailed": "Deze computer kon de video niet coderen.",
+            "unsupported": "Deze versie van de desktopapp kan dit niet. Werk Ruimte bij en probeer het opnieuw.",
+            "encoderFailed": "Deze computer kon de video niet maken.",
             "timeLimit": "de grens van 5 minuten is bereikt",
-            "memoryLimit": "de opname bereikte het maximum dat in het geheugen mag staan",
-            "sourceEnded": "wat werd opgenomen leverde geen beelden meer",
+            "memoryLimit": "de opname werd te groot",
+            "sourceEnded": "wat werd opgenomen gaf geen beeld meer",
             "sourceGone": "wat werd opgenomen is gesloten",
             "sourceHidden": "wat werd opgenomen staat niet meer in beeld",
-            "saveFailed": "Het bestand kon niet in Downloads worden geschreven.",
+            "saveFailed": "Ruimte kon het bestand niet in Downloads schrijven.",
             "notOnScreen": "Wat je koos staat niet in beeld. Breng het in beeld en probeer het opnieuw.",
             "refused": "De desktopapp stond deze opname niet toe. Probeer het opnieuw.",
-            "notDrawn": "macOS tekende het venster niet. Haal het naar voren en probeer het opnieuw.",
-            "notKept": "De foto kon niet gekopieerd of opgeslagen worden.",
-            "notHeld": "Dit bestand wordt niet meer vastgehouden. Kopieer het via Toon in Finder."
+            "notDrawn": "Het venster was niet getekend. Haal het naar voren en probeer het opnieuw.",
+            "notKept": "Ruimte kon de foto niet kopiëren of opslaan.",
+            "notHeld": "Opslaan als werkt alleen voor de laatste foto of opname. Je kunt deze kopiëren uit Downloads."
         }
     }
 }

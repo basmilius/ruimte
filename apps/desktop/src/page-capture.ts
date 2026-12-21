@@ -13,6 +13,10 @@ export const CAPTURE_GRANT_MS = 10_000;
 /* At most one pointer sample per this many milliseconds, a paint at 120 hertz. */
 export const POINTER_SAMPLE_MS = 8;
 
+function isFiniteNumber(value: unknown): value is number {
+    return typeof value === 'number' && Number.isFinite(value);
+}
+
 export function parseCaptureTarget(value: unknown): CaptureTarget | null {
     if (typeof value !== 'object' || value === null) {
         return null;
@@ -225,11 +229,11 @@ export class PointerTrack {
             return;
         }
 
-        if (typeof event.x !== 'number' || typeof event.y !== 'number' || !Number.isFinite(event.x) || !Number.isFinite(event.y)) {
+        if (!isFiniteNumber(event.x) || !isFiniteNumber(event.y)) {
             return;
         }
 
-        const pressed = event.type === 'mouseDown' ? true : event.type === 'mouseUp' ? false : this.sample.pressed;
+        const pressed = event.type === 'mouseDown' || (event.type !== 'mouseUp' && this.sample.pressed);
         this.update({ inside: true, x: event.x, y: event.y, pressed });
     }
 
@@ -283,18 +287,16 @@ export function parseCaptureRect(value: unknown): { x: number; y: number; width:
         return null;
     }
 
-    const rect = value as Record<string, unknown>;
-    const numbers = [rect.x, rect.y, rect.width, rect.height];
+    const { x, y, width, height } = value as Record<string, unknown>;
 
-    if (!numbers.every((number) => typeof number === 'number' && Number.isFinite(number))) {
+    if (!isFiniteNumber(x) || !isFiniteNumber(y) || !isFiniteNumber(width) || !isFiniteNumber(height)) {
         return null;
     }
 
-    const [x, y, width, height] = numbers as number[];
-    const left = Math.max(0, Math.floor(x!));
-    const top = Math.max(0, Math.floor(y!));
-    const right = Math.ceil(x! + width!);
-    const bottom = Math.ceil(y! + height!);
+    const left = Math.max(0, Math.floor(x));
+    const top = Math.max(0, Math.floor(y));
+    const right = Math.ceil(x + width);
+    const bottom = Math.ceil(y + height);
 
     if (right - left < 1 || bottom - top < 1 || right > RECT_MAX || bottom > RECT_MAX) {
         return null;

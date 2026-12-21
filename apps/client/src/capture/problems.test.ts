@@ -10,10 +10,10 @@ describe('capture problems', () => {
     });
 
     test('words the codes of the recorder, the sources and the shell', () => {
-        expect(captureErrorText(new CaptureError('encoder-failed'))).toBe('This computer could not encode the video.');
-        expect(captureErrorText(new Error('capture-target-hidden'))).toBe('What was chosen is not on screen. Bring it into view and try again.');
+        expect(captureErrorText(new CaptureError('encoder-failed'))).toBe('This computer could not make the video.');
+        expect(captureErrorText(new Error('capture-target-hidden'))).toBe('What you chose is not on screen. Bring it into view and try again.');
         expect(captureErrorText(new Error("Error invoking remote method 'capture:window': UnknownVizError"))).toBe(
-            'macOS did not draw the window. Bring it to the front and try again.'
+            'The window was not drawn. Bring it to the front and try again.'
         );
         expect(captureErrorText(new Error('Disk full'))).toBe('Disk full');
     });

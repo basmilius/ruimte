@@ -20,8 +20,11 @@ export function recordingSettings(): RecordingSettings {
     return { fps: settings.captureFps, pointer: settings.capturePointer, scale: settings.captureScale, copyAfter: settings.captureCopyAfter };
 }
 
+/* The recording last said, so a save the recorder reports and the result of its stop say one file once. */
+let saidPath: string | null = null;
+
 /* Two frames, so the window was drawn without the picker before it is photographed or recorded. */
-function picked(): Promise<void> {
+function drawnWithoutPicker(): Promise<void> {
     return new Promise((resolve) => {
         requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
     });
@@ -41,7 +44,7 @@ export async function confirmCapture(kind: CaptureKind, aim: CaptureAim): Promis
         return;
     }
 
-    await picked();
+    await drawnWithoutPicker();
 
     if (kind === 'photo') {
         await takePicture(aim);
@@ -154,8 +157,8 @@ export function finished(done: FinishedCapture): void {
 let closeHeldId: string | null = null;
 
 /*
- * A close or quit the recording held back: Electron drops a held close without a word, so this says why
- * and offers both ways out, so the window never stays open against a person's will.
+ * A close or quit the recording held back. Electron drops a held close without a word, so this says why
+ * and offers the ways out.
  */
 export function showCloseHeld(recorder: CaptureRecorder, closeWindow: () => void): void {
     const toasts = useToasts.getState();
@@ -206,9 +209,6 @@ export function showCloseHeld(recorder: CaptureRecorder, closeWindow: () => void
         ]
     });
 }
-
-/* The recording last said, so a save the recorder reports and the result of its stop never say one file twice, in whichever order they come. */
-let saidPath: string | null = null;
 
 export function showUnsaved(recorder: CaptureRecorder, output: CaptureOutput): void {
     const toasts = useToasts.getState();

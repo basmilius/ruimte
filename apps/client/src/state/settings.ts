@@ -314,8 +314,7 @@ export interface Settings {
     browserSwipe: boolean;
     /* Whether a canvas shows a map of its nodes in the bottom right corner. Off, since it covers a corner of every canvas. */
     canvasMinimap: boolean;
-    /* A recording of Ruimte: its frame rate, 60 so motion looks as it did; whether it draws the pointer; its
-       scale; and whether a finished file goes onto the clipboard, so it pastes into a chat at once. */
+    /* What a recording of Ruimte uses. Copying when done holds for a picture too. */
     captureFps: CaptureFpsChoice;
 
     capturePointer: boolean;

@@ -272,9 +272,9 @@ function askingWindow(ipc: DesktopIpc, event: Electron.IpcMainInvokeEvent | Elec
 
 /*
  * Recording this window or a guest it hosts, and a picture of the window. A grant is taken by the
- * window's next `getDisplayMedia()`, which the session's display media handler answers (route A1).
- * A tab source id for `getUserMedia` (route A2) is never handed out: Chromium asks for it as `media`
- * with video, the camera's permission, which stays refused (`web-guards.ts`), so it could only fail.
+ * window's next `getDisplayMedia()`, which the session's display media handler answers. A tab source id
+ * for `getUserMedia` is never handed out: Chromium asks the camera's permission for it, which stays
+ * refused (`web-guards.ts`).
  * The pointer of a recorded guest goes to its window while the grant is in use, read here because a
  * frame of another origin inside the page reports too.
  */

@@ -146,12 +146,12 @@ describe('the capture button in the rail', () => {
         expect(railButton('Picture or recording')).not.toBeNull();
 
         // A recorder that reports the same file again after its stop answered says nothing twice.
-        await act(async () => capture.recorder.endOnItsOwn({ path: '/Users/jorden/Downloads/Main 2026-12-17 at 14.03.22.mp4', copied: true }, null));
+        await act(async () => capture.recorder.endOnItsOwn({ path: '/Users/person/Downloads/Main 2026-12-17 at 14.03.22.mp4', copied: true }, null));
         expect(useToasts.getState().toasts.filter((toast) => toast.title === 'Recording copied')).toHaveLength(1);
 
         await clickOn(buttonWithText('Show in Finder'));
         await until(() => shell.revealed.length === 1);
-        expect(shell.revealed).toEqual(['/Users/jorden/Downloads/Main 2026-12-17 at 14.03.22.mp4']);
+        expect(shell.revealed).toEqual(['/Users/person/Downloads/Main 2026-12-17 at 14.03.22.mp4']);
     });
 
     test('a recording of the whole window shows a plain stop in the rail, and the floating stop of the shell ends it too', async () => {
@@ -165,7 +165,7 @@ describe('the capture button in the rail', () => {
         await until(() => railButton('Stop recording') !== null);
         expect(document.querySelector('button[aria-label^="Recording "]')).toBeNull();
 
-        capture.recorder.nextSave = { path: '/Users/jorden/Downloads/Ruimte.mp4', copied: false };
+        capture.recorder.nextSave = { path: '/Users/person/Downloads/Ruimte.mp4', copied: false };
         await act(async () => shell.stop());
         // Not on the clipboard, so it only says where it went.
         await until(() => everything().includes('Recording saved'));
@@ -182,11 +182,11 @@ describe('the capture button in the rail', () => {
         await until(() => railButton('Stop recording') !== null);
         await clickOn(railButton('Stop recording'));
         await until(() => everything().includes('Recording not saved'));
-        expect(everything()).toContain('The file could not be written.');
+        expect(everything()).toContain('Ruimte could not write the file.');
         // Said once, by the stop, not again by the controls that saw it go unsaved.
         expect(useToasts.getState().toasts.filter((toast) => toast.title === 'Recording not saved')).toHaveLength(1);
 
-        capture.recorder.nextSave = { path: '/Users/jorden/Downloads/Ruimte.mp4', copied: true };
+        capture.recorder.nextSave = { path: '/Users/person/Downloads/Ruimte.mp4', copied: true };
         await clickOn(buttonWithText('Try again'));
         await until(() => everything().includes('Recording copied'));
         expect(capture.recorder.retries).toBe(1);
@@ -198,7 +198,7 @@ describe('the capture button in the rail', () => {
         await clickOn(buttonWithText('Start recording'));
         await until(() => capture.recorder.starts.length === 1);
         await act(async () => capture.recorder.begin(NOW.getTime()));
-        await act(async () => capture.recorder.endOnItsOwn({ path: '/Users/jorden/Downloads/Plan.mp4', copied: true }, 'source-gone'));
+        await act(async () => capture.recorder.endOnItsOwn({ path: '/Users/person/Downloads/Plan.mp4', copied: true }, 'source-gone'));
         await until(() => everything().includes('Recording stopped: what it recorded was closed'));
         expect(buttonWithText('Show in Finder')).not.toBeNull();
     });
@@ -211,7 +211,7 @@ describe('the capture button in the rail', () => {
         await act(async () => capture.recorder.begin(NOW.getTime()));
         await act(async () => capture.recorder.endOnItsOwn(null, 'encoder-failed'));
         await until(() => everything().includes('Recording lost'));
-        expect(everything()).toContain('This computer could not encode the video.');
+        expect(everything()).toContain('This computer could not make the video.');
         expect(buttonWithText('Show in Finder')).toBeNull();
     });
 
@@ -296,7 +296,7 @@ describe('a picture', () => {
         await until(() => buttonWithText('Take picture') !== null);
         await pressKey(picker()!, 'Enter');
         await until(() => everything().includes('Could not take the picture'));
-        expect(everything()).toContain('macOS did not draw the window. Bring it to the front and try again.');
+        expect(everything()).toContain('The window was not drawn. Bring it to the front and try again.');
         expect(everything()).not.toContain('UnknownVizError');
     });
 

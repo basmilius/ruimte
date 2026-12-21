@@ -56,7 +56,8 @@ export function captureErrorText(error: unknown): string {
         return i18next.t('shell:capture.problem.notDrawn');
     }
 
-    const code = Object.keys(ERRORS).find((key) => message === key || message.endsWith(`: ${key}`) || message.endsWith(` ${key}`));
+    // The shell's errors reach the page with a prefix of Electron's before the code.
+    const known = Object.entries(ERRORS).find(([code]) => message === code || message.endsWith(` ${code}`));
 
-    return code === undefined ? message : i18next.t(ERRORS[code]!);
+    return known === undefined ? message : i18next.t(known[1]);
 }

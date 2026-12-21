@@ -126,28 +126,25 @@ export function buildBrowserMenu(input: BrowserMenuInput): BrowserMenuItem[][] {
     }
 
     // Each opens the picker with this page already chosen.
-    const capture: BrowserMenuItem[] = [
-        ...(input.capture?.photo === true
-            ? [
-                  {
-                      id: 'capture-picture',
-                      label: i18next.t('browser:menu.capture.picture'),
-                      icon: Camera,
-                      action: { kind: 'capture', capture: 'photo' }
-                  } satisfies BrowserMenuItem
-              ]
-            : []),
-        ...(input.capture?.video === true
-            ? [
-                  {
-                      id: 'capture-record',
-                      label: i18next.t('browser:menu.capture.record'),
-                      icon: Video,
-                      action: { kind: 'capture', capture: 'video' }
-                  } satisfies BrowserMenuItem
-              ]
-            : [])
-    ];
+    const capture: BrowserMenuItem[] = [];
+
+    if (input.capture?.photo === true) {
+        capture.push({
+            id: 'capture-picture',
+            label: i18next.t('browser:menu.capture.picture'),
+            icon: Camera,
+            action: { kind: 'capture', capture: 'photo' }
+        });
+    }
+
+    if (input.capture?.video === true) {
+        capture.push({
+            id: 'capture-record',
+            label: i18next.t('browser:menu.capture.record'),
+            icon: Video,
+            action: { kind: 'capture', capture: 'video' }
+        });
+    }
 
     if (capture.length > 0) {
         groups.push(capture);

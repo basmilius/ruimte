@@ -758,7 +758,7 @@
             "title": "Opnemen",
             "fps": {
                 "label": "Beelden per seconde",
-                "description": "60 toont beweging zoals die ging; 24 en 30 geven kleinere bestanden."
+                "description": "60 toont beweging zoals die ging. 24 en 30 geven kleinere bestanden."
             },
             "pointer": {
                 "label": "Aanwijzer tonen",
@@ -766,7 +766,7 @@
             },
             "scale": {
                 "label": "Formaat",
-                "description": "Schermpixels zijn zo scherp als je scherm; standaard neemt één pixel per punt op, voor kleinere bestanden.",
+                "description": "Schermpixels zijn zo scherp als je scherm. Standaard geeft kleinere bestanden, die zachter ogen op een scherm met hoge resolutie.",
                 "options": {
                     "screen": "Schermpixels",
                     "standard": "Standaard"
@@ -774,7 +774,7 @@
             },
             "copyAfter": {
                 "label": "Kopiëren na afloop",
-                "description": "Zet een afgeronde opname of foto als bestand op het klembord, klaar om in een chat te plakken. Hij staat hoe dan ook in Downloads."
+                "description": "Zet een afgeronde opname of foto op het klembord, klaar om in een chat te plakken. Hij staat hoe dan ook in Downloads."
             }
         }
     },

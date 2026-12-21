@@ -8,7 +8,7 @@ const WIDE = captureFrameSize(1280, 800, 2);
 const UHD = captureFrameSize(1920, 1080, 2);
 
 describe('avcCodecsFor', () => {
-    test('picks the level the spike saw VideoToolbox write', () => {
+    test('picks the level VideoToolbox writes itself', () => {
         expect(avcCodecsFor(HD, 60)[0]).toBe('avc1.64002a');
         expect(avcCodecsFor(NODE, 60)[0]).toBe('avc1.640033');
         expect(avcCodecsFor(WIDE, 60)[0]).toBe('avc1.640033');

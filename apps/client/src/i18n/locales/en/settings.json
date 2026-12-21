@@ -758,7 +758,7 @@
             "title": "Capture",
             "fps": {
                 "label": "Frames per second",
-                "description": "60 shows motion as it happened; 24 and 30 make smaller files."
+                "description": "60 shows motion as it happened. 24 and 30 make smaller files."
             },
             "pointer": {
                 "label": "Show the pointer",
@@ -766,7 +766,7 @@
             },
             "scale": {
                 "label": "Size",
-                "description": "Screen pixels are as sharp as your screen; standard records one pixel per point, for smaller files.",
+                "description": "Screen pixels are as sharp as your screen. Standard makes smaller files that look softer on a high resolution screen.",
                 "options": {
                     "screen": "Screen pixels",
                     "standard": "Standard"
@@ -774,7 +774,7 @@
             },
             "copyAfter": {
                 "label": "Copy when done",
-                "description": "Puts a finished recording or picture on the clipboard as a file, ready to paste into a chat. It is saved in Downloads either way."
+                "description": "Puts a finished recording or picture on the clipboard, ready to paste into a chat. It is saved in Downloads either way."
             }
         }
     },

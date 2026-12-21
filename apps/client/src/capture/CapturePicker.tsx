@@ -69,16 +69,9 @@ function PickerOverlay() {
 
         const aim = captureServices()?.sources.aimAtPoint(event.clientX, event.clientY) ?? null;
 
-        if (aim === null) {
-            return;
+        if (aim !== null && !sameAim(aim, pointed?.aim ?? null)) {
+            setPointed(point(aim));
         }
-
-        if (pointed !== null && sameAim(aim, pointed.aim)) {
-            // The same target can still move under the mouse, such as a node while the canvas settles.
-            return;
-        }
-
-        setPointed(point(aim));
     };
 
     const confirm = (): void => {
@@ -89,7 +82,7 @@ function PickerOverlay() {
     const close = (): void => useCapturePicker.getState().close();
     const soft = kind === 'video' && pointed !== null && pointed.aim.kind === 'node' && drawnScaleOf(pointed.aim, pointed.rect) < SOFT_BELOW;
     // A node on a canvas is cut from the window, since Element Capture gives no frames under the camera's
-    // transform (`b1`), so what lies over it shows; a browser node's page is taken on its own.
+    // transform, so what lies over it shows; a browser node's page is taken on its own.
     const covered = pointed !== null && pointed.aim.kind === 'node' && !aimIsPage(pointed.aim);
     const rect = pointed?.rect ?? null;
 

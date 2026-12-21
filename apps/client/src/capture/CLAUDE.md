@@ -1,6 +1,6 @@
 # Capture
 
-A picture or a recording a person takes of Ruimte itself: the whole window, one view or one node, picked like sharing a screen in a video call. The seams are in `types.ts`; the measurements behind the choices are in the spike of December 17, 2026.
+A picture or a recording a person takes of Ruimte itself: the whole window, one view or one node, picked like sharing a screen in a video call. The seams are in `types.ts`.
 
 - The recorder knows no source. A source is opened only after the recorder reserved the session (`SourceOpener`), so a page hidden by the render distance is made live first; a hidden guest gives no frames and a start on it never ends.
 - A stream comes only from `getDisplayMedia()`, which the shell answers once with the target it armed (`armCapture`). A tab source id for `getUserMedia` is no route: Chromium asks the camera permission for it, and that stays closed.

@@ -26,7 +26,7 @@ function nodeOf(aim: CaptureAim): { kind: string; w: number } | null {
     return view === undefined ? null : (nodesOfView(view).find((node) => node.id === aim.nodeId) ?? null);
 }
 
-/* A browser node's page, which a shell that only photographs pages still takes a picture of. */
+/* Whether the aim is a browser's page, in a node or as a view of its own. */
 export function aimIsPage(aim: CaptureAim): boolean {
     if (aim.kind === 'view') {
         return useDocument.getState().views.find((view) => view.id === aim.viewId)?.kind === 'browser';

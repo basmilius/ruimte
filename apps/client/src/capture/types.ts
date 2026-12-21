@@ -37,7 +37,7 @@ export type SourceEndReason = 'gone' | 'hidden';
 
 /*
  * A source the recorder draws from. The stream is asked at twice the cadence, so the recorder's clock
- * and the source never run into each other (measured in the spike, `b1`).
+ * and the source never run into each other.
  */
 export interface OpenedSource {
     stream: MediaStream;

@@ -6,34 +6,39 @@ export const metadata = { title: 'Pictures and recordings' };
 
 # Pictures and recordings
 
-<p className="lead">Take a picture or a short video of Ruimte itself: the whole window, one view or one node. It lands in Downloads and on your clipboard, ready to paste into a chat.</p>
+<p className="lead">
+    Take a picture or a short video of Ruimte itself: the whole window, one view or one node. It lands in Downloads and on your clipboard, ready to paste into a
+    chat.
+</p>
 
 <CapturePick />
 
 ## Take a picture or record
 
-Click the capture button in the rail, or press <Shortcut keys="Mod+Shift+R" /> to record and <Shortcut keys="Mod+Shift+S" /> for a picture. Choose **Picture** or **Recording**, then point at what you want. The mark follows the pointer: a node on a canvas, the view under it, or the whole window. Click or press <Shortcut keys="Enter" /> to take it, or <Shortcut keys="Escape" /> to cancel.
+Click the capture button in the rail, or press <Shortcut keys="Mod+Shift+R" /> to record and <Shortcut keys="Mod+Shift+S" /> for a picture. Choose **Picture** or **Recording**, then point at what you want. A mark shows what you are about to take, which is a node on a canvas, the view under the pointer or the whole window. Click or press <Shortcut keys="Enter" /> to take it, or <Shortcut keys="Escape" /> to cancel.
 
 **Take picture…** and **Record…** in a node's menu, and the capture button in a browser node's bar, open the picker with that node already chosen. **Point at something else** lets you choose again.
 
-While a view or a node is recorded, the rail shows a red dot with the time. A small window at the top of the screen shows it too, with a stop button; it never shows in the video. Click either, or press <Shortcut keys="Mod+Shift+R" /> again, to stop.
+While a view or a node is recorded, the rail shows a red dot with the time. A small window at the top of the screen shows the time too, with a stop button, and stays out of the video. To stop, click the dot or that button, or press <Shortcut keys="Mod+Shift+R" /> again. When you record the whole window, the rail shows only a stop button.
 
 ## Where it goes
 
-A finished picture or recording is saved in Downloads, named after what you captured and when, such as `Cart 2026-12-17 at 14.03.22.mp4`. With **Copy when done** on, it is also on the clipboard as a file, so it pastes into Slack, Teams or Telegram as is. The notice that follows has **Show in Finder** and **Save as…**.
+Ruimte saves a finished picture or recording in Downloads, named after what you captured and when, such as `Cart 2026-12-17 at 14.03.22.mp4`. With **Copy when done** on, it is also on the clipboard, a recording as a file and a picture as an image, so you can paste it into Slack, Teams or Telegram. The notice that follows has **Show in Finder** and **Save as…**.
 
-When a file cannot be written, the recording is kept: **Try again** saves it once more, **Discard** lets it go. Closing the window or quitting while a recording runs or waits to be saved asks first, with **Stop and close** and **Discard and close**.
+If Ruimte cannot write the file of a recording, it keeps the recording until you choose **Try again** or **Discard**. If you close the window or quit while a recording runs, the window stays open and you choose **Stop and close** or **Discard and close**. A recording that is not saved yet offers only **Discard and close**.
 
 ## What shows in it
 
-| You point at | What the picture or video shows |
-| --- | --- |
-| The window | All of Ruimte's window, pages in browser nodes included |
-| A view | That view's part of the window |
+| You point at   | What the picture or video shows                             |
+| -------------- | ----------------------------------------------------------- |
+| The window     | All of Ruimte's window, pages in browser nodes included     |
+| A view         | That view's part of the window                              |
 | A browser node | The page itself, at its own size, without what lies over it |
-| Any other node | The node as it is drawn, with whatever lies over it |
+| Any other node | The node as it is drawn, with whatever lies over it         |
 
-A recording keeps its size from start to end. A node that is drawn smaller than its own size on a zoomed out canvas records at its own size, but softer; the picker says so, and zooming in or maximizing the node gives a sharper video. A recording stops by itself when what it records is closed or goes out of sight, after 5 minutes, or when it grows too large to hold, and the notice says why.
+A recording keeps its size from start to end. A node that is drawn smaller than its own size on a zoomed out canvas records at its own size, but softer. The picker warns you, and zooming in or maximizing the node gives a sharper video.
+
+A recording stops by itself when what it records is closed or goes out of sight, after 5 minutes, or when it grows too large. The notice says why.
 
 Recordings have no sound. Set the frames per second, the pointer, the size and **Copy when done** under Settings, Views, Capture.
 

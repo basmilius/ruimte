@@ -2,7 +2,7 @@ import type { CaptureSize } from '@/canvas-model/capture-size';
 
 /*
  * The H.264 settings of a recording, from its size and cadence. A level too low for the size is refused
- * by the encoder (4.2 at 2560 by 1600 in the spike), so the level is picked from the macroblocks a frame
+ * by the encoder (4.2 at 2560 by 1600), so the level is picked from the macroblocks a frame
  * and a second carry, and a higher one is tried when the first is not taken.
  */
 

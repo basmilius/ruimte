@@ -110,7 +110,7 @@ export type FromWorker =
 
 export type PostToRecorder = (message: FromWorker, transfer?: Transferable[]) => void;
 
-// The encoder may hold this many frames before a tick is left out; the spike's deepest queue was 18.
+// The encoder may hold this many frames before a tick is left out; the deepest queue measured was 18.
 export const MAX_ENCODE_QUEUE = 30;
 // A source that gives nothing this long after it opened never will (a hidden page gives no frames).
 export const FIRST_FRAME_TIMEOUT_MS = 5_000;
@@ -274,8 +274,7 @@ class Recording<Frame extends { close(): void }> {
             keyPending ||= tick % keyEvery === 0;
 
             if (encoding.queueSize() >= MAX_ENCODE_QUEUE) {
-                // No made-up motion and no quiet drop in cadence: the frame before shows one tick longer,
-                // and the recorder says how often.
+                // The frame before shows one tick longer, and the recorder says how often.
                 this.stats.repeatedFrames++;
             } else {
                 if (this.dirty) {

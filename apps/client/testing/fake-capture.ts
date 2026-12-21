@@ -21,7 +21,7 @@ export class FakeRecorder implements CaptureRecorder {
     discarded = 0;
 
     /* What the next stop or retry gives: a saved file, or null with the recording left unsaved. */
-    nextSave: SavedCapture | null = { path: '/Users/jorden/Downloads/Main 2026-12-17 at 14.03.22.mp4', copied: true };
+    nextSave: SavedCapture | null = { path: '/Users/person/Downloads/Main 2026-12-17 at 14.03.22.mp4', copied: true };
 
     startError: Error | null = null;
     private state: RecordingState | null = null;
@@ -148,7 +148,7 @@ export function fakeCapture(): FakeCapture {
         under: () => ({ kind: 'window' }),
         rects: new Map([['window', new DOMRect(0, 0, 1280, 800)]]),
         pictures: [],
-        pictureSaved: { path: '/Users/jorden/Downloads/Ruimte 2026-12-17 at 14.03.22.png', copied: true }
+        pictureSaved: { path: '/Users/person/Downloads/Ruimte 2026-12-17 at 14.03.22.png', copied: true }
     };
 
     let lastAim: CaptureAim = { kind: 'window' };
@@ -205,7 +205,7 @@ export function fakeCaptureShell(platform: DesktopBridge['platform'] = 'darwin')
     const files: CaptureFilesBridge = {
         begin: async () => 'write-1',
         write: async () => undefined,
-        end: async () => '/Users/jorden/Downloads/clip.mp4',
+        end: async () => '/Users/person/Downloads/clip.mp4',
         abort: async () => undefined,
         reveal: async (path) => {
             shell.revealed.push(path);

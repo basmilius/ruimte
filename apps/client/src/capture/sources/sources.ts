@@ -221,7 +221,7 @@ async function openWindow(aim: CaptureAim, settings: StreamSettings, env: Source
             // A view is cut to its rectangle: the pages parked over its canvas live outside its element and Element Capture would leave them out.
             const restrict = aim.kind === 'node' && !underTransform(cut.element);
 
-            // Element Capture gives no frames of an element that is no stacking context of its own (`b1`).
+            // Element Capture gives no frames of an element that is no stacking context of its own.
             if (restrict && getComputedStyle(cut.element).isolation !== 'isolate') {
                 const before = cut.element.style.isolation;
                 cut.element.style.isolation = 'isolate';

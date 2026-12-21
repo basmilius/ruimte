@@ -37,7 +37,7 @@ export function scaleOf(scale: CaptureScale, deps: Pick<StreamDeps, 'devicePixel
     return scale === 'screen' ? deps.devicePixelRatio() : 1;
 }
 
-/* The frames a source is asked for: the size the recording will have and twice its cadence (`b1`). */
+/* The frames a source is asked for: the size the recording will have and twice its cadence. */
 export function frameConstraints(cssWidth: number, cssHeight: number, settings: StreamSettings, deps: Pick<StreamDeps, 'devicePixelRatio'>) {
     const size = captureFrameSize(cssWidth, cssHeight, scaleOf(settings.scale, deps));
 

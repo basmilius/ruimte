@@ -30,8 +30,9 @@ export interface PageDistance {
  * would otherwise be drawn.
  *
  * The active page stays live: someone typing in it who zooms out for a moment keeps what they were
- * filling in. So does a page that is being recorded, which Chromium would otherwise give no frames of. Back on the line or closer, a page comes back at once; past it, it goes only once the
- * camera rested there for `FAR_AFTER_MS` with no gesture running.
+ * filling in. So does a page that is being recorded, which Chromium would otherwise give no frames of.
+ * Back on the line or closer, a page comes back at once; past it, it goes only once the camera rested
+ * there for `FAR_AFTER_MS` with no gesture running.
  */
 export function pageFar(page: PageDistance): boolean {
     if (!page.onCanvas || page.maximized || page.active || page.recording || rendersAtZoom(page.distance, page.zoom)) {

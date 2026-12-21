@@ -1521,7 +1521,7 @@
             "showInFolder": "Show in folder",
             "saveAs": "Save as…",
             "unsaved": "Recording not saved",
-            "unsavedHint": "The file could not be written. The recording is kept until you try again or discard it.",
+            "unsavedHint": "Ruimte could not write the file. It keeps the recording until you try again or discard it.",
             "discard": "Discard",
             "pictureFailed": "Could not take the picture",
             "recordFailed": "Could not start the recording",
@@ -1536,21 +1536,21 @@
         },
         "problem": {
             "busy": "Another recording of this window is running or waits to be saved.",
-            "noVideo": "What was chosen gave no picture to record.",
-            "noFrames": "What was chosen drew nothing, so there was nothing to record.",
-            "unsupported": "This desktop app cannot record this. Update Ruimte and try again.",
-            "encoderFailed": "This computer could not encode the video.",
+            "noVideo": "What you chose gave no picture to record.",
+            "noFrames": "What you chose drew nothing, so there was nothing to record.",
+            "unsupported": "This version of the desktop app cannot do this. Update Ruimte and try again.",
+            "encoderFailed": "This computer could not make the video.",
             "timeLimit": "it reached the limit of 5 minutes",
-            "memoryLimit": "it reached the most a recording may hold in memory",
-            "sourceEnded": "what it recorded stopped giving frames",
+            "memoryLimit": "it grew too large",
+            "sourceEnded": "what it recorded gave no picture anymore",
             "sourceGone": "what it recorded was closed",
             "sourceHidden": "what it recorded is no longer on screen",
-            "saveFailed": "The file could not be written into Downloads.",
-            "notOnScreen": "What was chosen is not on screen. Bring it into view and try again.",
+            "saveFailed": "Ruimte could not write the file into Downloads.",
+            "notOnScreen": "What you chose is not on screen. Bring it into view and try again.",
             "refused": "The desktop app did not allow this recording. Try again.",
-            "notDrawn": "macOS did not draw the window. Bring it to the front and try again.",
-            "notKept": "The picture could not be copied or saved.",
-            "notHeld": "This file is no longer held. Use Show in Finder to copy it."
+            "notDrawn": "The window was not drawn. Bring it to the front and try again.",
+            "notKept": "Ruimte could not copy or save the picture.",
+            "notHeld": "Save as only works for the last picture or recording. You can copy this one from Downloads."
         }
     }
 }

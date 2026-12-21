@@ -99,7 +99,12 @@ function nodeBox(canvas: AimCanvas, nodeId: string, cell: Box): Box | null {
         return maximized === nodeId ? cell : null;
     }
 
-    const node = canvas.nodes[nodeId]!;
+    const node = canvas.nodes[nodeId];
+
+    if (node === undefined) {
+        return null;
+    }
+
     const { camera } = canvas;
 
     return {
