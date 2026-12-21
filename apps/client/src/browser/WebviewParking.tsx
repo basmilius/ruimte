@@ -249,6 +249,7 @@ function DesktopWebviewParking() {
                 let far = false;
                 if (shown) {
                     const lens = canvas!.camera;
+
                     // In sight of its cell at all, which is what a recording of the view or the window keeps live.
                     const inSight =
                         maximized === nodeId ||

@@ -9,6 +9,7 @@ import { openCapturePicker } from '@/capture/picker-state';
 export function CapturePageButton({ id, disabled }: { id: string; disabled: boolean }) {
     const { t } = useTranslation('canvas');
     const ability = useCaptureAbility();
+
     if (!ability.photo && !ability.video) {
         return null;
     }
@@ -21,6 +22,7 @@ export function CapturePageButton({ id, disabled }: { id: string; disabled: bool
             disabled={disabled}
             onClick={() => {
                 const aim = aimOfPage(id);
+
                 if (aim !== null) {
                     openCapturePicker(null, aim);
                 }

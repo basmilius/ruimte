@@ -8,8 +8,10 @@ import type { CaptureSize } from '@/canvas-model/capture-size';
 
 interface AvcLevel {
     codec: string;
+
     // Macroblocks per frame and per second the level carries.
     frame: number;
+
     second: number;
 }
 
@@ -38,6 +40,7 @@ export function avcCodecsFor(size: CaptureSize, fps: number): string[] {
     const perFrame = macroblocks(size);
     const found = LEVELS.findIndex((level) => perFrame <= level.frame && perFrame * fps <= level.second);
     const first = found === -1 ? LEVELS.length - 1 : found;
+
     return [...LEVELS.slice(first), ...LEVELS.slice(0, first).reverse()].map((level) => level.codec);
 }
 
@@ -48,6 +51,7 @@ export function bitrateFor(size: CaptureSize, fps: number): number {
 /* Every config worth asking the encoder about, in the order to try them: hardware first. */
 export function encoderConfigs(size: CaptureSize, fps: number): VideoEncoderConfig[] {
     const configs: VideoEncoderConfig[] = [];
+
     for (const hardwareAcceleration of ['prefer-hardware', 'no-preference'] as const) {
         for (const codec of avcCodecsFor(size, fps)) {
             configs.push({
@@ -62,6 +66,7 @@ export function encoderConfigs(size: CaptureSize, fps: number): VideoEncoderConf
             });
         }
     }
+
     return configs;
 }
 
@@ -76,5 +81,6 @@ export async function chooseEncoderConfig(
             return config;
         }
     }
+
     return null;
 }

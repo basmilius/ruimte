@@ -24,6 +24,7 @@ export interface SourceFrame {
 export interface WorkerClock {
     /* Monotonic milliseconds. */
     now(): number;
+
     sleep(ms: number): Promise<void>;
 }
 
@@ -38,20 +39,26 @@ export interface FrameSurface<Frame> {
 
 export interface Encoding<Frame> {
     encode(frame: Frame, keyFrame: boolean): void;
+
     /* Frames handed over and not yet encoded. */
     queueSize(): number;
+
     /* Bytes of encoded chunks so far, which is what the recording holds in memory. */
     encodedBytes(): number;
+
     /* Why the encoder or muxer failed, once it did. */
     failure(): string | null;
+
     /* Flushes the encoder and writes the MP4 with its index in front. */
     finish(): Promise<ArrayBuffer>;
+
     cancel(): void;
 }
 
 export interface RecorderPorts<Frame extends { close(): void }> {
     clock: WorkerClock;
     createSurface(width: number, height: number): FrameSurface<Frame>;
+
     /* Null when no H.264 encoder takes this size and cadence. */
     openEncoding(size: CaptureSize, fps: number): Promise<Encoding<Frame> | null>;
 }
@@ -63,8 +70,10 @@ export type ToWorker =
           type: 'start';
           frames: ReadableStream<SourceFrame>;
           size: CaptureSize;
+
           /* The source as laid out at the start, so the pointer lands on the right pixel. */
           cssWidth: number;
+
           fps: number;
           drawPointer: boolean;
       }
@@ -77,12 +86,16 @@ export type ToWorker =
 export interface RecordingStats {
     /* Frames in the clip, so its length is frames / fps. */
     frames: number;
+
     /* Ticks that encoded nothing because the encoder was behind: the frame before shows longer. */
     repeatedFrames: number;
+
     /* Frames the source gave. */
     sourceFrames: number;
+
     /* Ticks without a new source frame, which a still page has on every tick. */
     staleTicks: number;
+
     /* Ticks that came more than one interval late. */
     lateTicks: number;
 }
@@ -123,6 +136,7 @@ export function fitRect(sourceWidth: number, sourceHeight: number, boxWidth: num
     const scale = Math.min(boxWidth / sourceWidth, boxHeight / sourceHeight);
     const width = Math.min(boxWidth, Math.max(1, Math.round(sourceWidth * scale)));
     const height = Math.min(boxHeight, Math.max(1, Math.round(sourceHeight * scale)));
+
     return { x: Math.floor((boxWidth - width) / 2), y: Math.floor((boxHeight - height) / 2), width, height };
 }
 
@@ -131,7 +145,9 @@ export function fitsShape(frameWidth: number, frameHeight: number, size: Capture
     if (frameWidth <= 0 || frameHeight <= 0) {
         return false;
     }
+
     const want = size.contentWidth / size.contentHeight;
+
     return Math.abs(frameWidth / frameHeight - want) / want <= SHAPE_TOLERANCE;
 }
 
@@ -148,13 +164,17 @@ type Start = Extract<ToWorker, { type: 'start' }>;
 
 class Recording<Frame extends { close(): void }> {
     private latest: SourceFrame | null = null;
+
     /* A frame of another shape, held back until the first of the clip's own shape or `MISFIT_GRACE_MS`. */
     private misfit: { frame: SourceFrame; since: number } | null = null;
+
     private dirty = false;
     private pointer: SourcePointer = { inside: false };
+
     // Source frame pixels per CSS pixel, from the first frame, so a source that changes size mid-clip
     // keeps its pointer on the right spot.
     private framePixelsPerCss: number | null = null;
+
     private stopping = false;
     private cancelled = false;
     private sourceEnded = false;
@@ -185,18 +205,23 @@ class Recording<Frame extends { close(): void }> {
     async run(): Promise<void> {
         const { size, fps } = this.start;
         let encoding: Encoding<Frame> | null;
+
         try {
             encoding = await this.ports.openEncoding(size, fps);
         } catch (error) {
             this.end();
             this.post({ type: 'failed', problem: 'encoder-failed', message: messageOf(error) });
+
             return;
         }
+
         if (encoding === null) {
             this.end();
             this.post({ type: 'failed', problem: 'unsupported', message: `No H.264 encoder takes ${size.width} by ${size.height} at ${fps}` });
+
             return;
         }
+
         const surface = this.ports.createSurface(size.width, size.height);
         surface.context.fillStyle = FRAME_BORDER;
         surface.context.fillRect(0, 0, size.width, size.height);
@@ -206,8 +231,10 @@ class Recording<Frame extends { close(): void }> {
             encoding.cancel();
             this.end();
             this.post(this.cancelled ? { type: 'cancelled' } : { type: 'failed', problem: 'no-frames', message: 'The source gave no frame' });
+
             return;
         }
+
         if (!this.cancelled) {
             this.post({ type: 'firstFrame' });
         }
@@ -219,24 +246,33 @@ class Recording<Frame extends { close(): void }> {
         const startedAt = clock.now();
         let keyPending = true;
         let tick = 0;
+
         while (!this.stopping) {
             const due = startedAt + tick * interval;
             const now = clock.now();
+
             if (now < due) {
                 await clock.sleep(due - now);
+
                 continue;
             }
+
             const failure = encoding.failure();
+
             if (failure !== null) {
                 encoding.cancel();
                 this.end();
                 this.post({ type: 'failed', problem: 'encoder-failed', message: failure });
+
                 return;
             }
+
             if (now - due > interval) {
                 this.stats.lateTicks++;
             }
+
             keyPending ||= tick % keyEvery === 0;
+
             if (encoding.queueSize() >= MAX_ENCODE_QUEUE) {
                 // No made-up motion and no quiet drop in cadence: the frame before shows one tick longer,
                 // and the recorder says how often.
@@ -247,17 +283,22 @@ class Recording<Frame extends { close(): void }> {
                 } else {
                     this.stats.staleTicks++;
                 }
+
                 const timestamp = tickTimestamp(tick, fps);
                 const frame = surface.snapshot(timestamp, tickTimestamp(tick + 1, fps) - timestamp);
+
                 try {
                     encoding.encode(frame, keyPending);
                 } finally {
                     frame.close();
                 }
+
                 keyPending = false;
             }
+
             tick++;
             this.stats.frames = tick;
+
             if (tick % progressEvery === 0) {
                 this.post({ type: 'progress', frames: tick, bytes: encoding.encodedBytes(), repeatedFrames: this.stats.repeatedFrames });
             }
@@ -267,8 +308,10 @@ class Recording<Frame extends { close(): void }> {
             encoding.cancel();
             this.end();
             this.post({ type: 'cancelled' });
+
             return;
         }
+
         try {
             const file = await encoding.finish();
             this.end();
@@ -282,27 +325,35 @@ class Recording<Frame extends { close(): void }> {
     private async read(): Promise<void> {
         const reader = this.start.frames.getReader();
         this.reader = reader;
+
         try {
             while (true) {
                 const { value, done } = await reader.read();
+
                 if (done) {
                     break;
                 }
+
                 this.stats.sourceFrames++;
+
                 if (this.latest === null && !fitsShape(value.displayWidth, value.displayHeight, this.start.size)) {
                     const since = this.misfit?.since ?? this.ports.clock.now();
                     this.misfit?.frame.close();
                     this.misfit = { frame: value, since };
+
                     if (this.stopping) {
                         break;
                     }
+
                     continue;
                 }
+
                 this.misfit?.frame.close();
                 this.misfit = null;
                 this.latest?.close();
                 this.latest = value;
                 this.dirty = true;
+
                 if (this.stopping) {
                     break;
                 }
@@ -310,6 +361,7 @@ class Recording<Frame extends { close(): void }> {
         } catch {
             // A source that errors has ended; what it gave so far stays in the clip.
         }
+
         if (!this.stopping) {
             this.sourceEnded = true;
             this.post({ type: 'sourceEnded' });
@@ -319,36 +371,46 @@ class Recording<Frame extends { close(): void }> {
     private async firstFrame(): Promise<boolean> {
         const clock = this.ports.clock;
         const opened = clock.now();
+
         while (this.latest === null) {
             // A source of another shape than measured still records, between borders, once it kept that shape.
             if (this.misfit !== null && clock.now() - this.misfit.since >= MISFIT_GRACE_MS) {
                 this.latest = this.misfit.frame;
                 this.misfit = null;
                 this.dirty = true;
+
                 break;
             }
+
             if (this.stopping || this.sourceEnded || clock.now() - opened >= FIRST_FRAME_TIMEOUT_MS) {
                 return false;
             }
+
             await clock.sleep(FIRST_FRAME_POLL_MS);
         }
+
         return !this.stopping;
     }
 
     private paint(surface: FrameSurface<Frame>): void {
         this.dirty = false;
         const frame = this.latest;
+
         if (frame === null) {
             return;
         }
+
         const { size, cssWidth, drawPointer: drawsPointer } = this.start;
         const fit = fitRect(frame.displayWidth, frame.displayHeight, size.contentWidth, size.contentHeight);
+
         if (fit.x !== 0 || fit.y !== 0 || fit.width !== size.width || fit.height !== size.height) {
             surface.context.fillStyle = FRAME_BORDER;
             surface.context.fillRect(0, 0, size.width, size.height);
         }
+
         surface.drawFrame(frame, fit.x, fit.y, fit.width, fit.height);
         this.framePixelsPerCss ??= frame.displayWidth / Math.max(1, cssWidth);
+
         if (drawsPointer && this.pointer.inside) {
             // Frame pixels of the clip per CSS pixel of the source as it is now.
             const scale = (fit.width / frame.displayWidth) * this.framePixelsPerCss;
@@ -372,6 +434,7 @@ class Recording<Frame extends { close(): void }> {
  */
 export function serveRecorder<Frame extends { close(): void }>(ports: RecorderPorts<Frame>, post: PostToRecorder): (message: ToWorker) => void {
     let recording: Recording<Frame> | null = null;
+
     return (message) => {
         switch (message.type) {
             case 'start':
@@ -379,15 +442,19 @@ export function serveRecorder<Frame extends { close(): void }>(ports: RecorderPo
                     recording = new Recording(message, ports, post);
                     void recording.run();
                 }
+
                 return;
             case 'pointer':
                 recording?.setPointer(message.pointer);
+
                 return;
             case 'stop':
                 recording?.stop(false);
+
                 return;
             case 'cancel':
                 recording?.stop(true);
+
                 return;
         }
     };

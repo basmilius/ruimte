@@ -9,6 +9,7 @@ export type PageCaptureKind = 'photo' | 'video';
 export interface PageCapture {
     /* What this window can take of a page now. */
     ability(): { photo: boolean; video: boolean };
+
     /* Opens the picker with the page of this node or view already chosen. */
     open(kind: PageCaptureKind, pageId: string): void;
 }

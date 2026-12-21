@@ -11,16 +11,20 @@ import { desktop } from '@/desktop/bridge';
  */
 export function startCaptureControls(): () => void {
     let detach: (() => void) | null = null;
+
     const attach = (): void => {
         detach?.();
         detach = null;
         const services = captureServices();
+
         if (services !== null) {
             detach = followRecorder(services);
         }
     };
+
     attach();
     const unsubscribe = subscribeCaptureServices(attach);
+
     return () => {
         unsubscribe();
         detach?.();
@@ -36,14 +40,18 @@ function followRecorder(services: CaptureServices): () => void {
     const follow = (): void => {
         const state = recorder.current();
         const next = state?.phase === 'recording' && state.startedAt !== null ? `${state.startedAt}\n${state.label}` : null;
+
         if (next !== shown) {
             shown = next;
+
             bridge?.showCaptureControls?.(
                 state !== null && next !== null && state.startedAt !== null ? { startedAt: state.startedAt, label: state.label } : null
             );
         }
+
         const was = phase;
         phase = state?.phase ?? null;
+
         // Our own stop says an unsaved recording itself; one that ended on its own is said here.
         if (phase === 'unsaved' && was === 'saving' && !settling()) {
             showUnsaved(recorder, output);
@@ -56,17 +64,20 @@ function followRecorder(services: CaptureServices): () => void {
             showCloseHeld(recorder, () => window.close());
         }
     };
+
     window.addEventListener('beforeunload', onLeave);
 
     follow();
     const unsubscribe = recorder.subscribe(follow);
     const offStop = bridge?.onCaptureControlsStop?.(() => void stopCapture());
     const offFinished = recorder.onFinished(finished);
+
     return () => {
         unsubscribe();
         window.removeEventListener('beforeunload', onLeave);
         offStop?.();
         offFinished();
+
         if (shown !== null) {
             bridge?.showCaptureControls?.(null);
         }
@@ -87,17 +98,20 @@ export function useRecording(): RecordingState | null {
     const recorder = services?.recorder;
     const subscribe = recorder === undefined ? noSubscribe : (listener: () => void) => recorder.subscribe(listener);
     const current = recorder === undefined ? noState : () => recorder.current();
+
     return useSyncExternalStore(subscribe, current, current);
 }
 
 /* Hears every change of the recording of this window, also once the services arrive, for the native menu. */
 export function subscribeRecording(listener: () => void): () => void {
     let detach = captureServices()?.recorder.subscribe(listener) ?? null;
+
     const unsubscribe = subscribeCaptureServices(() => {
         detach?.();
         detach = captureServices()?.recorder.subscribe(listener) ?? null;
         listener();
     });
+
     return () => {
         unsubscribe();
         detach?.();

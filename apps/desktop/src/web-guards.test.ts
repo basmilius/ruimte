@@ -102,6 +102,7 @@ describe('allowAppPermission', () => {
         expect(main('media', ['video'], true)).toBe(false);
         expect(main('media', ['audio', 'video'], true)).toBe(false);
         expect(main('media', [], true)).toBe(false);
+
         for (const permission of ['geolocation', 'openExternal', 'hid', 'usb', 'serial', 'midi', 'pointerLock', 'fileSystem', 'unknown']) {
             expect(main(permission, [], true)).toBe(false);
         }

@@ -23,10 +23,13 @@ interface GuestsOptions {
 interface PageCapture {
     /* Whether this page's window holds a grant it has not used, for Electron's permission check. */
     armed(page: Electron.WebContents | null): boolean;
+
     /* The answer to a window's `getDisplayMedia()`: the target of its grant, once, or nothing. */
     answer(request: Electron.DisplayMediaRequestHandlerHandlerRequest): Electron.Streams | null;
+
     /* The session answers `getDisplayMedia()` itself from here on; before it, nothing is armed. */
     useDisplayMedia(): void;
+
     /* A window navigated or closed. */
     drop(windowId: number): void;
 }
@@ -283,9 +286,11 @@ function installPageCapture(ipc: DesktopIpc, options: GuestsOptions): PageCaptur
     const startPointer = (windowId: number, target: CaptureTarget): void => {
         const window = BrowserWindow.fromId(windowId);
         const guest = target.kind === 'guest' ? webContents.fromId(target.webContentsId) : undefined;
+
         if (!window || !guest || guest.isDestroyed()) {
             return;
         }
+
         const track = new PointerTrack(
             guest.id,
             (sample) => {
@@ -295,15 +300,19 @@ function installPageCapture(ipc: DesktopIpc, options: GuestsOptions): PageCaptur
             },
             (run) => {
                 const timer = setTimeout(run, POINTER_SAMPLE_MS);
+
                 return () => clearTimeout(timer);
             }
         );
+
         const onInput = (_event: Electron.Event, input: Electron.InputEvent): void => track.input(input as Electron.MouseInputEvent);
         const onCursor = (_event: Electron.Event, type: string): void => track.cursor(type);
         guest.on('input-event', onInput);
         guest.on('cursor-changed', onCursor);
+
         pointers.set(windowId, () => {
             track.stop();
+
             if (!guest.isDestroyed()) {
                 guest.off('input-event', onInput);
                 guest.off('cursor-changed', onCursor);
@@ -331,24 +340,30 @@ function installPageCapture(ipc: DesktopIpc, options: GuestsOptions): PageCaptur
     ipc.handle('capture:arm', (event, value: unknown): CaptureGrant | null => {
         const window = askingWindow(ipc, event);
         const target = parseCaptureTarget(value);
+
         if (window === null || target === null) {
             return null;
         }
+
         const guest = target.kind === 'guest' ? recordableGuest(window, target.webContentsId) : null;
+
         if (target.kind === 'guest' && guest === null) {
             return null;
         }
+
         if (guest !== null && !watched.has(guest)) {
             watched.add(guest);
             const guestId = guest.id;
             guest.once('destroyed', () => grants.dropGuest(guestId));
         }
+
         return displayMedia ? { route: 'display-media', expiresInMs: grants.arm(window.id, target) } : null;
     });
 
     ipc.on('capture:end', (event, value: unknown) => {
         const window = askingWindow(ipc, event);
         const target = parseCaptureTarget(value);
+
         if (window !== null && target !== null) {
             grants.end(window.id, target);
         }
@@ -358,6 +373,7 @@ function installPageCapture(ipc: DesktopIpc, options: GuestsOptions): PageCaptur
     ipc.handle('capture:window', async (event, value?: unknown) => {
         const window = askingWindow(ipc, event);
         const rect = value === undefined ? undefined : parseCaptureRect(value);
+
         if (window === null || rect === null) {
             return null;
         }
@@ -376,21 +392,29 @@ function installPageCapture(ipc: DesktopIpc, options: GuestsOptions): PageCaptur
             const frame = request.frame;
             const page = frame === null || frame.parent !== null ? undefined : webContents.fromFrame(frame);
             const window = page === undefined || page.isDestroyed() ? null : options.windowOfPage(page);
+
             if (!request.videoRequested || window === null || window.webContents !== page || frame !== page.mainFrame) {
                 return null;
             }
+
             const target = grants.take(window.id);
+
             if (target === null) {
                 return null;
             }
+
             if (target.kind === 'window') {
                 return { video: page.mainFrame };
             }
+
             const guest = recordableGuest(window, target.webContentsId);
+
             if (guest === null) {
                 grants.end(window.id, target);
+
                 return null;
             }
+
             return { video: guest.mainFrame };
         },
         useDisplayMedia: () => {

@@ -25,6 +25,7 @@ describe('the size of a recording', () => {
         expect(size.contentWidth).toBe(3840);
         expect(size.contentHeight).toBe(2025);
         expect(size).toMatchObject({ width: 3840, height: 2026 });
+
         for (const [width, height] of [
             [2560, 1600],
             [5120, 1440],

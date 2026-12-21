@@ -21,12 +21,17 @@ interface Camera {
 export interface PagePlace {
     /* The page's corner in the node, in canvas units, which the holes for nodes on top are measured from. */
     pageLeft: number;
+
     pageTop: number;
+
     /* Where the host goes in the cell, the camera applied. */
     left: number;
+
     top: number;
+
     /* The page as laid out, before the camera's scale: what the guest renders at and a recording is sized from. */
     width: number;
+
     height: number;
 }
 
@@ -37,6 +42,7 @@ export interface PagePlace {
 export function canvasPagePlace(node: NodeBox, camera: Camera): PagePlace {
     const pageLeft = node.x + NODE_BORDER_PX;
     const pageTop = node.y + NODE_BORDER_PX + GROUP_HEADER_PX + TOOLBAR_PX;
+
     return {
         pageLeft,
         pageTop,

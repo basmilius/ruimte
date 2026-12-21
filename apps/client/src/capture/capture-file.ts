@@ -10,5 +10,6 @@ function pad(value: number): string {
 export function captureFileName(title: string, at: Date, extension: 'png' | 'mp4'): string {
     const day = `${at.getFullYear()}-${pad(at.getMonth() + 1)}-${pad(at.getDate())}`;
     const time = `${pad(at.getHours())}.${pad(at.getMinutes())}.${pad(at.getSeconds())}`;
+
     return `${title.replace(/[/\\:]/g, '-')} ${day} at ${time}.${extension}`;
 }

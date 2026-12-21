@@ -131,6 +131,7 @@ describe('the capture button in the rail', () => {
         expect(capture.recorder.starts[0]!.aim).toEqual(NOTE_AIM);
         expect(capture.recorder.starts[0]!.label).toBe('Node note-1');
         expect(capture.recorder.starts[0]!.settings).toEqual({ fps: 30, pointer: true, scale: 'screen', copyAfter: true });
+
         await until(() => railButton('Starting recording') !== null);
 
         await act(async () => capture.recorder.begin(NOW.getTime() - 65_000));
@@ -159,6 +160,7 @@ describe('the capture button in the rail', () => {
         await clickOn(buttonWithText('Start recording'));
         await until(() => capture.recorder.starts.length === 1);
         expect(capture.recorder.starts[0]!.aim).toEqual({ kind: 'window' });
+
         await act(async () => capture.recorder.begin(NOW.getTime()));
         await until(() => railButton('Stop recording') !== null);
         expect(document.querySelector('button[aria-label^="Recording "]')).toBeNull();
@@ -215,6 +217,7 @@ describe('the capture button in the rail', () => {
 
     test('a close the recording held says so, and Stop and close or Discard and close let the window go', async () => {
         const close = spyOn(window, 'close').mockImplementation(() => undefined);
+
         try {
             await open();
             await openPicker();
@@ -232,9 +235,11 @@ describe('the capture button in the rail', () => {
             expect(everything()).toContain('Recording copied');
 
             await act(async () => useToasts.setState({ toasts: [] }));
+
             await act(async () =>
                 capture.recorder.start(NOTE_AIM, 'Plan', async () => Promise.reject(new Error('unused')), capture.recorder.starts[0]!.settings)
             );
+
             await act(async () => window.dispatchEvent(new Event('beforeunload', { cancelable: true })));
             await until(() => buttonWithText('Discard and close') !== null);
             await clickOn(buttonWithText('Discard and close'));
@@ -267,6 +272,7 @@ describe('a picture', () => {
         await act(async () => picker()!.click());
         await until(() => capture.pictures.length === 1);
         expect(capture.pictures[0]).toEqual({ aim: NOTE_AIM, label: 'Node note-1', copy: true });
+
         await until(() => everything().includes('Picture copied'));
 
         await act(async () => useSettings.getState().update({ captureCopyAfter: false }));
@@ -275,6 +281,7 @@ describe('a picture', () => {
         await pressKey(picker()!, 'Enter');
         await until(() => capture.pictures.length === 2);
         expect(capture.pictures[1]!.copy).toBe(false);
+
         await until(() => everything().includes('Picture saved'));
     });
 
@@ -282,6 +289,7 @@ describe('a picture', () => {
         capture.services.sources.pictureOf = async () => {
             throw new Error("Error invoking remote method 'capture:window': UnknownVizError");
         };
+
         await open();
         await openPicker();
         await act(async () => useCapturePicker.getState().setKind('photo'));
@@ -318,6 +326,7 @@ describe('a shortcut', () => {
         capture.under = () => ({ kind: 'window' });
         await pointAt(900, 700);
         expect(mark()!.style.width).toBe('200px');
+
         await clickOn(buttonWithText('Point at something else'));
         await pointAt(900, 700);
         await until(() => mark()!.style.width === '1280px');
@@ -336,6 +345,7 @@ describe('a shortcut', () => {
         await pressKey(document.body, 'R', { ...mod(), shiftKey: true });
         await until(() => picker() !== null);
         expect(useCapturePicker.getState().kind).toBe('video');
+
         await pressKey(picker()!, 'Enter');
         await until(() => capture.recorder.starts.length === 1);
         await act(async () => capture.recorder.begin(NOW.getTime()));

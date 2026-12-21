@@ -25,6 +25,7 @@ export function installCapture(): void {
         ability: () => ({ photo: canTakePictures(), video: canRecord() }),
         open: (kind, pageId) => {
             const aim = aimOfPage(pageId);
+
             if (aim !== null) {
                 openCapturePicker(kind, aim);
             }
@@ -40,5 +41,6 @@ export function installCaptureServices(): void {
     if (IS_STATION || desktop() === null) {
         return;
     }
+
     provideCaptureServices({ recorder: captureRecorder(), sources: liveSources, output: captureOutput() });
 }

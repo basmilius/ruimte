@@ -23,9 +23,11 @@ interface Pointed {
 
 function point(aim: CaptureAim): Pointed | null {
     const sources = captureServices()?.sources;
+
     if (sources === undefined) {
         return null;
     }
+
     return { aim, rect: sources.aimRect(aim), label: sources.labelOf(aim) };
 }
 
@@ -36,9 +38,11 @@ function point(aim: CaptureAim): Pointed | null {
  */
 export function CapturePicker() {
     const open = useCapturePicker((s) => s.open);
+
     if (!open) {
         return null;
     }
+
     return <PickerOverlay />;
 }
 
@@ -62,14 +66,18 @@ function PickerOverlay() {
         if (!pointing) {
             return;
         }
+
         const aim = captureServices()?.sources.aimAtPoint(event.clientX, event.clientY) ?? null;
+
         if (aim === null) {
             return;
         }
+
         if (pointed !== null && sameAim(aim, pointed.aim)) {
             // The same target can still move under the mouse, such as a node while the canvas settles.
             return;
         }
+
         setPointed(point(aim));
     };
 
@@ -84,6 +92,7 @@ function PickerOverlay() {
     // transform (`b1`), so what lies over it shows; a browser node's page is taken on its own.
     const covered = pointed !== null && pointed.aim.kind === 'node' && !aimIsPage(pointed.aim);
     const rect = pointed?.rect ?? null;
+
     const kinds = [
         ...(ability.photo ? [{ id: 'photo' as const, label: t('capture.picker.photo'), icon: Camera }] : []),
         ...(ability.video ? [{ id: 'video' as const, label: t('capture.picker.video'), icon: Video }] : [])

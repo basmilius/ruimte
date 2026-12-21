@@ -100,6 +100,7 @@ function startCapture(): Promise<unknown> | null {
     if (IS_STATION || desktop() === null) {
         return null;
     }
+
     return import('@/capture/install')
         .then(({ installCaptureServices }) => installCaptureServices())
         .catch((error: unknown) => console.warn('[capture] the recorder did not load', error));

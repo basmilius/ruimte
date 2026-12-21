@@ -148,6 +148,7 @@ export function buildBrowserMenu(input: BrowserMenuInput): BrowserMenuItem[][] {
               ]
             : [])
     ];
+
     if (capture.length > 0) {
         groups.push(capture);
     }

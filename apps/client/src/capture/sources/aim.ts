@@ -29,11 +29,14 @@ type AimCanvas = Pick<CanvasState, 'nodes' | 'order' | 'hidden' | 'maximizedId' 
 /* What the aim reads of the window, so a test can lay one out without a DOM. */
 export interface AimWorld {
     windowSize(): { width: number; height: number };
+
     /* The views in front of each cell, with where the cell's body stands in the window. */
     cells(): { viewId: string; box: Box }[];
+
     canvas(viewId: string): AimCanvas | null;
     view(viewId: string): ProjectView | undefined;
     projectName(): string | null;
+
     /* The title the page of a browser node or view shows, and whether its load failed. */
     page(id: string): { title: string; failed: boolean } | undefined;
 }
@@ -42,12 +45,16 @@ export const liveWorld: AimWorld = {
     windowSize: () => ({ width: window.innerWidth, height: window.innerHeight }),
     cells: () => {
         const { layout } = useDocument.getState();
+
         return (layout === null ? [] : shownViewIdsIn(layout)).flatMap((viewId) => {
             const element = cellElement(viewId);
+
             if (element === null) {
                 return [];
             }
+
             const rect = element.getBoundingClientRect();
+
             return [{ viewId, box: { x: rect.left, y: rect.top, width: rect.width, height: rect.height } }];
         });
     },
@@ -56,6 +63,7 @@ export const liveWorld: AimWorld = {
     projectName: () => useProject.getState().current?.name ?? null,
     page: (id) => {
         const row = useBrowser.getState().byKey[endpointKey(currentEndpointId(), id)];
+
         return row === undefined ? undefined : { title: row.title, failed: row.error !== null && row.error !== undefined };
     }
 };
@@ -69,6 +77,7 @@ export function intersect(first: Box, second: Box): Box | null {
     const y = Math.max(first.y, second.y);
     const right = Math.min(first.x + first.width, second.x + second.width);
     const bottom = Math.min(first.y + first.height, second.y + second.height);
+
     return right > x && bottom > y ? { x, y, width: right - x, height: bottom - y } : null;
 }
 
@@ -78,17 +87,21 @@ export function intersect(first: Box, second: Box): Box | null {
  */
 function aimable(canvas: AimCanvas, nodeId: string): boolean {
     const node = canvas.nodes[nodeId];
+
     return node !== undefined && node.kind !== 'group' && node.collapsed !== true && !canvas.hidden.has(nodeId);
 }
 
 /* Where a node is drawn in the window, the camera applied; a maximized node fills its cell. */
 function nodeBox(canvas: AimCanvas, nodeId: string, cell: Box): Box | null {
     const maximized = maximizedNodeOf(canvas);
+
     if (maximized !== null) {
         return maximized === nodeId ? cell : null;
     }
+
     const node = canvas.nodes[nodeId]!;
     const { camera } = canvas;
+
     return {
         x: cell.x + camera.x + node.x * camera.zoom,
         y: cell.y + camera.y + node.y * camera.zoom,
@@ -100,31 +113,40 @@ function nodeBox(canvas: AimCanvas, nodeId: string, cell: Box): Box | null {
 /* The node at a point of a cell, the one painted on top first. */
 function nodeAt(canvas: AimCanvas, cell: Box, x: number, y: number): string | null {
     const maximized = maximizedNodeOf(canvas);
+
     if (maximized !== null) {
         return aimable(canvas, maximized) ? maximized : null;
     }
+
     const stacking = stackingOrder(canvas.nodes, canvas.order);
     let best: string | null = null;
+
     for (const id of canvas.order) {
         if (!aimable(canvas, id)) {
             continue;
         }
+
         const box = nodeBox(canvas, id, cell);
+
         if (box !== null && contains(box, x, y) && (best === null || (stacking[id] ?? 0) > (stacking[best] ?? 0))) {
             best = id;
         }
     }
+
     return best;
 }
 
 /* What lies under a point of the window: a node on a canvas, else the view of the cell, else the window. */
 export function aimAtPoint(x: number, y: number, world: AimWorld = liveWorld): CaptureAim {
     const cell = world.cells().find((candidate) => contains(candidate.box, x, y));
+
     if (cell === undefined) {
         return { kind: 'window' };
     }
+
     const canvas = world.canvas(cell.viewId);
     const nodeId = canvas === null ? null : nodeAt(canvas, cell.box, x, y);
+
     return nodeId === null ? { kind: 'view', viewId: cell.viewId } : { kind: 'node', viewId: cell.viewId, nodeId };
 }
 
@@ -135,27 +157,36 @@ export function aimAtPoint(x: number, y: number, world: AimWorld = liveWorld): C
 export function aimBox(aim: CaptureAim, world: AimWorld = liveWorld): Box | null {
     const { width, height } = world.windowSize();
     const whole = { x: 0, y: 0, width, height };
+
     if (aim.kind === 'window') {
         return whole;
     }
+
     const cell = world.cells().find((candidate) => candidate.viewId === aim.viewId);
+
     if (cell === undefined) {
         return null;
     }
+
     if (aim.kind === 'view') {
         return intersect(cell.box, whole);
     }
+
     const canvas = world.canvas(aim.viewId);
+
     if (canvas === null || !aimable(canvas, aim.nodeId)) {
         return null;
     }
+
     const box = nodeBox(canvas, aim.nodeId, cell.box);
+
     return box === null ? null : intersect(box, intersect(cell.box, whole) ?? cell.box);
 }
 
 /* The marking in the picker. */
 export function aimRect(aim: CaptureAim, world: AimWorld = liveWorld): DOMRect | null {
     const box = aimBox(aim, world);
+
     return box === null ? null : new DOMRect(box.x, box.y, box.width, box.height);
 }
 
@@ -163,7 +194,9 @@ function viewLabel(view: ProjectView, world: AimWorld): string {
     if (view.kind !== 'browser') {
         return view.name ?? 'Ruimte';
     }
+
     const page = world.page(view.id);
+
     return browserDisplayTitle(view.name ?? '', 'titleSource' in view ? view.titleSource : undefined, page?.title, page?.failed);
 }
 
@@ -172,20 +205,28 @@ export function labelOf(aim: CaptureAim, world: AimWorld = liveWorld): string {
     if (aim.kind === 'window') {
         return world.projectName() ?? 'Ruimte';
     }
+
     const view = world.view(aim.viewId);
+
     if (aim.kind === 'view') {
         return view === undefined ? 'Ruimte' : viewLabel(view, world);
     }
+
     const node = world.canvas(aim.viewId)?.nodes[aim.nodeId];
+
     if (node === undefined) {
         return view === undefined ? 'Ruimte' : viewLabel(view, world);
     }
+
     if (node.kind === 'browser') {
         const page = world.page(node.id);
+
         return browserDisplayTitle(node.title, node.titleSource, page?.title, page?.failed);
     }
+
     if (node.title.trim() !== '') {
         return node.title;
     }
+
     return node.kind === 'unknown' ? 'Ruimte' : DEFAULT_TITLES[node.kind];
 }

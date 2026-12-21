@@ -10,9 +10,12 @@ export const CAPTURE_MAX_AREA = 3840 * 2160;
 export interface CaptureSize {
     /* The encoded frame, both sides even. */
     width: number;
+
     height: number;
+
     /* Where the source is drawn in that frame, from the top left; the rest is padding. */
     contentWidth: number;
+
     contentHeight: number;
 }
 
@@ -21,10 +24,12 @@ export function captureFrameSize(cssWidth: number, cssHeight: number, scale: num
     let contentWidth = Math.max(1, Math.round(cssWidth * scale));
     let contentHeight = Math.max(1, Math.round(cssHeight * scale));
     const factor = Math.min(1, CAPTURE_MAX_LONG_SIDE / Math.max(contentWidth, contentHeight), Math.sqrt(CAPTURE_MAX_AREA / (contentWidth * contentHeight)));
+
     if (factor < 1) {
         contentWidth = Math.max(1, Math.floor(contentWidth * factor));
         contentHeight = Math.max(1, Math.floor(contentHeight * factor));
     }
+
     return {
         width: contentWidth + (contentWidth % 2),
         height: contentHeight + (contentHeight % 2),

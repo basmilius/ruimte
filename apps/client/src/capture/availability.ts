@@ -27,11 +27,13 @@ export function canPicture(aim: CaptureAim, isPage: boolean): boolean {
     if (captureServices() === null) {
         return false;
     }
+
     return shellPicturesWindow() || (aim.kind === 'node' && isPage && shellPicturesPages());
 }
 
 export function canRecord(): boolean {
     const bridge = desktop();
+
     return (
         !IS_STATION &&
         captureServices() !== null &&
@@ -58,9 +60,11 @@ let known: CaptureAbility = NONE;
 function ability(): CaptureAbility {
     const photo = canTakePictures();
     const video = canRecord();
+
     if (photo !== known.photo || video !== known.video) {
         known = { photo, video };
     }
+
     return known;
 }
 

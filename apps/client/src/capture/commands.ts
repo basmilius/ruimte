@@ -7,8 +7,10 @@ import { defineBehaviors, takeKey, type KeyPress } from '@/commands/behavior';
 function record(): void {
     if (isRecording()) {
         void stopCapture();
+
         return;
     }
+
     openCapturePicker('video');
 }
 
@@ -18,6 +20,7 @@ function captureKey(kind: CaptureKind, run: () => void): (press: KeyPress) => bo
         if (!canCapture(kind) && !(kind === 'video' && isRecording())) {
             return false;
         }
+
         return takeKey(press, run);
     };
 }

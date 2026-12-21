@@ -94,10 +94,13 @@ export class PageSnapshots {
     private stillFar: (key: string) => boolean = () => true;
     /* Recordings holding a page live, by page and by view, each counted so two never let go of each other's. */
     private readonly pageHolds = new Map<string, number>();
+
     private readonly viewHolds = new Map<string, number>();
     private readonly holdListeners = new Set<() => void>();
+
     /* Each page the layer drew in its last pass and how large, or null while it is not drawn. */
     private readonly drawnPages = new Map<string, PageSize | null>();
+
     private readonly drawnListeners = new Set<() => void>();
 
     constructor(deps: SnapshotDeps) {
@@ -188,6 +191,7 @@ export class PageSnapshots {
 
     subscribeHolds(listener: () => void): () => void {
         this.holdListeners.add(listener);
+
         return () => {
             this.holdListeners.delete(listener);
         };
@@ -196,9 +200,11 @@ export class PageSnapshots {
     /* The layer says what it drew: the page's size before the camera, or null while it is hidden for any reason. */
     placed(key: string, size: PageSize | null): void {
         const before = this.drawnPages.get(key);
+
         if (before !== undefined && (before === size || (before !== null && size !== null && before.width === size.width && before.height === size.height))) {
             return;
         }
+
         this.drawnPages.set(key, size);
         this.tellDrawn();
     }
@@ -215,6 +221,7 @@ export class PageSnapshots {
 
     subscribeDrawn(listener: () => void): () => void {
         this.drawnListeners.add(listener);
+
         return () => {
             this.drawnListeners.delete(listener);
         };
@@ -228,19 +235,24 @@ export class PageSnapshots {
      */
     async live(key: string, signal: AbortSignal): Promise<() => void> {
         const release = this.holdPage(key);
+
         try {
             await this.untilDrawn(key, signal);
             // A window macOS does not draw (behind others, on another Space) runs no frame at all, so this is bounded too.
             await this.atMost(this.deps.drawn(), LIVE_DEADLINE_MS);
+
             if (signal.aborted) {
                 throw signal.reason ?? new Error('aborted');
             }
+
             if (this.sizeOf(key) === null) {
                 throw new Error('page-hidden');
             }
+
             return release;
         } catch (error) {
             release();
+
             throw error;
         }
     }
@@ -279,17 +291,21 @@ export class PageSnapshots {
         holds.set(id, (holds.get(id) ?? 0) + 1);
         this.tellHolds();
         let held = true;
+
         return () => {
             if (!held) {
                 return;
             }
+
             held = false;
             const count = (holds.get(id) ?? 1) - 1;
+
             if (count > 0) {
                 holds.set(id, count);
             } else {
                 holds.delete(id);
             }
+
             this.tellHolds();
         };
     }
@@ -309,6 +325,7 @@ export class PageSnapshots {
     private atMost(wait: Promise<void>, ms: number): Promise<void> {
         return new Promise((resolve) => {
             const timer = this.deps.setTimer(resolve, ms);
+
             void wait.finally(() => {
                 this.deps.clearTimer(timer);
                 resolve();
@@ -319,34 +336,44 @@ export class PageSnapshots {
     private untilDrawn(key: string, signal: AbortSignal): Promise<void> {
         return new Promise((resolve, reject) => {
             let timer: unknown = null;
+
             const finish = (error: unknown): void => {
                 off();
                 signal.removeEventListener('abort', aborted);
+
                 if (timer !== null) {
                     this.deps.clearTimer(timer);
                 }
+
                 if (error === null) {
                     resolve();
                 } else {
                     reject(error);
                 }
             };
+
             const check = (): void => {
                 if (this.sizeOf(key) !== null) {
                     finish(null);
                 }
             };
+
             const aborted = (): void => finish(signal.reason ?? new Error('aborted'));
             const off = this.subscribeDrawn(check);
+
             if (signal.aborted) {
                 aborted();
+
                 return;
             }
+
             signal.addEventListener('abort', aborted);
+
             timer = this.deps.setTimer(() => {
                 timer = null;
                 finish(new Error('page-not-drawn'));
             }, LIVE_DEADLINE_MS);
+
             check();
         });
     }

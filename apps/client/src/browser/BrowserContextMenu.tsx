@@ -113,6 +113,7 @@ export function BrowserContextMenu() {
                 if (current.key !== null) {
                     pageCapture()?.open(action.capture, splitKey(current.key).id);
                 }
+
                 return;
         }
     };

@@ -5,8 +5,10 @@ export interface FakeFiles extends CaptureFilesBridge {
     pieces: number[];
     ended: string[];
     aborted: string[];
+
     /* Pieces handed over as a view of a larger buffer, which would carry all of it across to the shell. */
     viewPieces: number;
+
     written(): Uint8Array;
 }
 
@@ -14,6 +16,7 @@ export interface FakeFiles extends CaptureFilesBridge {
 export function fakeFiles(options: { failWrite?: number; failBegin?: boolean } = {}): FakeFiles {
     const chunks: Uint8Array[] = [];
     let writes = 0;
+
     const files: FakeFiles = {
         begun: [],
         pieces: [],
@@ -23,31 +26,38 @@ export function fakeFiles(options: { failWrite?: number; failBegin?: boolean } =
         written: () => {
             const all = new Uint8Array(chunks.reduce((total, chunk) => total + chunk.byteLength, 0));
             let offset = 0;
+
             for (const chunk of chunks) {
                 all.set(chunk, offset);
                 offset += chunk.byteLength;
             }
+
             return all;
         },
         begin: async (name, mime) => {
             if (options.failBegin) {
                 throw new Error('Downloads is not writable');
             }
+
             files.begun.push({ name, mime });
+
             return `write-${files.begun.length}`;
         },
         write: async (_id, bytes) => {
             if (writes++ === options.failWrite) {
                 throw new Error('Disk full');
             }
+
             if (bytes.byteOffset !== 0 || bytes.buffer.byteLength !== bytes.byteLength) {
                 files.viewPieces++;
             }
+
             files.pieces.push(bytes.byteLength);
             chunks.push(bytes);
         },
         end: async (id) => {
             files.ended.push(id);
+
             return `/Users/person/Downloads/${files.begun.at(-1)?.name}`;
         },
         abort: async (id) => {
@@ -55,5 +65,6 @@ export function fakeFiles(options: { failWrite?: number; failBegin?: boolean } =
         },
         reveal: async () => true
     };
+
     return files;
 }

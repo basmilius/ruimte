@@ -20,10 +20,13 @@ export function parseControlsState(value: unknown): CaptureControlsState | null 
     if (typeof value !== 'object' || value === null) {
         return null;
     }
+
     const state = value as { startedAt?: unknown; label?: unknown };
+
     if (typeof state.startedAt !== 'number' || !Number.isFinite(state.startedAt) || state.startedAt < 0 || typeof state.label !== 'string') {
         return null;
     }
+
     return { startedAt: state.startedAt, label: state.label.slice(0, LABEL_MAX) };
 }
 
@@ -33,6 +36,7 @@ export function formatElapsed(ms: number): string {
     const hours = Math.floor(total / 3600);
     const minutes = Math.floor((total % 3600) / 60);
     const seconds = String(total % 60).padStart(2, '0');
+
     return hours > 0 ? `${hours}:${String(minutes).padStart(2, '0')}:${seconds}` : `${minutes}:${seconds}`;
 }
 

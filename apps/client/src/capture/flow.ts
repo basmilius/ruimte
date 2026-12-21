@@ -16,6 +16,7 @@ import { useToasts } from '@/state/toasts';
 
 export function recordingSettings(): RecordingSettings {
     const settings = useSettings.getState();
+
     return { fps: settings.captureFps, pointer: settings.capturePointer, scale: settings.captureScale, copyAfter: settings.captureCopyAfter };
 }
 
@@ -28,16 +29,20 @@ function picked(): Promise<void> {
 
 export function isRecording(): boolean {
     const state = captureServices()?.recorder.current() ?? null;
+
     return state !== null && (state.phase === 'starting' || state.phase === 'recording');
 }
 
 export async function confirmCapture(kind: CaptureKind, aim: CaptureAim): Promise<void> {
     useCapturePicker.getState().close();
     const services = captureServices();
+
     if (services === null || !canCapture(kind)) {
         return;
     }
+
     await picked();
+
     if (kind === 'photo') {
         await takePicture(aim);
     } else {
@@ -47,10 +52,13 @@ export async function confirmCapture(kind: CaptureKind, aim: CaptureAim): Promis
 
 async function takePicture(aim: CaptureAim): Promise<void> {
     const services = captureServices();
+
     if (services === null || !canPicture(aim, aimIsPage(aim))) {
         return;
     }
+
     const label = services.sources.labelOf(aim);
+
     try {
         const png = await services.sources.pictureOf(aim);
         const saved = await services.output.savePicture(png, label, useSettings.getState().captureCopyAfter);
@@ -62,11 +70,14 @@ async function takePicture(aim: CaptureAim): Promise<void> {
 
 async function startRecording(aim: CaptureAim): Promise<void> {
     const services = captureServices();
+
     if (services === null) {
         return;
     }
+
     const { recorder, sources } = services;
     saidPath = null;
+
     try {
         await recorder.start(aim, sources.labelOf(aim), sources.openerFor(aim), recordingSettings());
     } catch (error) {
@@ -83,20 +94,26 @@ export function settling(): boolean {
 
 export async function stopCapture(): Promise<void> {
     const services = captureServices();
+
     if (services === null || services.recorder.current() === null) {
         return;
     }
+
     await settle(services.recorder, services.output, () => services.recorder.stop());
 }
 
 async function settle(recorder: CaptureRecorder, output: CaptureOutput, save: () => Promise<SavedCapture | null>): Promise<void> {
     ownSave += 1;
+
     try {
         const saved = await save();
+
         if (saved !== null) {
             showSaved('video', saved, output);
+
             return;
         }
+
         if (recorder.current()?.phase === 'unsaved') {
             showUnsaved(recorder, output);
         }
@@ -117,13 +134,17 @@ async function settle(recorder: CaptureRecorder, output: CaptureOutput, save: ()
  */
 export function finished(done: FinishedCapture): void {
     const services = captureServices();
+
     if (services === null) {
         return;
     }
+
     if (done.saved !== null) {
         showSaved('video', done.saved, services.output, done.problem);
+
         return;
     }
+
     if (done.problem !== null) {
         useToasts.getState().show({ kind: 'error', title: i18next.t('shell:capture.notice.lost'), description: problemText(done.problem) });
     }
@@ -138,16 +159,20 @@ let closeHeldId: string | null = null;
  */
 export function showCloseHeld(recorder: CaptureRecorder, closeWindow: () => void): void {
     const toasts = useToasts.getState();
+
     if (closeHeldId !== null && toasts.toasts.some((toast) => toast.id === closeHeldId)) {
         return;
     }
+
     const unsaved = recorder.current()?.phase === 'unsaved';
+
     const done = (): void => {
         if (closeHeldId !== null) {
             useToasts.getState().dismiss(closeHeldId);
             closeHeldId = null;
         }
     };
+
     closeHeldId = toasts.show({
         kind: 'error',
         persist: true,
@@ -161,6 +186,7 @@ export function showCloseHeld(recorder: CaptureRecorder, closeWindow: () => void
                           label: i18next.t('shell:capture.notice.stopAndClose'),
                           run: () => {
                               done();
+
                               void stopCapture().then(() => {
                                   if (recorder.current() === null) {
                                       closeWindow();
@@ -186,6 +212,7 @@ let saidPath: string | null = null;
 
 export function showUnsaved(recorder: CaptureRecorder, output: CaptureOutput): void {
     const toasts = useToasts.getState();
+
     const id = toasts.show({
         kind: 'error',
         persist: true,
@@ -215,12 +242,15 @@ function showSaved(kind: CaptureKind, saved: SavedCapture, output: CaptureOutput
         if (saved.path === saidPath) {
             return;
         }
+
         saidPath = saved.path;
     }
+
     const bridge = desktop();
     const words = kind === 'photo' ? 'picture' : 'recording';
     const reveal = bridge?.captureFiles?.reveal;
     const saveAs = output.saveAs;
+
     const actions = [
         ...(reveal === undefined
             ? []
@@ -232,6 +262,7 @@ function showSaved(kind: CaptureKind, saved: SavedCapture, output: CaptureOutput
               ]),
         ...(saveAs === undefined ? [] : [{ label: i18next.t('shell:capture.notice.saveAs'), run: () => void saveAs(saved) }])
     ];
+
     useToasts.getState().show({
         kind: 'success',
         // Copied only once the shell said the file is on the clipboard.

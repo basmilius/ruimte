@@ -28,16 +28,20 @@ export async function writeCaptureFile(
     stillWanted: () => boolean = () => true
 ): Promise<string> {
     const id = await files.begin(name, mime);
+
     try {
         for (let offset = 0; offset < bytes.byteLength; offset += CAPTURE_PIECE_BYTES) {
             await files.write(id, bytes.slice(offset, offset + CAPTURE_PIECE_BYTES));
+
             if (!stillWanted()) {
                 throw new CaptureWriteAbandoned();
             }
         }
+
         return await files.end(id);
     } catch (error) {
         fireAndForget('captureFiles.abort', files.abort(id));
+
         throw error;
     }
 }
@@ -45,16 +49,20 @@ export async function writeCaptureFile(
 export interface KeptPicture {
     /* Where it was written into Downloads; null on a desktop without `captureFiles`, which asked where. */
     path: string | null;
+
     /* Only true once the clipboard took it. */
     copied: boolean;
+
     /* The clipboard may still hold it. */
     saveFailed: boolean;
 }
 
 export interface PictureDeps {
     bridge(): DesktopBridge | null;
+
     /* Null where the page has no clipboard. */
     copyImage: ((png: Promise<Blob>) => Promise<void>) | null;
+
     saveBlob(blob: Blob, name: string, mime: string): Promise<void>;
 }
 
@@ -71,6 +79,7 @@ function pngBlob(bytes: Uint8Array): Blob {
 async function copyOrFalse(copyImage: (png: Promise<Blob>) => Promise<void>, png: Promise<Blob>): Promise<boolean> {
     try {
         await copyImage(png);
+
         return true;
     } catch {
         return false;
@@ -87,15 +96,19 @@ export async function keepPicture(png: Promise<Uint8Array | null>, title: string
         if (bytes === null || bytes.byteLength === 0) {
             throw new Error('No picture was taken');
         }
+
         return bytes;
     });
+
     const copying = deps.copyImage === null ? Promise.resolve(false) : copyOrFalse(deps.copyImage, taken.then(pngBlob));
     let bytes: Uint8Array;
+
     try {
         bytes = await taken;
     } catch (error) {
         // The clipboard waits on the same picture; settle it first, so its rejection is never unhandled.
         await copying;
+
         throw error;
     }
 
@@ -103,6 +116,7 @@ export async function keepPicture(png: Promise<Uint8Array | null>, title: string
     const files = deps.bridge()?.captureFiles;
     let path: string | null = null;
     let saveFailed = false;
+
     try {
         if (files) {
             path = await writeCaptureFile(files, name, 'image/png', bytes);
@@ -113,6 +127,7 @@ export async function keepPicture(png: Promise<Uint8Array | null>, title: string
         console.warn('[capture] the picture was not saved', error);
         saveFailed = true;
     }
+
     return { path, copied: await copying, saveFailed };
 }
 
@@ -151,25 +166,34 @@ export function captureOutput(deps: PictureDeps = browserDeps, now: () => Date =
         async savePicture(png, label, copy) {
             const at = now();
             const kept = await keepPicture(Promise.resolve(png), label, at, copy ? deps : { ...deps, copyImage: null });
+
             if (kept.saveFailed && !kept.copied) {
                 throw new PictureNotKept();
             }
+
             const path = kept.path ?? captureFileName(label, at, 'png');
+
             if (kept.path !== null) {
                 rememberWritten(kept.path, png, 'image/png');
             }
+
             return { path, copied: kept.copied };
         }
     };
+
     const saveFile = deps.bridge()?.saveFile;
+
     if (saveFile !== undefined) {
         output.saveAs = async (saved) => {
             const written = writtenBytes(saved.path);
+
             if (written === null) {
                 throw new Error('capture-not-held');
             }
+
             await saveFile(saved.path.split(/[/\\]/).at(-1) ?? saved.path, written.bytes, written.mime);
         };
     }
+
     return output;
 }

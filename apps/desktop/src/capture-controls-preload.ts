@@ -11,6 +11,7 @@ let startedAt: number | null = null;
 
 function tick(): void {
     const time = document.getElementById('time');
+
     if (time !== null && startedAt !== null) {
         time.textContent = formatElapsed(Date.now() - startedAt);
     }
@@ -18,15 +19,19 @@ function tick(): void {
 
 ipcRenderer.on(CONTROLS_STATE_CHANNEL, (_event, value: unknown) => {
     const state = parseControlsState(value);
+
     if (state === null) {
         return;
     }
+
     startedAt = state.startedAt;
     const label = document.getElementById('label');
+
     if (label !== null) {
         label.textContent = state.label;
         label.title = state.label;
     }
+
     tick();
 });
 

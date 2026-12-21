@@ -13,13 +13,16 @@ const PNG = new Uint8Array([137, 80, 78, 71]);
 class FakeTrack extends EventTarget {
     stopped = false;
     readonly settings: Record<string, unknown>;
+
     constructor(settings: Record<string, unknown>) {
         super();
         this.settings = settings;
     }
+
     stop(): void {
         this.stopped = true;
     }
+
     getSettings(): Record<string, unknown> {
         return this.settings;
     }
@@ -45,6 +48,7 @@ let photographed: string[];
 
 function tick(ms: number): void {
     clock += ms;
+
     for (const [id, timer] of [...timers]) {
         if (timer.at <= clock) {
             timers.delete(id);
@@ -63,6 +67,7 @@ const fakeTimers = {
     set: (run: () => void, ms: number) => {
         nextTimer += 1;
         timers.set(nextTimer, { run, at: clock + ms });
+
         return nextTimer;
     },
     clear: (timer: unknown) => {
@@ -77,14 +82,19 @@ const fakeTimers = {
 function layerPass(): void {
     if (pageGone) {
         snapshots.forget(KEY);
+
         return;
     }
+
     const node = { w: 962, h: 618 };
     const size = { width: node.w - 2, height: node.h - 2 - 39 - 37 };
+
     if (collapsed) {
         snapshots.placed(KEY, null);
+
         return;
     }
+
     const wantsFar = zoom < 0.33 && !snapshots.recording(KEY, 'canvas', true);
     const far = snapshots.settle(KEY, wantsFar, 200);
     snapshots.placed(KEY, far ? null : size);
@@ -94,6 +104,7 @@ function world(): AimWorld {
     const nodes: Record<string, CanvasNode> = pageGone
         ? {}
         : { web: { id: 'web', kind: 'browser', title: 'Browser', x: 0, y: 0, w: 962, h: 618 } as CanvasNode };
+
     return {
         windowSize: () => ({ width: 1440, height: 900 }),
         cells: () => [{ viewId: 'canvas', box: { x: 0, y: 40, width: 1440, height: 860 } }],
@@ -109,6 +120,7 @@ function env(): SourceEnv {
         bridge: {
             armCapture: async (target: CaptureTarget) => {
                 armed.push(target);
+
                 return grant;
             },
             endCapture: (target: CaptureTarget) => {
@@ -119,12 +131,14 @@ function env(): SourceEnv {
             asked.push(constraints);
             const track = new FakeTrack({ cursor: 'motion' });
             tracks.push(track);
+
             return fakeStream(track);
         },
         devicePixelRatio: () => 2,
         cropTarget: null,
         restrictionTarget: null
     };
+
     return {
         bridge: { ...stream.bridge, captureWindow: async () => PNG },
         stream,
@@ -153,9 +167,11 @@ beforeEach(() => {
     collapsed = false;
     pageGone = false;
     photographed = [];
+
     snapshots = new PageSnapshots({
         capture: async (key) => {
             photographed.push(key);
+
             return PNG;
         },
         shrink: async () => new Blob(['webp']),
@@ -166,6 +182,7 @@ beforeEach(() => {
         now: () => clock,
         drawn: async () => undefined
     });
+
     // The layer looks again whenever a recording holds a page or lets it go.
     snapshots.subscribeHolds(layerPass);
 });
@@ -198,6 +215,7 @@ describe('recording a browser node', () => {
         const near = await openerFor(aim, settings, env())(new AbortController().signal);
         expect({ width: near.cssWidth, height: near.cssHeight }).toEqual({ width: source.cssWidth, height: source.cssHeight });
         expect(asked[1]).toEqual(asked[0]);
+
         near.close();
 
         zoom = 0.23;
@@ -208,6 +226,7 @@ describe('recording a browser node', () => {
             { kind: 'guest', webContentsId: 42 },
             { kind: 'guest', webContentsId: 42 }
         ]);
+
         // Let go, the page is back under the distance rule and goes again.
         await settleAll();
         tick(300);
@@ -230,9 +249,11 @@ describe('recording a browser node', () => {
         layerPass();
         const start = openerFor(aim, settings, env())(new AbortController().signal);
         let failure: unknown = null;
+
         start.catch((error: unknown) => {
             failure = error;
         });
+
         tick(1500);
         await settleAll();
         expect(String(failure)).toContain('page-not-drawn');
@@ -249,9 +270,11 @@ describe('recording a browser node', () => {
         layerPass();
         tick(GONE_GRACE_MS - 1);
         expect(heard).toEqual([]);
+
         tick(1);
         expect(heard).toEqual([['hidden', false]]);
         expect(tracks[0]!.stopped).toBe(true);
+
         source.close();
     });
 
@@ -267,10 +290,12 @@ describe('recording a browser node', () => {
         layerPass();
         tick(GONE_GRACE_MS);
         expect(heard).toEqual([]);
+
         pageGone = true;
         layerPass();
         tick(GONE_GRACE_MS);
         expect(heard).toEqual(['gone']);
+
         source.close();
     });
 
@@ -281,6 +306,7 @@ describe('recording a browser node', () => {
         source.onEnded?.((reason) => heard.push(reason));
         tracks[0]!.dispatchEvent(new Event('ended'));
         expect(heard).toEqual(['gone']);
+
         source.close();
     });
 
@@ -301,6 +327,7 @@ describe('recording the window', () => {
         expect(armed).toEqual([{ kind: 'window' }]);
         expect(asked[0]).toMatchObject({ video: { width: { max: 2880 }, height: { max: 1800 }, frameRate: { max: 120 } } });
         expect(snapshots.recording(KEY, 'any view', true)).toBe(true);
+
         source.close();
         expect(snapshots.recording(KEY, 'any view', true)).toBe(false);
         expect(ended).toEqual([{ kind: 'window' }]);
@@ -309,6 +336,7 @@ describe('recording the window', () => {
     test('in a window macOS does not draw goes on after the deadline instead of waiting for a frame for good', async () => {
         const stalled = { ...env(), drawn: () => new Promise<void>(() => undefined) };
         let source: Awaited<ReturnType<ReturnType<typeof openerFor>>> | null = null;
+
         void openerFor(
             { kind: 'window' },
             settings,
@@ -316,12 +344,15 @@ describe('recording the window', () => {
         )(new AbortController().signal).then((opened) => {
             source = opened;
         });
+
         await settleAll();
         expect(armed).toEqual([]);
+
         tick(DRAWN_DEADLINE_MS);
         await settleAll();
         expect(armed).toEqual([{ kind: 'window' }]);
         expect(source).not.toBeNull();
+
         source!.close();
     });
 });

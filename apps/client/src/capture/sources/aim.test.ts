@@ -21,10 +21,12 @@ interface Layout {
 /* A window of 1200 by 800 with a sidebar, a canvas in the cell from (200, 40) and a chat beside it from (800, 40). */
 function world(layout: Layout = {}): AimWorld {
     const nodes = Object.fromEntries((layout.nodes ?? []).map((entry) => [entry.id, entry]));
+
     const views = layout.views ?? [
         { id: 'canvas', kind: 'canvas', name: 'Main canvas', nodes: [], texts: [], edges: [], layouts: [] },
         { id: 'chat', kind: 'chat', name: 'Planning', node: {} }
     ];
+
     return {
         windowSize: () => ({ width: 1200, height: 800 }),
         cells: () => [
@@ -72,6 +74,7 @@ describe('aiming at a point', () => {
             node('below', { w: 200, h: 200 }),
             node('above', { x: 50, y: 50 })
         ];
+
         expect(aimAtPoint(200 + 80, 40 + 80, world({ nodes, order: ['below', 'above', 'frame'] }))).toEqual({
             kind: 'node',
             viewId: 'canvas',
@@ -129,6 +132,7 @@ describe('the name of an aim', () => {
             node('page', { kind: 'browser', title: 'Browser', titleSource: 'auto' } as Partial<CanvasNode>),
             node('named', { kind: 'browser', title: 'Staging', titleSource: 'user' } as Partial<CanvasNode>)
         ];
+
         const pages = { page: { title: 'Pull requests', failed: false }, named: { title: 'Dashboard', failed: false } };
         expect(labelOf({ kind: 'node', viewId: 'canvas', nodeId: 'note' }, world({ nodes, pages }))).toBe('Ideas');
         expect(labelOf({ kind: 'node', viewId: 'canvas', nodeId: 'page' }, world({ nodes, pages }))).toBe('Pull requests');

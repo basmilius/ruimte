@@ -241,14 +241,18 @@ describe('a page a recording starts on', () => {
     test('far past the render distance at 23% zoom comes back and is drawn before the recording opens it', async () => {
         await hiddenPage('a');
         let ready = false;
+
         const started = snapshots.live('a', new AbortController().signal).then((release) => {
             ready = true;
+
             return release;
         });
+
         await settleAll();
         expect(ready).toBe(false);
         // The hold reached the layer: the distance rule no longer wants the page gone.
         expect(snapshots.recording('a', 'canvas', true)).toBe(true);
+
         layerPass('a', true);
         await settleAll();
         const release = await started;
@@ -260,6 +264,7 @@ describe('a page a recording starts on', () => {
         release();
         release();
         expect(snapshots.recording('a', 'canvas', true)).toBe(false);
+
         layerPass('a', true);
         // Back under the distance rule, it goes once its picture is in, as any page does.
         captures.at(-1)!.resolve(PNG);
@@ -271,14 +276,17 @@ describe('a page a recording starts on', () => {
         await hiddenPage('a');
         const started = snapshots.live('a', new AbortController().signal);
         let failure: unknown = null;
+
         started.catch((error: unknown) => {
             failure = error;
         });
+
         // Folded, say: the layer passes but has nothing to draw.
         snapshots.placed('a', null);
         tick(LIVE_DEADLINE_MS - 1);
         await settleAll();
         expect(failure).toBeNull();
+
         tick(1);
         await settleAll();
         expect(String(failure)).toContain('page-not-drawn');
@@ -294,19 +302,24 @@ describe('a page a recording starts on', () => {
             revokeUrl: () => undefined,
             setTimer: (run, ms) => {
                 timers.set(timers.size + 100, { run, at: clock + ms });
+
                 return timers.size + 99;
             },
             clearTimer: (timer) => timers.delete(timer as number),
             now: () => clock,
             drawn: () => new Promise(() => undefined)
         });
+
         stalled.placed('a', { width: 960, height: 540 });
         let ready = false;
+
         void stalled.live('a', new AbortController().signal).then(() => {
             ready = true;
         });
+
         await settleAll();
         expect(ready).toBe(false);
+
         tick(LIVE_DEADLINE_MS);
         await settleAll();
         expect(ready).toBe(true);
@@ -338,25 +351,31 @@ describe('a recording of a view or the whole window', () => {
         expect(snapshots.recording('a', 'canvas', true)).toBe(true);
         expect(snapshots.recording('a', 'canvas', false)).toBe(false);
         expect(snapshots.recording('a', 'other', true)).toBe(false);
+
         const window = snapshots.holdView(EVERY_VIEW);
         view();
         expect(snapshots.recording('a', 'other', true)).toBe(true);
+
         window();
         expect(snapshots.recording('a', 'canvas', true)).toBe(false);
     });
 
     test('tells the layer when a hold starts or ends, and two holds never let go of each other', () => {
         let told = 0;
+
         const off = snapshots.subscribeHolds(() => {
             told += 1;
         });
+
         const first = snapshots.holdPage('a');
         const second = snapshots.holdPage('a');
         first();
         expect(snapshots.recording('a', 'x', false)).toBe(true);
+
         second();
         expect(snapshots.recording('a', 'x', false)).toBe(false);
         expect(told).toBe(4);
+
         off();
     });
 });

@@ -3,6 +3,7 @@ import { drawPointer, type PointerContext, pointerSprite } from './pointer-sprit
 
 function recordingContext(): { context: PointerContext; calls: string[] } {
     const calls: string[] = [];
+
     const context = {
         fillStyle: '',
         strokeStyle: '',
@@ -21,6 +22,7 @@ function recordingContext(): { context: PointerContext; calls: string[] } {
         stroke: () => calls.push('stroke'),
         arc: () => calls.push('arc')
     };
+
     return { context: context as unknown as PointerContext, calls };
 }
 

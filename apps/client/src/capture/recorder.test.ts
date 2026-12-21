@@ -53,6 +53,7 @@ interface FakeSource {
     closed: number;
     pointerListeners: Set<(pointer: SourcePointer) => void>;
     endListeners: Set<(reason: SourceEndReason) => void>;
+
     /* What a source does when its target went away by itself: tells why, then its tracks end. */
     end(reason: SourceEndReason): void;
 }
@@ -74,10 +75,12 @@ function fakeSource(options: { pointerInFrames?: boolean; tracks?: number } = {}
             pointerInFrames: options.pointerInFrames ?? false,
             onPointer: (listener) => {
                 source.pointerListeners.add(listener);
+
                 return () => source.pointerListeners.delete(listener);
             },
             onEnded: (listener) => {
                 source.endListeners.add(listener);
+
                 return () => source.endListeners.delete(listener);
             },
             close: () => {
@@ -85,6 +88,7 @@ function fakeSource(options: { pointerInFrames?: boolean; tracks?: number } = {}
             }
         }
     };
+
     return source;
 }
 
@@ -100,25 +104,30 @@ function setup(options: { files?: FakeFiles | null; copyFiles?: (paths: string[]
     const copied: string[][] = [];
     const host = new EventTarget();
     let now = START;
+
     const bridge = {
         captureFiles: files ?? undefined,
         copyFiles:
             options.copyFiles ??
             (async (paths: string[]) => {
                 copied.push(paths);
+
                 return true;
             })
     } as unknown as DesktopBridge;
+
     const recorder = new Recorder({
         createWorker: () => {
             const worker = new FakeWorker();
             workers.push(worker);
+
             return worker;
         },
         framesOf: () => {
             if (options.framesFail) {
                 throw new Error('No MediaStreamTrackProcessor');
             }
+
             return new ReadableStream();
         },
         bridge: () => bridge,
@@ -126,10 +135,12 @@ function setup(options: { files?: FakeFiles | null; copyFiles?: (paths: string[]
         now: () => now,
         host
     });
+
     const finished: FinishedCapture[] = [];
     recorder.onFinished((capture) => finished.push(capture));
     let changes = 0;
     recorder.subscribe(() => changes++);
+
     return {
         recorder,
         workers,
@@ -146,6 +157,7 @@ function setup(options: { files?: FakeFiles | null; copyFiles?: (paths: string[]
         unloadHeld: () => {
             const event = new Event('beforeunload', { cancelable: true });
             host.dispatchEvent(event);
+
             return event.defaultPrevented;
         },
         /* Starts with a source that opens at once and a first frame, so the recording runs. */
@@ -155,6 +167,7 @@ function setup(options: { files?: FakeFiles | null; copyFiles?: (paths: string[]
             now += 250;
             workers.at(-1)!.send({ type: 'firstFrame' });
             await starting;
+
             return source;
         }
     };
@@ -176,11 +189,13 @@ describe('Recorder start', () => {
         const source = fakeSource();
         let signal: AbortSignal | null = null;
         let open!: (opened: OpenedSource) => void;
+
         const starting = run.recorder.start(
             AIM,
             'Canvas',
             (given) => {
                 signal = given;
+
                 return new Promise((resolve) => {
                     open = resolve;
                 });
@@ -200,9 +215,11 @@ describe('Recorder start', () => {
         expect(run.worker().transferred).toHaveLength(1);
 
         let started = false;
+
         void starting.then(() => {
             started = true;
         });
+
         await settle();
         expect(started).toBe(false);
 
@@ -223,6 +240,7 @@ describe('Recorder start', () => {
         const run = setup();
         const pending = run.recorder.start(AIM, 'Canvas', () => new Promise(() => undefined), SETTINGS);
         await expect(run.recorder.start(AIM, 'Other', async () => fakeSource().opened, SETTINGS)).rejects.toMatchObject({ problem: 'busy' });
+
         run.recorder.discard();
         await pending;
 
@@ -235,11 +253,13 @@ describe('Recorder start', () => {
         const source = fakeSource();
         let signal!: AbortSignal;
         let open!: (opened: OpenedSource) => void;
+
         const starting = run.recorder.start(
             AIM,
             'Canvas',
             (given) => {
                 signal = given;
+
                 return new Promise((resolve) => {
                     open = resolve;
                 });
@@ -250,6 +270,7 @@ describe('Recorder start', () => {
         expect(await run.recorder.stop()).toBeNull();
         expect(signal.aborted).toBe(true);
         expect(run.recorder.current()).toBeNull();
+
         await starting;
 
         open(source.opened);
@@ -261,12 +282,14 @@ describe('Recorder start', () => {
 
     test('a source that rejects after the stop is not an error', async () => {
         const run = setup();
+
         const starting = run.recorder.start(
             AIM,
             'Canvas',
             (signal) => new Promise((_, reject) => signal.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')))),
             SETTINGS
         );
+
         await run.recorder.stop();
         await expect(starting).resolves.toBeUndefined();
     });
@@ -278,6 +301,7 @@ describe('Recorder start', () => {
         await settle();
 
         expect(await run.recorder.stop()).toBeNull();
+
         await starting;
         expect(run.worker().types()).toEqual(['start', 'cancel']);
         expect(run.worker().terminated).toBe(true);
@@ -292,11 +316,13 @@ describe('Recorder start', () => {
 
     test('a source that fails to open fails the start and frees the window', async () => {
         const run = setup();
+
         await expect(run.recorder.start(AIM, 'Canvas', async () => Promise.reject(new Error('Timeout starting video source')), SETTINGS)).rejects.toThrow(
             'Timeout starting video source'
         );
         expect(run.recorder.current()).toBeNull();
         expect(run.unloadHeld()).toBe(false);
+
         await run.recording();
         expect(run.recorder.current()?.phase).toBe('recording');
     });
@@ -341,9 +367,11 @@ describe('Recorder pointer', () => {
         const run = setup();
         const source = await run.recording();
         expect(source.pointerListeners.size).toBe(1);
+
         for (const listener of source.pointerListeners) {
             listener({ inside: true, x: 5, y: 6, cursor: 'hand', pressed: false });
         }
+
         expect(run.worker().received.at(-1)).toEqual({ type: 'pointer', pointer: { inside: true, x: 5, y: 6, cursor: 'hand', pressed: false } });
 
         void run.recorder.stop();
@@ -476,12 +504,15 @@ describe('Recorder stop and save', () => {
         const files = fakeFiles();
         const write = files.write;
         let release!: () => void;
+
         files.write = async (id, bytes) => {
             await new Promise<void>((resolve) => {
                 release = resolve;
             });
+
             await write(id, bytes);
         };
+
         const run = setup({ files });
         await run.recording();
         const stopping = run.recorder.stop();
@@ -564,6 +595,7 @@ describe('Recorder limits', () => {
 
         progress(run, 11, MEMORY_FINISH_BYTES);
         expect(run.recorder.current()).toMatchObject({ phase: 'saving', problem: 'memory-limit' });
+
         const stopped = run.recorder.stop();
         run.worker().done();
         expect(await stopped).toMatchObject({ copied: true });
@@ -575,15 +607,18 @@ describe('Recorder limits', () => {
         await run.recording();
         progress(run, 1, 0, 0);
         expect(run.recorder.current()?.warning).toBeNull();
+
         progress(run, 2, 0, 3);
         expect(run.recorder.current()).toMatchObject({ warning: 'falling-behind', repeatedFrames: 3 });
 
         const stopping = run.recorder.stop();
+
         run.worker().send({
             type: 'done',
             file: new ArrayBuffer(4),
             stats: { frames: 120, repeatedFrames: 5, sourceFrames: 240, staleTicks: 0, lateTicks: 0 }
         });
+
         await stopping;
         expect(run.finished[0]?.repeatedFrames).toBe(5);
     });
@@ -633,6 +668,7 @@ describe('Recorder limits', () => {
         await settle();
         source.end('gone');
         await expect(starting).rejects.toMatchObject({ problem: 'source-gone' });
+
         await settle();
         expect(run.recorder.current()).toBeNull();
         expect(source.closed).toBe(1);
@@ -656,8 +692,10 @@ describe('Recorder window', () => {
     test('holds the window open while a recording runs, saves or waits', async () => {
         const run = setup();
         expect(run.unloadHeld()).toBe(false);
+
         const starting = run.recorder.start(AIM, 'Canvas', async () => fakeSource().opened, SETTINGS);
         expect(run.unloadHeld()).toBe(true);
+
         await settle();
         run.worker().send({ type: 'firstFrame' });
         await starting;
@@ -665,6 +703,7 @@ describe('Recorder window', () => {
 
         const stopping = run.recorder.stop();
         expect(run.unloadHeld()).toBe(true);
+
         run.worker().done();
         await stopping;
         expect(run.unloadHeld()).toBe(false);
@@ -676,9 +715,11 @@ describe('Recorder window', () => {
         const before = run.changes();
         const state = run.recorder.current();
         expect(run.recorder.current()).toBe(state);
+
         run.worker().send({ type: 'progress', frames: 15, bytes: 10, repeatedFrames: 0 });
         expect(run.changes()).toBe(before);
         expect(run.recorder.current()).toBe(state);
+
         void run.recorder.stop();
         expect(run.changes()).toBeGreaterThan(before);
     });

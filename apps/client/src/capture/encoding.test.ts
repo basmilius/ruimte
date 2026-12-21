@@ -28,6 +28,7 @@ describe('avcCodecsFor', () => {
 describe('encoderConfigs', () => {
     test('asks for the frame size, the cadence and a bitrate from both', () => {
         const [first] = encoderConfigs(HD, 60);
+
         expect(first).toMatchObject({
             width: 1920,
             height: 1080,
@@ -49,10 +50,13 @@ describe('encoderConfigs', () => {
 describe('chooseEncoderConfig', () => {
     test('takes the first config the encoder supports', async () => {
         const asked: string[] = [];
+
         const config = await chooseEncoderConfig(UHD, 60, async (candidate) => {
             asked.push(candidate.codec);
+
             return candidate.codec === 'avc1.640033';
         });
+
         expect(config?.codec).toBe('avc1.640033');
         expect(asked).toEqual(['avc1.640034', 'avc1.640033']);
     });

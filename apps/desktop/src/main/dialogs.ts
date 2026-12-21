@@ -147,29 +147,38 @@ function installSaveStreams(ipc: DesktopIpc): void {
     ipc.handle('save-stream:end', async (event, id: string) => {
         const owner = event.sender.id;
         const capture = captures.get(id) === owner;
+
         const path = await streams.end(owner, id).finally(() => {
             if (capture) {
                 captures.delete(id);
             }
         });
+
         if (capture) {
             written.add(`${owner}:${path}`);
         }
+
         return path;
     });
+
     ipc.handle('save-stream:abort', (event, id: string) => {
         if (captures.get(id) === event.sender.id) {
             captures.delete(id);
         }
+
         return streams.abort(event.sender.id, id);
     });
+
     ipc.handle('save-stream:begin-capture', async (event, suggestedName: unknown, mime: unknown) => {
         const target = captureFileTarget(app.getPath('downloads'), suggestedName, mime);
         const id = target !== null && ipc.senderWindow(event) !== null ? await begin(event.sender, async () => target, 'new-name') : null;
+
         if (id === null) {
             throw new Error('Refused');
         }
+
         captures.set(id, event.sender.id);
+
         return id;
     });
 
@@ -177,7 +186,9 @@ function installSaveStreams(ipc: DesktopIpc): void {
         if (typeof path !== 'string' || !written.has(`${event.sender.id}:${path}`) || !existsSync(path)) {
             return false;
         }
+
         shell.showItemInFolder(path);
+
         return true;
     });
 }

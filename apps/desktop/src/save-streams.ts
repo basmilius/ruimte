@@ -40,6 +40,7 @@ async function placeExclusive(from: string, to: string): Promise<void> {
         if (errorCode(error) === 'EEXIST') {
             throw error;
         }
+
         await copyFile(from, to, constants.COPYFILE_EXCL);
     }
 }
@@ -52,6 +53,7 @@ const CAPTURE_NAME_MAX = 120;
 function hasControlCharacter(text: string): boolean {
     return [...text].some((character) => {
         const code = character.charCodeAt(0);
+
         return code < 0x20 || code === 0x7f;
     });
 }
@@ -64,14 +66,18 @@ export function captureFileTarget(folder: string, name: unknown, mime: unknown):
     if (typeof name !== 'string' || typeof mime !== 'string' || name.length === 0 || name.length > CAPTURE_NAME_MAX) {
         return null;
     }
+
     // No folder, no hidden or relative name, nothing a file system on another platform refuses.
     if (name !== name.trim() || name.startsWith('.') || /[/\\:*?"<>|]/.test(name) || hasControlCharacter(name) || basename(name) !== name) {
         return null;
     }
+
     const extension = extname(name);
+
     if (CAPTURE_MIMES[extension] !== mime) {
         return null;
     }
+
     return join(folder, name);
 }
 
@@ -83,7 +89,9 @@ export function numberedName(target: string, number: number): string {
     if (number < 2) {
         return target;
     }
+
     const extension = extname(target);
+
     return `${target.slice(0, target.length - extension.length)} ${number}${extension}`;
 }
 
@@ -91,8 +99,10 @@ export function numberedName(target: string, number: number): string {
 async function publishUnderNewName(partial: string, target: string, place: PlaceExclusive): Promise<string> {
     for (let number = 1; number <= NEW_NAME_TRIES; number++) {
         const candidate = numberedName(target, number);
+
         try {
             await place(partial, candidate);
+
             return candidate;
         } catch (error) {
             if (errorCode(error) !== 'EEXIST') {
@@ -100,6 +110,7 @@ async function publishUnderNewName(partial: string, target: string, place: Place
             }
         }
     }
+
     throw new Error(`No free name for ${basename(target)}`);
 }
 
@@ -170,6 +181,7 @@ export class SaveStreams {
                 const path = await publishUnderNewName(save.partial, save.target, this.place);
                 // The file is out under its name; a hidden part left behind is no reason to say the save failed.
                 await rm(save.partial, { force: true }).catch(reportDiscardFailure);
+
                 return path;
             }
             await rename(save.partial, save.target);

@@ -13,9 +13,11 @@ import type { Encoding, FrameSurface, RecorderPorts } from './recorder-worker';
 function surfaceOf(width: number, height: number): FrameSurface<VideoFrame> {
     const canvas = new OffscreenCanvas(width, height);
     const context = canvas.getContext('2d', { alpha: false });
+
     if (context === null) {
         throw new Error('No 2D context for the recording canvas');
     }
+
     return {
         context,
         drawFrame(frame, x, y, drawWidth, drawHeight) {
@@ -29,9 +31,11 @@ function surfaceOf(width: number, height: number): FrameSurface<VideoFrame> {
 
 async function encodingOf(size: CaptureSize, fps: number): Promise<Encoding<VideoFrame> | null> {
     const config = await chooseEncoderConfig(size, fps, async (candidate) => (await VideoEncoder.isConfigSupported(candidate)).supported === true);
+
     if (config === null) {
         return null;
     }
+
     const output = new Output({ format: new Mp4OutputFormat({ fastStart: 'in-memory' }), target: new BufferTarget() });
     const track = new EncodedVideoPacketSource('avc');
     output.addVideoTrack(track, { frameRate: fps });
@@ -41,10 +45,12 @@ async function encodingOf(size: CaptureSize, fps: number): Promise<Encoding<Vide
     let bytes = 0;
     // The muxer takes packets one at a time and in order.
     let muxed: Promise<void> = Promise.resolve();
+
     const encoder = new VideoEncoder({
         output: (chunk, metadata) => {
             bytes += chunk.byteLength;
             const packet = EncodedPacket.fromEncodedChunk(chunk);
+
             muxed = muxed
                 .then(() => track.add(packet, metadata))
                 .catch((error: unknown) => {
@@ -55,6 +61,7 @@ async function encodingOf(size: CaptureSize, fps: number): Promise<Encoding<Vide
             failure ??= error.message;
         }
     });
+
     encoder.configure(config);
 
     return {
@@ -68,20 +75,25 @@ async function encodingOf(size: CaptureSize, fps: number): Promise<Encoding<Vide
             await encoder.flush();
             encoder.close();
             await muxed;
+
             if (failure !== null) {
                 throw new Error(failure);
             }
+
             await output.finalize();
             const buffer = output.target.buffer;
+
             if (buffer === null) {
                 throw new Error('The MP4 was not written');
             }
+
             return buffer;
         },
         cancel() {
             if (encoder.state !== 'closed') {
                 encoder.close();
             }
+
             void output.cancel();
         }
     };

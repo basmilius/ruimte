@@ -17,13 +17,17 @@ export function parseCaptureTarget(value: unknown): CaptureTarget | null {
     if (typeof value !== 'object' || value === null) {
         return null;
     }
+
     const target = value as { kind?: unknown; webContentsId?: unknown };
+
     if (target.kind === 'window') {
         return { kind: 'window' };
     }
+
     if (target.kind === 'guest' && typeof target.webContentsId === 'number' && Number.isSafeInteger(target.webContentsId) && target.webContentsId > 0) {
         return { kind: 'guest', webContentsId: target.webContentsId };
     }
+
     return null;
 }
 
@@ -42,6 +46,7 @@ export interface GuestContents<Page> {
 export interface CaptureAsker<Page, Window> {
     readonly sender: Page;
     readonly senderWindow: Window | null;
+
     /* Whether the request came from the main frame of that page; a visual or an extension's frame never does. */
     readonly mainFrame: boolean;
 }
@@ -60,9 +65,11 @@ export function guestOfAsker<Page, Window, Guest extends GuestContents<Page>>(
     if (guest === null || guest === undefined || asker.senderWindow === null || !asker.mainFrame) {
         return false;
     }
+
     if (guest.isDestroyed() || guest.getType() !== 'webview' || guest.hostWebContents !== asker.sender) {
         return false;
     }
+
     return windowOf(guest) === asker.senderWindow && kind(guest);
 }
 
@@ -73,8 +80,10 @@ interface Pending {
 
 interface GrantsOptions {
     now(): number;
+
     /* A grant was taken: the stream exists from here on, so the pointer of a guest starts. */
     onUse?(windowId: number, target: CaptureTarget): void;
+
     /* A grant that was in use ended: stopped, its window navigated or closed, or its guest went. */
     onEnd?(windowId: number, target: CaptureTarget): void;
 }
@@ -95,32 +104,40 @@ export class CaptureGrants {
     /* Answers how long the grant waits. */
     arm(windowId: number, target: CaptureTarget): number {
         this.pending.set(windowId, { target, expiresAt: this.options.now() + CAPTURE_GRANT_MS });
+
         return CAPTURE_GRANT_MS;
     }
 
     /* The waiting grant of a window, without taking it, for Electron's permission check. */
     armed(windowId: number): CaptureTarget | null {
         const grant = this.pending.get(windowId);
+
         if (grant === undefined) {
             return null;
         }
+
         if (this.options.now() >= grant.expiresAt) {
             this.pending.delete(windowId);
+
             return null;
         }
+
         return grant.target;
     }
 
     /* Takes the waiting grant, once; what it names is in use from here until it ends. */
     take(windowId: number): CaptureTarget | null {
         const target = this.armed(windowId);
+
         if (target === null) {
             return null;
         }
+
         this.pending.delete(windowId);
         this.release(windowId);
         this.using.set(windowId, target);
         this.options.onUse?.(windowId, target);
+
         return target;
     }
 
@@ -131,10 +148,13 @@ export class CaptureGrants {
     /* Ends a grant of this target, waiting or in use; another target of the window is left alone. */
     end(windowId: number, target: CaptureTarget): void {
         const waiting = this.pending.get(windowId);
+
         if (waiting !== undefined && sameTarget(waiting.target, target)) {
             this.pending.delete(windowId);
         }
+
         const current = this.using.get(windowId);
+
         if (current !== undefined && sameTarget(current, target)) {
             this.release(windowId);
         }
@@ -149,6 +169,7 @@ export class CaptureGrants {
     /* A guest went: no window keeps a grant of it. */
     dropGuest(webContentsId: number): void {
         const gone: CaptureTarget = { kind: 'guest', webContentsId };
+
         for (const windowId of [...this.pending.keys(), ...this.using.keys()]) {
             this.end(windowId, gone);
         }
@@ -156,9 +177,11 @@ export class CaptureGrants {
 
     private release(windowId: number): void {
         const current = this.using.get(windowId);
+
         if (current === undefined) {
             return;
         }
+
         this.using.delete(windowId);
         this.options.onEnd?.(windowId, current);
     }
@@ -195,13 +218,17 @@ export class PointerTrack {
         if (this.stopped || !POINTER_EVENTS.has(event.type)) {
             return;
         }
+
         if (event.type === 'mouseLeave') {
             this.update({ inside: false, pressed: false });
+
             return;
         }
+
         if (typeof event.x !== 'number' || typeof event.y !== 'number' || !Number.isFinite(event.x) || !Number.isFinite(event.y)) {
             return;
         }
+
         const pressed = event.type === 'mouseDown' ? true : event.type === 'mouseUp' ? false : this.sample.pressed;
         this.update({ inside: true, x: event.x, y: event.y, pressed });
     }
@@ -210,6 +237,7 @@ export class PointerTrack {
         if (this.stopped || typeof type !== 'string' || type.length === 0 || type.length > 64) {
             return;
         }
+
         this.update({ cursor: type });
     }
 
@@ -222,15 +250,20 @@ export class PointerTrack {
     private update(change: Partial<CapturePointerSample>): void {
         const next = { ...this.sample, ...change };
         const before = this.sample;
+
         if (next.x === before.x && next.y === before.y && next.cursor === before.cursor && next.pressed === before.pressed && next.inside === before.inside) {
             return;
         }
+
         this.sample = next;
+
         if (this.waiting !== null) {
             return;
         }
+
         this.waiting = this.schedule(() => {
             this.waiting = null;
+
             if (!this.stopped) {
                 this.emit(this.sample);
             }
@@ -249,18 +282,23 @@ export function parseCaptureRect(value: unknown): { x: number; y: number; width:
     if (typeof value !== 'object' || value === null) {
         return null;
     }
+
     const rect = value as Record<string, unknown>;
     const numbers = [rect.x, rect.y, rect.width, rect.height];
+
     if (!numbers.every((number) => typeof number === 'number' && Number.isFinite(number))) {
         return null;
     }
+
     const [x, y, width, height] = numbers as number[];
     const left = Math.max(0, Math.floor(x!));
     const top = Math.max(0, Math.floor(y!));
     const right = Math.ceil(x! + width!);
     const bottom = Math.ceil(y! + height!);
+
     if (right - left < 1 || bottom - top < 1 || right > RECT_MAX || bottom > RECT_MAX) {
         return null;
     }
+
     return { x: left, y: top, width: right - left, height: bottom - top };
 }

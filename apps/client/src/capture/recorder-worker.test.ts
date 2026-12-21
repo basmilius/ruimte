@@ -100,7 +100,9 @@ function harness(options: { size?: CaptureSize; fps?: number; drawPointer?: bool
                     this.closed = true;
                 }
             };
+
             snapshots.push(snapshot);
+
             return snapshot;
         }
     };
@@ -108,6 +110,7 @@ function harness(options: { size?: CaptureSize; fps?: number; drawPointer?: bool
     const encoding: Encoding<Snapshot> = {
         encode(frame, key) {
             expect(frame.closed).toBe(false);
+
             encoded.push({ timestamp: frame.timestamp, duration: frame.duration, key });
         },
         queueSize: () => state.queueAt(queueQuestions++),
@@ -115,6 +118,7 @@ function harness(options: { size?: CaptureSize; fps?: number; drawPointer?: bool
         failure: () => state.failure,
         finish: async () => {
             state.finished = true;
+
             return new ArrayBuffer(16);
         },
         cancel: () => {
@@ -132,6 +136,7 @@ function harness(options: { size?: CaptureSize; fps?: number; drawPointer?: bool
         },
         createSurface: (width, height) => {
             expect([width, height]).toEqual([size.width, size.height]);
+
             return surface;
         },
         openEncoding: async () => (options.supported === false ? null : encoding)
@@ -143,6 +148,7 @@ function harness(options: { size?: CaptureSize; fps?: number; drawPointer?: bool
     });
 
     let controller!: ReadableStreamDefaultController<SourceFrame>;
+
     const frames = new ReadableStream<SourceFrame>({
         start(control) {
             controller = control;
@@ -183,11 +189,14 @@ function harness(options: { size?: CaptureSize; fps?: number; drawPointer?: bool
         async ended(): Promise<FromWorker> {
             for (let turn = 0; turn < 200; turn++) {
                 const last = posted.at(-1);
+
                 if (last && (last.type === 'done' || last.type === 'failed' || last.type === 'cancelled')) {
                     return last;
                 }
+
                 await new Promise((resolve) => setTimeout(resolve, 0));
             }
+
             throw new Error(`the recording never ended: ${posted.map((message) => message.type).join(', ')}`);
         }
     };
@@ -213,10 +222,13 @@ describe('tickTimestamp', () => {
     test('puts tick n at exactly n / fps seconds, with no drift over five minutes', () => {
         for (const fps of [24, 30, 60]) {
             expect(tickTimestamp(fps * 300, fps)).toBe(300_000_000);
+
             let total = 0;
+
             for (let tick = 0; tick < fps * 10; tick++) {
                 total += tickTimestamp(tick + 1, fps) - tickTimestamp(tick, fps);
             }
+
             expect(total).toBe(10_000_000);
         }
     });
@@ -232,10 +244,12 @@ describe('serveRecorder', () => {
 
         expect(done).toMatchObject({ type: 'done', stats: { frames: 150, repeatedFrames: 0, sourceFrames: 1 } });
         expect(run.encoded).toHaveLength(150);
+
         run.encoded.forEach((frame, tick) => {
             expect(frame.timestamp).toBe(tickTimestamp(tick, 60));
             expect(frame.duration).toBe(tickTimestamp(tick + 1, 60) - tickTimestamp(tick, 60));
         });
+
         expect(run.encoded.filter((frame) => frame.key).map((frame) => frame.timestamp)).toEqual([0, 2_000_000]);
         expect(run.snapshots.every((snapshot) => snapshot.closed)).toBe(true);
         expect(run.state.finished).toBe(true);
@@ -271,14 +285,17 @@ describe('serveRecorder', () => {
         const first = sourceFrame(1);
         const second = sourceFrame(2);
         run.controller.enqueue(first);
+
         run.onTick((encodedSoFar) => {
             if (encodedSoFar === 10 && run.drawn.length === 1) {
                 run.controller.enqueue(second);
             }
+
             if (encodedSoFar >= 30) {
                 run.handle({ type: 'stop' });
             }
         });
+
         run.start();
         await run.ended();
 
@@ -317,11 +334,13 @@ describe('serveRecorder', () => {
     test('records a source that keeps another shape once it kept it for the grace, between borders', async () => {
         const run = harness();
         const steps: number[] = [];
+
         run.onPost((message) => {
             if (message.type === 'firstFrame') {
                 steps.push(run.encoded.length);
             }
         });
+
         run.controller.enqueue(sourceFrame(1, 1000, 500));
         run.stopAt(1);
         run.start();
@@ -368,19 +387,23 @@ describe('serveRecorder', () => {
     test('moves the pointer without a new frame, and hides it once it leaves', async () => {
         const run = harness({ drawPointer: true });
         run.controller.enqueue(sourceFrame(1));
+
         const pointers: SourcePointer[] = [
             { inside: true, x: 10, y: 10, cursor: 'pointer', pressed: false },
             { inside: true, x: 20, y: 10, cursor: 'pointer', pressed: true },
             { inside: false }
         ];
+
         run.onTick((encodedSoFar) => {
             const next = pointers[encodedSoFar - 1];
+
             if (next) {
                 run.handle({ type: 'pointer', pointer: next });
             } else if (encodedSoFar >= 5) {
                 run.handle({ type: 'stop' });
             }
         });
+
         run.start();
         await run.ended();
 
@@ -411,6 +434,7 @@ describe('serveRecorder', () => {
 
         expect(done).toMatchObject({ type: 'done', stats: { frames: 150, repeatedFrames: 10 } });
         expect(run.encoded).toHaveLength(140);
+
         const timestamps = run.encoded.map((frame) => frame.timestamp);
         expect(timestamps).not.toContain(tickTimestamp(120, 60));
         // The key frame that was due goes on the first frame after the encoder caught up.
@@ -421,14 +445,17 @@ describe('serveRecorder', () => {
     test('catches up after a late wake with every tick on its own timestamp', async () => {
         const run = harness();
         run.controller.enqueue(sourceFrame(1));
+
         run.onTick((encodedSoFar) => {
             if (encodedSoFar === 10) {
                 run.advance(100);
             }
+
             if (encodedSoFar >= 30) {
                 run.handle({ type: 'stop' });
             }
         });
+
         run.start();
         const done = await run.ended();
 
@@ -458,11 +485,13 @@ describe('serveRecorder', () => {
     test('fails when the encoder fails, and writes nothing', async () => {
         const run = harness();
         run.controller.enqueue(sourceFrame(1));
+
         run.onTick((encodedSoFar) => {
             if (encodedSoFar === 20) {
                 run.state.failure = 'Encoding error';
             }
         });
+
         run.start();
         expect(await run.ended()).toEqual({ type: 'failed', problem: 'encoder-failed', message: 'Encoding error' });
         expect(run.state.cancelled).toBe(true);
@@ -472,16 +501,19 @@ describe('serveRecorder', () => {
     test('says when the source ended, and still writes what it recorded', async () => {
         const run = harness();
         run.controller.enqueue(sourceFrame(1));
+
         run.onTick((encodedSoFar) => {
             if (encodedSoFar === 30) {
                 run.controller.close();
             }
         });
+
         run.onPost((message) => {
             if (message.type === 'sourceEnded') {
                 run.handle({ type: 'stop' });
             }
         });
+
         run.start();
         const done = await run.ended();
 
@@ -492,11 +524,13 @@ describe('serveRecorder', () => {
     test('a cancel ends without a file', async () => {
         const run = harness();
         run.controller.enqueue(sourceFrame(1));
+
         run.onTick((encodedSoFar) => {
             if (encodedSoFar >= 20) {
                 run.handle({ type: 'cancel' });
             }
         });
+
         run.start();
         expect(await run.ended()).toEqual({ type: 'cancelled' });
         expect(run.state.finished).toBe(false);

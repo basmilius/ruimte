@@ -20,6 +20,7 @@ export interface RecordingSettings {
     fps: CaptureFps;
     pointer: boolean;
     scale: CaptureScale;
+
     /* Puts the finished file on the clipboard. */
     copyAfter: boolean;
 }
@@ -40,16 +41,22 @@ export type SourceEndReason = 'gone' | 'hidden';
  */
 export interface OpenedSource {
     stream: MediaStream;
+
     /* The source as laid out, before any canvas zoom; fixed at the start with `captureFrameSize`. */
     cssWidth: number;
+
     cssHeight: number;
+
     /* Whether the frames already show Chromium's own pointer, so the recorder never draws a second one. */
     pointerInFrames: boolean;
+
     /* Pointer samples when the recorder has to draw the pointer itself. */
     onPointer?(listener: (pointer: SourcePointer) => void): () => void;
+
     /* Why the source ended by itself, told just before its tracks end, so the recorder finishes, saves
        and says why. Not told for a `close()`. */
     onEnded?(listener: (reason: SourceEndReason) => void): () => void;
+
     /* Called once, on stop or failure: ends the tracks and the shell's grant. */
     close(): void;
 }
@@ -86,21 +93,28 @@ export type CaptureWarning = 'near-limit' | 'falling-behind';
 export interface RecordingState {
     phase: RecordingPhase;
     aim: CaptureAim;
+
     /* What the controls call it, such as the title of the view or node. */
     label: string;
+
     /* From the first usable frame; null while starting. */
     startedAt: number | null;
+
     size: CaptureSize | null;
     fps: CaptureFps;
+
     /* Frames repeated because the encoder could not keep up, said after a recording. */
     repeatedFrames: number;
+
     /* Why a recording ended on its own or could not be saved; a `CaptureProblem` from the recorder. */
     problem: string | null;
+
     warning?: CaptureWarning | null;
 }
 
 export interface SavedCapture {
     path: string;
+
     /* Whether the file is on the clipboard; only true once the shell confirmed it. */
     copied: boolean;
 }
@@ -117,11 +131,14 @@ export interface FinishedCapture {
 export interface CaptureRecorder {
     start(aim: CaptureAim, label: string, open: SourceOpener, settings: RecordingSettings): Promise<void>;
     stop(): Promise<SavedCapture | null>;
+
     /* Tries the save of a recording held after a failed write again. */
     retrySave(): Promise<SavedCapture | null>;
+
     discard(): void;
     current(): RecordingState | null;
     subscribe(listener: () => void): () => void;
+
     /* Every recording that is done, also one that ended on its own, so the controls can say where it went
        or why it was lost; the controls say each file once, whether this or the result of a stop comes first. */
     onFinished(listener: (finished: FinishedCapture) => void): () => void;

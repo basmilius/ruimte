@@ -42,7 +42,9 @@ export function CaptureButton() {
         if (recording.aim.kind === 'window' || recording.startedAt === null) {
             return <IconButton icon={Square} label={t('capture.rail.stop')} kbd={recordKey} tooltipSide="left" onClick={() => void stopCapture()} />;
         }
+
         const time = formatClockDuration(Math.max(0, now - recording.startedAt));
+
         return (
             <Tooltip label={t('capture.rail.stop')} kbd={recordKey} side="left">
                 <button

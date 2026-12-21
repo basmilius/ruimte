@@ -87,14 +87,17 @@ export function pointerSprite(cursor: string): PointerSprite {
     if (HANDS.has(cursor)) {
         return 'hand';
     }
+
     if (TEXTS.has(cursor)) {
         return 'text';
     }
+
     return 'arrow';
 }
 
 function trace(context: PointerContext, points: readonly Point[], close: boolean): void {
     context.beginPath();
+
     points.forEach(([x, y], index) => {
         if (index === 0) {
             context.moveTo(x, y);
@@ -102,6 +105,7 @@ function trace(context: PointerContext, points: readonly Point[], close: boolean
             context.lineTo(x, y);
         }
     });
+
     if (close) {
         context.closePath();
     }
@@ -116,14 +120,17 @@ export function drawPointer(context: PointerContext, cursor: string, x: number, 
     context.save();
     context.translate(x, y);
     context.scale(scale, scale);
+
     if (pressed) {
         context.beginPath();
         context.arc(0, 0, PRESSED_RADIUS, 0, Math.PI * 2);
         context.fillStyle = PRESSED;
         context.fill();
     }
+
     context.lineJoin = 'round';
     context.lineCap = 'round';
+
     if (sprite === 'text') {
         for (const stroke of TEXT_BAR) {
             trace(context, stroke, false);
@@ -131,6 +138,7 @@ export function drawPointer(context: PointerContext, cursor: string, x: number, 
             context.lineWidth = 3.5;
             context.stroke();
         }
+
         for (const stroke of TEXT_BAR) {
             trace(context, stroke, false);
             context.strokeStyle = FILL;
@@ -146,5 +154,6 @@ export function drawPointer(context: PointerContext, cursor: string, x: number, 
         context.fillStyle = FILL;
         context.fill();
     }
+
     context.restore();
 }

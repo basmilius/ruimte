@@ -41,11 +41,14 @@ describe('writeCaptureFile', () => {
     test('gives up between pieces once the capture is no longer wanted', async () => {
         const files = fakeFiles();
         let wanted = true;
+
         const writing = writeCaptureFile(files, 'Clip.mp4', 'video/mp4', bytesOf(CAPTURE_PIECE_BYTES * 3), () => {
             const answer = wanted;
             wanted = false;
+
             return answer;
         });
+
         await expect(writing).rejects.toBeInstanceOf(CaptureWriteAbandoned);
         expect(files.pieces).toHaveLength(2);
         expect(files.aborted).toEqual(['write-1']);
@@ -67,6 +70,7 @@ describe('keepPicture', () => {
     function deps(bridge: Partial<DesktopBridge> | null, copy: 'works' | 'fails' | 'none' = 'works') {
         const copied: Blob[] = [];
         const saved: string[] = [];
+
         const value: PictureDeps = {
             bridge: () => bridge as DesktopBridge | null,
             copyImage:
@@ -74,15 +78,18 @@ describe('keepPicture', () => {
                     ? null
                     : async (png) => {
                           const blob = await png;
+
                           if (copy === 'fails') {
                               throw new Error('Document is not focused');
                           }
+
                           copied.push(blob);
                       },
             saveBlob: async (_blob, name) => {
                 saved.push(name);
             }
         };
+
         return { value, copied, saved };
     }
 
@@ -140,13 +147,16 @@ describe('captureOutput', () => {
     function output(bridge: Partial<DesktopBridge>, copy: 'works' | 'fails' = 'works') {
         const copies: Blob[] = [];
         const saveFiles: { name: string; bytes: Uint8Array; mime: string }[] = [];
+
         const full = {
             ...bridge,
             saveFile: async (name: string, bytes: Uint8Array, mime: string) => {
                 saveFiles.push({ name, bytes, mime });
+
                 return `/Users/person/Desktop/${name}`;
             }
         } as DesktopBridge;
+
         const value = captureOutput(
             {
                 bridge: () => full,
@@ -154,12 +164,14 @@ describe('captureOutput', () => {
                     if (copy === 'fails') {
                         throw new Error('No clipboard');
                     }
+
                     copies.push(await blob);
                 },
                 saveBlob: async () => undefined
             },
             () => at
         );
+
         return { value, copies, saveFiles };
     }
 

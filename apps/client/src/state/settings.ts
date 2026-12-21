@@ -317,6 +317,7 @@ export interface Settings {
     /* A recording of Ruimte: its frame rate, 60 so motion looks as it did; whether it draws the pointer; its
        scale; and whether a finished file goes onto the clipboard, so it pastes into a chat at once. */
     captureFps: CaptureFpsChoice;
+
     capturePointer: boolean;
     captureScale: CaptureScaleChoice;
     captureCopyAfter: boolean;

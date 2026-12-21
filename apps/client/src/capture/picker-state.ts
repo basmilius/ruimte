@@ -4,8 +4,10 @@ import type { CaptureAim, CaptureKind } from '@/capture/types';
 interface PickerState {
     open: boolean;
     kind: CaptureKind;
+
     /* What a shortcut already chose, such as the node whose menu opened the picker; null points with the mouse. */
     preset: CaptureAim | null;
+
     show(kind: CaptureKind | null, preset: CaptureAim | null): void;
     setKind(kind: CaptureKind): void;
     close(): void;

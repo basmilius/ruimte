@@ -48,11 +48,15 @@ export function captureErrorText(error: unknown): string {
     if (error instanceof Error && 'problem' in error && typeof error.problem === 'string') {
         return problemText(error.problem);
     }
+
     const message = messageOf(error);
+
     // macOS draws no window that is hidden, minimized or on another space, and Chromium then fails the picture with this.
     if (message.includes('UnknownVizError')) {
         return i18next.t('shell:capture.problem.notDrawn');
     }
+
     const code = Object.keys(ERRORS).find((key) => message === key || message.endsWith(`: ${key}`) || message.endsWith(` ${key}`));
+
     return code === undefined ? message : i18next.t(ERRORS[code]!);
 }

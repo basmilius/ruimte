@@ -42,6 +42,7 @@ function guest(host: Page | null, window: Window | null, overrides: Partial<Gues
         getType: () => made.type,
         ...overrides
     };
+
     return made;
 }
 
@@ -110,6 +111,7 @@ describe('guestOfAsker', () => {
 
 function clock(start = 1_000) {
     let now = start;
+
     return {
         now: () => now,
         advance: (ms: number) => {
@@ -126,11 +128,13 @@ describe('CaptureGrants', () => {
         const time = clock();
         const used: Array<[number, CaptureTarget]> = [];
         const ended: Array<[number, CaptureTarget]> = [];
+
         const table = new CaptureGrants({
             now: time.now,
             onUse: (id, target) => used.push([id, target]),
             onEnd: (id, target) => ended.push([id, target])
         });
+
         return { table, time, used, ended };
     }
 
@@ -157,6 +161,7 @@ describe('CaptureGrants', () => {
         table.arm(1, window);
         time.advance(CAPTURE_GRANT_MS - 1);
         expect(table.armed(1)).toEqual(window);
+
         time.advance(1);
         expect(table.armed(1)).toBeNull();
         expect(table.take(1)).toBeNull();
@@ -180,6 +185,7 @@ describe('CaptureGrants', () => {
         table.take(1);
         table.end(1, guest7);
         expect(table.inUse(1)).toEqual(window);
+
         table.end(1, window);
         expect(table.inUse(1)).toBeNull();
         expect(ended).toEqual([[1, window]]);
@@ -225,21 +231,25 @@ describe('PointerTrack', () => {
         const samples: CapturePointerSample[] = [];
         const rounds: Array<() => void> = [];
         let cancelled = 0;
+
         const pointer = new PointerTrack(
             7,
             (sample) => samples.push(sample),
             (run) => {
                 rounds.push(run);
+
                 return () => {
                     cancelled += 1;
                 };
             }
         );
+
         const flush = () => {
             for (const run of rounds.splice(0)) {
                 run();
             }
         };
+
         return { pointer, samples, rounds, flush, cancelled: () => cancelled };
     }
 
@@ -249,6 +259,7 @@ describe('PointerTrack', () => {
         pointer.input({ type: 'mouseMove', x: 11, y: 21 });
         pointer.input({ type: 'mouseMove', x: 12, y: 22 });
         expect(rounds).toHaveLength(1);
+
         flush();
         expect(samples).toEqual([{ webContentsId: 7, x: 12, y: 22, cursor: 'default', pressed: false, inside: true }]);
     });
@@ -262,6 +273,7 @@ describe('PointerTrack', () => {
         flush();
         pointer.input({ type: 'mouseLeave' });
         flush();
+
         expect(samples.map((sample) => [sample.pressed, sample.cursor, sample.inside])).toEqual([
             [true, 'hand', true],
             [false, 'hand', true],
@@ -276,6 +288,7 @@ describe('PointerTrack', () => {
         pointer.input({ type: 'mouseMove' });
         pointer.input({ type: 'mouseMove', x: Number.NaN, y: 1 });
         expect(rounds).toHaveLength(0);
+
         pointer.cursor('default');
         expect(rounds).toHaveLength(0);
     });
@@ -285,6 +298,7 @@ describe('PointerTrack', () => {
         pointer.input({ type: 'mouseMove', x: 1, y: 1 });
         pointer.stop();
         expect(cancelled()).toBe(1);
+
         flush();
         pointer.input({ type: 'mouseMove', x: 2, y: 2 });
         flush();

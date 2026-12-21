@@ -19,8 +19,10 @@ export class FakeRecorder implements CaptureRecorder {
     starts: { aim: CaptureAim; label: string; open: SourceOpener; settings: RecordingSettings }[] = [];
     retries = 0;
     discarded = 0;
+
     /* What the next stop or retry gives: a saved file, or null with the recording left unsaved. */
     nextSave: SavedCapture | null = { path: '/Users/jorden/Downloads/Main 2026-12-17 at 14.03.22.mp4', copied: true };
+
     startError: Error | null = null;
     private state: RecordingState | null = null;
     private readonly listeners = new Set<() => void>();
@@ -28,9 +30,11 @@ export class FakeRecorder implements CaptureRecorder {
 
     async start(aim: CaptureAim, label: string, open: SourceOpener, settings: RecordingSettings): Promise<void> {
         this.starts.push({ aim, label, open, settings });
+
         if (this.startError !== null) {
             throw this.startError;
         }
+
         this.set({ phase: 'starting', aim, label, startedAt: null, size: null, fps: settings.fps, repeatedFrames: 0, problem: null });
     }
 
@@ -47,6 +51,7 @@ export class FakeRecorder implements CaptureRecorder {
 
     async retrySave(): Promise<SavedCapture | null> {
         this.retries += 1;
+
         return this.save();
     }
 
@@ -61,6 +66,7 @@ export class FakeRecorder implements CaptureRecorder {
 
     subscribe(listener: () => void): () => void {
         this.listeners.add(listener);
+
         return () => {
             this.listeners.delete(listener);
         };
@@ -68,6 +74,7 @@ export class FakeRecorder implements CaptureRecorder {
 
     onFinished(listener: (finished: FinishedCapture) => void): () => void {
         this.finished.add(listener);
+
         return () => {
             this.finished.delete(listener);
         };
@@ -90,20 +97,26 @@ export class FakeRecorder implements CaptureRecorder {
         if (this.state === null) {
             return null;
         }
+
         this.set({ ...this.state, phase: 'saving' });
         const saved = this.nextSave;
+
         if (saved === null) {
             this.set({ ...this.state, phase: 'unsaved', problem: 'Downloads is full.' });
+
             return null;
         }
+
         const label = this.state.label;
         this.set(null);
         this.emit({ label, saved, problem: null, repeatedFrames: 0 });
+
         return saved;
     }
 
     private set(state: RecordingState | null): void {
         this.state = state;
+
         for (const listener of this.listeners) {
             listener();
         }
@@ -113,8 +126,10 @@ export class FakeRecorder implements CaptureRecorder {
 export interface FakeCapture {
     services: CaptureServices;
     recorder: FakeRecorder;
+
     /* The aim under a point; the test sets it. */
     under: (x: number, y: number) => CaptureAim;
+
     rects: Map<string, DOMRect>;
     pictures: { aim: CaptureAim; label: string; copy: boolean }[];
     pictureSaved: SavedCapture;
@@ -126,6 +141,7 @@ function aimKey(aim: CaptureAim): string {
 
 export function fakeCapture(): FakeCapture {
     const recorder = new FakeRecorder();
+
     const fake: FakeCapture = {
         services: null as unknown as CaptureServices,
         recorder,
@@ -134,26 +150,33 @@ export function fakeCapture(): FakeCapture {
         pictures: [],
         pictureSaved: { path: '/Users/jorden/Downloads/Ruimte 2026-12-17 at 14.03.22.png', copied: true }
     };
+
     let lastAim: CaptureAim = { kind: 'window' };
+
     const sources: CaptureSources = {
         openerFor: () => async () => {
             throw new Error('No source in this test.');
         },
         pictureOf: async (aim) => {
             lastAim = aim;
+
             return new Uint8Array([137, 80, 78, 71]);
         },
         labelOf: (aim) => (aim.kind === 'window' ? 'Ruimte' : aim.kind === 'view' ? `View ${aim.viewId}` : `Node ${aim.nodeId}`),
         aimAtPoint: (x, y) => fake.under(x, y),
         aimRect: (aim) => fake.rects.get(aimKey(aim)) ?? null
     };
+
     const output: CaptureOutput = {
         savePicture: async (_png, label, copy) => {
             fake.pictures.push({ aim: lastAim, label, copy });
+
             return { ...fake.pictureSaved, copied: fake.pictureSaved.copied && copy };
         }
     };
+
     fake.services = { recorder, sources, output };
+
     return fake;
 }
 
@@ -167,6 +190,7 @@ export interface FakeCaptureShell {
 /* The shell's side: what it was asked to show and reveal, and its floating stop button. */
 export function fakeCaptureShell(platform: DesktopBridge['platform'] = 'darwin'): FakeCaptureShell {
     const stops = new Set<() => void>();
+
     const shell: FakeCaptureShell = {
         bridge: {},
         controls: [],
@@ -177,6 +201,7 @@ export function fakeCaptureShell(platform: DesktopBridge['platform'] = 'darwin')
             }
         }
     };
+
     const files: CaptureFilesBridge = {
         begin: async () => 'write-1',
         write: async () => undefined,
@@ -184,9 +209,11 @@ export function fakeCaptureShell(platform: DesktopBridge['platform'] = 'darwin')
         abort: async () => undefined,
         reveal: async (path) => {
             shell.revealed.push(path);
+
             return true;
         }
     };
+
     shell.bridge = {
         platform,
         captureWindow: async () => new Uint8Array([137, 80, 78, 71]),
@@ -196,10 +223,12 @@ export function fakeCaptureShell(platform: DesktopBridge['platform'] = 'darwin')
         showCaptureControls: (state) => void shell.controls.push(state),
         onCaptureControlsStop: (listener) => {
             stops.add(listener);
+
             return () => {
                 stops.delete(listener);
             };
         }
     };
+
     return shell;
 }

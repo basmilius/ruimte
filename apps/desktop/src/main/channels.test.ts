@@ -82,6 +82,7 @@ describe('the floating controls of a recording', () => {
         const runtime = [...CONTROLS_PRELOAD.matchAll(/^import (type )?[^;]*? from '([^']+)'/gm)]
             .filter((match) => match[1] === undefined)
             .map((match) => match[2]);
+
         const tables = [...Object.keys(IPC_INVOKE), ...Object.keys(IPC_SEND), ...Object.keys(IPC_EVENT)];
 
         expect(runtime).toEqual(['./capture-controls-page']);

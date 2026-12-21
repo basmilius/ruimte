@@ -58,6 +58,7 @@ describe('Settings > Views > Capture', () => {
         await until(() => everything().includes('Frames per second'));
         expect(everything()).toContain('Show the pointer');
         expect(everything()).toContain('Copy when done');
+
         await clickOn([...document.querySelectorAll<HTMLElement>('[role="radio"]')].find((option) => option.textContent === '30') ?? null);
         expect(useSettings.getState().captureFps).toBe(30);
     });

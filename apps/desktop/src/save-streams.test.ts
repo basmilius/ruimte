@@ -209,6 +209,7 @@ describe('a recording or a picture saved into Downloads', () => {
         ]) {
             expect(captureFileTarget(folder, name, mime)).toBeNull();
         }
+
         expect(captureFileTarget(folder, 42, 'video/mp4')).toBeNull();
         expect(captureFileTarget(folder, 'clip.mp4', null)).toBeNull();
     });
@@ -244,6 +245,7 @@ describe('a recording or a picture saved into Downloads', () => {
         const paths = await Promise.all([streams.end(WINDOW, mine), streams.end(OTHER_WINDOW, theirs)]);
 
         expect([...paths].sort()).toEqual([join(folder, 'clip 2.mp4'), target]);
+
         const contents = await Promise.all(paths.map((path) => readFile(path, 'utf8')));
         expect([...contents].sort()).toEqual(['mine', 'theirs']);
         expect((await readdir(folder)).sort()).toEqual(['clip 2.mp4', 'clip.mp4']);
@@ -251,13 +253,16 @@ describe('a recording or a picture saved into Downloads', () => {
 
     test('a name taken between the check and the write moves on to the next number', async () => {
         const target = join(folder, 'clip.png');
+
         // Another program takes the name the moment this save would publish.
         const racing = new SaveStreams(undefined, async (from, to) => {
             if (to === target) {
                 await writeFile(target, 'the other program');
             }
+
             await link(from, to);
         });
+
         const id = await racing.begin(WINDOW, target, 'new-name');
         await racing.write(WINDOW, id, bytes('picture'));
 
@@ -269,6 +274,7 @@ describe('a recording or a picture saved into Downloads', () => {
         const failing = new SaveStreams(undefined, async () => {
             throw Object.assign(new Error('Read-only'), { code: 'EROFS' });
         });
+
         const id = await failing.begin(WINDOW, join(folder, 'clip.mp4'), 'new-name');
         await failing.write(WINDOW, id, bytes('x'));
 
