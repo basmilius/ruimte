@@ -57,7 +57,9 @@ export const PushPreferencesResultSchema = z.object({
 export const PushAttentionEntrySchema = z.object({
     nodeId: z.string().min(1).max(256),
     issuedAt: z.number().int().nonnegative(),
-    readThrough: z.number().int().nonnegative()
+    readThrough: z.number().int().nonnegative(),
+    // When the node's last turn ended, which later alerts leave alone. Absent before a turn ended and from an older machine.
+    finishedAt: z.number().int().nonnegative().optional()
 });
 export type PushAttentionEntry = z.infer<typeof PushAttentionEntrySchema>;
 export const PushAttentionResultSchema = z.object({
