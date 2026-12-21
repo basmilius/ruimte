@@ -129,7 +129,9 @@ enum ProjectOverview {
     }
 
     static func moment(_ entry: ProjectViewEntry) -> Date? {
-        if let milliseconds = entry.waitingSince ?? entry.workingSince ?? entry.finishedAt {
+        // A working row's last turn says nothing about the one that runs.
+        let ended = tone(entry) == .working ? nil : entry.finishedAt
+        if let milliseconds = entry.waitingSince ?? entry.workingSince ?? ended {
             return Date(timeIntervalSince1970: milliseconds / 1000)
         }
         // A turn tells no client when it started, so a working row reads as now, as on the project's page.

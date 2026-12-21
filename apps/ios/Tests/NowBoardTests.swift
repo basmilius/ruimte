@@ -54,6 +54,29 @@ final class NowBoardTests: XCTestCase {
         XCTAssertEqual(board.needsYou.first?.projectName, "Recept Maker")
     }
 
+    func testRecentlyFinishedListsTheLastTenThatStoppedReadOrNotTheLatestFirst() {
+        let ids = (1...12).map { "done-\($0)" }
+        let projects = [
+            project(
+                "new", name: "New", opened: 20,
+                views: (ids.prefix(6) + ["running", "asks", "never"]).map { view($0, kind: "chat") }),
+            project("old", name: "Old", opened: 10, views: ids.suffix(6).map { view($0, kind: "chat") }),
+        ]
+        var finishedAt = Dictionary(uniqueKeysWithValues: ids.enumerated().map { ($1, Double($0 + 1) * 1000) })
+        finishedAt["running"] = 100_000
+        finishedAt["asks"] = 100_000
+        let board = NowBoard.build([
+            NowMachineInput(
+                machineID: "mac", machineName: "MacBook Pro", projects: projects,
+                attention: NowAttention(
+                    statuses: ["running": .running, "asks": .needsYou], unseen: ["done-1", "done-12"],
+                    finishedAt: finishedAt))
+        ])
+        XCTAssertEqual(board.recentlyFinished.map(\.target.itemID), (3...12).reversed().map { "done-\($0)" })
+        XCTAssertEqual(board.recentlyFinished.map(\.unseen).filter { $0 }.count, 1)
+        XCTAssertEqual(board.finished.map(\.target.itemID), ["done-1", "done-12"])
+    }
+
     func testAParentWaitsThroughItsChildOnlyWhileTheChildIsNotOnNowItself() {
         let projects = [
             project(
@@ -130,7 +153,8 @@ final class NowBoardTests: XCTestCase {
         XCTAssertEqual(
             entries["canvas"]?.artwork,
             ViewArtworkReference(
-                machineID: "mac", projectID: "app", viewID: "canvas", image: ViewImage(light: .init(digest: digest, ext: "png"))))
+                machineID: "mac", projectID: "app", viewID: "canvas",
+                image: ViewImage(light: .init(digest: digest, ext: "png"))))
         XCTAssertNil(entries["agent"]?.artwork)
         XCTAssertNil(entries["plain"]?.artwork)
         XCTAssertEqual(entries["canvas"].map(SidebarShownView.init)?.artwork, entries["canvas"]?.artwork)
@@ -414,7 +438,11 @@ final class NowBoardTests: XCTestCase {
         XCTAssertEqual(builds, 1)
 
         let told = InvalidationFlag()
-        withObservationTracking { _ = memo.value } onChange: { told.raised = true }
+        withObservationTracking {
+            _ = memo.value
+        } onChange: {
+            told.raised = true
+        }
         feed.projects.append("app")
         XCTAssertTrue(told.raised, "A reader of the cached value hears the change")
         XCTAssertEqual(memo.value, 1)

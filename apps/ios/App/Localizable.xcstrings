@@ -1520,6 +1520,16 @@
         }
       }
     },
+    "Mark as read" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Markeer als gelezen"
+          }
+        }
+      }
+    },
     "Merge branch…" : {
       "localizations" : {
         "en" : {

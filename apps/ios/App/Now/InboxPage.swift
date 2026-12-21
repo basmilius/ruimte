@@ -77,7 +77,7 @@ struct InboxSections: View {
 
     @ViewBuilder private var rows: some View {
         group(String(localized: "Working"), board.working, finished: false)
-        group(String(localized: "Finished"), board.finished, finished: true)
+        group(String(localized: "Finished"), board.recentlyFinished, finished: true)
         snoozed
     }
 
@@ -113,12 +113,14 @@ struct InboxSections: View {
                         }
                         .tint(MobileStyle.swipeAction)
                         if finished {
-                            Button {
-                                dismiss(entry)
-                            } label: {
-                                Label(String(localized: "Dismiss"), lucideIcon: "check")
+                            if entry.unseen {
+                                Button {
+                                    markRead(entry)
+                                } label: {
+                                    Label(String(localized: "Mark as read"), lucideIcon: "check")
+                                }
+                                .tint(MobileStyle.swipeQuiet)
                             }
-                            .tint(MobileStyle.swipeQuiet)
                         } else {
                             Button {
                                 snooze(entry, for: .hour)
@@ -156,7 +158,10 @@ struct InboxSections: View {
                 if let finishedAt = entry.finishedAt {
                     Text(verbatim: MobileTime.since(Date(timeIntervalSince1970: finishedAt / 1000), now: date))
                 }
+                // Kept in place once read, so the times stay in one column.
                 MobileStateMark(tone: .done)
+                    .opacity(entry.unseen ? 1 : 0)
+                    .accessibilityHidden(!entry.unseen)
             }
         }
     }
@@ -170,7 +175,9 @@ struct InboxSections: View {
                         open(entry.target)
                     } label: {
                         PageRow(title: entry.title, subtitle: entry.place) {
-                            ViewGlyph(kind: entry.kind, icon: entry.iconName, provider: entry.agent?.provider, artwork: entry.artwork)
+                            ViewGlyph(
+                                kind: entry.kind, icon: entry.iconName, provider: entry.agent?.provider,
+                                artwork: entry.artwork)
                         } trailing: {
                             if let until = entry.snoozedUntil {
                                 Text(verbatim: SnoozeChoice.moment(until, from: date))
@@ -208,7 +215,7 @@ struct InboxSections: View {
         now.snoozes(for: entry.target.machineID)?.snooze(entry.target.itemID, until: choice.until(from: .now))
     }
 
-    private func dismiss(_ entry: ProjectViewEntry) {
+    private func markRead(_ entry: ProjectViewEntry) {
         Task { await runtime.session(machineID: entry.target.machineID)?.markSeen(entry.target.itemID) }
     }
 }
