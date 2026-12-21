@@ -204,6 +204,26 @@ describe('ArtifactStore', () => {
         await expect(store.remove(kept.artifactId)).rejects.toMatchObject({ code: 'not-found' });
     });
 
+    test('removing several artifacts takes each whole, skips one already gone and survives a start', async () => {
+        const fs = new MemoryArtifactFs();
+        const store = await loaded(fs);
+        const first = await store.commit(await staged(store, 'one'), input({ key: 'a', requestId: 'a' }));
+        await store.commit(await staged(store, 'three'), input({ key: 'a', requestId: 'b' }));
+        const second = await store.commit(await staged(store, 'two'), input({ key: 'b', requestId: 'c' }));
+        const kept = await store.commit(await staged(store, 'kept'), input({ key: 'c', requestId: 'd' }));
+        const events: unknown[] = [];
+        store.onChange((event) => events.push(event));
+
+        expect(await store.removeMany([first.artifactId, second.artifactId, 'art-gone'])).toEqual({ artifacts: 2, removed: 3, freedBytes: 11 });
+        expect(events).toEqual([
+            { artifactId: first.artifactId, projectId: 'project-1', removed: true },
+            { artifactId: second.artifactId, projectId: 'project-1', removed: true }
+        ]);
+        expect(stagingLeft(fs)).toEqual([]);
+        expect((await loaded(fs)).list().map((artifact) => artifact.artifactId)).toEqual([kept.artifactId]);
+        await expect(store.removeMany([first.artifactId])).rejects.toMatchObject({ code: 'not-found' });
+    });
+
     test('a copy is noted on the version and kept across a start', async () => {
         const fs = new MemoryArtifactFs();
         const store = await loaded(fs);

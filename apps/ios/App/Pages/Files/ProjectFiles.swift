@@ -88,6 +88,7 @@ struct GitFileMarks: Equatable {
     init(_ checkouts: [GitCheckout] = []) {
         for checkout in checkouts {
             let root = checkout.status?.root ?? checkout.path
+            let rootLength = root.utf8.count
             for file in checkout.files {
                 let relative = file.path
                 let letter = Self.letter(state: file.state.rawValue, status: file.status)
@@ -97,13 +98,22 @@ struct GitFileMarks: Equatable {
                     let path = root + "/" + relative
                     files[path] = Self.stronger(files[path], letter)
                 }
-                var parent = ((root + "/" + relative) as NSString).deletingLastPathComponent
-                while parent.count > root.count, parent.hasPrefix(root) {
-                    directories.insert(parent)
-                    parent = (parent as NSString).deletingLastPathComponent
+                let full = root + "/" + relative
+                var parent = Self.parent(full[...])
+                while parent.utf8.count > rootLength, parent.hasPrefix(root) {
+                    directories.insert(String(parent))
+                    parent = Self.parent(parent)
                 }
             }
         }
+    }
+
+    /// The folder a path is in, as `NSString.deletingLastPathComponent` reads it, without bridging every step.
+    private static func parent(_ path: Substring) -> Substring {
+        var trimmed = path
+        while trimmed.utf8.count > 1, trimmed.hasSuffix("/") { trimmed = trimmed.dropLast() }
+        guard let slash = trimmed.lastIndex(of: "/") else { return "" }
+        return slash == trimmed.startIndex ? "/" : trimmed[..<slash]
     }
 
     func mark(path: String, directory: Bool) -> String? {

@@ -906,6 +906,7 @@ export function BackgroundRow({
     const opens = !inert && row.target !== undefined && row.target !== null;
     // The node a person is asked about: the row's own, or the one a standalone view is.
     const asked = item ?? view?.self ?? null;
+    const childWait = asked ? asked.childWait : expanded ? null : view?.nodes.find((node) => node.childWait)?.childWait;
     const askedNeedsYou = asked?.status === 'needs-you' || asked?.childWait?.kind === 'needs-you';
     const snoozes = asked !== null && (askedNeedsYou || Boolean(asked.snoozedUntil));
     const button = (
@@ -969,6 +970,8 @@ export function BackgroundRow({
                 {extraName && <span className="min-w-0 shrink truncate text-xs text-text-faint">{extraName}</span>}
                 <span className="grow" />
                 <span className={SNOOZE_MARKS}>
+                    {asked?.finished && !childWait && <UnseenMark />}
+                    {childWait && status !== 'needs-you' && <ChildWaitLabel wait={childWait} />}
                     {ready && <RowStatus status={status} work={undefined} />}
                     {shared && <Icon icon={Users} size={12} className="shrink-0 text-text-faint" />}
                 </span>

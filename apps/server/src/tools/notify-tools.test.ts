@@ -65,6 +65,20 @@ describe('notify', () => {
         expect(fx.notified).toEqual([]);
     });
 
+    test('a hidden agent takes a message from the agent that opened it, and is not there for any other', async () => {
+        await fx.store.hiddenAgents.put({
+            projectId: fx.projectId,
+            openedBy: 'chat-1',
+            node: { id: 'hidden-1', kind: 'chat', title: 'Review', x: 0, y: 0, w: 1, h: 1 }
+        });
+        await fx.lineage.put({ projectId: fx.projectId, nodeId: 'hidden-1', openedBy: 'chat-1', depth: 1, agent: true });
+
+        const sent = await fx.invoke('notify', { id: 'hidden-1', text: 'the menus too' }, 'chat');
+        expect(sent.lines).toEqual([`notified\thidden-1\twaiting\t${fx.knobs.delivery.detail}\tReview`]);
+        expect((await fx.invoke('notify', { id: 'hidden-1', text: 'hi' })).lines[0]).toStartWith('refused\tunknown-node\t');
+        expect(fx.notified).toEqual([{ projectId: fx.projectId, targetId: 'hidden-1', from: 'chat-1', fromTitle: 'Planner', text: 'the menus too' }]);
+    });
+
     test('a chat that is a view of its own and a node on a canvas write to each other both ways', async () => {
         expect((await fx.invoke('notify', { id: 'chat-1', text: 'look at the diff' })).status).toBe(200);
         expect((await fx.invoke('notify', { id: 'term-1', text: 'the build is green' }, 'chat')).status).toBe(200);

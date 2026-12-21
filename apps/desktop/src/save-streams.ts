@@ -21,6 +21,28 @@ interface OpenSave {
     tail: Promise<SaveFile>;
 }
 
+// A file system takes 255 bytes per name, and `.<name>.<uuid>.part` adds 43 to the part of the name it keeps.
+const PARTIAL_NAME_KEEPS_BYTES = 255 - 43;
+
+/* The hidden file beside the target, cut to fit, so any name the file system takes for the target saves too. */
+function partialPath(target: string, id: string): string {
+    let kept = '';
+    let bytes = 0;
+
+    // Whole characters only, so a cut never splits one into bytes that are no UTF-8.
+    for (const character of basename(target)) {
+        bytes += Buffer.byteLength(character);
+
+        if (bytes > PARTIAL_NAME_KEEPS_BYTES) {
+            break;
+        }
+
+        kept += character;
+    }
+
+    return join(dirname(target), `.${kept}.${id}.part`);
+}
+
 function reportDiscardFailure(error: unknown): void {
     console.warn('Could not discard an unfinished save', error);
 }
@@ -133,7 +155,7 @@ export class SaveStreams {
 
     async begin(owner: number, target: string, publish: SavePublish = 'replace'): Promise<string> {
         const id = randomUUID();
-        const partial = join(dirname(target), `.${basename(target)}.${id}.part`);
+        const partial = partialPath(target, id);
         // A window can close before the disk answers. Its cleanup must see the pending open too.
         const file = this.create(partial);
         this.saves.set(id, { owner, target, publish, partial, file, tail: file });
@@ -243,6 +265,19 @@ interface SavePage {
     isDestroyed(): boolean;
     on(event: 'did-navigate', listener: () => void): void;
     once(event: 'destroyed', listener: () => void): void;
+}
+
+/* The last part of a name after a dot with something before it, of a few letters or digits: what a save dialog can filter on. */
+const SAVE_EXTENSION = /[^.]\.([a-z0-9]{1,10})$/i;
+
+/*
+ * The save dialog's filter for a suggested name: its own extension, or none. A filter of a name without one would have
+ * macOS append the whole name, so `README` would land as `README.README`.
+ */
+export function saveDialogFilters(suggestedName: string, mime: string): { name: string; extensions: string[] }[] {
+    const extension = SAVE_EXTENSION.exec(suggestedName)?.[1];
+
+    return extension === undefined ? [] : [{ name: mime, extensions: [extension] }];
 }
 
 /* A reload keeps the window but loses the caller, even while the dialog is up. */

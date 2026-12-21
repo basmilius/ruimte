@@ -11,6 +11,10 @@ describe('parseOpenAiLivePreferences', () => {
         expect(parseOpenAiLivePreferences({ language: 'nl', voice: 'marin', domains: 'developer' })).toBeNull();
     });
 
+    test('refuses a speech eagerness OpenAI does not know', () => {
+        expect(parseOpenAiLivePreferences({ language: 'nl', voice: 'marin', speechEagerness: 'auto' })).toBeNull();
+    });
+
     test('drops a key the page was never meant to send', () => {
         expect(parseOpenAiLivePreferences({ language: 'nl', voice: 'marin', key: 'sk-x' })).toEqual({ language: 'nl', voice: 'marin' });
     });

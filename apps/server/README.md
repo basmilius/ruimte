@@ -208,7 +208,7 @@ $RUIMTE_HOME/
   tunnels/tunnels.json             0700 folder: the tunnel (id, name, account), the rows with the zone and DNS record of each, and whether the external MCP is on
   tunnels/cloudflare-token         0600, the Cloudflare API token a person typed (see "Tunnels"); tunnels/bin/ holds a downloaded `cloudflared`
   tunnels/credentials.json         0600, hashes of the credentials of external MCP clients and nothing else (see "External MCP")
-  voice/preferences.json           the language and voice Voice speaks on this machine (`voice.setPreferences`)
+  voice/preferences.json           the language, voice and speech eagerness of Voice on this machine (`voice.setPreferences`)
   database-snapshots/<projectId>/<connectionId>/<database>.json
                                    schema snapshots the SQL language servers read, gone with their connection or project
   chats/                           0700
@@ -442,7 +442,8 @@ The key is a 0600 file in `$RUIMTE_HOME/nanogpt`, which no client reads; only th
 `src/voice`, `src/wiring/voice.ts` and `src/handlers/voice.ts`; `src/voice/CLAUDE.md` has the invariants. A phone opens its own WebRTC peer to OpenAI for audio. The daemon mints the GPT-Live session with the key it holds, attaches to its sideband (`wss://api.openai.com/v1/live/sessions/<id>/attach`) and runs every tool call. A phone offers Voice only when `voice.keyStatus` says a key is set.
 
 - `voice.start` answers once the sideband is attached, within 20 seconds. `voice.stop` by `startId` cancels a pending start for good. A reused start id with other fields is `voice-start-conflict`. One session per scene, four per machine.
-- Preferences `{ language, voice }` live in `voice/preferences.json`, read with `voice.preferences` and set with `voice.setPreferences` by any client but another machine. Default is English with marin.
+- Preferences `{ language, voice, speechEagerness }` live in `voice/preferences.json`, read with `voice.preferences` and set with `voice.setPreferences` by any client but another machine. Default is English with marin and `medium`.
+- Ruimte sets `session.speech_eagerness` when a conversation starts. With `low`, Voice waits longer during a pause. With `high`, it replies sooner. Older clients omit `speechEagerness` when saving preferences, so the daemon keeps the stored value. The `voice.preferences` reply includes `supportsSpeechEagerness` so a phone can offer the setting even before anyone saves a preference.
 - `projectId` in `voice.start` is only where a session starts; `project.switch` moves it within this machine. `voice.status` names the current project.
 - The model hears the projects and phone time at start, the time every minute, and a new context 250 ms after a project change.
 - A client event on the sideband the daemon never sent ends the session (`voice-foreign-client`).
@@ -590,7 +591,7 @@ A device can set quiet hours with an optional `quietHours` on `push.subscribe` (
 - A finished turn and a process warning are dropped.
 - One timer, on the clock the outbox uses, waits for the soonest end while anything is held, and a `push.subscribe` that changes the hours looks again. At the end each held alert is checked as a held one is (snoozed, answered, limit lifted), gets a fresh expiry, goes to that device only, and the machine's counts are sent again. A restart forgets what was held.
 
-Read state lives in `push-attention.json`; a client acknowledges what a focused window shows with `push.read`.
+Read state lives in `push-attention.json`, one entry per node a person can open: an alert or a turn that ended, until the node runs again. A client acknowledges what a focused window shows with `push.read`, and the `push.attention` event takes the mark off on every other one. `push.attention` answers `turns: true` from a machine that keeps finished turns; for one without it the desktop marks the turns it sees end itself.
 
 ### One account per machine
 

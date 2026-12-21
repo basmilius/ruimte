@@ -37,7 +37,9 @@ describe('computer use', () => {
         const { computer, home } = await computerSetup({ enabled: false });
         const overlay = async (): Promise<{ menuTitle: string }> => JSON.parse(await readFile(join(home, 'computer-use', 'overlay.json'), 'utf8'));
         await computer.setEnabled(true, 'nl-NL');
-        expect((await overlay()).menuTitle).toBe('Ruimte bedient deze Mac');
+
+        expect(await overlay()).toMatchObject({ menuTitle: 'Ruimte bedient deze Mac', language: 'nl' });
+
         await computer.setLanguage('en');
         expect((await overlay()).menuTitle).toBe('Ruimte is using this Mac');
         await computer.setEnabled(false, undefined);
@@ -596,7 +598,9 @@ describe('the presence at the cursor', () => {
         expect(helper.presences).toEqual([]);
         expect(computer.holder).toBe('chat-1');
         release();
-        await call;
+
+        expect(await codeOf(call)).toBe('not-in-session');
+
         await until(() => helper.presences.length === 1);
         expect(helper.presences).toEqual(['end']);
         expect(computer.holder).toBeNull();

@@ -9,17 +9,27 @@ async function flush() {
     }
 }
 
+interface Held {
+    entries: PushAttentionEntry[];
+    marksFrom?: number;
+    turns?: boolean;
+}
+
 /* An open link that answers `push.attention` with `held`, notes every read, and hands an event to `receive`. */
-function machine(held: { entries: PushAttentionEntry[]; marksFrom?: number }) {
+function machine(held: Held) {
     const reads: unknown[] = [];
     let receive = (_entry: PushAttentionEntry): void => undefined;
+    let reopen = (): void => undefined;
     const transport = {
         status: 'open',
         on: (_event: string, listener: typeof receive) => {
             receive = listener;
             return () => undefined;
         },
-        subscribeStatus: () => () => undefined,
+        subscribeStatus: (listener: (status: 'open') => void) => {
+            reopen = () => listener('open');
+            return () => undefined;
+        },
         request: async (type: string, payload: unknown) => {
             if (type === 'push.attention') {
                 return held;
@@ -28,7 +38,7 @@ function machine(held: { entries: PushAttentionEntry[]; marksFrom?: number }) {
             return {};
         }
     } as unknown as Transport;
-    return { transport, reads, receive: (entry: PushAttentionEntry) => receive(entry) };
+    return { transport, reads, receive: (entry: PushAttentionEntry) => receive(entry), reopen: () => reopen() };
 }
 
 test('only readable nodes acknowledge results, including results received after focusing', async () => {
@@ -75,6 +85,24 @@ test('what the machine holds unread is known the moment a socket opens, and a re
     sync.markSeen('finished-while-away');
     await flush();
     expect(sync.unread()).toEqual([]);
+});
+
+test('a list asked for again drops what the machine no longer names, and only a machine that says so keeps finished turns', async () => {
+    const held: Held = { entries: [{ nodeId: 'pruned', issuedAt: 100, readThrough: 0 }], marksFrom: 50 };
+    const { transport, reopen } = machine(held);
+    const sync = new PushAttentionSync(transport);
+    await flush();
+    expect(sync.unread()).toEqual(['pruned']);
+    expect(sync.keepsTurns()).toBe(false);
+    held.entries = [{ nodeId: 'ended', issuedAt: 120, readThrough: 0 }];
+    held.turns = true;
+    reopen();
+    // The marks stay up while the machine is asked.
+    expect(sync.unread()).toEqual(['pruned']);
+    await flush();
+    expect(sync.unread()).toEqual(['ended']);
+    expect(sync.keepsTurns()).toBe(true);
+    sync.dispose();
 });
 
 test('a machine that does not say when marks start gives none', async () => {

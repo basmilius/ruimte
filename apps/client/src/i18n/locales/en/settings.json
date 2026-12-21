@@ -1645,6 +1645,23 @@
                 "default": "Default · recommended",
                 "recommended": "Recommended"
             },
+            "speechEagerness": {
+                "label": "Reply speed",
+                "description": "How soon Voice Control replies when you pause. Applies from the next conversation.",
+                "selectLabel": "Reply speed",
+                "low": {
+                    "label": "Patient",
+                    "description": "More time to finish"
+                },
+                "medium": {
+                    "label": "Balanced",
+                    "description": "Default"
+                },
+                "high": {
+                    "label": "Quick",
+                    "description": "Replies earlier"
+                }
+            },
             "confirm": {
                 "label": "Confirm deletions",
                 "description": "Ask before Voice Control deletes views or nodes. When off, spoken deletions run at once.",
@@ -1690,6 +1707,11 @@
             "unknown": "Checking…"
         },
         "open": "Open System Settings",
+        "helper": {
+            "description": "If this app isn't listed in System Settings, drag it from Finder into the permissions list.",
+            "reveal": "Show in Finder",
+            "failed": "Couldn't show {{name}} in Finder."
+        },
         "restartNote": "Screen Recording takes effect when you return to this window.",
         "checkAgain": "Check again",
         "remote": "Allow these on {{machine}} itself, in System Settings > Privacy & Security.",

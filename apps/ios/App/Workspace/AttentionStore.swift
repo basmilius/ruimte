@@ -161,6 +161,8 @@ final class AttentionStore {
     func update(_ id: String, status: AgentStatus) {
         guard !id.isEmpty else { return }
         let previous = statuses[id]
+        // An `@Observable` write tells every reader even when the value is equal, and every status event lands here.
+        guard previous != status else { return }
         statuses[id] = status
         if previous == .running, status != .running {
             finishedAt[id] = Date.now.timeIntervalSince1970 * 1000
@@ -264,14 +266,22 @@ final class AttentionStore {
             for chat in chats.chats {
                 receive(chat: chat.chatId, info: chat)
             }
-            statuses = statuses.filter { ids.contains($0.key) }
-            waits = waits.filter { ids.contains($0.key) }
-            delegating.formIntersection(ids)
-            agents = agents.filter { ids.contains($0.key) }
-            activity = activity.filter { ids.contains($0.key) }
-            finishedAt = finishedAt.filter { ids.contains($0.key) }
-            readings = readings.filter { ids.contains($0.key) }
-            unseen.formIntersection(ids.union(unreadPushIDs))
+            // Written back only when an entry went, since every write tells every reader.
+            if let kept = Self.pruned(statuses, to: ids) { statuses = kept }
+            if let kept = Self.pruned(waits, to: ids) { waits = kept }
+            if !delegating.isSubset(of: ids) { delegating.formIntersection(ids) }
+            if let kept = Self.pruned(agents, to: ids) { agents = kept }
+            if let kept = Self.pruned(activity, to: ids) { activity = kept }
+            if let kept = Self.pruned(finishedAt, to: ids) { finishedAt = kept }
+            if let kept = Self.pruned(readings, to: ids) { readings = kept }
+            let marked = ids.union(unreadPushIDs)
+            if !unseen.isSubset(of: marked) { unseen.formIntersection(marked) }
         } catch {}
+    }
+
+    /// The entries under `ids`, or nil when that is every entry.
+    private static func pruned<Value>(_ entries: [String: Value], to ids: Set<String>) -> [String: Value]? {
+        let kept = entries.filter { ids.contains($0.key) }
+        return kept.count == entries.count ? nil : kept
     }
 }

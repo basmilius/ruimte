@@ -1,4 +1,4 @@
-import type { TaskCoordinator, TaskCoordinatorDeps, TaskStore, WaitingObserver, OutboxHandlers } from '@adecore/agents/coordination';
+import type { NoticeStore, TaskCoordinator, TaskCoordinatorDeps, TaskStore, WaitingObserver, OutboxHandlers } from '@adecore/agents/coordination';
 import { wireTasks as wireTaskCore, type TaskVerbs } from '@adecore/agents/coordination';
 import type { Task } from '@ruimte/contracts';
 import type { ChatManager } from '../chat/chat-manager.ts';
@@ -11,6 +11,8 @@ interface TaskWiringDeps {
     tasks: TaskStore;
     chats: ChatManager;
     placed(nodeId: string): boolean;
+    /* The messages that wait for a chat; one of the parent holds the task of its child open. */
+    messages: Pick<NoticeStore, 'waiting'>;
     /* Every entry the outbox owes, which is where a task's turn, wake and limit are owed. */
     entries(): readonly OutboxEntry[];
     remove(id: string): Promise<void>;
@@ -53,6 +55,7 @@ export function wireTasks(deps: TaskWiringDeps): TaskWiring {
         chats: deps.chats.core,
         outbox: { list: deps.entries, enqueue: deps.enqueue, remove: deps.remove, wake: deps.wake },
         placed: deps.placed,
+        messages: deps.messages,
         titleFor: deps.titleFor,
         alert: (nodeId, title, body) => deps.alert(deps.chats.core.get(nodeId) ? 'chat' : 'terminal', nodeId, title, body),
         // Deferred, so a row is never written into a parent from inside the broadcast of the child that settled it.

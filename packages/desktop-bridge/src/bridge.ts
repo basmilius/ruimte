@@ -7,7 +7,9 @@ import type { MachinePortsOpened, MachinePortsRequest, MachinePortsToPage, Machi
 import type { MachineModeBridge } from './machine.ts';
 import type { MenuSpec } from './menu.ts';
 import type { MicrophoneBridge } from './microphone.ts';
+import type { OpenedFile, OpenFileRequest } from './open-file.ts';
 import type { KeepAwakeRequest, SystemIdleState } from './power.ts';
+import type { PrintDocumentRequest, PrintDocumentResult, RenderDocumentRequest, RenderDocumentResult } from './render.ts';
 import type { BackgroundServiceState } from './service.ts';
 import type { SpeechBridge } from './speech.ts';
 import type { AgentActivity, ReleaseNotesState, UpdateState, UpdateTrack } from './update.ts';
@@ -219,6 +221,7 @@ export interface DesktopBridge {
     openExternal(url: string): Promise<void>;
     /* Opens a pane of System Settings on macOS, only the ones the shell allows (`isSystemSettingsPane`). */
     openSystemSettings?(url: string): Promise<void>;
+    revealComputerUse?(): Promise<boolean>;
     openGuestDevTools(webContentsId: number): void;
     /* A png of a guest page, which is how an agent gets a picture of the page it drives. */
     capturePage?(webContentsId: number): Promise<Uint8Array | null>;
@@ -337,12 +340,24 @@ export interface DesktopBridge {
     /* The same dialog for a file too large to hold in the page, written as it arrives. Without it the
        client saves only what fits in memory. */
     saveFileStream?: SaveFileStreamBridge;
+    /* Prints a whole static html document the page made to a PDF or a PNG, in a hidden window without
+       scripts, and answers the bytes, or why not. Without it a page has no PDF or PNG of its own content. */
+    renderDocument?(request: RenderDocumentRequest): Promise<RenderDocumentResult>;
+    /* The formats `renderDocument` makes. A shell from before PNGs names none and prints only a `pdf`; it would answer
+       a `png` request with `failed`, so the page asks it nothing it does not name. */
+    renderFormats?: readonly RenderDocumentRequest['format'][];
+    /* Hands such a document to the system's print dialog from the same hidden window, and answers once the person
+       printed or canceled. Without it a page cannot print its own content. */
+    printDocument?(request: PrintDocumentRequest): Promise<PrintDocumentResult>;
     /* Opens a temporary image copy in the system viewer; older shells fall back to a download. */
     openImage?(suggestedName: string, bytes: Uint8Array, mime: string): Promise<void>;
     /* A native save dialog that writes nothing itself. Without it a database offers no export. */
     chooseSavePath?(request: SavePathRequest): Promise<string | null>;
     /* A native open dialog that reads nothing. Without it a database offers no import and no browse button. */
     chooseOpenPath?(request: OpenPathRequest): Promise<string | null>;
+    /* A native open dialog whose file the shell reads for the page, and only that file, once. Null when the person
+       canceled. Without it an extension's `host.pickFile` answers unavailable. */
+    openFile?(request: OpenFileRequest): Promise<OpenedFile | null>;
     /* Puts files on the clipboard the way the file manager pastes them, with the paths as text beside
        them. False when a path is not absolute or no longer exists. Absent on a platform the shell has
        no format for. */

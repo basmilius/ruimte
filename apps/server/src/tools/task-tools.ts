@@ -7,14 +7,16 @@ import { defineToolkit, PROJECT_INPUT } from './tool.ts';
 
 const NEEDS_TARGET = 'task_new needs id, the agent to give the task to';
 
+const FOLLOW_UP = 'To correct or add to a task while it runs, notify on that node; for more work later, task_new on it.';
+
 /*
  * The last line after tasks are given. An agent that is not told to end its turn polls `task_list`, links
  * back and reads every child, which costs a call each while the wake comes anyway.
  */
 export function nextLine(team: boolean): string {
     return team
-        ? 'next\tEnd your turn now: your next message says when every task settled and how to read the results. Do not poll task_list, call link_new or read the agents before then. For more work later, task_new on the same node.'
-        : 'next\tEnd your turn once you gave every task you mean to give: your next message says when this task settled and how to read the result. Do not poll task_list, call link_new or read the agent before then. For more work later, task_new on the same node.';
+        ? `next\tEnd your turn now: your next message says when every task settled and how to read the results. Do not poll task_list, call link_new or read the agents before then. ${FOLLOW_UP}`
+        : `next\tEnd your turn once you gave every task you mean to give: your next message says when this task settled and how to read the result. Do not poll task_list, call link_new or read the agent before then. ${FOLLOW_UP}`;
 }
 
 const taskList = defineActionTool('task', {

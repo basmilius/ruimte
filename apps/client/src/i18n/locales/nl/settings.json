@@ -1645,6 +1645,23 @@
                 "default": "Standaard · aanbevolen",
                 "recommended": "Aanbevolen"
             },
+            "speechEagerness": {
+                "label": "Antwoordsnelheid",
+                "description": "Hoe snel Voice Control antwoordt als je pauzeert. Geldt vanaf het volgende gesprek.",
+                "selectLabel": "Antwoordsnelheid",
+                "low": {
+                    "label": "Geduldig",
+                    "description": "Meer tijd om uit te praten"
+                },
+                "medium": {
+                    "label": "Gebalanceerd",
+                    "description": "Standaard"
+                },
+                "high": {
+                    "label": "Snel",
+                    "description": "Antwoordt eerder"
+                }
+            },
             "confirm": {
                 "label": "Verwijderen bevestigen",
                 "description": "Vraag het voordat Voice Control weergaven of nodes verwijdert. Als dit uit staat, gebeurt het meteen.",
@@ -1690,6 +1707,11 @@
             "unknown": "Controleren…"
         },
         "open": "Open Systeeminstellingen",
+        "helper": {
+            "description": "Staat deze app niet in Systeeminstellingen? Sleep hem dan vanuit Finder naar de lijst met apps.",
+            "reveal": "Toon in Finder",
+            "failed": "Kon {{name}} niet in Finder tonen."
+        },
         "restartNote": "Schermopname werkt zodra je terugkomt in dit venster.",
         "checkAgain": "Opnieuw controleren",
         "remote": "Sta deze toe op {{machine}} zelf, in Systeeminstellingen > Privacy en beveiliging.",

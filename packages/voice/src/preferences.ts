@@ -1,5 +1,5 @@
 import { ACTION_DOMAINS, voiceToolsFor, type ActionDomain, type VoiceToolDefinition } from '@ruimte/actions';
-import { LiveVoiceSchema, VoiceLanguageSchema } from '@ruimte/contracts';
+import { LiveVoiceSchema, SpeechEagernessSchema, VoiceLanguageSchema } from '@ruimte/contracts';
 import { z } from 'zod';
 
 function isDomain(value: unknown): value is ActionDomain {
@@ -14,6 +14,7 @@ function isDomain(value: unknown): value is ActionDomain {
 export const LiveSessionPreferencesSchema = z.object({
     language: VoiceLanguageSchema,
     voice: LiveVoiceSchema,
+    speechEagerness: SpeechEagernessSchema.optional(),
     // A domain this build does not know comes from a newer page and is left out, not refused.
     domains: z
         .array(z.unknown())

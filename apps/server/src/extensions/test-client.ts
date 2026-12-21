@@ -4,7 +4,27 @@ import { parseExtensionActionInput, type ExtensionActionName } from '@ruimte/con
  * what the host holds or what the test scripted, and a hook reads the host as React draws. Held to the public types, so a
  * member the API gains and the fake lacks breaks the check rather than an author's test.
  */
-import { extensionWord, lazyComponentProblem, shortcutProblem } from '@ruimte/contracts/extension-client';
+import {
+    assertShape,
+    copyContentProblem,
+    copyContentRefusal,
+    EXTENSION_FILE_MAX_BYTES,
+    extensionWord,
+    fileTooLargeMessage,
+    isUint8Array,
+    lazyComponentProblem,
+    pickFileProblem,
+    printProblem,
+    renderKindPermissions,
+    renderMemberPermissions,
+    renderPermissions,
+    renderProblem,
+    renderUnavailable,
+    renderVectorProblem,
+    saveFileProblem,
+    shortcutProblem,
+    writeBytesProblem
+} from '@ruimte/contracts/extension-client';
 import { contextSelection } from '@ruimte/contracts/extension-context';
 import { NODE_ACCENT_COLORS } from '@ruimte/contracts/node-accents';
 import type * as PublicClient from '../../../../packages/extension/client';
@@ -27,6 +47,106 @@ function assertLazy(surface: Lazy, what: string): void {
     if (problem !== null) {
         throw new TypeError(problem);
     }
+}
+
+/*
+ * What Ruimte holds before it draws anything for a render or a print: the permissions of the target, of its kind and,
+ * for a canvas, of each node on it, then whether the kind renders to `format` at all, and an SVG of a canvas only of
+ * vectors. A print asks for `pdf`, since the shell prints what it would put in one.
+ */
+function holdRender(host: TestHost, target: object, format: string, call: 'render' | 'print'): void {
+    for (const permission of renderPermissions(target)) {
+        host.permit(permission);
+    }
+
+    // A node or a view asks what its kind reads too, all of it before anything is drawn.
+    const kind = renderedKind(host, target);
+
+    for (const permission of (kind === null ? null : renderKindPermissions(kind)) ?? []) {
+        host.permit(permission);
+    }
+
+    // A canvas reads what each of its nodes reads, so one node the extension may not read fails it whole.
+    for (const permission of kind === 'canvas' ? renderMemberPermissions(renderedMemberKinds(host, target)) : []) {
+        host.permit(permission);
+    }
+
+    const unavailable = renderUnavailable(kind, format);
+
+    if (unavailable !== null) {
+        throw new Refused('unavailable', call === 'print' && kind !== null ? `A ${kind} cannot be printed` : unavailable);
+    }
+
+    const vectors = kind === 'canvas' && format === 'svg' ? renderVectorProblem(renderedMemberKinds(host, target)) : null;
+
+    if (vectors !== null) {
+        throw new Refused('unavailable', vectors);
+    }
+}
+
+/*
+ * The kind of the node or view a render names, or null for a file, a component or HTML; one the host lacks is `not-found`.
+ * Some nodes render as the canvas they all stand on.
+ */
+function renderedKind(host: TestHost, target: object): string | null {
+    if ('nodes' in target) {
+        const views = new Set<string>();
+
+        for (const { id } of target.nodes as NodeRef[]) {
+            const node = host.nodes.get(id);
+
+            if (node === undefined) {
+                throw new Refused('not-found', `There is no node ${id} in this project`);
+            }
+
+            views.add(node.viewId);
+        }
+
+        if (views.size !== 1) {
+            throw new Refused('unavailable', 'The nodes are not all on one canvas');
+        }
+
+        return 'canvas';
+    }
+
+    if ('node' in target) {
+        const { id } = target.node as NodeRef;
+        const node = host.nodes.get(id);
+
+        if (node === undefined) {
+            throw new Refused('not-found', `There is no node ${id} in this project`);
+        }
+
+        return node.kind;
+    }
+
+    if ('view' in target) {
+        const { id } = target.view as ViewRef;
+        const view = host.views.find((candidate) => candidate.id === id);
+
+        if (view === undefined) {
+            throw new Refused('not-found', `There is no view ${id} in this project`);
+        }
+
+        return view.kind;
+    }
+
+    return null;
+}
+
+/* The kinds of the nodes a canvas or some nodes of one draw, which is what it asks permission for beside its own. */
+function renderedMemberKinds(host: TestHost, target: object): string[] {
+    if ('nodes' in target) {
+        return (target.nodes as NodeRef[]).flatMap(({ id }) => host.nodes.get(id)?.kind ?? []);
+    }
+
+    if ('view' in target) {
+        const { id } = target.view as ViewRef;
+
+        return [...host.nodes.values()].filter((node) => node.viewId === id && !node.hidden).map((node) => node.kind);
+    }
+
+    return [];
 }
 
 function useHost(host: TestHost): void {
@@ -527,6 +647,39 @@ export function clientApi(host: TestHost) {
                 typeof PublicClient.Chat
             >;
         },
+        /*
+         * A file as a test reads it: the text `files.readText` answers for its path, in an article named after it, marked
+         * `data-render-pending` until it is there, or why it could not be read. Ruimte draws the document; a test reads its text.
+         */
+        FileDocument({ path }: { path: string }) {
+            host.hookPermission('FileDocument');
+
+            const module = react();
+            const [read, setRead] = module.useState<{ text: string } | null>(null);
+
+            module.useEffect(() => {
+                let live = true;
+                const settle = (text: string) => live && setRead({ text });
+
+                Promise.resolve()
+                    .then(() => {
+                        host.inProject(path);
+
+                        return host.scripted<string>('files.readText', [path]);
+                    })
+                    .then(settle, (e: unknown) => settle(e instanceof Error ? e.message : String(e)));
+
+                return () => {
+                    live = false;
+                };
+            }, [path]);
+
+            return module.createElement(
+                'article',
+                { 'aria-label': path, ...(read === null ? { 'data-render-pending': `the file ${path}` } : {}) },
+                read?.text ?? ''
+            ) as ReturnType<typeof PublicClient.FileDocument>;
+        },
         // Only a node of the canvas the surface is on, the one in front unless it draws a node: any other reads as unknown.
         useNode: (id: string) => {
             useHost(host);
@@ -659,6 +812,113 @@ export function clientApi(host: TestHost) {
                 host.notifications.push({ text, tone: options?.tone ?? 'neutral', ...(options?.action === undefined ? {} : { action: options.action.title }) });
             },
             pickFolder: async (initial?: string) => host.ask('folder', initial ?? '', host.answers.pickFolder ?? null),
+            saveFile: (file: { name: string; bytes: Uint8Array; mime: string }) => {
+                assertShape(saveFileProblem(file));
+
+                return host.settle('host.saveFile', [file], () => {
+                    if (file.bytes.length > EXTENSION_FILE_MAX_BYTES) {
+                        throw new Refused('limit', fileTooLargeMessage(file.name));
+                    }
+
+                    const answer = host.answers.saveFile;
+
+                    if (answer === undefined) {
+                        throw new Refused('unavailable', 'Saving a file needs the desktop app');
+                    }
+
+                    // What the extension changes in its array after the call is not what was saved, as on disk.
+                    const bytes = file.bytes.slice();
+                    const path = host.ask(
+                        'save',
+                        file.name,
+                        typeof answer === 'function' ? answer({ name: file.name, mime: file.mime, size: bytes.length }) : answer
+                    );
+
+                    if (path !== null) {
+                        host.saved.push({ name: file.name, mime: file.mime, bytes, path });
+                    }
+
+                    return path;
+                });
+            },
+            pickFile: (options?: { extensions?: string[] }) => {
+                assertShape(pickFileProblem(options));
+
+                const extensions = [...(options?.extensions ?? [])];
+
+                return host.settle('host.pickFile', options === undefined ? [] : [options], () => {
+                    const answer = host.answers.pickFile;
+
+                    if (answer === undefined) {
+                        throw new Refused('unavailable', 'Picking a file needs the desktop app');
+                    }
+
+                    const picked = typeof answer === 'function' ? answer({ extensions }) : answer;
+
+                    host.ask('file', extensions.join(', '), picked === null ? null : picked.name);
+
+                    if (picked === null) {
+                        return null;
+                    }
+
+                    if (picked.bytes.length > EXTENSION_FILE_MAX_BYTES) {
+                        throw new Refused('limit', fileTooLargeMessage(picked.name));
+                    }
+
+                    return { name: picked.name, bytes: picked.bytes.slice(), ...(picked.path === undefined ? {} : { path: picked.path }) };
+                });
+            },
+            render<Props = {}>(target: PublicClient.RenderTarget<Props>, options: PublicClient.RenderOptions) {
+                assertShape(renderProblem(target, options));
+
+                return host.settle('host.render', [target, options], async () => {
+                    holdRender(host, target, options.format, 'render');
+
+                    const answer = host.answers.render;
+
+                    if (answer === undefined) {
+                        // Ruimte draws an HTML document in a browser too, but only Ruimte draws it; a test says what it is.
+                        throw options.format === 'html'
+                            ? new Refused('unavailable', 'The test host draws no HTML document: answer render under answers')
+                            : new Refused('unavailable', `Rendering to ${options.format.toUpperCase()} needs the desktop app`);
+                    }
+
+                    if ('file' in target) {
+                        host.inProject(target.file);
+                    }
+
+                    const bytes: unknown = await answer(target as PublicClient.RenderTarget<unknown>, options);
+
+                    if (!isUint8Array(bytes)) {
+                        throw new Refused('failed', 'render under answers has to give a Uint8Array');
+                    }
+
+                    if (bytes.byteLength > EXTENSION_FILE_MAX_BYTES) {
+                        throw new Refused('limit', fileTooLargeMessage('The document'));
+                    }
+
+                    return new Uint8Array(bytes);
+                });
+            },
+            print<Props = {}>(target: PublicClient.RenderTarget<Props>, options?: PublicClient.PrintOptions) {
+                assertShape(printProblem(target, options));
+
+                return host.settle('host.print', options === undefined ? [target] : [target, options], async () => {
+                    holdRender(host, target, 'pdf', 'print');
+
+                    const answer = host.answers.print;
+
+                    if (answer === undefined) {
+                        throw new Refused('unavailable', 'Printing needs the desktop app');
+                    }
+
+                    if ('file' in target) {
+                        host.inProject(target.file);
+                    }
+
+                    await answer(target as PublicClient.RenderTarget<unknown>, options ?? {});
+                });
+            },
             openSettings(): void {
                 host.opened.push({ kind: 'settings' });
             },
@@ -675,9 +935,35 @@ export function clientApi(host: TestHost) {
             openUrl(url: string): void {
                 host.opened.push({ kind: 'url', id: url });
             },
-            copy(text: string): void {
-                host.copied.push(text);
-            }
+            copy: ((content: unknown) => {
+                if (typeof content !== 'object' || content === null) {
+                    host.copied.push(content as string);
+
+                    return;
+                }
+
+                assertShape(copyContentProblem(content));
+
+                const given = content as PublicClient.ClipboardContent;
+
+                return host.settle('host.copy', [content], async () => {
+                    const refusal = copyContentRefusal(given);
+
+                    if (refusal !== null) {
+                        throw new Refused(refusal.code, refusal.message);
+                    }
+
+                    // As it was handed over: Ruimte cleans the html and adds its text, which this host leaves to the client.
+                    const entry: PublicClient.ClipboardContent = {
+                        ...(given.text === undefined ? {} : { text: given.text }),
+                        ...(given.html === undefined ? {} : { html: given.html }),
+                        ...(given.png === undefined ? {} : { png: given.png.slice() })
+                    };
+
+                    await host.answers.copy?.({ ...entry, ...(entry.png === undefined ? {} : { png: entry.png.slice() }) });
+                    host.clipboard.push(entry);
+                });
+            }) as typeof PublicClient.host.copy
         },
         files: {
             readText: (path: string) => inFolder<string>('files.readText', path, [path]),
@@ -686,6 +972,51 @@ export function clientApi(host: TestHost) {
                     host.inProject(path);
                     await host.scripted<void>('files.write', [path, text]);
                 }),
+            // Bytes cross as they are, never as JSON, and each side gets a copy of its own as it would from the machine.
+            readBytes: (path: string) =>
+                host.settle('files.readBytes', [path], async () => {
+                    host.inProject(path);
+
+                    const answer = host.answers['files.readBytes'];
+
+                    if (answer === undefined) {
+                        throw new Refused('unavailable', 'Nothing answers files.readBytes in this test. Give it under answers');
+                    }
+
+                    const bytes: unknown = await answer(path);
+
+                    if (!isUint8Array(bytes)) {
+                        throw new Refused('failed', 'files.readBytes under answers has to give a Uint8Array');
+                    }
+
+                    if (bytes.byteLength > EXTENSION_FILE_MAX_BYTES) {
+                        throw new Refused('limit', fileTooLargeMessage(path));
+                    }
+
+                    return new Uint8Array(bytes);
+                }),
+            writeBytes: (path: string, bytes: Uint8Array, options?: { replace?: boolean }) => {
+                assertShape(writeBytesProblem(bytes, options));
+
+                const held = bytes.byteLength > EXTENSION_FILE_MAX_BYTES ? null : bytes.slice();
+                const replace = options?.replace === true;
+
+                return host.settle('files.writeBytes', [path, held ?? bytes, { replace }], async () => {
+                    host.inProject(path);
+
+                    if (held === null) {
+                        throw new Refused('limit', fileTooLargeMessage(path));
+                    }
+
+                    const answer = host.answers['files.writeBytes'];
+
+                    if (answer === undefined) {
+                        throw new Refused('unavailable', 'Nothing answers files.writeBytes in this test. Give it under answers');
+                    }
+
+                    await answer(path, held.slice(), { replace });
+                });
+            },
             list: (folder: string) => inFolder<PublicClient.FileEntry[]>('files.list', folder, [folder]),
             // Called back by `changeFile` of the test host, for this path or anything under it.
             watch: (path: string, listener: () => void) =>

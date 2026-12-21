@@ -1,4 +1,5 @@
 import BackgroundTasks
+import RuimtePulsar
 import RuimteShared
 import SwiftUI
 import UIKit
@@ -9,6 +10,7 @@ struct RuimteApp: App {
     @State private var runtime = NotificationAppDelegate.runtime
 
     init() {
+        WireSchema.preload()
         CrashReports.start()
         AppUsage.start(runtime: NotificationAppDelegate.runtime)
         TabBarPushes.install()

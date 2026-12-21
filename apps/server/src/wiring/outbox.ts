@@ -14,7 +14,7 @@ import {
 import type { Task } from '@ruimte/contracts';
 import type { PendingPromptStore } from '../agent-calls/pending-prompts.ts';
 import type { ChatManager } from '../chat/chat-manager.ts';
-import { MESSAGE_WORDS } from '../context/notices.ts';
+import { messageWords } from '../context/notices.ts';
 import type { NodeLifecycle } from '../node-lifecycle.ts';
 import { openerOf } from '../opener.ts';
 import { deliverAnswerHandler } from '../outbox/deliver-answer.ts';
@@ -192,6 +192,7 @@ export function wireOutbox(deps: OutboxWiringDeps): OutboxWiring {
         tasks,
         chats: chatManager,
         placed,
+        messages: notices,
         entries: () => outbox.list(),
         remove: (id) => outbox.remove(id),
         titleFor: (nodeId) => projects.index.titleFor(nodeId),
@@ -320,7 +321,22 @@ export function wireOutbox(deps: OutboxWiringDeps): OutboxWiring {
         return task !== undefined && deps.isPeerTask(task) ? Promise.resolve() : wakeParent(entry);
     });
     worker.handle('give-task', taskWiring.giveTask);
-    worker.handle('deliver-message', unlessClosed(deliverMessageHandler({ notices, chat: openChat, placed, words: MESSAGE_WORDS })));
+    const deliverMessage = deliverMessageHandler({
+        notices,
+        chat: openChat,
+        placed,
+        words: messageWords((chatId) => tasks.openFor(chatId)?.parentId ?? null)
+    });
+    worker.handle(
+        'deliver-message',
+        unlessClosed(async (entry) => {
+            const outcome = await deliverMessage(entry);
+            // Messages that went stale open no turn and are told to nobody, so a task they held is looked at here.
+            taskWiring.coordinator.messagesSettled(entry.target);
+
+            return outcome;
+        })
+    );
     worker.handle('end-children', endChildren.handler);
     worker.handle('deliver-summary', summaries.handler);
     worker.handle('deliver-waiting', taskWiring.deliverWaiting);

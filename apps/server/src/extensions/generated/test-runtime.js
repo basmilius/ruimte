@@ -417,7 +417,7 @@ var NUMBER_FORMAT_RANGES = /* @__PURE__ */ (() => ({
   safeint: [Number.MIN_SAFE_INTEGER, Number.MAX_SAFE_INTEGER],
   int32: [-2147483648, 2147483647],
   uint32: [0, 4294967295],
-  float32: [-340282346638528860000000000000000000000, 340282346638528860000000000000000000000],
+  float32: [-3.4028234663852886e38, 3.4028234663852886e38],
   float64: [-Number.MAX_VALUE, Number.MAX_VALUE]
 }))();
 var BIGINT_FORMAT_RANGES = {
@@ -667,6 +667,7 @@ function own(inst, key, value, enumerable = true) {
 function hide(inst, key, value) {
   return own(inst, key, value, false);
 }
+// @__NO_SIDE_EFFECTS__
 function derived(computes, table) {
   for (const key in computes) {
     const compute = computes[key];
@@ -788,6 +789,7 @@ function newError(Definition) {
   }
   return new Definition;
 }
+// @__NO_SIDE_EFFECTS__
 function $constructor(name, initializer, proto, params) {
   const zodProto = {};
   function Internals(def) {
@@ -3491,9 +3493,11 @@ function snapshotChecks(def) {
     def.checks = [...def.checks];
   return def;
 }
+// @__NO_SIDE_EFFECTS__
 function _string(Class, params) {
   return new Class(snapshotChecks({ type: "string", ...normalizeParams(params) }));
 }
+// @__NO_SIDE_EFFECTS__
 function _email(Class, params) {
   return new Class({
     type: "string",
@@ -3503,6 +3507,7 @@ function _email(Class, params) {
     ...normalizeParams(params)
   });
 }
+// @__NO_SIDE_EFFECTS__
 function _guid(Class, params) {
   return new Class({
     type: "string",
@@ -3512,6 +3517,7 @@ function _guid(Class, params) {
     ...normalizeParams(params)
   });
 }
+// @__NO_SIDE_EFFECTS__
 function _uuid(Class, params) {
   return new Class({
     type: "string",
@@ -3521,6 +3527,7 @@ function _uuid(Class, params) {
     ...normalizeParams(params)
   });
 }
+// @__NO_SIDE_EFFECTS__
 function _uuidv4(Class, params) {
   return new Class({
     type: "string",
@@ -3531,6 +3538,7 @@ function _uuidv4(Class, params) {
     ...normalizeParams(params)
   });
 }
+// @__NO_SIDE_EFFECTS__
 function _uuidv6(Class, params) {
   return new Class({
     type: "string",
@@ -3541,6 +3549,7 @@ function _uuidv6(Class, params) {
     ...normalizeParams(params)
   });
 }
+// @__NO_SIDE_EFFECTS__
 function _uuidv7(Class, params) {
   return new Class({
     type: "string",
@@ -3551,6 +3560,7 @@ function _uuidv7(Class, params) {
     ...normalizeParams(params)
   });
 }
+// @__NO_SIDE_EFFECTS__
 function _url(Class, params) {
   return new Class({
     type: "string",
@@ -3560,6 +3570,7 @@ function _url(Class, params) {
     ...normalizeParams(params)
   });
 }
+// @__NO_SIDE_EFFECTS__
 function _emoji2(Class, params) {
   return new Class({
     type: "string",
@@ -3569,6 +3580,7 @@ function _emoji2(Class, params) {
     ...normalizeParams(params)
   });
 }
+// @__NO_SIDE_EFFECTS__
 function _nanoid(Class, params) {
   return new Class({
     type: "string",
@@ -3578,6 +3590,7 @@ function _nanoid(Class, params) {
     ...normalizeParams(params)
   });
 }
+// @__NO_SIDE_EFFECTS__
 function _cuid(Class, params) {
   return new Class({
     type: "string",
@@ -3587,6 +3600,7 @@ function _cuid(Class, params) {
     ...normalizeParams(params)
   });
 }
+// @__NO_SIDE_EFFECTS__
 function _cuid2(Class, params) {
   return new Class({
     type: "string",
@@ -3596,6 +3610,7 @@ function _cuid2(Class, params) {
     ...normalizeParams(params)
   });
 }
+// @__NO_SIDE_EFFECTS__
 function _ulid(Class, params) {
   return new Class({
     type: "string",
@@ -3605,6 +3620,7 @@ function _ulid(Class, params) {
     ...normalizeParams(params)
   });
 }
+// @__NO_SIDE_EFFECTS__
 function _xid(Class, params) {
   return new Class({
     type: "string",
@@ -3614,6 +3630,7 @@ function _xid(Class, params) {
     ...normalizeParams(params)
   });
 }
+// @__NO_SIDE_EFFECTS__
 function _ksuid(Class, params) {
   return new Class({
     type: "string",
@@ -3623,6 +3640,7 @@ function _ksuid(Class, params) {
     ...normalizeParams(params)
   });
 }
+// @__NO_SIDE_EFFECTS__
 function _ipv4(Class, params) {
   return new Class({
     type: "string",
@@ -3632,6 +3650,7 @@ function _ipv4(Class, params) {
     ...normalizeParams(params)
   });
 }
+// @__NO_SIDE_EFFECTS__
 function _ipv6(Class, params) {
   return new Class({
     type: "string",
@@ -3641,6 +3660,7 @@ function _ipv6(Class, params) {
     ...normalizeParams(params)
   });
 }
+// @__NO_SIDE_EFFECTS__
 function _cidrv4(Class, params) {
   return new Class({
     type: "string",
@@ -3650,6 +3670,7 @@ function _cidrv4(Class, params) {
     ...normalizeParams(params)
   });
 }
+// @__NO_SIDE_EFFECTS__
 function _cidrv6(Class, params) {
   return new Class({
     type: "string",
@@ -3659,6 +3680,7 @@ function _cidrv6(Class, params) {
     ...normalizeParams(params)
   });
 }
+// @__NO_SIDE_EFFECTS__
 function _base64(Class, params) {
   return new Class({
     type: "string",
@@ -3668,6 +3690,7 @@ function _base64(Class, params) {
     ...normalizeParams(params)
   });
 }
+// @__NO_SIDE_EFFECTS__
 function _base64url(Class, params) {
   return new Class({
     type: "string",
@@ -3677,6 +3700,7 @@ function _base64url(Class, params) {
     ...normalizeParams(params)
   });
 }
+// @__NO_SIDE_EFFECTS__
 function _e164(Class, params) {
   return new Class({
     type: "string",
@@ -3686,6 +3710,7 @@ function _e164(Class, params) {
     ...normalizeParams(params)
   });
 }
+// @__NO_SIDE_EFFECTS__
 function _jwt(Class, params) {
   return new Class({
     type: "string",
@@ -3695,6 +3720,7 @@ function _jwt(Class, params) {
     ...normalizeParams(params)
   });
 }
+// @__NO_SIDE_EFFECTS__
 function _isoDateTime(Class, params) {
   return new Class({
     type: "string",
@@ -3706,6 +3732,7 @@ function _isoDateTime(Class, params) {
     ...normalizeParams(params)
   });
 }
+// @__NO_SIDE_EFFECTS__
 function _isoDate(Class, params) {
   return new Class({
     type: "string",
@@ -3714,6 +3741,7 @@ function _isoDate(Class, params) {
     ...normalizeParams(params)
   });
 }
+// @__NO_SIDE_EFFECTS__
 function _isoTime(Class, params) {
   return new Class({
     type: "string",
@@ -3723,6 +3751,7 @@ function _isoTime(Class, params) {
     ...normalizeParams(params)
   });
 }
+// @__NO_SIDE_EFFECTS__
 function _isoDuration(Class, params) {
   return new Class({
     type: "string",
@@ -3731,9 +3760,11 @@ function _isoDuration(Class, params) {
     ...normalizeParams(params)
   });
 }
+// @__NO_SIDE_EFFECTS__
 function _number(Class, params) {
   return new Class(snapshotChecks({ type: "number", checks: [], ...normalizeParams(params) }));
 }
+// @__NO_SIDE_EFFECTS__
 function _int(Class, params) {
   return new Class({
     type: "number",
@@ -3743,23 +3774,27 @@ function _int(Class, params) {
     ...normalizeParams(params)
   });
 }
+// @__NO_SIDE_EFFECTS__
 function _boolean(Class, params) {
   return new Class({
     type: "boolean",
     ...normalizeParams(params)
   });
 }
+// @__NO_SIDE_EFFECTS__
 function _unknown(Class) {
   return new Class({
     type: "unknown"
   });
 }
+// @__NO_SIDE_EFFECTS__
 function _never(Class, params) {
   return new Class({
     type: "never",
     ...normalizeParams(params)
   });
 }
+// @__NO_SIDE_EFFECTS__
 function _lt(value, params) {
   return new $ZodCheckLessThan({
     check: "less_than",
@@ -3768,6 +3803,7 @@ function _lt(value, params) {
     inclusive: false
   });
 }
+// @__NO_SIDE_EFFECTS__
 function _lte(value, params) {
   return new $ZodCheckLessThan({
     check: "less_than",
@@ -3776,6 +3812,7 @@ function _lte(value, params) {
     inclusive: true
   });
 }
+// @__NO_SIDE_EFFECTS__
 function _gt(value, params) {
   return new $ZodCheckGreaterThan({
     check: "greater_than",
@@ -3784,6 +3821,7 @@ function _gt(value, params) {
     inclusive: false
   });
 }
+// @__NO_SIDE_EFFECTS__
 function _gte(value, params) {
   return new $ZodCheckGreaterThan({
     check: "greater_than",
@@ -3792,6 +3830,7 @@ function _gte(value, params) {
     inclusive: true
   });
 }
+// @__NO_SIDE_EFFECTS__
 function _multipleOf(value, params) {
   return new $ZodCheckMultipleOf({
     check: "multiple_of",
@@ -3799,6 +3838,7 @@ function _multipleOf(value, params) {
     value
   });
 }
+// @__NO_SIDE_EFFECTS__
 function _maxLength(maximum, params) {
   const ch = new $ZodCheckMaxLength({
     check: "max_length",
@@ -3807,6 +3847,7 @@ function _maxLength(maximum, params) {
   });
   return ch;
 }
+// @__NO_SIDE_EFFECTS__
 function _minLength(minimum, params) {
   return new $ZodCheckMinLength({
     check: "min_length",
@@ -3814,6 +3855,7 @@ function _minLength(minimum, params) {
     minimum
   });
 }
+// @__NO_SIDE_EFFECTS__
 function _length(length, params) {
   return new $ZodCheckLengthEquals({
     check: "length_equals",
@@ -3821,6 +3863,7 @@ function _length(length, params) {
     length
   });
 }
+// @__NO_SIDE_EFFECTS__
 function _regex(pattern, params) {
   return new $ZodCheckRegex({
     check: "string_format",
@@ -3829,6 +3872,7 @@ function _regex(pattern, params) {
     pattern
   });
 }
+// @__NO_SIDE_EFFECTS__
 function _lowercase(params) {
   return new $ZodCheckLowerCase({
     check: "string_format",
@@ -3836,6 +3880,7 @@ function _lowercase(params) {
     ...normalizeParams(params)
   });
 }
+// @__NO_SIDE_EFFECTS__
 function _uppercase(params) {
   return new $ZodCheckUpperCase({
     check: "string_format",
@@ -3843,6 +3888,7 @@ function _uppercase(params) {
     ...normalizeParams(params)
   });
 }
+// @__NO_SIDE_EFFECTS__
 function _includes(includes, params) {
   return new $ZodCheckIncludes({
     check: "string_format",
@@ -3851,6 +3897,7 @@ function _includes(includes, params) {
     includes
   });
 }
+// @__NO_SIDE_EFFECTS__
 function _startsWith(prefix, params) {
   return new $ZodCheckStartsWith({
     check: "string_format",
@@ -3859,6 +3906,7 @@ function _startsWith(prefix, params) {
     prefix
   });
 }
+// @__NO_SIDE_EFFECTS__
 function _endsWith(suffix, params) {
   return new $ZodCheckEndsWith({
     check: "string_format",
@@ -3867,27 +3915,34 @@ function _endsWith(suffix, params) {
     suffix
   });
 }
+// @__NO_SIDE_EFFECTS__
 function _overwrite(tx) {
   return new $ZodCheckOverwrite({
     check: "overwrite",
     tx
   });
 }
+// @__NO_SIDE_EFFECTS__
 function _normalize(form) {
   return _overwrite((input) => input.normalize(form));
 }
+// @__NO_SIDE_EFFECTS__
 function _trim() {
   return _overwrite((input) => input.trim());
 }
+// @__NO_SIDE_EFFECTS__
 function _toLowerCase() {
   return _overwrite((input) => input.toLowerCase());
 }
+// @__NO_SIDE_EFFECTS__
 function _toUpperCase() {
   return _overwrite((input) => input.toUpperCase());
 }
+// @__NO_SIDE_EFFECTS__
 function _slugify() {
   return _overwrite((input) => slugify(input));
 }
+// @__NO_SIDE_EFFECTS__
 function _array(Class, element, params) {
   return new Class({
     type: "array",
@@ -3895,6 +3950,7 @@ function _array(Class, element, params) {
     ...normalizeParams(params)
   });
 }
+// @__NO_SIDE_EFFECTS__
 function _refine(Class, fn, _params) {
   const schema = new Class({
     type: "custom",
@@ -3904,6 +3960,7 @@ function _refine(Class, fn, _params) {
   });
   return schema;
 }
+// @__NO_SIDE_EFFECTS__
 function _superRefine(fn, params) {
   const ch = _check((payload) => {
     payload.addIssue = (issue2) => {
@@ -3925,6 +3982,7 @@ function _superRefine(fn, params) {
   }, params);
   return ch;
 }
+// @__NO_SIDE_EFFECTS__
 function _check(fn, params) {
   const ch = new $ZodCheck({
     check: "custom",
@@ -4781,7 +4839,7 @@ var intersectionProcessor = (schema, ctx, json, params) => {
     ...params,
     path: [...params.path, "allOf", 1]
   });
-  const isSimpleIntersection = (val) => ("allOf" in val) && Object.keys(val).length === 1;
+  const isSimpleIntersection = (val) => "allOf" in val && Object.keys(val).length === 1;
   const allOf = [
     ...isSimpleIntersection(a) ? a.allOf : [a],
     ...isSimpleIntersection(b) ? b.allOf : [b]
@@ -4807,7 +4865,7 @@ var nonoptionalProcessor = (schema, ctx, _json, params) => {
   const seen = ctx.seen.get(schema);
   seen.ref = def.innerType;
 };
-var UNREPRESENTABLE_DEFAULT = Symbol();
+var UNREPRESENTABLE_DEFAULT = /* @__PURE__ */ Symbol();
 function serializeDefaultValue(value, schema, ctx, json, params) {
   let unrepresentable = false;
   const serialized = JSON.stringify(value, (_, val) => {
@@ -5966,6 +6024,14 @@ var ArtifactRemoveResultSchema = object({
   removed: number2().int().nonnegative(),
   freedBytes: number2().int().nonnegative()
 });
+var ArtifactRemoveManyPayloadSchema = object({
+  artifactIds: array(ArtifactIdSchema).min(1).max(1e4)
+});
+var ArtifactRemoveManyResultSchema = object({
+  artifacts: number2().int().nonnegative(),
+  removed: number2().int().nonnegative(),
+  freedBytes: number2().int().nonnegative()
+});
 var ArtifactCleanupResultSchema = object({
   proposals: array(ArtifactCleanupProposalSchema).optional(),
   removed: number2().int().nonnegative().optional(),
@@ -6110,6 +6176,8 @@ var EXTENSION_CLIENT_PERMISSIONS = {
   "files.write": "files.write",
   "files.list": "files.read",
   "files.watch": "files.read",
+  "files.readBytes": "files.read",
+  "files.writeBytes": "files.write",
   "git.status": "git.read",
   "git.diff": "git.read",
   "git.log": "git.read",
@@ -6142,10 +6210,27 @@ var EXTENSION_CLIENT_PERMISSIONS = {
   useSubagents: "agents.status",
   useUsageLimits: "usage.read",
   Chat: "agents.start",
+  FileDocument: "files.read",
   ...Object.fromEntries(Object.entries(EXTENSION_ACTIONS).map(([action, permission]) => [extensionActionCall(action), permission]))
 };
 function extensionCallPermission(call) {
   return Object.hasOwn(EXTENSION_CLIENT_PERMISSIONS, call) ? EXTENSION_CLIENT_PERMISSIONS[call] ?? null : null;
+}
+function isUint8Array(value) {
+  return Object.prototype.toString.call(value) === "[object Uint8Array]";
+}
+function writeBytesProblem(bytes, options) {
+  if (!isUint8Array(bytes)) {
+    return "files.writeBytes: bytes must be a Uint8Array";
+  }
+  if (options === undefined) {
+    return null;
+  }
+  if (typeof options !== "object" || options === null) {
+    return "files.writeBytes: options must be an object";
+  }
+  const { replace } = options;
+  return replace === undefined || typeof replace === "boolean" ? null : "files.writeBytes: replace must be a boolean";
 }
 function missingPermissionMessage(extension, permission) {
   return `${extension} did not ask for the permission ${permission} in its manifest`;
@@ -6187,6 +6272,273 @@ function extensionProjectPath(folder, path) {
     return null;
   }
   return joined;
+}
+var EXTENSION_FILE_MAX_BYTES = 32 * 1024 * 1024;
+var SAVE_FILE_NAME_MAX_BYTES = 200;
+function fileTooLargeMessage(name) {
+  return `${name} is larger than ${EXTENSION_FILE_MAX_BYTES / 1024 / 1024} MiB`;
+}
+function assertShape(problem) {
+  if (problem !== null) {
+    throw new TypeError(problem);
+  }
+}
+var FILE_NAME_BYTES = new TextEncoder;
+var PICK_EXTENSIONS_MAX = 16;
+var PICK_EXTENSION = /^[a-z0-9]{1,10}$/i;
+var MIME = /^[a-z0-9][a-z0-9!#$&^_.+-]*\/[a-z0-9][a-z0-9!#$&^_.+-]*$/i;
+function saveFileProblem(file) {
+  const { name, bytes, mime } = typeof file === "object" && file !== null ? file : {};
+  if (typeof name !== "string" || name.trim() === "" || name === "." || name === ".." || /[/\\\0]/.test(name)) {
+    return "saveFile: name is a file name, not a path";
+  }
+  if (FILE_NAME_BYTES.encode(name).length > SAVE_FILE_NAME_MAX_BYTES) {
+    return `saveFile: name is at most ${SAVE_FILE_NAME_MAX_BYTES} bytes in UTF-8`;
+  }
+  if (!(bytes instanceof Uint8Array)) {
+    return "saveFile: bytes is a Uint8Array";
+  }
+  if (typeof mime !== "string" || !MIME.test(mime)) {
+    return "saveFile: mime is a MIME type, such as application/pdf";
+  }
+  return null;
+}
+function pickFileProblem(options) {
+  if (options === undefined) {
+    return null;
+  }
+  const extensions = typeof options === "object" && options !== null ? options.extensions : null;
+  if (extensions !== undefined && (!Array.isArray(extensions) || extensions.length > PICK_EXTENSIONS_MAX || !extensions.every((extension) => typeof extension === "string" && PICK_EXTENSION.test(extension)))) {
+    return `pickFile: extensions are at most ${PICK_EXTENSIONS_MAX} of a few letters or digits without a dot, such as md`;
+  }
+  return null;
+}
+var EXTENSION_COPY_FORMATS = ["text", "html", "png"];
+var EXTENSION_IMAGE_MAX_PIXELS = 32 * 1000 * 1000;
+var PNG_SIGNATURE = [137, 80, 78, 71, 13, 10, 26, 10];
+function pngSize(bytes) {
+  if (bytes.length < 33 || PNG_SIGNATURE.some((byte, index) => bytes[index] !== byte)) {
+    return null;
+  }
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const type = String.fromCharCode(bytes[12], bytes[13], bytes[14], bytes[15]);
+  if (view.getUint32(8) !== 13 || type !== "IHDR") {
+    return null;
+  }
+  const width = view.getUint32(16);
+  const height = view.getUint32(20);
+  return width > 0 && height > 0 ? { width, height } : null;
+}
+function copyContentProblem(content) {
+  if (typeof content !== "object" || content === null || Array.isArray(content)) {
+    return "copy: content is a string or an object with text, html or png";
+  }
+  const { text, html, png } = content;
+  if (Object.values(content).every((value) => value === undefined)) {
+    return "copy: content has text, html or png";
+  }
+  if (text !== undefined && typeof text !== "string") {
+    return "copy: text must be a string";
+  }
+  if (html !== undefined && typeof html !== "string") {
+    return "copy: html must be a string";
+  }
+  if (png !== undefined && (!isUint8Array(png) || pngSize(png) === null)) {
+    return "copy: png must be the bytes of a PNG image as a Uint8Array";
+  }
+  return null;
+}
+function copyContentRefusal(content) {
+  const unknown = Object.keys(content).filter((key) => !EXTENSION_COPY_FORMATS.includes(key) && content[key] !== undefined);
+  if (unknown.length > 0) {
+    return { code: "unavailable", message: `This Ruimte cannot copy ${unknown.join(", ")}` };
+  }
+  const { text, html, png } = content;
+  const encoder = new TextEncoder;
+  for (const [format, value] of [
+    ["text", text],
+    ["html", html]
+  ]) {
+    if (value !== undefined && value.length * 3 > EXTENSION_FILE_MAX_BYTES && encoder.encode(value).byteLength > EXTENSION_FILE_MAX_BYTES) {
+      return { code: "limit", message: `The ${format} to copy is larger than ${EXTENSION_FILE_MAX_BYTES / 1024 / 1024} MiB` };
+    }
+  }
+  if (png !== undefined) {
+    if (png.length > EXTENSION_FILE_MAX_BYTES) {
+      return { code: "limit", message: `The png to copy is larger than ${EXTENSION_FILE_MAX_BYTES / 1024 / 1024} MiB` };
+    }
+    const size = pngSize(png);
+    if (size !== null && size.width * size.height > EXTENSION_IMAGE_MAX_PIXELS) {
+      return { code: "limit", message: `The png to copy is ${size.width} by ${size.height}, more than ${EXTENSION_IMAGE_MAX_PIXELS} pixels` };
+    }
+  }
+  return null;
+}
+var RENDER_PAPER_SIZES = ["A4", "A3", "Letter", "Legal"];
+var RENDER_ORIENTATIONS = ["portrait", "landscape"];
+var RENDER_MARGINS = ["default", "none"];
+var RENDER_FORMATS = ["pdf", "png", "svg", "html"];
+var RENDER_THEMES = ["light", "dark"];
+var RENDER_TARGET_KEYS = ["file", "component", "html", "node", "nodes", "view"];
+var RENDER_MAX_NODES = 500;
+var RENDER_PNG_MAX_WIDTH = 8192;
+var RENDER_PNG_MIN_SCALE = 0.5;
+var RENDER_PNG_MAX_SCALE = 4;
+var RENDER_KINDS = {
+  file: { formats: ["pdf", "png", "html"], permissions: ["files.read"] },
+  note: { formats: ["pdf", "png", "html"], permissions: ["files.read"] },
+  drawing: { formats: ["png", "svg"], permissions: [] },
+  diagram: { formats: ["png", "svg"], permissions: [] },
+  chat: { formats: ["pdf", "png", "html"], permissions: ["chats.read", "files.read"] },
+  canvas: { formats: ["png", "svg"], permissions: [] }
+};
+var RENDER_VECTOR_KINDS = ["drawing", "diagram", "group"];
+var DIRECT_RENDER_FORMATS = ["pdf", "png", "html"];
+function renderKindOf(kind) {
+  return Object.hasOwn(RENDER_KINDS, kind) ? RENDER_KINDS[kind] ?? null : null;
+}
+function isRenderFormat(format) {
+  return RENDER_FORMATS.includes(format);
+}
+function oneOf(value, allowed) {
+  return value === undefined || allowed.includes(value);
+}
+function renderProblem(target, options) {
+  const wrong = renderTargetProblem(target, "render");
+  if (wrong !== null) {
+    return wrong;
+  }
+  if (typeof options !== "object" || options === null) {
+    return `render: options name a format, one of ${RENDER_FORMATS.join(", ")}`;
+  }
+  const { format, page, width, scale } = options;
+  if (typeof format !== "string" || format === "") {
+    return `render: format is one of ${RENDER_FORMATS.join(", ")}`;
+  }
+  const known = isRenderFormat(format);
+  if (known && page !== undefined && format !== "pdf" && format !== "html") {
+    return "render: page is for a pdf or html";
+  }
+  if (known && (width !== undefined || scale !== undefined) && format !== "png") {
+    return "render: width and scale are for a png";
+  }
+  if (width !== undefined && (typeof width !== "number" || !Number.isInteger(width) || width < 1 || width > RENDER_PNG_MAX_WIDTH)) {
+    return `render: width is a whole number of pixels from 1 to ${RENDER_PNG_MAX_WIDTH}`;
+  }
+  if (scale !== undefined && (typeof scale !== "number" || !(scale >= RENDER_PNG_MIN_SCALE && scale <= RENDER_PNG_MAX_SCALE))) {
+    return `render: scale is a number from ${RENDER_PNG_MIN_SCALE} to ${RENDER_PNG_MAX_SCALE}`;
+  }
+  return renderLayoutProblem(options, "render");
+}
+function printProblem(target, options) {
+  const wrong = renderTargetProblem(target, "print");
+  if (wrong !== null) {
+    return wrong;
+  }
+  if (options === undefined) {
+    return null;
+  }
+  if (typeof options !== "object" || options === null) {
+    return "print: options must be an object";
+  }
+  return renderLayoutProblem(options, "print");
+}
+function renderTargetProblem(target, call) {
+  const named = typeof target === "object" && target !== null ? RENDER_TARGET_KEYS.filter((key) => key in target) : [];
+  if (named.length !== 1) {
+    return `${call}: target is one of { file }, { component }, { html }, { node }, { nodes } or { view }`;
+  }
+  const { file, component, props, html, node, view } = target;
+  if (named[0] === "file" && (typeof file !== "string" || file === "")) {
+    return `${call}: file is the path of a file of the project`;
+  }
+  if (named[0] === "component") {
+    const lazy = lazyComponentProblem({ component }, call);
+    if (lazy !== null) {
+      return lazy;
+    }
+    if (props !== undefined && (typeof props !== "object" || props === null)) {
+      return `${call}: props must be an object`;
+    }
+  }
+  if (named[0] === "html" && typeof html !== "string") {
+    return `${call}: html must be a string`;
+  }
+  if (named[0] === "nodes") {
+    const refs = target.nodes;
+    if (!Array.isArray(refs) || refs.length === 0 || refs.length > RENDER_MAX_NODES || refs.some((ref) => typeof ref !== "object" || ref === null || typeof ref.id !== "string" || ref.id === "")) {
+      return `${call}: nodes is a list of 1 to ${RENDER_MAX_NODES} NodeRefs, { id }`;
+    }
+    if (new Set(refs.map((ref) => ref.id)).size !== refs.length) {
+      return `${call}: nodes names each node once`;
+    }
+  }
+  for (const [key, ref] of [
+    ["node", node],
+    ["view", view]
+  ]) {
+    if (named[0] === key && (typeof ref !== "object" || ref === null || typeof ref.id !== "string" || ref.id === "")) {
+      return `${call}: ${key} is a ${key === "node" ? "NodeRef" : "ViewRef"}, { id }`;
+    }
+  }
+  return null;
+}
+function renderLayoutProblem(options, call) {
+  const { theme, page, css, title } = options;
+  if (!oneOf(theme, RENDER_THEMES)) {
+    return `${call}: theme is light or dark`;
+  }
+  if (page !== undefined) {
+    if (typeof page !== "object" || page === null) {
+      return `${call}: page must be an object`;
+    }
+    const { size, orientation, margins } = page;
+    if (!oneOf(size, RENDER_PAPER_SIZES)) {
+      return `${call}: page.size is one of ${RENDER_PAPER_SIZES.join(", ")}`;
+    }
+    if (!oneOf(orientation, RENDER_ORIENTATIONS)) {
+      return `${call}: page.orientation is one of ${RENDER_ORIENTATIONS.join(", ")}`;
+    }
+    if (!oneOf(margins, RENDER_MARGINS)) {
+      return `${call}: page.margins is one of ${RENDER_MARGINS.join(", ")}`;
+    }
+  }
+  if (css !== undefined && typeof css !== "string") {
+    return `${call}: css must be a string`;
+  }
+  if (title !== undefined && typeof title !== "string") {
+    return `${call}: title must be a string`;
+  }
+  return null;
+}
+function renderPermissions(target) {
+  if ("file" in target) {
+    return ["files.read"];
+  }
+  return "node" in target || "nodes" in target || "view" in target ? ["context.read"] : [];
+}
+function renderMemberPermissions(kinds) {
+  return [...new Set(kinds.flatMap((kind) => kind === "canvas" ? [] : renderKindOf(kind)?.permissions ?? []))];
+}
+function renderVectorProblem(kinds) {
+  const other = kinds.find((kind) => !RENDER_VECTOR_KINDS.includes(kind));
+  return other === undefined ? null : `A canvas renders to svg only while every node on it is a drawing, a diagram or a group, and this one holds a ${other}`;
+}
+function renderKindPermissions(kind) {
+  return renderKindOf(kind)?.permissions ?? null;
+}
+function renderUnavailable(kind, format) {
+  if (!isRenderFormat(format)) {
+    return `This Ruimte cannot render to ${format}`;
+  }
+  if (kind === null) {
+    return DIRECT_RENDER_FORMATS.includes(format) ? null : `Only a drawing or a diagram renders to ${format}`;
+  }
+  const renders = renderKindOf(kind);
+  if (renders === null) {
+    return `A ${kind} cannot be rendered`;
+  }
+  return renders.formats.includes(format) ? null : `A ${kind} cannot be rendered to ${format}`;
 }
 function wordsOver(english, own) {
   const merged = { ...english };
@@ -6968,6 +7320,8 @@ class TestHost {
   opened = [];
   panels = {};
   copied = [];
+  clipboard = [];
+  saved = [];
   calls = [];
   logs = [];
   storage;
@@ -7556,6 +7910,69 @@ function assertLazy(surface, what) {
     throw new TypeError(problem);
   }
 }
+function holdRender(host, target, format, call) {
+  for (const permission of renderPermissions(target)) {
+    host.permit(permission);
+  }
+  const kind = renderedKind(host, target);
+  for (const permission of (kind === null ? null : renderKindPermissions(kind)) ?? []) {
+    host.permit(permission);
+  }
+  for (const permission of kind === "canvas" ? renderMemberPermissions(renderedMemberKinds(host, target)) : []) {
+    host.permit(permission);
+  }
+  const unavailable = renderUnavailable(kind, format);
+  if (unavailable !== null) {
+    throw new Refused("unavailable", call === "print" && kind !== null ? `A ${kind} cannot be printed` : unavailable);
+  }
+  const vectors = kind === "canvas" && format === "svg" ? renderVectorProblem(renderedMemberKinds(host, target)) : null;
+  if (vectors !== null) {
+    throw new Refused("unavailable", vectors);
+  }
+}
+function renderedKind(host, target) {
+  if ("nodes" in target) {
+    const views = new Set;
+    for (const { id } of target.nodes) {
+      const node = host.nodes.get(id);
+      if (node === undefined) {
+        throw new Refused("not-found", `There is no node ${id} in this project`);
+      }
+      views.add(node.viewId);
+    }
+    if (views.size !== 1) {
+      throw new Refused("unavailable", "The nodes are not all on one canvas");
+    }
+    return "canvas";
+  }
+  if ("node" in target) {
+    const { id } = target.node;
+    const node = host.nodes.get(id);
+    if (node === undefined) {
+      throw new Refused("not-found", `There is no node ${id} in this project`);
+    }
+    return node.kind;
+  }
+  if ("view" in target) {
+    const { id } = target.view;
+    const view = host.views.find((candidate) => candidate.id === id);
+    if (view === undefined) {
+      throw new Refused("not-found", `There is no view ${id} in this project`);
+    }
+    return view.kind;
+  }
+  return null;
+}
+function renderedMemberKinds(host, target) {
+  if ("nodes" in target) {
+    return target.nodes.flatMap(({ id }) => host.nodes.get(id)?.kind ?? []);
+  }
+  if ("view" in target) {
+    const { id } = target.view;
+    return [...host.nodes.values()].filter((node) => node.viewId === id && !node.hidden).map((node) => node.kind);
+  }
+  return [];
+}
 function useHost(host) {
   react().useSyncExternalStore((listener) => host.subscribe(listener), () => host.snapshot());
 }
@@ -7932,6 +8349,23 @@ function clientApi(host) {
       const chat = host.chats.get(id);
       return react().createElement("section", { "aria-label": chat?.title ?? id }, chat === undefined ? `No chat ${id}` : chat.text);
     },
+    FileDocument({ path }) {
+      host.hookPermission("FileDocument");
+      const module = react();
+      const [read, setRead] = module.useState(null);
+      module.useEffect(() => {
+        let live = true;
+        const settle = (text) => live && setRead({ text });
+        Promise.resolve().then(() => {
+          host.inProject(path);
+          return host.scripted("files.readText", [path]);
+        }).then(settle, (e) => settle(e instanceof Error ? e.message : String(e)));
+        return () => {
+          live = false;
+        };
+      }, [path]);
+      return module.createElement("article", { "aria-label": path, ...read === null ? { "data-render-pending": `the file ${path}` } : {} }, read?.text ?? "");
+    },
     useNode: (id) => {
       useHost(host);
       const canvas = useSurfaceCanvas(host);
@@ -8036,6 +8470,78 @@ function clientApi(host) {
         host.notifications.push({ text, tone: options?.tone ?? "neutral", ...options?.action === undefined ? {} : { action: options.action.title } });
       },
       pickFolder: async (initial) => host.ask("folder", initial ?? "", host.answers.pickFolder ?? null),
+      saveFile: (file) => {
+        assertShape(saveFileProblem(file));
+        return host.settle("host.saveFile", [file], () => {
+          if (file.bytes.length > EXTENSION_FILE_MAX_BYTES) {
+            throw new Refused("limit", fileTooLargeMessage(file.name));
+          }
+          const answer = host.answers.saveFile;
+          if (answer === undefined) {
+            throw new Refused("unavailable", "Saving a file needs the desktop app");
+          }
+          const bytes = file.bytes.slice();
+          const path = host.ask("save", file.name, typeof answer === "function" ? answer({ name: file.name, mime: file.mime, size: bytes.length }) : answer);
+          if (path !== null) {
+            host.saved.push({ name: file.name, mime: file.mime, bytes, path });
+          }
+          return path;
+        });
+      },
+      pickFile: (options) => {
+        assertShape(pickFileProblem(options));
+        const extensions = [...options?.extensions ?? []];
+        return host.settle("host.pickFile", options === undefined ? [] : [options], () => {
+          const answer = host.answers.pickFile;
+          if (answer === undefined) {
+            throw new Refused("unavailable", "Picking a file needs the desktop app");
+          }
+          const picked = typeof answer === "function" ? answer({ extensions }) : answer;
+          host.ask("file", extensions.join(", "), picked === null ? null : picked.name);
+          if (picked === null) {
+            return null;
+          }
+          if (picked.bytes.length > EXTENSION_FILE_MAX_BYTES) {
+            throw new Refused("limit", fileTooLargeMessage(picked.name));
+          }
+          return { name: picked.name, bytes: picked.bytes.slice(), ...picked.path === undefined ? {} : { path: picked.path } };
+        });
+      },
+      render(target, options) {
+        assertShape(renderProblem(target, options));
+        return host.settle("host.render", [target, options], async () => {
+          holdRender(host, target, options.format, "render");
+          const answer = host.answers.render;
+          if (answer === undefined) {
+            throw options.format === "html" ? new Refused("unavailable", "The test host draws no HTML document: answer render under answers") : new Refused("unavailable", `Rendering to ${options.format.toUpperCase()} needs the desktop app`);
+          }
+          if ("file" in target) {
+            host.inProject(target.file);
+          }
+          const bytes = await answer(target, options);
+          if (!isUint8Array(bytes)) {
+            throw new Refused("failed", "render under answers has to give a Uint8Array");
+          }
+          if (bytes.byteLength > EXTENSION_FILE_MAX_BYTES) {
+            throw new Refused("limit", fileTooLargeMessage("The document"));
+          }
+          return new Uint8Array(bytes);
+        });
+      },
+      print(target, options) {
+        assertShape(printProblem(target, options));
+        return host.settle("host.print", options === undefined ? [target] : [target, options], async () => {
+          holdRender(host, target, "pdf", "print");
+          const answer = host.answers.print;
+          if (answer === undefined) {
+            throw new Refused("unavailable", "Printing needs the desktop app");
+          }
+          if ("file" in target) {
+            host.inProject(target.file);
+          }
+          await answer(target, options ?? {});
+        });
+      },
       openSettings() {
         host.opened.push({ kind: "settings" });
       },
@@ -8049,8 +8555,26 @@ function clientApi(host) {
       openUrl(url) {
         host.opened.push({ kind: "url", id: url });
       },
-      copy(text) {
-        host.copied.push(text);
+      copy: (content) => {
+        if (typeof content !== "object" || content === null) {
+          host.copied.push(content);
+          return;
+        }
+        assertShape(copyContentProblem(content));
+        const given = content;
+        return host.settle("host.copy", [content], async () => {
+          const refusal = copyContentRefusal(given);
+          if (refusal !== null) {
+            throw new Refused(refusal.code, refusal.message);
+          }
+          const entry = {
+            ...given.text === undefined ? {} : { text: given.text },
+            ...given.html === undefined ? {} : { html: given.html },
+            ...given.png === undefined ? {} : { png: given.png.slice() }
+          };
+          await host.answers.copy?.({ ...entry, ...entry.png === undefined ? {} : { png: entry.png.slice() } });
+          host.clipboard.push(entry);
+        });
       }
     },
     files: {
@@ -8059,6 +8583,37 @@ function clientApi(host) {
         host.inProject(path);
         await host.scripted("files.write", [path, text]);
       }),
+      readBytes: (path) => host.settle("files.readBytes", [path], async () => {
+        host.inProject(path);
+        const answer = host.answers["files.readBytes"];
+        if (answer === undefined) {
+          throw new Refused("unavailable", "Nothing answers files.readBytes in this test. Give it under answers");
+        }
+        const bytes = await answer(path);
+        if (!isUint8Array(bytes)) {
+          throw new Refused("failed", "files.readBytes under answers has to give a Uint8Array");
+        }
+        if (bytes.byteLength > EXTENSION_FILE_MAX_BYTES) {
+          throw new Refused("limit", fileTooLargeMessage(path));
+        }
+        return new Uint8Array(bytes);
+      }),
+      writeBytes: (path, bytes, options) => {
+        assertShape(writeBytesProblem(bytes, options));
+        const held = bytes.byteLength > EXTENSION_FILE_MAX_BYTES ? null : bytes.slice();
+        const replace = options?.replace === true;
+        return host.settle("files.writeBytes", [path, held ?? bytes, { replace }], async () => {
+          host.inProject(path);
+          if (held === null) {
+            throw new Refused("limit", fileTooLargeMessage(path));
+          }
+          const answer = host.answers["files.writeBytes"];
+          if (answer === undefined) {
+            throw new Refused("unavailable", "Nothing answers files.writeBytes in this test. Give it under answers");
+          }
+          await answer(path, held.slice(), { replace });
+        });
+      },
       list: (folder) => inFolder("files.list", folder, [folder]),
       watch: (path, listener) => host.attempt("files.watch", [path], () => {
         const watch = { path: host.inProject(path), listener };
@@ -8449,6 +9004,8 @@ function publicHost(host, api) {
     opened: host.opened,
     panels: host.panels,
     copied: host.copied,
+    clipboard: host.clipboard,
+    saved: host.saved,
     server: {
       get calls() {
         return host.calls.filter((call) => call.method.startsWith("server "));
@@ -8484,6 +9041,11 @@ var ANSWERS = Object.keys({
   prompt: true,
   pick: true,
   pickFolder: true,
+  saveFile: true,
+  pickFile: true,
+  render: true,
+  copy: true,
+  print: true,
   overlays: true,
   server: true,
   "agents.run": true,
@@ -8494,6 +9056,8 @@ var ANSWERS = Object.keys({
   "files.readText": true,
   "files.write": true,
   "files.list": true,
+  "files.readBytes": true,
+  "files.writeBytes": true,
   "git.status": true,
   "git.diff": true,
   "git.log": true,

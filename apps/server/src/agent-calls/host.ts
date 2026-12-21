@@ -93,6 +93,8 @@ export interface AgentStartHost {
     accountOf?(nodeId: string): NodeAccount | null;
     /* The accounts of a CLI a project turned off, which a child of that project never inherits. */
     accountsOff?(projectId: string, kind: AgentKind): readonly string[];
+    /* The accounts of this machine, with the label a person may name one by in plain words. */
+    accounts?(): readonly AccountEntry[];
     /* The mode a person picked for terminal agents, from the clients connected now; undefined with none. */
     terminalModePreference(): RuntimeMode | undefined;
     /* The model and options a person picked for new chats of this CLI, from the clients connected now; undefined with none. */
@@ -116,6 +118,12 @@ interface RemoteAgentHost {
     machines(projectId: string): Array<{ machineId: string; label: string; remoteProjectId: string; ready: boolean }>;
     /* Owes the start of a task on another machine for the node that stands for it here. */
     give(projectId: string, nodeId: string, work: StartRemoteAgentPayload): Promise<void>;
+}
+
+export interface AccountEntry {
+    id: string;
+    kind: AgentKind;
+    label?: string;
 }
 
 export interface NodeAccount {

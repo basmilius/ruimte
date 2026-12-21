@@ -24,6 +24,8 @@ import { useSettings } from '@/state/settings';
 import type { Transport } from '@/transport-api/transport';
 import { chatInfoOf } from '../../testing/chat-info';
 
+const NOTHING_DELEGATED = { tasks: {}, sessions: {}, chats: {} };
+
 function pass(input: Partial<AttentionPass>): AttentionPass {
     return {
         working: new Set(),
@@ -196,10 +198,32 @@ test('compact project counts use current statuses, count a session once and keep
     );
     const statuses = { 'chat:c1': 'running', 'terminal:t1': 'needs-you' } as const;
 
-    expect(sidebarWaitingCount([...views, ...views], statuses, 'local', {})).toBe(1);
-    expect(sidebarWaitingCount(views, statuses, 'local', { 'other:t1': 2_000 })).toBe(1);
-    expect(sidebarWaitingCount(views, statuses, 'local', { 'local:t1': 2_000 })).toBe(0);
-    expect(sidebarWaitingCount(views, {}, 'local', {})).toBe(0);
+    expect(sidebarWaitingCount([...views, ...views], statuses, NOTHING_DELEGATED, 'local', {})).toBe(1);
+    expect(sidebarWaitingCount(views, statuses, NOTHING_DELEGATED, 'local', { 'other:t1': 2_000 })).toBe(1);
+    expect(sidebarWaitingCount(views, statuses, NOTHING_DELEGATED, 'local', { 'local:t1': 2_000 })).toBe(0);
+    expect(sidebarWaitingCount(views, {}, NOTHING_DELEGATED, 'local', {})).toBe(0);
+});
+
+test('a background chat counts for its hidden sub-agent that waits, until it is snoozed', () => {
+    const views = projectSidebarViews([{ kind: 'chat', id: 'lead', name: 'Release plan', node: {} }], []);
+    const task = {
+        id: 'k1',
+        projectId: 'p2',
+        parentId: 'lead',
+        childId: 'hidden',
+        title: 'Review',
+        prompt: '',
+        status: 'open',
+        result: null,
+        createdAt: 1,
+        settledAt: null,
+        wake: 'pending'
+    } as const;
+    const delegated = { tasks: { local: { k1: task } }, sessions: {}, chats: { 'local:hidden': { info: chatInfoOf('hidden', { status: 'needs-you' }) } } };
+    const statuses = { 'chat:lead': 'running', 'chat:hidden': 'needs-you' } as const;
+
+    expect(sidebarWaitingNodes(views, statuses, delegated, 'local', {})).toEqual([{ id: 'lead', kind: 'chat', title: 'Release plan' }]);
+    expect(sidebarWaitingCount(views, statuses, delegated, 'local', { 'local:lead': 2_000 })).toBe(0);
 });
 
 test('a background design counts later chats under their own status and snooze ids', () => {
@@ -221,12 +245,12 @@ test('a background design counts later chats under their own status and snooze i
     );
     const statuses = { 'chat:design': 'running', 'chat:review': 'needs-you', 'chat:copy': 'needs-you' } as const;
 
-    expect(sidebarWaitingCount(views, statuses, 'local', {})).toBe(2);
-    expect(sidebarWaitingCount(views, statuses, 'local', { 'local:review': 2_000 })).toBe(1);
-    expect(sidebarWaitingNodes([...views, ...views], statuses, 'local', { 'local:review': 2_000 })).toEqual([
+    expect(sidebarWaitingCount(views, statuses, NOTHING_DELEGATED, 'local', {})).toBe(2);
+    expect(sidebarWaitingCount(views, statuses, NOTHING_DELEGATED, 'local', { 'local:review': 2_000 })).toBe(1);
+    expect(sidebarWaitingNodes([...views, ...views], statuses, NOTHING_DELEGATED, 'local', { 'local:review': 2_000 })).toEqual([
         { id: 'copy', kind: 'chat', title: 'Onboarding' }
     ]);
-    expect(sidebarWaitingCount(views, { 'chat:design': 'needs-you' }, 'local', {})).toBe(1);
+    expect(sidebarWaitingCount(views, { 'chat:design': 'needs-you' }, NOTHING_DELEGATED, 'local', {})).toBe(1);
 });
 
 describe('startAttentionWatch camera fast-path', () => {

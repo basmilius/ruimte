@@ -14,6 +14,8 @@ export type ExtensionErrorCode =
     | 'no-canvas'
     | 'not-found'
     | 'outside-project'
+    | 'exists'
+    | 'conflict'
     | 'refused'
     | 'limit'
     | 'timeout'

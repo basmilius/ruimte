@@ -4,7 +4,7 @@ import { join, resolve } from 'node:path';
 import { createAppIpc, createPageKeys, createTheme, createWindows, type WindowOrigin, createWindowState, fileStorage, isExternalLink } from '@adecore/shell';
 import { splitAuxWindowKey } from '@ruimte/desktop-bridge';
 import { DEFAULT_PORT, DEV_PORT, devRuimteHome, ruimteHome as installedRuimteHome } from '@ruimte/service/runtime';
-import { answerAppRequest, createDesktopAppScheme } from './app-scheme';
+import { answerAppRequest, answerRenderRequest, createDesktopAppScheme } from './app-scheme';
 import { windowUrl } from './app-windows';
 import { installBrowserRoutes } from './browser-routes';
 import { askDaemonWork, clearVoiceKey, handVoiceKey } from './daemon-proof';
@@ -16,7 +16,7 @@ import { decideMachineMode, hasInstallTraces, machineModeFile, parseModeOverride
 import { installAgentActivity } from './main/activity';
 import { installCaptureControls } from './main/capture-controls';
 import { serveDevExtensionFiles } from './main/dev-extension-files';
-import { installDialogs } from './main/dialogs';
+import { installComputerUseReveal, installDialogs } from './main/dialogs';
 import { ClientExtensions, installExtensions } from './main/extensions';
 import { installGuests, isBrowserGuest, isPreviewGuest, routePreviewLinks, sealPreviewSession } from './main/guests';
 import { desktopIpc } from './main/ipc';
@@ -27,6 +27,7 @@ import { installMachinePorts } from './main/machine-ports';
 import { installMenu } from './main/menu';
 import { installPower } from './main/power';
 import { installQuickLook } from './main/quick-look';
+import { installRender } from './main/render';
 import { inSafeMode, installSafeMode, startsInSafeMode } from './main/safe-mode';
 import { installSecrets } from './main/secrets';
 import { createMachine } from './main/service';
@@ -380,6 +381,10 @@ const guests = installGuests(ipc, { windowOf: (contents) => windows.fromContents
 const captureControls = installCaptureControls(ipc, { here, language: () => interfaceLanguage.current() ?? undefined });
 installDialogs(ipc, () => interfaceLanguage.current() ?? undefined);
 installExtensions(ipc, clientExtensions);
+const render = installRender(ipc, {
+    answer: answerRenderRequest,
+    projectOf: (window) => windows.keyOf(window)
+});
 const secrets = installSecrets(
     ipc,
     localMachine ? { hand: (key) => handVoiceKey(machine.daemonPort, key), clear: () => clearVoiceKey(machine.daemonPort) } : null
@@ -388,6 +393,7 @@ installSpeech(ipc, { ruimteHome, repoRoot, send: (channel, payload) => windows.s
 const login = installLogin(ipc);
 const usage = installUsage(ipc, { mode: machineMode, ruimteHome, signedIn: login.signedIn });
 if (localMachine && process.platform === 'darwin') {
+    installComputerUseReveal(ipc, repoRoot);
     installQuickLook(ipc, { ruimteHome, keyOf: (window) => windows.keyOf(window) });
 }
 
@@ -500,6 +506,7 @@ if (!app.requestSingleInstanceLock()) {
         }
         sealAppSession();
         sealPreviewSession();
+        render.sealSession();
         browserRoutes = installBrowserRoutes(fromAppWindow, join(here, 'guest.cjs'), installMachinePorts(ipc, join(here, 'guest.cjs')).owns);
         power.followPowerSource();
         followDisplays();

@@ -9,6 +9,11 @@
     },
     "panel": {
         "search": "Output doorzoeken",
+        "select": "Selecteren",
+        "selected_one": "{{count}} geselecteerd, {{size}}",
+        "selected_other": "{{count}} geselecteerd, {{size}}",
+        "selectAll": "Alles selecteren",
+        "selectNone": "Wissen",
         "filters": "Filters",
         "reset": "Herstellen",
         "loading": "Laden",
@@ -167,6 +172,8 @@
         "version": "Versie verwijderen…",
         "title": "{{title}} verwijderen?",
         "versionTitle": "Versie {{number}} verwijderen?",
+        "manyTitle_one": "{{title}} verwijderen?",
+        "manyTitle_other": "{{count}} items verwijderen?",
         "description_one": "{{count}} versie, {{size}}, verdwijnt voorgoed van {{machine}}.",
         "description_other": "{{count}} versies, {{size}}, verdwijnen voorgoed van {{machine}}.",
         "versionDescription": "Deze versie, {{size}}, verdwijnt voorgoed van {{machine}}.",
@@ -174,6 +181,7 @@
         "confirm": "Verwijderen",
         "removed": "Verwijderd",
         "freed": "{{size}} vrijgemaakt",
-        "failed": "Kon dit niet verwijderen"
+        "failed": "Kon dit niet verwijderen",
+        "failedMany": "Kon deze niet verwijderen"
     }
 }

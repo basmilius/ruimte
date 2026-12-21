@@ -6,6 +6,14 @@ public struct Request: Codable, Sendable {
     public var secret: String?
     public var command: String
     public var app: String?
+    /// A daemon assigns a new ID when the holder, turn, or grant changes.
+    public var sessionID: String?
+    /// From the doctor call that started this operation, before any wait for approval.
+    public var desktopToken: String?
+    /// One use, for the next guarded step or its final reading.
+    public var sequenceToken: String?
+    /// The daemon's deadline in Unix milliseconds, including time spent waiting for the socket and the main actor.
+    public var deadlineMs: Double?
     public var element: Int?
     public var x: Double?
     public var y: Double?
@@ -54,6 +62,13 @@ public struct Request: Codable, Sendable {
     public init(command: String) {
         self.command = command
     }
+
+    public func checkDeadline(nowMs: Double) throws {
+        guard let deadlineMs else { return }
+        guard deadlineMs.isFinite, nowMs < deadlineMs else {
+            throw AgentError("the request expired. Read a fresh state before continuing. Do not retry an interrupted action", code: "timeout")
+        }
+    }
 }
 
 /// Only the secret, so a request is authenticated before the rest of it is trusted to decode.
@@ -74,6 +89,14 @@ public struct AgentError: Error, Sendable {
     public static let stopped = AgentError("stopped by the person (⌥⎋ or the stop button). Run `cu state <app>` to continue.", code: "stopped")
     public static let paused = AgentError("the person paused the session; wait until they resume", code: "paused")
     public static let takenOver = AgentError("the person took over; wait until they resume", code: "taken-over")
+    public static let desktopUnavailable = AgentError(
+        "the Mac is locked or the desktop is unavailable. Wait for the person, then read a fresh state",
+        code: "desktop-unavailable"
+    )
+    public static let desktopChanged = AgentError(
+        "the desktop session changed. Read a fresh state of this app before continuing. Do not retry an interrupted action",
+        code: "desktop-changed"
+    )
 
     /// The person did not take over, but the session is held the same way, so it keeps the code a caller waits on.
     public static func keptInFront(_ refusal: String) -> AgentError {

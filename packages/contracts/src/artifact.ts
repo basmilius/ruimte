@@ -262,6 +262,24 @@ export const ArtifactRemoveResultSchema = z.object({
 });
 export type ArtifactRemoveResult = z.infer<typeof ArtifactRemoveResultSchema>;
 
+/*
+ * A person removing several artifacts whole at once. One that is already gone is skipped, so a removal
+ * another client made first fails nothing. Never on a peer's list and never an agent's. Errors: `not-found`
+ * when none of them is left.
+ */
+export const ArtifactRemoveManyPayloadSchema = z.object({
+    artifactIds: z.array(ArtifactIdSchema).min(1).max(10_000)
+});
+export type ArtifactRemoveManyPayload = z.infer<typeof ArtifactRemoveManyPayloadSchema>;
+
+// `artifacts` counts the artifacts that went, `removed` their versions.
+export const ArtifactRemoveManyResultSchema = z.object({
+    artifacts: z.number().int().nonnegative(),
+    removed: z.number().int().nonnegative(),
+    freedBytes: z.number().int().nonnegative()
+});
+export type ArtifactRemoveManyResult = z.infer<typeof ArtifactRemoveManyResultSchema>;
+
 // A preview answers `proposals`, a confirm `removed` and `freedBytes`.
 export const ArtifactCleanupResultSchema = z.object({
     proposals: z.array(ArtifactCleanupProposalSchema).optional(),
@@ -281,7 +299,8 @@ export const ARTIFACT_REQUEST_SCHEMAS = {
     'artifact.storage': { payload: EmptySchema, result: ArtifactStorageResultSchema },
     'artifact.cleanup': { payload: ArtifactCleanupPayloadSchema, result: ArtifactCleanupResultSchema },
     'artifact.importFrom': { payload: ArtifactImportFromPayloadSchema, result: ArtifactImportFromResultSchema },
-    'artifact.remove': { payload: ArtifactRemovePayloadSchema, result: ArtifactRemoveResultSchema }
+    'artifact.remove': { payload: ArtifactRemovePayloadSchema, result: ArtifactRemoveResultSchema },
+    'artifact.removeMany': { payload: ArtifactRemoveManyPayloadSchema, result: ArtifactRemoveManyResultSchema }
 } as const;
 
 export const ARTIFACT_EVENT_SCHEMAS = {

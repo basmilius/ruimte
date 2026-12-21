@@ -37,7 +37,7 @@ export function pushArea(deps: PushDeps): Area {
 }
 
 function registerRequests(dispatcher: Dispatcher, { auth, push, changed }: PushDeps): void {
-    dispatcher.register('push.attention', () => ({ entries: push.marks(), marksFrom: push.attention.marksFrom }));
+    dispatcher.register('push.attention', () => ({ entries: push.marks(), marksFrom: push.attention.marksFrom, turns: true }));
     dispatcher.register('push.read', ({ nodeId, issuedAt }) => {
         push.read(nodeId, issuedAt);
         return {};

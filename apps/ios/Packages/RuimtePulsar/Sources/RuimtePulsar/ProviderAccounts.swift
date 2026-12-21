@@ -119,8 +119,9 @@ public struct ProviderAccountList: Sendable, Equatable {
         return source == folder(toID)
     }
 
-    /// Whether a chat has spoken, after which only an account that reads its conversation can take it over.
+    /// Whether a chat holds a conversation, as `holdsConversation` in `@adecore/agent-contracts` says. Not its turns:
+    /// those keep counting after a clear, which empties the chat again.
     public static func chatStarted(_ info: ChatInfo) -> Bool {
-        info.agentSessionId != nil || info.usage.turns > 0
+        info.agentSessionId != nil || info.activeTurnId != nil
     }
 }

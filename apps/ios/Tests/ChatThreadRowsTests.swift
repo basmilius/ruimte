@@ -144,6 +144,21 @@ final class ChatThoughtTests: XCTestCase {
         XCTAssertEqual(presentation.entries.map(\.rhythm), [.question, .block])
     }
 
+    @MainActor func testAMessageThatJoinedATurnStaysInSightOnceTheTurnSettled() {
+        let presentation = ChatPresentation()
+        presentation.replace(
+            [
+                item("ask", "user"),
+                item("turn", "turn").setting("state", .string("done")),
+                item("before", "assistant").setting("text", .string("Looking.")),
+                item("message", "note").setting(
+                    "message",
+                    .object(["from": .string("chat-2"), "title": .string("Lexer"), "text": .string("Done here.")])),
+                item("answer", "assistant").setting("text", .string("Done.")),
+            ].map { $0.setting("turnId", .string("turn")).chatItem }, info: nil)
+        XCTAssertEqual(presentation.entries.map(\.id), ["ask", "before", "message", "answer"])
+    }
+
     @MainActor func testThoughtsAreBlocksQuestionsAndNotesWorkLinesAndMessagesSaidToTheChat() {
         let presentation = ChatPresentation()
         presentation.replace(

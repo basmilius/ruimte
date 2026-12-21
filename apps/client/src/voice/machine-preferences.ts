@@ -14,11 +14,12 @@ import { useWindow, workspaceOf } from '@/workspace/window';
 /*
  * How Voice talks is the machine's (`voice.preferences`), so the desktop and a phone that start Voice there
  * speak alike. A machine that keeps none falls back to this app's own settings: the language Speech to Text
- * listens for and the voice picked here.
+ * listens for, and the voice and speech eagerness picked here. A machine from before speech eagerness falls back
+ * for that field alone.
  */
-function localVoicePreferences(): VoicePreferences {
-    const { voiceLanguage, liveVoice } = useSettings.getState();
-    return { language: voiceLanguage, voice: liveVoice };
+function localVoicePreferences(): Required<VoicePreferences> {
+    const { voiceLanguage, liveVoice, voiceSpeechEagerness } = useSettings.getState();
+    return { language: voiceLanguage, voice: liveVoice, speechEagerness: voiceSpeechEagerness };
 }
 
 /* What a start of desktop Voice speaks: the machine of the window's, else this app's own. */
@@ -28,7 +29,7 @@ export async function voicePreferencesForStart(endpointId: string = currentEndpo
         return local;
     }
     try {
-        return (await machineTransport(endpointId).request('voice.preferences', {})).preferences ?? local;
+        return { ...local, ...(await machineTransport(endpointId).request('voice.preferences', {})).preferences };
     } catch {
         // A link that dropped on the way starts Voice as this app would have; the start itself says when it cannot.
         return local;
@@ -83,7 +84,14 @@ export function useMachineVoicePreferences(endpointId: string): MachineVoicePref
         setStored({ endpointId, preferences: next });
         machineTransport(endpointId)
             .request('voice.setPreferences', next)
-            .then((answer) => setStored({ endpointId, preferences: answer.preferences }))
+            .then((answer) => {
+                setStored({ endpointId, preferences: answer.preferences });
+
+                // An older machine drops the field, so the choice stays with this app.
+                if (next.speechEagerness !== undefined && answer.preferences?.speechEagerness === undefined) {
+                    useSettings.getState().update({ voiceSpeechEagerness: next.speechEagerness });
+                }
+            })
             .catch((error: unknown) => {
                 setStored({ endpointId, preferences: before });
                 useToasts.getState().show({

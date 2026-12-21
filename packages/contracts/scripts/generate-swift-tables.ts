@@ -88,6 +88,7 @@ ${Object.entries(PROJECT_ICON_KEYWORDS)
     /// \`DEFAULT_VOICE_PREFERENCES\`: what a machine speaks while no client set anything.
     public static let voiceDefaultLanguage: String = ${JSON.stringify(DEFAULT_VOICE_PREFERENCES.language)}
     public static let voiceDefaultVoice: String = ${JSON.stringify(DEFAULT_VOICE_PREFERENCES.voice)}
+    public static let voiceDefaultSpeechEagerness: String = ${JSON.stringify(DEFAULT_VOICE_PREFERENCES.speechEagerness)}
 }
 
 /// \`SIGNING_PURPOSES\`: the first line of every message the app signs, MACs or derives a key under.

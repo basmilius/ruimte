@@ -209,8 +209,8 @@
 		548614E4D7F48FB59B092403 /* PortStreams.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1AA99120CB3F00DFC3F6A7A /* PortStreams.swift */; };
 		54D421EC8B8F46E3BE3CEC1E /* DesignPage.swift in Sources */ = {isa = PBXBuildFile; fileRef = 95550DD3B0CDBFDFE8C5B0C5 /* DesignPage.swift */; };
 		54E426F0BDDD1855FFF1D8C1 /* DiagramAgentTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0FE5B15E468820397E2C5975 /* DiagramAgentTests.swift */; };
-		554BEBDBE866D83516DE6C44 /* WebPageChrome.swift in Sources */ = {isa = PBXBuildFile; fileRef = C2DC8B63602752D9CC7C7F26 /* WebPageChrome.swift */; };
 		5511FE0B95864AB23542ACC2 /* RuimteShared in Frameworks */ = {isa = PBXBuildFile; productRef = FACA3463B07229A7317B20BF /* RuimteShared */; };
+		554BEBDBE866D83516DE6C44 /* WebPageChrome.swift in Sources */ = {isa = PBXBuildFile; fileRef = C2DC8B63602752D9CC7C7F26 /* WebPageChrome.swift */; };
 		55BA9CF9F17AEB4B9D055CDF /* NewViewSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 823E3BBF537D466FA9731396 /* NewViewSheet.swift */; };
 		56D78BD9DE3001C07CAD384C /* AppMetricsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = FBC322B49F5CB3934C36E246 /* AppMetricsTests.swift */; };
 		56F6C9261EC0354D8BEEE471 /* ChatDraftPills.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6898894DC0CD39526963CE3E /* ChatDraftPills.swift */; };
@@ -383,6 +383,7 @@
 		9FEF1C5D72210474DA0C05B4 /* GitWorktreeBinding.swift in Sources */ = {isa = PBXBuildFile; fileRef = 46D14E4E7F156C6C8419491C /* GitWorktreeBinding.swift */; };
 		A0492EB60C743D24210C31E3 /* DesignInliningTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 202B3682864DB4188582A378 /* DesignInliningTests.swift */; };
 		A051C71D8A0699874C866281 /* ChatVisualTheme.swift in Sources */ = {isa = PBXBuildFile; fileRef = CD1D0EE3D6E5269C753AE6B9 /* ChatVisualTheme.swift */; };
+		A09A5862F8E502AE924716A0 /* ChatComposerGrowthTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 386482726355F1850D424850 /* ChatComposerGrowthTests.swift */; };
 		A0DBF00425A7018625CCB128 /* LucideIcon.swift in Sources */ = {isa = PBXBuildFile; fileRef = 92115E2E20A2788AC95AD41F /* LucideIcon.swift */; };
 		A11951888F286F8452A731D0 /* MachineFilesPage.swift in Sources */ = {isa = PBXBuildFile; fileRef = 49F9EC9D98983F163B9AE62C /* MachineFilesPage.swift */; };
 		A13E7F2E6DA2090C37CBF61C /* MobileByteCountTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 304CEEF36115BF171DA6E1FC /* MobileByteCountTests.swift */; };
@@ -566,6 +567,7 @@
 		EA6EE1335565D290172F7AC5 /* MachineNewClientsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7DB0957D3BF4C2C46841B9E3 /* MachineNewClientsTests.swift */; };
 		EAE26BB5D91CC7D24EB34B47 /* SpinnerMotionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 73A903FD92446808968DF451 /* SpinnerMotionTests.swift */; };
 		EAE4EAD82D0861BB96C3F95F /* RemotePageStateTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0C17D413F96B8051800FD0DC /* RemotePageStateTests.swift */; };
+		EB041AB2541E0C9E8B224C9D /* MonospacedWidth.swift in Sources */ = {isa = PBXBuildFile; fileRef = 27EE618AB3D8FEA0D659D053 /* MonospacedWidth.swift */; };
 		EB87F0D16840DD587A8A8697 /* CrashReportsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 946752BBBF1A7A60C243497D /* CrashReportsTests.swift */; };
 		EC97369753594B0054AAB8E8 /* ChatComposerAccessory.swift in Sources */ = {isa = PBXBuildFile; fileRef = BA99A22023E8D96C7CD68450 /* ChatComposerAccessory.swift */; };
 		ED607D344BA8B562DC633174 /* InfoPlist.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = 6B7CADAD4A5705B9E0F4D5EE /* InfoPlist.xcstrings */; };
@@ -756,6 +758,7 @@
 		26E964FFD73FB59D62676602 /* AccountDeletion.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AccountDeletion.swift; sourceTree = "<group>"; };
 		277C90606C3586426EE8CE7F /* RuimtePulsar */ = {isa = PBXFileReference; lastKnownFileType = folder; name = RuimtePulsar; path = Packages/RuimtePulsar; sourceTree = SOURCE_ROOT; };
 		27E68DFC13E24C17BCE2204B /* NowRequestTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NowRequestTests.swift; sourceTree = "<group>"; };
+		27EE618AB3D8FEA0D659D053 /* MonospacedWidth.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MonospacedWidth.swift; sourceTree = "<group>"; };
 		2828074A703C2AFB6E6A72A9 /* ChatAnsi.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatAnsi.swift; sourceTree = "<group>"; };
 		28AB5F59239AB27AD0434DE3 /* PhaseZeroTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhaseZeroTests.swift; sourceTree = "<group>"; };
 		291FAA68CA6A7CB0212D7C6D /* MachineNewClients.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MachineNewClients.swift; sourceTree = "<group>"; };
@@ -798,6 +801,7 @@
 		37BEF27AE5B068B19645A947 /* UsageLimitsModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UsageLimitsModel.swift; sourceTree = "<group>"; };
 		37EC21940BBBF9F8B0E17C7F /* TerminalKeyBar.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TerminalKeyBar.swift; sourceTree = "<group>"; };
 		3831E0DF8E82C62D0BB8F805 /* RichChatComposer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RichChatComposer.swift; sourceTree = "<group>"; };
+		386482726355F1850D424850 /* ChatComposerGrowthTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatComposerGrowthTests.swift; sourceTree = "<group>"; };
 		38A7F14B293EF63B0B66EAFC /* ActivityWidget.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = ActivityWidget.entitlements; sourceTree = "<group>"; };
 		38E8FD76F34A66ED806FAE38 /* AgentDirectory.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AgentDirectory.swift; sourceTree = "<group>"; };
 		39056D51C8E87E6BB0A1342B /* CanvasEditing.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CanvasEditing.swift; sourceTree = "<group>"; };
@@ -1458,6 +1462,7 @@
 				78E4415FA265BC3864D12E58 /* MobileSidebarList.swift */,
 				2D4223567AE49EA91A34991B /* MobileStatusGlyph.swift */,
 				A8954363C79663F275CDF04A /* MobileStyle.swift */,
+				27EE618AB3D8FEA0D659D053 /* MonospacedWidth.swift */,
 				46BC532983F314473995C38B /* NeedsYouButton.swift */,
 				77D0C4EEAC7A4C5CB364B892 /* PageRows.swift */,
 				8FF4CA5DC9D6AE0591E1B4EC /* ProviderMark.swift */,
@@ -1758,6 +1763,7 @@
 				464B50E2B31AF36172A2DEE9 /* ChatBackgroundOutputTests.swift */,
 				F23C5CBDE2125C2680DFC11D /* ChatBookmarkTests.swift */,
 				728B24E68603C4D94EB46173 /* ChatCommandLookTests.swift */,
+				386482726355F1850D424850 /* ChatComposerGrowthTests.swift */,
 				9F2414AA03D39CF3F8A6A5CC /* ChatContentTests.swift */,
 				F2344C59775F9FE7A02990D8 /* ChatDiffViewTests.swift */,
 				5B4C911BA2ECD7DDA20D1AE3 /* ChatDraftPillsTests.swift */,
@@ -2534,6 +2540,7 @@
 				6E17F4755ED9D8A342CC1016 /* ChatBackgroundOutputTests.swift in Sources */,
 				1C3CB02C227E64106F86125E /* ChatBookmarkTests.swift in Sources */,
 				3EBE35F7FD0FFAD39A87B971 /* ChatCommandLookTests.swift in Sources */,
+				A09A5862F8E502AE924716A0 /* ChatComposerGrowthTests.swift in Sources */,
 				D5C5B6D3EA9D21DAA758BF79 /* ChatContentTests.swift in Sources */,
 				9FD643BADCA0683EA387640C /* ChatDiffViewTests.swift in Sources */,
 				C4817C01E522E7F4CFB78189 /* ChatDraftPillsTests.swift in Sources */,
@@ -2875,6 +2882,7 @@
 				451BCDFFE5D34B03207983C4 /* MobileStyle.swift in Sources */,
 				62D36AE12D4AFBB7A1AECA5C /* MobileWorkspace.swift in Sources */,
 				FADD5421D0533E71A2170DA6 /* ModelName.swift in Sources */,
+				EB041AB2541E0C9E8B224C9D /* MonospacedWidth.swift in Sources */,
 				70EAC7819152C6650C62D90B /* NeedsYouButton.swift in Sources */,
 				27A25DEFA317549216759B94 /* NeedsYouSheet.swift in Sources */,
 				A6D5A44E0C8E26938242A8AC /* NeedsYouWidgetRecorder.swift in Sources */,

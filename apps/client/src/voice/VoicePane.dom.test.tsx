@@ -7,6 +7,7 @@ import { clickOn, mount, until, type Mounted } from '../../testing/dom';
 import { installDesktop, removeDesktop } from '../../testing/dom-helpers';
 import { connectFakeMachine, FakeMachine } from '../../testing/fake-machine';
 import { machineBridge } from '../../testing/machine-bridge';
+import { voicePreferencesForStart } from './machine-preferences';
 import { VoicePane } from './VoicePane';
 
 let page: Mounted;
@@ -59,7 +60,7 @@ beforeEach(() => {
     stored = null;
     credential = { configured: true, persistent: true };
     removals = 0;
-    useSettings.getState().update({ voiceLanguage: 'nl', liveVoice: 'marin' });
+    useSettings.getState().update({ voiceLanguage: 'nl', liveVoice: 'marin', voiceSpeechEagerness: 'medium' });
 });
 
 afterEach(async () => {
@@ -69,12 +70,12 @@ afterEach(async () => {
 });
 
 describe('Settings > Voice, language and voice of the machine', () => {
-    test('a machine that stores none shows what this app used, and a pick stores both there', async () => {
+    test('a machine that stores none shows what this app used, and a pick stores all of it there', async () => {
         await open();
         await until(() => trigger('Conversation language')?.textContent?.includes('Nederlands') === true);
         await choose('Conversation language', 'Deutsch');
         await until(() => machine.requests('voice.setPreferences').length === 1);
-        expect(machine.requests('voice.setPreferences')).toEqual([{ language: 'de', voice: 'marin' }]);
+        expect(machine.requests('voice.setPreferences')).toEqual([{ language: 'de', voice: 'marin', speechEagerness: 'medium' }]);
         expect(trigger('Conversation language')?.textContent).toContain('Deutsch');
         // Speech to Text keeps its own language on this computer.
         expect(useSettings.getState().voiceLanguage).toBe('nl');
@@ -90,12 +91,38 @@ describe('Settings > Voice, language and voice of the machine', () => {
         expect(trigger('Conversation voice')?.textContent).toContain('Marin');
     });
 
-    test('a machine that keeps none of its own leaves both to this app', async () => {
+    test('the reply speed is stored on the machine, and the next conversation starts with it', async () => {
+        stored = { language: 'ja', voice: 'cedar', speechEagerness: 'high' };
+        await open();
+        await until(() => trigger('Reply speed')?.textContent?.includes('Quick') === true);
+        await choose('Reply speed', 'Patient');
+        await until(() => machine.requests('voice.setPreferences').length === 1);
+        expect(machine.requests('voice.setPreferences')).toEqual([{ language: 'ja', voice: 'cedar', speechEagerness: 'low' }]);
+        expect(trigger('Reply speed')?.textContent).toContain('Patient');
+        expect(useSettings.getState().voiceSpeechEagerness).toBe('medium');
+        expect(await voicePreferencesForStart()).toEqual({ language: 'ja', voice: 'cedar', speechEagerness: 'low' });
+    });
+
+    test('a machine from before the reply speed leaves only that to this app', async () => {
+        stored = { language: 'ja', voice: 'cedar' };
+        await open();
+        machine.answer('voice.setPreferences', ({ language, voice }) => ({ preferences: { language, voice } }));
+        await until(() => trigger('Conversation language')?.textContent?.includes('日本語') === true);
+        expect(trigger('Reply speed')?.textContent).toContain('Balanced');
+        await choose('Reply speed', 'Quick');
+        await until(() => useSettings.getState().voiceSpeechEagerness === 'high');
+        expect(trigger('Reply speed')?.textContent).toContain('Quick');
+        expect(await voicePreferencesForStart()).toEqual({ language: 'ja', voice: 'cedar', speechEagerness: 'high' });
+    });
+
+    test('a machine that keeps none of its own leaves all of it to this app', async () => {
         const older = (Object.keys(REQUEST_SCHEMAS) as RequestType[]).filter((type) => type !== 'voice.preferences' && type !== 'voice.setPreferences');
         await open(older);
         expect(trigger('Conversation language')).toBeNull();
         await choose('Conversation voice', 'Cedar');
+        await choose('Reply speed', 'Patient');
         expect(useSettings.getState().liveVoice).toBe('cedar');
+        expect(useSettings.getState().voiceSpeechEagerness).toBe('low');
         expect(machine.requests('voice.preferences')).toEqual([]);
         expect(machine.requests('voice.setPreferences')).toEqual([]);
     });

@@ -48,11 +48,11 @@ const localMachineBridge = {
     }
 } satisfies Pick<DesktopBridge, 'localSecret' | 'takeStartupMs' | 'countUsage' | 'backgroundService'>;
 
-/* Quick Look reads the folder a project has on this disk, so only a shell with a machine of its own offers it. */
-const quickLookBridge = {
+const localMacBridge = {
+    revealComputerUse: () => invoke('shell:reveal-computer-use'),
     previewFile: (path) => invoke('quick-look:show', path),
     closeFilePreview: () => send('quick-look:close')
-} satisfies Pick<DesktopBridge, 'previewFile' | 'closeFilePreview'>;
+} satisfies Pick<DesktopBridge, 'previewFile' | 'closeFilePreview' | 'revealComputerUse'>;
 
 const bridge = {
     extensions: {
@@ -136,6 +136,9 @@ const bridge = {
     idleState: (thresholdSeconds) => invoke('power:idle-state', thresholdSeconds),
     setAgentActivity: (activity) => send('agents:activity', activity),
     saveFile: (suggestedName, bytes, mime) => invoke('dialog:save-file', suggestedName, bytes, mime),
+    renderDocument: (request) => invoke('render:document', request),
+    renderFormats: ['pdf', 'png'],
+    printDocument: (request) => invoke('render:print', request),
     saveFileStream: {
         begin: (suggestedName, mime) => invoke('save-stream:begin', suggestedName, mime),
         write: (id, bytes) => invoke('save-stream:write', id, bytes),
@@ -145,6 +148,7 @@ const bridge = {
     openImage: (suggestedName, bytes, mime) => invoke('image:open', suggestedName, bytes, mime),
     chooseSavePath: (request) => invoke('dialog:choose-save-path', request),
     chooseOpenPath: (request) => invoke('dialog:choose-open-path', request),
+    openFile: (request) => invoke('dialog:open-file', request),
     /* Only where the shell knows how to reach the file manager's clipboard (`file-clipboard.ts`), so elsewhere the client offers no copy. */
     copyFiles:
         process.platform === 'darwin' || process.platform === 'linux' || process.platform === 'win32'
@@ -191,7 +195,7 @@ const bridge = {
         choose: (mode) => invoke('machine:choose', mode)
     },
     ...(machineMode === 'local' ? localMachineBridge : {}),
-    ...(machineMode === 'local' && process.platform === 'darwin' ? quickLookBridge : {}),
+    ...(machineMode === 'local' && process.platform === 'darwin' ? localMacBridge : {}),
     pulsar: {
         addressBook: () => invoke('pulsar:address-book'),
         listen: () => invoke('pulsar:login-listen'),

@@ -6,7 +6,7 @@ import type { AgentStatus } from '@ruimte/contracts';
 import type { Timers } from '../timers.ts';
 import type { SessionEvent } from '../wire.ts';
 import { ComputerUse, type ComputerUseOptions } from './computer-use.ts';
-import type { HelperRequest, HelperSession, RunningApp } from './helper-protocol.ts';
+import type { HelperRequest, HelperSession, RunningApp, SequenceStepResult, StateResult } from './helper-protocol.ts';
 import { ComputerHelper, HelperUnreachable, type HelperTransport } from './helper.ts';
 import { ComputerUseStore } from './store.ts';
 import type { ProcessRow } from './terminal-apps.ts';
@@ -43,15 +43,17 @@ export class ManualTimers implements Timers {
     }
 }
 
-export const TEXT_EDIT: RunningApp = { name: 'TextEdit', pid: 501, bundleId: 'com.example.textedit', frontmost: true };
+export const TEXT_EDIT = { name: 'TextEdit', pid: 501, bundleId: 'com.example.textedit', frontmost: true } satisfies RunningApp;
 export const SHELL_APP: RunningApp = { name: 'Shells', pid: 777, bundleId: 'com.example.shells' };
+
+export const SAMPLE_WINDOW = '[0] Window:StandardWindow "Untitled" (292,161 586x488)';
 
 export const SAMPLE_STATE = {
     app: { name: 'TextEdit', pid: 501, bundleId: 'com.example.textedit' },
     window: { title: 'Untitled', frame: { x: 292, y: 161, width: 586, height: 488 } },
     screenshot: { path: '/home/computer-use/screenshots/shot.png', width: 1172, height: 976, scale: 2, origin: { x: 292, y: 161 } },
     elements: 2,
-    tree: ['[0] Window:StandardWindow "Untitled" (292,161 586x488)', '  [1] TextArea value="hi" (292,261 586x382) focused']
+    tree: [SAMPLE_WINDOW, '  [1] TextArea value="hi" (292,261 586x382) focused']
 };
 
 const HELD_REFUSALS = {
@@ -68,6 +70,10 @@ export class FakeHelper implements HelperTransport {
     apps: RunningApp[] = [TEXT_EDIT, SHELL_APP];
     accessibility = true;
     screenRecording = true;
+    sequence = false;
+    instance?: string;
+    desktop?: { token: string; unavailable: boolean };
+    sequenceStep: ((request: HelperRequest) => Promise<SequenceStepResult>) | null = null;
     // The grants macOS already showed its dialog for, which it shows once per app.
     readonly askedBefore = new Set<string>();
     error: string | null = null;
@@ -82,7 +88,7 @@ export class FakeHelper implements HelperTransport {
     // How many requests a helper told to quit still answers, the way the real one does for a moment.
     lingerAfterQuit = 0;
     // What a state answers, and a state after an action or a wait: change it to have the window change.
-    state: typeof SAMPLE_STATE & Record<string, unknown> = SAMPLE_STATE;
+    state: StateResult = SAMPLE_STATE;
     // The value `read` answers for an element.
     readValue = 'hi';
     // Whether a `wait` saw its condition hold before its timeout.
@@ -132,6 +138,9 @@ export class FakeHelper implements HelperTransport {
                     accessibility: { granted: this.accessibility },
                     screenRecording: { granted: this.screenRecording },
                     ready: this.accessibility && this.screenRecording,
+                    ...(this.sequence ? { sequence: true } : {}),
+                    ...(this.instance ? { instance: this.instance } : {}),
+                    ...(this.desktop ? { desktop: this.desktop } : {}),
                     session: this.session,
                     ...(asks ? { asked: [grant] } : {})
                 }
@@ -160,6 +169,17 @@ export class FakeHelper implements HelperTransport {
         if (request.command === 'state') {
             return { ok: true, result: this.state };
         }
+
+        if (request.command === 'sequence-step' && this.sequence && this.sequenceStep) {
+            return { ok: true, result: await this.sequenceStep(request) };
+        }
+
+        if (request.command === 'sequence-state' && this.sequence) {
+            const { sequenceToken: _token, sequenceElements: _elements, ...state } = this.state;
+
+            return { ok: true, result: { ...state, screenshot: {} } };
+        }
+
         if (request.command === 'read') {
             return {
                 ok: true,

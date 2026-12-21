@@ -3,7 +3,7 @@ import { EventEmitter } from 'node:events';
 import { link, mkdtemp, open, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { captureFileTarget, createSaveDialog, numberedName, SAVE_STREAM_PIECE_MAX, SaveStreams } from './save-streams';
+import { captureFileTarget, createSaveDialog, numberedName, SAVE_STREAM_PIECE_MAX, saveDialogFilters, SaveStreams } from './save-streams';
 
 const WINDOW = 1;
 const OTHER_WINDOW = 2;
@@ -280,5 +280,28 @@ describe('a recording or a picture saved into Downloads', () => {
 
         await expect(failing.end(WINDOW, id)).rejects.toThrow('Read-only');
         expect(await readdir(folder)).toEqual([]);
+    });
+});
+
+describe('a save under a long name', () => {
+    // 255 bytes, the longest name a file system takes, once in single and once in double byte characters.
+    test.each([[`${'a'.repeat(251)}.txt`], [`${'é'.repeat(125)}a.txt`]])('lands under the name the person typed, %#', async (name) => {
+        const id = await streams.begin(WINDOW, join(folder, name));
+        await streams.write(WINDOW, id, bytes('notes'));
+
+        expect(await streams.end(WINDOW, id)).toBe(join(folder, name));
+        expect(await readdir(folder)).toEqual([name]);
+        expect(await readFile(join(folder, name), 'utf8')).toBe('notes');
+    });
+});
+
+describe('the filter of a save dialog', () => {
+    test('filters on the extension of the suggested name', () => {
+        expect(saveDialogFilters('drawing.svg', 'image/svg+xml')).toEqual([{ name: 'image/svg+xml', extensions: ['svg'] }]);
+        expect(saveDialogFilters('archive.tar.gz', 'application/gzip')).toEqual([{ name: 'application/gzip', extensions: ['gz'] }]);
+    });
+
+    test.each([['README'], ['Notes v1.2 final'], ['.bashrc'], ['report.'], ['data.not-an-ext']])('has no filter for %p, which has no extension', (name) => {
+        expect(saveDialogFilters(name, 'text/plain')).toEqual([]);
     });
 });

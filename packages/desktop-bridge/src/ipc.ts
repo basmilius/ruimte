@@ -20,7 +20,9 @@ import type { InstalledClientExtension } from './extensions.ts';
 import type { MachinePortsOpened, MachinePortsRequest, MachinePortsToPage, MachinePortsToShell } from './machine-ports.ts';
 import type { MachineStopPreview } from './machine.ts';
 import type { MenuSpec } from './menu.ts';
+import type { OpenedFile, OpenFileRequest } from './open-file.ts';
 import type { KeepAwakeRequest, SystemIdleState } from './power.ts';
+import type { PrintDocumentRequest, PrintDocumentResult, RenderDocumentRequest, RenderDocumentResult } from './render.ts';
 import type { BackgroundServiceState } from './service.ts';
 import type { SpeechEvent, SpeechState } from './speech.ts';
 import type { AgentActivity, ReleaseNotesState, UpdateState, UpdateTrack } from './update.ts';
@@ -87,8 +89,10 @@ export const IPC_INVOKE = {
     'dialog:save-file': invoke<[suggestedName: string, bytes: Uint8Array, mime: string], string | null>(),
     'dialog:choose-save-path': invoke<[request: SavePathRequest], string | null>(),
     'dialog:choose-open-path': invoke<[request: OpenPathRequest], string | null>(),
+    'dialog:open-file': invoke<[request: OpenFileRequest], OpenedFile | null>(),
     'shell:open-external': invoke<[url: string]>(),
     'shell:open-system-settings': invoke<[url: string]>(),
+    'shell:reveal-computer-use': invoke<[], boolean>(),
     'image:open': invoke<[suggestedName: string, bytes: Uint8Array, mime: string]>(),
     'clipboard:copy-files': invoke<[paths: string[]], boolean>(),
     'save-stream:begin': invoke<[suggestedName: string, mime: string], string | null>(),
@@ -136,7 +140,9 @@ export const IPC_INVOKE = {
     'pulsar:exchange': invoke<[payload: SessionLoginCode], unknown>(),
     'pulsar:refresh': invoke<[], unknown>(),
     'pulsar:restore': invoke<[], unknown>(),
-    'pulsar:sign-out': invoke<[]>()
+    'pulsar:sign-out': invoke<[]>(),
+    'render:document': invoke<[request: RenderDocumentRequest], RenderDocumentResult>(),
+    'render:print': invoke<[request: PrintDocumentRequest], PrintDocumentResult>()
 };
 
 /* The page tells and goes on (`ipcRenderer.send`, `ipc.on`). */

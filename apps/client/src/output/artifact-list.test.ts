@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import type { ArtifactSummary } from '@ruimte/contracts';
-import { dateGroupOf, defaultFilters, drawnKind, filtersChanged, groupByDate, matchesFilters } from './artifact-list.ts';
+import { dateGroupOf, defaultFilters, drawnKind, filtersChanged, groupByDate, matchesFilters, rangeBetween } from './artifact-list.ts';
 
 const NOW = new Date(2026, 9, 25, 12, 0).getTime();
 const DAY = 24 * 60 * 60 * 1000;
@@ -77,5 +77,17 @@ describe('the Output groups', () => {
         const midnight = new Date(2026, 9, 25, 0, 0).getTime();
         expect(dateGroupOf(midnight, NOW)).toBe('today');
         expect(dateGroupOf(midnight - 1, NOW)).toBe('week');
+    });
+});
+
+describe('a range in Output', () => {
+    test('runs from the anchor to the row in either direction', () => {
+        expect(rangeBetween(['a', 'b', 'c', 'd'], 'b', 'd')).toEqual(['b', 'c', 'd']);
+        expect(rangeBetween(['a', 'b', 'c', 'd'], 'c', 'a')).toEqual(['a', 'b', 'c']);
+    });
+
+    test('is only the row when no anchor is in the list', () => {
+        expect(rangeBetween(['a', 'b'], null, 'b')).toEqual(['b']);
+        expect(rangeBetween(['a', 'b'], 'gone', 'b')).toEqual(['b']);
     });
 });

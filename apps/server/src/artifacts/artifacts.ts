@@ -16,6 +16,8 @@ import {
     type ArtifactKind,
     type ArtifactProjectStorage,
     type ArtifactProvenance,
+    type ArtifactRemoveManyPayload,
+    type ArtifactRemoveManyResult,
     type ArtifactRemovePayload,
     type ArtifactRemoveResult,
     type ArtifactSaveFolderPayload,
@@ -506,6 +508,10 @@ export class Artifacts {
     /* A person's removal of an artifact or some of its versions; a copy in a project stays where it is. */
     remove(payload: ArtifactRemovePayload): Promise<ArtifactRemoveResult> {
         return this.store.remove(payload.artifactId, payload.versionIds);
+    }
+
+    removeMany(payload: ArtifactRemoveManyPayload): Promise<ArtifactRemoveManyResult> {
+        return this.store.removeMany(payload.artifactIds);
     }
 
     private published(result: CommitResult): { result: CommitResult; artifact: Artifact; version: ArtifactVersion } {

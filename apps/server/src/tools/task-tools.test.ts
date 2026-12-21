@@ -15,9 +15,11 @@ afterEach(async () => {
     await fx.dispose();
 });
 
-test('the line after a task is given names task_new for more work later', () => {
-    expect(nextLine(false)).toContain('task_new on the same node');
-    expect(nextLine(true)).toContain('task_new on the same node');
+test('the line after a task is given names notify for a correction and task_new for more work later', () => {
+    for (const line of [nextLine(false), nextLine(true)]) {
+        expect(line).toContain('while it runs, notify on that node');
+        expect(line).toContain('task_new');
+    }
 });
 
 describe('task list', () => {
