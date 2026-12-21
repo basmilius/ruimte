@@ -23,6 +23,7 @@ export function installMachineMode(ipc: DesktopIpc, options: MachineModeOptions)
     let switching = false;
 
     ipc.handle('machine:stop-preview', () => machine.stopPreview());
+    ipc.handle('machine:settle-captures', () => options.settleCaptures());
     ipc.handle('machine:choose', async (_event, next: unknown) => {
         if (next !== 'local' && next !== 'none') {
             throw new Error('Unknown machine mode');

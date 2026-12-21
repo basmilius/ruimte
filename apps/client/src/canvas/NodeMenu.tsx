@@ -405,7 +405,8 @@ function NodeMenuContent({ id, viewId: targetViewId, node, onRename, snooze, cre
                     )}
                 </ContextMenu.Popup>
             </ContextMenu.SubmenuRoot>
-            {viewId !== null && <CaptureMenuItems aim={{ kind: 'node', viewId, nodeId: id }} />}
+            {/* A group is a frame under nodes that are not in it, and a folded node only a header. */}
+            {viewId !== null && node.kind !== 'group' && node.collapsed !== true && <CaptureMenuItems aim={{ kind: 'node', viewId, nodeId: id }} />}
             {movable === true && <MoveToSubmenu clickedId={id} />}
             {(node.kind === 'terminal' || node.kind === 'chat') && <BringBackItem node={node} />}
             {waitingTask !== null && (

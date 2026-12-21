@@ -197,6 +197,7 @@ const bridge = {
     machine: {
         mode: machineMode,
         stopPreview: () => invoke('machine:stop-preview'),
+        settleCaptures: () => invoke('machine:settle-captures'),
         choose: (mode) => invoke('machine:choose', mode)
     },
     ...(machineMode === 'local' ? localMachineBridge : {}),

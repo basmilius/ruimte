@@ -98,7 +98,14 @@ export class CaptureHolds {
                 }
             };
 
-            const cancel = this.options.later(() => finish(answer === 'discard'), CAPTURE_SAVE_MS);
+            const cancel = this.options.later(() => {
+                if (answer === 'discard') {
+                    // Let go, or the next step of the same quit asks about it again.
+                    this.holds.clear();
+                }
+
+                finish(answer === 'discard');
+            }, CAPTURE_SAVE_MS);
             this.changed = check;
             check();
         });

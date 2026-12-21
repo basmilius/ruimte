@@ -103,6 +103,8 @@ describe('a quit while windows hold a recording', () => {
         run.expire();
 
         expect(await answer).toBe(true);
+        expect(await run.holds.settle()).toBe(true);
+        expect(run.asked).toHaveLength(1);
     });
 
     test('offers only to discard what could not be saved, and asks once for two quits', async () => {

@@ -138,6 +138,7 @@ export const IPC_INVOKE = {
     'speech:stop': invoke<[sessionId: string]>(),
     'speech:cancel': invoke<[sessionId: string]>(),
     'machine:stop-preview': invoke<[], MachineStopPreview>(),
+    'machine:settle-captures': invoke<[], boolean>(),
     'machine:choose': invoke<[mode: 'local' | 'none']>(),
     'pulsar:address-book': invoke<[], string>(),
     'pulsar:login-listen': invoke<[], { redirectUri: string }>(),
