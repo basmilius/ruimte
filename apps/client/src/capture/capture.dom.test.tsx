@@ -57,7 +57,7 @@ async function pointAt(x: number, y: number): Promise<void> {
 }
 
 async function openPicker(): Promise<void> {
-    await clickOn(railButton('Picture or recording'));
+    await clickOn(railButton('Screenshot or recording'));
     await until(() => picker() !== null);
 }
 
@@ -88,10 +88,10 @@ describe('the capture button in the rail', () => {
     test('is not there without a shell that can capture, nor before the recorder and sources are wired', async () => {
         provideCaptureServices(null);
         await open();
-        expect(railButton('Picture or recording')).toBeNull();
+        expect(railButton('Screenshot or recording')).toBeNull();
 
         await act(async () => provideCaptureServices(capture.services));
-        await until(() => railButton('Picture or recording') !== null);
+        await until(() => railButton('Screenshot or recording') !== null);
     });
 
     test('opens the picker, which marks what lies under the mouse and leaves on Escape', async () => {
@@ -144,7 +144,7 @@ describe('the capture button in the rail', () => {
         await clickOn(dot());
         await until(() => everything().includes('Recording copied'));
         expect(shell.controls.at(-1)).toBeNull();
-        expect(railButton('Picture or recording')).not.toBeNull();
+        expect(railButton('Screenshot or recording')).not.toBeNull();
 
         // A recorder that reports the same file again after its stop answered says nothing twice.
         await act(async () => capture.recorder.endOnItsOwn({ path: '/Users/person/Downloads/Main 2026-12-17 at 14.03.22.mp4', copied: true }, null));
@@ -185,7 +185,7 @@ describe('the capture button in the rail', () => {
 
         await clickOn(buttonWithText('Save as…'));
         await until(() => everything().includes('Could not save a copy'));
-        expect(everything()).toContain('Save as only works for the last picture or recording.');
+        expect(everything()).toContain('Save as only works for the last screenshot or recording.');
 
         await act(async () => capture.recorder.endOnItsOwn({ path: '/Users/person/Downloads/Other.mp4', copied: false }, null));
         await clickOn(buttonWithText('Show in Finder'));
@@ -281,12 +281,12 @@ describe('the capture button in the rail', () => {
     });
 });
 
-describe('a picture', () => {
+describe('a screenshot', () => {
     test('is taken of what is pointed at once the picker is gone, and is copied only when the setting says so', async () => {
         await open();
         await openPicker();
-        await clickOn(document.querySelector('[role="radio"][aria-checked="false"], button[aria-pressed="false"]') ?? buttonWithText('Picture'));
-        await until(() => buttonWithText('Take picture') !== null);
+        await clickOn(document.querySelector('[role="radio"][aria-checked="false"], button[aria-pressed="false"]') ?? buttonWithText('Screenshot'));
+        await until(() => buttonWithText('Take screenshot') !== null);
         capture.under = () => NOTE_AIM;
         await pointAt(150, 200);
         await until(() => mark()!.style.left === '100px');
@@ -294,16 +294,16 @@ describe('a picture', () => {
         await until(() => capture.pictures.length === 1);
         expect(capture.pictures[0]).toEqual({ aim: NOTE_AIM, label: 'Node note-1', copy: true });
 
-        await until(() => everything().includes('Picture copied'));
+        await until(() => everything().includes('Screenshot copied'));
 
         await act(async () => useSettings.getState().update({ captureCopyAfter: false }));
-        await clickOn(railButton('Picture or recording'));
-        await until(() => buttonWithText('Take picture') !== null);
+        await clickOn(railButton('Screenshot or recording'));
+        await until(() => buttonWithText('Take screenshot') !== null);
         await pressKey(picker()!, 'Enter');
         await until(() => capture.pictures.length === 2);
         expect(capture.pictures[1]!.copy).toBe(false);
 
-        await until(() => everything().includes('Picture saved'));
+        await until(() => everything().includes('Screenshot saved'));
     });
 
     test('the rail opens the picker on the last kind taken, or always on the one a person set', async () => {
@@ -315,7 +315,7 @@ describe('a picture', () => {
         await until(() => capture.pictures.length === 1);
 
         await openPicker();
-        expect(buttonWithText('Take picture')).not.toBeNull();
+        expect(buttonWithText('Take screenshot')).not.toBeNull();
         await pressKey(picker()!, 'Escape');
         await until(() => picker() === null);
 
@@ -332,9 +332,9 @@ describe('a picture', () => {
         await open();
         await openPicker();
         await act(async () => useCapturePicker.getState().setKind('photo'));
-        await until(() => buttonWithText('Take picture') !== null);
+        await until(() => buttonWithText('Take screenshot') !== null);
         await pressKey(picker()!, 'Enter');
-        await until(() => everything().includes('Could not take the picture'));
+        await until(() => everything().includes('Could not take the screenshot'));
         expect(everything()).toContain('The window was not drawn. Bring it to the front and try again.');
         expect(everything()).not.toContain('UnknownVizError');
     });
@@ -344,7 +344,7 @@ describe('a picture', () => {
         installDesktop({ platform: 'linux', capturePage: async () => new Uint8Array([1]) });
         await open();
         await openPicker();
-        expect(buttonWithText('Take picture')).not.toBeNull();
+        expect(buttonWithText('Take screenshot')).not.toBeNull();
         expect(buttonWithText('Start recording')).toBeNull();
         expect(everything()).toContain('Recording needs a newer version of the desktop app.');
     });
@@ -374,7 +374,7 @@ describe('a shortcut', () => {
 
     test("a page's bar opens the picker on its node", async () => {
         await open(<CapturePageButton id="note-1" disabled={false} />);
-        await clickOn(railButton('Picture or recording of this page'));
+        await clickOn(railButton('Screenshot or recording of this page'));
         await until(() => picker() !== null);
         expect(useCapturePicker.getState().preset).toEqual(NOTE_AIM);
     });

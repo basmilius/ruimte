@@ -762,12 +762,12 @@
                 "options": {
                     "last": "Last used",
                     "video": "Recording",
-                    "photo": "Picture"
+                    "photo": "Screenshot"
                 }
             },
             "folder": {
                 "label": "Save in",
-                "description": "The folder for recordings and pictures. Ruimte uses Downloads while a folder you chose is missing.",
+                "description": "The folder for recordings and screenshots. Ruimte uses Downloads while a folder you chose is missing.",
                 "choose": "Choose…",
                 "reset": "Reset",
                 "failed": "Could not change the folder"
@@ -790,7 +790,7 @@
             },
             "copyAfter": {
                 "label": "Copy when done",
-                "description": "Puts a finished recording or picture on the clipboard, ready to paste into a chat. Ruimte saves the file either way."
+                "description": "Puts a finished recording or screenshot on the clipboard, ready to paste into a chat. Ruimte saves the file either way."
             }
         }
     },

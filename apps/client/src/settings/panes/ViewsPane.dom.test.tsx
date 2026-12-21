@@ -78,7 +78,7 @@ describe('Settings > Views > Capture', () => {
         await clickOn(buttonWithText('Reset'));
         await until(() => everything().includes('/Users/person/Downloads'));
 
-        await clickOn([...document.querySelectorAll<HTMLElement>('[role="radio"]')].find((option) => option.textContent === 'Picture') ?? null);
+        await clickOn([...document.querySelectorAll<HTMLElement>('[role="radio"]')].find((option) => option.textContent === 'Screenshot') ?? null);
         expect(useSettings.getState().captureOpensOn).toBe('photo');
     });
 

@@ -463,6 +463,8 @@
         "diagram": "Diagram",
         "file": "File",
         "design": "Design",
+        "artifact": "Output",
+        "routine": "Routine",
         "unknown": "Unknown"
     },
     "dock": {
@@ -958,7 +960,7 @@
             "chatTextSmaller": "Smaller Chat Text",
             "chatTextReset": "Default Chat Text Size",
             "captureRecord": "Record Ruimte",
-            "capturePicture": "Take a picture of Ruimte",
+            "capturePicture": "Take a screenshot of Ruimte",
             "captureStop": "Stop recording"
         },
         "sections": {
@@ -1325,7 +1327,7 @@
         "chatTextSmaller": "Smaller Chat Text",
         "chatTextReset": "Default Chat Text Size",
         "captureRecord": "Record…",
-        "capturePicture": "Take Picture…",
+        "capturePicture": "Take Screenshot…",
         "captureStop": "Stop Recording"
     },
     "addToMachine": {
@@ -1492,7 +1494,7 @@
     },
     "capture": {
         "rail": {
-            "open": "Picture or recording",
+            "open": "Screenshot or recording",
             "starting": "Starting recording",
             "saving": "Saving recording",
             "stop": "Stop recording",
@@ -1500,12 +1502,12 @@
         },
         "picker": {
             "label": "Choose what to capture",
-            "kind": "Picture or recording",
-            "photo": "Picture",
+            "kind": "Screenshot or recording",
+            "photo": "Screenshot",
             "video": "Recording",
             "hint": "Point at the window, a view or a node. Click or press Enter to confirm, Escape to cancel.",
             "hintPreset": "Press Enter or click to confirm, Escape to cancel.",
-            "takePicture": "Take picture",
+            "takePicture": "Take screenshot",
             "startRecording": "Start recording",
             "pointElsewhere": "Point at something else",
             "window": "This window",
@@ -1514,8 +1516,8 @@
             "videoUnavailable": "Recording needs a newer version of the desktop app."
         },
         "notice": {
-            "pictureCopied": "Picture copied",
-            "pictureSaved": "Picture saved",
+            "pictureCopied": "Screenshot copied",
+            "pictureSaved": "Screenshot saved",
             "recordingCopied": "Recording copied",
             "recordingSaved": "Recording saved",
             "showInFinder": "Show in Finder",
@@ -1524,7 +1526,7 @@
             "unsaved": "Recording not saved",
             "unsavedHint": "Ruimte could not write the file. It keeps the recording until you try again or discard it.",
             "discard": "Discard",
-            "pictureFailed": "Could not take the picture",
+            "pictureFailed": "Could not take the screenshot",
             "recordFailed": "Could not start the recording",
             "saveFailed": "Could not save the recording",
             "saveAsFailed": "Could not save a copy",
@@ -1539,21 +1541,21 @@
         },
         "problem": {
             "busy": "Another recording of this window is running or waits to be saved.",
-            "noVideo": "What you chose gave no picture to record.",
+            "noVideo": "What you chose showed nothing to record.",
             "noFrames": "What you chose drew nothing, so there was nothing to record.",
             "unsupported": "This version of the desktop app cannot do this. Update Ruimte and try again.",
             "encoderFailed": "This computer could not make the video.",
             "timeLimit": "it reached the limit of 5 minutes",
             "memoryLimit": "it grew too large",
-            "sourceEnded": "what it recorded gave no picture anymore",
+            "sourceEnded": "what it recorded showed nothing anymore",
             "sourceGone": "what it recorded was closed",
             "sourceHidden": "what it recorded is no longer on screen",
             "saveFailed": "Ruimte could not save the file.",
             "notOnScreen": "What you chose is not on screen. Bring it into view and try again.",
             "refused": "The desktop app did not allow this recording. Try again.",
             "notDrawn": "The window was not drawn. Bring it to the front and try again.",
-            "notKept": "Ruimte could not copy or save the picture.",
-            "notHeld": "Save as only works for the last picture or recording. You can copy this one from the folder it was saved in.",
+            "notKept": "Ruimte could not copy or save the screenshot.",
+            "notHeld": "Save as only works for the last screenshot or recording. You can copy this one from the folder it was saved in.",
             "fileGone": "The file is no longer where Ruimte saved it."
         }
     }

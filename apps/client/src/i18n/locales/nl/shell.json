@@ -463,6 +463,8 @@
         "diagram": "Diagram",
         "file": "Bestand",
         "design": "Design",
+        "artifact": "Output",
+        "routine": "Routine",
         "unknown": "Onbekend"
     },
     "dock": {
@@ -958,7 +960,7 @@
             "chatTextSmaller": "Kleinere chattekst",
             "chatTextReset": "Standaard chattekstgrootte",
             "captureRecord": "Ruimte opnemen",
-            "capturePicture": "Foto van Ruimte maken",
+            "capturePicture": "Screenshot van Ruimte maken",
             "captureStop": "Opname stoppen"
         },
         "sections": {
@@ -1325,7 +1327,7 @@
         "chatTextSmaller": "Kleinere chattekst",
         "chatTextReset": "Standaard chattekstgrootte",
         "captureRecord": "Opnemen…",
-        "capturePicture": "Foto maken…",
+        "capturePicture": "Screenshot maken…",
         "captureStop": "Opname stoppen"
     },
     "addToMachine": {
@@ -1492,7 +1494,7 @@
     },
     "capture": {
         "rail": {
-            "open": "Foto of opname",
+            "open": "Screenshot of opname",
             "starting": "Opname start",
             "saving": "Opname wordt opgeslagen",
             "stop": "Opname stoppen",
@@ -1500,12 +1502,12 @@
         },
         "picker": {
             "label": "Kies wat je vastlegt",
-            "kind": "Foto of opname",
-            "photo": "Foto",
+            "kind": "Screenshot of opname",
+            "photo": "Screenshot",
             "video": "Opname",
             "hint": "Wijs het venster, een weergave of een node aan. Klik of druk op Enter om te bevestigen, Escape om te annuleren.",
             "hintPreset": "Druk op Enter of klik om te bevestigen, Escape om te annuleren.",
-            "takePicture": "Foto maken",
+            "takePicture": "Screenshot maken",
             "startRecording": "Opname starten",
             "pointElsewhere": "Iets anders aanwijzen",
             "window": "Dit venster",
@@ -1514,8 +1516,8 @@
             "videoUnavailable": "Opnemen vraagt een nieuwere versie van de desktopapp."
         },
         "notice": {
-            "pictureCopied": "Foto gekopieerd",
-            "pictureSaved": "Foto opgeslagen",
+            "pictureCopied": "Screenshot gekopieerd",
+            "pictureSaved": "Screenshot opgeslagen",
             "recordingCopied": "Opname gekopieerd",
             "recordingSaved": "Opname opgeslagen",
             "showInFinder": "Toon in Finder",
@@ -1524,7 +1526,7 @@
             "unsaved": "Opname niet opgeslagen",
             "unsavedHint": "Ruimte kon het bestand niet schrijven. De opname blijft bewaard tot je het opnieuw probeert of hem weggooit.",
             "discard": "Weggooien",
-            "pictureFailed": "Foto maken lukte niet",
+            "pictureFailed": "Screenshot maken lukte niet",
             "recordFailed": "Opname starten lukte niet",
             "saveFailed": "Opname opslaan lukte niet",
             "saveAsFailed": "Kopie opslaan lukte niet",
@@ -1552,8 +1554,8 @@
             "notOnScreen": "Wat je koos staat niet in beeld. Breng het in beeld en probeer het opnieuw.",
             "refused": "De desktopapp stond deze opname niet toe. Probeer het opnieuw.",
             "notDrawn": "Het venster was niet getekend. Haal het naar voren en probeer het opnieuw.",
-            "notKept": "Ruimte kon de foto niet kopiëren of opslaan.",
-            "notHeld": "Opslaan als werkt alleen voor de laatste foto of opname. Je kunt deze kopiëren uit de map waarin hij is opgeslagen.",
+            "notKept": "Ruimte kon de screenshot niet kopiëren of opslaan.",
+            "notHeld": "Opslaan als werkt alleen voor de laatste screenshot of opname. Je kunt deze kopiëren uit de map waarin hij is opgeslagen.",
             "fileGone": "Het bestand staat niet meer waar Ruimte het opsloeg."
         }
     }

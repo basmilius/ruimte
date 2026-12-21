@@ -414,8 +414,8 @@
         "redoFailed": "Could not redo the move"
     },
     "capture": {
-        "picture": "Take picture…",
+        "picture": "Take screenshot…",
         "record": "Record…",
-        "page": "Picture or recording of this page"
+        "page": "Screenshot or recording of this page"
     }
 }

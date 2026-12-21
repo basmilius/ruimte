@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import { readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { NodeKindSchema } from '@ruimte/contracts';
 import { parseSync, Visitor } from 'oxc-parser';
 import { NAMESPACES } from '@/i18n/namespaces';
 import { APP_LANGUAGES, FALLBACK_LANGUAGE } from '@/state/languages';
@@ -93,6 +94,13 @@ describe('the translation files', () => {
                 expect({ namespace, language, keys: keysOf(await read(language, namespace)).sort() }).toEqual({ namespace, language, keys: english });
             }
         }
+    });
+
+    /* The key is built from the kind, so a new kind without a name shows the key itself. */
+    test('name every kind of node', async () => {
+        const { nodeKinds } = await read(FALLBACK_LANGUAGE, 'shell');
+
+        expect(Object.keys(nodeKinds as Record<string, string>)).toEqual(expect.arrayContaining([...NodeKindSchema.options]));
     });
 
     test('name every key once per object', async () => {

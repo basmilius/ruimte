@@ -90,7 +90,7 @@ function CapturePickScene() {
                         <div className="flex items-center gap-2">
                             <span className="flex rounded-md bg-surface-sunken p-0.5 text-xs">
                                 <span className="flex items-center gap-1 rounded px-2 py-1 text-text-muted">
-                                    <Camera size={12} /> Picture
+                                    <Camera size={12} /> Screenshot
                                 </span>
                                 <span className="flex items-center gap-1 rounded bg-surface px-2 py-1 shadow-sm">
                                     <Video size={12} /> Recording
