@@ -41,6 +41,8 @@ Each slot gets a function that receives what is true at that place and answers:
 - `true` to show it as it is,
 - an object to change what it shows there: `title`, `icon`, `badge`, `order`, or `disabled` with an optional reason.
 
+`editorToolbar` and `editorMenu` tell the `file`, and with `editor.read` also the [`selection`](/docs/extensions/surfaces#the-selection-in-the-editor) in it.
+
 ```ts
 slots: {
     nodeHeader: ({ node }) => node.kind === 'terminal' && {

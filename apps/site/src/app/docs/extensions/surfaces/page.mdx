@@ -306,7 +306,7 @@ const coverage = defineEditorDecoration({
 coverage.refresh();
 ```
 
-A mark is all an extension adds inside the editor. It does not read the editor's text or selection, show a hover, make an edit or add a key, and the editor's menu hands an action the file and not the selection. That is a choice and not a gap to wait for, so a plugin written for another editor that needs those has no way in.
+A mark is all an extension adds inside the editor. It can [read the selection](#the-selection-in-the-editor), but it does not change the text or the selection, show a hover or add a key. That is a choice and not a gap to wait for, so a plugin written for another editor that needs those has no way in.
 
 Ruimte calls `provide` when a file opens in an editor, and again for every open file after `refresh()`. A mark names a `line`, counted from 1, an optional `endLine` and a `kind`. The kind is one of `info`, `success`, `warning`, `error` and `muted`, and Ruimte picks the color, so a mark fits both themes. A mark with any other kind or a line below 1 is left out, and a file shows at most 2000 marks of one decoration.
 
@@ -315,6 +315,30 @@ A decoration only reads. `provide` gets the file's `path`, `name` and `extension
 Marks keep their lines while a person types and move with the text. They are yours to refresh after a save, for example from a `files.watch`.
 
 This is a [proposed part](/docs/extensions/manifest#proposed-parts): name `editorDecorations` under `proposed`, list the id under `provides.editorDecorations` and ask for `editorDecorations.provide`. In a test, `host.openEditor(path)` opens a file as an editor would, and its `decorations()` are what the margin shows.
+
+## The selection in the editor
+
+With `editor.read`, `useEditorSelection` reads what a person selected, saved or not:
+
+```tsx
+function Selected() {
+    const selection = useEditorSelection();
+
+    if (selection === null || selection.text === '') {
+        return <p>Select some code.</p>;
+    }
+
+    return <pre>{selection.text}</pre>;
+}
+```
+
+It answers the `path` relative to the project folder, the range as `line`, `column`, `endLine` and `endColumn`, counted from 1, and the `text`, which is empty while there is only a caret. Your component draws again only when the selection changes.
+
+The editor is the one the person was in last, so the selection stays while they click in a panel of yours. With several selections you get the main one. The answer is null without an editor in the view in front, on a touch device, and for a file `files` could not read, such as one outside the project folder.
+
+An action or menu in `editorToolbar` or `editorMenu` gets the same `selection` in its context, for the file it is about. Without the permission the context has no `selection`.
+
+In a test, `host.openEditor(path).select({ line, text })` selects as a person does.
 
 ## Settings, storage and words
 

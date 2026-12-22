@@ -19,7 +19,7 @@ const { canvas } = inProject(project);
 const note = await canvas.createNote('Ready to ship');
 ```
 
-The areas are `files`, `git`, `canvas`, `views`, `chats`, `agents`, `launches`, `routines`, `artifacts`, `terminals`, `browser`, `devices`, `database` and `context`. The examples below use the imports of the client. [The reference](/docs/extensions/reference/project) lists every call.
+The areas are `files`, `git`, `worktrees`, `canvas`, `views`, `chats`, `agents`, `launches`, `routines`, `artifacts`, `terminals`, `browser`, `devices`, `database` and `context`. The examples below use the imports of the client. [The reference](/docs/extensions/reference/project) lists every call.
 
 A call takes what it is about first, then what it needs, then `options`. What only a window can do is in the client alone: `files.open`, `canvas.select`, `canvas.reveal`, `canvas.remove`, `views.open`, `views.focus` and `agents.stream`.
 
@@ -52,7 +52,7 @@ render(readme.value);
 | `no-canvas` | There is no canvas to put a node on. In the client that is the one in front. |
 | `not-found` | The node, file, chat or launch is not there. |
 | `outside-project` | A path leaves the project folder. |
-| `exists` | A file with that name is already there. |
+| `exists` | A file, folder or branch with that name is already there. |
 | `conflict` | The file changed while you read or wrote it. Read it again. |
 | `refused` | The machine said no, such as a launch the person did not approve yet. |
 | `limit` | Too many calls in a while, such as a 21st `chats.send` to one chat within an hour. |
@@ -69,7 +69,7 @@ import { files, unwrap } from '@ruimte/extension/client';
 const text = unwrap(await files.readText('README.md'));
 ```
 
-A call throws only for an argument of the wrong shape or a registration Ruimte cannot take, which are mistakes in your code. A dialog the person dismissed answers `null`, and `canvas.remove` and `host.print` answer `false` when the person kept the nodes or closed the print dialog. Hooks such as `useNodes`, the `define*` functions and `host.notify` and `host.openUrl` answer no Result. While `ruimte extension dev` runs, every failed call also shows in its terminal.
+A call throws only for an argument of the wrong shape or a registration Ruimte cannot take, which are mistakes in your code. A dialog the person dismissed answers `null`, and `canvas.remove`, `files.remove` and `host.print` answer `false` when the person kept the nodes or the file, or closed the print dialog. Hooks such as `useNodes`, the `define*` functions and `host.notify` and `host.openUrl` answer no Result. While `ruimte extension dev` runs, every failed call also shows in its terminal.
 
 ## What is on screen
 
@@ -117,7 +117,7 @@ With `views.write`, `views.createCanvas` and `views.rename` change views; `views
 
 ## Files and git
 
-Paths are relative to the project folder. A path outside it answers `outside-project`, also one that leads out through a symlink. Nothing in `.git` or `.ruimte` is read, listed, followed, opened or written; such a path answers `refused`, also through a symlink that leads there.
+Paths are relative to the project folder. A path outside it answers `outside-project`, also one that leads out through a symlink. Nothing in `.git` or `.ruimte` is read, listed, searched, followed, opened, written, moved or removed; such a path answers `refused`, also through a symlink that leads there.
 
 ```ts
 const readme = await files.readText('README.md');
@@ -128,7 +128,7 @@ if (watching.ok) {
 }
 ```
 
-`files.readText`, `readBytes`, `list`, `find` and `watch` need `files.read`, `write` and `writeBytes` need `files.write`, and `open` shows a file of the project in the editor without either. `open` checks the path without reading the file. `watch` answers once the machine follows the path, and follows a file through its folder, so a save that replaces the file is still heard.
+`files.readText`, `readBytes`, `list`, `find`, `search` and `watch` need `files.read`. `write`, `writeBytes`, `createFolder`, `rename` and `remove` need `files.write`. `open` shows a file of the project in the editor without either. `open` checks the path without reading the file. `watch` answers once the machine follows the path, and follows a file through its folder, so a save that replaces the file is still heard.
 
 `readBytes` and `writeBytes` move a file of up to 32 MiB as a `Uint8Array`, such as a PDF or a picture. `readText` and `write` take at most 2 MB of text. More answers `limit`. A write makes the folders it needs.
 
@@ -173,9 +173,31 @@ const found = await files.find({
 });
 ```
 
+`files.search` answers the lines that hold a text, in the files `find` lists and with the same filters. Each match has its `path`, `line`, `column` and `length`, counted from 1, and the `text` of the line. Case does not count unless you pass `caseSensitive`. `wholeWord` and `regex` narrow it too. It answers at most 200 matches and sets `truncated` when there may be more:
+
+```ts
+const todos = await files.search('TODO', {
+    extensions: ['ts'],
+    caseSensitive: true
+});
+```
+
+`files.createFolder` makes a folder with the ones above it. `files.rename` moves a file or folder to another path in the project. Both answer `exists` for a name that is taken, and a move changes no import in your code.
+
+`files.remove` moves a file or folder to the trash of the machine, and answers `refused` on a machine that has none. In the client Ruimte asks the person first, and the call answers `false` when they keep it. The server part asks nobody:
+
+```ts
+await files.createFolder('docs/archive');
+await files.rename('docs/plan.md', 'docs/archive/plan.md');
+
+const removed = await files.remove('docs/draft.md');
+```
+
 A watch tells its listener which paths changed under what it follows, or `null` when Ruimte could not name them all, so read everything again then. A machine of an earlier release answers `unavailable` for a call it does not have.
 
-`git.status`, `git.diff` and `git.log` need `git.read`:
+### Git
+
+`git.status`, `diff`, `log`, `refs`, `blob` and `compare` need `git.read`:
 
 ```ts
 const status = await git.status();
@@ -186,6 +208,52 @@ const log = await git.log({
 ```
 
 `repository` is a folder of the project, the project folder by default, held to it past every symlink. `git.diff` reads one file of the working tree, or of the index with `staged: true`. `git.log` answers the newest commits first, each with `at` in milliseconds.
+
+`git.refs` lists the local and remote branches. `git.blob` reads a text file as a commit, branch or tag holds it. `git.compare` tells what differs between two of them, by default what the second added since they parted, with the commits only one side has:
+
+```ts
+const before = await git.blob('src/app.ts', {
+    at: 'main'
+});
+const compared = await git.compare('main', 'feat/search');
+```
+
+With `git.write`, an extension stages, commits, makes a branch and fetches:
+
+```ts
+await git.stage(['src/app.ts']);
+
+const commit = await git.commit('feat: search in files');
+
+if (!commit.ok) {
+    host.notify(commit.error.message, {
+        tone: 'error'
+    });
+}
+```
+
+`git.commit` commits everything that is staged, also what the person or an agent staged. The hooks of the repository run as they do for a commit in the Git panel, and a hook that stops it answers `refused` with what it said. `git.createBranch` makes a branch and leaves the checkout on its own. The paths of `stage` and `unstage` are relative to the root of the repository, as `git.status` answers them.
+
+An extension cannot push, pull, check out, merge, rebase, stash, discard changes or delete a branch. A person or an agent may be at work on what those change.
+
+## Worktrees
+
+`worktrees.list` and `worktrees.diff` need `worktrees.read`, and `worktrees.create` needs `worktrees.write`:
+
+```ts
+const created = await worktrees.create('feat/search', {
+    base: 'main'
+});
+const listed = await worktrees.list();
+
+if (listed.ok && listed.value.length > 0) {
+    const diff = await worktrees.diff(listed.value[0]);
+}
+```
+
+`list` answers each worktree with its `branch`, its `path` on the machine, the chats and terminals that work in it as `nodes`, and how much changed. `diff` reads what it changed since the branch it was made from, with what is not committed. A worktree is mostly outside the project folder, where `files` does not reach.
+
+`create` answers the worktree a branch already has, with `created: false`. Merging and removing a worktree is for the person.
 
 ## Databases
 

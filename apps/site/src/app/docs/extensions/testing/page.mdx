@@ -51,7 +51,7 @@ test('summarize writes a note linked to each node', async () => {
 - `fire(name, payload)` hands a client event to `useEvent` and `onEvent`, and `select(ids)` selects as a person does.
 - `host.canvas`, `notifications`, `dialogs`, `opened`, `panels`, `saved`, `calls` and `logs` record what your extension did.
 
-The person answers through `answers` too. `confirm` is yes unless you say otherwise, and `prompt` and `pick` are dismissed:
+The person answers through `answers` too. `confirm` is yes unless you say otherwise, also for the question before `canvas.remove` and `files.remove`, and `prompt` and `pick` are dismissed:
 
 ```ts
 const host = await createTestHost({
@@ -143,7 +143,7 @@ const host = await createTestHost({
 });
 ```
 
-Without an answer, the calls of the canvas, views, files, terminals and chats work on the project you seeded, in the test host and the test server alike. Give the files under `files`, by path. What is not in there, such as git, launches or a database, answers `unavailable`, so a test never passes on a value it did not choose. The permission and the arguments are checked first either way.
+Without an answer, the calls of the canvas, views, files, terminals and chats work on the project you seeded, in the test host and the test server alike. Give the files under `files`, by path. What is not in there, such as git, worktrees, launches or a database, answers `unavailable`, so a test never passes on a value it did not choose. The permission and the arguments are checked first either way.
 
 `createTestHost` throws for an option or an answer it does not know, so a misspelled name fails the test at once instead of leaving a call unanswered.
 
