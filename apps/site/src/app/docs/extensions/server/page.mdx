@@ -56,25 +56,16 @@ events.emit('tickets.changed', { open: 3 });
 `onEvent(name, listener)` follows the machine's own events:
 
 ```ts
-onEvent('chat.status', ({ chat, status }) => {
+onEvent('agent.status', ({ project, node, status }) => {
     if (status === 'needsYou') {
-        log.info(`${chat.id} waits for the person`);
+        log.info(`${node.id} in ${project.id} waits for the person`);
     }
 });
 ```
 
-| Event | What it says | Permission |
-| --- | --- | --- |
-| `chat.status` | `{ chat, status }`, the agent in a chat | `agents.status` |
-| `chat.event` | `{ chat, seq, change, item }`, something new in a chat's thread: `change` is `item`, `text`, `info` or `reset` | `chats.read` |
-| `session.status` | `{ node, status }`, the agent in a terminal | `agents.status` |
-| `launch.status` | `{ project, launch, state, exitCode }`, a launch that started, came up, is being stopped or ended | `launches.read` |
-| `project.opened` | `{ project }`, with its name and folder, when the first client opens a project | `projects.read` |
-| `project.closed` | `{ project }`, when the last client closed it and nothing of it runs any more | `projects.read` |
+These are [the events](/docs/extensions/events#the-events) the client hears of a project, with the same names and payloads. Here they come from every project of the machine, so each also names its `project`. The table there names the permission each one needs. Any other name is refused, and the log says why. To follow them while no client is open, set `"autostart": true` in the manifest.
 
-Any other name is refused, and the log says why. To follow them while no client is open, set `"autostart": true` in the manifest.
-
-Each event has a shape of its own, smaller than what Ruimte's clients hear. It names a chat, node, launch or project by a ref, `{ id }`, as the client's events do, and `project.opened` tells the same `project` as the client's event of that name. A third argument narrows an event to one project:
+A third argument narrows an event to one project:
 
 ```ts
 onEvent('launch.status', ({ launch, state }) => log.info(`${launch.id} is ${state}`), {
@@ -86,18 +77,41 @@ onEvent('launch.status', ({ launch, state }) => log.info(`${launch.id} is ${stat
 
 `project.opened` fires for a project a person opens while the server part runs. With `"autostart": true` that is every project, since the server part then starts with the machine.
 
-## Files
+## Working in a project
 
-With `files.read`, the server part reads the files of a project. It names the project, and a path outside the project folder answers `outside-project`:
+`inProject(project)` answers what an extension does in one project: the same areas and calls as [the client](/docs/extensions/machine) has for the project in front. It works for every project the machine knows, whether a client has it open or not. Hand it the `project` of an event, of a provider's context, or one of `projects.list()`:
 
 ```ts
-const project = {
-    id: projectId
-};
-const read = await files.readText(project, 'compose.yaml');
-const listed = await files.list(project, 'src');
-const found = await files.find(project, { extensions: ['yaml', 'yml'] });
-const watching = await files.watch(project, 'src', ({ paths }) => log.info('Changed:', paths ?? 'more than Ruimte could name'));
+import { inProject, projects, unwrap } from '@ruimte/extension/server';
+
+for (const project of unwrap(await projects.list())) {
+    const { git, launches } = inProject(project);
+    const status = await git.status();
+
+    if (status.ok && status.value.files.length === 0) {
+        await launches.start({ id: 'web' });
+    }
+}
+```
+
+`projects.list()` needs `projects.read` and answers the projects a client has open. `inProject` asks the machine nothing, so a call in a project the machine does not know answers `not-found`.
+
+Two areas are the server part's own: `problems`, for a [problem source](#problems), and `projectSettings`, which reads what a person chose in [the settings of the project](/docs/extensions/settings).
+
+A few answers depend on having no window. A new node without `near` or `view` goes on the first canvas of the project. A chat or a terminal without them becomes a view of its own. `chats.send` answers `limit` past 20 messages per chat per hour, so a loop with a chat ends on its own.
+
+## Files
+
+With `files.read`, the server part reads the files of a project. A path outside the project folder answers `outside-project`:
+
+```ts
+const { files } = inProject(project);
+const read = await files.readText('compose.yaml');
+const listed = await files.list('src');
+const found = await files.find({
+    extensions: ['yaml', 'yml']
+});
+const watching = await files.watch('src', ({ paths }) => log.info('Changed:', paths ?? 'more than Ruimte could name'));
 
 if (watching.ok) {
     // Later, to stop following it.
@@ -107,7 +121,7 @@ if (watching.ok) {
 
 `watch` follows one file, or everything under a folder. It also tells of a file that is not there yet, once someone writes it, and hands the listener the paths that changed, relative to the project folder, or `null` when Ruimte could not name them all. Ruimte lets go of every watch when the server part stops.
 
-`find` lists the files a person keeps, as the client's does, and `readBytes` reads a file that is no text. With `files.write` as well, `write` and `writeBytes` change a file or make one with its folders. Nothing in `.git` or `.ruimte` is read, listed, followed or written, also through a symlink that leads there. Each read takes `{ version: true }` and each write `{ version }`, which refuses the write as `changed` when the file is no longer the one you read. [Files and git](/docs/extensions/machine#files-and-git) has the details.
+`find` lists the files a person keeps, as the client's does, and `readBytes` reads a file that is no text. With `files.write` as well, `write` and `writeBytes` change a file or make one with its folders. Nothing in `.git` or `.ruimte` is read, listed, followed or written, also through a symlink that leads there. Each read takes `{ version: true }` and each write `{ version }`, which answers `conflict` when the file is no longer the one you read. [Files and git](/docs/extensions/machine#files-and-git) has the details.
 
 ## Storage and secrets
 
@@ -139,17 +153,26 @@ defineNodeContext<{ items: string[] }>('checklist', (node) => [
 
 ## Your nodes without a window
 
-`canvas.nodes` reads the nodes of your own `defineNode` types in a project, on every canvas, also when no window has the project open. `canvas.update` changes the title or the data of one, with `canvas.write`. A window that has the project open shows the change at once. A node of Ruimte or of another extension answers `not-found`:
+`canvas.ownNodes` reads the nodes of your own `defineNode` types in a project, on every canvas, also when no window has the project open. `canvas.update` changes the title, the place or the data of one, with `canvas.write`. A window that has the project open shows the change at once. `data` for a node of Ruimte or of another extension answers `refused`:
 
 ```ts
 schedule({
     id: 'sync',
     every: '5m',
     run: async () => {
-        const nodes = await canvas.nodes<{ key: string; state?: string }>(project, { type: 'issue' });
+        const { canvas } = inProject(project);
+        const nodes = await canvas.ownNodes<{ key: string; state?: string }>({
+            type: 'issue'
+        });
 
         for (const node of nodes.ok ? nodes.value : []) {
-            await canvas.update(project, node, { data: { ...node.data, state: await stateOf(node.data.key) }, dataVersion: 2 });
+            await canvas.update(node, {
+                data: {
+                    ...node.data,
+                    state: await stateOf(node.data.key)
+                },
+                dataVersion: 2
+            });
         }
     }
 });
@@ -171,44 +194,25 @@ On Windows a stop ends the process at once, and `onDispose` does not run.
 
 ## Agents and chats
 
-`agents.run` runs a hidden prompt, and `agents.start` a chat a person sees in the project you name. With no window to look at, `agents.start` takes the project, and `view` and `near` say where the chat goes:
+`agents.run` runs a hidden prompt, and `agents.start` a chat a person sees. `view` and `near` say where the chat goes:
 
 ```ts
+const { agents } = inProject(project);
 const chat = await agents.start({
-    project: {
-        id: projectId
-    },
     near: [node],
     prompt: 'Look at the failing build'
 });
 ```
 
-`chats.list`, `chats.read` and `chats.send` work as in the client. `chats.send` answers `limit` past 20 messages per chat per hour, so a loop with a chat ends on its own. A `chat.event` says which item changed under which `seq`, and `chats.read(id, { since: seq })` reads only what came or changed after it ([Reading and waking chats](/docs/extensions/chats-and-agents#reading-and-waking-chats)). Every call here answers a `Result`, as in [the client](/docs/extensions/machine#when-a-call-fails). `defineAgentTool` is described in [Chats and agents](/docs/extensions/chats-and-agents#tools-for-agents).
-
-## The machine's actions
-
-`machine.run(project, action, input)` calls a machine action, such as `launch.start`, with the same input, answer and permissions as in [the client](/docs/extensions/machine#what-the-machine-runs):
-
-```ts
-const project = {
-    id: projectId
-};
-const started = await machine.run(project, 'launch.start', {
-    launch: {
-        id: 'web'
-    }
-});
-```
+A `chat.event` says which item changed under which `seq`, and `chats.read(chat, { since: seq })` reads only what came or changed after it ([Reading and waking chats](/docs/extensions/chats-and-agents#reading-and-waking-chats)). Every call here answers a `Result`, as in [the client](/docs/extensions/machine#when-a-call-fails). `defineAgentTool` is described in [Chats and agents](/docs/extensions/chats-and-agents#tools-for-agents).
 
 ## Terminals
 
-`terminals.read`, `terminals.open` and `terminals.write` work as in [the client](/docs/extensions/machine#terminals), with the same permissions. The server part names the project. With `near` the terminal stands beside that node on its canvas, and without it the terminal is a view of its own:
+`terminals.read`, `terminals.open` and `terminals.write` work as in [the client](/docs/extensions/machine#terminals), with the same permissions. With `near` the terminal stands beside that node on its canvas, and without it the terminal is a view of its own:
 
 ```ts
+const { terminals } = inProject(project);
 const opened = await terminals.open({
-    project: {
-        id: projectId
-    },
     profile: 'service-shell',
     title: 'Shell in web'
 });
@@ -258,7 +262,7 @@ defineLaunchSource({
     id: 'compose',
     title: 'Compose',
     async list(project) {
-        const read = await files.readText(project, 'compose.yaml');
+        const read = await inProject(project).files.readText('compose.yaml');
 
         if (!read.ok) {
             return [];
@@ -277,7 +281,7 @@ defineLaunchSource({
         }));
     },
     async watch(project, changed) {
-        const watching = await files.watch(project, 'compose.yaml', changed);
+        const watching = await inProject(project).files.watch('compose.yaml', changed);
 
         return watching.ok ? watching.value : () => undefined;
     }
@@ -307,7 +311,7 @@ defineMachineSource({
     id: 'container',
     title: 'Containers',
     async list(project) {
-        const read = await files.readText(project, 'container.json');
+        const read = await inProject(project).files.readText('container.json');
 
         if (!read.ok) {
             return [];
@@ -325,7 +329,7 @@ defineMachineSource({
     async start(candidate, { project, report, signal }) {
         report('Reading container.json');
 
-        const read = await files.readText(project, 'container.json');
+        const read = await inProject(project).files.readText('container.json');
 
         signal.throwIfAborted();
 
@@ -561,7 +565,8 @@ defineProblemSource({
     title: 'Lintel'
 });
 
-const reported = await problems.report(project, 'rules', [
+const { problems } = inProject(project);
+const reported = await problems.report('rules', [
     {
         path: 'src/app.ts',
         problems: [
@@ -578,7 +583,7 @@ const reported = await problems.report(project, 'rules', [
 ```
 
 - `report` replaces everything the source said about the files it names, and leaves every other file alone. A file with an empty `problems` is cleared.
-- `clear(project, source)` takes back everything the source said in the project.
+- `clear(source)` takes back everything the source said in the project.
 - A `Problem` counts lines and columns from 1. `column`, `endLine`, `endColumn` and `code` are optional, and `severity` is `error`, `warning`, `information` or `hint`.
 - A source holds at most 200 problems per file and 500 files per project. A report past either answers `limit` and changes nothing.
 - Ruimte keeps the problems in memory. They go when the project closes, and when the extension is turned off, changed or removed, so report again when the server part starts.

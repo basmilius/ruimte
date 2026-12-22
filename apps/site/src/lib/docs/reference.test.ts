@@ -11,17 +11,23 @@ describe('the reference', () => {
         expect(committed).toEqual(referenceModules());
     });
 
-    test('declares the types client/ and server/ share alike in both', () => {
-        const [client, server] = ['client', 'server'].map((name) => referenceModules().find((module) => module.module === name)?.entries ?? []);
-        const shared = ['ExtensionErrorCode', 'Result', 'Json', 'NodeRef', 'ViewRef', 'ProjectRef', 'AgentStatus', 'ChatSummary'];
+    test('has what client/ and server/ share on the page of the project alone', () => {
+        const pages = referenceModules();
+        const shared = ['ExtensionErrorCode', 'Result', 'NodeRef', 'ProjectApi', 'ProjectEvents'];
 
         for (const name of shared) {
-            expect({ name, entry: server?.find((entry) => entry.name === name) }).toEqual({ name, entry: client?.find((entry) => entry.name === name) });
+            expect({ name, pages: pages.filter(({ entries }) => entries.some((entry) => entry.name === name)).map(({ module }) => module) }).toEqual({
+                name,
+                pages: ['project']
+            });
         }
     });
 
     test('keeps the doc above a declaration, joins overloads and ignores brackets in comments and wrapped imports', () => {
-        const entries = parseDeclarations(`import type { X } from 'x';
+        const entries = parseDeclarations(`/*
+ * What this file is.
+ */
+import type { X } from 'x';
 import type {
     Y,
     Z
@@ -37,6 +43,7 @@ export const host: {
 };
 
 export * from '@adecore/ui';
+export * from './project';
 `);
 
         expect(entries.map(({ name, kind, doc }) => ({ name, kind, doc }))).toEqual([

@@ -130,18 +130,18 @@ Reading what is on screen needs no permission. Everything else does, and the API
 | `views.write` | Create and rename views. |
 | `files.read` | Read, list, find and follow files in the project folder, as text or as bytes. |
 | `files.write` | Write files in the project folder, as text or as bytes. |
-| `git.read` | Read status, diffs and the log. |
+| `git.read` | Read status, diffs and the log, and hear when they change. |
 | `database.read` | Run one read-only `SELECT` or `WITH` statement on a project's database. |
-| `context.read` | Read what an agent would read of nodes and views. |
-| `chats.read` | List chats, read their threads and see what each runs on and whether it waits, also with `useChat` and the event `chat.turnFinished`. |
+| `context.read` | Read what an agent would read of nodes and views, list every node of the project, and hear in the server part when a node or a view comes, changes or goes. |
+| `chats.read` | List chats, read their threads and see what each runs on and whether it waits, also with `useChat` and the events `chat.turnFinished` and `chat.event`. |
 | `chats.send` | Send a message to a chat, which wakes it. |
 | `agents.run` | Run a hidden prompt on one of the person's CLIs. |
 | `agents.start` | Start a chat a person sees. |
-| `agents.status` | Read what every agent is doing, also the `agent` of a node, the `status` of a chat, the event `agent.status` and, in the server part, `chat.status` and `session.status`. |
+| `agents.status` | Read what every agent is doing, also the `agent` of a node, the `status` of a chat and the event `agent.status`. |
 | `tools.provide` | Offer agents a tool. |
 | `agentProviders.provide` | Offer an agent of your own in the model pickers, which Ruimte starts for a chat. |
 | `usage.read` | Read how much of their plans the person used. |
-| `launches.read` | List and read launches. |
+| `launches.read` | List and read launches, and hear what they are doing. |
 | `launches.run` | Start, restart and stop launches. |
 | `launches.write` | Add and change launches, which wait for the person's approval. |
 | `launchSources.provide` | List launches Ruimte finds for a project, each started only after the person approved it. |
@@ -151,14 +151,14 @@ Reading what is on screen needs no permission. Everything else does, and the API
 | `uiSources.provide` | Give the blocks an agent writes in a chat live data to draw. |
 | `references.provide` | Offer things after `#` in a chat from the machine. |
 | `slashCommands.provide` | Offer commands after `/` in a chat from the machine. |
-| `projects.read` | Hear when a project opens and closes. |
+| `projects.read` | List the open projects in the server part, and hear when one opens and closes. |
 | `projectSettings.provide` | Add a section to the settings of a project. |
 | `editorDecorations.provide` | Mark lines in the margin of the editor. |
 | `languages.provide` | Color the files of a language of your own. |
 | `languageServers.provide` | Add a language server, a program that starts without asking. |
-| `routines.read` | List routines. |
+| `routines.read` | List routines, and hear when a run ends. |
 | `routines.run` | Run, pause and resume routines. |
-| `artifacts.read` | List and read what is in Output. |
+| `artifacts.read` | List and read what is in Output, and hear of a new version. |
 | `artifacts.write` | Publish to Output. |
 | `browser.read` | Read the page of any browser node of the project, and take a picture of it. |
 | `browser.control` | Drive any browser node of the project: navigate, go back and forward, reload. It reads nothing of the page. |

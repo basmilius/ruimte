@@ -71,12 +71,11 @@ Both come from the machine, so a window that did not load your client part offer
 `agents.run` runs one hidden prompt on one of the person's own CLIs and answers the text whole. `agents.stream` gives the same answer in pieces as the CLI writes them. Both need `agents.run`, and both answer a `Result` ([When a call fails](/docs/extensions/machine#when-a-call-fails)). A stream that fails ends with a piece whose `ok` is false.
 
 ```ts
-const answer = await agents.run({
-    prompt: 'Summarize these notes',
+const answer = await agents.run('Summarize these notes', {
     context: [notes]
 });
 
-for await (const piece of agents.stream({ prompt, signal })) {
+for await (const piece of agents.stream(prompt, { signal })) {
     if (piece.ok) {
         append(piece.value.text);
     }
@@ -91,8 +90,7 @@ const sources = await context.read({
 });
 
 if (sources.ok) {
-    const answer = await agents.run({
-        prompt: 'Summarize these notes',
+    const answer = await agents.run('Summarize these notes', {
         context: sources.value.map((source) => `# ${source.title}\n${source.text}`)
     });
 }
@@ -104,7 +102,9 @@ Hand `agents.run` or `agents.stream` a `signal` to let go of an answer you no lo
 
 ```ts
 const controller = new AbortController();
-const answer = agents.run({ prompt: 'Summarize these notes', signal: controller.signal });
+const answer = agents.run('Summarize these notes', {
+    signal: controller.signal
+});
 
 controller.abort();
 
@@ -160,21 +160,21 @@ For the pieces of a chat without an agent behind them, such as the answer of `ag
 
 ## Reading and waking chats
 
-A chat goes by the ref `agents.start` answers, `{ id }`, the same everywhere: `chats.read(chat)`, `chats.inspect({ chat })`, `useChat(chat)`, `<Chat chat={chat} />` and the `chat` an event tells. With `chats.read`, `chats.list()` and `chats.read(chat)` read every chat. With `chats.send`, `chats.send(chat, text)` sends a message that wakes the chat. `useChat(chat)` (also with `chats.read`) follows one chat in a component, and `useAgents()` (with `agents.status`) every agent on the canvas. What an agent is doing takes `agents.status` wherever it shows: a summary of `chats.list` and `useChat` has its `status` only with that permission, as a node has its `agent`, and so do the events `chat.status` and `session.status` of the server part. A status is one of `idle`, `running`, `needsYou` and `stopped`, the same word in the client and the server part.
+A chat goes by the ref `agents.start` answers, `{ id }`, the same everywhere: `chats.read(chat)`, `chats.inspect(chat)`, `useChat(chat)`, `<Chat chat={chat} />` and the `chat` an event tells. With `chats.read`, `chats.list()` and `chats.read(chat)` read every chat. With `chats.send`, `chats.send(chat, text)` sends a message that wakes the chat. `useChat(chat)` (also with `chats.read`) follows one chat in a component, and `useAgents()` (with `agents.status`) every agent on the canvas. What an agent is doing takes `agents.status` wherever it shows: a summary of `chats.list` and `useChat` has its `status` only with that permission, as a node has its `agent`, and so does the event `agent.status`. A status is one of `idle`, `running`, `needsYou` and `stopped`, the same word in the client and the server part.
 
-`chats.read` answers the thread as an agent reads it, with the `seq` of the newest change it holds. Hand that back as `since` to read only the items that came or changed after it. `whole` says the answer is the whole thread anyway, as it is after the machine restarted. In the server part, `chat.event` says which item changed under which `seq`, so a follower reads only that:
+`chats.read` answers the thread as an agent reads it, with the `seq` of the newest change it holds. Hand that back as `since` to read only the items that came or changed after it. `whole` says the answer is the whole thread anyway, as it is after the machine restarted. The event `chat.event` says which item changed under which `seq`, so a follower reads only that. In the server part:
 
 ```ts
 const seen = new Map<string, number>();
 
-onEvent('chat.event', async ({ chat, seq }) => {
+onEvent('chat.event', async ({ project, chat, seq }) => {
     const since = seen.get(chat.id);
 
     if (since !== undefined && seq <= since) {
         return;
     }
 
-    const thread = await chats.read(chat, since === undefined ? {} : { since });
+    const thread = await inProject(project).chats.read(chat, since === undefined ? {} : { since });
 
     if (thread.ok) {
         seen.set(chat.id, thread.value.seq);
@@ -183,12 +183,10 @@ onEvent('chat.event', async ({ chat, seq }) => {
 });
 ```
 
-`chats.inspect({ chat })`, also with `chats.read`, says what a chat of the project runs on: its provider, model and permission mode, whether a turn runs, how many messages are queued, and how many sub-agents and background commands it has. `waitsOn` is `approval`, `question` or `null`. You learn that the agent waits, never what it asked, because answering is the person's. From `server/` it is `machine.run(project, 'chat.inspect', { chat })`.
+`chats.inspect(chat)`, also with `chats.read`, says what a chat of the project runs on: its provider, model and permission mode, whether a turn runs, how many messages are queued, and how many sub-agents and background commands it has. `waitsOn` is `approval`, `question` or `null`. You learn that the agent waits, never what it asked, because answering is the person's.
 
 ```ts
-const state = await chats.inspect({
-    chat
-});
+const state = await chats.inspect(chat);
 
 if (state.ok && state.value.waitsOn === 'approval') {
     showBadge(chat);

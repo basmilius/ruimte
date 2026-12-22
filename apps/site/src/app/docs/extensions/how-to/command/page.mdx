@@ -112,8 +112,7 @@ defineAction({
             throw new Error(sources.error.message);
         }
 
-        const answer = await agents.run({
-            prompt: 'Write a standup: what was done, what is next, what is stuck.',
+        const answer = await agents.run('Write a standup: what was done, what is next, what is stuck.', {
             context: sources.value.map((source) => `# ${source.title}\n${source.text}`)
         });
 
@@ -121,9 +120,8 @@ defineAction({
             throw new Error(answer.error.message);
         }
 
-        await canvas.createNote({
-            title: 'Standup',
-            text: answer.value.text
+        await canvas.createNote(answer.value.text, {
+            title: 'Standup'
         });
     }
 });

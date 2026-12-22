@@ -1,6 +1,6 @@
 [
     {
-        "module": "client",
+        "module": "project",
         "entries": [
             {
                 "name": "ExtensionErrorCode",
@@ -11,7 +11,7 @@
             {
                 "name": "Result",
                 "kind": "type",
-                "doc": "What a call that can fail answers: its value, or why not. Only a wrong argument or an invalid registration throws, and a person's dismissal answers `null`. A call with nothing to answer, a `Result<void>`, answers `{ ok: true, value: undefined }` with the key `value` there.",
+                "doc": "What a call that can fail answers: its value, or why not. Only a wrong argument or an invalid registration throws, and a person's dismissal answers `null` or `false`. A call with nothing to answer, a `Result<void>`, answers `{ ok: true, value: undefined }` with the key `value` there.",
                 "code": "export type Result<Value, Code extends string = ExtensionErrorCode> = { ok: true; value: Value } | { ok: false; error: { code: Code; message: string } };"
             },
             {
@@ -23,7 +23,7 @@
             {
                 "name": "unwrap",
                 "kind": "function",
-                "doc": "The value of a Result, or a throw of its error as an {@link ExtensionError}. For code where a failure ends the work, such as the `run` of an action, whose throw reaches the person as a toast.",
+                "doc": "The value of a Result, or a throw of its error as an {@link ExtensionError}. For code where a failure ends the work, such as the `run` of an action, whose throw reaches the person as a toast, or a method of `defineServer`, whose throw the client reads as `failed` with its message.",
                 "code": "export function unwrap<Value, Code extends string = ExtensionErrorCode>(result: Result<Value, Code>): Value;"
             },
             {
@@ -31,30 +31,6 @@
                 "kind": "type",
                 "doc": "A value as it crosses to the machine and back.",
                 "code": "export type Json = string | number | boolean | null | Json[] | { [key: string]: Json | undefined };"
-            },
-            {
-                "name": "Returned",
-                "kind": "type",
-                "doc": "What a method of `server/` answers once it crossed as JSON: `undefined`, and so a method that returns nothing, arrives as `null`.",
-                "code": "export type Returned<Value> = Value extends undefined | void ? null : Value;"
-            },
-            {
-                "name": "LazyComponent",
-                "kind": "type",
-                "doc": "A component is always handed over as a lazy import: `() => import('./Panel')`.",
-                "code": "export type LazyComponent<Props = {}> = () => Promise<{ default: ComponentType<Props> }>;"
-            },
-            {
-                "name": "Surface",
-                "kind": "type",
-                "doc": null,
-                "code": "export type Surface<Props = {}> = { component: LazyComponent<Props> } | { frame: string };"
-            },
-            {
-                "name": "PanelHandle",
-                "kind": "interface",
-                "doc": null,
-                "code": "export interface PanelHandle<Params = void> {\n    open(params: Params): void;\n    close(): void;\n    setBadge(text: string | null): void;\n    setTitle(title: string): void;\n}"
             },
             {
                 "name": "NodeRef",
@@ -109,6 +85,377 @@
                 "kind": "interface",
                 "doc": "A project as a hook, a slot and an event tell of it. `folder` is null for a project with no folder a person sees, such as Chats.",
                 "code": "export interface ProjectInfo extends ProjectRef {\n    name: string;\n    folder: string | null;\n}"
+            },
+            {
+                "name": "AgentMode",
+                "kind": "type",
+                "doc": "What an agent may do without asking, from asking for everything to asking for nothing.",
+                "code": "export type AgentMode = 'supervised' | 'auto-accept-edits' | 'auto' | 'full-access';"
+            },
+            {
+                "name": "AgentStatus",
+                "kind": "type",
+                "doc": "Where an agent is, the same word everywhere it shows.",
+                "code": "export type AgentStatus = 'idle' | 'running' | 'needsYou' | 'stopped';"
+            },
+            {
+                "name": "AgentActivity",
+                "kind": "type",
+                "doc": "What an agent works on, as its node shows it: a turn of its own, agents it handed work to, or only commands it left running. Null while it works on nothing, and while it waits on a person.",
+                "code": "export type AgentActivity = 'turn' | 'delegating' | 'background' | null;"
+            },
+            {
+                "name": "AgentInfo",
+                "kind": "interface",
+                "doc": null,
+                "code": "export interface AgentInfo {\n    /** The CLI it runs on, as `useProviders` names it; null until the chat or the terminal's CLI reported which. */\n    provider: string | null;\n    account: string | null;\n    status: AgentStatus;\n    activity: AgentActivity;\n\n    /** It waits on a person, who put that off for a while; `status` stays `needsYou`. */\n    snoozed: boolean;\n\n    cwd: string | null;\n    branch: string | null;\n    worktree: string | null;\n}"
+            },
+            {
+                "name": "SubagentInfo",
+                "kind": "interface",
+                "doc": "A sub-agent at work for a chat. `node` is the node of a task the chat gave, `paused` while that task waits for a limit to lift.",
+                "code": "export interface SubagentInfo {\n    status: 'running' | 'paused';\n    node: NodeRef | null;\n}"
+            },
+            {
+                "name": "ChatSummary",
+                "kind": "interface",
+                "doc": "A chat on the machine, as `chats.list` answers it. Its id is the id of its node.",
+                "code": "export interface ChatSummary {\n    id: string;\n    provider: string;\n    /** What its agent is doing, only for an extension with `agents.status`, as the `agent` of a node. */\n    status?: AgentStatus;\n    model: string | null;\n    cwd: string;\n}"
+            },
+            {
+                "name": "NodeInfo",
+                "kind": "interface",
+                "doc": "A node on a canvas. In `server/` it carries no `agent`: `agent.status` tells what an agent does there.",
+                "code": "export interface NodeInfo {\n    id: string;\n    kind: string;\n    title: string;\n    color: NodeColor | null;\n    bounds: { x: number; y: number; width: number; height: number };\n    groupId: string | null;\n\n    /** A collapsed group hides it. It is on the canvas but not drawn. */\n    hidden: boolean;\n\n    viewId: string;\n    machine: string | null;\n    linkedTo: string[];\n\n    /**\n     * The agent in a chat or a terminal, only for an extension with `agents.status`. Everything else of a node is on screen\n     * and needs no permission, wherever a node reaches you: a hook, a slot's context or an event.\n     */\n    agent?: AgentInfo;\n\n    path?: string;\n    url?: string;\n    extension?: { id: string; type: string };\n}"
+            },
+            {
+                "name": "ViewInfo",
+                "kind": "interface",
+                "doc": "A view of the project, as a hook and an event tell of it.",
+                "code": "export interface ViewInfo extends ViewRef {\n    kind: string;\n    name: string;\n}"
+            },
+            {
+                "name": "NodeColor",
+                "kind": "type",
+                "doc": "An accent of Ruimte, which follows the theme.",
+                "code": "export type NodeColor =\n    | 'red'\n    | 'orange'\n    | 'amber'\n    | 'yellow'\n    | 'lime'\n    | 'green'\n    | 'emerald'\n    | 'teal'\n    | 'cyan'\n    | 'sky'\n    | 'blue'\n    | 'indigo'\n    | 'violet'\n    | 'purple'\n    | 'fuchsia'\n    | 'pink'\n    | 'rose';"
+            },
+            {
+                "name": "FileEntry",
+                "kind": "interface",
+                "doc": null,
+                "code": "export interface FileEntry {\n    path: string;\n    name: string;\n    kind: 'file' | 'directory' | 'symlink' | 'other';\n}"
+            },
+            {
+                "name": "VersionedText",
+                "kind": "interface",
+                "doc": "What a read answers with `{ version: true }`: the contents, and the version a write names to change only this one.",
+                "code": "export interface VersionedText {\n    text: string;\n    version: string;\n}"
+            },
+            {
+                "name": "VersionedBytes",
+                "kind": "interface",
+                "doc": null,
+                "code": "export interface VersionedBytes {\n    bytes: Uint8Array;\n    version: string;\n}"
+            },
+            {
+                "name": "WriteOptions",
+                "kind": "interface",
+                "doc": null,
+                "code": "export interface WriteOptions {\n    /** The version a read answered. The write answers `conflict` once the file is another, or gone, and changes nothing. */\n    version?: string;\n}"
+            },
+            {
+                "name": "WriteBytesOptions",
+                "kind": "interface",
+                "doc": null,
+                "code": "export interface WriteBytesOptions extends WriteOptions {\n    /** Swaps a file that is there, whatever its version. */\n    replace?: boolean;\n}"
+            },
+            {
+                "name": "FindFiles",
+                "kind": "interface",
+                "doc": null,
+                "code": "export interface FindFiles {\n    /** The folder of the project to look under; the project folder by default. */\n    folder?: string;\n    /** Globs, such as `*.md` or `src/**`, of which a path relative to the project folder matches one. */\n    globs?: string[];\n    /** Extensions without the dot, such as `ts` or `d.ts`, of which a file ends in one. One with the dot throws. */\n    extensions?: string[];\n    /** 1000 by default and 5000 at most. */\n    limit?: number;\n}"
+            },
+            {
+                "name": "FoundFiles",
+                "kind": "interface",
+                "doc": null,
+                "code": "export interface FoundFiles {\n    /** Relative to the project folder, with `/` between names. */\n    paths: string[];\n    /** More files matched than `limit`, or the project is larger than Ruimte walks. */\n    truncated: boolean;\n}"
+            },
+            {
+                "name": "FileChange",
+                "kind": "interface",
+                "doc": null,
+                "code": "export interface FileChange {\n    /** What changed under the path a watch follows, relative to the project folder; null when the machine could not name it all. */\n    paths: string[] | null;\n}"
+            },
+            {
+                "name": "ProjectFiles",
+                "kind": "interface",
+                "doc": "The files of the project. Only its folder, so a path outside it answers `outside-project`, also through a symlink that leads out. Needs `files.read` or `files.write`. Nothing in `.git` or `.ruimte` is read, listed, followed or written, also through a symlink that leads there, which answers `refused`. A write makes a file that is not there with its folders. One read or write of bytes carries at most 32 MiB, one of text 2 MiB, past which it answers `limit`.",
+                "code": "export interface ProjectFiles {\n    readText(path: string): Promise<Result<string>>;\n    readText(path: string, options: { version: true }): Promise<Result<VersionedText>>;\n    /** Every byte of a file, read the same way on a machine elsewhere. A file that changes while it is read answers `conflict`. */\n    readBytes(path: string): Promise<Result<Uint8Array>>;\n    readBytes(path: string, options: { version: true }): Promise<Result<VersionedBytes>>;\n    /** Makes the file or writes over the one there. Answers the version it wrote, for the next write. */\n    write(path: string, text: string, options?: WriteOptions): Promise<Result<string>>;\n    /**\n     * Makes a new file of `bytes` and answers the version it wrote. A file that is there answers `exists`, unless `replace`\n     * swaps it whole or `version` names the one it swaps; one that changed while the bytes were on their way answers\n     * `conflict` and stays as it was. Only a whole file takes the name. In `client/` two writes of a window go at once and\n     * the rest wait their turn, so a batch may start them all together.\n     */\n    writeBytes(path: string, bytes: Uint8Array, options?: WriteBytesOptions): Promise<Result<string>>;\n    list(folder: string): Promise<Result<FileEntry[]>>;\n    /** The files of the project a person keeps: what git does not ignore, or outside a repository what a walk finds. */\n    find(options?: FindFiles): Promise<Result<FoundFiles>>;\n    /**\n     * Calls back when the file or anything under the folder changes, with what changed. Answers how to stop once the\n     * machine follows it, or why it does not. A file is followed through its folder, so a save that replaces it is heard.\n     */\n    watch(path: string, listener: (change: FileChange) => void): Promise<Result<() => void>>;\n}"
+            },
+            {
+                "name": "GitFileStatus",
+                "kind": "interface",
+                "doc": null,
+                "code": "export interface GitFileStatus {\n    /** Relative to the root of the repository. */\n    path: string;\n    state: 'staged' | 'unstaged' | 'untracked' | 'conflicted';\n    /** The porcelain letter, such as `M`, `A`, `D` or `?`. */\n    status: string;\n    added: number;\n    deleted: number;\n    binary: boolean;\n}"
+            },
+            {
+                "name": "GitStatus",
+                "kind": "interface",
+                "doc": null,
+                "code": "export interface GitStatus {\n    /** False outside a repository, with everything below empty. */\n    repository: boolean;\n    root: string | null;\n    branch: string | null;\n    upstream: string | null;\n    ahead: number;\n    behind: number;\n    files: GitFileStatus[];\n    /** More files changed than `files` holds. */\n    truncated: boolean;\n}"
+            },
+            {
+                "name": "GitFileDiff",
+                "kind": "interface",
+                "doc": null,
+                "code": "export interface GitFileDiff {\n    path: string;\n    /** The unified diff, empty for a binary file or one too large. */\n    diff: string;\n    added: number;\n    deleted: number;\n    binary: boolean;\n    kind: 'add' | 'update' | 'delete' | null;\n}"
+            },
+            {
+                "name": "GitCommit",
+                "kind": "interface",
+                "doc": null,
+                "code": "export interface GitCommit {\n    hash: string;\n    shortHash: string;\n    subject: string;\n    author: string;\n    /** Epoch milliseconds of the author date. */\n    at: number;\n    refs: string[];\n}"
+            },
+            {
+                "name": "ProjectGit",
+                "kind": "interface",
+                "doc": "Needs `git.read`. `repository` is a folder in the project, the project folder by default, also past any symlink.",
+                "code": "export interface ProjectGit {\n    status(options?: { repository?: string }): Promise<Result<GitStatus>>;\n    /** What changed in one file of the working tree, or in the index with `staged`. */\n    diff(path: string, options?: { repository?: string; staged?: boolean }): Promise<Result<GitFileDiff>>;\n    /** The newest commits first, 30 by default. */\n    log(options?: { repository?: string; limit?: number }): Promise<Result<GitCommit[]>>;\n}"
+            },
+            {
+                "name": "ChatThread",
+                "kind": "interface",
+                "doc": "A chat's thread as `chats.read` answers it.",
+                "code": "export interface ChatThread {\n    /** As an agent reads it. With `since`, only the items that came or changed after it. */\n    text: string;\n    /** The newest change in the chat the answer holds, to hand over as `since` next time. 0 when the machine heard nothing of the chat since it started. */\n    seq: number;\n    /** The whole thread: asked without `since`, or with one from before what the machine keeps, such as from before it restarted. */\n    whole: boolean;\n}"
+            },
+            {
+                "name": "ChatState",
+                "kind": "interface",
+                "doc": "What a chat runs on and whether something waits in it. `waitsOn` says that the agent asked a question or wants an approval, never what it asked: answering is the person's. `mode` is its permission mode, `queued` the messages that wait for its turn to end, `background` the commands it left running.",
+                "code": "export interface ChatState {\n    id: string;\n    title: string;\n    provider: string;\n    model: string;\n    mode: string;\n    working: boolean;\n    queued: number;\n    waitsOn: 'approval' | 'question' | null;\n    subagents: number;\n    background: number;\n}"
+            },
+            {
+                "name": "ProjectChats",
+                "kind": "interface",
+                "doc": "The chats of the project, on a canvas or as views of their own. `list`, `read` and `inspect` need `chats.read`, `send` needs `chats.send`.",
+                "code": "export interface ProjectChats {\n    list(): Promise<Result<ChatSummary[]>>;\n    /** The thread as text, as an agent reads it. With `since`, the `seq` of an earlier answer or of a `chat.event`, only what changed after it. */\n    read(chat: NodeRef, options?: { since?: number }): Promise<Result<ChatThread>>;\n    /** Wakes the chat. From `server/` at most 20 messages per chat per hour, past which it answers `limit`. */\n    send(chat: NodeRef, text: string): Promise<Result<void>>;\n    inspect(chat: NodeRef): Promise<Result<ChatState>>;\n}"
+            },
+            {
+                "name": "AgentRunOptions",
+                "kind": "interface",
+                "doc": "What `agents.run` and `agents.stream` of `client/` take beside the prompt.",
+                "code": "export interface AgentRunOptions {\n    context?: string[];\n    /** A CLI by its id, the person's default without one. */\n    provider?: string;\n    signal?: AbortSignal;\n}"
+            },
+            {
+                "name": "AgentStartOptions",
+                "kind": "interface",
+                "doc": null,
+                "code": "export interface AgentStartOptions {\n    prompt?: string;\n    provider?: string;\n    title?: string;\n    mode?: AgentMode;\n    /** The canvas it goes on. Without one, `client/` takes the canvas in front, and `server/` makes a view of its own. */\n    view?: ViewRef;\n    /** Beside the first of these, on its canvas. */\n    near?: NodeRef[];\n    /** The folder of another project this machine knows, which it works in as a view of that project; `not-found` for any other folder. */\n    folder?: string;\n    /** Keeps it out of the sidebar, for a chat `client/` draws itself with `Chat`, except under \"Needs you\" while it waits on the person. */\n    hidden?: boolean;\n}"
+            },
+            {
+                "name": "ProjectAgents",
+                "kind": "interface",
+                "doc": null,
+                "code": "export interface ProjectAgents {\n    /**\n     * Needs `agents.run`. One hidden prompt on a CLI of the person, in the project folder, with the answer whole. Once `signal`\n     * aborts, the CLI stops and the call answers `cancelled`.\n     */\n    run(prompt: string, options?: AgentRunOptions): Promise<Result<{ text: string }>>;\n    /**\n     * Needs `agents.start`. A chat a person sees and can stop: on a canvas, or a view of its own in the sidebar. It starts in\n     * `mode`, and the person changes it from there. Without one, `client/` takes the mode the person picked for new chats and\n     * `server/` the CLI's own default.\n     */\n    start(options?: AgentStartOptions): Promise<Result<NodeRef>>;\n}"
+            },
+            {
+                "name": "LaunchSummary",
+                "kind": "interface",
+                "doc": null,
+                "code": "export interface LaunchSummary {\n    id: string;\n    name: string;\n    kind: 'service' | 'task' | 'group';\n    /** Null when it has not run since the machine started, and for a group. */\n    state: 'starting' | 'running' | 'stopping' | 'exited' | null;\n    exitCode: number | null;\n    /** Whether a person approved it on this machine; only then does it start. */\n    approved: boolean;\n    port: number | null;\n    url: string | null;\n    /** The launches a group starts. */\n    members: LaunchRef[];\n    /** What a person calls the launch source of an extension that lists it; null for a launch of the project's own files. */\n    source: string | null;\n}"
+            },
+            {
+                "name": "LaunchFields",
+                "kind": "interface",
+                "doc": "What a launch an extension adds or changes runs. A variable set to null is removed, and one that holds a secret stays the person's.",
+                "code": "export interface LaunchFields {\n    command?: string;\n    /** A folder of the project or of one of its worktrees; the project folder without one. */\n    cwd?: string;\n    /** The address of a service, whose port tells when it is up. */\n    url?: string;\n    env?: Record<string, string | null>;\n    /** The launches a group starts, in order. */\n    members?: LaunchRef[];\n}"
+            },
+            {
+                "name": "RoutineSummary",
+                "kind": "interface",
+                "doc": null,
+                "code": "export interface RoutineSummary {\n    id: string;\n    title: string;\n    kind: 'agent' | 'command' | 'launch';\n    approved: boolean;\n    paused: boolean;\n    /** Epoch milliseconds of its next run, or null when none is due. */\n    next: number | null;\n    lastRun: { state: 'skipped' | 'starting' | 'running' | 'needsYou' | 'limit' | 'done' | 'failed'; at: number } | null;\n}"
+            },
+            {
+                "name": "ArtifactFileInfo",
+                "kind": "interface",
+                "doc": null,
+                "code": "export interface ArtifactFileInfo {\n    name: string;\n    mime: string;\n    size: number;\n}"
+            },
+            {
+                "name": "ArtifactInfo",
+                "kind": "interface",
+                "doc": null,
+                "code": "export interface ArtifactInfo {\n    id: string;\n    title: string;\n    kind: string;\n    key: string | null;\n    /** Epoch milliseconds. */\n    createdAt: number;\n}"
+            },
+            {
+                "name": "ArtifactSummary",
+                "kind": "interface",
+                "doc": null,
+                "code": "export interface ArtifactSummary extends ArtifactInfo {\n    latest: { id: string; number: number; createdAt: number; files: ArtifactFileInfo[] };\n    versions: number;\n}"
+            },
+            {
+                "name": "BrowserState",
+                "kind": "interface",
+                "doc": null,
+                "code": "export interface BrowserState {\n    node: NodeRef;\n    /** Whether anyone has the page open; with nobody, `page` is null. */\n    open: boolean;\n    page: { url: string; title: string; loading: boolean; canGoBack: boolean; canGoForward: boolean } | null;\n    error: string | null;\n}"
+            },
+            {
+                "name": "DeviceInfo",
+                "kind": "interface",
+                "doc": null,
+                "code": "export interface DeviceInfo {\n    name: string;\n    platform: 'ios' | 'android';\n    kind: 'simulator' | 'physical';\n    runtime: string;\n}"
+            },
+            {
+                "name": "DeviceState",
+                "kind": "interface",
+                "doc": null,
+                "code": "export interface DeviceState {\n    node: NodeRef;\n    device: DeviceInfo;\n    /** False when this machine has no such device right now. */\n    present: boolean;\n    state: 'booted' | 'shutdown' | 'transitioning' | null;\n    /** The size of the last shot, which `tap` counts its pixels in. */\n    screen: { width: number; height: number } | null;\n    buttons: string[];\n    can: { shot: boolean; input: boolean; type: boolean; launch: boolean };\n}"
+            },
+            {
+                "name": "ProjectLaunches",
+                "kind": "interface",
+                "doc": "`list` and `read` need `launches.read`, `create` and `edit` need `launches.write`, the rest `launches.run`.",
+                "code": "export interface ProjectLaunches {\n    list(): Promise<Result<LaunchSummary[]>>;\n    /** What it printed, the last `tail` lines of it with one. `text` is null for a launch that has not run. */\n    read(launch: LaunchRef, options?: { tail?: number }): Promise<Result<{ id: string; name: string; text: string | null }>>;\n    start(launch: LaunchRef): Promise<Result<{ id: string; name: string }>>;\n    restart(launch: LaunchRef): Promise<Result<{ id: string; name: string }>>;\n    stop(launch: LaunchRef): Promise<Result<{ id: string; name: string; stopping: number }>>;\n    /**\n     * Adds a launch to this person's own launches. It starts only after a person approved it on this machine, so `start`\n     * answers `refused` until then.\n     */\n    create(launch: { name: string; kind: 'service' | 'task' | 'group' } & LaunchFields): Promise<Result<{ id: string; name: string }>>;\n    /** Changes a launch of the project's files. A change to what it runs waits for a person's approval again. */\n    edit(launch: LaunchRef, change: { name?: string } & LaunchFields): Promise<Result<{ id: string; name: string }>>;\n}"
+            },
+            {
+                "name": "ProjectRoutines",
+                "kind": "interface",
+                "doc": "`list` needs `routines.read`, the rest `routines.run`.",
+                "code": "export interface ProjectRoutines {\n    list(): Promise<Result<RoutineSummary[]>>;\n    run(routine: RoutineRef): Promise<Result<{ id: string; title: string; runId: string }>>;\n    pause(routine: RoutineRef): Promise<Result<{ id: string; title: string }>>;\n    resume(routine: RoutineRef): Promise<Result<{ id: string; title: string }>>;\n}"
+            },
+            {
+                "name": "ArtifactContents",
+                "kind": "interface",
+                "doc": "One file of a version in Output, by its place among the files of that version.",
+                "code": "export interface ArtifactContents {\n    artifact: ArtifactInfo;\n    version: { id: string; number: number };\n    file: ArtifactFileInfo;\n    /** Null for a file that is no text. */\n    text: string | null;\n    truncated: boolean;\n}"
+            },
+            {
+                "name": "ProjectArtifacts",
+                "kind": "interface",
+                "doc": "`list` and `read` need `artifacts.read`, `publish` `artifacts.write`.",
+                "code": "export interface ProjectArtifacts {\n    list(): Promise<Result<ArtifactSummary[]>>;\n    /** The latest version and its first file unless `version` and `file` say otherwise. */\n    read(artifact: ArtifactRef, options?: { version?: ArtifactVersionRef; file?: number }): Promise<Result<ArtifactContents>>;\n    /**\n     * The files themselves, as `text` or as `base64` bytes, up to 2 MB together. The same `key` makes a new version of the\n     * same artifact, and the same `requestId` makes a retry land once.\n     */\n    publish(\n        files: ({ name: string; text: string } | { name: string; base64: string })[],\n        options?: {\n            title?: string;\n            kind?: 'report' | 'image' | 'build' | 'export' | 'recording' | 'page';\n            key?: string;\n            requestId?: string;\n        }\n    ): Promise<Result<{ artifact: ArtifactInfo; version: { id: string; number: number }; existing: boolean }>>;\n}"
+            },
+            {
+                "name": "ProjectBrowser",
+                "kind": "interface",
+                "doc": "The page in a browser node. `inspect` and `screenshot` need `browser.read`, the rest `browser.control`, which drives a page, answers which node it drove and reads nothing of it.",
+                "code": "export interface ProjectBrowser {\n    inspect(node: NodeRef): Promise<Result<BrowserState>>;\n    navigate(node: NodeRef, url: string): Promise<Result<{ node: NodeRef }>>;\n    back(node: NodeRef): Promise<Result<{ node: NodeRef }>>;\n    forward(node: NodeRef): Promise<Result<{ node: NodeRef }>>;\n    reload(node: NodeRef, options?: { hard?: boolean }): Promise<Result<{ node: NodeRef }>>;\n    /** `png` is the picture of the page, or null when nobody has the page open. */\n    screenshot(node: NodeRef): Promise<Result<BrowserState & { png: Uint8Array | null }>>;\n}"
+            },
+            {
+                "name": "ProjectDevices",
+                "kind": "interface",
+                "doc": "The device in a device node. `list`, `inspect` and `screenshot` need `devices.read`, `tap` and `launch` `devices.control`.",
+                "code": "export interface ProjectDevices {\n    /** Every device of the machine, also one no node shows. */\n    list(): Promise<Result<(DeviceInfo & { id: string; state: 'booted' | 'shutdown' | 'transitioning' })[]>>;\n    inspect(node: NodeRef): Promise<Result<DeviceState>>;\n    /** `png` is the picture of the screen, `width` and `height` its pixels. */\n    screenshot(node: NodeRef): Promise<Result<{ node: NodeRef; png: Uint8Array; width: number; height: number }>>;\n    /** A pixel of the last shot, counted from its top-left corner. */\n    tap(node: NodeRef, at: { x: number; y: number }): Promise<Result<{ node: NodeRef }>>;\n    /** `app` is a bundle id on iOS or a package name on Android. */\n    launch(node: NodeRef, app: string): Promise<Result<{ node: NodeRef }>>;\n}"
+            },
+            {
+                "name": "OpenTerminal",
+                "kind": "interface",
+                "doc": null,
+                "code": "export interface OpenTerminal {\n    /** A profile of this extension, by its id. Without one it is a plain shell. */\n    profile?: string;\n    title?: string;\n    cwd?: string;\n    /** Beside the first of these, on its canvas. Without one, `client/` takes the canvas in front, and `server/` makes a view of its own. */\n    near?: NodeRef[];\n}"
+            },
+            {
+                "name": "ProjectTerminals",
+                "kind": "interface",
+                "doc": null,
+                "code": "export interface ProjectTerminals {\n    /** Needs `terminals.read`. What the terminal shows now. */\n    read(terminal: NodeRef): Promise<Result<string>>;\n    /** Needs `terminals.control`. Opens a terminal and starts it, so `write` reaches it at once. */\n    open(options?: OpenTerminal): Promise<Result<NodeRef>>;\n    /**\n     * Needs `terminals.control`. Types `text` as it is, so end a line with `\\n` to run it. Answers `refused` for a terminal this\n     * extension did not open itself, and while an agent in it waits for the person.\n     */\n    write(terminal: NodeRef, text: string): Promise<Result<void>>;\n}"
+            },
+            {
+                "name": "DatabaseValue",
+                "kind": "type",
+                "doc": "A cell as the database gave it: a large number, a decimal or a date as the text the server writes for it. Bytes come as hex, with their whole `length` only when the hex is cut off, and a long text cut off as `preview` with its whole `length`.",
+                "code": "export type DatabaseValue =\n    | string\n    | number\n    | boolean\n    | null\n    | { kind: 'binary'; hex: string; length?: number }"
+            },
+            {
+                "name": "ProjectDatabase",
+                "kind": "interface",
+                "doc": "Needs `database.read`. One SELECT or WITH statement on a read-only session, as for an agent.",
+                "code": "export interface ProjectDatabase {\n    connections(): Promise<Result<{ id: string; name: string }[]>>;\n    query(connection: DatabaseConnectionRef, sql: string): Promise<Result<{ columns: string[]; rows: DatabaseValue[][]; hasMore: boolean }>>;\n}"
+            },
+            {
+                "name": "ProjectViews",
+                "kind": "interface",
+                "doc": "Needs `views.write`.",
+                "code": "export interface ProjectViews {\n    /** `client/` opens the canvas it makes, as a person's new canvas opens. */\n    createCanvas(name: string): Promise<Result<ViewRef>>;\n    rename(view: ViewRef, name: string): Promise<Result<void>>;\n}"
+            },
+            {
+                "name": "ContextSource",
+                "kind": "interface",
+                "doc": null,
+                "code": "export interface ContextSource {\n    id: string;\n    /** Such as `text`, `terminal`, `chat`, `browser`, `file` or `extension`; a newer Ruimte may add one. */\n    kind: string;\n    title: string;\n    text: string;\n}"
+            },
+            {
+                "name": "ProjectContext",
+                "kind": "interface",
+                "doc": "What an agent reads along a line. Needs `context.read`.",
+                "code": "export interface ProjectContext {\n    /** Each node in `nodes` and every node on `view`, each once. Naming neither reads nothing. */\n    read(of: { nodes?: NodeRef[]; view?: ViewRef }): Promise<Result<ContextSource[]>>;\n}"
+            },
+            {
+                "name": "ExtensionNode",
+                "kind": "interface",
+                "doc": "A node of this extension's own on a canvas, as `canvas.ownNodes` answers it.",
+                "code": "export interface ExtensionNode<Data = Json> extends NodeRef {\n    /** The id it gave `defineNode`. */\n    type: string;\n    title: string;\n    /** As it was stored: a client migrates data of an older `dataVersion` only once it draws the node. */\n    data: Data;\n    /** The `dataVersion` of `defineNode` the data was written in, 1 for a node from before any version. */\n    dataVersion: number;\n    /** The canvas it stands on. */\n    view: ViewRef;\n}"
+            },
+            {
+                "name": "NodePlace",
+                "kind": "interface",
+                "doc": "Where a new node goes.",
+                "code": "export interface NodePlace {\n    /** Right of the first of these. */\n    near?: NodeRef[];\n    /** The canvas it goes on. Without one it is the canvas of `near`, or else the canvas in front in `client/` and the project's first canvas in `server/`. */\n    view?: ViewRef;\n}"
+            },
+            {
+                "name": "NodePatch",
+                "kind": "interface",
+                "doc": "What `canvas.update` changes of a node; what it leaves out stays.",
+                "code": "export interface NodePatch<Data = Json> {\n    title?: string;\n    x?: number;\n    y?: number;\n    width?: number;\n    height?: number;\n    /**\n     * Takes the place of what a node of this extension's own held, as the setter of `useNodeData` does. More than 256 KB as\n     * JSON answers `limit`, since it lands in the project file a team commits. Any other node answers `refused`.\n     */\n    data?: Data;\n    /** The `dataVersion` the shape of `data` belongs to, so a client does not migrate it again; without one the node keeps the version it had. */\n    dataVersion?: number;\n}"
+            },
+            {
+                "name": "ProjectCanvas",
+                "kind": "interface",
+                "doc": "The canvases of the project. Everything that changes one needs `canvas.write`, and what makes a node answers `no-canvas` where there is no canvas for it. In `client/` a write lands in the canvas a person has open, where they can undo it; from `server/` a client that has the project open shows it at once.",
+                "code": "export interface ProjectCanvas {\n    /** Needs `context.read`. Every node on every canvas of the project, or on `view` alone. */\n    nodes(options?: { view?: ViewRef }): Promise<Result<NodeInfo[]>>;\n    /** Every node of this extension's own on the canvases of the project, of `type` only with one. Needs no permission. */\n    ownNodes<Data = Json>(options?: { type?: string }): Promise<Result<ExtensionNode<Data>[]>>;\n    createNote(text: string, options?: NodePlace & { title?: string; color?: NodeColor }): Promise<Result<NodeRef>>;\n    /** A file of the project, held to it as `files.readText` is. */\n    createFile(path: string, options?: NodePlace): Promise<Result<NodeRef>>;\n    createBrowser(url: string, options?: NodePlace): Promise<Result<NodeRef>>;\n    /**\n     * A node of this extension's own, by the id it gave `defineNode`. `client/` starts it with the title, the size and the data\n     * of that definition; `server/` does not know them, so there it takes what you give and the size of a plain node.\n     */\n    createNode<Data = Json>(type: string, options?: NodePlace & { data?: Data; dataVersion?: number; title?: string }): Promise<Result<NodeRef>>;\n    update<Data = Json>(node: NodeRef, patch: NodePatch<Data>): Promise<Result<void>>;\n    writeNote(node: NodeRef, text: string): Promise<Result<void>>;\n    /** Nodes of one canvas, which in `client/` is the one in front. */\n    arrange(nodes: NodeRef[], layout: 'row' | 'column' | 'grid'): Promise<Result<void>>;\n    /** A frame around nodes of one canvas, which in `client/` is the one in front. */\n    group(nodes: NodeRef[]): Promise<Result<NodeRef>>;\n    link(from: NodeRef, to: NodeRef): Promise<Result<void>>;\n    unlink(from: NodeRef, to: NodeRef): Promise<Result<void>>;\n}"
+            },
+            {
+                "name": "ProjectApi",
+                "kind": "interface",
+                "doc": "What an extension does in one project, the same on both sides. In `client/` each area is an export of its own for the project in front; in `server/`, `inProject(project)` answers them for that project. A call without its permission answers `permission-denied`, and in `client/` one with no project open answers `no-project`.",
+                "code": "export interface ProjectApi {\n    files: ProjectFiles;\n    git: ProjectGit;\n    canvas: ProjectCanvas;\n    views: ProjectViews;\n    chats: ProjectChats;\n    agents: ProjectAgents;\n    launches: ProjectLaunches;\n    routines: ProjectRoutines;\n    artifacts: ProjectArtifacts;\n    terminals: ProjectTerminals;\n    browser: ProjectBrowser;\n    devices: ProjectDevices;\n    database: ProjectDatabase;\n    context: ProjectContext;\n}"
+            },
+            {
+                "name": "ProjectEvents",
+                "kind": "interface",
+                "doc": "What happens in a project, each naming what it is about by a ref. `client/` hears the project in front. `server/` hears every project of the machine, each event with its `project`. One that needs a permission the manifest does not ask for is never heard.",
+                "code": "export interface ProjectEvents {\n    /** In `server/` this needs `context.read`. */\n    'node.added': { node: NodeInfo };\n    /** In `server/` this needs `context.read`. */\n    'node.changed': { node: NodeInfo };\n    /** In `server/` this needs `context.read`. */\n    'node.removed': { node: NodeRef };\n    /** In `server/` this needs `context.read`. */\n    'view.added': { view: ViewInfo };\n    /** Its name changed, not what is on it. In `server/` this needs `context.read`. */\n    'view.changed': { view: ViewInfo };\n    /** In `server/` this needs `context.read`. */\n    'view.removed': { view: ViewRef };\n    /** The agent in a chat or a terminal changed what it is doing. Needs `agents.status`. */\n    'agent.status': { node: NodeRef; status: AgentStatus };\n    /** A chat's turn ended, which waiting on a person does not do. Needs `chats.read`. */\n    'chat.turnFinished': { chat: NodeRef };\n    /**\n     * Something new in a chat's thread: an `item` (a message, a tool call or another part) came or changed, an item's `text`\n     * grew, the chat's `info` (its status or model) changed, or a `reset` replaced its thread. `item` is the id of the item,\n     * null for `info` and `reset`. `chats.read` with `since` reads only what came after a `seq`. Needs `chats.read`.\n     */\n    'chat.event': { chat: NodeRef; seq: number; change: 'item' | 'text' | 'info' | 'reset'; item: string | null };\n    /** A launch started, came up, is being stopped or ended. `exitCode` is null until it ended. Needs `launches.read`. */\n    'launch.status': { launch: LaunchRef; state: 'starting' | 'running' | 'stopping' | 'exited'; exitCode: number | null };\n    /** A run of a routine ended. Needs `routines.read`. */\n    'routine.finished': { routine: RoutineRef; runId: string; state: 'done' | 'failed' };\n    /** A new version landed in the project's Output, also the first of an artifact. Needs `artifacts.read`. */\n    'artifact.published': { artifact: ArtifactRef; version: ArtifactVersionRef };\n    /**\n     * The working tree or the state of the project folder's repository changed. `paths` are relative to the project folder, null when\n     * the machine could not name them all or git's own state moved. Only while the project is open. Needs `git.read`.\n     */\n    'git.changed': { paths: string[] | null };\n    /** In `client/` the window went to this project; in `server/` its first client opened it, and this needs `projects.read`. */\n    'project.opened': { project: ProjectInfo };\n    /** In `client/` the window left this project; in `server/` its last client closed it, and this needs `projects.read`. */\n    'project.closed': { project: ProjectRef };\n}"
+            }
+        ]
+    },
+    {
+        "module": "client",
+        "entries": [
+            {
+                "name": "Returned",
+                "kind": "type",
+                "doc": "What a method of `server/` answers once it crossed as JSON: `undefined`, and so a method that returns nothing, arrives as `null`.",
+                "code": "export type Returned<Value> = Value extends undefined | void ? null : Value;"
+            },
+            {
+                "name": "LazyComponent",
+                "kind": "type",
+                "doc": "A component is always handed over as a lazy import: `() => import('./Panel')`.",
+                "code": "export type LazyComponent<Props = {}> = () => Promise<{ default: ComponentType<Props> }>;"
+            },
+            {
+                "name": "Surface",
+                "kind": "type",
+                "doc": null,
+                "code": "export type Surface<Props = {}> = { component: LazyComponent<Props> } | { frame: string };"
+            },
+            {
+                "name": "PanelHandle",
+                "kind": "interface",
+                "doc": null,
+                "code": "export interface PanelHandle<Params = void> {\n    open(params: Params): void;\n    close(): void;\n    setBadge(text: string | null): void;\n    setTitle(title: string): void;\n}"
             },
             {
                 "name": "definePanel",
@@ -309,48 +656,6 @@
                 "code": "export function FileDocument(props: { path: string }): ReactElement;"
             },
             {
-                "name": "AgentMode",
-                "kind": "type",
-                "doc": "What an agent may do without asking, from asking for everything to asking for nothing.",
-                "code": "export type AgentMode = 'supervised' | 'auto-accept-edits' | 'auto' | 'full-access';"
-            },
-            {
-                "name": "AgentStatus",
-                "kind": "type",
-                "doc": "Where an agent is, the same word everywhere it shows.",
-                "code": "export type AgentStatus = 'idle' | 'running' | 'needsYou' | 'stopped';"
-            },
-            {
-                "name": "AgentActivity",
-                "kind": "type",
-                "doc": "What an agent works on, as its node shows it: a turn of its own, agents it handed work to, or only commands it left running. Null while it works on nothing, and while it waits on a person.",
-                "code": "export type AgentActivity = 'turn' | 'delegating' | 'background' | null;"
-            },
-            {
-                "name": "AgentInfo",
-                "kind": "interface",
-                "doc": null,
-                "code": "export interface AgentInfo {\n    /** The CLI it runs on, as `useProviders` names it; null until the chat or the terminal's CLI reported which. */\n    provider: string | null;\n    account: string | null;\n    status: AgentStatus;\n    activity: AgentActivity;\n\n    /** It waits on a person, who put that off for a while; `status` stays `needsYou`. */\n    snoozed: boolean;\n\n    cwd: string | null;\n    branch: string | null;\n    worktree: string | null;\n}"
-            },
-            {
-                "name": "SubagentInfo",
-                "kind": "interface",
-                "doc": "A sub-agent at work for a chat. `node` is the node of a task the chat gave, `paused` while that task waits for a limit to lift.",
-                "code": "export interface SubagentInfo {\n    status: 'running' | 'paused';\n    node: NodeRef | null;\n}"
-            },
-            {
-                "name": "ChatSummary",
-                "kind": "interface",
-                "doc": "A chat on the machine, as `chats.list` answers it. Its id is the id of its node.",
-                "code": "export interface ChatSummary {\n    id: string;\n    provider: string;\n    /** What its agent is doing, only for an extension with `agents.status`, as the `agent` of a node. */\n    status?: AgentStatus;\n    model: string | null;\n    cwd: string;\n}"
-            },
-            {
-                "name": "NodeInfo",
-                "kind": "interface",
-                "doc": null,
-                "code": "export interface NodeInfo {\n    id: string;\n    kind: string;\n    title: string;\n    color: NodeColor | null;\n    bounds: { x: number; y: number; width: number; height: number };\n    groupId: string | null;\n\n    /** A collapsed group hides it. It is on the canvas but not drawn. */\n    hidden: boolean;\n\n    viewId: string;\n    machine: string | null;\n    linkedTo: string[];\n\n    /**\n     * The agent in a chat or a terminal, only for an extension with `agents.status`. Everything else of a node is on screen\n     * and needs no permission, wherever a node reaches you: a hook, a slot's context or an event.\n     */\n    agent?: AgentInfo;\n\n    path?: string;\n    url?: string;\n    extension?: { id: string; type: string };\n}"
-            },
-            {
                 "name": "FileInfo",
                 "kind": "interface",
                 "doc": null,
@@ -522,7 +827,7 @@
                 "name": "useViews",
                 "kind": "function",
                 "doc": null,
-                "code": "export function useViews(): { id: string; kind: string; name: string }[];"
+                "code": "export function useViews(): ViewInfo[];"
             },
             {
                 "name": "useSelection",
@@ -587,8 +892,8 @@
             {
                 "name": "ClientEvents",
                 "kind": "interface",
-                "doc": "What happens in this window, each named by a ref, as `server/` hears its events of the machine.",
-                "code": "export interface ClientEvents {\n    'node.added': { node: NodeInfo };\n    'node.removed': { node: NodeRef };\n    'node.changed': { node: NodeInfo };\n    'selection.changed': { nodes: NodeInfo[] };\n    /** Null while no view is in front. */\n    'view.changed': { view: ViewRef | null };\n    /** The window opened another project. The same payload as the `project.opened` of `server/`. */\n    'project.opened': { project: ProjectInfo };\n    /** Needs `agents.status`. */\n    'agent.status': { node: NodeRef; status: AgentStatus };\n    /** Needs `chats.read`. */\n    'chat.turnFinished': { chat: NodeRef };\n}"
+                "doc": "What a client hears: what happens in the project in front, and what this window shows of it.",
+                "code": "export interface ClientEvents extends ProjectEvents {\n    /** What a person has selected on the canvas in front. */\n    'selection.changed': { nodes: NodeInfo[] };\n    /** The view in front is another one; null while no view is in front. */\n    'view.opened': { view: ViewRef | null };\n}"
             },
             {
                 "name": "useEvent",
@@ -672,7 +977,7 @@
                 "name": "host",
                 "kind": "const",
                 "doc": null,
-                "code": "export const host: {\n    /**\n     * Marks work that is no action as busy: a spinner on `nodes` until it is done, which also stops it through the signal.\n     * With `toast` its title stands in a toast with a spinner too, which `run` gets to turn into a result. It goes by itself\n     * when the work ends or throws without one. An older Ruimte shows no toast and hands `run` none, so call it as\n     * `toast?.done()` and say the result with `host.notify` where it is undefined.\n     */\n    busy<Value>(\n        work: { title: string; nodes?: NodeRef[]; toast?: boolean },\n        run: (signal: AbortSignal, toast?: BusyToast) => Value | Promise<Value>\n    ): Promise<Value>;\n    notify(text: string, options?: { tone?: 'neutral' | 'error'; action?: { title: string; run(): void } }): void;\n    /** A folder the person picks, by its path; null when they closed the picker. Only the desktop app picks one; a browser answers `unavailable`. */\n    pickFolder(initial?: string): Promise<Result<string | null>>;\n    /**\n     * Writes `bytes` to a file on this computer, where the person points the save dialog that suggests `name`, and\n     * answers its path, or null when they canceled. The file takes its name only once every byte is written, so a save\n     * that breaks off leaves a file that was there as it was. At most 32 MiB, past which it answers `limit`. Only the\n     * desktop app has the dialog: in a browser it answers `unavailable`. Throws for a `name` that is a path or longer\n     * than 200 bytes in UTF-8.\n     *\n     * With `announce`, the toast `host.busy` gave you, Ruimte turns that toast into \"Saved report.pdf\" itself, under the name\n     * the person chose, with a button that shows the file in Finder, Explorer or Files where the desktop app can. Do this\n     * before the work of that `busy` ends. A canceled dialog or a failure leaves the toast to you, and a toast that has its\n     * outcome keeps it. An older Ruimte ignores `announce`. Throws for any other toast.\n     */\n    saveFile(file: { name: string; bytes: Uint8Array; mime: string; announce?: BusyToast }): Promise<Result<string | null>>;\n    /**\n     * Reads a file the person picks in the open dialog, of these `extensions` (without a dot) or any, once, with no\n     * lasting access to it. Null when they canceled. Only a regular file, also one a picked link leads to, and at most\n     * 32 MiB, past which it answers `limit`. A file it may not read, or one gone before the read, answers `refused`. `path`\n     * is where it lies on this computer, for what a person reads only. Only the desktop app has the dialog: in a browser it\n     * answers `unavailable`.\n     */\n    pickFile(options?: { extensions?: string[] }): Promise<Result<PickedFile | null>>;\n    /**\n     * Draws `target` out of view in this window, waits until it settled (pictures, fonts, diagrams and whatever the\n     * component marks `data-render-pending`) and answers the bytes of the PDF, PNG, SVG or HTML document, writing\n     * nothing. `html` is one self-contained document in UTF-8: the fonts it uses and every picture come along as data\n     * URLs, its CSP lets nothing run or load, and it names no address of Ruimte, the machine or a local path, so it opens\n     * offline as it is. A file, a note and a chat render to `html`; a drawing, a diagram and a canvas, whose `svg` is\n     * what they are, answer `unavailable`. A file outside the project, or one that names a picture outside it or on the\n     * web, answers `outside-project`, where a chat draws a placeholder; a file that is HTML or no text `unavailable`; a\n     * node or view not in the open project `not-found`; what does not settle within 30 seconds, or does not print within\n     * 30 more, `timeout`; content that failed, such as a diagram that cannot be drawn or a component that throws,\n     * `failed`; and a document or file past 32 MiB, or a PNG past 32 million pixels or longer than 16384 pixels on a side\n     * (its width or height times `scale`), `limit`. A window renders one document at a time with two waiting, so a call\n     * takes about a minute at most, and one that waits behind two others up to about two. A call while three are going\n     * answers `limit` at once, so render a batch one after another. A print whose dialog is open is not one of them: a\n     * render runs past it. Only the desktop app prints and captures a document. In a browser, or a desktop app from\n     * before it, a PDF and a PNG of anything but a drawing or a diagram answer `unavailable`, as does a format this\n     * Ruimte does not know; `html` works in a browser too. Throws for a target or options of the wrong shape.\n     */\n    render<Props = {}>(target: RenderTarget<Props>, options: RenderOptions): Promise<Result<Uint8Array>>;\n    /**\n     * Draws `target` as `host.render` does and hands the document to the system's print dialog, answering once the\n     * person printed it or closed the dialog, which answers `refused`. The time the dialog is open does not count against\n     * the 30 seconds to print, and an open dialog holds up no `render`: renders of this window run and count as before\n     * while the person takes their time, and only another print waits until the dialog closed. The dialog stays when the\n     * window turns to another project. One that got no answer within 15 minutes is closed, and the call answers `failed`\n     * saying so. Answers what `render` answers to a `pdf` otherwise, so a node or a view prints when it renders to a\n     * `pdf` (a file, a note, a chat) and any other kind answers `unavailable`; so does a browser, where there is no print\n     * dialog for a document of its own, and a desktop app from before it. Throws for a target or options of the wrong\n     * shape.\n     */\n    print<Props = {}>(target: RenderTarget<Props>, options?: PrintOptions): Promise<Result<void>>;\n    openSettings(): void;\n    confirm(options: { title: string; body: string; danger?: boolean }): Promise<boolean>;\n    /** `masked` hides what the person types, for a key or a password. Null when the person dismissed it. */\n    prompt(options: { title: string; placeholder?: string; initial?: string; masked?: boolean }): Promise<string | null>;\n    /** Null when the person dismissed it. */\n    pick<Item>(options: { title: string; items: readonly Item[]; label(item: Item): string }): Promise<Item | null>;\n    openUrl(url: string): void;\n    /**\n     * Puts text on the clipboard, or formats of one thing on the clipboard as one entry, so a paste takes the richest its target reads: `text` for\n     * a plain field, `html` for a document or a mail, `png` for an image app. Give at least one. `html` is cleaned first\n     * as HTML from outside: no scripts, handlers, frames, forms, outside pictures or links other than the web, a mail or\n     * a place in the document. Without `text`, the text of the cleaned `html` goes along. `png` is checked from its header:\n     * bytes that are no PNG throw, and more than 32 megapixels answers `limit`, as does any format past 32 MiB.\n     *\n     * Answers `unavailable` where this window cannot copy a format, or for a format this Ruimte does not know, and\n     * `refused` when the browser or the system will not let it write, such as from a window without focus. Needs no\n     * permission. Throws for content of the wrong shape.\n     */\n    copy(content: string | ClipboardContent): Promise<Result<void>>;\n};"
+                "code": "export const host: {\n    /**\n     * Marks work that is no action as busy: a spinner on `nodes` until it is done, which also stops it through the signal.\n     * With `toast` its title stands in a toast with a spinner too, which `run` gets to turn into a result. It goes by itself\n     * when the work ends or throws without one. An older Ruimte shows no toast and hands `run` none, so call it as\n     * `toast?.done()` and say the result with `host.notify` where it is undefined.\n     */\n    busy<Value>(\n        work: { title: string; nodes?: NodeRef[]; toast?: boolean },\n        run: (signal: AbortSignal, toast?: BusyToast) => Value | Promise<Value>\n    ): Promise<Value>;\n    notify(text: string, options?: { tone?: 'neutral' | 'error'; action?: { title: string; run(): void } }): void;\n    /** A folder the person picks, by its path; null when they closed the picker. Only the desktop app picks one; a browser answers `unavailable`. */\n    pickFolder(initial?: string): Promise<Result<string | null>>;\n    /**\n     * Writes `bytes` to a file on this computer, where the person points the save dialog that suggests `name`, and\n     * answers its path, or null when they canceled. The file takes its name only once every byte is written, so a save\n     * that breaks off leaves a file that was there as it was. At most 32 MiB, past which it answers `limit`. Only the\n     * desktop app has the dialog: in a browser it answers `unavailable`. Throws for a `name` that is a path or longer\n     * than 200 bytes in UTF-8.\n     *\n     * With `announce`, the toast `host.busy` gave you, Ruimte turns that toast into \"Saved report.pdf\" itself, under the name\n     * the person chose, with a button that shows the file in Finder, Explorer or Files where the desktop app can. Do this\n     * before the work of that `busy` ends. A canceled dialog or a failure leaves the toast to you, and a toast that has its\n     * outcome keeps it. An older Ruimte ignores `announce`. Throws for any other toast.\n     */\n    saveFile(file: { name: string; bytes: Uint8Array; mime: string; announce?: BusyToast }): Promise<Result<string | null>>;\n    /**\n     * Reads a file the person picks in the open dialog, of these `extensions` (without a dot) or any, once, with no\n     * lasting access to it. Null when they canceled. Only a regular file, also one a picked link leads to, and at most\n     * 32 MiB, past which it answers `limit`. A file it may not read, or one gone before the read, answers `refused`. `path`\n     * is where it lies on this computer, for what a person reads only. Only the desktop app has the dialog: in a browser it\n     * answers `unavailable`.\n     */\n    pickFile(options?: { extensions?: string[] }): Promise<Result<PickedFile | null>>;\n    /**\n     * Draws `target` out of view in this window, waits until it settled (pictures, fonts, diagrams and whatever the\n     * component marks `data-render-pending`) and answers the bytes of the PDF, PNG, SVG or HTML document, writing\n     * nothing. `html` is one self-contained document in UTF-8: the fonts it uses and every picture come along as data\n     * URLs, its CSP lets nothing run or load, and it names no address of Ruimte, the machine or a local path, so it opens\n     * offline as it is. A file, a note and a chat render to `html`; a drawing, a diagram and a canvas, whose `svg` is\n     * what they are, answer `unavailable`. A file outside the project, or one that names a picture outside it or on the\n     * web, answers `outside-project`, where a chat draws a placeholder; a file that is HTML or no text `unavailable`; a\n     * node or view not in the open project `not-found`; what does not settle within 30 seconds, or does not print within\n     * 30 more, `timeout`; content that failed, such as a diagram that cannot be drawn or a component that throws,\n     * `failed`; and a document or file past 32 MiB, or a PNG past 32 million pixels or longer than 16384 pixels on a side\n     * (its width or height times `scale`), `limit`. A window renders one document at a time with two waiting, so a call\n     * takes about a minute at most, and one that waits behind two others up to about two. A call while three are going\n     * answers `limit` at once, so render a batch one after another. A print whose dialog is open is not one of them: a\n     * render runs past it. Only the desktop app prints and captures a document. In a browser, or a desktop app from\n     * before it, a PDF and a PNG of anything but a drawing or a diagram answer `unavailable`, as does a format this\n     * Ruimte does not know; `html` works in a browser too. Throws for a target or options of the wrong shape.\n     */\n    render<Props = {}>(target: RenderTarget<Props>, options: RenderOptions): Promise<Result<Uint8Array>>;\n    /**\n     * Draws `target` as `host.render` does and hands the document to the system's print dialog, answering true once the\n     * person printed it and false when they closed the dialog. The time the dialog is open does not count against\n     * the 30 seconds to print, and an open dialog holds up no `render`: renders of this window run and count as before\n     * while the person takes their time, and only another print waits until the dialog closed. The dialog stays when the\n     * window turns to another project. One that got no answer within 15 minutes is closed, and the call answers `failed`\n     * saying so. Answers what `render` answers to a `pdf` otherwise, so a node or a view prints when it renders to a\n     * `pdf` (a file, a note, a chat) and any other kind answers `unavailable`; so does a browser, where there is no print\n     * dialog for a document of its own, and a desktop app from before it. Throws for a target or options of the wrong\n     * shape.\n     */\n    print<Props = {}>(target: RenderTarget<Props>, options?: PrintOptions): Promise<Result<boolean>>;\n    openSettings(): void;\n    confirm(options: { title: string; body: string; danger?: boolean }): Promise<boolean>;\n    /** `masked` hides what the person types, for a key or a password. Null when the person dismissed it. */\n    prompt(options: { title: string; placeholder?: string; initial?: string; masked?: boolean }): Promise<string | null>;\n    /** Null when the person dismissed it. */\n    pick<Item>(options: { title: string; items: readonly Item[]; label(item: Item): string }): Promise<Item | null>;\n    openUrl(url: string): void;\n    /**\n     * Puts text on the clipboard, or formats of one thing on the clipboard as one entry, so a paste takes the richest its target reads: `text` for\n     * a plain field, `html` for a document or a mail, `png` for an image app. Give at least one. `html` is cleaned first\n     * as HTML from outside: no scripts, handlers, frames, forms, outside pictures or links other than the web, a mail or\n     * a place in the document. Without `text`, the text of the cleaned `html` goes along. `png` is checked from its header:\n     * bytes that are no PNG throw, and more than 32 megapixels answers `limit`, as does any format past 32 MiB.\n     *\n     * Answers `unavailable` where this window cannot copy a format, or for a format this Ruimte does not know, and\n     * `refused` when the browser or the system will not let it write, such as from a window without focus. Needs no\n     * permission. Throws for content of the wrong shape.\n     */\n    copy(content: string | ClipboardContent): Promise<Result<void>>;\n};"
             },
             {
                 "name": "ClipboardContent",
@@ -681,268 +986,88 @@
                 "code": "export interface ClipboardContent {\n    text?: string;\n    html?: string;\n    /** The bytes of a PNG image. */\n    png?: Uint8Array;\n}"
             },
             {
-                "name": "FileEntry",
-                "kind": "interface",
-                "doc": null,
-                "code": "export interface FileEntry {\n    path: string;\n    name: string;\n    kind: 'file' | 'directory' | 'symlink' | 'other';\n}"
-            },
-            {
-                "name": "VersionedText",
-                "kind": "interface",
-                "doc": "What a read answers with `{ version: true }`: the contents, and the version a write names to change only this one.",
-                "code": "export interface VersionedText {\n    text: string;\n    version: string;\n}"
-            },
-            {
-                "name": "VersionedBytes",
-                "kind": "interface",
-                "doc": null,
-                "code": "export interface VersionedBytes {\n    bytes: Uint8Array;\n    version: string;\n}"
-            },
-            {
-                "name": "WriteOptions",
-                "kind": "interface",
-                "doc": null,
-                "code": "export interface WriteOptions {\n    /** The version a read answered. The write answers `conflict` once the file is another, or gone, and changes nothing. */\n    version?: string;\n}"
-            },
-            {
-                "name": "WriteBytesOptions",
-                "kind": "interface",
-                "doc": null,
-                "code": "export interface WriteBytesOptions extends WriteOptions {\n    /** Swaps a file that is there, whatever its version. */\n    replace?: boolean;\n}"
-            },
-            {
-                "name": "FindFiles",
-                "kind": "interface",
-                "doc": null,
-                "code": "export interface FindFiles {\n    /** The folder of the project to look under; the project folder by default. */\n    folder?: string;\n    /** Globs, such as `*.md` or `src/**`, of which a path relative to the project folder matches one. */\n    globs?: string[];\n    /** Extensions without the dot, such as `ts` or `d.ts`, of which a file ends in one. One with the dot throws. */\n    extensions?: string[];\n    /** 1000 by default and 5000 at most. */\n    limit?: number;\n}"
-            },
-            {
-                "name": "FoundFiles",
-                "kind": "interface",
-                "doc": null,
-                "code": "export interface FoundFiles {\n    /** Relative to the project folder, with `/` between names. */\n    paths: string[];\n    /** More files matched than `limit`, or the project is larger than Ruimte walks. */\n    truncated: boolean;\n}"
-            },
-            {
-                "name": "FileChange",
-                "kind": "interface",
-                "doc": null,
-                "code": "export interface FileChange {\n    /** What changed under the path a watch follows, relative to the project folder; null when the machine could not name it all. */\n    paths: string[] | null;\n}"
-            },
-            {
                 "name": "files",
                 "kind": "const",
-                "doc": "The project folder only, so a path outside it answers `outside-project`, also through a symlink that leads out. Needs `files.read` or `files.write`, except `open`. Nothing in `.git` or `.ruimte` is read, listed, followed, opened or written, also through a symlink that leads there, which answers `refused`. A write makes a file that is not there with its folders. One read or write of bytes carries at most 32 MiB, one of text 2 MiB, past which it answers `limit`.",
-                "code": "export const files: {\n    readText(path: string): Promise<Result<string>>;\n    readText(path: string, options: { version: true }): Promise<Result<VersionedText>>;\n    /** Every byte of a file, read the same way on a machine elsewhere. A file that changes while it is read answers `conflict`. */\n    readBytes(path: string): Promise<Result<Uint8Array>>;\n    readBytes(path: string, options: { version: true }): Promise<Result<VersionedBytes>>;\n    /** Makes the file or writes over the one there. Answers the version it wrote, for the next write. */\n    write(path: string, text: string, options?: WriteOptions): Promise<Result<string>>;\n    /**\n     * Makes a new file of `bytes` and answers the version it wrote. A file that is there answers `exists`, unless `replace`\n     * swaps it whole or `version` names the one it swaps; one that changed while the bytes were on their way answers\n     * `conflict` and stays as it was. Only a whole file takes the name. Two writes of a window go at once and the rest wait\n     * their turn, so a batch may start them all together.\n     */\n    writeBytes(path: string, bytes: Uint8Array, options?: WriteBytesOptions): Promise<Result<string>>;\n    list(folder: string): Promise<Result<FileEntry[]>>;\n    /** The files of the project a person keeps: what git does not ignore, or outside a repository what a walk finds. */\n    find(options?: FindFiles): Promise<Result<FoundFiles>>;\n    /**\n     * Calls back when the file or anything under the folder changes, with what changed. Answers how to stop once the\n     * machine follows it, or why it does not. A file is followed through its folder, so a save that replaces it is heard.\n     */\n    watch(path: string, listener: (change: FileChange) => void): Promise<Result<() => void>>;\n    /**\n     * Opens a file of the project in an editor, or in a viewer an extension registered for it. The machine follows the path\n     * past any symlink first, without reading the file, so one that leads out of the project answers `outside-project`.\n     */\n    open(path: string): Promise<Result<void>>;\n};"
-            },
-            {
-                "name": "GitFileStatus",
-                "kind": "interface",
-                "doc": null,
-                "code": "export interface GitFileStatus {\n    /** Relative to the root of the repository. */\n    path: string;\n    state: 'staged' | 'unstaged' | 'untracked' | 'conflicted';\n    /** The porcelain letter, such as `M`, `A`, `D` or `?`. */\n    status: string;\n    added: number;\n    deleted: number;\n    binary: boolean;\n}"
-            },
-            {
-                "name": "GitStatus",
-                "kind": "interface",
-                "doc": null,
-                "code": "export interface GitStatus {\n    /** False outside a repository, with everything below empty. */\n    repository: boolean;\n    root: string | null;\n    branch: string | null;\n    upstream: string | null;\n    ahead: number;\n    behind: number;\n    files: GitFileStatus[];\n    /** More files changed than `files` holds. */\n    truncated: boolean;\n}"
-            },
-            {
-                "name": "GitFileDiff",
-                "kind": "interface",
-                "doc": null,
-                "code": "export interface GitFileDiff {\n    path: string;\n    /** The unified diff, empty for a binary file or one too large. */\n    diff: string;\n    added: number;\n    deleted: number;\n    binary: boolean;\n    kind: 'add' | 'update' | 'delete' | null;\n}"
-            },
-            {
-                "name": "GitCommit",
-                "kind": "interface",
-                "doc": null,
-                "code": "export interface GitCommit {\n    hash: string;\n    shortHash: string;\n    subject: string;\n    author: string;\n    /** Epoch milliseconds of the author date. */\n    at: number;\n    refs: string[];\n}"
+                "doc": "The files of the project in front. {@link ProjectFiles} says what each needs and answers; `open` needs no permission.",
+                "code": "export const files: ProjectFiles & {\n    /**\n     * Opens a file of the project in an editor, or in a viewer an extension registered for it. The machine follows the path\n     * past any symlink first, without reading the file, so one that leads out of the project answers `outside-project`.\n     */\n    open(path: string): Promise<Result<void>>;\n};"
             },
             {
                 "name": "git",
                 "kind": "const",
-                "doc": "Needs `git.read`. `repository` is a folder in the project, the project folder by default, also past any symlink.",
-                "code": "export const git: {\n    status(options?: { repository?: string }): Promise<Result<GitStatus>>;\n    /** What changed in one file of the working tree, or in the index with `staged`. */\n    diff(options: { path: string; repository?: string; staged?: boolean }): Promise<Result<GitFileDiff>>;\n    /** The newest commits first, 30 by default. */\n    log(options?: { repository?: string; limit?: number }): Promise<Result<GitCommit[]>>;\n};"
-            },
-            {
-                "name": "ChatThread",
-                "kind": "interface",
-                "doc": "A chat's thread as `chats.read` answers it.",
-                "code": "export interface ChatThread {\n    /** As an agent reads it. With `since`, only the items that came or changed after it. */\n    text: string;\n    /** The newest change in the chat the answer holds, to hand over as `since` next time. 0 when the machine heard nothing of the chat since it started. */\n    seq: number;\n    /** The whole thread: asked without `since`, or with one from before what the machine keeps, such as from before it restarted. */\n    whole: boolean;\n}"
+                "doc": null,
+                "code": "export const git: ProjectGit;"
             },
             {
                 "name": "chats",
                 "kind": "const",
-                "doc": "`list`, `read` and `inspect` need `chats.read`, `send` needs `chats.send`.",
-                "code": "export const chats: {\n    list(): Promise<Result<ChatSummary[]>>;\n    /** The thread as text, as an agent reads it. With `since`, the `seq` of an earlier answer, only what changed after it. */\n    read(chat: NodeRef, options?: { since?: number }): Promise<Result<ChatThread>>;\n    send(chat: NodeRef, text: string): Promise<Result<void>>;\n    /** The machine's `chat.inspect`, for a chat of the project in front. */\n    inspect(input: MachineInput<'chat.inspect'>): Promise<Result<MachineOutput<'chat.inspect'>>>;\n};"
-            },
-            {
-                "name": "LaunchSummary",
-                "kind": "interface",
                 "doc": null,
-                "code": "export interface LaunchSummary {\n    id: string;\n    name: string;\n    kind: 'service' | 'task' | 'group';\n    /** Null when it has not run since the machine started, and for a group. */\n    state: 'starting' | 'running' | 'stopping' | 'exited' | null;\n    exitCode: number | null;\n    /** Whether a person approved it on this machine; only then does it start. */\n    approved: boolean;\n    port: number | null;\n    url: string | null;\n    /** The launches a group starts. */\n    members: LaunchRef[];\n    /** What a person calls the launch source of an extension that lists it; null for a launch of the project's own files. */\n    source: string | null;\n}"
-            },
-            {
-                "name": "LaunchFields",
-                "kind": "interface",
-                "doc": "What a launch an extension adds or changes runs. A variable set to null is removed, and one that holds a secret stays the person's.",
-                "code": "export interface LaunchFields {\n    command?: string;\n    /** A folder of the project or of one of its worktrees; the project folder without one. */\n    cwd?: string;\n    /** The address of a service, whose port tells when it is up. */\n    url?: string;\n    env?: Record<string, string | null>;\n    /** The launches a group starts, in order. */\n    members?: LaunchRef[];\n}"
-            },
-            {
-                "name": "RoutineSummary",
-                "kind": "interface",
-                "doc": null,
-                "code": "export interface RoutineSummary {\n    id: string;\n    title: string;\n    kind: 'agent' | 'command' | 'launch';\n    approved: boolean;\n    paused: boolean;\n    /** Epoch milliseconds of its next run, or null when none is due. */\n    next: number | null;\n    lastRun: { state: 'skipped' | 'starting' | 'running' | 'needsYou' | 'limit' | 'done' | 'failed'; at: number } | null;\n}"
-            },
-            {
-                "name": "ArtifactFileInfo",
-                "kind": "interface",
-                "doc": null,
-                "code": "export interface ArtifactFileInfo {\n    name: string;\n    mime: string;\n    size: number;\n}"
-            },
-            {
-                "name": "ArtifactInfo",
-                "kind": "interface",
-                "doc": null,
-                "code": "export interface ArtifactInfo {\n    id: string;\n    title: string;\n    kind: string;\n    key: string | null;\n    /** Epoch milliseconds. */\n    createdAt: number;\n}"
-            },
-            {
-                "name": "ArtifactSummary",
-                "kind": "interface",
-                "doc": null,
-                "code": "export interface ArtifactSummary extends ArtifactInfo {\n    latest: { id: string; number: number; createdAt: number; files: ArtifactFileInfo[] };\n    versions: number;\n}"
-            },
-            {
-                "name": "BrowserState",
-                "kind": "interface",
-                "doc": null,
-                "code": "export interface BrowserState {\n    node: NodeRef;\n    /** Whether anyone has the page open; with nobody, `page` is null. */\n    open: boolean;\n    page: { url: string; title: string; loading: boolean; canGoBack: boolean; canGoForward: boolean } | null;\n    error: string | null;\n}"
-            },
-            {
-                "name": "DeviceInfo",
-                "kind": "interface",
-                "doc": null,
-                "code": "export interface DeviceInfo {\n    name: string;\n    platform: 'ios' | 'android';\n    kind: 'simulator' | 'physical';\n    runtime: string;\n}"
-            },
-            {
-                "name": "DeviceState",
-                "kind": "interface",
-                "doc": null,
-                "code": "export interface DeviceState {\n    node: NodeRef;\n    device: DeviceInfo;\n    /** False when this machine has no such device right now. */\n    present: boolean;\n    state: 'booted' | 'shutdown' | 'transitioning' | null;\n    /** The size of the last shot, which `tap` counts its pixels in. */\n    screen: { width: number; height: number } | null;\n    buttons: string[];\n    can: { shot: boolean; input: boolean; type: boolean; launch: boolean };\n}"
-            },
-            {
-                "name": "MachineActions",
-                "kind": "interface",
-                "doc": "Each action of the machine an extension may call, with what it takes and answers.",
-                "code": "export interface MachineActions {\n    'launch.list': { input: {}; output: { launches: LaunchSummary[] } };\n    /** `tail` keeps the last lines. */\n    'launch.read': { input: { launch: LaunchRef; tail?: number }; output: { id: string; name: string; text: string | null } };\n    'launch.start': { input: { launch: LaunchRef }; output: { id: string; name: string } };\n    'launch.restart': { input: { launch: LaunchRef }; output: { id: string; name: string } };\n    'launch.stop': { input: { launch: LaunchRef }; output: { id: string; name: string; stopping: number } };\n    /**\n     * Adds a launch to this person's own launches. It starts only after a person approved it on this machine, so `launch.start`\n     * answers `refused` until then.\n     */\n    'launch.create': { input: { name: string; kind: 'service' | 'task' | 'group' } & LaunchFields; output: { id: string; name: string } };\n    /** Changes a launch of the project's files. A change to what it runs waits for a person's approval again. */\n    'launch.edit': { input: { launch: LaunchRef; name?: string } & LaunchFields; output: { id: string; name: string } };\n    'routine.list': { input: {}; output: { routines: RoutineSummary[] } };\n    'routine.run': { input: { routine: RoutineRef }; output: { id: string; title: string; runId: string } };\n    'routine.pause': { input: { routine: RoutineRef }; output: { id: string; title: string } };\n    'routine.resume': { input: { routine: RoutineRef }; output: { id: string; title: string } };\n    'artifact.list': { input: {}; output: { artifacts: ArtifactSummary[] } };\n    /** The latest version and its first file unless `version` and `file` say otherwise. `text` is null for a file that is no text. */\n    'artifact.read': {\n        input: { artifact: ArtifactRef; version?: ArtifactVersionRef; file?: number };\n        output: { artifact: ArtifactInfo; version: { id: string; number: number }; file: ArtifactFileInfo; text: string | null; truncated: boolean };\n    };\n    /**\n     * The files themselves, as `text` or as `base64` bytes, up to 2 MB together, in the project in front. The same `key`\n     * makes a new version of the same artifact, and the same `requestId` makes a retry land once.\n     */\n    'artifact.publish': {\n        input: {\n            files: ({ name: string; text: string } | { name: string; base64: string })[];\n            title?: string;\n            kind?: 'report' | 'image' | 'build' | 'export' | 'recording' | 'page';\n            key?: string;\n            requestId?: string;\n        };\n        output: { artifact: ArtifactInfo; version: { id: string; number: number }; existing: boolean };\n    };\n    'browser.inspect': { input: { node: NodeRef }; output: BrowserState };\n    /** Each of these drives the page and answers which node it drove; `browser.inspect` reads where it stands, with `browser.read`. */\n    'browser.navigate': { input: { node: NodeRef; url: string }; output: { node: NodeRef } };\n    'browser.back': { input: { node: NodeRef }; output: { node: NodeRef } };\n    'browser.forward': { input: { node: NodeRef }; output: { node: NodeRef } };\n    'browser.reload': { input: { node: NodeRef; hard?: boolean }; output: { node: NodeRef } };\n    /** `png` is the picture of the page, or null when nobody has the page open. */\n    'browser.screenshot': { input: { node: NodeRef }; output: BrowserState & { png: Uint8Array | null } };\n    'device.list': { input: {}; output: { devices: (DeviceInfo & { id: string; state: 'booted' | 'shutdown' | 'transitioning' })[] } };\n    'device.inspect': { input: { node: NodeRef }; output: DeviceState };\n    /** `png` is the picture of the screen, `width` and `height` its pixels. */\n    'device.screenshot': { input: { node: NodeRef }; output: { node: NodeRef; png: Uint8Array; width: number; height: number } };\n    /** A pixel of the last shot, counted from its top-left corner. */\n    'device.tap': { input: { node: NodeRef; x: number; y: number }; output: { node: NodeRef } };\n    /** `app` is a bundle id on iOS or a package name on Android. */\n    'device.launch': { input: { node: NodeRef; app: string }; output: { node: NodeRef } };\n    /**\n     * What a chat of the project runs on and whether something waits in it. Needs `chats.read`. `waitsOn` says that the agent asked\n     * a question or wants an approval, never what it asked: answering is the person's. `mode` is its permission mode, `queued` the\n     * messages that wait for its turn to end, `background` the commands it left running.\n     */\n    'chat.inspect': { input: { chat: NodeRef }; output: ChatState };\n}"
-            },
-            {
-                "name": "ChatState",
-                "kind": "interface",
-                "doc": null,
-                "code": "export interface ChatState {\n    id: string;\n    title: string;\n    provider: string;\n    model: string;\n    mode: string;\n    working: boolean;\n    queued: number;\n    waitsOn: 'approval' | 'question' | null;\n    subagents: number;\n    background: number;\n}"
-            },
-            {
-                "name": "MachineActionName",
-                "kind": "type",
-                "doc": null,
-                "code": "export type MachineActionName = keyof MachineActions;"
-            },
-            {
-                "name": "MachineInput",
-                "kind": "type",
-                "doc": null,
-                "code": "export type MachineInput<Name extends MachineActionName> = MachineActions[Name]['input'];"
-            },
-            {
-                "name": "MachineOutput",
-                "kind": "type",
-                "doc": null,
-                "code": "export type MachineOutput<Name extends MachineActionName> = MachineActions[Name]['output'];"
+                "code": "export const chats: ProjectChats;"
             },
             {
                 "name": "launches",
                 "kind": "const",
-                "doc": "The machine's own actions, in the project in front: `launches.start({ launch })` is `launch.start`. `list` and `read` need `launches.read`, `create` and `edit` need `launches.write`, the rest `launches.run`.",
-                "code": "export const launches: {\n    list(): Promise<Result<MachineOutput<'launch.list'>>>;\n    read(input: MachineInput<'launch.read'>): Promise<Result<MachineOutput<'launch.read'>>>;\n    start(input: MachineInput<'launch.start'>): Promise<Result<MachineOutput<'launch.start'>>>;\n    restart(input: MachineInput<'launch.restart'>): Promise<Result<MachineOutput<'launch.restart'>>>;\n    stop(input: MachineInput<'launch.stop'>): Promise<Result<MachineOutput<'launch.stop'>>>;\n    create(input: MachineInput<'launch.create'>): Promise<Result<MachineOutput<'launch.create'>>>;\n    edit(input: MachineInput<'launch.edit'>): Promise<Result<MachineOutput<'launch.edit'>>>;\n};"
+                "doc": null,
+                "code": "export const launches: ProjectLaunches;"
             },
             {
                 "name": "routines",
                 "kind": "const",
-                "doc": "`list` needs `routines.read`, the rest `routines.run`.",
-                "code": "export const routines: {\n    list(): Promise<Result<MachineOutput<'routine.list'>>>;\n    run(input: MachineInput<'routine.run'>): Promise<Result<MachineOutput<'routine.run'>>>;\n    pause(input: MachineInput<'routine.pause'>): Promise<Result<MachineOutput<'routine.pause'>>>;\n    resume(input: MachineInput<'routine.resume'>): Promise<Result<MachineOutput<'routine.resume'>>>;\n};"
+                "doc": null,
+                "code": "export const routines: ProjectRoutines;"
             },
             {
                 "name": "artifacts",
                 "kind": "const",
-                "doc": "`list` and `read` need `artifacts.read`, `publish` `artifacts.write`.",
-                "code": "export const artifacts: {\n    list(): Promise<Result<MachineOutput<'artifact.list'>>>;\n    read(input: MachineInput<'artifact.read'>): Promise<Result<MachineOutput<'artifact.read'>>>;\n    publish(input: MachineInput<'artifact.publish'>): Promise<Result<MachineOutput<'artifact.publish'>>>;\n};"
+                "doc": null,
+                "code": "export const artifacts: ProjectArtifacts;"
             },
             {
                 "name": "browser",
                 "kind": "const",
-                "doc": "`inspect` and `screenshot` need `browser.read`, the rest `browser.control`, which drives a page and reads nothing of it.",
-                "code": "export const browser: {\n    inspect(input: MachineInput<'browser.inspect'>): Promise<Result<MachineOutput<'browser.inspect'>>>;\n    navigate(input: MachineInput<'browser.navigate'>): Promise<Result<MachineOutput<'browser.navigate'>>>;\n    back(input: MachineInput<'browser.back'>): Promise<Result<MachineOutput<'browser.back'>>>;\n    forward(input: MachineInput<'browser.forward'>): Promise<Result<MachineOutput<'browser.forward'>>>;\n    reload(input: MachineInput<'browser.reload'>): Promise<Result<MachineOutput<'browser.reload'>>>;\n    screenshot(input: MachineInput<'browser.screenshot'>): Promise<Result<MachineOutput<'browser.screenshot'>>>;\n};"
+                "doc": null,
+                "code": "export const browser: ProjectBrowser;"
             },
             {
                 "name": "devices",
                 "kind": "const",
-                "doc": "`list`, `inspect` and `screenshot` need `devices.read`, `tap` and `launch` `devices.control`.",
-                "code": "export const devices: {\n    list(): Promise<Result<MachineOutput<'device.list'>>>;\n    inspect(input: MachineInput<'device.inspect'>): Promise<Result<MachineOutput<'device.inspect'>>>;\n    screenshot(input: MachineInput<'device.screenshot'>): Promise<Result<MachineOutput<'device.screenshot'>>>;\n    tap(input: MachineInput<'device.tap'>): Promise<Result<MachineOutput<'device.tap'>>>;\n    launch(input: MachineInput<'device.launch'>): Promise<Result<MachineOutput<'device.launch'>>>;\n};"
+                "doc": null,
+                "code": "export const devices: ProjectDevices;"
             },
             {
                 "name": "terminals",
                 "kind": "const",
                 "doc": null,
-                "code": "export const terminals: {\n    /** Needs `terminals.read`. What the terminal shows now. */\n    read(terminal: NodeRef): Promise<Result<string>>;\n    /**\n     * Needs `terminals.control`. Opens a terminal on the canvas in front, beside the first of `near`, and starts it, so `write`\n     * reaches it at once. With `profile` it runs that terminal profile of this extension instead of a plain shell.\n     */\n    open(options?: { profile?: string; title?: string; cwd?: string; near?: NodeRef[] }): Promise<Result<NodeRef>>;\n    /**\n     * Needs `terminals.control`. Types `text` as it is, so end a line with `\\n` to run it. Answers `refused` for a terminal this\n     * extension did not open itself, and while an agent in it waits for the person.\n     */\n    write(terminal: NodeRef, text: string): Promise<Result<void>>;\n};"
-            },
-            {
-                "name": "DatabaseValue",
-                "kind": "type",
-                "doc": "A cell as the database gave it: a large number, a decimal or a date as the text the server writes for it. Bytes come as hex, with their whole `length` only when the hex is cut off, and a long text cut off as `preview` with its whole `length`.",
-                "code": "export type DatabaseValue =\n    | string\n    | number\n    | boolean\n    | null\n    | { kind: 'binary'; hex: string; length?: number }"
+                "code": "export const terminals: ProjectTerminals;"
             },
             {
                 "name": "database",
                 "kind": "const",
-                "doc": "Needs `database.read`. One SELECT or WITH statement on a read-only session, as for an agent.",
-                "code": "export const database: {\n    connections(): Promise<Result<{ id: string; name: string }[]>>;\n    query(connection: DatabaseConnectionRef, sql: string): Promise<Result<{ columns: string[]; rows: DatabaseValue[][]; hasMore: boolean }>>;\n};"
-            },
-            {
-                "name": "views",
-                "kind": "const",
-                "doc": "Needs `views.write`, except `open` and `focus`.",
-                "code": "export const views: {\n    open(view: ViewRef): void;\n    /** Hands the keyboard to a view on screen: a chat's open question, or else its field to write in, or a terminal. */\n    focus(view: ViewRef): void;\n    createCanvas(name: string): Promise<Result<ViewRef>>;\n    rename(view: ViewRef, name: string): Promise<Result<void>>;\n};"
-            },
-            {
-                "name": "ContextSource",
-                "kind": "interface",
                 "doc": null,
-                "code": "export interface ContextSource {\n    id: string;\n    /** Such as `text`, `terminal`, `chat`, `browser`, `file` or `extension`; a newer Ruimte may add one. */\n    kind: string;\n    title: string;\n    text: string;\n}"
+                "code": "export const database: ProjectDatabase;"
             },
             {
                 "name": "context",
                 "kind": "const",
-                "doc": "Needs the permission `context.read`.",
-                "code": "export const context: {\n    /** Each node in `nodes` and every node on `view`, each once. Naming neither reads nothing. */\n    read(of: { nodes?: NodeRef[]; view?: ViewRef }): Promise<Result<ContextSource[]>>;\n};"
+                "doc": null,
+                "code": "export const context: ProjectContext;"
+            },
+            {
+                "name": "views",
+                "kind": "const",
+                "doc": "The views of the project in front. `open` and `focus` need no permission and only move what this window shows.",
+                "code": "export const views: ProjectViews & {\n    open(view: ViewRef): void;\n    /** Hands the keyboard to a view on screen: a chat's open question, or else its field to write in, or a terminal. */\n    focus(view: ViewRef): void;\n};"
             },
             {
                 "name": "agents",
                 "kind": "const",
                 "doc": null,
-                "code": "export const agents: {\n    /**\n     * Needs `agents.run`. One hidden prompt on a CLI of the person, with the answer whole. Once `signal` aborts, the CLI stops\n     * and the call answers `cancelled`.\n     */\n    run(options: { prompt: string; context?: string[]; provider?: string; signal?: AbortSignal }): Promise<Result<{ text: string }>>;\n    /**\n     * Needs `agents.run`. The same, in pieces as the CLI writes them. A failure is the last piece, and so is `cancelled` once\n     * `signal` aborts, with no piece of text after it.\n     */\n    stream(options: { prompt: string; context?: string[]; provider?: string; signal?: AbortSignal }): AsyncIterable<Result<{ text: string }>>;\n    /**\n     * Needs `agents.start`. A chat a person sees and can stop: on the canvas in front, or a view of its own in the sidebar with none there.\n     * It starts in `mode`, or without one in the mode the person picked for new chats, and the person changes it from there.\n     * With `folder` it works in the project this machine knows in that folder, as a view of that project, or answers `not-found`. With `hidden` it stays out of the sidebar, a chat of the project in front you draw yourself with {@link Chat}.\n     * While such a chat waits on the person it does stand under \"Needs you\", and opening it there calls {@link agents.onShow}.\n     */\n    start(options: {\n        prompt?: string;\n        provider?: string;\n        title?: string;\n        mode?: AgentMode;\n        near?: NodeRef[];\n        folder?: string;\n        hidden?: boolean;\n    }): Promise<Result<NodeRef>>;\n    /**\n     * A person asks to see a chat you started with `hidden`, such as from \"Needs you\": bring the view that draws it in front with\n     * {@link views.open} and show that chat. Without a listener, the chat opens as a view of its own. Answers how to stop.\n     */\n    onShow(listener: (chat: NodeRef) => void): () => void;\n};"
-            },
-            {
-                "name": "NodeColor",
-                "kind": "type",
-                "doc": "An accent of Ruimte, which follows the theme.",
-                "code": "export type NodeColor =\n    | 'red'\n    | 'orange'\n    | 'amber'\n    | 'yellow'\n    | 'lime'\n    | 'green'\n    | 'emerald'\n    | 'teal'\n    | 'cyan'\n    | 'sky'\n    | 'blue'\n    | 'indigo'\n    | 'violet'\n    | 'purple'\n    | 'fuchsia'\n    | 'pink'\n    | 'rose';"
+                "code": "export const agents: ProjectAgents & {\n    /**\n     * Needs `agents.run`. The same as `run`, in pieces as the CLI writes them. A failure is the last piece, and so is\n     * `cancelled` once `signal` aborts, with no piece of text after it.\n     */\n    stream(prompt: string, options?: AgentRunOptions): AsyncIterable<Result<{ text: string }>>;\n    /**\n     * A person asks to see a chat you started with `hidden`, such as from \"Needs you\": bring the view that draws it in front with\n     * {@link views.open} and show that chat. Without a listener, the chat opens as a view of its own. Answers how to stop.\n     */\n    onShow(listener: (chat: NodeRef) => void): () => void;\n};"
             },
             {
                 "name": "canvas",
                 "kind": "const",
-                "doc": "Needs `canvas.write`, except `reveal` and `select`. What makes a node answers `no-canvas` without a canvas in front. Every write answers a promise, also where this window makes the change at once, so a write may go through the machine later. `select` and `reveal` only move what this window shows.",
-                "code": "export const canvas: {\n    createNote(note: { title?: string; text: string; near?: NodeRef[]; color?: NodeColor }): Promise<Result<NodeRef>>;\n    arrange(nodes: NodeRef[], layout: 'row' | 'column' | 'grid'): Promise<Result<void>>;\n    /** A person confirms first; `refused` when they did not. */\n    remove(nodes: NodeRef[]): Promise<Result<void>>;\n    /** A file of the project, held to it as `files.open` is. */\n    createFile(path: string, options?: { near?: NodeRef[] }): Promise<Result<NodeRef>>;\n    createBrowser(url: string, options?: { near?: NodeRef[] }): Promise<Result<NodeRef>>;\n    /** A node of this extension's own, by the id it gave `defineNode`. */\n    createNode<Data>(type: string, options?: { data?: Data; title?: string; near?: NodeRef[] }): Promise<Result<NodeRef>>;\n    update(node: NodeRef, patch: { title?: string; x?: number; y?: number; width?: number; height?: number }): Promise<Result<void>>;\n    writeNote(node: NodeRef, text: string): Promise<Result<void>>;\n    group(nodes: NodeRef[]): Promise<Result<NodeRef>>;\n    link(from: NodeRef, to: NodeRef): Promise<Result<void>>;\n    unlink(from: NodeRef, to: NodeRef): Promise<Result<void>>;\n    select(nodes: NodeRef[]): void;\n    reveal(target: NodeRef): void;\n};"
+                "doc": "The canvases of the project in front. `select` and `reveal` need no permission and only move what this window shows.",
+                "code": "export const canvas: ProjectCanvas & {\n    /** Needs `canvas.write`. A person confirms first; the answer is false when they kept the nodes. */\n    remove(nodes: NodeRef[]): Promise<Result<boolean>>;\n    select(nodes: NodeRef[]): void;\n    reveal(target: NodeRef): void;\n};"
             }
         ]
     },
@@ -950,76 +1075,40 @@
         "module": "server",
         "entries": [
             {
-                "name": "ExtensionErrorCode",
-                "kind": "type",
-                "doc": "Why a call came back without its answer. `permission-denied`: the manifest does not ask for the permission. `no-project`: no project with a folder is open. `no-canvas`: no canvas is in front. `not-found`: what it names is not there. `outside-project`: a path leaves the project folder. `refused`: the machine or the person said no. `exists`: the name is taken. `conflict`: a file changed while the call ran, or is no longer the version a write named. `limit`: too many calls in a while, or more than one call takes. `timeout`: no answer in time. `unavailable`: this window, the machine or `server/` cannot do it, now or at all, such as a print in a browser. `cancelled`: the call's `signal` stopped it. `failed`: anything else, with its message.",
-                "code": "export type ExtensionErrorCode =\n    | 'permission-denied'\n    | 'no-project'\n    | 'no-canvas'\n    | 'not-found'\n    | 'outside-project'\n    | 'exists'\n    | 'conflict'\n    | 'refused'\n    | 'limit'\n    | 'timeout'\n    | 'unavailable'\n    | 'cancelled'\n    | 'failed';"
-            },
-            {
-                "name": "Result",
-                "kind": "type",
-                "doc": "What a call that can fail answers: its value, or why not. Only a wrong argument or an invalid registration throws, and a person's dismissal answers `null`. A call with nothing to answer, a `Result<void>`, answers `{ ok: true, value: undefined }` with the key `value` there.",
-                "code": "export type Result<Value, Code extends string = ExtensionErrorCode> = { ok: true; value: Value } | { ok: false; error: { code: Code; message: string } };"
-            },
-            {
-                "name": "ExtensionError",
+                "name": "ProjectInfo",
                 "kind": "interface",
-                "doc": "What {@link unwrap} throws: the error of a Result, with its `code`.",
-                "code": "export interface ExtensionError<Code extends string = ExtensionErrorCode> extends Error {\n    code: Code;\n}"
+                "doc": "A project of this machine. It always has a folder, since only a project with one reaches `server/`.",
+                "code": "export interface ProjectInfo extends ProjectRef {\n    name: string;\n    folder: string;\n}"
             },
             {
-                "name": "unwrap",
+                "name": "ServerProjectApi",
+                "kind": "interface",
+                "doc": "The project API on this machine, with what only `server/` has.",
+                "code": "export interface ServerProjectApi extends ProjectApi {\n    problems: ProjectProblems;\n    projectSettings: ProjectSettings;\n}"
+            },
+            {
+                "name": "projects",
+                "kind": "const",
+                "doc": "The projects of this machine that a client has open.",
+                "code": "export const projects: {\n    /** Needs `projects.read`. */\n    list(): Promise<Result<ProjectInfo[]>>;\n};"
+            },
+            {
+                "name": "inProject",
                 "kind": "function",
-                "doc": "The value of a Result, or a throw of its error as an {@link ExtensionError}. For code where a failure ends the work, such as a method of `defineServer`, whose throw the client reads as `failed` with its message.",
-                "code": "export function unwrap<Value, Code extends string = ExtensionErrorCode>(result: Result<Value, Code>): Value;"
+                "doc": "What the extension does in one project of this machine: the same areas and calls as `client/` has for the project in front, whether a client has it open or not. Making it asks the machine nothing, so a call in a project this machine does not know answers `not-found`.",
+                "code": "export function inProject(project: ProjectRef): ServerProjectApi;"
             },
             {
-                "name": "Json",
+                "name": "ServerEvents",
                 "kind": "type",
-                "doc": "A value as it crosses to the machine and back.",
-                "code": "export type Json = string | number | boolean | null | Json[] | { [key: string]: Json | undefined };"
-            },
-            {
-                "name": "NodeRef",
-                "kind": "interface",
-                "doc": null,
-                "code": "export interface NodeRef {\n    id: string;\n}"
-            },
-            {
-                "name": "ViewRef",
-                "kind": "interface",
-                "doc": null,
-                "code": "export interface ViewRef {\n    id: string;\n}"
-            },
-            {
-                "name": "ProjectRef",
-                "kind": "interface",
-                "doc": null,
-                "code": "export interface ProjectRef {\n    id: string;\n}"
-            },
-            {
-                "name": "AgentStatus",
-                "kind": "type",
-                "doc": "Where an agent is, the same word everywhere it shows.",
-                "code": "export type AgentStatus = 'idle' | 'running' | 'needsYou' | 'stopped';"
-            },
-            {
-                "name": "ChatSummary",
-                "kind": "interface",
-                "doc": "A chat on the machine, as `chats.list` answers it. Its id is the id of its node.",
-                "code": "export interface ChatSummary {\n    id: string;\n    provider: string;\n    /** What its agent is doing, only for an extension with `agents.status`, as the `agent` of a node. */\n    status?: AgentStatus;\n    model: string | null;\n    cwd: string;\n}"
+                "doc": "The events `server/` can follow: those of {@link ProjectEvents}, each with the `project` it happened in. There a node or a view needs `context.read`, and a project opening or closing `projects.read`.",
+                "code": "export type ServerEvents = {\n    [Name in Exclude<keyof ProjectEvents, 'project.opened'>]: ProjectEvents[Name] & { project: ProjectRef };\n} & {\n    /** The first client opened a project on this machine. A project already open when you start to follow comes first. */\n    'project.opened': { project: ProjectInfo };\n};"
             },
             {
                 "name": "defineServer",
                 "kind": "function",
                 "doc": "What the client can call. The default export of `server/index.ts`. A method that throws reaches the client as `failed`, with its message.",
                 "code": "export function defineServer<Api extends Record<string, (...args: never[]) => Promise<unknown>>>(api: Api): Api;"
-            },
-            {
-                "name": "ServerEvents",
-                "kind": "interface",
-                "doc": "The machine's events `server/` can follow, with what each says, each named by a ref as the client's events are.",
-                "code": "export interface ServerEvents {\n    /** The agent in a chat changed what it is doing. Needs `agents.status`. */\n    'chat.status': { chat: NodeRef; status: AgentStatus };\n    /**\n     * Something new in a chat's thread: an `item` (a message, a tool call or another part) came or changed, an item's `text`\n     * grew, the chat's `info` (its status or model) changed, or a `reset` replaced its thread. `item` is the id of the item,\n     * null for `info` and `reset`. `chats.read` with `since` reads only what came after a `seq`. Needs `chats.read`.\n     */\n    'chat.event': { chat: NodeRef; seq: number; change: 'item' | 'text' | 'info' | 'reset'; item: string | null };\n    /** The agent in a terminal changed what it is doing. Needs `agents.status`. */\n    'session.status': { node: NodeRef; status: AgentStatus };\n    /** A launch started, came up, is being stopped or ended. `exitCode` is null until it ended. Needs `launches.read`. */\n    'launch.status': { project: ProjectRef; launch: LaunchRef; state: 'starting' | 'running' | 'stopping' | 'exited'; exitCode: number | null };\n    /** The first client opened a project on this machine. A project already open when you start to follow comes first. Needs `projects.read`. */\n    'project.opened': { project: ProjectInfo };\n    /** The last client closed a project, so nothing of it runs here any more. Needs `projects.read`. */\n    'project.closed': { project: ProjectRef };\n}"
             },
             {
                 "name": "onEvent",
@@ -1064,18 +1153,6 @@
                 "code": "export function defineNodeContext<Data>(nodeType: string, read: (node: { data: Data }) => Promise<{ text: string }[]> | { text: string }[]): void;"
             },
             {
-                "name": "ExtensionNode",
-                "kind": "interface",
-                "doc": "A node of this extension's own on a canvas, as `canvas.nodes` answers it.",
-                "code": "export interface ExtensionNode<Data = Json> extends NodeRef {\n    /** The id it gave `defineNode`. */\n    type: string;\n    title: string;\n    /** As it was stored: a client migrates data of an older `dataVersion` only once it draws the node. */\n    data: Data;\n    /** The `dataVersion` of `defineNode` the data was written in, 1 for a node from before any version. */\n    dataVersion: number;\n    /** The canvas it stands on. */\n    view: ViewRef;\n}"
-            },
-            {
-                "name": "canvas",
-                "kind": "const",
-                "doc": "The nodes of this extension's own in a project, also with no client open, such as from a `schedule` task. A client that has the project open shows a change at once. A node of Ruimte or of another extension answers `not-found`.",
-                "code": "export const canvas: {\n    /** Every node of this extension's own on the canvases of the project, of `type` only with one. */\n    nodes<Data = Json>(project: ProjectRef, options?: { type?: string }): Promise<Result<ExtensionNode<Data>[]>>;\n    /**\n     * Needs `canvas.write`. `data` takes the place of what the node held, as the setter of `useNodeData` does. Give the\n     * `dataVersion` its shape belongs to, so a client does not migrate it again; without one the node keeps the version it had.\n     * `data` of more than 256 KB as JSON answers `limit`, since it lands in the project file a team commits.\n     */\n    update<Data = Json>(project: ProjectRef, node: NodeRef, patch: { title?: string; data?: Data; dataVersion?: number }): Promise<Result<void>>;\n};"
-            },
-            {
                 "name": "AgentToolContext",
                 "kind": "interface",
                 "doc": "Who calls a tool of `defineAgentTool`, and where.",
@@ -1092,30 +1169,6 @@
                 "kind": "function",
                 "doc": "Needs the permission `clock`. Runs on this process's own clock: `every` is like 30s, 5m or 1h, of at least 10 seconds and at most 596 hours.",
                 "code": "export function schedule(task: { id: string; every: string; run(): void | Promise<void> }): void;"
-            },
-            {
-                "name": "agents",
-                "kind": "const",
-                "doc": null,
-                "code": "export const agents: {\n    /**\n     * Needs `agents.run`. One hidden prompt on a CLI of the person, with the answer whole. Once `signal` aborts, the CLI stops\n     * and the call answers `cancelled`.\n     */\n    run(options: { prompt: string; context?: string[]; provider?: string; signal?: AbortSignal }): Promise<Result<{ text: string }>>;\n    /**\n     * Needs `agents.start`. A chat a person sees: on the canvas `view`, beside `near`, or a view of its own in the sidebar without one.\n     * It starts in `mode`, or without one in the CLI's own default, and the person changes it from there.\n     * With `folder` instead of `project` it works in the project this machine knows in that folder, as a view of that project, or answers `not-found`. With `hidden` it stays out of the sidebar, for a chat the client draws with `Chat`, except under \"Needs you\" while it waits on the person.\n     */\n    start(\n        options: ({ project: ProjectRef; folder?: undefined } | { folder: string; project?: undefined }) & {\n            view?: ViewRef;\n            near?: NodeRef[];\n            prompt?: string;\n            provider?: string;\n            title?: string;\n            mode?: AgentMode;\n            hidden?: boolean;\n        }\n    ): Promise<Result<NodeRef>>;\n};"
-            },
-            {
-                "name": "ChatThread",
-                "kind": "interface",
-                "doc": "A chat's thread as `chats.read` answers it.",
-                "code": "export interface ChatThread {\n    /** As an agent reads it. With `since`, only the items that came or changed after it. */\n    text: string;\n    /** The newest change in the chat the answer holds, to hand over as `since` next time. 0 when the machine heard nothing of the chat since it started. */\n    seq: number;\n    /** The whole thread: asked without `since`, or with one from before what the machine keeps, such as from before it restarted. */\n    whole: boolean;\n}"
-            },
-            {
-                "name": "chats",
-                "kind": "const",
-                "doc": "`list` and `read` need `chats.read`, `send` needs `chats.send`.",
-                "code": "export const chats: {\n    list(): Promise<Result<ChatSummary[]>>;\n    /** The thread as text, as an agent reads it. With `since`, the `seq` of an earlier answer or of a `chat.event`, only what changed after it. */\n    read(chat: NodeRef, options?: { since?: number }): Promise<Result<ChatThread>>;\n    /** Wakes the chat. At most 20 messages per chat per hour, past which it answers `limit`. */\n    send(chat: NodeRef, text: string): Promise<Result<void>>;\n};"
-            },
-            {
-                "name": "ProjectInfo",
-                "kind": "interface",
-                "doc": "A project of this machine, as a provider is asked about it.",
-                "code": "export interface ProjectInfo extends ProjectRef {\n    name: string;\n    folder: string;\n}"
             },
             {
                 "name": "SpawnDescription",
@@ -1232,88 +1285,22 @@
                 "code": "export function defineProblemSource(source: { id: string; title: string }): void;"
             },
             {
-                "name": "problems",
-                "kind": "const",
+                "name": "ProjectProblems",
+                "kind": "interface",
                 "doc": "Needs `problemSources.provide`. The problems of a source show with the editor's own and in what an agent reads of the project. The machine keeps them in memory, until the project closes or the extension is turned off, changed or removed.",
-                "code": "export const problems: {\n    /**\n     * Replaces everything this source said about these files; a file with no problems is cleared. At most 200 problems\n     * per file and 500 files per source in a project, past which it answers `limit`.\n     */\n    report(project: ProjectRef, source: string, files: FileProblems[]): Promise<Result<void>>;\n    /** Takes back everything this source said in the project. */\n    clear(project: ProjectRef, source: string): Promise<Result<void>>;\n};"
+                "code": "export interface ProjectProblems {\n    /**\n     * Replaces everything this source said about these files; a file with no problems is cleared. At most 200 problems\n     * per file and 500 files per source in a project, past which it answers `limit`.\n     */\n    report(source: string, files: FileProblems[]): Promise<Result<void>>;\n    /** Takes back everything this source said in the project. */\n    clear(source: string): Promise<Result<void>>;\n}"
             },
             {
-                "name": "FileEntry",
+                "name": "ProjectSettings",
                 "kind": "interface",
-                "doc": null,
-                "code": "export interface FileEntry {\n    path: string;\n    name: string;\n    kind: 'file' | 'directory' | 'symlink' | 'other';\n}"
-            },
-            {
-                "name": "VersionedText",
-                "kind": "interface",
-                "doc": "What a read answers with `{ version: true }`: the contents, and the version a write names to change only this one.",
-                "code": "export interface VersionedText {\n    text: string;\n    version: string;\n}"
-            },
-            {
-                "name": "VersionedBytes",
-                "kind": "interface",
-                "doc": null,
-                "code": "export interface VersionedBytes {\n    bytes: Uint8Array;\n    version: string;\n}"
-            },
-            {
-                "name": "WriteOptions",
-                "kind": "interface",
-                "doc": null,
-                "code": "export interface WriteOptions {\n    /** The version a read answered. The write answers `conflict` once the file is another, or gone, and changes nothing. */\n    version?: string;\n}"
-            },
-            {
-                "name": "WriteBytesOptions",
-                "kind": "interface",
-                "doc": null,
-                "code": "export interface WriteBytesOptions extends WriteOptions {\n    /** Swaps a file that is there, whatever its version. */\n    replace?: boolean;\n}"
-            },
-            {
-                "name": "FindFiles",
-                "kind": "interface",
-                "doc": null,
-                "code": "export interface FindFiles {\n    /** The folder of the project to look under; the project folder by default. */\n    folder?: string;\n    /** Globs, such as `*.md` or `src/**`, of which a path relative to the project folder matches one. */\n    globs?: string[];\n    /** Extensions without the dot, such as `ts` or `d.ts`, of which a file ends in one. One with the dot throws. */\n    extensions?: string[];\n    /** 1000 by default and 5000 at most. */\n    limit?: number;\n}"
-            },
-            {
-                "name": "FoundFiles",
-                "kind": "interface",
-                "doc": null,
-                "code": "export interface FoundFiles {\n    /** Relative to the project folder, with `/` between names. */\n    paths: string[];\n    /** More files matched than `limit`, or the project is larger than Ruimte walks. */\n    truncated: boolean;\n}"
-            },
-            {
-                "name": "FileChange",
-                "kind": "interface",
-                "doc": null,
-                "code": "export interface FileChange {\n    /** What changed under the path a watch follows, relative to the project folder; null when the machine could not name it all. */\n    paths: string[] | null;\n}"
-            },
-            {
-                "name": "files",
-                "kind": "const",
-                "doc": "The folder of a project only, so a path outside it answers `outside-project`, also through a symlink that leads out. Needs `files.read`, and `files.write` to write. Nothing in `.git` or `.ruimte` is read, listed, followed or written, also through a symlink that leads there, which answers `refused`. A write makes a file that is not there with its folders. One read or write carries at most 32 MiB of bytes or 2 MiB of text, past which it answers `limit`.",
-                "code": "export const files: {\n    readText(project: ProjectRef, path: string): Promise<Result<string>>;\n    readText(project: ProjectRef, path: string, options: { version: true }): Promise<Result<VersionedText>>;\n    readBytes(project: ProjectRef, path: string): Promise<Result<Uint8Array>>;\n    readBytes(project: ProjectRef, path: string, options: { version: true }): Promise<Result<VersionedBytes>>;\n    /** Makes the file or writes over the one there. Answers the version it wrote, for the next write. */\n    write(project: ProjectRef, path: string, text: string, options?: WriteOptions): Promise<Result<string>>;\n    /**\n     * Makes a new file of `bytes` and answers the version it wrote. A file that is there answers `exists`, unless `replace`\n     * swaps it or `version` names the one it swaps.\n     */\n    writeBytes(project: ProjectRef, path: string, bytes: Uint8Array, options?: WriteBytesOptions): Promise<Result<string>>;\n    list(project: ProjectRef, folder: string): Promise<Result<FileEntry[]>>;\n    /** The files of the project a person keeps: what git does not ignore, or outside a repository what a walk finds. */\n    find(project: ProjectRef, options?: FindFiles): Promise<Result<FoundFiles>>;\n    /** Calls back when the file or anything under the folder changes, with what changed. Answers how to stop. */\n    watch(project: ProjectRef, path: string, listener: (change: FileChange) => void): Promise<Result<() => void>>;\n};"
-            },
-            {
-                "name": "OpenTerminal",
-                "kind": "interface",
-                "doc": null,
-                "code": "export interface OpenTerminal {\n    project: ProjectRef;\n    /** A profile of this extension, by its id. Without one it is a plain shell. */\n    profile?: string;\n    title?: string;\n    cwd?: string;\n    /** Beside the first of these, on its canvas. Without one the terminal is a view of its own. */\n    near?: NodeRef[];\n}"
-            },
-            {
-                "name": "terminals",
-                "kind": "const",
-                "doc": null,
-                "code": "export const terminals: {\n    /** Needs `terminals.read`. What the terminal shows now. */\n    read(terminal: NodeRef): Promise<Result<string>>;\n    /** Needs `terminals.control`. Opens a terminal and starts it, so `write` reaches it at once. */\n    open(options: OpenTerminal): Promise<Result<NodeRef>>;\n    /**\n     * Needs `terminals.control`. Types `text` as it is, so end a line with `\\n` to run it. Answers `refused` for a terminal this\n     * extension did not open itself, and while an agent in it waits for the person.\n     */\n    write(terminal: NodeRef, text: string): Promise<Result<void>>;\n};"
+                "doc": "What a person chose in the section `defineProjectSettings` of `client/` put in a project's settings. Undefined for a field nobody changed, since its default lives in `client/`.",
+                "code": "export interface ProjectSettings {\n    get<Value extends boolean | string>(key: string): Promise<Result<Value | undefined>>;\n}"
             },
             {
                 "name": "storage",
                 "kind": "const",
                 "doc": "What an extension keeps, named by where it lives. `machine` is this machine's, the keys a client reads and writes with the `machine` scope of `useStorage`. A key of the `computer` scope stays on that computer, out of reach of `server/`. `get` answers undefined for a key never written or deleted. A value is kept as JSON.",
                 "code": "export const storage: {\n    machine: {\n        get<Value>(key: string): Promise<Result<Value | undefined>>;\n        set<Value>(key: string, value: Value): Promise<Result<void>>;\n        delete(key: string): Promise<Result<void>>;\n    };\n};"
-            },
-            {
-                "name": "projectSettings",
-                "kind": "const",
-                "doc": "What a person chose in the section `defineProjectSettings` of `client/` put in a project's settings. Undefined for a field nobody changed, since its default lives in `client/`.",
-                "code": "export const projectSettings: {\n    get<Value extends boolean | string>(project: ProjectRef, key: string): Promise<Result<Value | undefined>>;\n};"
             },
             {
                 "name": "secrets",
@@ -1337,7 +1324,7 @@
                 "name": "machine",
                 "kind": "const",
                 "doc": null,
-                "code": "export const machine: {\n    platform: string;\n    dataFolder: string;\n    /** An action of the machine in a project, such as `launch.start`, within what your manifest asks for. */\n    run<Name extends MachineActionName>(project: ProjectRef, action: Name, input: MachineInput<Name>): Promise<Result<MachineOutput<Name>>>;\n    /**\n     * Needs `machineSources.provide`. Where Ruimte for Linux of this machine's version comes from, for `arch` (this computer's\n     * own without one). Answers `unavailable`, with a reason a person reads, when that version has none to get.\n     */\n    linuxRuntime(options?: { arch?: LinuxArch }): Promise<Result<LinuxRuntime>>;\n};"
+                "code": "export const machine: {\n    platform: string;\n    dataFolder: string;\n    /**\n     * Needs `machineSources.provide`. Where Ruimte for Linux of this machine's version comes from, for `arch` (this computer's\n     * own without one). Answers `unavailable`, with a reason a person reads, when that version has none to get.\n     */\n    linuxRuntime(options?: { arch?: LinuxArch }): Promise<Result<LinuxRuntime>>;\n};"
             },
             {
                 "name": "LanguageServer",
@@ -1395,9 +1382,45 @@
                 "code": "type Answer<Value> = Value | Promise<Value>;"
             },
             {
+                "name": "CallPath",
+                "kind": "type",
+                "doc": null,
+                "code": "type CallPath = { [Area in keyof ProjectApi & string]: `${Area}.${keyof ProjectApi[Area] & string}` }[keyof ProjectApi & string];"
+            },
+            {
+                "name": "CallAt",
+                "kind": "type",
+                "doc": null,
+                "code": "type CallAt<Path extends CallPath> = Path extends `${infer Area extends keyof ProjectApi & string}.${infer Name}`\n    ? ProjectApi[Area][Name & keyof ProjectApi[Area]]\n    : never;"
+            },
+            {
+                "name": "AnswerTo",
+                "kind": "type",
+                "doc": null,
+                "code": "type AnswerTo<Call> = Call extends (...args: infer Args) => Promise<Result<infer Value>> ? (...args: Args) => Answer<Value> : never;"
+            },
+            {
+                "name": "ReshapedAnswers",
+                "kind": "interface",
+                "doc": "The calls whose answer a test writes in another shape than their type.",
+                "code": "interface ReshapedAnswers {\n    /** With `{ version: true }` a plain text answer reads as version `1`. */\n    'files.readText'?(path: string, options?: { version?: boolean }): Answer<string | VersionedText>;\n    /** The bytes of the file; more than 32 MiB answers `limit`. With `{ version: true }` plain bytes read as version `1`. */\n    'files.readBytes'?(path: string, options?: { version?: boolean }): Answer<Uint8Array | VersionedBytes>;\n    /** The version it wrote; `2` without one. */\n    'files.write'?(path: string, text: string, options?: WriteOptions): Answer<string | void>;\n    /** A copy of the bytes as they were handed over, and the version it wrote; `2` without one. More than 32 MiB answers `limit` before it is asked. */\n    'files.writeBytes'?(path: string, bytes: Uint8Array, options?: WriteBytesOptions): Answer<string | void>;\n    /** `signal` aborts once the extension lets go of the call, as the CLI on the machine stops then. */\n    'agents.run'?(prompt: string, options: AgentRunOptions & { signal: AbortSignal }): Answer<{ text: string }>;\n    'canvas.ownNodes'?(options?: { type?: string }): Answer<ExtensionNode[]>;\n    'canvas.createNode'?(type: string, options?: NodePlace & { data?: Json; dataVersion?: number; title?: string }): Answer<NodeRef>;\n    'canvas.update'?(node: NodeRef, patch: NodePatch): Answer<void>;\n}"
+            },
+            {
+                "name": "PlainAnswers",
+                "kind": "type",
+                "doc": null,
+                "code": "type PlainAnswers = { [Path in Exclude<CallPath, keyof ReshapedAnswers | 'files.watch'>]?: AnswerTo<CallAt<Path>> };"
+            },
+            {
+                "name": "TestProjectAnswers",
+                "kind": "interface",
+                "doc": "What a call of the project answers in a test, by its path: `'git.status': () => status`. It gets the arguments the extension gave and returns the value; throw `refusal(code, message)` to answer a failure. The permission, the arguments and the project folder are held first, as in Ruimte. Without an answer here a call answers from the project of the test: its canvases, views, `files`, terminals and chats, whose text is the `text` of their node. What is not in there, such as git, launches or a database, answers `unavailable`.",
+                "code": "export interface TestProjectAnswers extends ReshapedAnswers, PlainAnswers {}"
+            },
+            {
                 "name": "TestNode",
                 "kind": "interface",
-                "doc": "A node of the project a test host starts with. Only `id` is needed: a node is a note on the first view unless it says otherwise.",
+                "doc": "A node of the project a test starts with. Only `id` is needed: a node is a note on the first view unless it says otherwise.",
                 "code": "export interface TestNode {\n    id: string;\n    kind?: string;\n    title?: string;\n    /** What an agent reads of it: a note's text, a terminal's screen or a chat's thread. */\n    text?: string;\n    color?: NodeColor | null;\n    bounds?: { x: number; y: number; width: number; height: number };\n    /** A collapsed group hides it. */\n    hidden?: boolean;\n    /** The id of the view it is on. */\n    view?: string;\n    linkedTo?: string[];\n    /** A chat or a design always has an agent. A terminal has one only with this, which says its CLI runs there. Its `provider` is null unless this names one. */\n    agent?: Partial<AgentInfo>;\n    /** What `useSubagents` reads of a chat. */\n    subagents?: TestSubagent[];\n    path?: string;\n    url?: string;\n    /**\n     * A node of this extension, by the id it gave `defineNode`, with what `useNodeData` reads. `dataVersion` is the version\n     * that stored `data`: below the definition's own, `render` moves it up through `migrate` first, as Ruimte does.\n     */\n    extension?: { type: string; data?: Json; dataVersion?: number };\n}"
             },
             {
@@ -1409,14 +1432,20 @@
             {
                 "name": "TestHostAnswers",
                 "kind": "interface",
-                "doc": "What the machine and the person answer the client in a test. A call that asks the machine gets what it was asked and returns the value; throw `refusal(code, message)` to answer a failure. A call nothing answers is `unavailable`, except where the test host keeps the state itself: the canvas, views, storage, settings, and what an agent reads of a node with `text`.",
-                "code": "export interface TestHostAnswers {\n    /** How the person answers `host.confirm` and the question before `canvas.remove`. Yes by default. */\n    confirm?: boolean | ((options: { title: string; body: string }) => boolean);\n    /** Null, by default, is a dismissed prompt. */\n    prompt?: string | null | ((options: { title: string; placeholder?: string; initial?: string; masked?: boolean }) => string | null);\n    /** The label of the item the person picks, as `label` wrote it. Null, by default, is a dismissed picker. */\n    pick?: string | null | ((options: { title: string; labels: string[] }) => string | null);\n    /** The path of the folder the person picks for `host.pickFolder`; null is a closed picker. Unanswered, it answers `unavailable`, as in a browser. */\n    pickFolder?: string | null;\n    /**\n     * Where the person saves what `host.saveFile` hands the dialog, as a path; null is a canceled dialog. Unanswered, it\n     * answers `unavailable`, as in a browser.\n     */\n    saveFile?: string | null | ((file: { name: string; mime: string; size: number }) => string | null);\n    /** The file the person picks in the dialog of `host.pickFile`; null is a canceled dialog. Unanswered, it answers `unavailable`, as in a browser. */\n    pickFile?: PickedFile | null | ((options: { extensions: string[] }) => PickedFile | null);\n    /**\n     * The bytes of the document Ruimte makes for `host.render`, the PDF, PNG or SVG, or the HTML document in UTF-8, which\n     * the test host does not draw itself, handed the target and options as the extension gave them; throw\n     * `refusal(code, message)` for a render that fails, such as `timeout`. Unanswered, it answers `unavailable`, as in a\n     * browser. The permissions and the project folder are held first, as in Ruimte: a `node`, the `nodes` or a `view` is\n     * looked up in the host, `not-found` when it holds none, and asks what its kind reads, a canvas or `nodes` what each\n     * node on it reads too, and a kind or format that does not render, an SVG of a canvas with a node that is no drawing,\n     * diagram or group, or `nodes` of two canvases answers `unavailable` before this is asked.\n     */\n    render?(target: RenderTarget<unknown>, options: RenderOptions): Answer<Uint8Array>;\n    /**\n     * The person in the print dialog of `host.print`, handed the target and options as the extension gave them: return\n     * once they printed, or throw `refusal('refused', message)` for a dialog they closed, or another code for a print that\n     * fails. Unanswered, it answers `unavailable`, as in a browser. The permissions and the project folder are held first,\n     * as for `render`, and a node or a view of a kind that does not render to a `pdf` answers `unavailable` before this is\n     * asked.\n     */\n    print?(target: RenderTarget<unknown>, options: PrintOptions): Answer<void>;\n    /**\n     * What the clipboard does with a `host.copy`, which takes it by default, as the desktop app does. Throw\n     * `refusal('refused', ...)` for a window without focus or `refusal('unavailable', ...)` for one that cannot hold a format.\n     */\n    copy?(content: string | ClipboardContent): Answer<void>;\n    /** What an overlay closes with, by the id it gave `defineOverlay`. Null, by default, is a dismissed one. */\n    overlays?: Record<string, (params: never) => unknown>;\n    /**\n     * `server/` as `useServer` reaches it: methods that answer, or a test server from `createTestServer`, whose `storage` is\n     * then the `machine` storage of `useStorage`, as on one machine.\n     */\n    server?: Record<string, (...args: never[]) => unknown> | TestServer<unknown>;\n    /** `signal` aborts once the extension lets go of the call, as the CLI on the machine stops then. */\n    'agents.run'?(options: { prompt: string; context?: string[]; provider?: string; signal: AbortSignal }): Answer<{ text: string }>;\n    /**\n     * The pieces of the answer, in order. An async iterable is read piece by piece: a throw after some pieces ends the\n     * stream with that failure, and `signal` aborts once the extension stops the stream, which then ends with `cancelled`.\n     */\n    'agents.stream'?(options: { prompt: string; context?: string[]; provider?: string; signal: AbortSignal }): Answer<string[]> | AsyncIterable<string>;\n    /** A chat node on the canvas in front by default. */\n    'agents.start'?(options: {\n        prompt?: string;\n        provider?: string;\n        title?: string;\n        mode?: AgentMode;\n        near?: NodeRef[];\n        folder?: string;\n        hidden?: boolean;\n    }): Answer<NodeRef>;\n    'chats.list'?(): Answer<ChatSummary[]>;\n    'chats.send'?(chat: NodeRef, text: string): Answer<void>;\n    /** With `{ version: true }` a plain text answer reads as version `1`. */\n    'files.readText'?(path: string, options?: { version: true }): Answer<string | VersionedText>;\n    /** The bytes of the file; more than 32 MiB answers `limit`. With `{ version: true }` plain bytes read as version `1`. */\n    'files.readBytes'?(path: string, options?: { version: true }): Answer<Uint8Array | VersionedBytes>;\n    /** The version it wrote; `2` without one. */\n    'files.write'?(path: string, text: string, options?: WriteOptions): Answer<string | void>;\n    /** A copy of the bytes as they were handed over, and the version it wrote; `2` without one. More than 32 MiB answers `limit` before it is asked. */\n    'files.writeBytes'?(path: string, bytes: Uint8Array, options?: WriteBytesOptions): Answer<string | void>;\n    'files.list'?(folder: string): Answer<FileEntry[]>;\n    'files.find'?(options: FindFiles): Answer<FoundFiles>;\n    'git.status'?(options: { repository?: string }): Answer<GitStatus>;\n    'git.diff'?(options: { path: string; repository?: string; staged?: boolean }): Answer<GitFileDiff>;\n    'git.log'?(options: { repository?: string; limit?: number }): Answer<GitCommit[]>;\n    'database.connections'?(): Answer<{ id: string; name: string }[]>;\n    'database.query'?(connection: DatabaseConnectionRef, sql: string): Answer<{ columns: string[]; rows: DatabaseValue[][]; hasMore: boolean }>;\n    /** What `context.read` answers; by default the `text` of each node it names and of every node on the view it names. */\n    'context.read'?(of: { nodes?: NodeRef[]; view?: ViewRef }): Answer<ContextSource[]>;\n    /** `launches`, `routines`, `artifacts`, `browser` and `devices`, by the action each call is: `launches.start` is `launch.start`. */\n    'machine.run'?: { [Name in MachineActionName]?: (input: MachineInput<Name>, project: ProjectRef) => Answer<MachineOutput<Name>> };\n    'usage.limits'?: ReturnType<typeof useUsageLimits>;\n}"
+                "doc": "What the machine and the person answer the client in a test: the calls of the project by their path, and what the person does in a dialog. The clipboard, storage and settings are the test host's own.",
+                "code": "export interface TestHostAnswers extends TestProjectAnswers {\n    /** How the person answers `host.confirm` and the question before `canvas.remove`. Yes by default. */\n    confirm?: boolean | ((options: { title: string; body: string }) => boolean);\n    /** Null, by default, is a dismissed prompt. */\n    prompt?: string | null | ((options: { title: string; placeholder?: string; initial?: string; masked?: boolean }) => string | null);\n    /** The label of the item the person picks, as `label` wrote it. Null, by default, is a dismissed picker. */\n    pick?: string | null | ((options: { title: string; labels: string[] }) => string | null);\n    /** The path of the folder the person picks for `host.pickFolder`; null is a closed picker. Unanswered, it answers `unavailable`, as in a browser. */\n    pickFolder?: string | null;\n    /**\n     * Where the person saves what `host.saveFile` hands the dialog, as a path; null is a canceled dialog. Unanswered, it\n     * answers `unavailable`, as in a browser.\n     */\n    saveFile?: string | null | ((file: { name: string; mime: string; size: number }) => string | null);\n    /** The file the person picks in the dialog of `host.pickFile`; null is a canceled dialog. Unanswered, it answers `unavailable`, as in a browser. */\n    pickFile?: PickedFile | null | ((options: { extensions: string[] }) => PickedFile | null);\n    /**\n     * The bytes of the document Ruimte makes for `host.render`, the PDF, PNG or SVG, or the HTML document in UTF-8, which\n     * the test host does not draw itself, handed the target and options as the extension gave them; throw\n     * `refusal(code, message)` for a render that fails, such as `timeout`. Unanswered, it answers `unavailable`, as in a\n     * browser. The permissions and the project folder are held first, as in Ruimte: a `node`, the `nodes` or a `view` is\n     * looked up in the host, `not-found` when it holds none, and asks what its kind reads, a canvas or `nodes` what each\n     * node on it reads too, and a kind or format that does not render, an SVG of a canvas with a node that is no drawing,\n     * diagram or group, or `nodes` of two canvases answers `unavailable` before this is asked.\n     */\n    render?(target: RenderTarget<unknown>, options: RenderOptions): Answer<Uint8Array>;\n    /**\n     * The person in the print dialog of `host.print`, handed the target and options as the extension gave them: return\n     * once they printed, or false for a dialog they closed. Throw `refusal(code, message)` for a print that fails. Unanswered, it answers `unavailable`, as in a browser. The permissions and the project folder are held first,\n     * as for `render`, and a node or a view of a kind that does not render to a `pdf` answers `unavailable` before this is\n     * asked.\n     */\n    print?(target: RenderTarget<unknown>, options: PrintOptions): Answer<boolean | void>;\n    /**\n     * What the clipboard does with a `host.copy`, which takes it by default, as the desktop app does. Throw\n     * `refusal('refused', ...)` for a window without focus or `refusal('unavailable', ...)` for one that cannot hold a format.\n     */\n    copy?(content: string | ClipboardContent): Answer<void>;\n    /** What an overlay closes with, by the id it gave `defineOverlay`. Null, by default, is a dismissed one. */\n    overlays?: Record<string, (params: never) => unknown>;\n    /**\n     * `server/` as `useServer` reaches it: methods that answer, or a test server from `createTestServer`, whose `storage` is\n     * then the `machine` storage of `useStorage`, as on one machine.\n     */\n    server?: Record<string, (...args: never[]) => unknown> | TestServer<unknown>;\n    /**\n     * The pieces of the answer, in order. An async iterable is read piece by piece: a throw after some pieces ends the\n     * stream with that failure, and `signal` aborts once the extension stops the stream, which then ends with `cancelled`.\n     */\n    'agents.stream'?(prompt: string, options: AgentRunOptions & { signal: AbortSignal }): Answer<string[]> | AsyncIterable<string>;\n    'usage.limits'?: ReturnType<typeof useUsageLimits>;\n}"
+            },
+            {
+                "name": "TestProjectOptions",
+                "kind": "interface",
+                "doc": "The project of a test, with its views and nodes: one canvas and nothing on it, unless it says otherwise.",
+                "code": "export interface TestProjectOptions {\n    id?: string;\n    name?: string;\n    folder?: string | null;\n    views?: { id: string; kind?: string; name?: string }[];\n    nodes?: TestNode[];\n}"
             },
             {
                 "name": "TestHostOptions",
                 "kind": "interface",
                 "doc": null,
-                "code": "export interface TestHostOptions {\n    /** Over `manifest.json` in the folder the test runs in, such as `{ permissions: {} }` to take every permission away. */\n    manifest?: { id?: string; name?: string; permissions?: Record<string, string>; provides?: Record<string, string[]>; proposed?: string[] };\n    /**\n     * Where the extension came from. `dev-link` by default, as under `ruimte extension dev`; with `installed`, one that uses a\n     * proposed part does not load, and `createTestHost` rejects with what a person reads in Settings.\n     */\n    provenance?: 'dev-link' | 'installed';\n    /** `client/index.ts` by default, loaded afresh for this host. */\n    entry?: string;\n    /** The open project, with its views and nodes; the first view is in front. Null for no open project. */\n    project?: { id?: string; name?: string; folder?: string | null; views?: { id: string; kind?: string; name?: string }[]; nodes?: TestNode[] } | null;\n    /** The ids of the selected nodes. */\n    selection?: string[];\n    machine?: { id: string };\n    theme?: 'light' | 'dark';\n    /** Which `locales/<language>.json` `useLocale` reads, over `en.json`. English by default. */\n    language?: string;\n    /** What a person set, over the defaults of `defineExtensionSettings`. */\n    settings?: Record<string, boolean | string>;\n    storage?: { computer?: Record<string, Json>; project?: Record<string, Json>; machine?: Record<string, Json> };\n    /** What `useProviders` lists. Claude alone by default. */\n    providers?: { id: string; name: string }[];\n    /** What `useCanvasView` reads and `useInView` measures against: 1280 by 800 from the origin at 100%, with no gesture, by default. */\n    canvas?: { visible?: Partial<CanvasArea>; zoom?: number; gesture?: CanvasView['gesture'] };\n    answers?: TestHostAnswers;\n}"
+                "code": "export interface TestHostOptions {\n    /** Over `manifest.json` in the folder the test runs in, such as `{ permissions: {} }` to take every permission away. */\n    manifest?: { id?: string; name?: string; permissions?: Record<string, string>; provides?: Record<string, string[]>; proposed?: string[] };\n    /**\n     * Where the extension came from. `dev-link` by default, as under `ruimte extension dev`; with `installed`, one that uses a\n     * proposed part does not load, and `createTestHost` rejects with what a person reads in Settings.\n     */\n    provenance?: 'dev-link' | 'installed';\n    /** `client/index.ts` by default, loaded afresh for this host. */\n    entry?: string;\n    /** The open project; its first view is in front. Null for no open project. */\n    project?: TestProjectOptions | null;\n    /** The files of the project by their path in its folder: text, or bytes. Without this only `answers` say what a file holds. */\n    files?: Record<string, string | Uint8Array>;\n    /** The ids of the selected nodes. */\n    selection?: string[];\n    machine?: { id: string };\n    theme?: 'light' | 'dark';\n    /** Which `locales/<language>.json` `useLocale` reads, over `en.json`. English by default. */\n    language?: string;\n    /** What a person set, over the defaults of `defineExtensionSettings`. */\n    settings?: Record<string, boolean | string>;\n    storage?: { computer?: Record<string, Json>; project?: Record<string, Json>; machine?: Record<string, Json> };\n    /** What `useProviders` lists. Claude alone by default. */\n    providers?: { id: string; name: string }[];\n    /** What `useCanvasView` reads and `useInView` measures against: 1280 by 800 from the origin at 100%, with no gesture, by default. */\n    canvas?: { visible?: Partial<CanvasArea>; zoom?: number; gesture?: CanvasView['gesture'] };\n    answers?: TestHostAnswers;\n}"
             },
             {
                 "name": "TestSlotShown",
@@ -1475,8 +1504,8 @@
             {
                 "name": "TestServerAnswers",
                 "kind": "interface",
-                "doc": "What the machine answers `server/` in a test. Each answer gets what `server/` asked and returns the value; throw `refusal(code, message)` to answer a failure. A call nothing answers is `unavailable`.",
-                "code": "export interface TestServerAnswers {\n    /** `signal` aborts once `server/` lets go of the call, as the CLI on the machine stops then. */\n    'agents.run'?(options: { prompt: string; context?: string[]; provider?: string; signal: AbortSignal }): Answer<{ text: string }>;\n    /** `near` holds only the first node, as the machine only uses that one. */\n    'agents.start'?(options: {\n        project?: ProjectRef;\n        folder?: string;\n        view?: ViewRef;\n        near?: NodeRef[];\n        prompt?: string;\n        provider?: string;\n        title?: string;\n        mode?: AgentMode;\n        hidden?: boolean;\n    }): Answer<NodeRef>;\n    'chats.list'?(): Answer<ChatSummary[]>;\n    'chats.read'?(chat: NodeRef, options: { since?: number }): Answer<ChatThread>;\n    'chats.send'?(chat: NodeRef, text: string): Answer<void>;\n    'terminals.read'?(terminal: NodeRef): Answer<string>;\n    'machine.run'?: { [Name in MachineActionName]?: (input: MachineInput<Name>, project: ProjectRef) => Answer<MachineOutput<Name>> };\n    /** What `machine.linuxRuntime` answers, with `arch` as `server/` gave it. */\n    'machine.linuxRuntime'?(options: { arch?: LinuxArch }): Answer<LinuxRuntime>;\n}"
+                "doc": "What the machine answers `server/` in a test: the calls of `inProject` by their path, and those of the machine itself.",
+                "code": "export interface TestServerAnswers extends TestProjectAnswers {\n    /** The project of the test alone by default. */\n    'projects.list'?(): Answer<ProjectInfo[]>;\n    /** What `machine.linuxRuntime` answers, with `arch` as `server/` gave it. */\n    'machine.linuxRuntime'?(options: { arch?: LinuxArch }): Answer<LinuxRuntime>;\n}"
             },
             {
                 "name": "TestTerminal",
@@ -1488,13 +1517,13 @@
                 "name": "TestServerOptions",
                 "kind": "interface",
                 "doc": null,
-                "code": "export interface TestServerOptions {\n    /** Over `manifest.json` in the folder the test runs in, such as `{ permissions: {} }` to take every permission away. */\n    manifest?: { id?: string; permissions?: Record<string, string>; provides?: Record<string, string[]>; proposed?: string[] };\n    /**\n     * Where the extension came from. `dev-link` by default, as under `ruimte extension dev`; with `installed`, one that uses a\n     * proposed part does not load, and `createTestServer` rejects with what a person reads in Settings.\n     */\n    provenance?: 'dev-link' | 'installed';\n    /** The project a terminal profile is asked about. */\n    project?: Partial<ProjectInfo>;\n    /** Terminals that are there already, opened by a person unless one says otherwise. */\n    terminals?: (Pick<TestTerminal, 'id'> & Partial<TestTerminal>)[];\n    /** The files of the project `files` reads, by their path in the project folder: text, or bytes. */\n    files?: Record<string, string | Uint8Array>;\n    /** The nodes of this extension's own in the project `canvas.nodes` reads: on the view `view-1`, titled by their type, with null data, unless one says otherwise. */\n    nodes?: (Pick<ExtensionNode, 'id' | 'type'> & Partial<ExtensionNode>)[];\n    /** `server/index.ts` by default. */\n    entry?: string;\n    storage?: Record<string, Json>;\n    secrets?: Record<string, string>;\n    answers?: TestServerAnswers;\n}"
+                "code": "export interface TestServerOptions {\n    /** Over `manifest.json` in the folder the test runs in, such as `{ permissions: {} }` to take every permission away. */\n    manifest?: { id?: string; permissions?: Record<string, string>; provides?: Record<string, string[]>; proposed?: string[] };\n    /**\n     * Where the extension came from. `dev-link` by default, as under `ruimte extension dev`; with `installed`, one that uses a\n     * proposed part does not load, and `createTestServer` rejects with what a person reads in Settings.\n     */\n    provenance?: 'dev-link' | 'installed';\n    /** The one project of the machine. A call in any other answers `not-found`. */\n    project?: TestProjectOptions & { folder?: string };\n    /** Terminals that are there already, opened by a person unless one says otherwise. */\n    terminals?: (Pick<TestTerminal, 'id'> & Partial<TestTerminal>)[];\n    /** The files of the project by their path in its folder: text, or bytes. */\n    files?: Record<string, string | Uint8Array>;\n    /** Nodes of this extension's own beside those of `project`: on its first view, titled by their type, with null data, unless one says otherwise. */\n    nodes?: (Pick<ExtensionNode, 'id' | 'type'> & Partial<ExtensionNode>)[];\n    /** `server/index.ts` by default. */\n    entry?: string;\n    storage?: Record<string, Json>;\n    secrets?: Record<string, string>;\n    answers?: TestServerAnswers;\n}"
             },
             {
                 "name": "TestAsk",
                 "kind": "interface",
                 "doc": "A call of `server/` to the machine, with what it was answered.",
-                "code": "export interface TestAsk {\n    method:\n        | 'agents.run'\n        | 'agents.start'\n        | 'chats.list'\n        | 'chats.read'\n        | 'chats.send'\n        | 'terminals.read'\n        | 'terminals.open'\n        | 'terminals.write'\n        | 'files.readText'\n        | 'files.readBytes'\n        | 'files.write'\n        | 'files.writeBytes'\n        | 'files.list'\n        | 'files.find'\n        | 'files.watch'\n        | 'problems.report'\n        | 'problems.clear'\n        | 'machine.run'\n        | 'machine.linuxRuntime'\n        | 'canvas.nodes'\n        | 'canvas.update'\n        | 'languageServers.add';\n    args: Json[];\n    result: Result<unknown>;\n}"
+                "code": "export interface TestAsk {\n    /** Its path, such as `canvas.createNote`, `problems.report` or `projects.list`. */\n    method: CallPath | 'problems.report' | 'problems.clear' | 'projects.list' | 'languageServers.add' | 'machine.linuxRuntime';\n    /** The project a call of `inProject` was in, null for one of the machine itself. */\n    project: ProjectRef | null;\n    args: Json[];\n    result: Result<unknown>;\n}"
             },
             {
                 "name": "Method",
@@ -1506,7 +1535,7 @@
                 "name": "TestServer",
                 "kind": "interface",
                 "doc": null,
-                "code": "export interface TestServer<Api> {\n    /** Calls a method of `server/index.ts` as the client does: its arguments and answer cross as JSON, a throw answers `failed`. */\n    call<Name extends keyof Api & string>(method: Name, ...args: Parameters<Method<Api, Name>>): ReturnType<Method<Api, Name>>;\n    /** What `storage.machine` and `secrets` hold now, changed in place. */\n    storage: Record<string, Json>;\n    secrets: Record<string, string>;\n    /** A clock of its own, from 0: `advance('5m')` runs every `schedule` task that falls due on the way, in order, and waits for each. */\n    clock: { now(): number; advance(duration: string | number): Promise<void> };\n    /** Hands a machine event to `onEvent`, if the manifest has its permission, as the machine would. */\n    fire<Name extends keyof ServerEvents>(name: Name, payload: ServerEvents[Name]): void;\n    /** What `emit` said, in order. An `emit` without a payload has none here either, as it crosses to a client. */\n    emitted: { name: string; payload?: Json }[];\n    /** What `server/` asked the machine, in order. */\n    asked: TestAsk[];\n    /** What `languageServers.add` added. */\n    languageServers: LanguageServer[];\n    /** What `log` wrote, and every refusal, as `ruimte extension dev` prints it. */\n    logs: string[];\n    /** The terminals of the machine: those the options gave, and each one `terminals.open` opened, with what was typed into it. */\n    terminals: TestTerminal[];\n    /** A terminal profile `defineTerminalProfile` named, asked as the machine asks it. Throws for one it did not define. */\n    profile(id: string): {\n        title: string;\n        icon?: string;\n        available(project?: Partial<ProjectInfo>): Promise<boolean>;\n        spawn(context?: { project?: Partial<ProjectInfo>; cwd?: string }): Promise<SpawnDescription>;\n    };\n    /**\n     * A launch source `defineLaunchSource` named, asked as the machine asks it. `list` reads its launches and has the source\n     * tell when they change, as the machine does; `changes` counts how often it said so, and `stop` has it stop telling, as\n     * when the project closes. A launch the machine would not take is left out, with the reason in `logs`. Throws for a\n     * source it did not define.\n     */\n    launchSource(id: string): {\n        title: string;\n        list(project?: Partial<ProjectInfo>): Promise<LaunchDescription[]>;\n        stop(project?: Partial<ProjectInfo>): Promise<void>;\n        readonly changes: number;\n    };\n    /**\n     * A machine source `defineMachineSource` named, asked as the machine asks it. `list` reads its places, and one the\n     * machine would not take is left out, with the reason in `logs`. `start` asks what starts a machine in a place by its\n     * id, as the machine does before it holds the start for a person's approval: it answers the description and the lines\n     * the source reported, runs nothing, and aborts the signal the source was handed once `signal` aborts. It rejects\n     * for a description the machine would not take. Throws for a source it did not define.\n     */\n    machineSource(id: string): {\n        title: string;\n        list(project?: Partial<ProjectInfo>): Promise<MachineCandidate[]>;\n        start(candidate: string, options?: { project?: Partial<ProjectInfo>; signal?: AbortSignal }): Promise<{ start: MachineStart; reports: string[] }>;\n    };\n    /**\n     * A reference `defineReference` of `server/` named, asked as the machine asks it for `#` in a chat. `list` leaves\n     * out a thing the machine would not take, with the reason in `logs`, and `read` answers the text that goes in the\n     * prompt. Throws for a reference it did not define.\n     */\n    reference(id: string): {\n        title: string;\n        list(project?: Partial<ProjectInfo>): Promise<ReferenceItem[]>;\n        read(item: ReferenceItem, project?: Partial<ProjectInfo>): Promise<string>;\n    };\n    /** A command `defineSlashCommand` of `server/` named, run as the machine runs it for `/` in a chat. Throws for one it did not define. */\n    slashCommand(name: string): { description: string; run(args?: string, project?: Partial<ProjectInfo>): Promise<string> };\n    /**\n     * An agent `defineAgentProvider` described, as the machine takes it: the kind it goes by among the providers, its name,\n     * the program Ruimte starts for a chat and the models the picker offers first. Nothing starts here. One whose\n     * description the machine does not take is not here, with the reason in `logs`. Rejects for an agent it did not define.\n     */\n    agentProvider(id: string): Promise<{ kind: string; name: string; protocol: 'acp'; spawn: SpawnDescription; models: { id: string; name: string }[] }>;\n    /**\n     * A UI source `defineUiSource` named, read as the machine reads it for a block. `name` is what a block writes as\n     * `source`, and `description` and `parameters` are what an agent is told. `read` hands over the arguments and the\n     * project, and rejects for an answer the machine would not hand a block: one over 32 KB, or a throw. A source whose\n     * description or parameters the machine does not take is not here, with the reason in `logs`. Throws for a source\n     * it did not define.\n     */\n    uiSource(id: string): {\n        name: string;\n        description: string;\n        parameters?: object;\n        read(args?: Record<string, Json>, project?: Partial<ProjectInfo>): Promise<Json>;\n    };\n    /**\n     * A notification channel `defineNotificationChannel` named, handed a notification as the machine hands it one. What\n     * you leave out is filled in: a wait in `project` for the node `node-1`. Answers whether the channel delivered; a throw\n     * of the channel answers false with its reason in `logs`, as the machine writes it to the extension's log. When\n     * Ruimte tells a channel is the machine's to decide, so nothing here waits. Throws for a channel it did not define.\n     */\n    notificationChannel(id: string): { title: string; deliver(notification?: Partial<Notification>): Promise<boolean> };\n    /** What the problem sources hold now, as `problems.report` and `problems.clear` left it: per source, the files with problems. */\n    problems: { source: string; files: FileProblems[] }[];\n    /**\n     * The files of the project, by path, which a write of `server/` changes too. `writeFile` changes one as a person would, or\n     * removes it with null, and tells every `files.watch` that follows it.\n     */\n    files: Record<string, string | Uint8Array>;\n    writeFile(path: string, contents: string | Uint8Array | null): void;\n    /** The nodes of this extension's own in the project, as `canvas.update` left them. */\n    nodes: ExtensionNode[];\n    /** Runs every `onDispose` listener, as a stop of the process does, and settles once all did. */\n    dispose(): Promise<void>;\n    /** A person choosing a field of `defineProjectSettings` in the settings of a project, the test's own unless it names another. */\n    setProjectSetting(key: string, value: boolean | string, project?: { id?: string }): void;\n    /** An agent's call of a tool `defineAgentTool` named, by the id it gave, answered in text; in the test's own project unless it names another. */\n    tool(id: string): { run(input?: object, context?: { caller?: NodeRef; project?: { id?: string; name?: string; folder?: string } }): Promise<string> };\n    /** What an agent reads of a node of this type along a line. */\n    nodeContext(nodeType: string, data: Json): Promise<{ text: string }[]>;\n}"
+                "code": "export interface TestServer<Api> {\n    /** Calls a method of `server/index.ts` as the client does: its arguments and answer cross as JSON, a throw answers `failed`. */\n    call<Name extends keyof Api & string>(method: Name, ...args: Parameters<Method<Api, Name>>): ReturnType<Method<Api, Name>>;\n    /** What `storage.machine` and `secrets` hold now, changed in place. */\n    storage: Record<string, Json>;\n    secrets: Record<string, string>;\n    /** A clock of its own, from 0: `advance('5m')` runs every `schedule` task that falls due on the way, in order, and waits for each. */\n    clock: { now(): number; advance(duration: string | number): Promise<void> };\n    /** Hands a machine event to `onEvent`, if the manifest has its permission, as the machine would. */\n    fire<Name extends keyof ServerEvents>(name: Name, payload: ServerEvents[Name]): void;\n    /** What `emit` said, in order. An `emit` without a payload has none here either, as it crosses to a client. */\n    emitted: { name: string; payload?: Json }[];\n    /** What `server/` asked the machine, in order. */\n    asked: TestAsk[];\n    /** What `languageServers.add` added. */\n    languageServers: LanguageServer[];\n    /** What `log` wrote, and every refusal, as `ruimte extension dev` prints it. */\n    logs: string[];\n    /** The terminals of the machine: those the options gave, and each one `terminals.open` opened, with what was typed into it. */\n    terminals: TestTerminal[];\n    /** A terminal profile `defineTerminalProfile` named, asked as the machine asks it. Throws for one it did not define. */\n    profile(id: string): {\n        title: string;\n        icon?: string;\n        available(project?: Partial<ProjectInfo>): Promise<boolean>;\n        spawn(context?: { project?: Partial<ProjectInfo>; cwd?: string }): Promise<SpawnDescription>;\n    };\n    /**\n     * A launch source `defineLaunchSource` named, asked as the machine asks it. `list` reads its launches and has the source\n     * tell when they change, as the machine does; `changes` counts how often it said so, and `stop` has it stop telling, as\n     * when the project closes. A launch the machine would not take is left out, with the reason in `logs`. Throws for a\n     * source it did not define.\n     */\n    launchSource(id: string): {\n        title: string;\n        list(project?: Partial<ProjectInfo>): Promise<LaunchDescription[]>;\n        stop(project?: Partial<ProjectInfo>): Promise<void>;\n        readonly changes: number;\n    };\n    /**\n     * A machine source `defineMachineSource` named, asked as the machine asks it. `list` reads its places, and one the\n     * machine would not take is left out, with the reason in `logs`. `start` asks what starts a machine in a place by its\n     * id, as the machine does before it holds the start for a person's approval: it answers the description and the lines\n     * the source reported, runs nothing, and aborts the signal the source was handed once `signal` aborts. It rejects\n     * for a description the machine would not take. Throws for a source it did not define.\n     */\n    machineSource(id: string): {\n        title: string;\n        list(project?: Partial<ProjectInfo>): Promise<MachineCandidate[]>;\n        start(candidate: string, options?: { project?: Partial<ProjectInfo>; signal?: AbortSignal }): Promise<{ start: MachineStart; reports: string[] }>;\n    };\n    /**\n     * A reference `defineReference` of `server/` named, asked as the machine asks it for `#` in a chat. `list` leaves\n     * out a thing the machine would not take, with the reason in `logs`, and `read` answers the text that goes in the\n     * prompt. Throws for a reference it did not define.\n     */\n    reference(id: string): {\n        title: string;\n        list(project?: Partial<ProjectInfo>): Promise<ReferenceItem[]>;\n        read(item: ReferenceItem, project?: Partial<ProjectInfo>): Promise<string>;\n    };\n    /** A command `defineSlashCommand` of `server/` named, run as the machine runs it for `/` in a chat. Throws for one it did not define. */\n    slashCommand(name: string): { description: string; run(args?: string, project?: Partial<ProjectInfo>): Promise<string> };\n    /**\n     * An agent `defineAgentProvider` described, as the machine takes it: the kind it goes by among the providers, its name,\n     * the program Ruimte starts for a chat and the models the picker offers first. Nothing starts here. One whose\n     * description the machine does not take is not here, with the reason in `logs`. Rejects for an agent it did not define.\n     */\n    agentProvider(id: string): Promise<{ kind: string; name: string; protocol: 'acp'; spawn: SpawnDescription; models: { id: string; name: string }[] }>;\n    /**\n     * A UI source `defineUiSource` named, read as the machine reads it for a block. `name` is what a block writes as\n     * `source`, and `description` and `parameters` are what an agent is told. `read` hands over the arguments and the\n     * project, and rejects for an answer the machine would not hand a block: one over 32 KB, or a throw. A source whose\n     * description or parameters the machine does not take is not here, with the reason in `logs`. Throws for a source\n     * it did not define.\n     */\n    uiSource(id: string): {\n        name: string;\n        description: string;\n        parameters?: object;\n        read(args?: Record<string, Json>, project?: Partial<ProjectInfo>): Promise<Json>;\n    };\n    /**\n     * A notification channel `defineNotificationChannel` named, handed a notification as the machine hands it one. What\n     * you leave out is filled in: a wait in `project` for the node `node-1`. Answers whether the channel delivered; a throw\n     * of the channel answers false with its reason in `logs`, as the machine writes it to the extension's log. When\n     * Ruimte tells a channel is the machine's to decide, so nothing here waits. Throws for a channel it did not define.\n     */\n    notificationChannel(id: string): { title: string; deliver(notification?: Partial<Notification>): Promise<boolean> };\n    /** What the problem sources hold now, as `problems.report` and `problems.clear` left it: per source, the files with problems. */\n    problems: { source: string; files: FileProblems[] }[];\n    /**\n     * The files of the project, by path, which a write of `server/` changes too. `writeFile` changes one as a person would, or\n     * removes it with null, and tells every `files.watch` that follows it.\n     */\n    files: Record<string, string | Uint8Array>;\n    writeFile(path: string, contents: string | Uint8Array | null): void;\n    /** The nodes of this extension's own in the project, as they are now. */\n    readonly nodes: ExtensionNode[];\n    canvas: {\n        /** Every node on every canvas of the project. */\n        nodes(): NodeInfo[];\n        /** Each note the extension made, in order. */\n        notes(): { id: string; title: string; text: string; color: string | null }[];\n        /** Each line between two nodes, in order. */\n        links(): { from: string; to: string }[];\n    };\n    views(): { id: string; kind: string; name: string }[];\n    /** Runs every `onDispose` listener, as a stop of the process does, and settles once all did. */\n    dispose(): Promise<void>;\n    /** A person choosing a field of `defineProjectSettings` in the settings of a project, the test's own unless it names another. */\n    setProjectSetting(key: string, value: boolean | string, project?: { id?: string }): void;\n    /** An agent's call of a tool `defineAgentTool` named, by the id it gave, answered in text; in the test's own project unless it names another. */\n    tool(id: string): { run(input?: object, context?: { caller?: NodeRef; project?: { id?: string; name?: string; folder?: string } }): Promise<string> };\n    /** What an agent reads of a node of this type along a line. */\n    nodeContext(nodeType: string, data: Json): Promise<{ text: string }[]>;\n}"
             },
             {
                 "name": "createTestServer",

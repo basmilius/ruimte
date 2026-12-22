@@ -9,6 +9,8 @@ import type { ReferenceModule } from '@/lib/docs/reference';
 const MODULES = reference as ReferenceModule[];
 
 const INTROS: Readonly<Record<string, string>> = {
+    project:
+        'What `client/` and `server/` do in a project, the same on both sides. `@ruimte/extension/client` and `@ruimte/extension/server` both export these types, so import them from the part you write. `ProjectApi` lists the areas and `ProjectEvents` the events.',
     client: 'What `client/` imports. It runs in the page of every client that loads the extension.',
     server: 'What `server/` imports. It runs as one process on the machine, started on the first call.',
     ui: 'The components of Ruimte that API 1 promises, from ADE CORE. Optional: any other React library works too.',
@@ -18,6 +20,11 @@ const INTROS: Readonly<Record<string, string>> = {
     testing: 'What a test imports under `ruimte extension test`: a test host for the client, a test server and a page to draw in.'
 };
 
+/* The project API is no module of its own: both parts export it. */
+function titleOf(module: string): string {
+    return module === 'project' ? 'The project API' : `@ruimte/extension/${module}`;
+}
+
 export const dynamicParams = false;
 
 export function generateStaticParams() {
@@ -25,7 +32,7 @@ export function generateStaticParams() {
 }
 
 export async function generateMetadata({ params }: { params: Promise<{ module: string }> }): Promise<Metadata> {
-    return { title: `@ruimte/extension/${(await params).module}` };
+    return { title: titleOf((await params).module) };
 }
 
 export default async function ReferencePage({ params }: { params: Promise<{ module: string }> }) {
@@ -38,7 +45,7 @@ export default async function ReferencePage({ params }: { params: Promise<{ modu
 
     return (
         <>
-            <h1>@ruimte/extension/{module}</h1>
+            <h1>{titleOf(module)}</h1>
             <p className="lead">
                 <InlineDoc text={INTROS[module] ?? ''} />
             </p>

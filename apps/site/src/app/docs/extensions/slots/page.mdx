@@ -145,9 +145,8 @@ defineTemplate({
     title: 'Review setup',
     icon: 'list-checks',
     create: async ({ at }) => {
-        const note = await canvas.createNote({
-            title: 'Review',
-            text: 'What to check'
+        const note = await canvas.createNote('What to check', {
+            title: 'Review'
         });
 
         if (note.ok) {

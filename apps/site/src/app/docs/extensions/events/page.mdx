@@ -55,16 +55,34 @@ onEvent('chat.turnFinished', ({ chat }) => {
 
 | Event | Tells | When |
 | --- | --- | --- |
-| `node.added` | `node` | A node appears on the canvas |
-| `node.removed` | `node` | A node leaves the canvas |
-| `node.changed` | `node` | Anything of a node changes: its place, size, title or data |
-| `selection.changed` | `nodes` | The selection changes |
-| `view.changed` | `view`, null while no view is in front | Another view comes in front |
-| `project.opened` | `project`, with its `id`, `name` and `folder` | The window opens a project |
-| `agent.status` | `node`, `status` | An agent's status changes |
-| `chat.turnFinished` | `chat` | An AI chat finishes a turn |
+Both parts of an extension hear these. The client hears the project in front. The [server part](/docs/extensions/server#events) hears every project of the machine, also with no window open, and each event there names its `project`.
 
-Each names what it is about by a ref, `{ id }`, which every call that takes a node, chat or view takes as it is. `project.opened` tells the same `project` as the event of that name in the server part. `agent.status` needs `agents.status` and `chat.turnFinished` needs `chats.read`; without it you hear nothing of it, and the terminal of `ruimte extension dev` says why. The others tell what is on screen and need none, but a node in them carries its `agent` only with `agents.status`. These happen in the window. To follow the machine while no window is open, use `onEvent` in the [server part](/docs/extensions/server#events).
+| Event | Tells | When | Permission |
+| --- | --- | --- | --- |
+| `node.added` | `node` | A node appears on a canvas | `context.read` in the server part |
+| `node.changed` | `node` | Anything of a node changes: its place, size, title or data | `context.read` in the server part |
+| `node.removed` | `node` | A node leaves its canvas | `context.read` in the server part |
+| `view.added` | `view` | A view appears in the sidebar | `context.read` in the server part |
+| `view.changed` | `view` | A view gets another name | `context.read` in the server part |
+| `view.removed` | `view` | A view is gone | `context.read` in the server part |
+| `agent.status` | `node`, `status` | The agent in a chat or terminal changes what it is doing | `agents.status` |
+| `chat.turnFinished` | `chat` | An AI chat finishes a turn | `chats.read` |
+| `chat.event` | `chat`, `seq`, `change`, `item` | Something new in a chat's thread. `change` is `item`, `text`, `info` or `reset` | `chats.read` |
+| `launch.status` | `launch`, `state`, `exitCode` | A launch starts, comes up, is being stopped or ends | `launches.read` |
+| `routine.finished` | `routine`, `runId`, `state` | A run of a routine ends, `done` or `failed` | `routines.read` |
+| `artifact.published` | `artifact`, `version` | A new version lands in Output | `artifacts.read` |
+| `git.changed` | `paths`, or null when Ruimte could not name them all | The working tree or the state of git changes, while the project is open | `git.read` |
+| `project.opened` | `project`, with its `id`, `name` and `folder` | The window goes to a project, or in the server part its first client opens it | `projects.read` in the server part |
+| `project.closed` | `project` | The window leaves a project, or in the server part its last client closes it | `projects.read` in the server part |
+
+Two more are the window's own:
+
+| Event | Tells | When |
+| --- | --- | --- |
+| `selection.changed` | `nodes` | The selection on the canvas changes |
+| `view.opened` | `view`, null while no view is in front | Another view comes in front |
+
+Each names what it is about by a ref, `{ id }`, which every call that takes a node, chat or view takes as it is. Without the permission of an event you hear nothing of it, and the terminal of `ruimte extension dev` says why. In the client the events of nodes and views tell what is on screen and need none, but a node carries its `agent` only with `agents.status`.
 
 ## Between your parts
 

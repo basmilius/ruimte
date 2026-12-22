@@ -130,6 +130,7 @@ export const SECTIONS: readonly NavigationSection[] = [
             {
                 title: 'Reference',
                 pages: [
+                    { title: 'The project API', href: '/docs/extensions/reference/project' },
                     { title: '@ruimte/extension/client', href: '/docs/extensions/reference/client' },
                     { title: '@ruimte/extension/server', href: '/docs/extensions/reference/server' },
                     { title: '@ruimte/extension/ui', href: '/docs/extensions/reference/ui' },

@@ -14,6 +14,25 @@ This is the shape API 1 is meant to keep. An extension from an earlier preview h
 
 - `api` in the manifest is a major and a minor, such as `"1.0"`. An extension installs and loads when its major is Ruimte's and its minor is at most Ruimte's, so an older Ruimte refuses one that needs a newer call, with a reason. A bare `1` no longer installs, links or loads. See [The API version](/docs/extensions/manifest#the-api-version).
 
+### One set of calls for a project
+
+- What an extension does in a project is the same on both sides: `files`, `git`, `canvas`, `views`, `chats`, `agents`, `launches`, `routines`, `artifacts`, `terminals`, `browser`, `devices`, `database` and `context`, with the same arguments, answers and permissions. In the client each is an import for the project in front. In the server part, `inProject(project)` answers them. See [The project and the machine](/docs/extensions/machine).
+- That gives the server part `git`, `database`, `context`, `views` and every node on a canvas, also with no window open.
+- `inProject(project)` takes the place of `machine.run` and of the project as an argument: `machine.run(project, 'launch.start', { launch })` is `inProject(project).launches.start(launch)`, and `files.readText(project, path)` is `inProject(project).files.readText(path)`. `problems` and `projectSettings` moved there too.
+- `projects.list()` in the server part answers the open projects, with `projects.read`.
+- Every call takes what it is about first, then what it needs, then its options. `launches.start(launch)`, `launches.edit(launch, { name })`, `chats.inspect(chat)`, `browser.navigate(node, url)`, `devices.tap(node, { x, y })`, `artifacts.publish(files, { key })`, `agents.run(prompt, { context })`, `agents.stream(prompt, { signal })`, `canvas.createNote(text, { title })` and `git.diff(path, { staged })` took one object before.
+- `launches.list`, `routines.list`, `artifacts.list` and `devices.list` answer the list itself.
+- `canvas.nodes` reads every node of the project with `context.read`, on both sides. `canvas.ownNodes` reads the nodes of your own types with their data.
+- `canvas.remove` and `host.print` answer `true`, or `false` when the person kept the nodes or closed the dialog. Both answered `refused`.
+- `database.connections` answers the connections of the project also before a person opened a database view.
+
+### One set of events
+
+- Both sides hear the same events with the same names and payloads. In the server part each also names its `project`. See [the events](/docs/extensions/events#the-events).
+- `agent.status` takes the place of `chat.status` and `session.status` in the server part.
+- `view.opened` is the view in front, which was `view.changed`. `view.changed` now says a view got another name, beside `view.added` and `view.removed`.
+- `routine.finished`, `artifact.published` and `git.changed` are new. The client also hears `chat.event`, `launch.status` and `project.closed`, and the server part `chat.turnFinished` and the events of nodes and views, with `context.read`.
+
 ### Results
 
 - Every call that can fail for a reason outside your code answers a `Result`. New to that are `storage`, `secrets` and `projectSettings` on both sides, and `host.copy` with plain text, `host.pickFolder` and `files.open` in `client/`.
@@ -22,8 +41,8 @@ This is the shape API 1 is meant to keep. An extension from an earlier preview h
 
 ### Refs
 
-- A chat, node, view, launch, routine or piece of Output goes by a ref, `{ id }`, in every call, answer and event. `chats.read(chat)`, `useChat(chat)`, `useNode(node)` and `<Chat chat={chat} />` take the ref `agents.start` answers. The machine actions take `{ launch: { id } }`, `{ routine: { id } }` and `{ artifact: { id } }`.
-- An event names what it is about by a ref: `node.removed`, `agent.status` and `session.status` tell `node`, `view.changed` tells `view` or null, `chat.turnFinished`, `chat.status` and `chat.event` tell `chat`, and `launch.status` tells `launch`.
+- A chat, node, view, launch, routine or piece of Output goes by a ref, `{ id }`, in every call, answer and event. `chats.read(chat)`, `useChat(chat)`, `useNode(node)` and `<Chat chat={chat} />` take the ref `agents.start` answers.
+- An event names what it is about by a ref: `node.removed` and `agent.status` tell `node`, `view.opened` tells `view` or null, `chat.turnFinished` and `chat.event` tell `chat`, and `launch.status` tells `launch`.
 - `useProject` answers the `folder` too, null for Chats. `useActiveView` answers null while no view is open.
 - `run` of `defineAgentTool` gets `{ caller, project }`: `caller` is the agent's node as a ref, and `project` the project it works in, with its `id`, `name` and `folder`.
 - `browser.navigate`, `back`, `forward` and `reload` answer `{ node }`. Read where the page stands with `browser.inspect`.
@@ -46,7 +65,7 @@ This is the shape API 1 is meant to keep. An extension from an earlier preview h
 
 ### Permissions
 
-- What an agent is doing takes `agents.status` everywhere: the `agent` of a node, the `status` of a chat, and the events `agent.status`, `chat.status` and `session.status`.
+- What an agent is doing takes `agents.status` everywhere: the `agent` of a node, the `status` of a chat, and the event `agent.status`.
 - `useChat` and the event `chat.turnFinished` need `chats.read`.
 - `browser.read` and `devices.read` are new, for the calls that only look. `browser.control` and `devices.control` keep the ones that drive.
 - `terminals.control` takes the place of `terminals.write`, and `terminals.open` needs it instead of `canvas.write`.
@@ -54,7 +73,7 @@ This is the shape API 1 is meant to keep. An extension from an earlier preview h
 
 ### The server part
 
-- `canvas.nodes` and `canvas.update` read and change the nodes of your own types, also with no window open. See [Your nodes without a window](/docs/extensions/server#your-nodes-without-a-window).
+- `canvas.ownNodes` and `canvas.update` read and change the nodes of your own types, also with no window open. See [Your nodes without a window](/docs/extensions/server#your-nodes-without-a-window).
 - `chat.event` says what changed, as `{ chat, seq, change, item }`. `chats.read` takes `{ since }` and answers `{ text, seq, whole }` on both sides.
 - `serverEvents<Events>()` types what `server/` says on both sides, `onServerEvent` hears it outside a component, and `useServer({ reloadOn })` asks again once one of those events comes.
 - `onDispose` runs once Ruimte lets go of your extension, on both sides.
@@ -70,7 +89,9 @@ This is the shape API 1 is meant to keep. An extension from an earlier preview h
 ### Tests
 
 - `createTestHost` takes `provenance: 'installed'`, as `createTestServer` does, and rejects an extension that uses a proposed part.
-- `files` of the test server takes bytes, `nodes` holds what `canvas.nodes` reads, and both hosts have `dispose()`.
+- `answers` of both hosts names a call by its path and gets the arguments your extension gave: `'launches.start': (launch) => ...`, where it was `answers['machine.run']`.
+- Without an answer, both hosts answer from the project you seed: its canvases, views, files, terminals and chats. `createTestHost` takes `files` too.
+- `files` of the test server takes bytes, `nodes` holds what `canvas.ownNodes` reads, and both hosts have `dispose()`.
 - An answer under `chats.read` gets the ref and answers `{ text, seq, whole }`. One for a screenshot gives `png`.
 
 ### What to change
@@ -78,6 +99,8 @@ This is the shape API 1 is meant to keep. An extension from an earlier preview h
 1. Set `"api": "1.0"` and rename the permissions the refusal names. Add `agents.status`, `chats.read`, `browser.read` or `devices.read` where you read those.
 2. Build against the new types and follow the errors: a ref where you handed an id, `.value` or `unwrap` where you read an answer, a scope for `storage` and `useStorage`, and `await` for every write of `canvas`, `views.createCanvas`, `views.rename`, `files.watch` and `files.open`.
 3. In `defineAgentTool`, read `caller.id` where you read `caller`.
+4. In the server part, put `inProject(project)` before each call that named its project, and follow `agent.status` where you followed `chat.status` or `session.status`. A module that followed `view.changed` for the view in front follows `view.opened`.
+5. Read the `value` of `canvas.remove` and `host.print` where you read the code `refused`.
 
 ## 1.0, preview, an export menu, a progress toast and a saved file shown (December 2026)
 

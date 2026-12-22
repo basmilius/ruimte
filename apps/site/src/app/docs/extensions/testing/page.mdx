@@ -108,14 +108,12 @@ const host = await createTestHost({
 
 `FileDocument` draws the text `answers['files.readText']` gives for its path, as plain text in an `article` named after the path. Only Ruimte draws the document; a test reads its text. It needs `files.read` and throws without it, as in Ruimte.
 
-`answers.print` is the person at the print dialog of `host.print`. Return to print, or throw `refusal('refused', message)` for a dialog they closed. The test host asks the same permissions as for `render` first, and a node or view of a kind that does not render to PDF answers `unavailable`. Without it, `print` answers `unavailable`, as in a browser:
+`answers.print` is the person at the print dialog of `host.print`. Return to print, or return `false` for a dialog they closed. The test host asks the same permissions as for `render` first, and a node or view of a kind that does not render to PDF answers `unavailable`. Without it, `print` answers `unavailable`, as in a browser:
 
 ```ts
 const host = await createTestHost({
     answers: {
-        print: () => {
-            throw refusal('refused', 'The print was canceled');
-        }
+        print: () => false
     }
 });
 ```
@@ -132,7 +130,20 @@ const host = await createTestHost({
 });
 ```
 
-A call that asks the machine, such as `git.log`, answers what you put under its name in `answers`. `launches`, `routines`, `artifacts`, `browser` and `devices` answer under `answers['machine.run']`, by the action each call is: `launches.start` is `launch.start`. Throw `refusal(code, message)` to answer a failure. A call nothing answers is `unavailable`, so a test never passes on a value it did not choose.
+A call of the project answers what you put under its name in `answers`, such as `'git.log'` or `'launches.start'`. The answer gets the arguments your extension gave and returns the value. Throw `refusal(code, message)` to answer a failure. `createTestServer` takes the same names:
+
+```ts
+const host = await createTestHost({
+    answers: {
+        'launches.start': ({ id }) => ({
+            id,
+            name: 'Web'
+        })
+    }
+});
+```
+
+Without an answer, the calls of the canvas, views, files, terminals and chats work on the project you seeded, in the test host and the test server alike. Give the files under `files`, by path. What is not in there, such as git, launches or a database, answers `unavailable`, so a test never passes on a value it did not choose. The permission and the arguments are checked first either way.
 
 `createTestHost` throws for an option or an answer it does not know, so a misspelled name fails the test at once instead of leaving a call unanswered.
 
@@ -141,7 +152,7 @@ A call that asks the machine, such as `git.log`, answers what you put under its 
 ```ts
 const host = await createTestHost({
     answers: {
-        'agents.stream': async function* ({ signal }) {
+        'agents.stream': async function* (prompt, { signal }) {
             yield 'First';
             await new Promise((resolve) => signal.addEventListener('abort', resolve));
         }
@@ -218,7 +229,7 @@ test('pokes a chat at most 20 times an hour', async () => {
 });
 ```
 
-Storage and secrets live in memory, `clock.advance('5m')` runs every `schedule` that falls due, and `fire` hands a machine event to `onEvent` only with its permission. `machine.run` checks its input as the machine does and throws for one of the wrong shape. `machine.dataFolder` is a fresh folder of each test server's own, removed once the tests are done. `emitted` lists what `emit` said; an `emit` without a payload has none there, as a client hears it.
+Storage and secrets live in memory, `clock.advance('5m')` runs every `schedule` that falls due, and `fire` hands a machine event to `onEvent` only with its permission. A call checks its arguments as the machine does and throws for one of the wrong shape. `machine.dataFolder` is a fresh folder of each test server's own, removed once the tests are done. `emitted` lists what `emit` said; an `emit` without a payload has none there, as a client hears it.
 
 A test server opens terminals itself. `terminals` lists each one with the profile it runs, what that profile's `spawn` described and what `terminals.write` typed into it. Give `terminals` in the options for one a person opened, which refuses a write, and set `needsYou` on one for an agent that waits. `profile(id)` asks a terminal profile what the machine asks it:
 
@@ -236,7 +247,7 @@ expect(await machine.profile('service-shell').spawn()).toMatchObject({
 });
 ```
 
-Give the project's files under `files`, by path, as text or as a `Uint8Array`. Every call of `files` reads them, a write of the server part changes them, and `writeFile(path, contents)` changes one as a person would and tells every watch that follows it which path changed. A file's version starts at `1` and moves with every write, so a write against an old version answers `changed`. `launchSource(id)` asks a launch source what the machine asks it, and `problems` holds what the problem sources reported:
+Give the project's files under `files`, by path, as text or as a `Uint8Array`. Every call of `files` reads them, a write of the server part changes them, and `writeFile(path, contents)` changes one as a person would and tells every watch that follows it which path changed. A file's version starts at `1` and moves with every write, so a write against an old version answers `conflict`. `launchSource(id)` asks a launch source what the machine asks it, and `problems` holds what the problem sources reported:
 
 ```ts
 const machine = await createTestServer<typeof server>({
@@ -255,9 +266,9 @@ expect(source.changes).toBe(1);
 expect(after?.fingerprint).not.toBe(before?.fingerprint);
 ```
 
-`list` leaves out a launch the machine would not take, and `logs` says why. `fire('project.opened', { project })` and `fire('launch.status', ...)` hand over the machine events of the same name.
+`list` leaves out a launch the machine would not take, and `logs` says why. `fire('project.opened', { project })` and `fire('launch.status', { project, ... })` hand over the machine events of the same name.
 
-Give the nodes of your own types in the test's project under `nodes`. `canvas.nodes` reads them and `canvas.update` changes them in place, so `nodes` shows what a sync wrote. `dispose()` runs every `onDispose`, as a stop of the process does:
+Give the nodes of your own types in the test's project under `nodes`. `canvas.ownNodes` reads them and `canvas.update` changes them in place, so `nodes` shows what a sync wrote. `dispose()` runs every `onDispose`, as a stop of the process does:
 
 ```ts
 const machine = await createTestServer<typeof server>({

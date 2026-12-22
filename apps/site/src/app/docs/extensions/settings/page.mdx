@@ -211,12 +211,13 @@ Ruimte keeps what a person chooses on the machine, per project, with what your e
 const service = useProjectSetting<string>('service');
 ```
 
-The server part reads the same field with `projectSettings.get`, which names the project. It answers `undefined` for a field nobody changed, since the default lives in your client part:
+The server part reads the same field with `projectSettings.get`, in the project you name. It answers `undefined` for a field nobody changed, since the default lives in your client part:
 
 ```ts
-import { projectSettings } from '@ruimte/extension/server';
+import { inProject, unwrap } from '@ruimte/extension/server';
 
-const service = (await projectSettings.get<string>(project, 'service')) ?? 'web';
+const { projectSettings } = inProject(project);
+const service = unwrap(await projectSettings.get<string>('service')) ?? 'web';
 ```
 
 The keys of all your sections are one set, so `useProjectSetting` finds a field in any of them.

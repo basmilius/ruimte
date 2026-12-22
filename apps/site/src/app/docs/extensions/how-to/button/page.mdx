@@ -59,8 +59,7 @@ defineAction({
             throw new Error(screen.error.message);
         }
 
-        const answer = await agents.run({
-            prompt: 'Explain why the tests in this terminal fail.',
+        const answer = await agents.run('Explain why the tests in this terminal fail.', {
             context: [screen.value]
         });
 
@@ -68,9 +67,8 @@ defineAction({
             throw new Error(answer.error.message);
         }
 
-        await canvas.createNote({
+        await canvas.createNote(answer.value.text, {
             title: 'Why it fails',
-            text: answer.value.text,
             near: [node]
         });
     }
@@ -108,8 +106,7 @@ defineAction({
             throw new Error(sources.error.message);
         }
 
-        const answer = await agents.run({
-            prompt: 'Summarize this canvas in five lines.',
+        const answer = await agents.run('Summarize this canvas in five lines.', {
             context: sources.value.map((source) => `# ${source.title}\n${source.text}`)
         });
 
@@ -117,9 +114,8 @@ defineAction({
             throw new Error(answer.error.message);
         }
 
-        const note = await canvas.createNote({
-            title: 'Summary',
-            text: answer.value.text
+        const note = await canvas.createNote(answer.value.text, {
+            title: 'Summary'
         });
 
         if (note.ok) {

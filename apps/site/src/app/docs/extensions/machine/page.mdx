@@ -2,9 +2,28 @@ export const metadata = { title: 'The project and the machine' };
 
 # The project and the machine
 
-<p className="lead">The client part reads and changes the project in front: its canvas, views, files, git and databases, and what runs on the machine.</p>
+<p className="lead">What an extension reads and changes in a project: its canvas, views, files, git and databases, and what runs on the machine.</p>
 
-Every call works on the project of the window. Reading what is on screen needs no permission; the rest names its permission below.
+The client part and the server part have the same calls, with the same arguments, answers and permissions. In the client they work on the project in front, and each area is an import. The server part names the project first:
+
+```ts
+import { canvas } from '@ruimte/extension/client';
+
+const note = await canvas.createNote('Ready to ship');
+```
+
+```ts
+import { inProject } from '@ruimte/extension/server';
+
+const { canvas } = inProject(project);
+const note = await canvas.createNote('Ready to ship');
+```
+
+The areas are `files`, `git`, `canvas`, `views`, `chats`, `agents`, `launches`, `routines`, `artifacts`, `terminals`, `browser`, `devices`, `database` and `context`. The examples below use the imports of the client. [The reference](/docs/extensions/reference/project) lists every call.
+
+A call takes what it is about first, then what it needs, then `options`. What only a window can do is in the client alone: `files.open`, `canvas.select`, `canvas.reveal`, `canvas.remove`, `views.open`, `views.focus` and `agents.stream`.
+
+Reading what is on screen with a hook needs no permission. The rest names its permission below.
 
 ## When a call fails
 
@@ -30,12 +49,12 @@ render(readme.value);
 | --- | --- |
 | `permission-denied` | The manifest does not ask for the permission. |
 | `no-project` | No project with a folder is open. |
-| `no-canvas` | No canvas is in front to put a node on. |
+| `no-canvas` | There is no canvas to put a node on. In the client that is the one in front. |
 | `not-found` | The node, file, chat or launch is not there. |
 | `outside-project` | A path leaves the project folder. |
 | `exists` | A file with that name is already there. |
 | `conflict` | The file changed while you read or wrote it. Read it again. |
-| `refused` | The machine or the person said no, such as a person who keeps the nodes `canvas.remove` asked about. |
+| `refused` | The machine said no, such as a launch the person did not approve yet. |
 | `limit` | Too many calls in a while, such as a 21st `chats.send` to one chat within an hour. |
 | `timeout` | No answer in time. |
 | `unavailable` | The machine, your server part or this window cannot do it, such as a PDF in a browser. |
@@ -50,7 +69,7 @@ import { files, unwrap } from '@ruimte/extension/client';
 const text = unwrap(await files.readText('README.md'));
 ```
 
-A call throws only for an argument of the wrong shape or a registration Ruimte cannot take, which are mistakes in your code. A dialog the person dismissed answers `null`. Hooks such as `useNodes`, the `define*` functions and `host.notify` and `host.openUrl` answer no Result. While `ruimte extension dev` runs, every failed call also shows in its terminal.
+A call throws only for an argument of the wrong shape or a registration Ruimte cannot take, which are mistakes in your code. A dialog the person dismissed answers `null`, and `canvas.remove` and `host.print` answer `false` when the person kept the nodes or closed the print dialog. Hooks such as `useNodes`, the `define*` functions and `host.notify` and `host.openUrl` answer no Result. While `ruimte extension dev` runs, every failed call also shows in its terminal.
 
 ## What is on screen
 
@@ -77,9 +96,8 @@ const aiming = useCanvasView((view) => view.gesture === 'line');
 With `canvas.write`:
 
 ```ts
-const note = await canvas.createNote({
+const note = await canvas.createNote(text, {
     title: 'Summary',
-    text,
     near: selection
 });
 
@@ -89,7 +107,11 @@ if (note.ok) {
 }
 ```
 
-`canvas` also creates file, browser and your own nodes, groups and moves nodes, and links and unlinks them. Each answers a promise of a `Result`, with `no-canvas` when no canvas is in front. `canvas.remove` asks the person first and answers `refused` when they keep the nodes. `select` and `reveal` need no permission.
+`canvas` also creates file, browser and your own nodes, groups and moves nodes, and links and unlinks them. A new node goes on the canvas of `near`, on the `view` you name, or else on the canvas in front. The server part has no canvas in front, so there it goes on the first canvas of the project.
+
+`canvas.nodes` reads every node of the project with `context.read`, or those of one `view`. `canvas.ownNodes` reads the nodes of your own types with their data, and needs no permission.
+
+`canvas.remove` asks the person first and answers `false` when they keep the nodes. `select` and `reveal` need no permission.
 
 With `views.write`, `views.createCanvas` and `views.rename` change views; `views.open` needs nothing. Neither does `views.focus`, which hands the keyboard to a chat or terminal on screen: a chat's open question, or else the field to write in.
 
@@ -157,9 +179,7 @@ A watch tells its listener which paths changed under what it follows, or `null` 
 
 ```ts
 const status = await git.status();
-const diff = await git.diff({
-    path: 'src/app.ts'
-});
+const diff = await git.diff('src/app.ts');
 const log = await git.log({
     limit: 5
 });
@@ -195,7 +215,7 @@ A query answers at most 500 rows. `hasMore` says whether there were more.
 
 ## What the machine runs
 
-Each of these calls the machine action of the same name, so `launches.start({ launch: { id: 'web' } })` is `launch.start`. A launch, routine or piece of Output goes by a ref, `{ id }`, with the id its `list` answers, and so do the members of a group launch and a version of Output that `artifacts.read` names. Each answers a `Result` with a typed `value`, listed under `MachineActions` in the [reference](/docs/extensions/reference/client).
+A launch, routine or piece of Output goes by a ref, `{ id }`, with the id its `list` answers, as in `launches.start({ id: 'web' })`. So do the members of a group launch and a version of Output that `artifacts.read` names. Each call answers a `Result` with a typed `value`.
 
 | Object | Calls | Permissions |
 | --- | --- | --- |
@@ -223,9 +243,7 @@ Each launch in `launches.list` has a `source`: the title of the [launch source](
 A browser or device takes the node it is on:
 
 ```ts
-const page = await browser.inspect({
-    node
-});
+const page = await browser.inspect(node);
 
 if (page.ok && page.value.page !== null) {
     host.notify(page.value.page.title);
@@ -234,18 +252,20 @@ if (page.ok && page.value.page !== null) {
 
 An agent may only drive a browser or device it has a line to. An extension has no node for a line to reach, so with the permission it drives any of the project's.
 
-`artifacts.publish` puts files in the Output of the project in front. Give each file as `text` or as `base64` bytes, up to 2 MB together:
+`artifacts.publish` puts files in the Output of the project. Give each file as `text` or as `base64` bytes, up to 2 MB together:
 
 ```ts
-const published = await artifacts.publish({
-    files: [
+const published = await artifacts.publish(
+    [
         {
             name: 'weekly.md',
             text: report
         }
     ],
-    key: 'weekly-report'
-});
+    {
+        key: 'weekly-report'
+    }
+);
 ```
 
 The same `key` adds a new version to the same artifact. Pass a `requestId` of your own when you may retry, and the retry lands once.
@@ -254,7 +274,7 @@ The same `key` adds a new version to the same artifact. Pass a `requestId` of yo
 
 `terminals.read(node)` answers what a terminal shows, with `terminals.read`.
 
-`terminals.open()` opens a terminal on the canvas in front, beside the nodes you name, with `terminals.control`. The machine makes the terminal and starts it, so the call answers a promise. With `profile` it runs a [terminal profile](/docs/extensions/server#terminal-profiles) of your extension instead of a plain shell.
+`terminals.open()` opens a terminal on the canvas in front, beside the nodes you name under `near`, with `terminals.control`. From the server part, without `near`, the terminal is a view of its own. The machine makes the terminal and starts it, so the call answers a promise. With `profile` it runs a [terminal profile](/docs/extensions/server#terminal-profiles) of your extension instead of a plain shell.
 
 `terminals.write(terminal, text)` types into a terminal, with `terminals.control` as well. The text goes in as it is, so end a line with `\n` to run it:
 
@@ -272,7 +292,7 @@ An extension types only into a terminal it opened itself. The machine writes dow
 
 ## Context
 
-With `context.read`, `context.read({ nodes })` answers what an agent would read of those nodes along a line, such as a note's text, a file or a terminal's screen.
+With `context.read`, `context.read({ nodes })` answers what an agent would read of those nodes along a line, such as a note's text, a file or a terminal's screen. `{ view }` reads every node on a canvas.
 
 ## Talking to the person
 
@@ -467,7 +487,7 @@ Your `css` goes into the document as you wrote it. A `url()` in it stays in the 
 
 ## Printing
 
-`host.print` draws its target the way `host.render` does and opens the system's print dialog for it. It answers once the person printed, or `refused` once they closed the dialog without printing. It takes the same targets and options as `render`, without `format`, and prints in the light theme unless you set `theme`. A node or view prints when it renders to PDF, so a file, a note or a chat; any other kind answers `unavailable`. Choices the person makes in the dialog win over your `page`:
+`host.print` draws its target the way `host.render` does and opens the system's print dialog for it. It answers `true` once the person printed, or `false` once they closed the dialog without printing. It takes the same targets and options as `render`, without `format`, and prints in the light theme unless you set `theme`. A node or view prints when it renders to PDF, so a file, a note or a chat; any other kind answers `unavailable`. Choices the person makes in the dialog win over your `page`:
 
 ```ts
 const printed = await host.print(
@@ -477,7 +497,7 @@ const printed = await host.print(
     }
 );
 
-if (!printed.ok && printed.error.code !== 'refused') {
+if (!printed.ok) {
     host.notify(printed.error.message, {
         tone: 'error'
     });

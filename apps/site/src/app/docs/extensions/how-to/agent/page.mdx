@@ -113,6 +113,6 @@ export default function Finished() {
 
 ## With no window open
 
-These events come from the window, so they stop when the person closes it. To follow the machine itself, listen in the [server part](/docs/extensions/server) with `onEvent('chat.status', listener)` and set `"autostart": true` in the manifest, so the server part starts with the machine.
+These events come from the window, so they stop when the person closes it. To follow the machine itself, listen in the [server part](/docs/extensions/server) with `onEvent('agent.status', listener)` and set `"autostart": true` in the manifest, so the server part starts with the machine.
 
 A chat that waits on the person already shows it in Ruimte's own Needs you list. Use a toast for what Ruimte does not say by itself.
