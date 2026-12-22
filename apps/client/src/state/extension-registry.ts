@@ -266,6 +266,9 @@ interface BuiltInContribution {
     manifest: ExtensionManifest;
     // Its `assets/icon.svg` from the client's build, or a Lucide icon.
     icon?: string | LucideIcon;
+    // It has no files on the app's origin; its words, by language, come with the client's build.
+    base: '';
+    words?: Readonly<Record<string, () => Promise<{ default: object }>>>;
     setEnabled(enabled: boolean): void;
 }
 
@@ -337,9 +340,11 @@ export function contribute<Kind extends ContributionKind>(kind: Kind, item: Cont
     const id = idOf(item);
 
     useContributions.setState((state) => {
-        const rest = (state[kind] as readonly ContributionOf<Kind>[]).filter((entry) => idOf(entry) !== id);
+        const held = state[kind] as readonly ContributionOf<Kind>[];
+        const at = held.findIndex((entry) => idOf(entry) === id);
 
-        return { [kind]: [...rest, item] } as Partial<Contributions>;
+        // In its own place, so a menu keeps its order when an entry only changes its words.
+        return { [kind]: at === -1 ? [...held, item] : held.with(at, item) } as Partial<Contributions>;
     });
 
     return () => {

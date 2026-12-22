@@ -350,7 +350,7 @@ export function wireExtensions({ home, hostRole }: { home: string; hostRole: boo
         machine,
         linuxRuntime: async (wanted) => linuxRuntimes.describe(linuxArchOf(wanted)),
         followed: () => events.followGit(),
-        launchesChanged: (_id, _source, projectId) => void launchSources.refresh(projectId),
+        launchesChanged: (_id, _source, projectId) => launchSources.told(projectId),
         providersChanged: (id) => {
             launchSources.extensionChanged(id);
             // Without starting anything: a process that just ended must not come back for a list.

@@ -45,6 +45,13 @@ export interface ExtensionError<Code extends string = ExtensionErrorCode> extend
  */
 export function unwrap<Value, Code extends string = ExtensionErrorCode>(result: Result<Value, Code>): Value;
 
+/**
+ * Words a person reads: written out, or the key `t` of your `locales/<language>.json`, with `values` for each `{{name}}` in
+ * it. Ruimte looks the key up as `t` of `useLocale` does, in English where the language has no word for it, and again once
+ * the person picks another language. A key you have in no language reads as itself.
+ */
+export type Text = string | { t: string; values?: Record<string, string | number> };
+
 /** A value as it crosses to the machine and back. */
 export type Json = string | number | boolean | null | Json[] | { [key: string]: Json | undefined };
 

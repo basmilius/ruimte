@@ -5,6 +5,7 @@ import type {
     ContextSource,
     ExtensionManifest,
     ExtensionNotificationEvent,
+    ExtensionText,
     Plan,
     ProcessAlert,
     ProcessesSampleEvent,
@@ -152,7 +153,7 @@ export interface ServerCaller {
     /* What a CLI wrote in a run of `agents.stream`, by the number the run was asked under. */
     agentPiece(run: number, text: string): void;
     /* Shows a notification in every client of the machine, under the name of the extension. */
-    notify(notification: Omit<ExtensionNotificationEvent, 'id' | 'name'>): void;
+    notify(notification: Pick<ExtensionNotificationEvent, 'projectId' | 'viewId' | 'nodeId'> & { title: ExtensionText; body: ExtensionText }): void;
     /* The title a problem source gave itself, or undefined for one its module never defined. */
     problemSource(id: string): string | undefined;
 }

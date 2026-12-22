@@ -9,6 +9,7 @@ import { AgentSubmenu } from '@/agents/AgentMenus';
 import { agentTargetLabel } from '@/agents/nodes';
 import { ProviderRows } from '@/agents/ProviderRows';
 import { terminalProfileIcon, useTerminalProfiles } from '@/extensions/terminal-profiles';
+import { titleHere } from '@/i18n/title-here';
 import { viewDialog } from '@/project/dialogs';
 import { newSubheaderView } from '@/project/views';
 import type { AgentTarget } from '@/state/agent-availability';
@@ -130,7 +131,9 @@ export function NewViewItems() {
                 hasFolder && itemEntry('file', FileText, t('viewMenu.filePick'), () => useUi.getState().openFilePicker({ kind: 'view' })),
                 ...extensionViews.map((view) => itemEntry(`extension:${view.id}`, view.icon ?? Blocks, view.title, view.open)),
                 ...terminalProfiles.profiles.map((profile) =>
-                    itemEntry(`profile:${profile.extension}:${profile.id}`, terminalProfileIcon(profile), profile.title, () => terminalProfiles.open(profile))
+                    itemEntry(`profile:${profile.extension}:${profile.id}`, terminalProfileIcon(profile), titleHere(profile), () =>
+                        terminalProfiles.open(profile)
+                    )
                 )
             ])}
             <Menu.Separator />

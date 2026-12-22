@@ -12,10 +12,12 @@ import {
     ExtensionThemeSchema,
     extensionThemeCssProblem,
     isSafePackPath,
+    parseExtensionWords,
     proposedModuleRefusal,
     MAX_THEME_THUMBNAIL_BYTES,
     type ExtensionManifest,
-    type ExtensionPack
+    type ExtensionPack,
+    type ExtensionWords
 } from '@ruimte/contracts';
 
 export const BUILD_FOLDER = 'dist';
@@ -36,6 +38,10 @@ const CLIENT_HOSTED: Readonly<Record<string, string>> = {
 const SERVER_HOSTED: Readonly<Record<string, string>> = { '@ruimte/extension/server': 'server' };
 const MAX_ICON_BYTES = 64 * 1024;
 const COPIED_FOLDERS = ['locales', 'assets', 'views', 'themes'];
+const PERMISSION_WORDS = 'manifest.permissions.';
+// What `ExtensionManifestSchema` lets the manifest say itself.
+const MAX_DESCRIPTION = 280;
+const MAX_REASON = 200;
 
 class ExtensionBuildError extends Error {}
 
@@ -109,6 +115,61 @@ function checkThemes(root: string, manifest: ExtensionManifest): void {
 
             if (problem !== null) {
                 throw new ExtensionBuildError(`${theme.data.css}: ${problem}`);
+            }
+        }
+    }
+}
+
+/* Every word of a file by its whole key, however deep it is nested. */
+function wordsByKey(words: ExtensionWords, prefix = ''): [string, unknown][] {
+    return Object.entries(words).flatMap(([key, word]) =>
+        typeof word === 'object' && word !== null ? wordsByKey(word, `${prefix}${key}.`) : [[`${prefix}${key}`, word] as [string, unknown]]
+    );
+}
+
+/*
+ * The words of an extension are read where nobody sees why one is missing, and the store shows what they say of the
+ * manifest before anything runs. So a file that is no JSON, and a word for a permission the manifest does not ask for,
+ * stop the build.
+ */
+function checkLocales(root: string, manifest: ExtensionManifest): void {
+    const folder = join(root, 'locales');
+
+    for (const name of existsSync(folder) ? readdirSync(folder) : []) {
+        const file = `locales/${name}`;
+
+        // A file such as `.DS_Store`, which the system leaves without the author knowing.
+        if (name.startsWith('.')) {
+            continue;
+        }
+
+        if (!name.endsWith('.json')) {
+            throw new ExtensionBuildError(`${file} is no <language>.json`);
+        }
+
+        let words: ExtensionWords;
+
+        try {
+            words = parseExtensionWords(readFileSync(join(folder, name), 'utf8'));
+        } catch (e) {
+            throw new ExtensionBuildError(`${file}: ${e instanceof Error ? e.message : String(e)}`);
+        }
+
+        for (const [key, word] of wordsByKey(words)) {
+            if (typeof word !== 'string') {
+                throw new ExtensionBuildError(`${file}: ${key} is no text`);
+            }
+
+            const permission = key.startsWith(PERMISSION_WORDS) ? key.slice(PERMISSION_WORDS.length) : null;
+
+            if (permission !== null && !Object.hasOwn(manifest.permissions ?? {}, permission)) {
+                throw new ExtensionBuildError(`${file} gives a reason for ${permission}, which manifest.json does not ask for`);
+            }
+
+            const most = permission !== null ? MAX_REASON : key === 'manifest.description' ? MAX_DESCRIPTION : null;
+
+            if (most !== null && (word.trim() === '' || word.length > most)) {
+                throw new ExtensionBuildError(`${file}: ${key} holds 1 to ${most} characters`);
             }
         }
     }
@@ -319,6 +380,7 @@ async function buildInto(root: string, manifest: ExtensionManifest, outdir: stri
         }
     }
 
+    checkLocales(outdir, manifest);
     checkThemes(outdir, manifest);
     checkIcon(outdir);
 }

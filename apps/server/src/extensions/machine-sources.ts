@@ -7,7 +7,8 @@ import {
     type MachineSourceRef,
     type MachineStartHeld,
     type MachineStartProgram,
-    type MachineStartState
+    type MachineStartState,
+    type Translations
 } from '@ruimte/contracts';
 import { RegisterMachinePayloadSchema, type RegisterMachinePayload } from '@ruimte/pulsar';
 import { ClientSinks } from '../client-sinks.ts';
@@ -28,6 +29,7 @@ interface SourceListing {
     extension: string;
     source: string;
     title: string;
+    titles?: Translations;
     candidates: MachineCandidateDescription[];
 }
 
@@ -332,8 +334,8 @@ export class MachineSources {
     private async listed(project: SourceProject): Promise<Listed[]> {
         const listings = await this.options.host.list(project);
 
-        return listings.flatMap((listing) =>
-            listing.candidates.map((description) => ({ source: { extension: listing.extension, id: listing.source, title: listing.title }, description }))
+        return listings.flatMap(({ extension, source: id, title, titles, candidates }) =>
+            candidates.map((description) => ({ source: { extension, id, title, ...(titles === undefined ? {} : { titles }) }, description }))
         );
     }
 

@@ -55,23 +55,49 @@ export const MachineStartDescriptionSchema = z.object({
 });
 export type MachineStartDescription = z.infer<typeof MachineStartDescriptionSchema>;
 
-/* The places a machine source answered `list` with, as the machine takes them, by the rules of `launchesListed`. */
-export function candidatesListed(answer: unknown, refused: (reason: string) => void): MachineCandidateDescription[] {
-    const candidates = new Map<string, MachineCandidateDescription>();
+/*
+ * What a source answered `list` with, as the machine takes it: the first of each id, at most `most`, and nothing that is
+ * no `what`. `refused` hears why anything was left out.
+ */
+function entriesListed<Entry extends { id: string }>(
+    answer: unknown,
+    schema: z.ZodType<Entry>,
+    what: string,
+    most: number,
+    refused: (reason: string) => void
+): Entry[] {
+    if (!Array.isArray(answer)) {
+        refused(`listed no array of ${what}s`);
 
-    for (const entry of (Array.isArray(answer) ? answer : []).slice(0, MAX_MACHINE_CANDIDATES)) {
-        const described = MachineCandidateDescriptionSchema.safeParse(entry);
+        return [];
+    }
+
+    if (answer.length > most) {
+        refused(`listed ${answer.length} ${what}s, of which Ruimte takes the first ${most}`);
+    }
+
+    const entries = new Map<string, Entry>();
+
+    for (const entry of answer.slice(0, most)) {
+        const described = schema.safeParse(entry);
 
         if (!described.success) {
             const issue = described.error.issues[0];
 
-            refused(`listed a place that is none: ${issue?.path.join('.') ?? ''} ${issue?.message ?? 'invalid'}`);
-        } else if (!candidates.has(described.data.id)) {
-            candidates.set(described.data.id, described.data);
+            refused(`listed a ${what} that is none: ${issue?.path.join('.') ?? ''} ${issue?.message ?? 'invalid'}`);
+        } else if (entries.has(described.data.id)) {
+            refused(`listed the ${what} ${described.data.id} twice`);
+        } else {
+            entries.set(described.data.id, described.data);
         }
     }
 
-    return [...candidates.values()];
+    return [...entries.values()];
+}
+
+/* The places a machine source answered `list` with, as the machine takes them. */
+export function candidatesListed(answer: unknown, refused: (reason: string) => void): MachineCandidateDescription[] {
+    return entriesListed(answer, MachineCandidateDescriptionSchema, 'place', MAX_MACHINE_CANDIDATES, refused);
 }
 
 /* What a machine source answered `start` with, or a throw that says what is wrong with it. */
@@ -87,26 +113,9 @@ export function machineStartDescribed(answer: unknown): MachineStartDescription 
     return described.data;
 }
 
-/*
- * The launches a source answered `list` with, as the machine takes them: the first of each id, at most
- * `MAX_SOURCED_LAUNCHES`, and none that is no launch, each of which `refused` hears the reason of.
- */
+/* The launches a source answered `list` with, as the machine takes them. */
 export function launchesListed(answer: unknown, refused: (reason: string) => void): LaunchDescription[] {
-    const launches = new Map<string, LaunchDescription>();
-
-    for (const entry of (Array.isArray(answer) ? answer : []).slice(0, MAX_SOURCED_LAUNCHES)) {
-        const described = LaunchDescriptionSchema.safeParse(entry);
-
-        if (!described.success) {
-            const issue = described.error.issues[0];
-
-            refused(`listed a launch that is none: ${issue?.path.join('.') ?? ''} ${issue?.message ?? 'invalid'}`);
-        } else if (!launches.has(described.data.id)) {
-            launches.set(described.data.id, described.data);
-        }
-    }
-
-    return [...launches.values()];
+    return entriesListed(answer, LaunchDescriptionSchema, 'launch', MAX_SOURCED_LAUNCHES, refused);
 }
 
 const AgentProviderDescriptionSchema = z.object({
@@ -172,23 +181,9 @@ export function uiAnswerRead(answer: unknown): unknown {
 const ReferenceItemSchema = z.object({ id: z.string().min(1).max(200), name: z.string().trim().min(1).max(200) });
 export type ReferenceItemDescription = z.infer<typeof ReferenceItemSchema>;
 
-/* The things a reference answered `list` with, as the machine takes them, by the rules of `launchesListed`. */
+/* The things a reference answered `list` with, as the machine takes them. */
 export function referenceItemsListed(answer: unknown, refused: (reason: string) => void): ReferenceItemDescription[] {
-    const items = new Map<string, ReferenceItemDescription>();
-
-    for (const entry of (Array.isArray(answer) ? answer : []).slice(0, MAX_REFERENCE_ITEMS)) {
-        const described = ReferenceItemSchema.safeParse(entry);
-
-        if (!described.success) {
-            const issue = described.error.issues[0];
-
-            refused(`listed a thing that is none: ${issue?.path.join('.') ?? ''} ${issue?.message ?? 'invalid'}`);
-        } else if (!items.has(described.data.id)) {
-            items.set(described.data.id, described.data);
-        }
-    }
-
-    return [...items.values()];
+    return entriesListed(answer, ReferenceItemSchema, 'thing', MAX_REFERENCE_ITEMS, refused);
 }
 
 /* What a reference or a slash command puts in a prompt, or a throw that says why it does not. */

@@ -27,19 +27,19 @@ export type ServerMessage =
     | { type: 'tool'; name: string; description: string; parameters: unknown }
     | { type: 'subscribe'; name: string }
     // A terminal profile it defined; `available` says whether it has a say in where the profile shows.
-    | { type: 'profile'; id: string; title: string; icon?: string; available: boolean }
+    | { type: 'profile'; id: string; title: PublicServer.Text; icon?: string; available: boolean }
     // A launch source it defined; `watches` says whether it tells when its list changed.
-    | { type: 'launchSource'; id: string; title: string; watches: boolean }
+    | { type: 'launchSource'; id: string; title: PublicServer.Text; watches: boolean }
     // What a launch source said through the `changed` of its `watch`.
     | { type: 'launchesChanged'; source: string; projectId: string }
     | { type: 'problemSource'; id: string; title: string }
-    | { type: 'machineSource'; id: string; title: string }
+    | { type: 'machineSource'; id: string; title: PublicServer.Text }
     // A line a machine source reported while it described a start, by the number the machine asked under.
     | { type: 'machineReport'; run: number; line: string }
-    | { type: 'notificationChannel'; id: string; title: string }
+    | { type: 'notificationChannel'; id: string; title: PublicServer.Text }
     | { type: 'uiSource'; id: string; description: string; parameters?: object }
-    | { type: 'reference'; id: string; title: string }
-    | { type: 'slashCommand'; name: string; description: string }
+    | { type: 'reference'; id: string; title: PublicServer.Text }
+    | { type: 'slashCommand'; name: string; description: PublicServer.Text }
     // An agent it describes for the machine to start: its name, how it speaks, its program and the models it names.
     | { type: 'agentProvider'; id: string; description: unknown }
     | { type: 'emit'; name: string; payload: unknown };
@@ -402,7 +402,28 @@ export function createServerApi(options: ServerApiOptions): ServerCore {
             stop?.();
 
             if (method === 'watch' && source.watch !== undefined) {
-                launchWatches.set(key, await source.watch(project, () => send({ type: 'launchesChanged', source: id, projectId: project.id })));
+                let open = true;
+                let ended: (() => void) | null = null;
+
+                // There before `watch` answers, so a stop that comes meanwhile still ends it.
+                launchWatches.set(key, () => {
+                    open = false;
+                    ended?.();
+                });
+
+                const answered: unknown = await source.watch(project, () => {
+                    if (open) {
+                        send({ type: 'launchesChanged', source: id, projectId: project.id });
+                    }
+                });
+
+                if (typeof answered !== 'function') {
+                    options.log.error(`The watch of ${id} answered no function to stop it with`);
+                } else if (open) {
+                    ended = answered as () => void;
+                } else {
+                    answered();
+                }
             }
 
             return null;

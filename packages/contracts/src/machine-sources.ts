@@ -2,6 +2,7 @@ import { EmptySchema } from '@adecore/agent-contracts/protocol';
 import { RegisterMachinePayloadSchema } from '@ruimte/pulsar';
 import { z } from 'zod';
 import { ProjectIdSchema } from './project.ts';
+import { TranslationsSchema } from './translations.ts';
 
 /* The most lines of a start a client is told, the newest kept, and the most characters of one. */
 export const MACHINE_START_LINES = 200;
@@ -11,7 +12,8 @@ export const MACHINE_START_LINE_LENGTH = 500;
 export const MachineSourceRefSchema = z.object({
     extension: z.string().min(1),
     id: z.string().min(1),
-    title: z.string().min(1)
+    title: z.string().min(1),
+    titles: TranslationsSchema.optional()
 });
 export type MachineSourceRef = z.infer<typeof MachineSourceRefSchema>;
 

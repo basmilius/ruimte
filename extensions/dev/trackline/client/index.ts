@@ -29,7 +29,7 @@ defineSidebarCard({ id: 'open', title: 'Trackline', component: () => import('./O
 
 defineNode<{ key: string }>({
     id: ISSUE_NODE,
-    title: 'Trackline issue',
+    title: { t: 'issueNode' },
     icon: 'ticket',
     size: { width: 320, height: 200 },
     initialData: { key: '' },
@@ -55,11 +55,11 @@ definePaletteSource({
 
 defineAction({
     id: 'connect',
-    title: 'Connect Trackline',
+    title: { t: 'actions.connect' },
     icon: 'key-round',
     slots: { commandPalette: true },
     run: async () => {
-        const key = await host.prompt({ title: 'Your Trackline key', placeholder: 'trk_', masked: true });
+        const key = await host.prompt({ title: { t: 'ask.key' }, placeholder: 'trk_', masked: true });
 
         if (key === null) {
             return;
@@ -67,14 +67,14 @@ defineAction({
 
         const account = unwrap(await server.connect(key));
 
-        host.notify(`Connected as ${account}`);
+        host.notify({ t: 'accountConnected', values: { name: account } });
         await countOpen();
     }
 });
 
 defineAction({
     id: 'show',
-    title: 'Show in Trackline',
+    title: { t: 'actions.show' },
     icon: 'ticket',
     slots: { nodeMenu: ({ node }) => node.extension?.type === ISSUE_NODE && keyOf(node) !== '' },
     run: ({ node }) => panel.open({ issue: keyOf(node) })
@@ -82,10 +82,10 @@ defineAction({
 
 defineAction({
     id: 'start-chat',
-    title: 'Start a chat on this issue',
+    title: { t: 'actions.chat' },
     icon: 'message-circle-plus',
     slots: {
-        nodeHeader: ({ node }) => node.extension?.type === ISSUE_NODE && keyOf(node) !== '' && { title: 'Start a chat' },
+        nodeHeader: ({ node }) => node.extension?.type === ISSUE_NODE && keyOf(node) !== '' && { title: { t: 'actions.chatShort' } },
         nodeMenu: ({ node }) => node.extension?.type === ISSUE_NODE && keyOf(node) !== ''
     },
     run: async ({ node }) => {
@@ -99,7 +99,7 @@ defineAction({
 
 defineAction({
     id: 'add',
-    title: 'Add a Trackline issue',
+    title: { t: 'actions.add' },
     icon: 'ticket',
     slots: { canvasMenu: true },
     run: async () => {
@@ -109,7 +109,7 @@ defineAction({
             throw new Error(issues.error.message);
         }
 
-        const issue = await host.pick({ title: 'Which issue?', items: issues.value, label: (each) => `${each.key} ${each.title}` });
+        const issue = await host.pick({ title: { t: 'ask.issue' }, items: issues.value, label: (each) => `${each.key} ${each.title}` });
 
         if (issue === null) {
             return;
@@ -129,34 +129,34 @@ defineExtensionSettings({
     tabs: [
         {
             id: 'issues',
-            label: 'Issues',
+            label: { t: 'settings.issues' },
             groups: [
                 {
-                    title: 'Issues',
-                    description: 'Which issues the card and the panel list.',
+                    title: { t: 'settings.issues' },
+                    description: { t: 'settings.issuesDescription' },
                     fields: [
-                        { key: 'mine', type: 'boolean', label: 'Only mine', description: 'Leaves out issues assigned to someone else', default: false },
-                        { key: 'closed', type: 'boolean', label: 'Closed issues', default: false }
+                        { key: 'mine', type: 'boolean', label: { t: 'settings.mine' }, description: { t: 'settings.mineDescription' }, default: false },
+                        { key: 'closed', type: 'boolean', label: { t: 'settings.closed' }, default: false }
                     ]
                 },
                 {
-                    title: 'Order',
+                    title: { t: 'settings.order' },
                     fields: [
                         {
                             key: 'order',
                             type: 'select',
-                            label: 'Order',
+                            label: { t: 'settings.order' },
                             default: 'service',
                             options: [
-                                { value: 'service', label: 'As Trackline lists them' },
-                                { value: 'key', label: 'By key' }
+                                { value: 'service', label: { t: 'settings.asListed' } },
+                                { value: 'key', label: { t: 'settings.byKey' } }
                             ]
                         }
                     ]
                 }
             ]
         },
-        { id: 'account', label: 'Account', component: () => import('./AccountSettings') }
+        { id: 'account', label: { t: 'settings.account' }, component: () => import('./AccountSettings') }
     ]
 });
 

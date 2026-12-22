@@ -22,11 +22,12 @@ import {
     extensionErrorCodeOf,
     extensionProjectPath,
     extensionViewInfo,
+    extensionText,
     extensionWord,
+    settingGroupsSaid,
+    type ExtensionText,
     EXTENSION_FILE_MAX_BYTES,
     fileExtensionsProblem,
-    wordsOver,
-    type ExtensionWords,
     fileTooLargeMessage,
     isArgumentErrorCode,
     isHiddenView,
@@ -64,7 +65,8 @@ import {
     useRef,
     useState,
     useSyncExternalStore,
-    type ComponentType
+    type ComponentType,
+    type ReactElement
 } from 'react';
 import { useTranslation } from 'react-i18next';
 import { create } from 'zustand';
@@ -99,6 +101,7 @@ import { projectAreas } from '@/extensions/host/project/areas';
 import type { Settle } from '@/extensions/host/project/calls';
 import { assertScope, callScope, currentProjectId, inProject, projectFolder, RUN_STOPPED, untilAborted } from '@/extensions/host/project/scope';
 import { Refused } from '@/extensions/host/refused';
+import { said, saidDescription, speak, wordsOf } from '@/extensions/host/words';
 import { useInstalledExtensions } from '@/extensions/installed';
 import { fetchGrammar } from '@/extensions/languages';
 import { extensionRequest } from '@/extensions/machine-request';
@@ -125,9 +128,8 @@ import {
     useContributions,
     type ExtensionSurfaceProps,
     type NodeLayerProps,
-    type SettingField,
-    type SettingGroup,
     type SlotEntry,
+    type SlotMenuItem,
     type SlotName
 } from '@/state/extension-registry';
 import { endpointKey, endpointOfNode } from '@/state/keys';
@@ -305,9 +307,7 @@ function migratedNode(load: LazyComponent, version: number, migrate: (stored: un
     };
 }
 
-type PublicSlots = Partial<
-    Record<SlotName, true | ((context: never) => boolean | { title?: string; icon?: string; disabled?: boolean | string; badge?: string; order?: number })>
->;
+type PublicSlots = Partial<Record<SlotName, true | ((context: never) => PublicClient.SlotAnswer)>>;
 
 function assertLazy(surface: { component?: unknown; frame?: unknown }, what: string): void {
     const problem = lazyComponentProblem(surface, what);
@@ -717,41 +717,33 @@ function assertFileExtensions(call: string, extensions: unknown): void {
     }
 }
 
-const wordsCache = new Map<string, Promise<ExtensionWords>>();
-
-function wordsOf(extension: LoadedExtension, language: string): Promise<ExtensionWords> {
-    const own = extension.words;
-    const key = own === undefined ? `${extension.base}${language}` : `${extension.manifest.id}\n${language}`;
-    let words = wordsCache.get(key);
-
-    if (words === undefined) {
-        const read = (name: string): Promise<ExtensionWords> =>
-            own === undefined
-                ? fetch(`${extension.base}locales/${name}.json`)
-                      .then((answer) => (answer.ok ? (answer.json() as Promise<ExtensionWords>) : {}))
-                      .catch(() => ({}))
-                : (own[name]?.().then(({ default: loaded }) => loaded as ExtensionWords) ?? Promise.resolve({}));
-
-        words = Promise.all([read('en'), read(language)]).then(([english, spoken]) => wordsOver(english, spoken));
-        wordsCache.set(key, words);
-    }
-
-    return words;
-}
-
 /* Where the words of an extension's settings section live in i18next, which the settings navigation and its search read. */
 function wordsNamespaceOf(id: string): string {
     return `extension-${id}`;
 }
 
 /*
- * The words of an extension in i18next, in English for the search and in the language in front, again for each language a
- * person picks until the answer stops it.
+ * The words of the section of an extension in i18next, in English for the search and in the language in front, again for
+ * each language a person picks until the answer stops it.
  */
-function followWordsInI18next(extension: LoadedExtension): () => void {
+function followSectionInI18next(extension: LoadedExtension, section: PublicClient.SettingsSection): () => void {
     const namespace = wordsNamespaceOf(extension.manifest.id);
     const load = (language: string): void => {
-        void wordsOf(extension, language).then((words) => i18next.addResourceBundle(language, namespace, words, true, true));
+        void wordsOf(extension, language).then((words) => {
+            const say = (text: ExtensionText): string => extensionText(words, language, text);
+
+            i18next.addResourceBundle(
+                language,
+                namespace,
+                {
+                    label: say(section.label),
+                    description: say(section.description),
+                    search: (section.search ?? []).map((row) => ({ label: say(row.label), description: say(row.description) }))
+                },
+                true,
+                true
+            );
+        });
     };
 
     load('en');
@@ -962,6 +954,14 @@ function serverClient(
         },
         stop
     };
+}
+
+/* Outside `definePanel`, since the React Compiler lifts a selector out of a component it finds there and loses the `kind` it reads. */
+// oxlint-disable-next-line react/only-export-components -- Drawn only by the panels made here, and never hot-reloaded.
+function PanelWithParams({ kind, Body }: { kind: string; Body: ComponentType<{ params: unknown }> }): ReactElement {
+    const params = usePanelParams((state) => state.params[kind]);
+
+    return <Body params={params} />;
 }
 
 /* `live` says whether the load this API belongs to is still in place; once it is not, what the extension adds is let go at once. */
@@ -1257,13 +1257,36 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
                 slot === true
                     ? true
                     : (context: object) => {
-                          const answer = (slot as (context: object) => boolean | { icon?: string })(toldTo(extension, context));
+                          const answer = (slot as (context: object) => PublicClient.SlotAnswer)(toldTo(extension, context));
 
-                          return typeof answer === 'object' && answer.icon !== undefined ? { ...answer, icon: iconOf(answer.icon, extension) } : answer;
+                          if (typeof answer !== 'object') {
+                              return answer;
+                          }
+
+                          const { title, icon, disabled, badge, ...rest } = answer;
+
+                          return {
+                              ...rest,
+                              ...(title === undefined ? {} : { title: say(title) }),
+                              ...(icon === undefined ? {} : { icon: iconOf(icon, extension) }),
+                              ...(disabled === undefined ? {} : { disabled: typeof disabled === 'boolean' ? disabled : say(disabled) }),
+                              ...(badge === undefined ? {} : { badge: say(badge) })
+                          };
                       }
             ])
         ) as SlotEntry['slots'];
     };
+    /* The items of a menu with every title said. One is a handle this host made, a separator or a plain row, whatever the slot. */
+    const menuSaid = (items: readonly PublicClient.MenuItem[]): readonly SlotMenuItem[] =>
+        items.map((item) => {
+            if (item === 'separator' || !('title' in item)) {
+                return item as SlotMenuItem;
+            }
+
+            return 'items' in item
+                ? { title: say(item.title), items: menuSaid(item.items) }
+                : { title: say(item.title), run: () => item.run(), ...(item.checked === undefined ? {} : { checked: item.checked }) };
+        });
     const useServerEvent = <Payload,>(name: string, listener: (payload: Payload) => void): void => {
         const extensionNow = useExtension();
         const { transport } = useFocusedMachine();
@@ -1377,42 +1400,83 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
     const busyToasts = new WeakMap<PublicClient.BusyToast, OpenBusyToast>();
     // Where `useStorage` keeps a key on this computer, which `storage` reads and writes too.
     const computerKey = (key: string): string => `ruimte.extension.${id}.${key}`;
-    const add = <Kind extends Parameters<typeof contribute>[0]>(kind: Kind, item: Parameters<typeof contribute<Kind>>[1]): (() => void) => {
+    // The words this load asked for and no `locales/` has, so an author reads each of them once.
+    const missing = new Set<string>();
+    const say = (text: ExtensionText): string =>
+        said(extension, text, (key) => {
+            if (!missing.has(key)) {
+                missing.add(key);
+                reportFailure('locales')(`there is no word ${key}`);
+            }
+        });
+    // What is made again once a person picks another language: each contribution that says something.
+    const spokenItems = new Set<() => void>();
+    const speakAgain = (): void => {
+        void speak(extension).then(() => {
+            if (live()) {
+                spokenItems.forEach((again) => again());
+            }
+        });
+    };
+    /*
+     * Contributes an item until the extension goes. One with words in it comes as a function, which is asked again for
+     * every language, so what draws it reads plain strings; a component is made outside of it, or it would mount anew.
+     */
+    const add = <Kind extends Parameters<typeof contribute>[0]>(
+        kind: Kind,
+        item: Parameters<typeof contribute<Kind>>[1] | (() => Parameters<typeof contribute<Kind>>[1])
+    ): { again(): void } => {
         if (!live()) {
-            return () => undefined;
+            return { again: () => undefined };
         }
 
-        const dispose = contribute(kind, item);
+        const make = typeof item === 'function' ? item : () => item;
+        let dispose = contribute(kind, make());
+        const again = (): void => {
+            dispose = contribute(kind, make());
+        };
 
-        extension.disposers.push(dispose);
+        if (typeof item === 'function') {
+            if (spokenItems.size === 0) {
+                i18next.on('languageChanged', speakAgain);
+                hold(() => i18next.off('languageChanged', speakAgain));
+            }
 
-        return dispose;
+            spokenItems.add(again);
+        }
+
+        extension.disposers.push(() => {
+            spokenItems.delete(again);
+            dispose();
+        });
+
+        return { again: whileLive(again) };
     };
 
     return {
-        definePanel<Params>(panel: { id: string; title: string; icon?: string; minWidth?: number } & Surface<{ params: Params }>) {
+        definePanel<Params>(panel: { id: string; title: ExtensionText; icon?: string; minWidth?: number } & Surface<{ params: Params }>) {
             assertLazy(panel, `definePanel ${panel.id}`);
 
             const kind = `extension:${id}/${panel.id}` as const;
             const Body = surfaceOf(extension, panel) as ComponentType<{ params: Params | undefined }>;
-            let title = panel.title;
+            let title: ExtensionText = panel.title;
             let badge: string | null = null;
-            // A panel's label is read when it draws, so a change has to make the rail draw again.
-            const relabel = (): void => useContributions.setState(({ panels }) => ({ panels: [...panels] }));
+            const ExtensionPanel = (): ReactElement => <PanelWithParams kind={kind} Body={Body as ComponentType<{ params: unknown }>} />;
+            const icon = iconOf(panel.icon, extension);
+            const { again } = add('panels', () => {
+                const shown = say(title);
+                const count = badge;
 
-            add('panels', {
-                kind,
-                icon: iconOf(panel.icon, extension),
-                minWidth: panel.minWidth ?? 280,
-                toolbar: true,
-                group: 'extensions',
-                label: () => (badge === null ? title : `${title} (${badge})`),
-                badge: () => badge,
-                component: function ExtensionPanel() {
-                    const params = usePanelParams((state) => state.params[kind]) as Params | undefined;
-
-                    return createElement(Body, { params });
-                }
+                return {
+                    kind,
+                    icon,
+                    minWidth: panel.minWidth ?? 280,
+                    toolbar: true,
+                    group: 'extensions',
+                    label: () => (count === null ? shown : `${shown} (${count})`),
+                    badge: () => count,
+                    component: ExtensionPanel
+                };
             });
 
             return {
@@ -1423,47 +1487,44 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
                 close: whileLive(() => useUi.getState().setPanel({ open: false })),
                 setBadge: whileLive((text: string | null) => {
                     badge = text;
-                    relabel();
+                    again();
                 }),
-                setTitle: whileLive((next: string) => {
+                setTitle: whileLive((next: ExtensionText) => {
                     title = next;
-                    relabel();
+                    again();
                 })
             };
         },
-        defineSidebarCard(card: { id: string; title: string; component: LazyComponent }) {
+        defineSidebarCard(card: { id: string; title: ExtensionText; component: LazyComponent }) {
             assertLazy(card, `defineSidebarCard ${card.id}`);
-            add('sidebarCards', { id: `${id}/${card.id}`, title: card.title, component: surfaceOf(extension, card) as ComponentType });
+
+            const component = surfaceOf(extension, card) as ComponentType;
+
+            add('sidebarCards', () => ({ id: `${id}/${card.id}`, title: say(card.title), component }));
         },
-        defineView<Params>(view: { id: string; title: string; icon?: string } & Surface<{ params: Params }>) {
+        defineView<Params>(view: { id: string; title: ExtensionText; icon?: string } & Surface<{ params: Params }>) {
             assertLazy(view, `defineView ${view.id}`);
 
             const open = whileLive((params?: Params) => {
-                useDocument.getState().addExtensionView(view.title, id, view.id, params);
+                useDocument.getState().addExtensionView(say(view.title), id, view.id, params);
             });
 
-            add('extensionViews', {
-                id: `${id}/${view.id}`,
-                title: view.title,
-                icon: iconOf(view.icon, extension),
-                component: surfaceOf(extension, view) as ComponentType<{ params: unknown }>,
-                open: () => open()
-            });
-            add('commands', {
+            const icon = iconOf(view.icon, extension);
+            const component = surfaceOf(extension, view) as ComponentType<{ params: unknown }>;
+
+            add('extensionViews', () => ({ id: `${id}/${view.id}`, title: say(view.title), icon, component, open: () => open() }));
+            add('commands', () => ({
                 id: `extension:${id}/view/${view.id}`,
-                // Read when the palette builds its rows, which it does again after a language change.
-                get title() {
-                    return i18next.t('shell:extensions.newView', { name: view.title });
-                },
+                title: i18next.t('shell:extensions.newView', { name: say(view.title) }),
                 run: open
-            });
+            }));
 
             return { open };
         },
         defineNode<Data>(
             node: {
                 id: string;
-                title: string;
+                title: ExtensionText;
                 icon?: string;
                 size?: { width: number; height: number };
                 initialData?: Data;
@@ -1481,30 +1542,33 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
                     : node;
             const size = node.size ?? NEW_NODE_SIZE;
             const initialData = node.initialData ?? {};
+            const icon = iconOf(node.icon, extension);
+            const component = surfaceOf(extension, surface) as ComponentType<ExtensionSurfaceProps>;
+            const slots = slotsOf(node.addFrom ?? { canvasMenu: true, commandPalette: true });
 
-            add('extensionNodes', {
+            add('extensionNodes', () => ({
                 id: `${id}/${node.id}`,
-                title: node.title,
-                icon: iconOf(node.icon, extension),
-                component: surfaceOf(extension, surface) as ComponentType<ExtensionSurfaceProps>,
+                title: say(node.title),
+                icon,
+                component,
                 size,
                 initialData,
                 ...(dataVersion === undefined ? {} : { dataVersion })
-            });
+            }));
             // Adding is an action like any other, so an extension chooses where it shows; by default where a person adds nodes.
-            add('slotEntries', {
+            add('slotEntries', () => ({
                 id: `${id}/node/${node.id}`,
                 kind: 'action',
-                title: node.title,
+                title: say(node.title),
                 addsNode: true,
-                icon: iconOf(node.icon, extension),
-                slots: slotsOf(node.addFrom ?? { canvasMenu: true, commandPalette: true }),
+                icon,
+                slots,
                 run: (context) => {
                     focusedCanvas()
                         .getState()
-                        .addExtensionNode(id, node.id, node.title, size, initialData, node.dataVersion, (context as { at?: { x: number; y: number } }).at);
+                        .addExtensionNode(id, node.id, say(node.title), size, initialData, node.dataVersion, (context as { at?: { x: number; y: number } }).at);
                 }
-            });
+            }));
         },
         defineCanvasOverlay(overlay: { id: string; component: LazyComponent | LazyComponent<NodeLayerProps>; space?: 'screen' | 'canvas' | 'node' }) {
             assertLazy(overlay, `defineCanvasOverlay ${overlay.id}`);
@@ -1541,15 +1605,18 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
         },
         defineFileViewer(viewer: {
             id: string;
-            title: string;
+            title: ExtensionText;
             extensions: string[];
             component: LazyComponent<{ file: PublicClient.FileInfo & { text: string | null } }>;
         }) {
             assertLazy(viewer, `defineFileViewer ${viewer.id}`);
             assertFileExtensions(`defineFileViewer ${viewer.id}`, viewer.extensions);
-            add('fileViewers', {
+
+            const component = surfaceOf(extension, viewer) as ComponentType<{ file: { path: string; name: string; extension: string; text: string | null } }>;
+
+            add('fileViewers', () => ({
                 id: `${id}/${viewer.id}`,
-                title: viewer.title,
+                title: say(viewer.title),
                 extensions: viewer.extensions.map((name) => name.toLowerCase()),
                 // Read again on the machine as a read of the extension is, so a viewer sees no file outside the project, `.git` or `.ruimte`.
                 readText: (path: string) =>
@@ -1557,8 +1624,8 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
                         'extension.fileView',
                         (async () => (await extensionRequest(callScope().link, 'extension.fileView', { id, projectId: currentProjectId(), path })).text)()
                     ),
-                component: surfaceOf(extension, viewer) as ComponentType<{ file: { path: string; name: string; extension: string; text: string | null } }>
-            });
+                component
+            }));
         },
         defineMarkdownBlock(block: { language: string; component: LazyComponent<{ source: string }> }) {
             assertLazy(block, `defineMarkdownBlock ${block.language}`);
@@ -1570,7 +1637,7 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
         },
         defineOverlay<Params, Result>(overlay: {
             id: string;
-            title: string;
+            title: ExtensionText;
             size?: 'sm';
             component: LazyComponent<{ params: Params; close: (result?: Result) => void }>;
         }) {
@@ -1587,7 +1654,7 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
                         return Promise.resolve(null);
                     }
 
-                    const { result, close } = openOverlay({ title: overlay.title, size: overlay.size, component, params });
+                    const { result, close } = openOverlay({ title: say(overlay.title), size: overlay.size, component, params });
 
                     closers.add(close);
 
@@ -1606,20 +1673,39 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
         },
         definePaletteSource(source: {
             id: string;
-            title: string;
-            search: (query: string) => Promise<readonly { id: string; title: string; detail?: string; run: () => void }[]>;
+            title: ExtensionText;
+            search: (query: string) => Promise<readonly { id: string; title: ExtensionText; detail?: ExtensionText; run: () => void }[]>;
         }) {
-            add('paletteSources', { id: `${id}/${source.id}`, title: source.title, search: source.search, onFailure: reportFailure(source.id) });
+            add('paletteSources', () => ({
+                id: `${id}/${source.id}`,
+                title: say(source.title),
+                search: async (query) =>
+                    (await source.search(query)).map((row) => ({
+                        id: row.id,
+                        title: say(row.title),
+                        ...(row.detail === undefined ? {} : { detail: say(row.detail) }),
+                        run: () => row.run()
+                    })),
+                onFailure: reportFailure(source.id)
+            }));
         },
-        defineDiffViewer(viewer: { id: string; title: string; extensions: string[]; component: LazyComponent<{ file: PublicClient.FileInfo; diff: string }> }) {
+        defineDiffViewer(viewer: {
+            id: string;
+            title: ExtensionText;
+            extensions: string[];
+            component: LazyComponent<{ file: PublicClient.FileInfo; diff: string }>;
+        }) {
             assertLazy(viewer, `defineDiffViewer ${viewer.id}`);
             assertFileExtensions(`defineDiffViewer ${viewer.id}`, viewer.extensions);
-            add('diffViewers', {
+
+            const component = surfaceOf(extension, viewer) as ComponentType<{ file: { path: string; name: string; extension: string }; diff: string }>;
+
+            add('diffViewers', () => ({
                 id: `${id}/${viewer.id}`,
-                title: viewer.title,
+                title: say(viewer.title),
                 extensions: viewer.extensions.map((name) => name.toLowerCase()),
-                component: surfaceOf(extension, viewer) as ComponentType<{ file: { path: string; name: string; extension: string }; diff: string }>
-            });
+                component
+            }));
         },
         defineLanguage(language: { id: string; name: string; extensions: string[]; filenames?: string[]; grammar: string }) {
             mayProvide('defineLanguage', language.id);
@@ -1689,30 +1775,37 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
         },
         defineTemplate(template: {
             id: string;
-            title: string;
+            title: ExtensionText;
             icon?: string;
             create: (context: PublicClient.BaseContext & { at: { x: number; y: number } }) => void | Promise<void>;
         }) {
-            add('slotEntries', {
+            const icon = template.icon === undefined ? undefined : iconOf(template.icon, extension);
+
+            add('slotEntries', () => ({
                 id: `${id}/template/${template.id}`,
                 kind: 'action',
                 addsNode: true,
-                title: template.title,
-                ...(template.icon === undefined ? {} : { icon: iconOf(template.icon, extension) }),
+                title: say(template.title),
+                ...(icon === undefined ? {} : { icon }),
                 slots: { canvasMenu: true },
                 // The canvas menu tells a template where it was opened.
                 run: template.create as (context: object) => void | Promise<void>,
                 onFailure: reportFailure(template.id)
-            });
+            }));
         },
-        defineCommand(command: { id: string; title: string; run: () => void | Promise<void> }) {
-            add('commands', { id: `extension:${id}/${command.id}`, title: command.title, run: command.run, onFailure: reportFailure(command.id) });
+        defineCommand(command: { id: string; title: ExtensionText; run: () => void | Promise<void> }) {
+            add('commands', () => ({
+                id: `extension:${id}/${command.id}`,
+                title: say(command.title),
+                run: command.run,
+                onFailure: reportFailure(command.id)
+            }));
         },
         defineExtensionSettings(
             settings:
                 | { component: LazyComponent; keywords?: string[]; section?: PublicClient.SettingsSection }
-                | { fields: SettingField[] }
-                | { groups: SettingGroup[] }
+                | { fields: PublicClient.SettingField[] }
+                | { groups: PublicClient.SettingGroup[] }
                 | { tabs: PublicClient.SettingsTab[] }
         ) {
             if ('tabs' in settings) {
@@ -1722,25 +1815,38 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
                     throw new TypeError(`defineExtensionSettings ${id}: ${problem}`);
                 }
 
-                const tabs = settings.tabs.map((tab) => {
+                const written = settings.tabs.map((tab) => {
                     if ('component' in tab) {
                         assertLazy(tab, `defineExtensionSettings ${id}, tab ${tab.id}`);
 
-                        return { id: tab.id, label: tab.label, groups: [], component: surfaceOf(extension, tab) as ComponentType };
+                        return { tab, groups: [], component: surfaceOf(extension, tab) as ComponentType };
                     }
 
-                    return { id: tab.id, label: tab.label, groups: 'groups' in tab ? tab.groups : [{ fields: tab.fields }], component: null };
+                    return { tab, groups: 'groups' in tab ? tab.groups : [{ fields: tab.fields }], component: null };
                 });
 
-                add('extensionSchemas', { id, groups: [], tabs, fields: tabs.flatMap((tab) => tab.groups.flatMap((group) => group.fields)) });
+                add('extensionSchemas', () => {
+                    const tabs = written.map(({ tab, groups, component }) => ({
+                        id: tab.id,
+                        label: say(tab.label),
+                        groups: settingGroupsSaid(groups, say),
+                        component
+                    }));
+
+                    return { id, groups: [], tabs, fields: tabs.flatMap((tab) => tab.groups.flatMap((group) => group.fields)) };
+                });
 
                 return;
             }
 
             if ('fields' in settings || 'groups' in settings) {
-                const groups = 'groups' in settings ? settings.groups : [{ fields: settings.fields }];
+                const written = 'groups' in settings ? settings.groups : [{ fields: settings.fields }];
 
-                add('extensionSchemas', { id, groups, tabs: [], fields: groups.flatMap((group) => group.fields) });
+                add('extensionSchemas', () => {
+                    const groups = settingGroupsSaid(written, say);
+
+                    return { id, groups, tabs: [], fields: groups.flatMap((group) => group.fields) };
+                });
 
                 return;
             }
@@ -1757,17 +1863,21 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
             if (section !== undefined && grantsSettingsSection(extension)) {
                 const words = wordsNamespaceOf(id);
 
-                hold(followWordsInI18next(extension));
+                hold(followSectionInI18next(extension, section));
 
                 add('settingsSections', {
                     id,
                     icon: iconOf(section.icon, extension),
                     group: section.group,
                     ...(section.after === undefined ? {} : { after: section.after }),
-                    labelKey: `${words}:${section.label}`,
-                    descriptionKey: `${words}:${section.description}`,
+                    labelKey: `${words}:label`,
+                    descriptionKey: `${words}:description`,
                     component,
-                    search: (section.search ?? []).map((row) => ({ id: row.id, label: `${words}:${row.label}`, description: `${words}:${row.description}` }))
+                    search: (section.search ?? []).map((row, i) => ({
+                        id: row.id,
+                        label: `${words}:search.${i}.label`,
+                        description: `${words}:search.${i}.description`
+                    }))
                 });
 
                 return;
@@ -1784,25 +1894,29 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
         defineProjectSettings(settings: PublicClient.ProjectSettings) {
             mayProvide('defineProjectSettings', settings.id);
 
-            const groups = 'groups' in settings ? settings.groups : [{ fields: settings.fields }];
+            const written = 'groups' in settings ? settings.groups : [{ fields: settings.fields }];
             const sectionId = `${id}/${settings.id}`;
+            const icon = iconOf(settings.icon, extension);
+            const ExtensionProjectSettings = (): ReactElement => <ProjectSchemaSettings id={sectionId} />;
 
-            add('projectSettings', {
-                id: sectionId,
-                extension: id,
-                icon: iconOf(settings.icon, extension),
-                title: settings.title ?? extension.manifest.name,
-                description: settings.description ?? extension.manifest.description ?? '',
-                groups,
-                fields: groups.flatMap((group) => group.fields),
-                component: function ExtensionProjectSettings() {
-                    return <ProjectSchemaSettings id={sectionId} />;
-                }
+            add('projectSettings', () => {
+                const groups = settingGroupsSaid(written, say);
+
+                return {
+                    id: sectionId,
+                    extension: id,
+                    icon,
+                    title: settings.title === undefined ? extension.manifest.name : say(settings.title),
+                    description: settings.description === undefined ? saidDescription(extension) : say(settings.description),
+                    groups,
+                    fields: groups.flatMap((group) => group.fields),
+                    component: ExtensionProjectSettings
+                };
             });
         },
         defineAction(action: {
             id: string;
-            title: string;
+            title: ExtensionText;
             icon?: string;
             shortcut?: string;
             slots?: PublicSlots;
@@ -1812,44 +1926,48 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
                 assertShortcut(action.shortcut);
             }
 
-            const entry: SlotEntry = {
-                id: `${id}/${action.id}`,
+            const actionId = `${id}/${action.id}`;
+            const icon = action.icon === undefined ? undefined : iconOf(action.icon, extension);
+            const slots = slotsOf(action.slots ?? {});
+            const entry = (): SlotEntry => ({
+                id: actionId,
                 kind: 'action',
-                title: action.title,
-                ...(action.icon === undefined ? {} : { icon: iconOf(action.icon, extension) }),
+                title: say(action.title),
+                ...(icon === undefined ? {} : { icon }),
                 ...(action.shortcut === undefined ? {} : { shortcut: action.shortcut }),
-                slots: slotsOf(action.slots ?? {}),
+                slots,
                 run: (context: object) => action.run(toldTo(extension, context) as never),
                 onFailure: reportFailure(action.id)
-            };
+            });
 
             add('slotEntries', entry);
 
             return {
-                actionId: entry.id,
-                run: (context?: object) => (live() ? runAction(entry, { ...baseContext(), ...context }, 'code') : Promise.resolve()),
-                useRunning: () => useActionRuns((state) => state.runs.some((run) => run.actionId === entry.id))
+                actionId,
+                run: (context?: object) => (live() ? runAction(entry(), { ...baseContext(), ...context }, 'code') : Promise.resolve()),
+                useRunning: () => useActionRuns((state) => state.runs.some((run) => run.actionId === actionId))
             };
         },
         defineMenu<Place extends PublicClient.SlotName>(menu: {
             id: string;
-            title: string;
+            title: ExtensionText;
             icon?: string;
             slots: PublicClient.Slots<Place>;
             items: PublicClient.MenuItem[] | ((context: PublicClient.ContextOf<Place>) => PublicClient.MenuItem[]);
         }) {
             const { items } = menu;
+            const icon = menu.icon === undefined ? undefined : iconOf(menu.icon, extension);
+            const slots = slotsOf(menu.slots as PublicSlots);
 
-            add('slotEntries', {
+            add('slotEntries', () => ({
                 id: `${id}/${menu.id}`,
                 kind: 'menu',
-                title: menu.title,
-                ...(menu.icon === undefined ? {} : { icon: iconOf(menu.icon, extension) }),
-                slots: slotsOf(menu.slots as PublicSlots),
-                // An item is a handle this host made, a separator or a plain row, whatever the slot.
-                items: (typeof items === 'function' ? (context: object) => items(toldTo(extension, context) as never) : items) as SlotEntry['items'],
+                title: say(menu.title),
+                ...(icon === undefined ? {} : { icon }),
+                slots,
+                items: typeof items === 'function' ? (context: object) => menuSaid(items(toldTo(extension, context) as never)) : menuSaid(items),
                 onFailure: reportFailure(menu.id)
-            });
+            }));
         },
         defineWidget<Place extends PublicClient.SlotName>(widget: {
             id: string;
@@ -2243,18 +2361,18 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
         },
         host: {
             async busy<Value>(
-                work: { title: string; nodes?: { id: string }[]; toast?: boolean },
+                work: { title: ExtensionText; nodes?: { id: string }[]; toast?: boolean },
                 run: (signal: AbortSignal, toast?: PublicClient.BusyToast) => Value | Promise<Value>
             ) {
                 assertLive();
 
-                const tracked = { actionId: null, title: work.title, nodeIds: (work.nodes ?? []).map((node) => node.id) };
+                const tracked = { actionId: null, title: say(work.title), nodeIds: (work.nodes ?? []).map((node) => node.id) };
 
                 if (work.toast !== true) {
                     return trackRun(tracked, (signal) => run(signal));
                 }
 
-                const toast = openBusyToast(work.title);
+                const toast = openBusyToast(say(work.title), say);
                 busyToasts.set(toast.handle, toast);
                 hold(toast.close);
 
@@ -2264,11 +2382,11 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
                     toast.close();
                 }
             },
-            notify: whileLive((text: string, options?: { tone?: 'neutral' | 'error'; action?: { title: string; run: () => void } }) => {
+            notify: whileLive((text: ExtensionText, options?: { tone?: 'neutral' | 'error'; action?: { title: ExtensionText; run: () => void } }) => {
                 useToasts.getState().show({
                     kind: options?.tone === 'error' ? 'error' : 'success',
-                    title: text,
-                    ...(options?.action === undefined ? {} : { action: { label: options.action.title, run: options.action.run } })
+                    title: say(text),
+                    ...(options?.action === undefined ? {} : { action: { label: say(options.action.title), run: options.action.run } })
                 });
             }),
             pickFolder: (initial?: string) =>
@@ -2329,20 +2447,20 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
 
                 useUi.getState().setSettings({ open: true, section: own ? id : 'extensions' });
             }),
-            confirm: async ({ title, body, danger }: { title: string; body: string; danger?: boolean }) =>
-                (await ask({ title, body, ...(danger === undefined ? {} : { danger }) })) !== null,
-            prompt: ({ title, placeholder, initial, masked }: { title: string; placeholder?: string; initial?: string; masked?: boolean }) =>
+            confirm: async ({ title, body, danger }: { title: ExtensionText; body: ExtensionText; danger?: boolean }) =>
+                (await ask({ title: say(title), body: say(body), ...(danger === undefined ? {} : { danger }) })) !== null,
+            prompt: ({ title, placeholder, initial, masked }: { title: ExtensionText; placeholder?: ExtensionText; initial?: string; masked?: boolean }) =>
                 ask({
-                    title,
+                    title: say(title),
                     field: {
-                        ...(placeholder === undefined ? {} : { placeholder }),
+                        ...(placeholder === undefined ? {} : { placeholder: say(placeholder) }),
                         ...(initial === undefined ? {} : { initial }),
                         ...(masked === true ? { masked } : {})
                     }
                 }),
-            async pick<Item>({ title, items, label }: { title: string; items: readonly Item[]; label: (item: Item) => string }) {
-                const words = items.map(label);
-                const answer = await ask({ title, choices: words });
+            async pick<Item>({ title, items, label }: { title: ExtensionText; items: readonly Item[]; label: (item: Item) => ExtensionText }) {
+                const words = items.map((item) => say(label(item)));
+                const answer = await ask({ title: say(title), choices: words });
 
                 return answer === null ? null : (items[words.indexOf(answer)] ?? null);
             },

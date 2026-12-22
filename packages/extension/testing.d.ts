@@ -29,6 +29,7 @@ import type {
     NodeRef,
     ProjectApi,
     Result,
+    Text,
     TurnRef,
     VersionedBytes,
     VersionedText,
@@ -210,7 +211,7 @@ export interface TestHostOptions {
     selection?: string[];
     machine?: { id: string };
     theme?: 'light' | 'dark';
-    /** Which `locales/<language>.json` `useLocale` reads, over `en.json`. English by default. */
+    /** The language of the person: which `locales/<language>.json` is read, over `en.json`. English by default. */
     language?: string;
     /** What a person set, over the defaults of `defineExtensionSettings`. */
     settings?: Record<string, boolean | string>;
@@ -257,8 +258,7 @@ export interface TestToast {
     reveal: boolean;
 }
 
-/** Something drawn into the page of a `*.dom.test.tsx` file. Each step waits for what React does after it. */
-/** Each step lets React finish inside `act` and waits on no timer, so it works under `jest.useFakeTimers()` too. */
+/** Something drawn into the page of a `*.dom.test.tsx` file. Each step lets React finish inside `act` and waits on no timer, so it works under `jest.useFakeTimers()` too. */
 export interface TestScreen {
     container: HTMLElement;
     /** What the page says, as a person reads it. */
@@ -277,7 +277,7 @@ export interface TestScreen {
 /** What the extension gave a `define*`, as it gave it. */
 export interface TestDefinition {
     id: string;
-    title?: string;
+    title?: Text;
     component?: () => Promise<{ default: ComponentType<never> }>;
     frame?: string;
     [key: string]: unknown;
@@ -335,6 +335,10 @@ export interface TestHost {
     emit(name: string, payload?: Json): void;
     /** Selects these nodes, as a person would, which also fires `selection.changed`. */
     select(ids: string[]): void;
+    /** The person picks another language: every title is looked up again, and what reads `useLocale` draws again. */
+    setLanguage(language: string): void;
+    /** A text as the person reads it, such as the `title` of a definition that names a key of `locales/`. */
+    say(text: Text): string;
     /** Changes a setting, as a person would. */
     setSetting(key: string, value: boolean | string): void;
     /** Changes a field of `defineProjectSettings` for the open project, as a person would in the settings of that project. */
@@ -467,6 +471,8 @@ export interface TestServerOptions {
     storage?: Record<string, Json>;
     secrets?: Record<string, string>;
     answers?: TestServerAnswers;
+    /** The language a title of `locales/` reads in. English by default. */
+    language?: string;
 }
 
 /** A call of `server/` to the machine, with what it was answered. */
@@ -505,6 +511,8 @@ export interface TestServer<Api> {
     emitted: { name: string; payload?: Json }[];
     /** What `server/` asked the machine, in order. */
     asked: TestAsk[];
+    /** A text as a person reads it, such as the title a call in `asked` was given. */
+    say(text: Text): string;
     /** What `languageServers.add` added. */
     languageServers: LanguageServer[];
     /** What `log` wrote, and every refusal, as `ruimte extension dev` prints it. */

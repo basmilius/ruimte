@@ -5,6 +5,7 @@ import { useEffect, useSyncExternalStore } from 'react';
 import type { Point } from '@/canvas-model/math';
 import { namedIcon } from '@/extensions/host/named-icon';
 import { extensionRequest } from '@/extensions/machine-request';
+import { titleHere } from '@/i18n/title-here';
 import { showViewOnceThere } from '@/project/show-view-once';
 import { useProject } from '@/state/project';
 import { useToasts } from '@/state/toasts';
@@ -85,7 +86,7 @@ export function useTerminalProfiles(): TerminalProfiles {
                 projectId,
                 profile: profile.id,
                 picked: true,
-                title: profile.title,
+                title: titleHere(profile),
                 ...(place === undefined || viewId === null ? {} : { viewId, at: place.at })
             }).then(
                 ({ nodeId }) => {
@@ -97,7 +98,7 @@ export function useTerminalProfiles(): TerminalProfiles {
                 (e: unknown) => {
                     useToasts.getState().show({
                         kind: 'error',
-                        title: i18next.t('canvas:canvasMenu.profileFailed', { name: profile.title }),
+                        title: i18next.t('canvas:canvasMenu.profileFailed', { name: titleHere(profile) }),
                         description: e instanceof Error ? e.message : String(e)
                     });
                 }

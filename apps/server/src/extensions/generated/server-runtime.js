@@ -411,18 +411,18 @@ var EXTENSION_IMAGE_MAX_PIXELS = 32 * 1000 * 1000;
 
 // packages/contracts/src/extension-providers.ts
 var EXTENSION_POINTS = {
-  terminalProfiles: { define: "defineTerminalProfile", side: "server", permission: "terminalProfiles.provide", proposed: true },
-  launchSources: { define: "defineLaunchSource", side: "server", permission: "launchSources.provide", proposed: true },
+  terminalProfiles: { define: "defineTerminalProfile", side: "server", permission: "terminalProfiles.provide", proposed: false },
+  launchSources: { define: "defineLaunchSource", side: "server", permission: "launchSources.provide", proposed: false },
   problemSources: { define: "defineProblemSource", side: "server", permission: "problemSources.provide", proposed: false },
   machineSources: { define: "defineMachineSource", side: "server", permission: "machineSources.provide", proposed: false },
-  notificationChannels: { define: "defineNotificationChannel", side: "server", permission: "notificationChannels.provide", proposed: true },
+  notificationChannels: { define: "defineNotificationChannel", side: "server", permission: "notificationChannels.provide", proposed: false },
   uiSources: { define: "defineUiSource", side: "server", permission: "uiSources.provide", proposed: true },
   references: { define: "defineReference", side: "server", permission: "references.provide", proposed: false },
   slashCommands: { define: "defineSlashCommand", side: "server", permission: "slashCommands.provide", proposed: false },
   agentProviders: { define: "defineAgentProvider", side: "server", permission: "agentProviders.provide", proposed: true },
   projectSettings: { define: "defineProjectSettings", side: "client", permission: "projectSettings.provide", proposed: false },
-  languages: { define: "defineLanguage", side: "client", permission: "languages.provide", proposed: true },
-  editorDecorations: { define: "defineEditorDecoration", side: "client", permission: "editorDecorations.provide", proposed: true }
+  languages: { define: "defineLanguage", side: "client", permission: "languages.provide", proposed: false },
+  editorDecorations: { define: "defineEditorDecoration", side: "client", permission: "editorDecorations.provide", proposed: false }
 };
 var MAX_AGENT_KIND = 32;
 function extensionAgentKind(extension, provider) {
@@ -848,7 +848,24 @@ ${project.id}`;
       launchWatches.delete(key);
       stop?.();
       if (method === "watch" && source.watch !== undefined) {
-        launchWatches.set(key, await source.watch(project, () => send({ type: "launchesChanged", source: id, projectId: project.id })));
+        let open = true;
+        let ended = null;
+        launchWatches.set(key, () => {
+          open = false;
+          ended?.();
+        });
+        const answered = await source.watch(project, () => {
+          if (open) {
+            send({ type: "launchesChanged", source: id, projectId: project.id });
+          }
+        });
+        if (typeof answered !== "function") {
+          options.log.error(`The watch of ${id} answered no function to stop it with`);
+        } else if (open) {
+          ended = answered;
+        } else {
+          answered();
+        }
       }
       return null;
     },

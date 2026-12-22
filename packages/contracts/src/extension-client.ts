@@ -929,20 +929,58 @@ export function wordsOver(english: ExtensionWords, own: ExtensionWords): Extensi
     return merged;
 }
 
+/* The words of a `locales/<language>.json`. Throws for text that is no JSON object. */
+export function parseExtensionWords(text: string): ExtensionWords {
+    const words: unknown = JSON.parse(text);
+
+    if (typeof words !== 'object' || words === null || Array.isArray(words)) {
+        throw new TypeError('it holds an object of words by key');
+    }
+
+    return words as ExtensionWords;
+}
+
+/* A key is a path of objects, and a part of it may have dots of its own, such as the name of a permission. */
 function wordAt(words: ExtensionWords, key: string): string | undefined {
-    const flat = words[key];
+    const whole = Object.hasOwn(words, key) ? words[key] : undefined;
 
-    if (typeof flat === 'string') {
-        return flat;
+    if (typeof whole === 'string') {
+        return whole;
     }
 
-    let found: string | ExtensionWords | undefined = words;
+    for (let dot = key.indexOf('.'); dot !== -1; dot = key.indexOf('.', dot + 1)) {
+        const under = words[key.slice(0, dot)];
+        const found = typeof under === 'object' ? wordAt(under, key.slice(dot + 1)) : undefined;
 
-    for (const part of key.split('.')) {
-        found = typeof found === 'object' ? found[part] : undefined;
+        if (found !== undefined) {
+            return found;
+        }
     }
 
-    return typeof found === 'string' ? found : undefined;
+    return undefined;
+}
+
+/* What a person reads of a manifest before anything of the extension runs. */
+interface ManifestText {
+    description?: string | undefined;
+    permissions?: Readonly<Record<string, string>> | undefined;
+}
+
+/* A manifest as a person reads it: the words of `locales/` under `manifest`, and what the manifest says itself without them. */
+export function manifestInWords<Manifest extends ManifestText>(manifest: Manifest, words: ExtensionWords): Manifest {
+    const { description, permissions } = manifest;
+
+    return {
+        ...manifest,
+        ...(description === undefined ? {} : { description: wordAt(words, 'manifest.description') ?? description }),
+        ...(permissions === undefined
+            ? {}
+            : {
+                  permissions: Object.fromEntries(
+                      Object.entries(permissions).map(([permission, reason]) => [permission, wordAt(words, `manifest.permissions.${permission}`) ?? reason])
+                  )
+              })
+    };
 }
 
 /*
@@ -955,4 +993,63 @@ export function extensionWord(words: ExtensionWords, language: string, key: stri
     const text = [...plural, key].map((each) => wordAt(words, each)).find((each) => each !== undefined) ?? key;
 
     return Object.entries(values).reduce((written, [name, value]) => written.replaceAll(`{{${name}}}`, String(value)), text);
+}
+
+/* Words of an extension: written out, or a key of its `locales/` with what fills it. */
+export type ExtensionText = string | { readonly t: string; readonly values?: Readonly<Record<string, string | number>> };
+
+/* Whether a value is a {@link ExtensionText}, for an argument that crossed untyped. */
+export function isExtensionText(value: unknown): value is ExtensionText {
+    return typeof value === 'string' || (typeof value === 'object' && value !== null && typeof (value as { t?: unknown }).t === 'string');
+}
+
+/* A text in one language. A key no `locales/` has is told to `onMissing`, and reads as itself. */
+export function extensionText(words: ExtensionWords, language: string, text: ExtensionText, onMissing?: (key: string) => void): string {
+    if (typeof text === 'string') {
+        return text;
+    }
+
+    const said = extensionWord(words, language, text.t, text.values);
+
+    // A word that is its own key is rare, and then the note costs an author one look.
+    if (said === text.t) {
+        onMissing?.(text.t);
+    }
+
+    return said;
+}
+
+/* A text a machine sent with its translations beside it, in this language, or as it is for a language it lacks. */
+export function textInLanguage(text: string, translations: Readonly<Record<string, string>> | undefined, language: string): string {
+    return translations !== undefined && Object.hasOwn(translations, language) ? (translations[language] ?? text) : text;
+}
+
+/* A field of the settings of an extension, as it wrote it and as a person reads it. */
+interface FieldText<Text> {
+    label: Text;
+    description?: Text;
+    options?: readonly { value: string; label: Text }[];
+}
+
+interface GroupText<Text, Field> {
+    title?: Text;
+    description?: Text;
+    fields: readonly Field[];
+}
+
+/* The groups of a settings page with every text as `say` gives it. */
+export function settingGroupsSaid<Field extends FieldText<ExtensionText>>(
+    groups: readonly GroupText<ExtensionText, Field>[],
+    say: (text: ExtensionText) => string
+): GroupText<string, Omit<Field, keyof FieldText<string>> & FieldText<string>>[] {
+    return groups.map(({ title, description, fields }) => ({
+        ...(title === undefined ? {} : { title: say(title) }),
+        ...(description === undefined ? {} : { description: say(description) }),
+        fields: fields.map((field) => ({
+            ...field,
+            label: say(field.label),
+            ...(field.description === undefined ? {} : { description: say(field.description) }),
+            ...(field.options === undefined ? {} : { options: field.options.map((option) => ({ ...option, label: say(option.label) })) })
+        })) as (Omit<Field, keyof FieldText<string>> & FieldText<string>)[]
+    }));
 }

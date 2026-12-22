@@ -3,6 +3,7 @@ import { SettingsRow } from '@adecore/ui/settings';
 import type { ExtensionNotificationChannel } from '@ruimte/contracts';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { titleHere } from '@/i18n/title-here';
 import { LOCAL_ENDPOINT_ID } from '@/state/endpoints';
 import { transportFor } from '@/transport';
 import { orNull } from '@/transport-api/transport';
@@ -73,13 +74,13 @@ export function NotificationChannelRows() {
             {channels.map((channel) => (
                 <SettingsRow
                     key={keyOf(channel)}
-                    label={t('agents.notificationChannels.label', { title: channel.title })}
+                    label={t('agents.notificationChannels.label', { title: titleHere(channel) })}
                     description={t('agents.notificationChannels.description')}
                     control={
                         <Switch
                             checked={channel.on}
                             onCheckedChange={(next) => set(channel, next)}
-                            label={t('agents.notificationChannels.label', { title: channel.title })}
+                            label={t('agents.notificationChannels.label', { title: titleHere(channel) })}
                         />
                     }
                 />

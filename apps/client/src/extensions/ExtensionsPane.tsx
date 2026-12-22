@@ -11,6 +11,7 @@ import { readDisabled } from '@/extensions/built-ins';
 import { ExtensionTile } from '@/extensions/ExtensionTile';
 import type { MachineBuiltInEntry } from '@/extensions/installed';
 import { extensionIconUrl, extensionsInSafeMode, syncExtensions, useInstalledExtensions, type ExtensionsState } from '@/extensions/loader';
+import { previewHere, storeEntryHere, useManifestHere } from '@/extensions/manifest-words';
 import { SchemaSettings } from '@/extensions/SchemaSettings';
 import {
     installFromStore,
@@ -119,7 +120,7 @@ function PermissionsSection({ permissions }: { permissions: Readonly<Record<stri
    publisher made it. */
 function FileDetail({ preview, onShown, onBack }: { preview: PackPreview; onShown: (id: string) => void; onBack: () => void }) {
     const { t } = useTranslation('settings');
-    const { manifest } = preview;
+    const manifest = previewHere(preview);
     const replaces = useInstalledExtensions((state) => state.installed.find((entry) => entry.manifest.id === manifest.id));
     const [confirming, setConfirming] = useState(false);
     const otherPublisher = replaces !== undefined && replaces.manifest.publisher !== manifest.publisher;
@@ -304,6 +305,8 @@ function StoreDetail({ onShown }: { onShown: (id: string) => void }) {
     }
 
     if (open !== null) {
+        const said = storeEntryHere(open);
+
         return (
             <div className={DETAIL}>
                 <ExtensionHeader
@@ -311,9 +314,9 @@ function StoreDetail({ onShown }: { onShown: (id: string) => void }) {
                     color={open.color}
                     name={open.name}
                     meta={[open.publisher, open.version, open.reviewedAt && t('extensions.reviewed', { date: open.reviewedAt })]}
-                    description={open.description}
+                    description={said.description}
                 />
-                <PermissionsSection permissions={open.permissions} />
+                <PermissionsSection permissions={said.permissions} />
                 <p className="text-sm text-text-muted">{t('extensions.trust')}</p>
                 <div className="flex gap-2">
                     <Button
@@ -339,9 +342,9 @@ function StoreDetail({ onShown }: { onShown: (id: string) => void }) {
         );
     }
 
-    const shown = answer.entries.filter((entry) =>
-        `${entry.name} ${entry.description ?? ''} ${entry.category ?? ''}`.toLowerCase().includes(query.trim().toLowerCase())
-    );
+    const shown = answer.entries
+        .map(storeEntryHere)
+        .filter((entry) => `${entry.name} ${entry.description ?? ''} ${entry.category ?? ''}`.toLowerCase().includes(query.trim().toLowerCase()));
 
     return (
         <div className={DETAIL}>
@@ -384,7 +387,8 @@ function BuiltInDetail({ id }: { id: string }) {
     const entry = useContributions((state) => state.builtIns.find((each) => each.id === id));
     const onMachine = useInstalledExtensions((state) => machineBuiltInsIn(state).find((each) => each.manifest.id === id));
     const [enabled, setEnabled] = useState(() => (entry === undefined ? (onMachine?.enabled ?? true) : !readDisabled().includes(id)));
-    const manifest = entry?.manifest ?? onMachine?.manifest;
+    const own = useManifestHere(entry);
+    const manifest = own ?? onMachine?.manifest;
 
     if (manifest === undefined) {
         return null;
@@ -456,11 +460,11 @@ function InstalledDetail({ id, onRemoved }: { id: string; onRemoved: () => void 
     const test = useInstalledExtensions((state) => isTestExtension(state, id));
     const settings = useContributions((state) => state.extensionSettings.find((each) => each.id === id));
 
-    if (entry === undefined) {
+    const manifest = useManifestHere(entry);
+
+    if (entry === undefined || manifest === undefined) {
         return null;
     }
-
-    const { manifest } = entry;
 
     return (
         <div className={DETAIL}>

@@ -1,6 +1,7 @@
 import { useChats } from '@adecore/agents-react/state';
 import type { EventMap } from '@ruimte/contracts';
 import i18next from 'i18next';
+import { titleHere } from '@/i18n/title-here';
 import { openSidebarTarget } from '@/project/sidebar-navigation';
 import { revealNode } from '@/project/views';
 import { subscribeChatStatuses } from '@/state/chats';
@@ -85,7 +86,9 @@ export function notifyFromExtension(endpointId: string, notice: EventMap['extens
                 return;
             }
 
-            raiseNotification(`${name}: ${title}`, { body, silent: true }, () => {
+            const said = titleHere(notice);
+
+            raiseNotification(`${name}: ${said}`, { body: titleHere({ title: body, titles: notice.bodies }), silent: true }, () => {
                 void openSidebarTarget({ endpointId, projectId, viewId, nodeId });
             });
             playEventSound('alert', { endpointId, projectId });

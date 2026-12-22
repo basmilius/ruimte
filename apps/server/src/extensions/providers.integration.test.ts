@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
-import { cpSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { ManualClock } from '@adecore/agents/testing';
 import type { LaunchesDocument, MachineCandidate, MachineSourceChangedEvent, ProjectContent, ServerFrame } from '@ruimte/contracts';
@@ -57,7 +57,11 @@ async function link(name: string): Promise<void> {
     const copy = join(root, 'extensions', name);
 
     mkdirSync(copy, { recursive: true });
-    cpSync(join(EXTENSIONS, name, 'server'), join(copy, 'server'), { recursive: true });
+
+    for (const part of ['server', 'locales'].filter((part) => existsSync(join(EXTENSIONS, name, part)))) {
+        cpSync(join(EXTENSIONS, name, part), join(copy, part), { recursive: true });
+    }
+
     cpSync(join(EXTENSIONS, name, 'manifest.json'), join(copy, 'manifest.json'));
     await host.linked((await buildExtension(copy)).outdir);
 }
@@ -437,6 +441,7 @@ describe('Trackline, a reference and a slash command in a process of its own', (
             extension: TRACKLINE,
             reference: 'issues',
             title: 'Trackline issues',
+            titles: { nl: 'Trackline-issues' },
             id: 'TRK-101',
             name: 'TRK-101 Sign-in loops back to the start'
         });

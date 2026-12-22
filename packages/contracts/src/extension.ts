@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { EXTENSION_API_PATTERN, extensionApiOf } from './extension-api.ts';
 import { EXTENSION_FIND_MAX_LIMIT, EXTENSION_TERMINAL_TEXT_MAX } from './extension-client.ts';
 import { EXTENSION_MACHINE_EVENTS } from './extension-project-calls.ts';
+import { TranslationsSchema } from './translations.ts';
 
 export const ExtensionIdSchema = z.string().regex(/^[a-z0-9][a-z0-9-]*\.[a-z0-9][a-z0-9-]*$/);
 
@@ -236,7 +237,9 @@ export const ExtensionNotificationEventSchema = z.object({
     // Absent for one that opens the view itself.
     nodeId: z.string().min(1).optional(),
     title: z.string(),
-    body: z.string()
+    body: z.string(),
+    titles: TranslationsSchema.optional(),
+    bodies: TranslationsSchema.optional()
 });
 export type ExtensionNotificationEvent = z.infer<typeof ExtensionNotificationEventSchema>;
 
@@ -370,6 +373,7 @@ export const ExtensionTerminalProfileSchema = z.object({
     id: ExtensionProvidedIdSchema,
     // What its `server/` called it, or the extension's name while that has not run yet.
     title: z.string().min(1).max(80),
+    titles: TranslationsSchema.optional(),
     // A Lucide name.
     icon: z.string().max(60).optional()
 });
@@ -384,6 +388,7 @@ export const ExtensionNotificationChannelSchema = z.object({
     id: ExtensionProvidedIdSchema,
     // What its `server/` called it, or the extension's name while that has not run yet.
     title: z.string().min(1).max(80),
+    titles: TranslationsSchema.optional(),
     on: z.boolean()
 });
 export type ExtensionNotificationChannel = z.infer<typeof ExtensionNotificationChannelSchema>;
@@ -394,6 +399,7 @@ export const ExtensionComposerReferenceSchema = z.object({
     reference: ExtensionProvidedIdSchema,
     // What the reference is called, such as the name of the service its things come from.
     title: z.string().min(1).max(80),
+    titles: TranslationsSchema.optional(),
     id: z.string().min(1).max(200),
     name: z.string().min(1).max(200)
 });
@@ -403,7 +409,8 @@ export type ExtensionComposerReference = z.infer<typeof ExtensionComposerReferen
 export const ExtensionComposerCommandSchema = z.object({
     extension: ExtensionIdSchema,
     name: ExtensionProvidedIdSchema,
-    description: z.string().max(200)
+    description: z.string().max(200),
+    descriptions: TranslationsSchema.optional()
 });
 export type ExtensionComposerCommand = z.infer<typeof ExtensionComposerCommandSchema>;
 

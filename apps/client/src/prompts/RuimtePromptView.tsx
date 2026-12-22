@@ -17,6 +17,7 @@ import { useId, useState, type FormEvent, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { isRuimteApp } from '@/computer/ruimte-app';
 import { openInSystemBrowser } from '@/desktop/bridge';
+import { titleHere } from '@/i18n/title-here';
 import { moveChatDialog } from '@/project/dialogs';
 import {
     computerButtons,
@@ -446,7 +447,7 @@ function LaunchApprovalCard({ approval, props }: { approval: LaunchApproval; pro
                 ? {}
                 : {
                       secondary: {
-                          label: t('launchApproval.approveSource', { name: source.title }),
+                          label: t('launchApproval.approveSource', { name: titleHere(source) }),
                           disabled: approval.changed,
                           onClick: () => onAction({ kind: 'choose', choiceId: LAUNCH_APPROVE_SOURCE })
                       }
@@ -463,7 +464,9 @@ function LaunchApprovalCard({ approval, props }: { approval: LaunchApproval; pro
             {approval.changed ? (
                 <p className="text-xs text-status-needs-you">{t('launchApproval.changed', { name: approval.name })}</p>
             ) : (
-                <p className="text-xs text-text-muted">{source === null ? t('launchApproval.again') : t('launchApproval.source', { name: source.title })}</p>
+                <p className="text-xs text-text-muted">
+                    {source === null ? t('launchApproval.again') : t('launchApproval.source', { name: titleHere(source) })}
+                </p>
             )}
         </QuestionCard>
     );

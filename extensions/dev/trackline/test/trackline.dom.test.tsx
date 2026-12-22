@@ -60,8 +60,10 @@ describe('Trackline', () => {
         const card = await host.render(host.card('open'));
         const panel = await host.render(host.panel('issues'));
 
-        expect(card.text()).toBe('Koppel je account met Connect Trackline in het opdrachtenpalet.');
-        expect(panel.text()).toBe('Koppel je account met Connect Trackline in het opdrachtenpalet.');
+        expect(card.text()).toBe('Koppel je account met Trackline koppelen in het opdrachtenpalet.');
+        expect(panel.text()).toBe('Koppel je account met Trackline koppelen in het opdrachtenpalet.');
+        // The action goes by the same name the sentence gives it.
+        expect(host.slot(host.action('connect'), 'commandPalette')).toMatchObject({ title: 'Trackline koppelen' });
     });
 
     test('opens its panel on the issue a person picked in the palette, and puts it on the canvas from there', async () => {

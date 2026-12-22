@@ -4,6 +4,7 @@ import type { GitRepo, LaunchesDocument } from '@ruimte/contracts';
 import { GitBranch, Pencil, Play, Plus, Search, ShieldCheck, SquareTerminal } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { useProjectRepos } from '@/controllers/git-repos';
+import { titleHere } from '@/i18n/title-here';
 import type { Translate } from '@/i18n/translate';
 import { afterSettleCandidates, chooseAfterSettle, chooseLaunch, launchActions, showLaunchOutput, startLaunch } from '@/launches/actions';
 import { foundText, newSuggestions } from '@/launches/editing';
@@ -119,7 +120,7 @@ export function LaunchMenu({ repos, showOutput = true }: { repos: readonly GitRe
             ))}
             {listed.map((section) => (
                 <Menu.Group key={`${section.source.extension}/${section.source.id}`}>
-                    <Menu.GroupLabel>{t('source.from', { name: section.source.title })}</Menu.GroupLabel>
+                    <Menu.GroupLabel>{t('source.from', { name: titleHere(section.source) })}</Menu.GroupLabel>
                     {section.launches.map((launch) => {
                         const view = views.get(launch.id);
                         // An extension lists it, so there is nothing of it to edit here.

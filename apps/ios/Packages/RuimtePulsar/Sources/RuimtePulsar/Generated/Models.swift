@@ -10112,11 +10112,13 @@ public struct LaunchesDocumentSourcedItemSource: Codable, Sendable, Equatable {
     public let `extension`: String
     public let `id`: String
     public let `title`: String
+    public let `titles`: [String: String]?
 
-    public init(`extension`: String, `id`: String, `title`: String) {
+    public init(`extension`: String, `id`: String, `title`: String, `titles`: [String: String]? = nil) {
         self.`extension` = `extension`
         self.`id` = `id`
         self.`title` = `title`
+        self.`titles` = `titles`
     }
 
     public init(from decoder: Decoder) throws {
@@ -10124,6 +10126,7 @@ public struct LaunchesDocumentSourcedItemSource: Codable, Sendable, Equatable {
         `extension` = try container.decode(String.self, forKey: .`extension`)
         `id` = try container.decode(String.self, forKey: .`id`)
         `title` = try container.decode(String.self, forKey: .`title`)
+        `titles` = try container.decodeIfPresent([String: String].self, forKey: .`titles`)
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -10131,12 +10134,14 @@ public struct LaunchesDocumentSourcedItemSource: Codable, Sendable, Equatable {
         try container.encode(`extension`, forKey: .`extension`)
         try container.encode(`id`, forKey: .`id`)
         try container.encode(`title`, forKey: .`title`)
+        try container.encodeIfPresent(`titles`, forKey: .`titles`)
     }
 
     private enum CodingKeys: String, CodingKey {
         case `extension` = "extension"
         case `id` = "id"
         case `title` = "title"
+        case `titles` = "titles"
     }
 }
 
@@ -10340,11 +10345,13 @@ public struct LaunchHeldSource: Codable, Sendable, Equatable {
     public let `extension`: String
     public let `id`: String
     public let `title`: String
+    public let `titles`: [String: String]?
 
-    public init(`extension`: String, `id`: String, `title`: String) {
+    public init(`extension`: String, `id`: String, `title`: String, `titles`: [String: String]? = nil) {
         self.`extension` = `extension`
         self.`id` = `id`
         self.`title` = `title`
+        self.`titles` = `titles`
     }
 
     public init(from decoder: Decoder) throws {
@@ -10352,6 +10359,7 @@ public struct LaunchHeldSource: Codable, Sendable, Equatable {
         `extension` = try container.decode(String.self, forKey: .`extension`)
         `id` = try container.decode(String.self, forKey: .`id`)
         `title` = try container.decode(String.self, forKey: .`title`)
+        `titles` = try container.decodeIfPresent([String: String].self, forKey: .`titles`)
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -10359,12 +10367,14 @@ public struct LaunchHeldSource: Codable, Sendable, Equatable {
         try container.encode(`extension`, forKey: .`extension`)
         try container.encode(`id`, forKey: .`id`)
         try container.encode(`title`, forKey: .`title`)
+        try container.encodeIfPresent(`titles`, forKey: .`titles`)
     }
 
     private enum CodingKeys: String, CodingKey {
         case `extension` = "extension"
         case `id` = "id"
         case `title` = "title"
+        case `titles` = "titles"
     }
 }
 

@@ -8,6 +8,7 @@ import { contextSelection } from '@ruimte/contracts/extension-context';
 import { extensionValueFromJson, extensionValueToJson } from '@ruimte/contracts/extension-project-calls';
 import { definedLanguageOf, extensionRunRefusal, projectSettingKey } from '@ruimte/contracts/extension-providers';
 import type { DesktopBridge } from '@ruimte/desktop-bridge';
+import i18next from 'i18next';
 import { act, createElement, type ComponentType, type ReactElement } from 'react';
 import { base64Of } from '@/base64';
 import { runAction } from '@/extensions/action-runs';
@@ -17,6 +18,7 @@ import { clientApiFor, type LoadedExtension } from '@/extensions/host/client-api
 import * as ui from '@/extensions/host/extension-ui';
 import { useHostDialog, useOverlays } from '@/extensions/host/host-dialog-state';
 import { forgetExtension, registerExtension } from '@/extensions/host/runtime';
+import { speak } from '@/extensions/host/words';
 import { baseContext, nodeInfoOf, resolveSlot } from '@/extensions/slots';
 import { provideViewFocus } from '@/extensions/view-focus';
 import { provideRender } from '@/render-port/render-port';
@@ -96,6 +98,10 @@ afterEach(async () => {
 
     for (const key of Object.keys(localStorage).filter((each) => each.startsWith(`ruimte.extension.${ID}.`))) {
         localStorage.removeItem(key);
+    }
+
+    if (i18next.language !== 'en') {
+        await act(async () => void (await i18next.changeLanguage('en')));
     }
 });
 
@@ -296,7 +302,11 @@ const openWorld: OpenClientWorld = async (permissions, seed = {}) => {
     }
 
     // Its words come with it, so the surface reads none from a page that has no server.
-    const extension: LoadedExtension = { manifest, base: '/', disposers: [], settings: null, words: {}, ...(dev ? { dev } : {}) };
+    const words = {
+        en: () => import('../../../../../extensions/poc/contract/locales/en.json'),
+        nl: () => import('../../../../../extensions/poc/contract/locales/nl.json')
+    };
+    const extension: LoadedExtension = { manifest, base: '/', disposers: [], settings: null, words, ...(dev ? { dev } : {}) };
     const sent: { chat: string; text: string }[] = [];
     const machine = new FakeMachine();
     const stored = new Map<string, unknown>();
@@ -711,6 +721,8 @@ const openWorld: OpenClientWorld = async (permissions, seed = {}) => {
         stopOverlays();
     };
     registerExtension(extension);
+    // The loader reads the words before the entry of an extension runs.
+    await speak(extension);
     useProject.setState({ current: { ...useProject.getState().current, ...PROJECT } });
     // A canvas on screen, so a node on it is on a canvas of this window. The client's events follow the canvas in front
     // once the view in front changes, which an earlier test file may have left on this one.
@@ -1011,6 +1023,9 @@ const openWorld: OpenClientWorld = async (permissions, seed = {}) => {
                     await mounted.unmount();
                 }
             };
+        },
+        async setLanguage(language) {
+            await act(async () => void (await i18next.changeLanguage(language)));
         },
         // The dialog's row writes the field to the machine, which tells every window that reads it.
         async chooseProjectSetting(key, value) {

@@ -1,6 +1,7 @@
 import { EmptySchema } from '@adecore/agent-contracts/protocol';
 import { z } from 'zod';
 import { ProjectIdSchema, ProjectSaveResultSchema } from './project.ts';
+import { TranslationsSchema } from './translations.ts';
 
 /*
  * A launch is a command a project keeps ready to run: a service that stays up (a web server, a dev
@@ -87,7 +88,8 @@ export const LaunchAfterSettleSchema = z.object({
 export const LaunchSourceRefSchema = z.object({
     extension: z.string().min(1),
     id: z.string().min(1),
-    title: z.string().min(1)
+    title: z.string().min(1),
+    titles: TranslationsSchema.optional()
 });
 export type LaunchSourceRef = z.infer<typeof LaunchSourceRefSchema>;
 

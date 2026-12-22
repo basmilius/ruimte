@@ -26,8 +26,8 @@ __export(exports_iso, {
 // apps/server/src/extensions/test-runtime.ts
 var {plugin } = globalThis.Bun;
 import { afterAll, afterEach } from "bun:test";
-import { readFileSync as readFileSync3 } from "fs";
-import { join as join7 } from "path";
+import { readFileSync as readFileSync4 } from "fs";
+import { join as join8 } from "path";
 
 // packages/contracts/src/extension-api.ts
 var EXTENSION_API_VERSION = "1.0";
@@ -955,22 +955,48 @@ function wordsOver(english, own) {
   }
   return merged;
 }
+function parseExtensionWords(text) {
+  const words = JSON.parse(text);
+  if (typeof words !== "object" || words === null || Array.isArray(words)) {
+    throw new TypeError("it holds an object of words by key");
+  }
+  return words;
+}
 function wordAt(words, key) {
-  const flat = words[key];
-  if (typeof flat === "string") {
-    return flat;
+  const whole = Object.hasOwn(words, key) ? words[key] : undefined;
+  if (typeof whole === "string") {
+    return whole;
   }
-  let found = words;
-  for (const part of key.split(".")) {
-    found = typeof found === "object" ? found[part] : undefined;
+  for (let dot = key.indexOf(".");dot !== -1; dot = key.indexOf(".", dot + 1)) {
+    const under = words[key.slice(0, dot)];
+    const found = typeof under === "object" ? wordAt(under, key.slice(dot + 1)) : undefined;
+    if (found !== undefined) {
+      return found;
+    }
   }
-  return typeof found === "string" ? found : undefined;
+  return;
 }
 function extensionWord(words, language, key, values = {}) {
   const count = values.count;
   const plural = typeof count === "number" ? [`${key}_${new Intl.PluralRules(language).select(count)}`, `${key}_other`] : [];
   const text = [...plural, key].map((each) => wordAt(words, each)).find((each) => each !== undefined) ?? key;
   return Object.entries(values).reduce((written, [name, value]) => written.replaceAll(`{{${name}}}`, String(value)), text);
+}
+function isExtensionText(value) {
+  return typeof value === "string" || typeof value === "object" && value !== null && typeof value.t === "string";
+}
+function extensionText(words, language, text, onMissing) {
+  if (typeof text === "string") {
+    return text;
+  }
+  const said = extensionWord(words, language, text.t, text.values);
+  if (said === text.t) {
+    onMissing?.(text.t);
+  }
+  return said;
+}
+function textInLanguage(text, translations, language) {
+  return translations !== undefined && Object.hasOwn(translations, language) ? translations[language] ?? text : text;
 }
 
 // packages/contracts/src/extension-permissions.ts
@@ -980,18 +1006,18 @@ function hasExtensionPermission(permissions, permission) {
 
 // packages/contracts/src/extension-providers.ts
 var EXTENSION_POINTS = {
-  terminalProfiles: { define: "defineTerminalProfile", side: "server", permission: "terminalProfiles.provide", proposed: true },
-  launchSources: { define: "defineLaunchSource", side: "server", permission: "launchSources.provide", proposed: true },
+  terminalProfiles: { define: "defineTerminalProfile", side: "server", permission: "terminalProfiles.provide", proposed: false },
+  launchSources: { define: "defineLaunchSource", side: "server", permission: "launchSources.provide", proposed: false },
   problemSources: { define: "defineProblemSource", side: "server", permission: "problemSources.provide", proposed: false },
   machineSources: { define: "defineMachineSource", side: "server", permission: "machineSources.provide", proposed: false },
-  notificationChannels: { define: "defineNotificationChannel", side: "server", permission: "notificationChannels.provide", proposed: true },
+  notificationChannels: { define: "defineNotificationChannel", side: "server", permission: "notificationChannels.provide", proposed: false },
   uiSources: { define: "defineUiSource", side: "server", permission: "uiSources.provide", proposed: true },
   references: { define: "defineReference", side: "server", permission: "references.provide", proposed: false },
   slashCommands: { define: "defineSlashCommand", side: "server", permission: "slashCommands.provide", proposed: false },
   agentProviders: { define: "defineAgentProvider", side: "server", permission: "agentProviders.provide", proposed: true },
   projectSettings: { define: "defineProjectSettings", side: "client", permission: "projectSettings.provide", proposed: false },
-  languages: { define: "defineLanguage", side: "client", permission: "languages.provide", proposed: true },
-  editorDecorations: { define: "defineEditorDecoration", side: "client", permission: "editorDecorations.provide", proposed: true }
+  languages: { define: "defineLanguage", side: "client", permission: "languages.provide", proposed: false },
+  editorDecorations: { define: "defineEditorDecoration", side: "client", permission: "editorDecorations.provide", proposed: false }
 };
 var MAX_AGENT_PROVIDER_MODELS = 64;
 var MAX_AGENT_KIND = 32;
@@ -1015,6 +1041,11 @@ function editorDecorationsOf(answer) {
   }
   return marks;
 }
+function decorationsWithin(marks, text) {
+  const lines = text.split(`
+`).length;
+  return marks.filter((mark) => mark.line <= lines).map((mark) => ({ ...mark, endLine: Math.min(mark.endLine, lines) }));
+}
 var MAX_SETTINGS_TABS = 8;
 function settingsTabsProblem(tabs) {
   if (!Array.isArray(tabs) || tabs.length === 0 || tabs.length > MAX_SETTINGS_TABS) {
@@ -1022,7 +1053,7 @@ function settingsTabsProblem(tabs) {
   }
   const ids = new Set;
   for (const tab of tabs) {
-    if (typeof tab?.id !== "string" || tab.id === "" || typeof tab.label !== "string" || tab.label === "") {
+    if (typeof tab?.id !== "string" || tab.id === "" || !isExtensionText(tab.label) || tab.label === "") {
       return "each tab has an id and a label";
     }
     if (ids.has(tab.id)) {
@@ -1362,7 +1393,7 @@ async function render(target, options = {}) {
 
 // apps/server/src/extensions/test-hosts.ts
 import { existsSync } from "fs";
-import { join as join6, resolve as resolve2 } from "path";
+import { join as join7, resolve as resolve2 } from "path";
 
 // node_modules/.bun/zod@4.6.7/node_modules/zod/v4/core/util.js
 function getEnumValues(entries) {
@@ -9547,7 +9578,24 @@ ${project.id}`;
       launchWatches.delete(key);
       stop?.();
       if (method === "watch" && source.watch !== undefined) {
-        launchWatches.set(key, await source.watch(project, () => send({ type: "launchesChanged", source: id, projectId: project.id })));
+        let open = true;
+        let ended = null;
+        launchWatches.set(key, () => {
+          open = false;
+          ended?.();
+        });
+        const answered = await source.watch(project, () => {
+          if (open) {
+            send({ type: "launchesChanged", source: id, projectId: project.id });
+          }
+        });
+        if (typeof answered !== "function") {
+          options.log.error(`The watch of ${id} answered no function to stop it with`);
+        } else if (open) {
+          ended = answered;
+        } else {
+          answered();
+        }
       }
       return null;
     },
@@ -12422,6 +12470,12 @@ var ExtensionProblemsClearSchema = tuple([string2().min(1), ExtensionProvidedIdS
 
 // packages/contracts/src/extension-project-inputs.ts
 var RefSchema2 = object({ id: string2().min(1) });
+function textUpTo(length) {
+  return union([
+    string2().trim().min(1).max(length),
+    object({ t: string2().min(1).max(200), values: record(string2(), union([string2(), number2()])).optional() })
+  ]);
+}
 var path = string2().min(1);
 var name = string2().trim().min(1).max(200);
 var viewName = string2().trim().min(1).max(120);
@@ -12598,7 +12652,7 @@ var INPUTS = {
   "database.connections": tuple([]),
   "database.query": tuple([RefSchema2, string2().min(1)]),
   "context.read": tuple([object({ nodes: array(RefSchema2).max(100).optional(), view: RefSchema2.optional() })]),
-  "notifications.send": tuple([object({ title: string2().trim().min(1).max(100), body: string2().trim().min(1).max(300), opens: RefSchema2 })]),
+  "notifications.send": tuple([object({ title: textUpTo(100), body: textUpTo(300), opens: RefSchema2 })]),
   "problems.report": tuple([provided, array(ExtensionFileProblemsSchema.extend({ problems: array(ExtensionProblemSchema) }))]),
   "problems.clear": tuple([provided])
 };
@@ -14040,10 +14094,10 @@ function settleToast(host, handle, end) {
   }
 }
 function busyToast(host, title) {
-  const toast = { title, state: "busy", text: null, announced: false, reveal: false };
+  const toast = { title: host.say(title), state: "busy", text: null, announced: false, reveal: false };
   const handle = {
-    done: (text) => settleToast(host, handle, { state: "done", text }),
-    fail: (text) => settleToast(host, handle, { state: "failed", text })
+    done: (text) => settleToast(host, handle, { state: "done", text: host.say(text) }),
+    fail: (text) => settleToast(host, handle, { state: "failed", text: host.say(text) })
   };
   host.toasts.push(toast);
   host.toastOf.set(handle, toast);
@@ -14335,13 +14389,17 @@ function projectAreas(host) {
 function clientApi(host) {
   const fullId = (id) => `${host.id}/${id}`;
   const project = projectAreas(host);
-  const entry = (definition, details) => {
+  const entry = (definition, { title, ...details }) => {
     const slots = details.slots ?? {};
     const refused = proposedSlotRefusal(host.manifest, slots, host.proposedAllowed);
     if (refused !== null) {
       throw new Error(refused);
     }
-    host.addEntry(definition, { ...details, slots });
+    const added = { ...details, title: "", slots };
+    host.speak(() => title, (said) => {
+      added.title = said;
+    });
+    host.addEntry(definition, added);
   };
   const mayProvide = (define, provided) => {
     const permission = extensionPointOf("client", define)?.point.permission;
@@ -14374,8 +14432,12 @@ function clientApi(host) {
     definePanel(panel) {
       assertLazy(panel, `definePanel ${panel.id}`);
       host.record("panel", panel);
-      host.panels[panel.id] = { title: panel.title, badge: null, open: false, params: undefined };
+      host.panels[panel.id] = { title: "", badge: null, open: false, params: undefined };
+      let title = panel.title;
       const state = () => host.panels[panel.id];
+      host.speak(() => title, (said) => {
+        state().title = said;
+      });
       return {
         open: (params) => {
           Object.assign(state(), { open: true, params });
@@ -14390,8 +14452,9 @@ function clientApi(host) {
           state().badge = text;
           host.changed();
         },
-        setTitle: (title) => {
-          state().title = title;
+        setTitle: (next) => {
+          title = next;
+          state().title = host.say(next);
           host.changed();
         }
       };
@@ -14405,7 +14468,7 @@ function clientApi(host) {
       host.record("view", view);
       return {
         open: (params) => {
-          const { id } = host.addView("unknown", view.title);
+          const { id } = host.addView("unknown", host.say(view.title));
           host.opened.push({ kind: "view", id: view.id, params });
           host.openView(id);
         }
@@ -14422,7 +14485,7 @@ function clientApi(host) {
         slots: node.addFrom ?? { canvasMenu: true, commandPalette: true },
         run: (context) => {
           host.addNode("extension", { viewId: host.canvasInFront(), at: context.at ?? { x: 0, y: 0 } }, {
-            title: node.title,
+            title: host.say(node.title),
             extension: { id: host.id, type: node.id },
             data: wire(node.initialData ?? {}),
             ...node.dataVersion === undefined ? {} : { dataVersion: node.dataVersion }
@@ -14703,6 +14766,7 @@ function clientApi(host) {
       return filter === undefined ? nodes : nodes.filter(filter);
     },
     useLocale() {
+      useHost(host);
       const { words } = host;
       return {
         language: host.language,
@@ -14776,7 +14840,11 @@ function clientApi(host) {
         }
       },
       notify(text, options) {
-        host.notifications.push({ text, tone: options?.tone ?? "neutral", ...options?.action === undefined ? {} : { action: options.action.title } });
+        host.notifications.push({
+          text: host.say(text),
+          tone: options?.tone ?? "neutral",
+          ...options?.action === undefined ? {} : { action: host.say(options.action.title) }
+        });
       },
       pickFolder: (initial) => host.settle("host.pickFolder", [initial], () => {
         if (host.answers.pickFolder === undefined) {
@@ -14863,11 +14931,20 @@ function clientApi(host) {
       openSettings() {
         host.opened.push({ kind: "settings" });
       },
-      confirm: async (options) => host.ask("confirm", options.title, ask(host.answers.confirm, options, true), options.body),
-      prompt: async (options) => host.ask("prompt", options.title, ask(host.answers.prompt, options, null)),
+      confirm: async (options) => {
+        const title = host.say(options.title);
+        const body = host.say(options.body);
+        return host.ask("confirm", title, ask(host.answers.confirm, { ...options, title, body }, true), body);
+      },
+      prompt: async (options) => {
+        const title = host.say(options.title);
+        const placeholder = options.placeholder === undefined ? {} : { placeholder: host.say(options.placeholder) };
+        return host.ask("prompt", title, ask(host.answers.prompt, { ...options, title, ...placeholder }, null));
+      },
       async pick(options) {
-        const labels = options.items.map(options.label);
-        const answer = host.ask("pick", options.title, ask(host.answers.pick, { title: options.title, labels }, null));
+        const title = host.say(options.title);
+        const labels = options.items.map((item) => host.say(options.label(item)));
+        const answer = host.ask("pick", title, ask(host.answers.pick, { title, labels }, null));
         return answer === null ? null : options.items[labels.indexOf(answer)] ?? null;
       },
       openUrl(url) {
@@ -14934,13 +15011,13 @@ function store(host, scope) {
 }
 
 // apps/server/src/extensions/test-host.ts
-import { readFileSync as readFileSync2 } from "fs";
-import { join as join5 } from "path";
+import { readFileSync as readFileSync3 } from "fs";
+import { join as join6 } from "path";
 
 // apps/server/src/extensions/test-server.ts
 import { mkdtempSync as mkdtempSync2, rmSync as rmSync2 } from "fs";
 import { tmpdir } from "os";
-import { join as join4, resolve } from "path";
+import { join as join5, resolve } from "path";
 
 // apps/server/src/extensions/descriptions.ts
 var PROVIDED_ID = /^[a-z0-9][a-z0-9-]{0,63}$/;
@@ -14970,18 +15047,30 @@ var MachineStartDescriptionSchema = object({
   folder: string2().min(1).max(1024).optional(),
   fingerprint: string2().min(1).max(256)
 });
-function candidatesListed(answer, refused) {
-  const candidates = new Map;
-  for (const entry of (Array.isArray(answer) ? answer : []).slice(0, MAX_MACHINE_CANDIDATES)) {
-    const described = MachineCandidateDescriptionSchema.safeParse(entry);
+function entriesListed(answer, schema, what, most, refused) {
+  if (!Array.isArray(answer)) {
+    refused(`listed no array of ${what}s`);
+    return [];
+  }
+  if (answer.length > most) {
+    refused(`listed ${answer.length} ${what}s, of which Ruimte takes the first ${most}`);
+  }
+  const entries = new Map;
+  for (const entry of answer.slice(0, most)) {
+    const described = schema.safeParse(entry);
     if (!described.success) {
       const issue = described.error.issues[0];
-      refused(`listed a place that is none: ${issue?.path.join(".") ?? ""} ${issue?.message ?? "invalid"}`);
-    } else if (!candidates.has(described.data.id)) {
-      candidates.set(described.data.id, described.data);
+      refused(`listed a ${what} that is none: ${issue?.path.join(".") ?? ""} ${issue?.message ?? "invalid"}`);
+    } else if (entries.has(described.data.id)) {
+      refused(`listed the ${what} ${described.data.id} twice`);
+    } else {
+      entries.set(described.data.id, described.data);
     }
   }
-  return [...candidates.values()];
+  return [...entries.values()];
+}
+function candidatesListed(answer, refused) {
+  return entriesListed(answer, MachineCandidateDescriptionSchema, "place", MAX_MACHINE_CANDIDATES, refused);
 }
 function machineStartDescribed(answer) {
   const described = MachineStartDescriptionSchema.safeParse(answer);
@@ -14992,17 +15081,7 @@ function machineStartDescribed(answer) {
   return described.data;
 }
 function launchesListed(answer, refused) {
-  const launches = new Map;
-  for (const entry of (Array.isArray(answer) ? answer : []).slice(0, MAX_SOURCED_LAUNCHES)) {
-    const described = LaunchDescriptionSchema.safeParse(entry);
-    if (!described.success) {
-      const issue = described.error.issues[0];
-      refused(`listed a launch that is none: ${issue?.path.join(".") ?? ""} ${issue?.message ?? "invalid"}`);
-    } else if (!launches.has(described.data.id)) {
-      launches.set(described.data.id, described.data);
-    }
-  }
-  return [...launches.values()];
+  return entriesListed(answer, LaunchDescriptionSchema, "launch", MAX_SOURCED_LAUNCHES, refused);
 }
 var AgentProviderDescriptionSchema = object({
   name: string2().trim().min(1).max(80),
@@ -15042,17 +15121,7 @@ function uiAnswerRead(answer) {
 }
 var ReferenceItemSchema = object({ id: string2().min(1).max(200), name: string2().trim().min(1).max(200) });
 function referenceItemsListed(answer, refused) {
-  const items = new Map;
-  for (const entry of (Array.isArray(answer) ? answer : []).slice(0, MAX_REFERENCE_ITEMS)) {
-    const described = ReferenceItemSchema.safeParse(entry);
-    if (!described.success) {
-      const issue = described.error.issues[0];
-      refused(`listed a thing that is none: ${issue?.path.join(".") ?? ""} ${issue?.message ?? "invalid"}`);
-    } else if (!items.has(described.data.id)) {
-      items.set(described.data.id, described.data);
-    }
-  }
-  return [...items.values()];
+  return entriesListed(answer, ReferenceItemSchema, "thing", MAX_REFERENCE_ITEMS, refused);
 }
 function composerTextRead(answer) {
   if (typeof answer !== "string") {
@@ -15118,6 +15187,84 @@ ${build.logs.map(String).join(`
 `)}`);
   }
   return await import(pathToFileURL(output.path).href);
+}
+
+// apps/server/src/extensions/words.ts
+import { readdirSync, readFileSync as readFileSync2 } from "fs";
+import { join as join4 } from "path";
+// @adecore/utils/dist/errors.js
+function describeError(error, debug) {
+  if (!(error instanceof Error)) {
+    return String(error);
+  }
+  if (debug) {
+    return error.stack ?? `${error.name}: ${error.message}`;
+  }
+  return error.message === "" ? error.name : error.message;
+}
+
+// @adecore/agents/dist/error-text.js
+var showStacks = false;
+function setErrorStacks(on) {
+  showStacks = on;
+}
+function errorText2(error) {
+  return describeError(error, showStacks);
+}
+// apps/server/src/error-text.ts
+var DEBUG_VARIABLE = "RUIMTE_DEBUG";
+function debugFrom(env) {
+  return env[DEBUG_VARIABLE] === "1";
+}
+setErrorStacks(debugFrom(process.env));
+
+// apps/server/src/extensions/words.ts
+var TITLE_LENGTH = 80;
+var COMMAND_DESCRIPTION_LENGTH = 200;
+var LOCALE_FILE = /^([a-zA-Z-]{2,20})\.json$/;
+function readLocales(folder, onProblem = () => {
+  return;
+}) {
+  const read = new Map;
+  let names = [];
+  try {
+    names = readdirSync(join4(folder, "locales"));
+  } catch {}
+  for (const name of names) {
+    const language = LOCALE_FILE.exec(name)?.[1];
+    if (language === undefined) {
+      continue;
+    }
+    try {
+      read.set(language, parseExtensionWords(readFileSync2(join4(folder, "locales", name), "utf8")));
+    } catch (e) {
+      onProblem(`locales/${name}: ${errorText2(e)}`);
+    }
+  }
+  const english = read.get("en") ?? {};
+  return new Map([["en", english], ...[...read].map(([language, own]) => [language, language === "en" ? own : wordsOver(english, own)])]);
+}
+function toldIn(locales, text, name, limit, onProblem) {
+  if (!isExtensionText(text)) {
+    onProblem(`${name} has no title: a text is a string or { t: 'key' }`);
+    return { text: name };
+  }
+  const say = (language, onMissing) => {
+    const said = extensionText(locales.get(language) ?? {}, language, text, onMissing).trim();
+    if (said.length > limit) {
+      onProblem(`The text of ${name} is ${said.length} characters in ${language}; Ruimte shows the first ${limit}`);
+    }
+    return said.slice(0, limit).trim() || name;
+  };
+  const english = say("en", (key) => onProblem(`locales: there is no word ${key}`));
+  if (typeof text === "string") {
+    return { text: english };
+  }
+  const translations = Object.fromEntries([...locales.keys()].flatMap((language) => {
+    const said = say(language);
+    return said === english ? [] : [[language, said]];
+  }));
+  return Object.keys(translations).length === 0 ? { text: english } : { text: english, translations };
 }
 
 // apps/server/src/extensions/test-server.ts
@@ -15194,6 +15341,8 @@ class TestMachine extends TestProject {
   core;
   answers;
   tellsAgent = false;
+  locales;
+  language;
   subscriptions = new Set;
   tools = new Map;
   scheduled = [];
@@ -15203,6 +15352,8 @@ class TestMachine extends TestProject {
   constructor(options, folder) {
     super({ ...options, files: options.files ?? {} }, folder, { id: "project-1", name: "Project", folder: "/project", view: "view-1" });
     this.answers = options.answers ?? {};
+    this.language = options.language ?? "en";
+    this.locales = readLocales(folder, (problem) => void this.logs.push(problem));
     this.terminals.push(...(options.terminals ?? []).map((terminal) => ({ openedBy: "person", needsYou: false, written: [], ...terminal })));
     this.storage = wire2(options.storage ?? {});
     this.secrets = { ...options.secrets };
@@ -15210,7 +15361,7 @@ class TestMachine extends TestProject {
       this.seedNode({ id, title, extension: { type, data, dataVersion }, ...view === undefined ? {} : { view: view.id } });
     }
     this.sends = new SendLimit(() => this.now);
-    const dataFolder = mkdtempSync2(join4(tmpdir(), `ruimte-extension-test-${this.id}-`));
+    const dataFolder = mkdtempSync2(join5(tmpdir(), `ruimte-extension-test-${this.id}-`));
     folders.add(dataFolder);
     this.core = createServerApi({
       dataFolder,
@@ -15291,15 +15442,26 @@ class TestMachine extends TestProject {
     const answer = await this.core.runTool(id, wire2(input), wire2(context));
     return typeof answer === "string" ? answer : JSON.stringify(answer);
   }
+  say(text, name = "", length = Number.POSITIVE_INFINITY) {
+    const told = toldIn(this.locales, text, name, length, (problem) => {
+      if (!this.logs.includes(problem)) {
+        this.logs.push(problem);
+      }
+    });
+    return textInLanguage(told.text, told.translations, this.language);
+  }
   said(message) {
     if (message.type === "emit") {
       this.emitted.push(message.payload === undefined ? { name: message.name } : { name: message.name, payload: wire2(message.payload) });
     } else if (message.type === "tool") {
       this.tools.set(message.name, this.permissions.has("tools.provide"));
     } else if (message.type === "profile") {
-      this.profiles.set(message.id, { title: message.title, ...message.icon === undefined ? {} : { icon: message.icon } });
+      this.profiles.set(message.id, {
+        title: this.say(message.title, message.id, TITLE_LENGTH),
+        ...message.icon === undefined ? {} : { icon: message.icon }
+      });
     } else if (message.type === "launchSource") {
-      this.launchSources.set(message.id, { title: message.title, changes: 0 });
+      this.launchSources.set(message.id, { title: this.say(message.title, message.id, TITLE_LENGTH), changes: 0 });
     } else if (message.type === "launchesChanged") {
       const source = this.launchSources.get(message.source);
       if (source !== undefined) {
@@ -15308,15 +15470,15 @@ class TestMachine extends TestProject {
     } else if (message.type === "problemSource") {
       this.problemSources.set(message.id, message.title);
     } else if (message.type === "machineSource") {
-      this.machineSources.set(message.id, message.title);
+      this.machineSources.set(message.id, this.say(message.title, message.id, TITLE_LENGTH));
     } else if (message.type === "machineReport") {
       this.machineReports.get(message.run)?.push(message.line);
     } else if (message.type === "notificationChannel") {
-      this.notificationChannels.set(message.id, message.title);
+      this.notificationChannels.set(message.id, this.say(message.title, message.id, TITLE_LENGTH));
     } else if (message.type === "reference") {
-      this.references.set(message.id, message.title);
+      this.references.set(message.id, this.say(message.title, message.id, TITLE_LENGTH));
     } else if (message.type === "slashCommand") {
-      this.slashCommands.set(message.name, message.description);
+      this.slashCommands.set(message.name, this.say(message.description, message.name, COMMAND_DESCRIPTION_LENGTH));
     } else if (message.type === "uiSource") {
       const described = uiSourceDescribed(message.description, message.parameters);
       if (typeof described === "string") {
@@ -15513,7 +15675,7 @@ async function createTestServer(options = {}) {
   if (machine.notLoaded !== null) {
     throw new Error(machine.notLoaded);
   }
-  const module = await loadFresh(resolve(folder, options.entry ?? join4("server", "index.ts")), { "@ruimte/extension/server": machine.core.server });
+  const module = await loadFresh(resolve(folder, options.entry ?? join5("server", "index.ts")), { "@ruimte/extension/server": machine.core.server });
   const handlers = module.default ?? {};
   const call = async (method, ...args) => {
     try {
@@ -15530,6 +15692,7 @@ async function createTestServer(options = {}) {
     fire: (name, payload) => machine.fire(name, payload),
     emitted: machine.emitted,
     asked: machine.asked,
+    say: (text) => machine.say(text),
     languageServers: machine.languageServers,
     logs: machine.logs,
     terminals: machine.terminals,
@@ -15711,7 +15874,7 @@ var NODE_PLACES = ["node", "nodes", "from", "to"];
 function wordsIn(folder, language) {
   const read = (name) => {
     try {
-      return JSON.parse(readFileSync2(join5(folder, "locales", `${name}.json`), "utf8"));
+      return JSON.parse(readFileSync3(join6(folder, "locales", `${name}.json`), "utf8"));
     } catch {
       return {};
     }
@@ -15748,6 +15911,7 @@ class TestHost extends TestProject {
   storage;
   settings;
   words;
+  spoken = [];
   serverCache = new Map;
   disposers = [];
   runs = [];
@@ -15781,6 +15945,27 @@ class TestHost extends TestProject {
     this.settings = { ...options.settings };
     this.words = wordsIn(folder, this.language);
     this.selection = [...options.selection ?? []];
+  }
+  say(text) {
+    return extensionText(this.words, this.language, text, (key) => {
+      const line = `locales: there is no word ${key}`;
+      if (!this.logs.includes(line)) {
+        this.logs.push(line);
+      }
+    });
+  }
+  speak(text, write) {
+    const again = () => write(this.say(text()));
+    this.spoken.push(again);
+    again();
+  }
+  setLanguage(language) {
+    this.language = language;
+    this.words = wordsIn(this.folder, language);
+    for (const again of this.spoken) {
+      again();
+    }
+    this.changed();
   }
   subscribe(listener) {
     this.changes.add(listener);
@@ -15888,7 +16073,7 @@ class TestHost extends TestProject {
       throw new TypeError(`${this.name} has no node ${type}`);
     }
     const { title, size, initialData, dataVersion } = node.definition;
-    return { title: title ?? type, size: size ?? NEW_NODE, data: initialData ?? {}, dataVersion };
+    return { title: this.say(title ?? type), size: size ?? NEW_NODE, data: initialData ?? {}, dataVersion };
   }
   agentPlace(place) {
     return super.agentPlace(place) ?? (this.canvasInFrontOrNull() === null ? null : this.placeOf());
@@ -16094,10 +16279,10 @@ class TestHost extends TestProject {
       }
       const details = answer === true ? {} : answer;
       return {
-        title: details.title ?? entry.title,
+        title: details.title === undefined ? entry.title : this.say(details.title),
         icon: details.icon ?? entry.icon ?? null,
-        disabled: details.disabled ?? false,
-        badge: details.badge ?? null,
+        disabled: typeof details.disabled === "object" ? this.say(details.disabled) : details.disabled ?? false,
+        badge: details.badge === undefined ? null : this.say(details.badge),
         order: details.order ?? 0
       };
     } catch (e) {
@@ -16186,11 +16371,11 @@ class TestHost extends TestProject {
       }
       const row = item;
       if (row.items !== undefined) {
-        return [{ title: row.title, items: this.rows(row.items, context, place) }];
+        return [{ title: this.say(row.title), items: this.rows(row.items, context, place) }];
       }
       return [
         {
-          title: row.title,
+          title: this.say(row.title),
           ...row.checked === undefined ? {} : { checked: row.checked },
           run: async () => {
             try {
@@ -16237,7 +16422,7 @@ function entryIn(folder, entry) {
   if (entry !== undefined) {
     return resolve2(folder, entry);
   }
-  return ["index.ts", "index.tsx"].map((name) => join6(folder, "client", name)).find((path) => existsSync(path)) ?? null;
+  return ["index.ts", "index.tsx"].map((name) => join7(folder, "client", name)).find((path) => existsSync(path)) ?? null;
 }
 function publicHost(host, api) {
   const created = () => host.createdIds.filter((id) => host.nodes.has(id)).map((id) => host.info(id));
@@ -16261,28 +16446,36 @@ function publicHost(host, api) {
       const dot = name.lastIndexOf(".");
       const file = { path: full, name, extension: dot <= 0 ? "" : name.slice(dot + 1).toLowerCase() };
       const editor = host.enterEditor(path);
-      let marks = [];
+      const marks = new Map;
+      const text = host.files?.[host.keyOf(path)];
       let asked = 0;
       let open = true;
+      const draw = (turn, id, found) => {
+        if (open && turn === asked) {
+          marks.set(id, found);
+          host.changed();
+        }
+      };
+      const marksOf = async (source) => {
+        const provide = source.provide;
+        const found = editorDecorationsOf(await provide({ ...file }));
+        return (typeof text === "string" ? decorationsWithin(found, text) : found).map((mark) => ({ decoration: source.id, ...mark }));
+      };
       const ask = () => {
         const turn = ++asked;
-        const sources = host.definitions.filter((each) => each.kind === "editorDecoration").map((each) => each.definition);
-        Promise.all(sources.map(async (source) => {
-          const provide = source.provide;
-          return editorDecorationsOf(await provide({ ...file })).map((mark) => ({ decoration: source.id, ...mark }));
-        })).then((answers) => {
-          if (open && turn === asked) {
-            marks = answers.flat();
-            host.changed();
+        for (const { kind, definition } of host.definitions) {
+          if (kind === "editorDecoration") {
+            marksOf(definition).then((found) => draw(turn, definition.id, found), (e) => {
+              host.logs.push(`defineEditorDecoration ${definition.id}: ${e instanceof Error ? e.message : String(e)}`);
+              draw(turn, definition.id, []);
+            });
           }
-        }, (e) => {
-          host.logs.push(`defineEditorDecoration: ${e instanceof Error ? e.message : String(e)}`);
-        });
+        }
       };
       host.editors.add(ask);
       ask();
       return {
-        decorations: () => marks.map((mark) => ({ ...mark })),
+        decorations: () => [...marks.values()].flat().map((mark) => ({ ...mark })),
         select: (selection) => editor.select(selection),
         close() {
           open = false;
@@ -16299,6 +16492,8 @@ function publicHost(host, api) {
     showChat: (id) => host.deliver("agents.onShow", { id }),
     emit: (name, payload) => host.deliver(`server:${name}`, payload),
     select: (ids) => host.select(ids),
+    setLanguage: (language) => host.setLanguage(language),
+    say: (text) => host.say(text),
     setSetting(key, value) {
       host.settings[key] = value;
       host.changed();
@@ -16441,7 +16636,7 @@ async function createTestHost(options = {}) {
 function proposedModule(module, load) {
   let proposed = [];
   try {
-    proposed = JSON.parse(readFileSync3(join7(process.cwd(), "manifest.json"), "utf8")).proposed ?? [];
+    proposed = JSON.parse(readFileSync4(join8(process.cwd(), "manifest.json"), "utf8")).proposed ?? [];
   } catch {}
   const refused = proposedModuleRefusal({ proposed }, module);
   if (refused !== null) {

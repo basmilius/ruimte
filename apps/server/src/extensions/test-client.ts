@@ -79,11 +79,11 @@ function settleToast(host: TestHost, handle: PublicClient.BusyToast, end: Partia
     }
 }
 
-function busyToast(host: TestHost, title: string): PublicClient.BusyToast {
-    const toast: PublicTesting.TestToast = { title, state: 'busy', text: null, announced: false, reveal: false };
+function busyToast(host: TestHost, title: PublicClient.Text): PublicClient.BusyToast {
+    const toast: PublicTesting.TestToast = { title: host.say(title), state: 'busy', text: null, announced: false, reveal: false };
     const handle: PublicClient.BusyToast = {
-        done: (text) => settleToast(host, handle, { state: 'done', text }),
-        fail: (text) => settleToast(host, handle, { state: 'failed', text })
+        done: (text) => settleToast(host, handle, { state: 'done', text: host.say(text) }),
+        fail: (text) => settleToast(host, handle, { state: 'failed', text: host.say(text) })
     };
 
     host.toasts.push(toast);
@@ -508,7 +508,7 @@ function projectAreas(host: TestHost): ProjectAreas {
 export function clientApi(host: TestHost) {
     const fullId = (id: string): string => `${host.id}/${id}`;
     const project = projectAreas(host);
-    const entry = (definition: object, details: Omit<Entry, 'slots'> & { slots?: Slots }): void => {
+    const entry = (definition: object, { title, ...details }: Omit<Entry, 'slots' | 'title'> & { title: PublicClient.Text; slots?: Slots }): void => {
         const slots = details.slots ?? {};
         const refused = proposedSlotRefusal(host.manifest, slots, host.proposedAllowed);
 
@@ -516,7 +516,15 @@ export function clientApi(host: TestHost) {
             throw new Error(refused);
         }
 
-        host.addEntry(definition, { ...details, slots });
+        const added: Entry = { ...details, title: '', slots };
+
+        host.speak(
+            () => title,
+            (said) => {
+                added.title = said;
+            }
+        );
+        host.addEntry(definition, added);
     };
     const mayProvide = (define: string, provided: string): void => {
         const permission = extensionPointOf('client', define)?.point.permission;
@@ -553,12 +561,20 @@ export function clientApi(host: TestHost) {
     });
 
     return {
-        definePanel<Params>(panel: { id: string; title: string } & Lazy): PublicClient.PanelHandle<Params> {
+        definePanel<Params>(panel: { id: string; title: PublicClient.Text } & Lazy): PublicClient.PanelHandle<Params> {
             assertLazy(panel, `definePanel ${panel.id}`);
             host.record('panel', panel);
-            host.panels[panel.id] = { title: panel.title, badge: null, open: false, params: undefined };
+            host.panels[panel.id] = { title: '', badge: null, open: false, params: undefined };
 
+            let title = panel.title;
             const state = () => host.panels[panel.id] as (typeof host.panels)[string];
+
+            host.speak(
+                () => title,
+                (said) => {
+                    state().title = said;
+                }
+            );
 
             return {
                 open: (params?: Params) => {
@@ -574,24 +590,25 @@ export function clientApi(host: TestHost) {
                     state().badge = text;
                     host.changed();
                 },
-                setTitle: (title: string) => {
-                    state().title = title;
+                setTitle: (next: PublicClient.Text) => {
+                    title = next;
+                    state().title = host.say(next);
                     host.changed();
                 }
             };
         },
-        defineSidebarCard(card: { id: string; title: string; component: unknown }): void {
+        defineSidebarCard(card: { id: string; title: PublicClient.Text; component: unknown }): void {
             assertLazy(card, `defineSidebarCard ${card.id}`);
             host.record('sidebarCard', card);
         },
-        defineView<Params>(view: { id: string; title: string } & Lazy): { open(params?: Params): void } {
+        defineView<Params>(view: { id: string; title: PublicClient.Text } & Lazy): { open(params?: Params): void } {
             assertLazy(view, `defineView ${view.id}`);
             host.record('view', view);
 
             return {
                 open: (params?: Params) => {
                     // Kept as a view of a kind Ruimte does not know, as the client's project keeps it, and so `useViews` reads it.
-                    const { id } = host.addView('unknown', view.title);
+                    const { id } = host.addView('unknown', host.say(view.title));
 
                     host.opened.push({ kind: 'view', id: view.id, params });
                     host.openView(id);
@@ -600,7 +617,7 @@ export function clientApi(host: TestHost) {
         },
         defineNode(node: {
             id: string;
-            title: string;
+            title: PublicClient.Text;
             icon?: string;
             size?: { width: number; height: number };
             initialData?: unknown;
@@ -623,7 +640,7 @@ export function clientApi(host: TestHost) {
                         'extension',
                         { viewId: host.canvasInFront(), at: (context as { at?: { x: number; y: number } }).at ?? { x: 0, y: 0 } },
                         {
-                            title: node.title,
+                            title: host.say(node.title),
                             extension: { id: host.id, type: node.id },
                             data: wire(node.initialData ?? {}),
                             ...(node.dataVersion === undefined ? {} : { dataVersion: node.dataVersion })
@@ -704,7 +721,7 @@ export function clientApi(host: TestHost) {
             host.record('fileIcon', icon);
         },
         defineVoiceAction: (action: object): void => host.record('voiceAction', action),
-        defineTemplate(template: { id: string; title: string; icon?: string; create(context: never): void | Promise<void> }): void {
+        defineTemplate(template: { id: string; title: PublicClient.Text; icon?: string; create(context: never): void | Promise<void> }): void {
             host.record('template', template);
             entry(template, {
                 id: fullId(`template/${template.id}`),
@@ -757,7 +774,14 @@ export function clientApi(host: TestHost) {
             mayProvide('defineProjectSettings', settings.id);
             host.record('projectSettings', settings);
         },
-        defineAction(action: { id: string; title: string; icon?: string; shortcut?: string; slots?: Slots; run(context: never): void | Promise<void> }) {
+        defineAction(action: {
+            id: string;
+            title: PublicClient.Text;
+            icon?: string;
+            shortcut?: string;
+            slots?: Slots;
+            run(context: never): void | Promise<void>;
+        }) {
             const problem = action.shortcut === undefined ? null : shortcutProblem(action.shortcut);
 
             if (problem !== null) {
@@ -776,7 +800,7 @@ export function clientApi(host: TestHost) {
 
             return actionHandle(fullId(action.id));
         },
-        defineMenu(menu: { id: string; title: string; icon?: string; slots: object; items: unknown }): void {
+        defineMenu(menu: { id: string; title: PublicClient.Text; icon?: string; slots: object; items: unknown }): void {
             host.record('menu', menu);
             entry(menu, {
                 id: fullId(menu.id),
@@ -983,6 +1007,8 @@ export function clientApi(host: TestHost) {
             return filter === undefined ? nodes : nodes.filter(filter);
         },
         useLocale() {
+            useHost(host);
+
             const { words } = host;
 
             return {
@@ -1056,7 +1082,7 @@ export function clientApi(host: TestHost) {
         unwrap: unwrapExtensionResult,
         host: {
             async busy<Value>(
-                work: { title: string; nodes?: NodeRef[]; toast?: boolean },
+                work: { title: PublicClient.Text; nodes?: NodeRef[]; toast?: boolean },
                 run: (signal: AbortSignal, toast?: PublicClient.BusyToast) => Value | Promise<Value>
             ): Promise<Value> {
                 const tracked = { actionId: null, nodeIds: (work.nodes ?? []).map((node) => node.id) };
@@ -1078,8 +1104,12 @@ export function clientApi(host: TestHost) {
                     host.changed();
                 }
             },
-            notify(text: string, options?: { tone?: 'neutral' | 'error'; action?: { title: string; run(): void } }): void {
-                host.notifications.push({ text, tone: options?.tone ?? 'neutral', ...(options?.action === undefined ? {} : { action: options.action.title }) });
+            notify(text: PublicClient.Text, options?: { tone?: 'neutral' | 'error'; action?: { title: PublicClient.Text; run(): void } }): void {
+                host.notifications.push({
+                    text: host.say(text),
+                    tone: options?.tone ?? 'neutral',
+                    ...(options?.action === undefined ? {} : { action: host.say(options.action.title) })
+                });
             },
             pickFolder: (initial?: string) =>
                 host.settle('host.pickFolder', [initial], () => {
@@ -1206,13 +1236,22 @@ export function clientApi(host: TestHost) {
             openSettings(): void {
                 host.opened.push({ kind: 'settings' });
             },
-            confirm: async (options: { title: string; body: string; danger?: boolean }) =>
-                host.ask('confirm', options.title, ask(host.answers.confirm, options, true), options.body),
-            prompt: async (options: { title: string; placeholder?: string; initial?: string; masked?: boolean }) =>
-                host.ask('prompt', options.title, ask(host.answers.prompt, options, null)),
-            async pick<Item>(options: { title: string; items: readonly Item[]; label(item: Item): string }): Promise<Item | null> {
-                const labels = options.items.map(options.label);
-                const answer = host.ask('pick', options.title, ask(host.answers.pick, { title: options.title, labels }, null));
+            confirm: async (options: { title: PublicClient.Text; body: PublicClient.Text; danger?: boolean }) => {
+                const title = host.say(options.title);
+                const body = host.say(options.body);
+
+                return host.ask('confirm', title, ask(host.answers.confirm, { ...options, title, body }, true), body);
+            },
+            prompt: async (options: { title: PublicClient.Text; placeholder?: PublicClient.Text; initial?: string; masked?: boolean }) => {
+                const title = host.say(options.title);
+                const placeholder = options.placeholder === undefined ? {} : { placeholder: host.say(options.placeholder) };
+
+                return host.ask('prompt', title, ask(host.answers.prompt, { ...options, title, ...placeholder }, null));
+            },
+            async pick<Item>(options: { title: PublicClient.Text; items: readonly Item[]; label(item: Item): PublicClient.Text }): Promise<Item | null> {
+                const title = host.say(options.title);
+                const labels = options.items.map((item) => host.say(options.label(item)));
+                const answer = host.ask('pick', title, ask(host.answers.pick, { title, labels }, null));
 
                 return answer === null ? null : (options.items[labels.indexOf(answer)] ?? null);
             },

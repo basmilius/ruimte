@@ -92,7 +92,7 @@ async function readable(what: string, read: () => Promise<string>): Promise<stri
 // From the machine, so `#`, `/issue` and `/triage` also work on a phone and in a window that did not load `client/`.
 defineReference({
     id: 'issues',
-    title: 'Trackline issues',
+    title: { t: 'issues' },
     async list() {
         const key = await keptKey();
 
@@ -107,7 +107,7 @@ defineReference({
 
 defineSlashCommand({
     name: 'issue',
-    description: 'Puts a Trackline issue in the prompt, by its key',
+    description: { t: 'commands.issue' },
     async run(args) {
         const key = args.trim();
 
@@ -121,7 +121,7 @@ defineSlashCommand({
 
 defineSlashCommand({
     name: 'triage',
-    description: 'Asks for a Trackline issue written from what you describe',
+    description: { t: 'commands.triage' },
     run: (args) => `Write this up as a Trackline issue with a title, steps to reproduce and a severity: ${args.trim() || 'what we just found'}`
 });
 

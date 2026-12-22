@@ -186,7 +186,7 @@ export async function syncExtensions(): Promise<void> {
     await Promise.all(fresh.map((entry) => load(entry, runtime)));
 }
 
-async function load(entry: InstalledClientExtension, { registerExtension, forgetExtension }: Runtime): Promise<void> {
+async function load(entry: InstalledClientExtension, { registerExtension, forgetExtension, speak }: Runtime): Promise<void> {
     const { id } = entry.manifest;
     const extension: LoadedExtension = {
         manifest: entry.manifest,
@@ -205,7 +205,8 @@ async function load(entry: InstalledClientExtension, { registerExtension, forget
     loading.add(id);
 
     try {
-        await linkStylesheet(id, entry.base);
+        // The entry names its titles by key, so its words are there before it runs.
+        await Promise.all([linkStylesheet(id, entry.base), speak(extension)]);
 
         if (!current()) {
             dropStylesheet(id);

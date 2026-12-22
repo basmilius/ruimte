@@ -37,30 +37,14 @@ function panel() {
     return useContributions.getState().panels.find((each) => each.kind === 'extension:dev.trackline/issues');
 }
 
-const realFetch = globalThis.fetch;
-
 beforeAll(async () => {
     const machine = new FakeMachine();
-
-    // The panel's words come from the pack's `locales/`: answered from the folder, so no request to a page that
-    // is not there decides how long the panel takes to draw.
-    globalThis.fetch = (async (input: RequestInfo | URL) => {
-        const name = /locales\/(\w+)\.json$/.exec(String(input))?.[1];
-
-        if (name === undefined) {
-            return realFetch(input);
-        }
-
-        // As text: the page's own Response reads a Bun file as the name of a Blob.
-        return new Response(await Bun.file(`${import.meta.dir}/../../../../extensions/dev/trackline/locales/${name}.json`).text());
-    }) as typeof fetch;
 
     machine.answer('extension.call', async ({ method, args }) => ({ result: SERVER[method]?.(...(args as string[])) ?? null }));
     disconnect = connectFakeMachine(machine);
     extension = await loadProduct('trackline', 'Trackline');
 });
 afterAll(() => {
-    globalThis.fetch = realFetch;
     extension.disposers.forEach((dispose) => dispose());
     disconnect();
 });

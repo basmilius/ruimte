@@ -1,4 +1,12 @@
-import { EXTENSION_ICON_PATH, EXTENSION_PACK_MAX_UNPACKED_BYTES, PackTooLargeError, readExtensionPack, type ExtensionManifest } from '@ruimte/contracts';
+import {
+    EXTENSION_ICON_PATH,
+    EXTENSION_PACK_MAX_UNPACKED_BYTES,
+    PackTooLargeError,
+    parseExtensionWords,
+    readExtensionPack,
+    type ExtensionManifest,
+    type ExtensionWords
+} from '@ruimte/contracts';
 import { EXTENSION_STORE_PUBLIC_KEY, extensionStoreMessage, ExtensionStoreIndexSchema, type ExtensionStoreEntry } from '@ruimte/pulsar';
 import { verifySignature } from '@ruimte/pulsar/verify-web';
 import { desktop } from '@/desktop/bridge';
@@ -136,6 +144,8 @@ export interface PackPreview {
     bytes: Uint8Array;
     manifest: ExtensionManifest;
     icon: string | null;
+    // What its `locales/` hold, by language.
+    words: Readonly<Record<string, ExtensionWords>>;
 }
 
 /* The stream whole, refused once it grows past what a pack may unpack to. */
@@ -170,7 +180,26 @@ export async function readPack(file: Blob): Promise<PackPreview> {
 
     const icon = pack.files[EXTENSION_ICON_PATH];
 
-    return { bytes, manifest: pack.manifest, icon: icon === undefined ? null : `data:image/svg+xml;base64,${icon}` };
+    return { bytes, manifest: pack.manifest, icon: icon === undefined ? null : `data:image/svg+xml;base64,${icon}`, words: wordsInPack(pack.files) };
+}
+
+function wordsInPack(files: Readonly<Record<string, string>>): Record<string, ExtensionWords> {
+    return Object.fromEntries(
+        Object.entries(files).flatMap(([path, base64]) => {
+            const language = /^locales\/([^/]+)\.json$/.exec(path)?.[1];
+
+            if (language === undefined) {
+                return [];
+            }
+
+            try {
+                return [[language, parseExtensionWords(new TextDecoder().decode(Uint8Array.from(atob(base64), (char) => char.charCodeAt(0))))]];
+            } catch {
+                // A pack from another tool; the manifest says it all then.
+                return [];
+            }
+        })
+    );
 }
 
 /*

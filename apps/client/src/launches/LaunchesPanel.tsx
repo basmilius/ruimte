@@ -8,6 +8,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useDeviceList } from '@/clients/devices/state';
 import { useProjectRepos } from '@/controllers/git-repos';
+import { titleHere } from '@/i18n/title-here';
 import type { Translate } from '@/i18n/translate';
 import { openLaunchAddress, showLaunchDevice, startLaunch } from '@/launches/actions';
 import { deviceTargetOf, matchLaunchDevice, type DeviceTarget } from '@/launches/device-target';
@@ -244,7 +245,7 @@ function LaunchOutput({ view }: { view: LaunchView }) {
                 {launch.cwd !== undefined && launch.cwd !== '' && <span className="shrink-0">{launch.cwd}</span>}
                 <span className="shrink-0">$</span>
                 <span className="min-w-0 grow truncate text-text-muted">{command}</span>
-                {source !== null && <span className="shrink-0 font-sans">{t('source.from', { name: source.title })}</span>}
+                {source !== null && <span className="shrink-0 font-sans">{t('source.from', { name: titleHere(source) })}</span>}
                 {address !== null &&
                     (reachable ? (
                         <button

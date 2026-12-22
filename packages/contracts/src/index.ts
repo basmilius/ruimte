@@ -187,6 +187,7 @@ export * from './terminal-prepare.ts';
 export * from '@adecore/agent-contracts/text';
 export * from '@adecore/agent-contracts/usage';
 export * from '@adecore/agent-contracts/visual';
+export * from './translations.ts';
 export * from './extension.ts';
 export * from './extension-actions.ts';
 export * from './extension-api.ts';

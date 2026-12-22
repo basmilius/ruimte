@@ -66,7 +66,7 @@ function nextRun(id: string): number {
 async function start(builtIn: BuiltIn, activate: NonNullable<BuiltIn['activate']>): Promise<void> {
     const { id } = builtIn.manifest;
     const run = nextRun(id);
-    const { registerExtension, forgetExtension } = await loadsModule();
+    const { registerExtension, forgetExtension, speak } = await loadsModule();
 
     if (runs.get(id) !== run) {
         return;
@@ -84,7 +84,8 @@ async function start(builtIn: BuiltIn, activate: NonNullable<BuiltIn['activate']
     const current = registerExtension(extension);
 
     try {
-        const entry = await activate();
+        // The entry names its titles by key, so its words are there before it runs.
+        const [entry] = await Promise.all([activate(), speak(extension)]);
 
         if (current()) {
             entry.default();
@@ -151,6 +152,8 @@ export function defineBuiltIn(builtIn: BuiltIn): () => void {
     const takeOut = contribute('builtIns', {
         id,
         manifest: builtIn.manifest,
+        base: '',
+        ...(builtIn.words === undefined ? {} : { words: builtIn.words }),
         setEnabled: (enabled) => {
             follow(enabled);
             writeDisabled(id, !enabled);

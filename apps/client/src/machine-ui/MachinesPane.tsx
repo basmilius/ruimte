@@ -5,6 +5,7 @@ import { Laptop, Plus } from 'lucide-react';
 import { Fragment, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { isDesktop } from '@/desktop/bridge';
+import { titleHere } from '@/i18n/title-here';
 import { AccountAvatar } from '@/machine-ui/AccountAvatar';
 import { useHostFolders } from '@/machine-ui/host-folders';
 import { candidateKey, useHostCandidates, useMachineCandidates, type CandidateMachine } from '@/machine-ui/machine-candidates';
@@ -164,7 +165,7 @@ export function MachinesPane() {
                     <Fragment key={listedKey(listed)}>
                         {opensSource && (
                             <div className="mt-2 flex min-w-0 shrink-0 items-center border-t border-border pt-2.5 pl-3">
-                                <SectionLabel className="grow">{t('machines.sources.title', { source: candidate.source.title })}</SectionLabel>
+                                <SectionLabel className="grow">{t('machines.sources.title', { source: titleHere(candidate.source) })}</SectionLabel>
                             </div>
                         )}
                         <MachineCandidateItem

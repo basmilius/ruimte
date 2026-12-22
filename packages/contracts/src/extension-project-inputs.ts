@@ -21,6 +21,15 @@ import { NODE_ACCENT_NAMES } from './node-accents.ts';
  * (`EXTENSION_ACTION_INPUTS`) holds it.
  */
 const RefSchema = z.object({ id: z.string().min(1) });
+
+/* Words a person reads, written out or a key of `locales/`, whose own length only shows once it is read. */
+function textUpTo(length: number) {
+    return z.union([
+        z.string().trim().min(1).max(length),
+        z.object({ t: z.string().min(1).max(200), values: z.record(z.string(), z.union([z.string(), z.number()])).optional() })
+    ]);
+}
+
 const path = z.string().min(1);
 const name = z.string().trim().min(1).max(200);
 // As long as the actions of a view take a name (`MAX_TITLE_LENGTH` of `@ruimte/actions`).
@@ -215,7 +224,7 @@ const INPUTS: Readonly<Record<Exclude<ExtensionServerProjectCall, ExtensionActio
     'database.connections': z.tuple([]),
     'database.query': z.tuple([RefSchema, z.string().min(1)]),
     'context.read': z.tuple([z.object({ nodes: z.array(RefSchema).max(100).optional(), view: RefSchema.optional() })]),
-    'notifications.send': z.tuple([z.object({ title: z.string().trim().min(1).max(100), body: z.string().trim().min(1).max(300), opens: RefSchema })]),
+    'notifications.send': z.tuple([z.object({ title: textUpTo(100), body: textUpTo(300), opens: RefSchema })]),
     // Without a bound: a linter that finds too much made no mistake in its call, so the machine answers `limit`.
     'problems.report': z.tuple([provided, z.array(ExtensionFileProblemsSchema.extend({ problems: z.array(ExtensionProblemSchema) }))]),
     'problems.clear': z.tuple([provided])

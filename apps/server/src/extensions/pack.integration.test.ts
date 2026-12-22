@@ -54,6 +54,25 @@ describe('building an extension', () => {
         );
     });
 
+    test('refuses words nobody would see are broken, and copies the others', async () => {
+        const asking = JSON.stringify({ ...JSON.parse(manifest), permissions: { 'files.read': 'Reads the builds' } });
+        const building = (name: string, files: Record<string, string>) =>
+            buildExtension(project(name, { 'manifest.json': asking, 'client/index.ts': 'export {};', ...files }));
+        const dutch = JSON.stringify({ panel: { title: 'Bouwsels' }, manifest: { description: 'Je bouwsels', permissions: { 'files.read': 'Leest ze' } } });
+        const { outdir } = await building('words', { 'locales/en.json': '{"panel":{"title":"Builds"}}', 'locales/nl.json': dutch });
+
+        expect(readFileSync(join(outdir, 'locales', 'nl.json'), 'utf8')).toBe(dutch);
+        await expect(building('words-broken', { 'locales/nl.json': '{' })).rejects.toThrow('locales/nl.json: ');
+        await expect(building('words-number', { 'locales/nl.json': '{"count":3}' })).rejects.toThrow('locales/nl.json: count is no text');
+        await expect(building('words-stray', { 'locales/readme.md': 'Words' })).rejects.toThrow('locales/readme.md is no <language>.json');
+        await expect(building('words-reason', { 'locales/nl.json': '{"manifest":{"permissions":{"files.write":"Schrijft"}}}' })).rejects.toThrow(
+            'locales/nl.json gives a reason for files.write, which manifest.json does not ask for'
+        );
+        await expect(building('words-long', { 'locales/nl.json': JSON.stringify({ manifest: { description: 'x'.repeat(281) } }) })).rejects.toThrow(
+            'manifest.description holds 1 to 280 characters'
+        );
+    });
+
     test('gathers every stylesheet the client imports, also a lazy one, into index.css beside index.js', async () => {
         const folder = project('styles', {
             'client/index.ts': `import './base.css';\nexport const load = () => import('./Panel');`,

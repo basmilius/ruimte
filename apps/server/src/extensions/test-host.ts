@@ -11,6 +11,7 @@ import {
     EXTENSION_SLOT_NAMES,
     extensionCallPermission,
     extensionClientEventPermission,
+    extensionText,
     isExtensionSlotName,
     isUint8Array,
     missingPermissionMessage,
@@ -60,7 +61,7 @@ export class TestHost extends TestProject {
     readonly folder: string;
     readonly answers: Answers;
     protected readonly tellsAgent = true;
-    readonly language: string;
+    language: string;
     readonly theme: 'light' | 'dark';
     readonly machineId: string;
     // The agent of a chat or terminal open as a view of its own, which has no node to carry it.
@@ -87,7 +88,9 @@ export class TestHost extends TestProject {
     readonly calls: PublicTesting.TestCall[] = [];
     readonly storage: { computer: Record<string, Json>; project: Record<string, Json>; machine: Record<string, Json> };
     readonly settings: Record<string, boolean | string>;
-    readonly words: ExtensionWords;
+    words: ExtensionWords;
+    // What writes a title again once the person picks another language, as Ruimte does for each contribution.
+    readonly spoken: (() => void)[] = [];
     readonly serverCache = new Map<string, Promise<Result<unknown>>>();
     readonly disposers: (() => void | Promise<void>)[] = [];
     readonly runs: { actionId: string | null; nodeIds: readonly string[] }[] = [];
@@ -130,6 +133,36 @@ export class TestHost extends TestProject {
         this.words = wordsIn(folder, this.language);
 
         this.selection = [...(options.selection ?? [])];
+    }
+
+    /* A text of the extension as a person reads it, with a key no `locales/` has in the logs once. */
+    say(text: PublicClient.Text): string {
+        return extensionText(this.words, this.language, text, (key) => {
+            const line = `locales: there is no word ${key}`;
+
+            if (!this.logs.includes(line)) {
+                this.logs.push(line);
+            }
+        });
+    }
+
+    /* Hands `write` the text now, and again for each language the person picks. */
+    speak(text: () => PublicClient.Text, write: (said: string) => void): void {
+        const again = (): void => write(this.say(text()));
+
+        this.spoken.push(again);
+        again();
+    }
+
+    setLanguage(language: string): void {
+        this.language = language;
+        this.words = wordsIn(this.folder, language);
+
+        for (const again of this.spoken) {
+            again();
+        }
+
+        this.changed();
     }
 
     subscribe(listener: () => void): () => void {
@@ -279,13 +312,13 @@ export class TestHost extends TestProject {
         }
 
         const { title, size, initialData, dataVersion } = node.definition as {
-            title?: string;
+            title?: PublicClient.Text;
             size?: DefinedNode['size'];
             initialData?: unknown;
             dataVersion?: number;
         };
 
-        return { title: title ?? type, size: size ?? NEW_NODE, data: initialData ?? {}, dataVersion };
+        return { title: this.say(title ?? type), size: size ?? NEW_NODE, data: initialData ?? {}, dataVersion };
     }
 
     /* The canvas in front unless the call names a place, so with none in front a view of its own. */
@@ -579,10 +612,10 @@ export class TestHost extends TestProject {
             const details = answer === true ? {} : answer;
 
             return {
-                title: details.title ?? entry.title,
+                title: details.title === undefined ? entry.title : this.say(details.title),
                 icon: details.icon ?? entry.icon ?? null,
-                disabled: details.disabled ?? false,
-                badge: details.badge ?? null,
+                disabled: typeof details.disabled === 'object' ? this.say(details.disabled) : (details.disabled ?? false),
+                badge: details.badge === undefined ? null : this.say(details.badge),
                 order: details.order ?? 0
             };
         } catch (e) {
@@ -706,15 +739,15 @@ export class TestHost extends TestProject {
                 return action === undefined ? [] : [{ title: action.title, run: () => this.runEntry(action, action.title, context, place) }];
             }
 
-            const row = item as { title: string; run?: () => void; checked?: boolean; items?: unknown[] };
+            const row = item as { title: PublicClient.Text; run?: () => void; checked?: boolean; items?: unknown[] };
 
             if (row.items !== undefined) {
-                return [{ title: row.title, items: this.rows(row.items, context, place) }];
+                return [{ title: this.say(row.title), items: this.rows(row.items, context, place) }];
             }
 
             return [
                 {
-                    title: row.title,
+                    title: this.say(row.title),
                     ...(row.checked === undefined ? {} : { checked: row.checked }),
                     run: async () => {
                         try {

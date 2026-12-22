@@ -5,6 +5,7 @@
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { textInLanguage } from '@ruimte/contracts/extension-client';
 import { EXTENSION_PROBLEM_FILES, EXTENSION_PROBLEMS_PER_FILE } from '@ruimte/contracts/extension-problems';
 import {
     EXTENSION_SERVER_PROJECT_CALLS,
@@ -34,6 +35,7 @@ import { cancelledAsk } from './server-project.ts';
 import { loadFresh } from './test-loader.ts';
 import { ownNode, runTestCall, untilAborted } from './test-project-calls.ts';
 import { errorText, Refused, TestProject } from './test-project.ts';
+import { COMMAND_DESCRIPTION_LENGTH, readLocales, TITLE_LENGTH, toldIn, type Locales } from './words.ts';
 
 type Result<Value> = PublicServer.Result<Value>;
 type Json = PublicServer.Json;
@@ -141,6 +143,8 @@ class TestMachine extends TestProject {
     readonly answers: Answers;
     protected readonly tellsAgent = false;
 
+    private readonly locales: Locales;
+    private readonly language: string;
     private readonly subscriptions = new Set<string>();
     private readonly tools = new Map<string, boolean>();
     private readonly scheduled: Scheduled[] = [];
@@ -152,6 +156,8 @@ class TestMachine extends TestProject {
     constructor(options: PublicTesting.TestServerOptions, folder: string) {
         super({ ...options, files: options.files ?? {} }, folder, { id: 'project-1', name: 'Project', folder: '/project', view: 'view-1' });
         this.answers = options.answers ?? {};
+        this.language = options.language ?? 'en';
+        this.locales = readLocales(folder, (problem) => void this.logs.push(problem));
         this.terminals.push(...(options.terminals ?? []).map((terminal) => ({ openedBy: 'person' as const, needsYou: false, written: [], ...terminal })));
         this.storage = wire(options.storage ?? {});
         this.secrets = { ...options.secrets };
@@ -265,6 +271,17 @@ class TestMachine extends TestProject {
         return typeof answer === 'string' ? answer : JSON.stringify(answer);
     }
 
+    /* A text as a person of this test reads it, by the rules of the machine. */
+    say(text: unknown, name = '', length = Number.POSITIVE_INFINITY): string {
+        const told = toldIn(this.locales, text, name, length, (problem) => {
+            if (!this.logs.includes(problem)) {
+                this.logs.push(problem);
+            }
+        });
+
+        return textInLanguage(told.text, told.translations, this.language);
+    }
+
     private said(message: ServerMessage): void {
         if (message.type === 'emit') {
             // Without a payload it sends none, as over the pipe; a client hears undefined.
@@ -273,9 +290,12 @@ class TestMachine extends TestProject {
             // The machine lists a tool only with the permission, and says nothing of one without it.
             this.tools.set(message.name, this.permissions.has('tools.provide'));
         } else if (message.type === 'profile') {
-            this.profiles.set(message.id, { title: message.title, ...(message.icon === undefined ? {} : { icon: message.icon }) });
+            this.profiles.set(message.id, {
+                title: this.say(message.title, message.id, TITLE_LENGTH),
+                ...(message.icon === undefined ? {} : { icon: message.icon })
+            });
         } else if (message.type === 'launchSource') {
-            this.launchSources.set(message.id, { title: message.title, changes: 0 });
+            this.launchSources.set(message.id, { title: this.say(message.title, message.id, TITLE_LENGTH), changes: 0 });
         } else if (message.type === 'launchesChanged') {
             const source = this.launchSources.get(message.source);
 
@@ -285,15 +305,15 @@ class TestMachine extends TestProject {
         } else if (message.type === 'problemSource') {
             this.problemSources.set(message.id, message.title);
         } else if (message.type === 'machineSource') {
-            this.machineSources.set(message.id, message.title);
+            this.machineSources.set(message.id, this.say(message.title, message.id, TITLE_LENGTH));
         } else if (message.type === 'machineReport') {
             this.machineReports.get(message.run)?.push(message.line);
         } else if (message.type === 'notificationChannel') {
-            this.notificationChannels.set(message.id, message.title);
+            this.notificationChannels.set(message.id, this.say(message.title, message.id, TITLE_LENGTH));
         } else if (message.type === 'reference') {
-            this.references.set(message.id, message.title);
+            this.references.set(message.id, this.say(message.title, message.id, TITLE_LENGTH));
         } else if (message.type === 'slashCommand') {
-            this.slashCommands.set(message.name, message.description);
+            this.slashCommands.set(message.name, this.say(message.description, message.name, COMMAND_DESCRIPTION_LENGTH));
         } else if (message.type === 'uiSource') {
             const described = uiSourceDescribed(message.description, message.parameters);
 
@@ -598,6 +618,7 @@ export async function createTestServer<Api>(options: PublicTesting.TestServerOpt
         fire: (name, payload) => machine.fire(name, payload),
         emitted: machine.emitted,
         asked: machine.asked,
+        say: (text) => machine.say(text),
         languageServers: machine.languageServers,
         logs: machine.logs,
         terminals: machine.terminals,

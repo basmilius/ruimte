@@ -16,6 +16,7 @@ import {
     extensionProjectPath,
     extensionWord,
     fileExtensionsProblem,
+    manifestInWords,
     pickFileProblem,
     printProblem,
     RENDER_MAX_NODES,
@@ -27,6 +28,7 @@ import {
     renderVectorProblem,
     SAVE_FILE_NAME_MAX_BYTES,
     saveFileProblem,
+    textInLanguage,
     wordsOver,
     writeBytesProblem
 } from './extension-client.ts';
@@ -409,6 +411,23 @@ describe('the words of an extension', () => {
         expect(extensionWord(dutch, 'nl', 'pets.title')).toBe('Huisdieren');
         expect(extensionWord(dutch, 'nl', 'pets.use', { name: 'Nox' })).toBe('Use Nox');
         expect(extensionWord(dutch, 'nl', 'pets.missing')).toBe('pets.missing');
+    });
+
+    test('say what the manifest says where the language has it, with the manifest itself for the rest', () => {
+        const manifest = { description: 'Builds', permissions: { 'files.read': 'Reads', 'files.write': 'Writes' } };
+
+        expect(manifestInWords(manifest, { manifest: { description: 'Bouwsels', permissions: { 'files.read': 'Leest' } } })).toEqual({
+            description: 'Bouwsels',
+            permissions: { 'files.read': 'Leest', 'files.write': 'Writes' }
+        });
+        expect(manifestInWords(manifest, {})).toEqual(manifest);
+    });
+
+    test('that came from the machine read in the language of the person, and in English without it', () => {
+        expect(textInLanguage('Builds', { nl: 'Bouwsels' }, 'nl')).toBe('Bouwsels');
+        expect(textInLanguage('Builds', { nl: 'Bouwsels' }, 'fr')).toBe('Builds');
+        expect(textInLanguage('Builds', { nl: 'Bouwsels' }, 'constructor')).toBe('Builds');
+        expect(textInLanguage('Builds', undefined, 'nl')).toBe('Builds');
     });
 });
 

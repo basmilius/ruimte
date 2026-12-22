@@ -5,7 +5,7 @@
 import { existsSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { EXTENSION_PROJECT_CALL_NAMES } from '@ruimte/contracts/extension-project-calls';
-import { definedLanguageOf, editorDecorationsOf, projectSettingKey } from '@ruimte/contracts/extension-providers';
+import { decorationsWithin, definedLanguageOf, editorDecorationsOf, projectSettingKey } from '@ruimte/contracts/extension-providers';
 import type * as PublicClient from '../../../../packages/extension/client';
 import type * as PublicTesting from '../../../../packages/extension/testing';
 import { clientApi, type ClientApi } from './test-client.ts';
@@ -85,38 +85,46 @@ function publicHost(host: TestHost, api: ClientApi): PublicTesting.TestHost {
             const dot = name.lastIndexOf('.');
             const file = { path: full, name, extension: dot <= 0 ? '' : name.slice(dot + 1).toLowerCase() };
             const editor = host.enterEditor(path);
-            let marks: PublicTesting.TestEditorDecoration[] = [];
+            // The marks of each source apart, so one that fails or takes its time holds up no other, as in the editor itself.
+            const marks = new Map<string, PublicTesting.TestEditorDecoration[]>();
+            const text = host.files?.[host.keyOf(path)];
             let asked = 0;
             let open = true;
+            const draw = (turn: number, id: string, found: PublicTesting.TestEditorDecoration[]): void => {
+                // An answer to an earlier ask, or for an editor that closed, draws nothing, as in the editor itself.
+                if (open && turn === asked) {
+                    marks.set(id, found);
+                    host.changed();
+                }
+            };
+            const marksOf = async (source: PublicTesting.TestDefinition): Promise<PublicTesting.TestEditorDecoration[]> => {
+                const provide = source.provide as (file: PublicClient.FileInfo) => unknown;
+                const found = editorDecorationsOf(await provide({ ...file }));
+
+                // A test that gave the file no text says nothing of how long it is.
+                return (typeof text === 'string' ? decorationsWithin(found, text) : found).map((mark) => ({ decoration: source.id, ...mark }));
+            };
             const ask = (): void => {
                 const turn = ++asked;
-                const sources = host.definitions.filter((each) => each.kind === 'editorDecoration').map((each) => each.definition);
 
-                void Promise.all(
-                    sources.map(async (source) => {
-                        const provide = source.provide as (file: PublicClient.FileInfo) => unknown;
-
-                        return editorDecorationsOf(await provide({ ...file })).map((mark) => ({ decoration: source.id, ...mark }));
-                    })
-                ).then(
-                    (answers) => {
-                        // An answer to an earlier ask, or for an editor that closed, draws nothing, as in the editor itself.
-                        if (open && turn === asked) {
-                            marks = answers.flat();
-                            host.changed();
-                        }
-                    },
-                    (e: unknown) => {
-                        host.logs.push(`defineEditorDecoration: ${e instanceof Error ? e.message : String(e)}`);
+                for (const { kind, definition } of host.definitions) {
+                    if (kind === 'editorDecoration') {
+                        void marksOf(definition).then(
+                            (found) => draw(turn, definition.id, found),
+                            (e: unknown) => {
+                                host.logs.push(`defineEditorDecoration ${definition.id}: ${e instanceof Error ? e.message : String(e)}`);
+                                draw(turn, definition.id, []);
+                            }
+                        );
                     }
-                );
+                }
             };
 
             host.editors.add(ask);
             ask();
 
             return {
-                decorations: () => marks.map((mark) => ({ ...mark })),
+                decorations: () => [...marks.values()].flat().map((mark) => ({ ...mark })),
                 select: (selection) => editor.select(selection),
                 close() {
                     open = false;
@@ -133,6 +141,8 @@ function publicHost(host: TestHost, api: ClientApi): PublicTesting.TestHost {
         showChat: (id) => host.deliver('agents.onShow', { id }),
         emit: (name, payload) => host.deliver(`server:${name}`, payload),
         select: (ids) => host.select(ids),
+        setLanguage: (language) => host.setLanguage(language),
+        say: (text) => host.say(text),
         setSetting(key, value) {
             host.settings[key] = value;
             host.changed();

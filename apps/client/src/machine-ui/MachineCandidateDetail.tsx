@@ -4,6 +4,7 @@ import type { MachineCandidate, MachineStartProgram } from '@ruimte/contracts';
 import { Container } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
+import { titleHere } from '@/i18n/title-here';
 import {
     openStartedMachine,
     underWay,
@@ -65,7 +66,7 @@ export function ProjectCandidateDetail({ projectId, candidate, machine, folder }
             candidate={candidate}
             actions={{ ...actions, failure: actions.failure ?? openFailure }}
             join={useCandidateJoin(projectId, candidate, machine)}
-            {...(folder === undefined ? {} : { heldDescription: t('machines.sources.held.read', { source: candidate.source.title, folder }) })}
+            {...(folder === undefined ? {} : { heldDescription: t('machines.sources.held.read', { source: titleHere(candidate.source), folder }) })}
             {...(started === undefined || opens === undefined
                 ? {}
                 : {
@@ -89,7 +90,7 @@ export function ProjectCandidateDetail({ projectId, candidate, machine, folder }
 export function MachineCandidateDetail({ candidate, actions, join, heldDescription, joined }: MachineCandidateDetailProps) {
     const { t } = useTranslation('settings');
     const { failure, start, stop } = actions;
-    const source = candidate.source.title;
+    const source = titleHere(candidate.source);
     const joins = candidate.held?.programs.some((program) => program.join === true) === true;
     const stopButton = (
         <Button variant="secondary" onClick={stop}>

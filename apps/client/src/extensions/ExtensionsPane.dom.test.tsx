@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import type { InstalledClientExtension } from '@ruimte/desktop-bridge';
+import i18next from 'i18next';
 import { act } from 'react';
 import { ExtensionsPane } from '@/extensions/ExtensionsPane';
 import { useInstalledExtensions } from '@/extensions/loader';
@@ -138,11 +139,13 @@ function manifestOf(permissions: Record<string, string>) {
     return { id: 'acme.local', name: 'Local pack', version: '0.2.0', api: '1.0', permissions };
 }
 
-async function chooseFile(manifest: object): Promise<void> {
-    const pack = { files: { 'manifest.json': Buffer.from(JSON.stringify(manifest)).toString('base64') } };
+async function chooseFile(manifest: object, locales: Record<string, object> = {}): Promise<void> {
+    const packed = (content: object): string => Buffer.from(JSON.stringify(content)).toString('base64');
+    const words = Object.entries(locales).map(([language, said]) => [`locales/${language}.json`, packed(said)]);
+    const pack = { files: { 'manifest.json': packed(manifest), ...Object.fromEntries(words) } };
 
     await mounted.render(<ExtensionsPane />);
-    await clickOn(buttonNamed(mounted.host, 'Install from disk') ?? null);
+    await clickOn(buttonNamed(mounted.host, i18next.t('settings:extensions.fromDisk')) ?? null);
     await until(() => mounted.host.querySelector('input[type="file"]') !== null);
 
     const input = mounted.host.querySelector<HTMLInputElement>('input[type="file"]');
@@ -171,6 +174,32 @@ describe('installing from a file', () => {
 
         await clickOn(buttonNamed(mounted.host, 'Install') ?? null);
         await until(() => installs.length === 1);
+    });
+
+    test('says what the pack does and why it asks in the language of the person, and no reason for what the pack does not ask', async () => {
+        await act(() => i18next.changeLanguage('nl'));
+
+        try {
+            await chooseFile(
+                { ...manifestOf({ 'files.read': 'Reads your notes' }), description: 'Lists your notes.' },
+                {
+                    nl: {
+                        manifest: {
+                            description: 'Toont je notities.',
+                            permissions: { files: { read: 'Leest je notities' }, chats: { read: 'Leest je chats' } }
+                        }
+                    }
+                }
+            );
+            await until(() => mounted.host.textContent?.includes('0.2.0') ?? false);
+
+            expect(mounted.host.textContent).toContain('Toont je notities.');
+            expect(mounted.host.textContent).toContain('Leest je notities');
+            expect(mounted.host.textContent).not.toContain('Reads your notes');
+            expect(mounted.host.textContent).not.toContain('Leest je chats');
+        } finally {
+            await act(() => i18next.changeLanguage('en'));
+        }
     });
 
     test('says which installed extension a pack with its id updates, and installs it on one click from the same publisher', async () => {

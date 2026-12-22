@@ -1,5 +1,6 @@
 import { messageOf } from '@adecore/ui';
 import i18next from 'i18next';
+import { titleHere } from '@/i18n/title-here';
 import { followStart, startAfterApprovalFailed } from '@/launches/actions';
 import type { LaunchApprovalAnswers } from '@/prompts/ruimte-prompts';
 import { useToasts } from '@/state/toasts';
@@ -25,7 +26,7 @@ export const launchApprovalAnswers: LaunchApprovalAnswers = {
             } catch (e) {
                 useToasts.getState().show({
                     kind: 'error',
-                    title: i18next.t('prompts:launchApproval.approveSourceFailed', { name: source.title }),
+                    title: i18next.t('prompts:launchApproval.approveSourceFailed', { name: titleHere(source) }),
                     description: messageOf(e)
                 });
             }

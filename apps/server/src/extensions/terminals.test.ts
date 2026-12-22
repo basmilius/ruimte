@@ -9,8 +9,7 @@ const root = mkdtempSync(join(tmpdir(), 'ruimte-extension-terminals-unit-'));
 const HARBOR = {
     id: 'dev.harbor',
     permissions: { 'terminalProfiles.provide': 'Adds a shell' },
-    provides: { terminalProfiles: ['service-shell'] },
-    proposed: ['terminalProfiles']
+    provides: { terminalProfiles: ['service-shell'] }
 };
 
 afterAll(() => rmSync(root, { recursive: true, force: true }));
@@ -66,12 +65,12 @@ describe('typing into a terminal', () => {
 
 describe('a terminal profile', () => {
     test('starts a terminal only for a manifest that may supply it here', () => {
-        expect(terminalProfileRefusal(HARBOR, 'service-shell', true)).toBeNull();
-        expect(terminalProfileRefusal(HARBOR, 'service-shell', false)).toEqual({
+        // As an extension a person installed, where only a proposed part would not work.
+        expect(terminalProfileRefusal(HARBOR, 'service-shell', false)).toBeNull();
+        expect(terminalProfileRefusal(HARBOR, 'another', false)).toEqual({
             code: 'not-found',
-            message: 'dev.harbor supplies no terminal profile service-shell'
+            message: 'dev.harbor supplies no terminal profile another'
         });
-        expect(terminalProfileRefusal(HARBOR, 'another', true)).toMatchObject({ code: 'not-found' });
-        expect(terminalProfileRefusal({ ...HARBOR, permissions: {} }, 'service-shell', true)).toMatchObject({ code: 'permission-denied' });
+        expect(terminalProfileRefusal({ ...HARBOR, permissions: {} }, 'service-shell', false)).toMatchObject({ code: 'permission-denied' });
     });
 });

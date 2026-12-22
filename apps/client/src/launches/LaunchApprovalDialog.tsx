@@ -3,6 +3,7 @@ import type { LaunchSourceRef } from '@ruimte/contracts';
 import { Play } from 'lucide-react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { titleHere } from '@/i18n/title-here';
 import { launchApprovalAnswers } from '@/launches/approval-answer';
 import { useLaunches, type LaunchesState } from '@/launches/state';
 import { oneSourceOf, startsGroup, useLaunchApprovals } from '@/state/launch-approvals';
@@ -83,7 +84,7 @@ function Question({ ask, open }: { ask: CardAsk; open: boolean }) {
                 {group && card !== undefined ? t('launchApproval.group', { name: card.name }) : t('launchApproval.body')}
             </Dialog.Description>
             <HeldCommands held={held} group={group} />
-            {source !== null && <p className="mt-2 text-xs text-text-muted">{t('launchApproval.source', { name: source.title })}</p>}
+            {source !== null && <p className="mt-2 text-xs text-text-muted">{t('launchApproval.source', { name: titleHere(source) })}</p>}
             {approval?.changed === true && <p className="mt-2 text-xs text-status-needs-you">{t('launchApproval.changed', { name: approval.name })}</p>}
             {gone && <p className="mt-2 text-xs text-status-needs-you">{t('launchApproval.gone')}</p>}
             {step.failure !== null && <FormError className="mt-2 break-words">{step.failure}</FormError>}
@@ -93,7 +94,7 @@ function Question({ ask, open }: { ask: CardAsk; open: boolean }) {
                 </Button>
                 {source !== null && (
                     <Button disabled={locked} onClick={() => void step.run(() => approve(source))}>
-                        {t('launchApproval.approveSource', { name: source.title })}
+                        {t('launchApproval.approveSource', { name: titleHere(source) })}
                     </Button>
                 )}
                 <Button variant="primary" disabled={locked} onClick={() => void step.run(() => approve())}>
