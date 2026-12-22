@@ -1,7 +1,7 @@
 import type { Editor, EditorLineHighlight } from '@adecore/editor';
 import { highlightLayers } from '@adecore/editor-react';
 import { messageOf } from '@adecore/ui';
-import type { EditorDecorationKind, EditorDecorationMark } from '@ruimte/contracts';
+import { decorationsWithin, type EditorDecorationKind, type EditorDecorationMark } from '@ruimte/contracts';
 import { useEffect } from 'react';
 import { fileInfoOf } from '@/extensions/file-info';
 import { useContributions, type EditorDecorationContribution } from '@/state/extension-registry';
@@ -32,19 +32,27 @@ function follow(editor: Editor, path: string, source: EditorDecorationContributi
     let highlights: readonly EditorLineHighlight[] = [];
     let asked = 0;
     let live = true;
+    const draw = (turn: number, marks: readonly EditorDecorationMark[]): void => {
+        // An answer to an earlier ask, or for an editor that closed, draws nothing.
+        if (!live || turn !== asked) {
+            return;
+        }
+
+        highlights = marks.map(highlightOf);
+        // Set again under the same owner, which keeps its place below what Ruimte tints later, such as a review.
+        layers.set(owner, () => highlights);
+    };
     const ask = (): void => {
         const turn = ++asked;
 
         source.provide(fileInfoOf(path)).then(
-            (marks) => {
-                // An answer to an earlier ask, or for an editor that closed, draws nothing.
-                if (live && turn === asked) {
-                    highlights = marks.map(highlightOf);
-                    // Set again under the same owner, which keeps its place below what Ruimte tints later, such as a review.
-                    layers.set(owner, () => highlights);
-                }
-            },
-            (e: unknown) => source.onFailure(messageOf(e))
+            // The editor would pile the marks past the end on the last line, where they say something untrue.
+            (marks) => draw(turn, marks.length === 0 ? marks : decorationsWithin(marks, editor.getText())),
+            (e: unknown) => {
+                source.onFailure(messageOf(e));
+                // The marks it had are of before whatever it was asked again for.
+                draw(turn, []);
+            }
         );
     };
     const stop = source.onRefresh(ask);

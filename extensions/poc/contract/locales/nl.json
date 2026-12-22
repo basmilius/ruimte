@@ -1,0 +1,10 @@
+{
+    "channel": "Proefkanaal",
+    "echo": "Zegt terug wat je typte",
+    "launches": "Proefstarts",
+    "machines": "Proefmachines",
+    "notice": "{{count}} proeven zijn klaar",
+    "panel": "Proefpaneel",
+    "shell": "Proefshell",
+    "things": "Proefdingen"
+}

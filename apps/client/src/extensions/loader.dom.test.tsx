@@ -112,14 +112,14 @@ describe('loading extensions', () => {
             'acme.proposed',
             "globalThis.__ruimteExtension.for('acme.proposed').client.defineCommand({ id: 'hello', title: 'Hello', run: () => undefined });\n"
         );
-        const proposed = { ...written, manifest: { ...written.manifest, proposed: ['terminalProfiles'] } };
+        const proposed = { ...written, manifest: { ...written.manifest, proposed: ['charts'] } };
 
         installed = [proposed];
         await syncExtensions();
 
         expect(hasCommand('acme.proposed')).toBe(false);
         expect(useInstalledExtensions.getState().failures['acme.proposed']).toBe(
-            'This extension uses a part of Ruimte that is not final yet (terminalProfiles). It works while its author develops it, and an installed extension cannot use it.'
+            'This extension uses a part of Ruimte that is not final yet (charts). It works while its author develops it, and an installed extension cannot use it.'
         );
 
         installed = [{ ...proposed, dev: true }];

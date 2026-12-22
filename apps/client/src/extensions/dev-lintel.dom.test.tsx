@@ -49,7 +49,7 @@ describe('Lintel in the window', () => {
 
     test('marks in the margin of an editor the lines its server part finds something on, and takes them out with the editor', async () => {
         const machine = new FakeMachine();
-        const editor = new FakeEditor(document.createElement('div'), { text: '' } as never);
+        const editor = new FakeEditor(document.createElement('div'), { text: '\n'.repeat(9) } as never);
         const opened = mount();
 
         machine.answer('extension.call', ({ method }) => ({

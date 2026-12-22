@@ -149,8 +149,5 @@ describe('Lintel on the machine', () => {
         await expect(createTestServer<LintelServer>({ manifest: { permissions: {} } })).rejects.toThrow(
             'dev.lintel did not ask for the permission problemSources.provide in its manifest'
         );
-        await expect(createTestServer<LintelServer>({ provenance: 'installed' })).rejects.toThrow(
-            'This extension uses a part of Ruimte that is not final yet (languages, editorDecorations)'
-        );
     });
 });

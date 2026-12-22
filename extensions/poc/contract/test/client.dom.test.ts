@@ -215,12 +215,14 @@ const openWorld: OpenClientWorld = async (permissions, seed = {}) => {
             host.definitions.flatMap(({ kind, definition }) =>
                 kind === 'settings'
                     ? ((definition.tabs ?? []) as client.SettingsTab[]).map((tab) => ({
-                          label: tab.label,
-                          fields: ('fields' in tab ? tab.fields : 'groups' in tab ? tab.groups.flatMap((group) => group.fields) : []).map((each) => each.label)
+                          label: host.say(tab.label),
+                          fields: ('fields' in tab ? tab.fields : 'groups' in tab ? tab.groups.flatMap((group) => group.fields) : []).map((each) =>
+                              host.say(each.label)
+                          )
                       }))
                     : []
             ),
-        projectSettings: () => host.definitions.flatMap(({ kind, definition }) => (kind === 'projectSettings' ? [definition.title ?? NAME] : [])),
+        projectSettings: () => host.definitions.flatMap(({ kind, definition }) => (kind === 'projectSettings' ? [host.say(definition.title ?? NAME)] : [])),
         languageOf: (path) => host.languageOf(path),
         openEditor: async (path) => {
             const editor = host.openEditor(path);
@@ -238,6 +240,7 @@ const openWorld: OpenClientWorld = async (permissions, seed = {}) => {
                 close: async () => editor.close()
             };
         },
+        setLanguage: async (language) => host.setLanguage(language),
         chooseProjectSetting: async (key, value) => host.setProjectSetting(key, value),
         defined: (kind) =>
             host.definitions.flatMap(({ kind: recorded, definition }) =>

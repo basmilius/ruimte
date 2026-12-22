@@ -1,4 +1,4 @@
-import { afterAll, afterEach, describe, expect, test } from 'bun:test';
+import { afterAll, afterEach, describe, expect, jest, test } from 'bun:test';
 import { EventEmitter } from 'node:events';
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -121,6 +121,13 @@ async function until(condition: () => boolean): Promise<void> {
     }
 }
 
+/* Lets what crosses the pipes arrive while the clock stands still, until the condition holds. */
+async function settled(condition: () => boolean = () => false): Promise<void> {
+    for (let turn = 0; turn < 50 && !condition(); turn++) {
+        await new Promise<void>((resolve) => process.nextTick(resolve));
+    }
+}
+
 /* Starts the process with a first call and answers it, so what the test sends next meets one that runs. */
 async function runningChild({ host, children }: Hosted, whileReady: (child: FakeChild) => void = () => undefined): Promise<FakeChild> {
     const call = host.call('acme.builds', 'add', []);
@@ -141,9 +148,30 @@ async function runningChild({ host, children }: Hosted, whileReady: (child: Fake
 const PROJECT = { id: 'project-1', name: 'Project', folder: '/work' };
 const PROFILES: Partial<ExtensionManifest> = {
     permissions: { 'terminalProfiles.provide': 'Adds a shell' },
-    provides: { terminalProfiles: ['build-shell'] },
-    proposed: ['terminalProfiles']
+    provides: { terminalProfiles: ['build-shell'] }
 };
+const SOURCES: Partial<ExtensionManifest> = {
+    permissions: { 'launchSources.provide': 'Lists builds' },
+    provides: { launchSources: ['quick', 'slow'] }
+};
+const SERVE = { id: 'serve', name: 'Serve', kind: 'service', spawn: { command: 'sh' }, fingerprint: 'one' };
+
+/* A process that defined both sources of `SOURCES`, and how it answers what the machine asks one of them next. */
+async function sourcesRunning(hosted: Hosted): Promise<{ child: FakeChild; answer(source: string, answer: { result: unknown } | { error: string }): void }> {
+    const child = await runningChild(hosted, (ready) => {
+        ready.say({ type: 'launchSource', id: 'quick', title: 'Quick', watches: false });
+        ready.say({ type: 'launchSource', id: 'slow', title: 'Slow', watches: false });
+    });
+
+    return {
+        child,
+        answer: (source, answer) => {
+            const asked = child.told.findLast((message) => message.type === 'launchSource' && (message as { source?: string }).source === source);
+
+            child.say({ type: 'result', id: asked?.id, ...answer });
+        }
+    };
+}
 
 afterEach(() => hosts.splice(0).forEach((host) => host.stopAll()));
 afterAll(() => rmSync(root, { recursive: true, force: true }));
@@ -451,9 +479,9 @@ describe('ExtensionHost', () => {
     });
 
     test('an installed extension that uses a proposed part does not run, with the reason on its row', async () => {
-        const { host, children } = hostWith(PROFILES);
+        const { host, children } = hostWith({ ...PROFILES, proposed: ['charts'] });
         const reason =
-            'This extension uses a part of Ruimte that is not final yet (terminalProfiles). It works while its author develops it, and an installed extension cannot use it.';
+            'This extension uses a part of Ruimte that is not final yet (charts). It works while its author develops it, and an installed extension cannot use it.';
 
         expect((await host.list())[0]).toMatchObject({ provenance: 'installed', refused: reason, status: 'idle' });
         await expect(host.call('acme.builds', 'add', [])).rejects.toMatchObject({ code: 'unavailable', message: reason });
@@ -482,12 +510,69 @@ describe('ExtensionHost', () => {
     });
 
     test('the same extension under a dev link runs, with no reason on its row', async () => {
-        const hosted = hostWith(PROFILES, {}, { devFolder: '/work/builds' });
+        const hosted = hostWith({ ...PROFILES, proposed: ['charts'] }, {}, { devFolder: '/work/builds' });
 
         await runningChild(hosted);
 
         expect((await hosted.host.list())[0]).toMatchObject({ provenance: 'dev-link', status: 'running' });
         expect((await hosted.host.list())[0]?.refused).toBeUndefined();
+    });
+
+    test('a launch source that fails keeps its own launches back and no others, with the reason in the log', async () => {
+        const hosted = hostWith(SOURCES);
+        const { child, answer } = await sourcesRunning(hosted);
+        const listing = hosted.host.launchSources(PROJECT);
+
+        await until(() => child.told.filter((message) => message.type === 'launchSource').length === 2);
+        answer('slow', { error: 'The file is broken' });
+        answer('quick', { result: [SERVE] });
+
+        expect((await listing).map(({ source, launches }) => [source, launches.length])).toEqual([
+            ['quick', 1],
+            ['slow', 0]
+        ]);
+        await until(() => hosted.log().includes('The file is broken'));
+    });
+
+    test('a launch source that never answers costs a list ten seconds, and only its own launches', async () => {
+        const hosted = hostWith(SOURCES);
+        const { child, answer } = await sourcesRunning(hosted);
+
+        jest.useFakeTimers();
+
+        try {
+            const listing = hosted.host.launchSources(PROJECT);
+
+            await settled(() => child.told.filter((message) => message.type === 'launchSource').length === 2);
+            answer('quick', { result: [SERVE] });
+            await settled();
+            jest.advanceTimersByTime(10_000);
+
+            expect((await listing).map(({ source, launches }) => [source, launches.length])).toEqual([
+                ['quick', 1],
+                ['slow', 0]
+            ]);
+        } finally {
+            jest.useRealTimers();
+        }
+    });
+
+    test('a title no list has room for is cut, and one that is no text gives way to the id, both told in the log', async () => {
+        const hosted = hostWith(SOURCES);
+        const child = await runningChild(hosted, (ready) => {
+            ready.say({ type: 'launchSource', id: 'quick', title: 'x'.repeat(100), watches: false });
+            ready.say({ type: 'launchSource', id: 'slow', title: 42, watches: false });
+        });
+        const listing = hosted.host.launchSources(PROJECT);
+
+        await until(() => child.told.filter((message) => message.type === 'launchSource').length === 2);
+
+        for (const { id } of child.told.filter((message) => message.type === 'launchSource')) {
+            child.say({ type: 'result', id, result: [] });
+        }
+
+        expect((await listing).map(({ title }) => title)).toEqual(['x'.repeat(80), 'slow']);
+        await until(() => hosted.log().includes('Ruimte shows the first 80') && hosted.log().includes('slow has no title'));
     });
 
     test('a profile is listed from the manifest, and takes the name and the say its process gives it', async () => {

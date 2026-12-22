@@ -39,6 +39,8 @@ export interface ServerWorld {
     variable(terminal: string, name: string): Promise<string | undefined>;
     /* An agent in this terminal asks the person something, as its hook reports it. */
     waits(terminal: string): Promise<void>;
+    /* The title of a terminal profile in the menu of a new terminal. Rejects for a profile the extension does not supply. */
+    profile(id: string): Promise<string>;
     /* What a launch source lists in `project`, read as the machine reads it, which also has the source tell of changes. */
     launches(source: string): Promise<{ title: string; launches: Server.LaunchDescription[] }>;
     /* How often a launch source said its list changed. */
@@ -96,6 +98,8 @@ export interface WorldManifest {
     provides?: Record<string, string[]>;
     proposed?: string[];
     provenance?: 'installed';
+    /* The language a person reads the titles in. English by default. */
+    language?: string;
     /* What the machine answers an action it runs for the extension, in the shape the API promises. */
     actions?: ActionAnswers;
     /* Told of each write to the repository, with what the call named first. */
@@ -176,16 +180,17 @@ export function serverProjectWorld(open: OpenServerWorld): OpenProjectWorld {
 
 const SENDS = { 'chats.send': 'Says hello' };
 const TERMINALS = { 'terminals.control': 'Opens and types', 'terminalProfiles.provide': 'Adds a shell' };
-const PROFILE: WorldManifest = { provides: { terminalProfiles: ['probe-shell'] }, proposed: ['terminalProfiles'] };
+// The parts a person's own extension may use come from one a person installed, where a proposed part would not load.
+const PROFILE: WorldManifest = { provides: { terminalProfiles: ['probe-shell'] }, provenance: 'installed' };
 const PROVIDES = { 'launchSources.provide': 'Lists launches', 'problemSources.provide': 'Reports problems' };
 const SOURCES: WorldManifest = {
     provides: { launchSources: ['probe-launches'], problemSources: ['probe-problems'] },
-    proposed: ['launchSources']
+    provenance: 'installed'
 };
 const MACHINES = { 'machineSources.provide': 'Lists machines' };
 const MACHINE_SOURCES: WorldManifest = { provides: { machineSources: ['probe-machines'] } };
 const NOTIFIES = { 'notificationChannels.provide': 'Tells you elsewhere' };
-const CHANNELS: WorldManifest = { provides: { notificationChannels: ['probe-channel'] }, proposed: ['notificationChannels'] };
+const CHANNELS: WorldManifest = { provides: { notificationChannels: ['probe-channel'] }, provenance: 'installed' };
 const SHOWS = { 'uiSources.provide': 'Gives a chat rows to draw' };
 const UI_SOURCES: WorldManifest = { provides: { uiSources: ['probe-rows', 'probe-vague'] }, proposed: ['uiSources'] };
 const COMPOSES = { 'references.provide': 'Offers things in a chat', 'slashCommands.provide': 'Offers commands in a chat' };
@@ -193,7 +198,7 @@ const COMPOSER: WorldManifest = { provides: { references: ['probe-things'], slas
 const AGENTS = { 'agentProviders.provide': 'Offers an agent' };
 const AGENT_PROVIDERS: WorldManifest = { provides: { agentProviders: ['probe-agent'] }, proposed: ['agentProviders'] };
 const NOT_FINAL =
-    'This extension uses a part of Ruimte that is not final yet (terminalProfiles). It works while its author develops it, and an installed extension cannot use it.';
+    'This extension uses a part of Ruimte that is not final yet (uiSources). It works while its author develops it, and an installed extension cannot use it.';
 
 function denied(permission: string): Server.Result<unknown> {
     return {
@@ -565,20 +570,15 @@ export function serverContract(open: OpenServerWorld): void {
             expect(await refused.call('stopsTerminal', refused.project, refused.personTerminal)).toEqual(denied('terminals.control'));
         });
 
-        test('defines a terminal profile only when its manifest asks for it, names it as proposed and lists it', async () => {
+        test('defines a terminal profile only when its manifest asks for it and lists it', async () => {
             const allowed = await open(TERMINALS, PROFILE);
             const unasked = await open({});
-            const unnamed = await open(TERMINALS);
-            const unlisted = await open(TERMINALS, { provides: { terminalProfiles: ['another'] }, proposed: ['terminalProfiles'] });
+            const unlisted = await open(TERMINALS, { provides: { terminalProfiles: ['another'] } });
 
             expect(await allowed.call('profileRefused')).toEqual({ ok: true, value: null });
             expect(await unasked.call('profileRefused')).toEqual({
                 ok: true,
                 value: `${ID} did not ask for the permission terminalProfiles.provide in its manifest`
-            });
-            expect(await unnamed.call('profileRefused')).toEqual({
-                ok: true,
-                value: 'defineTerminalProfile is still proposed; name terminalProfiles under proposed in manifest.json'
             });
             expect(await unlisted.call('profileRefused')).toEqual({
                 ok: true,
@@ -591,8 +591,73 @@ export function serverContract(open: OpenServerWorld): void {
         });
 
         test('does not load with a proposed part as an extension a person installed', async () => {
-            await expect(open(TERMINALS, { ...PROFILE, provenance: 'installed' })).rejects.toThrow(NOT_FINAL);
-            await expect(open(TERMINALS, { proposed: ['terminalProfiles'], provenance: 'installed' })).rejects.toThrow(NOT_FINAL);
+            await expect(open(SHOWS, { ...UI_SOURCES, provenance: 'installed' })).rejects.toThrow(NOT_FINAL);
+            await expect(open(SHOWS, { proposed: ['uiSources'], provenance: 'installed' })).rejects.toThrow(NOT_FINAL);
+        });
+
+        test('takes an installed extension whose manifest still names parts under proposed that are final by now', async () => {
+            const world = await open(
+                { ...TERMINALS, ...PROVIDES, ...NOTIFIES },
+                {
+                    provides: { ...PROFILE.provides, ...SOURCES.provides, ...CHANNELS.provides },
+                    proposed: ['terminalProfiles', 'launchSources', 'notificationChannels', 'languages', 'editorDecorations'],
+                    provenance: 'installed'
+                }
+            );
+
+            expect(await world.call('profileRefused')).toEqual({ ok: true, value: null });
+            expect(await world.call('sourcesRefused')).toEqual({ ok: true, value: { launches: null, problems: null } });
+            expect(await world.call('channelRefused')).toEqual({ ok: true, value: null });
+        });
+
+        test('shows what it calls a thing in the language a person reads, and in English for a language it has no words in', async () => {
+            const permissions = { ...TERMINALS, ...PROVIDES, ...MACHINES, ...COMPOSES, ...NOTIFIES, 'notifications.send': 'Tells' };
+            const provides = {
+                ...PROFILE.provides,
+                ...SOURCES.provides,
+                ...MACHINE_SOURCES.provides,
+                ...COMPOSER.provides,
+                ...CHANNELS.provides
+            };
+            const titlesIn = async (language: string): Promise<string[]> => {
+                const world = await open(permissions, { provides, provenance: 'installed', language });
+                const { references, commands } = await world.composer();
+
+                await world.call('notifies', world.project, { t: 'notice', values: { count: 3 } }, 'probe-view');
+                await world.call('notifies', world.project, { t: 'onlyEnglish' }, 'probe-view');
+
+                return [
+                    await world.profile('probe-shell'),
+                    (await world.launches('probe-launches')).title,
+                    (await world.machines('probe-machines')).title,
+                    (await world.notify('probe-channel', 'Hello', 'done')).title,
+                    ...references.map((reference) => reference.title),
+                    ...commands.map((command) => command.description),
+                    ...(await world.notified()).map((notification) => notification.title)
+                ];
+            };
+            const english = [
+                'Probe shell',
+                'Probe launches',
+                'Probe machines',
+                'Probe channel',
+                'Probe things',
+                'Says back what you typed',
+                '3 probes are done',
+                'Said in English'
+            ];
+
+            expect(await titlesIn('nl')).toEqual([
+                'Proefshell',
+                'Proefstarts',
+                'Proefmachines',
+                'Proefkanaal',
+                'Proefdingen',
+                'Zegt terug wat je typte',
+                '3 proeven zijn klaar',
+                'Said in English'
+            ]);
+            expect(await titlesIn('fr')).toEqual(english);
         });
 
         test('lists its launches for the machine to start, and tells when they change until it is asked to stop', async () => {
@@ -615,12 +680,10 @@ export function serverContract(open: OpenServerWorld): void {
             expect(await world.launchChanges('probe-launches')).toBe(1);
         });
 
-        test('defines a launch source and a problem source only when its manifest asks for each and lists it, and names the launch source as proposed', async () => {
+        test('defines a launch source and a problem source only when its manifest asks for each and lists it', async () => {
             const allowed = await open(PROVIDES, SOURCES);
             const unasked = await open({});
-            // A problem source left the proposed tier, so one a person installed defines it.
-            const unnamed = await open(PROVIDES, { provides: { problemSources: ['probe-problems'] }, provenance: 'installed' });
-            const unlisted = await open(PROVIDES, { provides: { launchSources: ['another'], problemSources: ['another'] }, proposed: SOURCES.proposed ?? [] });
+            const unlisted = await open(PROVIDES, { provides: { launchSources: ['another'], problemSources: ['another'] } });
 
             expect(await allowed.call('sourcesRefused')).toEqual({ ok: true, value: { launches: null, problems: null } });
             expect(await unasked.call('sourcesRefused')).toEqual({
@@ -628,13 +691,6 @@ export function serverContract(open: OpenServerWorld): void {
                 value: {
                     launches: `${ID} did not ask for the permission launchSources.provide in its manifest`,
                     problems: `${ID} did not ask for the permission problemSources.provide in its manifest`
-                }
-            });
-            expect(await unnamed.call('sourcesRefused')).toEqual({
-                ok: true,
-                value: {
-                    launches: 'defineLaunchSource is still proposed; name launchSources under proposed in manifest.json',
-                    problems: null
                 }
             });
             expect(await unlisted.call('sourcesRefused')).toEqual({
@@ -857,29 +913,21 @@ export function serverContract(open: OpenServerWorld): void {
             expect((await world.notify('probe-channel', 'Back again.', 'limit')).delivered).toBe(true);
         });
 
-        test('defines a notification channel only when its manifest asks for it, names it as proposed and lists it', async () => {
+        test('defines a notification channel only when its manifest asks for it and lists it', async () => {
             const allowed = await open(NOTIFIES, CHANNELS);
             const unasked = await open({});
-            const unnamed = await open(NOTIFIES);
-            const unlisted = await open(NOTIFIES, { provides: { notificationChannels: ['another'] }, proposed: ['notificationChannels'] });
+            const unlisted = await open(NOTIFIES, { provides: { notificationChannels: ['another'] } });
 
             expect(await allowed.call('channelRefused')).toEqual({ ok: true, value: null });
             expect(await unasked.call('channelRefused')).toEqual({
                 ok: true,
                 value: `${ID} did not ask for the permission notificationChannels.provide in its manifest`
             });
-            expect(await unnamed.call('channelRefused')).toEqual({
-                ok: true,
-                value: 'defineNotificationChannel is still proposed; name notificationChannels under proposed in manifest.json'
-            });
             expect(await unlisted.call('channelRefused')).toEqual({
                 ok: true,
                 value: 'defineNotificationChannel got probe-channel, which manifest.json does not list under provides.notificationChannels'
             });
             await expect(unlisted.notify('probe-channel', 'Hello', 'done')).rejects.toThrow();
-            await expect(open(NOTIFIES, { ...CHANNELS, provenance: 'installed' })).rejects.toThrow(
-                'This extension uses a part of Ruimte that is not final yet (notificationChannels).'
-            );
         });
 
         test('reports the problems of a source file by file, replaces what it said of a file and takes it all back', async () => {

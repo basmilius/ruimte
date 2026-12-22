@@ -21,6 +21,5 @@
         "problemSources": ["rules"],
         "languages": ["lintel"],
         "editorDecorations": ["problems"]
-    },
-    "proposed": ["languages", "editorDecorations"]
+    }
 }

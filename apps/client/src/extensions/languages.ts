@@ -11,9 +11,12 @@ export function useFileLanguage(path: string, read: string | undefined): string 
     return read ?? definedLanguageOf(languages, path)?.language;
 }
 
+// How long a file waits for its grammar before it is shown as plain text. A pack on another machine comes over the network.
+const GRAMMAR_TIMEOUT_MS = 10_000;
+
 /* The grammar of a language, from its JSON file in the pack. Throws for one that is too large or no object, in words the author reads. */
 export async function fetchGrammar(url: string): Promise<object> {
-    const response = await fetch(url);
+    const response = await fetch(url, { signal: AbortSignal.timeout(GRAMMAR_TIMEOUT_MS) });
 
     if (!response.ok) {
         throw new Error(`the grammar could not be read (${response.status})`);
@@ -30,6 +33,11 @@ export async function fetchGrammar(url: string): Promise<object> {
 
     if (typeof grammar !== 'object' || grammar === null || typeof (grammar as { scopeName?: unknown }).scopeName !== 'string') {
         throw new Error('the grammar is no TextMate grammar: it has no scopeName');
+    }
+
+    // The highlighter takes a grammar without them and fails on the first file it colors.
+    if (!Array.isArray((grammar as { patterns?: unknown }).patterns)) {
+        throw new Error('the grammar is no TextMate grammar: it has no patterns');
     }
 
     return grammar;

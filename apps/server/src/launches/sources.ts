@@ -1,6 +1,10 @@
-import { launchCwdOf, sourcedLaunchId, type LaunchSourceRef } from '@ruimte/contracts';
+import { launchCwdOf, sourcedLaunchId, type LaunchSourceRef, type Translations } from '@ruimte/contracts';
 import { errorText } from '../error-text.ts';
 import { quote } from '../providers/launch.ts';
+import { realTimers, type Timers } from '../timers.ts';
+
+// A source that says it changed is read this much later, so one that says so all the time costs two asks a second.
+const TOLD_DELAY_MS = 500;
 
 /* A project as a launch source is asked about it. */
 interface SourceProject {
@@ -22,6 +26,7 @@ interface SourceListing {
     extension: string;
     source: string;
     title: string;
+    titles?: Translations;
     watches: boolean;
     launches: DescribedLaunch[];
 }
@@ -55,6 +60,8 @@ interface Followed {
     reading: Promise<void>;
     // A read that waits its turn, which a second ask for one joins.
     queued: Promise<void> | null;
+    // Calls off the read a source asked for with word of a change.
+    told: (() => void) | null;
 }
 
 interface LaunchSourcesOptions {
@@ -62,6 +69,7 @@ interface LaunchSourcesOptions {
     projectOf(projectId: string): Promise<SourceProject | null>;
     /* What a project's sources list is no longer what it was. */
     changed(projectId: string): void;
+    timers?: Timers;
 }
 
 function watchKey(extension: string, source: string): string {
@@ -89,7 +97,12 @@ function listedOf(project: SourceProject, listing: SourceListing, described: Des
         env: { ...spawn.env },
         url: port === null ? null : `http://localhost:${port}`,
         port,
-        source: { extension: listing.extension, id: listing.source, title: listing.title },
+        source: {
+            extension: listing.extension,
+            id: listing.source,
+            title: listing.title,
+            ...(listing.titles === undefined ? {} : { titles: listing.titles })
+        },
         fingerprint: described.fingerprint
     };
 }
@@ -113,7 +126,7 @@ export class LaunchSources {
             return;
         }
 
-        const followed: Followed = { project: null, launches: [], watching: new Set(), reading: Promise.resolve(), queued: null };
+        const followed: Followed = { project: null, launches: [], watching: new Set(), reading: Promise.resolve(), queued: null, told: null };
 
         this.followed.set(projectId, followed);
         void this.refresh(projectId);
@@ -152,6 +165,20 @@ export class LaunchSources {
         return next;
     }
 
+    /* A source said its list changed. */
+    told(projectId: string): void {
+        const followed = this.followed.get(projectId);
+
+        if (followed === undefined || followed.told !== null) {
+            return;
+        }
+
+        followed.told = (this.options.timers ?? realTimers).set(() => {
+            followed.told = null;
+            void this.refresh(projectId);
+        }, TOLD_DELAY_MS);
+    }
+
     /* An extension was turned on or off, changed or removed, or its process ended: its watches went with the process. */
     extensionChanged(extension: string): void {
         for (const [projectId, followed] of this.followed) {
@@ -170,6 +197,7 @@ export class LaunchSources {
         const followed = this.followed.get(projectId);
 
         this.followed.delete(projectId);
+        followed?.told?.();
 
         if (followed === undefined || followed.project === null) {
             return;

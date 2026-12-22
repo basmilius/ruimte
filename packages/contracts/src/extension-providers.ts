@@ -4,7 +4,7 @@
  * apart. Pure, with no import that needs zod, so the runtime of an extension's process carries it too.
  */
 import { extensionApiRefusal } from './extension-api.ts';
-import { fileExtensionsProblem } from './extension-client.ts';
+import { fileExtensionsProblem, isExtensionText } from './extension-client.ts';
 import { hasExtensionPermission } from './extension-permissions.ts';
 
 /* Where the define function of a point runs: `client/` in the page, or `server/` on the machine. */
@@ -31,18 +31,18 @@ export interface ExtensionPoint {
  * with its permission in `EXTENSION_PERMISSIONS`.
  */
 export const EXTENSION_POINTS: Readonly<Record<string, ExtensionPoint>> = {
-    terminalProfiles: { define: 'defineTerminalProfile', side: 'server', permission: 'terminalProfiles.provide', proposed: true },
-    launchSources: { define: 'defineLaunchSource', side: 'server', permission: 'launchSources.provide', proposed: true },
+    terminalProfiles: { define: 'defineTerminalProfile', side: 'server', permission: 'terminalProfiles.provide', proposed: false },
+    launchSources: { define: 'defineLaunchSource', side: 'server', permission: 'launchSources.provide', proposed: false },
     problemSources: { define: 'defineProblemSource', side: 'server', permission: 'problemSources.provide', proposed: false },
     machineSources: { define: 'defineMachineSource', side: 'server', permission: 'machineSources.provide', proposed: false },
-    notificationChannels: { define: 'defineNotificationChannel', side: 'server', permission: 'notificationChannels.provide', proposed: true },
+    notificationChannels: { define: 'defineNotificationChannel', side: 'server', permission: 'notificationChannels.provide', proposed: false },
     uiSources: { define: 'defineUiSource', side: 'server', permission: 'uiSources.provide', proposed: true },
     references: { define: 'defineReference', side: 'server', permission: 'references.provide', proposed: false },
     slashCommands: { define: 'defineSlashCommand', side: 'server', permission: 'slashCommands.provide', proposed: false },
     agentProviders: { define: 'defineAgentProvider', side: 'server', permission: 'agentProviders.provide', proposed: true },
     projectSettings: { define: 'defineProjectSettings', side: 'client', permission: 'projectSettings.provide', proposed: false },
-    languages: { define: 'defineLanguage', side: 'client', permission: 'languages.provide', proposed: true },
-    editorDecorations: { define: 'defineEditorDecoration', side: 'client', permission: 'editorDecorations.provide', proposed: true }
+    languages: { define: 'defineLanguage', side: 'client', permission: 'languages.provide', proposed: false },
+    editorDecorations: { define: 'defineEditorDecoration', side: 'client', permission: 'editorDecorations.provide', proposed: false }
 };
 
 // The most models one agent provider of an extension names; an agent reports its own once a chat with it runs.
@@ -101,6 +101,13 @@ export function editorDecorationsOf(answer: unknown): EditorDecorationMark[] {
     return marks;
 }
 
+/* The marks that start in a text of so many lines: a source that looked at a longer version names lines that are gone. */
+export function decorationsWithin(marks: readonly EditorDecorationMark[], text: string): EditorDecorationMark[] {
+    const lines = text.split('\n').length;
+
+    return marks.filter((mark) => mark.line <= lines).map((mark) => ({ ...mark, endLine: Math.min(mark.endLine, lines) }));
+}
+
 // The most tabs the settings page of an extension has, so the row of them fits beside Ruimte's own header.
 export const MAX_SETTINGS_TABS = 8;
 
@@ -116,7 +123,7 @@ export function settingsTabsProblem(tabs: unknown): string | null {
     const ids = new Set<string>();
 
     for (const tab of tabs as { id?: unknown; label?: unknown; fields?: unknown; groups?: unknown; component?: unknown }[]) {
-        if (typeof tab?.id !== 'string' || tab.id === '' || typeof tab.label !== 'string' || tab.label === '') {
+        if (typeof tab?.id !== 'string' || tab.id === '' || !isExtensionText(tab.label) || tab.label === '') {
             return 'each tab has an id and a label';
         }
 

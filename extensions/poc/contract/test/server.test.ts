@@ -1,3 +1,4 @@
+import type { Text } from '@ruimte/extension/server';
 import { createTestServer } from '@ruimte/extension/testing';
 import { answersOf, chatAnswers, HOLDS, machineAnswers, projectContract, repositoryAnswers } from '../contract/project';
 import { playedAgent, serverContract, serverProjectWorld, type OpenServerWorld } from '../contract/server';
@@ -5,10 +6,11 @@ import type { ContractServer } from '../server';
 
 const PERSON_TERMINAL = 'shell-1';
 
-const openWorld: OpenServerWorld = async (permissions, { provenance, actions = {}, changed, ...manifest } = {}) => {
+const openWorld: OpenServerWorld = async (permissions, { provenance, language, actions = {}, changed, ...manifest } = {}) => {
     let stopped = 0;
     const server = await createTestServer<ContractServer>({
         manifest: { permissions, ...manifest },
+        ...(language === undefined ? {} : { language }),
         ...(provenance === undefined ? {} : { provenance }),
         project: {
             id: 'project-a',
@@ -53,9 +55,11 @@ const openWorld: OpenServerWorld = async (permissions, { provenance, actions = {
         emitted: async () => server.emitted,
         notified: async () =>
             server.asked.flatMap(({ method, args, result }) => {
-                const [sent] = args as { title: string; body: string; opens: { id: string } }[];
+                const [sent] = args as { title: Text; body: Text; opens: { id: string } }[];
 
-                return method === 'notifications.send' && result.ok && sent !== undefined ? [{ ...sent, opens: sent.opens.id }] : [];
+                return method === 'notifications.send' && result.ok && sent !== undefined
+                    ? [{ title: server.say(sent.title), body: server.say(sent.body), opens: sent.opens.id }]
+                    : [];
             }),
         personTerminal: PERSON_TERMINAL,
         typed: async (id) => terminal(id)?.written.join('') ?? '',
@@ -67,6 +71,7 @@ const openWorld: OpenServerWorld = async (permissions, { provenance, actions = {
                 waiting.needsYou = true;
             }
         },
+        profile: async (id) => server.profile(id).title,
         launches: async (source) => ({ title: server.launchSource(source).title, launches: await server.launchSource(source).list() }),
         launchChanges: async (source) => server.launchSource(source).changes,
         unfollowLaunches: (source) => server.launchSource(source).stop(),

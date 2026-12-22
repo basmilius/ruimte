@@ -29,7 +29,8 @@ interface Grammar {
 }
 
 // The grammars that come from outside Shiki's own bundle, by the language they color, each loaded when a file first asks.
-const grammars = new Map<string, Grammar>();
+// The first one registered for a language colors it; another waits until that one is taken out.
+const grammars = new Map<string, readonly Grammar[]>();
 
 /*
  * A grammar for a language Shiki does not bundle, as TextMate JSON, read when the first file of that language is
@@ -38,12 +39,21 @@ const grammars = new Map<string, Grammar>();
  */
 export function registerGrammar(language: string, load: () => Promise<object>, onFailure: (reason: string) => void): () => void {
     const grammar: Grammar = { load, onFailure };
+    const others = grammars.get(language) ?? [];
 
-    grammars.set(language, grammar);
+    grammars.set(language, [...others, grammar]);
+
+    if (others.length > 0) {
+        onFailure('another extension already defines this language, so its grammar colors the files');
+    }
 
     return () => {
-        if (grammars.get(language) === grammar) {
+        const left = (grammars.get(language) ?? []).filter((each) => each !== grammar);
+
+        if (left.length === 0) {
             grammars.delete(language);
+        } else {
+            grammars.set(language, left);
         }
     };
 }
@@ -64,7 +74,7 @@ async function loadRegistered(language: string, grammar: Grammar): Promise<void>
  * for it by name. A grammar that fails to load leaves the file plain text and says why to whoever registered it.
  */
 export async function ensureGrammar(language: string | undefined): Promise<void> {
-    const grammar = language === undefined ? undefined : grammars.get(language);
+    const grammar = language === undefined ? undefined : grammars.get(language)?.[0];
 
     if (language === undefined || grammar === undefined) {
         return;

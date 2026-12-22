@@ -24,7 +24,8 @@ import {
     storage,
     unwrap,
     type ExtensionError,
-    type ServerEvents
+    type ServerEvents,
+    type Text
 } from '@ruimte/extension/server';
 import { carried, uncarried } from './carry';
 import { hear, heard } from './heard';
@@ -208,7 +209,7 @@ let profileRefused: string | null = null;
 try {
     defineTerminalProfile({
         id: SHELL,
-        title: 'Probe shell',
+        title: { t: 'shell' },
         spawn: ({ project }) => ({ command: 'sh', env: { PROBE_PROJECT: project.id } })
     });
 } catch (e) {
@@ -249,7 +250,7 @@ let problemSourceRefused: string | null = null;
 try {
     defineLaunchSource({
         id: LAUNCHES,
-        title: 'Probe launches',
+        title: { t: 'launches' },
         list: () => [
             { id: 'serve', name: 'Serve', kind: 'service', spawn: { command: 'sh', args: ['-c', 'serve'] }, fingerprint: `revision-${revision}`, port: 4000 },
             // No launch, so the machine leaves it out and says why.
@@ -279,7 +280,7 @@ let machineSourceRefused: string | null = null;
 try {
     defineMachineSource({
         id: MACHINES,
-        title: 'Probe machines',
+        title: { t: 'machines' },
         list: () => [
             { id: 'box', title: 'Box', place: 'A box on this computer', running: false },
             { id: 'slow', title: 'Slow', place: 'A box that takes its time', running: false },
@@ -336,7 +337,7 @@ const composerRefused: { reference: string | null; command: string | null } = { 
 try {
     defineReference({
         id: 'probe-things',
-        title: 'Probe things',
+        title: { t: 'things' },
         list: () => [
             { id: 'one', name: 'Thing one' },
             // No id, so the machine leaves it out and says why.
@@ -357,7 +358,7 @@ try {
 try {
     defineSlashCommand({
         name: 'probe-echo',
-        description: 'Says back what you typed',
+        description: { t: 'echo' },
         run: (args, { project }) => (args === 'large' ? 'x'.repeat(100_001) : `You said ${args} in ${project.id}`)
     });
 } catch (e) {
@@ -396,7 +397,7 @@ let channelRefused: string | null = null;
 try {
     defineNotificationChannel({
         id: 'probe-channel',
-        title: 'Probe channel',
+        title: { t: 'channel' },
         async deliver(notification) {
             if (notification.body === 'fail') {
                 throw new Error('The channel is down');
@@ -463,7 +464,7 @@ const providerApi = defineServer({
 
         return answer.ok ? { ok: true, keys: Object.keys(answer), value: String(answer.value) } : answer;
     },
-    async notifies(projectId: string, title: string, opens: string) {
+    async notifies(projectId: string, title: Text, opens: string) {
         return inProject({ id: projectId }).notifications.send({ title, body: 'Look at it', opens: { id: opens } });
     },
     async clears(projectId: string, source: string) {

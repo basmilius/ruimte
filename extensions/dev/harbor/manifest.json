@@ -22,6 +22,5 @@
         "launchSources": ["compose"],
         "machineSources": ["compose-machine"],
         "projectSettings": ["service"]
-    },
-    "proposed": ["terminalProfiles", "launchSources"]
+    }
 }

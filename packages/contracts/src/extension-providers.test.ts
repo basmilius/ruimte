@@ -12,7 +12,6 @@ import {
     needsHost,
     projectSettingKey,
     proposedPackWarning,
-    proposedPartRefusal,
     proposedPartsOf,
     proposedRefusal,
     proposedSlotRefusal,
@@ -22,8 +21,14 @@ import {
 const HARBOR = {
     id: 'dev.harbor',
     permissions: { 'terminalProfiles.provide': 'Adds a shell' },
-    provides: { terminalProfiles: ['service-shell'] },
-    proposed: ['terminalProfiles']
+    provides: { terminalProfiles: ['service-shell'] }
+};
+// A part that is still proposed, named as one.
+const TRACKLINE = {
+    id: 'dev.trackline',
+    permissions: { 'uiSources.provide': 'Lists issues' },
+    provides: { uiSources: ['issues'] },
+    proposed: ['uiSources']
 };
 
 describe('the points', () => {
@@ -46,9 +51,8 @@ describe('the points', () => {
             ...Object.keys(EXTENSION_POINTS).filter((kind) => EXTENSION_POINTS[kind]?.proposed),
             ...Object.keys(EXTENSION_PROPOSED_CONTRACTS)
         ]);
-        expect(EXTENSION_PROPOSED_PARTS).toContain('terminalProfiles');
-        expect(EXTENSION_PROPOSED_PARTS).toContain('viewAccessory');
-        expect(EXTENSION_PROPOSED_PARTS).not.toContain('projectSettings');
+        // Taking a part out of the tier is a promise to authors, so the list is held here by name.
+        expect([...EXTENSION_PROPOSED_PARTS].sort()).toEqual(['agentProviders', 'agentsUi', 'canvasFloors', 'charts', 'uiSources', 'viewAccessory']);
     });
 
     test('are found by the define function of their own side only', () => {
@@ -63,37 +67,17 @@ describe('a point of the client', () => {
     const LINTEL = {
         id: 'dev.lintel',
         permissions: { 'languages.provide': 'Colors its files' },
-        provides: { languages: ['lintel'] },
-        proposed: ['languages']
+        provides: { languages: ['lintel'] }
     };
 
-    test('is held to its permission, its name under proposed and its ids like one of server/', () => {
+    test('is held to its permission and its ids like one of server/, also once installed', () => {
         expect(extensionProvidesProblems(LINTEL)).toEqual([]);
-        expect(extensionProvidesProblems({ provides: LINTEL.provides, proposed: ['languages'] })).toEqual([
-            'provides.languages needs the permission languages.provide'
-        ]);
+        expect(extensionProvidesProblems({ provides: LINTEL.provides })).toEqual(['provides.languages needs the permission languages.provide']);
         expect(extensionPointRefusal(LINTEL, 'client', 'defineLanguage', 'lintel', true)).toBeNull();
         expect(extensionPointRefusal(LINTEL, 'client', 'defineLanguage', 'other', true)).toBe(
             'defineLanguage got other, which manifest.json does not list under provides.languages'
         );
-        expect(extensionPointRefusal({ ...LINTEL, proposed: [] }, 'client', 'defineLanguage', 'lintel', true)).toBe(
-            'defineLanguage is still proposed; name languages under proposed in manifest.json'
-        );
-        expect(extensionPointRefusal(LINTEL, 'client', 'defineLanguage', 'lintel', false)).toBe(
-            'defineLanguage is still proposed, which an installed extension cannot use'
-        );
-    });
-
-    test('works only once the manifest names it, and never for an extension a person installed', () => {
-        expect(proposedPartRefusal({ proposed: ['editorDecorations'] }, 'editorDecorations', true)).toBeNull();
-        expect(proposedPartRefusal({}, 'editorDecorations', true)).toBe(
-            'defineEditorDecoration is still proposed; name editorDecorations under proposed in manifest.json'
-        );
-        expect(proposedPartRefusal({ proposed: ['editorDecorations'] }, 'editorDecorations', false)).toBe(
-            'defineEditorDecoration is still proposed, which an installed extension cannot use'
-        );
-        expect(proposedPartRefusal({}, 'machineSources', false)).toBeNull();
-        expect(proposedPartRefusal({}, 'projectSettings', false)).toBeNull();
+        expect(extensionPointRefusal(LINTEL, 'client', 'defineLanguage', 'lintel', false)).toBeNull();
     });
 
     test('holds a surface in a proposed slot as it holds a point', () => {
@@ -117,6 +101,7 @@ describe('a point of the client', () => {
 describe('what a manifest provides', () => {
     test('holds together with its permission and its name under proposed', () => {
         expect(extensionProvidesProblems(HARBOR)).toEqual([]);
+        expect(extensionProvidesProblems(TRACKLINE)).toEqual([]);
         expect(extensionProvidesProblems({})).toEqual([]);
     });
 
@@ -125,9 +110,9 @@ describe('what a manifest provides', () => {
             `machines is not a proposed part this Ruimte knows (${EXTENSION_PROPOSED_PARTS.join(', ')})`,
             `provides.machines is not something this Ruimte takes from an extension (${Object.keys(EXTENSION_POINTS).join(', ')})`
         ]);
-        expect(extensionProvidesProblems({ provides: HARBOR.provides })).toEqual([
-            'provides.terminalProfiles needs the permission terminalProfiles.provide',
-            'provides.terminalProfiles is still proposed; name terminalProfiles under proposed'
+        expect(extensionProvidesProblems({ provides: TRACKLINE.provides })).toEqual([
+            'provides.uiSources needs the permission uiSources.provide',
+            'provides.uiSources is still proposed; name uiSources under proposed'
         ]);
     });
 });
@@ -146,45 +131,48 @@ describe('a proposed part', () => {
 
     test('keeps an extension that names or uses one from running where it does not work, in words a person reads', () => {
         const reason =
-            'This extension uses a part of Ruimte that is not final yet (terminalProfiles). It works while its author develops it, and an installed extension cannot use it.';
+            'This extension uses a part of Ruimte that is not final yet (uiSources). It works while its author develops it, and an installed extension cannot use it.';
 
-        expect(proposedRefusal(HARBOR, 'installed')).toBe(reason);
-        expect(proposedRefusal({ proposed: ['terminalProfiles'] }, 'installed')).toBe(reason);
-        expect(proposedRefusal({ provides: HARBOR.provides }, undefined)).toBe(reason);
-        expect(proposedRefusal(HARBOR, 'dev-link')).toBeNull();
-        expect(proposedRefusal(HARBOR, 'built-in')).toBeNull();
+        expect(proposedRefusal(TRACKLINE, 'installed')).toBe(reason);
+        expect(proposedRefusal({ proposed: ['uiSources'] }, 'installed')).toBe(reason);
+        expect(proposedRefusal({ provides: TRACKLINE.provides }, undefined)).toBe(reason);
+        expect(proposedRefusal(TRACKLINE, 'dev-link')).toBeNull();
+        expect(proposedRefusal(TRACKLINE, 'built-in')).toBeNull();
+        // One that still names a part that is final by now runs as it did.
+        expect(proposedRefusal({ ...HARBOR, proposed: ['terminalProfiles'] }, 'installed')).toBeNull();
         expect(proposedRefusal({ permissions: { 'files.read': 'Reads' } }, 'installed')).toBeNull();
     });
 
     test('is what pack and publish warn of', () => {
-        expect(proposedPartsOf(HARBOR)).toEqual(['terminalProfiles']);
-        expect(proposedPackWarning(HARBOR)).toBe(
-            'dev.harbor uses proposed parts (terminalProfiles). They work under ruimte extension dev, and an install from the store or of this pack is refused.'
+        expect(proposedPartsOf(TRACKLINE)).toEqual(['uiSources']);
+        expect(proposedPackWarning(TRACKLINE)).toBe(
+            'dev.trackline uses proposed parts (uiSources). They work under ruimte extension dev, and an install from the store or of this pack is refused.'
         );
         expect(proposedPackWarning({ id: 'acme.plain' })).toBeNull();
     });
 
     test('is registered only by a manifest that names it, lists the id and came a way it works for', () => {
-        expect(extensionPointRefusal(HARBOR, 'server', 'defineTerminalProfile', 'service-shell', true)).toBeNull();
-        expect(extensionPointRefusal({ ...HARBOR, proposed: [] }, 'server', 'defineTerminalProfile', 'service-shell', true)).toBe(
-            'defineTerminalProfile is still proposed; name terminalProfiles under proposed in manifest.json'
+        expect(extensionPointRefusal(TRACKLINE, 'server', 'defineUiSource', 'issues', true)).toBeNull();
+        expect(extensionPointRefusal({ ...TRACKLINE, proposed: [] }, 'server', 'defineUiSource', 'issues', true)).toBe(
+            'defineUiSource is still proposed; name uiSources under proposed in manifest.json'
         );
-        expect(extensionPointRefusal(HARBOR, 'server', 'defineTerminalProfile', 'service-shell', false)).toBe(
-            'defineTerminalProfile is still proposed, which an installed extension cannot use'
+        expect(extensionPointRefusal(TRACKLINE, 'server', 'defineUiSource', 'issues', false)).toBe(
+            'defineUiSource is still proposed, which an installed extension cannot use'
         );
-        expect(extensionPointRefusal(HARBOR, 'server', 'defineTerminalProfile', 'another', true)).toBe(
-            'defineTerminalProfile got another, which manifest.json does not list under provides.terminalProfiles'
+        expect(extensionPointRefusal(TRACKLINE, 'server', 'defineUiSource', 'another', true)).toBe(
+            'defineUiSource got another, which manifest.json does not list under provides.uiSources'
         );
-        expect(extensionPointRefusal(HARBOR, 'server', 'defineNothing', 'service-shell', true)).toBe(
+        expect(extensionPointRefusal(TRACKLINE, 'server', 'defineNothing', 'issues', true)).toBe(
             'defineNothing registers nothing this Ruimte takes from an extension'
         );
     });
 
     test('supplies its ids only with the permission, named as proposed, where a proposed part works', () => {
-        expect(providedIds(HARBOR, 'terminalProfiles', true)).toEqual(['service-shell']);
-        expect(providedIds(HARBOR, 'terminalProfiles', false)).toEqual([]);
+        expect(providedIds(TRACKLINE, 'uiSources', true)).toEqual(['issues']);
+        expect(providedIds(TRACKLINE, 'uiSources', false)).toEqual([]);
+        expect(providedIds({ ...TRACKLINE, proposed: [] }, 'uiSources', true)).toEqual([]);
+        expect(providedIds(HARBOR, 'terminalProfiles', false)).toEqual(['service-shell']);
         expect(providedIds({ ...HARBOR, permissions: {} }, 'terminalProfiles', true)).toEqual([]);
-        expect(providedIds({ ...HARBOR, proposed: [] }, 'terminalProfiles', true)).toEqual([]);
         expect(providedIds(HARBOR, 'machines', true)).toEqual([]);
     });
 });

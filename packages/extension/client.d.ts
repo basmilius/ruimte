@@ -29,6 +29,7 @@ import type {
     ProjectViews,
     ProjectWorktrees,
     Result,
+    Text,
     TextRef,
     ViewInfo,
     ViewRef
@@ -47,24 +48,24 @@ export interface PanelHandle<Params = void> {
     open(params: Params): void;
     close(): void;
     setBadge(text: string | null): void;
-    setTitle(title: string): void;
+    setTitle(title: Text): void;
 }
 
 /** `icon` names a Lucide icon. Without one, a surface shows the extension's `assets/icon.svg`. */
 export function definePanel<Params = void>(
-    panel: { id: string; title: string; icon?: string; minWidth?: number } & Surface<{ params: Params | undefined }>
+    panel: { id: string; title: Text; icon?: string; minWidth?: number } & Surface<{ params: Params | undefined }>
 ): PanelHandle<Params>;
-export function defineSidebarCard(card: { id: string; title: string; component: LazyComponent }): void;
+export function defineSidebarCard(card: { id: string; title: Text; component: LazyComponent }): void;
 /** `params` is kept with the view in the project, so it is JSON. A view opened without them, as `New <title>` opens it, gets undefined. */
 export function defineView<Params = Json>(
-    view: { id: string; title: string; icon?: string } & Surface<{ params: Params | undefined }>
+    view: { id: string; title: Text; icon?: string } & Surface<{ params: Params | undefined }>
 ): {
     open(params?: Params): void;
 };
 export function defineNode<Data = Json>(
     node: {
         id: string;
-        title: string;
+        title: Text;
         icon?: string;
         size?: { width: number; height: number };
         initialData?: Data;
@@ -99,7 +100,7 @@ export function defineCanvasOverlay(
  */
 export function defineFileViewer(viewer: {
     id: string;
-    title: string;
+    title: Text;
     extensions: string[];
     component: LazyComponent<{ file: FileInfo & { text: string | null } }>;
 }): void;
@@ -108,7 +109,7 @@ export function defineMarkdownBlock(block: { language: string; component: LazyCo
 /** Your own UI over the app: Ruimte draws the header with `title` and a close button, and animates it; you draw the body. `open` answers what `close` was given, or null when a person dismissed it. */
 export function defineOverlay<Params = void, Answer = void>(overlay: {
     id: string;
-    title: string;
+    title: Text;
     size?: 'sm';
     component: LazyComponent<{ params: Params; close(answer?: Answer): void }>;
 }): { open(params: Params): Promise<Answer | null>; close(): void };
@@ -125,18 +126,19 @@ export function defineToolResult(result: { id: string; tools: string[]; componen
 /** Rows in the command palette for what a person types. It waits for a pause in the typing; a slow or failing one costs only its own rows. */
 export function definePaletteSource(source: {
     id: string;
-    title: string;
-    search(query: string): Promise<{ id: string; title: string; detail?: string; run(): void }[]>;
+    title: Text;
+    search(query: string): Promise<{ id: string; title: Text; detail?: Text; run(): void }[]>;
 }): void;
 /** Opens a changed file with these extensions, without the dot, such as `md`, in your component, with Ruimte's own diff one click away. */
-export function defineDiffViewer(viewer: { id: string; title: string; extensions: string[]; component: LazyComponent<{ file: FileInfo; diff: string }> }): void;
+export function defineDiffViewer(viewer: { id: string; title: Text; extensions: string[]; component: LazyComponent<{ file: FileInfo; diff: string }> }): void;
 /**
  * A language of your own: the files it covers and the TextMate grammar the editor and the viewer color them with, so a
  * language pack is more than a language server. `id` is what a language server of yours names under `languages`, in
  * lowercase letters, digits and dashes. `extensions` are without the dot and `filenames` are whole names, such as
  * `Lintelfile`. `grammar` is the path of a JSON file in your pack, at most 512 KB, read when the first such file opens.
- * A language Ruimte knows itself keeps its own grammar. Needs `languages.provide`. Proposed: name `languages` under
- * `proposed` in the manifest, and the id under `provides.languages`.
+ * A language Ruimte knows itself keeps its own grammar, and of two extensions with one id the first colors the files. A
+ * grammar that cannot be read leaves a file without colors, with the reason in the log. Needs `languages.provide`, and the
+ * id under `provides.languages` in the manifest.
  */
 export function defineLanguage(language: { id: string; name: string; extensions: string[]; filenames?: string[]; grammar: string }): void;
 /** A mark in the margin of the editor, on one line or on every line up to `endLine`. Lines count from 1. */
@@ -149,10 +151,11 @@ export interface EditorDecoration {
 
 /**
  * Marks in the margin of the editor, such as coverage or what a linter found. Ruimte asks `provide` for a file when it
- * opens in an editor, and again for every open file after `refresh()`. It reads only: you are told which file, never
- * its text, and change nothing in it: what is selected is for `useEditorSelection`. At most 2000 marks per file; a mark with a line below 1 or a
- * kind Ruimte does not know is left out. Needs `editorDecorations.provide`. Proposed: name `editorDecorations` under `proposed` in
- * the manifest, and the id under `provides.editorDecorations`.
+ * opens in an editor, and again for every open file after `refresh()`. You are told which file, never its text, and
+ * change nothing in it; `useEditorSelection` tells what is selected. At most 2000 marks per file. A mark on a line the
+ * file does not have or of a kind Ruimte does not know is left out, and a `provide` that throws leaves the file without
+ * your marks, with the reason in the log. Needs `editorDecorations.provide`, and the id under
+ * `provides.editorDecorations` in the manifest.
  */
 export function defineEditorDecoration(decoration: { id: string; provide(file: FileInfo): EditorDecoration[] | Promise<EditorDecoration[]> }): {
     /** The marks changed: Ruimte asks `provide` again for every file that is open in an editor. */
@@ -170,32 +173,32 @@ export function defineVoiceAction<Input extends object = { [key: string]: Json |
 /** New from a template, under Extensions in the canvas menu. */
 export function defineTemplate(template: {
     id: string;
-    title: string;
+    title: Text;
     icon?: string;
     create(context: BaseContext & { at: { x: number; y: number } }): void | Promise<void>;
 }): void;
-export function defineCommand(command: { id: string; title: string; run: () => void | Promise<void> }): void;
+export function defineCommand(command: { id: string; title: Text; run: () => void | Promise<void> }): void;
 export interface SettingField {
     key: string;
     type: 'boolean' | 'text' | 'select';
-    label: string;
-    description?: string;
+    label: Text;
+    description?: Text;
     default: boolean | string;
-    options?: { value: string; label: string }[];
+    options?: { value: string; label: Text }[];
 }
 
 /** A section of an extension's settings page: a title over a card of fields, like Ruimte's own settings. */
 export interface SettingGroup {
-    title?: string;
-    description?: string;
+    title?: Text;
+    description?: Text;
     fields: SettingField[];
 }
 
 /**
  * Settings of your own component as a section of the settings navigation, beside Ruimte's own, instead of a page under
  * Settings, Extensions. Ruimte gives a section only to the extensions it ships itself; any other extension's page stays
- * under Extensions, and `ruimte extension dev` says so once. `label`, `description` and each row's words are keys of your
- * `locales/`. A row of `search` leads to the `SettingsRow` of your page with that `searchId`.
+ * under Extensions, and `ruimte extension dev` says so once. A row of `search` leads to the `SettingsRow` of your page
+ * with that `searchId`.
  */
 export interface SettingsSection {
     /** The group of the navigation it stands in. */
@@ -204,16 +207,16 @@ export interface SettingsSection {
     after?: string;
     /** A Lucide icon; your `assets/icon.svg` without one. */
     icon?: string;
-    label: string;
-    description: string;
-    search?: { id: string; label: string; description: string }[];
+    label: Text;
+    description: Text;
+    search?: { id: string; label: Text; description: Text }[];
 }
 
 /**
  * A tab of your page under Settings, Extensions, as Ruimte's own pages have them: `fields` (one card) or `groups` (a card per
  * group) that Ruimte draws, or your own `component`.
  */
-export type SettingsTab = { id: string; label: string } & ({ fields: SettingField[] } | { groups: SettingGroup[] } | { component: LazyComponent });
+export type SettingsTab = { id: string; label: Text } & ({ fields: SettingField[] } | { groups: SettingGroup[] } | { component: LazyComponent });
 
 /**
  * Your own component, or `fields` (one card) or `groups` (a card per group) that Ruimte draws, or `tabs` of either, at most
@@ -234,8 +237,8 @@ export type ProjectSettings = {
     /** What the manifest lists the section under in `provides.projectSettings`. */
     id: string;
     /** The name of the section; the name of the extension without one. */
-    title?: string;
-    description?: string;
+    title?: Text;
+    description?: Text;
     /** A Lucide icon; your `assets/icon.svg` without one. */
     icon?: string;
 } & ({ fields: SettingField[] } | { groups: SettingGroup[] });
@@ -287,8 +290,8 @@ export interface BaseContext {
     theme: 'light' | 'dark';
 }
 
-/** `false` hides it, `true` shows it, an object also changes what it shows there. */
-export type SlotAnswer = boolean | { title?: string; icon?: string; disabled?: boolean | string; badge?: string; order?: number };
+/** `false` hides it, `true` shows it, an object also changes what it shows there. A text under `disabled` says why it is off. */
+export type SlotAnswer = boolean | { title?: Text; icon?: string; disabled?: boolean | Text; badge?: Text; order?: number };
 export type Slot<Context> = true | ((context: BaseContext & Context) => SlotAnswer);
 
 /** What each place tells. */
@@ -362,7 +365,7 @@ export interface ActionHandle<Context extends object = object> {
  */
 export function defineAction<Place extends SlotName>(action: {
     id: string;
-    title: string;
+    title: Text;
     icon?: string;
     /** Like mod+shift+k. Needs mod or alt. It gets the context of the command palette. */
     shortcut?: string;
@@ -371,18 +374,18 @@ export function defineAction<Place extends SlotName>(action: {
 }): ActionHandle<SlotContexts[Place]>;
 export function defineAction<Context extends object = {}>(action: {
     id: string;
-    title: string;
+    title: Text;
     icon?: string;
     shortcut?: string;
     run(context: BaseContext & Context & { slot: string; signal: AbortSignal }): void | Promise<void>;
 }): ActionHandle<Context>;
 
-export type MenuItem = ActionHandle | 'separator' | { title: string; run(): void; checked?: boolean } | { title: string; items: MenuItem[] };
+export type MenuItem = ActionHandle | 'separator' | { title: Text; run(): void; checked?: boolean } | { title: Text; items: MenuItem[] };
 
 /** A menu of your own: a submenu in a menu, a dropdown in a bar. */
 export function defineMenu<Place extends SlotName>(menu: {
     id: string;
-    title: string;
+    title: Text;
     icon?: string;
     slots: Slots<Place>;
     items: MenuItem[] | ((context: ContextOf<Place>) => MenuItem[]);
@@ -721,8 +724,8 @@ export interface RenderOptions extends PrintOptions {
  * work ended or the extension went shows nothing. A person who closed the toast meanwhile still sees its outcome.
  */
 export interface BusyToast {
-    done(text: string): void;
-    fail(text: string): void;
+    done(text: Text): void;
+    fail(text: Text): void;
 }
 
 export const host: {
@@ -733,10 +736,10 @@ export const host: {
      * `toast?.done()` and say the result with `host.notify` where it is undefined.
      */
     busy<Value>(
-        work: { title: string; nodes?: NodeRef[]; toast?: boolean },
+        work: { title: Text; nodes?: NodeRef[]; toast?: boolean },
         run: (signal: AbortSignal, toast?: BusyToast) => Value | Promise<Value>
     ): Promise<Value>;
-    notify(text: string, options?: { tone?: 'neutral' | 'error'; action?: { title: string; run(): void } }): void;
+    notify(text: Text, options?: { tone?: 'neutral' | 'error'; action?: { title: Text; run(): void } }): void;
     /** A folder the person picks, by its path; null when they closed the picker. Only the desktop app picks one; a browser answers `unavailable`. */
     pickFolder(initial?: string): Promise<Result<string | null>>;
     /**
@@ -792,11 +795,11 @@ export const host: {
      */
     print<Props = {}>(target: RenderTarget<Props>, options?: PrintOptions): Promise<Result<boolean>>;
     openSettings(): void;
-    confirm(options: { title: string; body: string; danger?: boolean }): Promise<boolean>;
+    confirm(options: { title: Text; body: Text; danger?: boolean }): Promise<boolean>;
     /** `masked` hides what the person types, for a key or a password. Null when the person dismissed it. */
-    prompt(options: { title: string; placeholder?: string; initial?: string; masked?: boolean }): Promise<string | null>;
+    prompt(options: { title: Text; placeholder?: Text; initial?: string; masked?: boolean }): Promise<string | null>;
     /** Null when the person dismissed it. */
-    pick<Item>(options: { title: string; items: readonly Item[]; label(item: Item): string }): Promise<Item | null>;
+    pick<Item>(options: { title: Text; items: readonly Item[]; label(item: Item): Text }): Promise<Item | null>;
     openUrl(url: string): void;
     /**
      * Puts text on the clipboard, or formats of one thing on the clipboard as one entry, so a paste takes the richest its target reads: `text` for

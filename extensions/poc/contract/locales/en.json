@@ -1,0 +1,11 @@
+{
+    "channel": "Probe channel",
+    "echo": "Says back what you typed",
+    "launches": "Probe launches",
+    "machines": "Probe machines",
+    "notice": "{{count}} probes are done",
+    "onlyEnglish": "Said in English",
+    "panel": "Probe panel",
+    "shell": "Probe shell",
+    "things": "Probe things"
+}

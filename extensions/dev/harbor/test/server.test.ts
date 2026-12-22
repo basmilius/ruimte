@@ -108,12 +108,6 @@ describe('Harbor on the machine', () => {
         expect(server.terminals).toEqual([]);
     });
 
-    test('does not load as an extension a person installed, where a proposed part does not work', async () => {
-        await expect(createTestServer<HarborServer>({ provenance: 'installed' })).rejects.toThrow(
-            'This extension uses a part of Ruimte that is not final yet (terminalProfiles, launchSources). It works while its author develops it, and an installed extension cannot use it.'
-        );
-    });
-
     test('lists the services of harbor.yaml as launches Ruimte starts, each with the digest of the file', async () => {
         const server = await createTestServer<HarborServer>({ files: { 'harbor.yaml': COMPOSE } });
         const source = server.launchSource('compose');
@@ -270,12 +264,9 @@ describe('Harbor on the machine', () => {
         );
     });
 
-    test('defines no profile its manifest does not name as proposed, list or ask the permission for', async () => {
+    test('defines no profile its manifest does not list or ask the permission for', async () => {
         const provides = { terminalProfiles: ['service-shell'] };
 
-        await expect(createTestServer<HarborServer>({ manifest: { proposed: [] } })).rejects.toThrow(
-            'defineTerminalProfile is still proposed; name terminalProfiles under proposed in manifest.json'
-        );
         await expect(createTestServer<HarborServer>({ manifest: { provides: { terminalProfiles: ['another'] } } })).rejects.toThrow(
             'defineTerminalProfile got service-shell, which manifest.json does not list under provides.terminalProfiles'
         );

@@ -202,6 +202,8 @@ export interface ClientWorld {
         select(from: { line: number; column: number }, to: { line: number; column: number }): Promise<void>;
         close(): Promise<void>;
     }>;
+    /* A person picking another language for Ruimte. */
+    setLanguage(language: string): Promise<void>;
     /* A person choosing a value for a field of that section. */
     chooseProjectSetting(key: string, value: boolean | string): Promise<void>;
     /* The ids of what this extension registered with one define function, where Ruimte keeps it. */
@@ -1380,13 +1382,54 @@ export function clientContract(open: OpenClientWorld): void {
         });
 
         test('does not load with a proposed part as an extension a person installed', async () => {
-            await expect(open(LANGUAGES, { proposed: ['languages'], provides: { languages: ['probe'] }, provenance: 'installed' })).rejects.toThrow(
-                'This extension uses a part of Ruimte that is not final yet (languages). It works while its author develops it, and an installed extension cannot use it.'
+            await expect(open({}, { proposed: ['viewAccessory'], provenance: 'installed' })).rejects.toThrow(
+                'This extension uses a part of Ruimte that is not final yet (viewAccessory). It works while its author develops it, and an installed extension cannot use it.'
             );
         });
 
+        test('takes an installed extension whose manifest still names parts under proposed that are final by now', async () => {
+            const world = await open(
+                { ...LANGUAGES, ...MARKS },
+                {
+                    proposed: ['languages', 'editorDecorations', 'terminalProfiles', 'launchSources', 'notificationChannels'],
+                    provides: { languages: ['probe'], editorDecorations: ['probe'] },
+                    provenance: 'installed'
+                }
+            );
+
+            world.api.defineLanguage({ id: 'probe', name: 'Probe', extensions: ['probe'], grammar: 'assets/probe.tmLanguage.json' });
+
+            expect(world.languageOf(`${SEED.project.folder}/rules.probe`)).toBe('probe');
+            expect(() => world.api.defineEditorDecoration({ id: 'probe', provide: () => [] })).not.toThrow();
+        });
+
+        test('shows a title in the language a person reads, again in the next one they pick, and in English for a word that language has not', async () => {
+            const world = await open({});
+            const place = { at: { x: 0, y: 0 } };
+            const titles = () => ['panel', 'onlyEnglish', 'plain'].map((id) => world.slot(id, 'canvasMenu', place));
+
+            world.api.defineAction({ id: 'panel', title: { t: 'panel' }, slots: { canvasMenu: true }, run: () => undefined });
+            world.api.defineAction({
+                id: 'onlyEnglish',
+                title: 'Never shown',
+                slots: { canvasMenu: () => ({ title: { t: 'onlyEnglish' } }) },
+                run: () => undefined
+            });
+            world.api.defineAction({ id: 'plain', title: 'As written', slots: { canvasMenu: true }, run: () => undefined });
+
+            expect(titles()).toEqual(['Probe panel', 'Said in English', 'As written']);
+
+            await world.setLanguage('nl');
+
+            expect(titles()).toEqual(['Proefpaneel', 'Said in English', 'As written']);
+
+            await world.setLanguage('en');
+
+            expect(titles()).toEqual(['Probe panel', 'Said in English', 'As written']);
+        });
+
         test('covers the files of a language of its own by extension and by name, and refuses a grammar outside its pack', async () => {
-            const world = await open(LANGUAGES, { proposed: ['languages'], provides: { languages: ['probe', 'other', 'Other'] } });
+            const world = await open(LANGUAGES, { provides: { languages: ['probe', 'other', 'Other'] }, provenance: 'installed' });
             const probe = { id: 'probe', name: 'Probe', extensions: ['probe'], filenames: ['Probefile'], grammar: 'assets/probe.tmLanguage.json' };
 
             world.api.defineLanguage(probe);
@@ -1399,14 +1442,13 @@ export function clientContract(open: OpenClientWorld): void {
             expect(() => world.api.defineLanguage({ ...probe, id: 'other', extensions: [], filenames: [] })).toThrow(TypeError);
         });
 
-        test('covers no file with a language without languages.provide, the part named as proposed and the language listed', async () => {
+        test('covers no file with a language without languages.provide and the language listed', async () => {
             const probe = { id: 'probe', name: 'Probe', extensions: ['probe'], grammar: 'assets/probe.tmLanguage.json' };
-            const listed = { proposed: ['languages'], provides: { languages: ['probe'] } };
+            const listed: WorldSeed = { provides: { languages: ['probe'] } };
 
             for (const [permissions, seed, refused] of [
                 [{}, listed, `${NAME} did not ask for the permission languages.provide in its manifest`],
-                [LANGUAGES, { provides: listed.provides }, 'defineLanguage is still proposed; name languages under proposed in manifest.json'],
-                [LANGUAGES, { proposed: listed.proposed }, 'defineLanguage got probe, which manifest.json does not list under provides.languages']
+                [LANGUAGES, {}, 'defineLanguage got probe, which manifest.json does not list under provides.languages']
             ] as const) {
                 const world = await open(permissions, seed);
 
@@ -1416,7 +1458,11 @@ export function clientContract(open: OpenClientWorld): void {
         });
 
         test('marks lines in the margin of an open file, told only which file, and is asked again after it says they changed until the editor goes', async () => {
-            const world = await open(MARKS, { proposed: ['editorDecorations'], provides: { editorDecorations: ['probe'] } });
+            const world = await open(MARKS, {
+                provides: { editorDecorations: ['probe'] },
+                provenance: 'installed',
+                files: { 'src/app.ts': '\n'.repeat(9) }
+            });
             const told: object[] = [];
             let found: unknown[] = [
                 { line: 2, kind: 'warning' },
@@ -1443,9 +1489,13 @@ export function clientContract(open: OpenClientWorld): void {
                 { line: 4, endLine: 6, kind: 'success' }
             ]);
 
-            found = [{ line: 9, kind: 'error' }];
+            // The file has ten lines: a mark that starts past them goes, and one that ends past them stops at the last.
+            found = [
+                { line: 9, endLine: 40, kind: 'error' },
+                { line: 11, kind: 'error' }
+            ];
             decoration.refresh();
-            await shows([{ line: 9, endLine: 9, kind: 'error' }]);
+            await shows([{ line: 9, endLine: 10, kind: 'error' }]);
 
             expect(told).toEqual([
                 { path: `${SEED.project.folder}/src/app.ts`, name: 'app.ts', extension: 'ts' },
@@ -1458,14 +1508,49 @@ export function clientContract(open: OpenClientWorld): void {
             expect(told).toHaveLength(2);
         });
 
-        test('marks nothing in the margin without editorDecorations.provide, the part named as proposed and the decoration listed', async () => {
+        test('takes the marks of a decoration that fails out of the margin, and leaves those of another', async () => {
+            const world = await open(MARKS, {
+                provides: { editorDecorations: ['steady', 'breaks', 'waits'] },
+                provenance: 'installed',
+                files: { 'src/app.ts': 'export {};\n' }
+            });
+            let broken = false;
+
+            world.api.defineEditorDecoration({ id: 'steady', provide: () => [{ line: 1, kind: 'info' }] });
+
+            const breaks = world.api.defineEditorDecoration({
+                id: 'breaks',
+                provide: () => {
+                    if (broken) {
+                        throw new Error('The linter is gone');
+                    }
+
+                    return [{ line: 2, kind: 'error' }];
+                }
+            });
+
+            // One that never answers holds up no other.
+            world.api.defineEditorDecoration({ id: 'waits', provide: () => new Promise(() => undefined) });
+
+            const screen = await world.render(() => world.createElement('p', null, 'open'));
+            const editor = await world.openEditor('src/app.ts');
+
+            await screen.until(() => editor.marks().length === 2);
+
+            broken = true;
+            breaks.refresh();
+            await screen.until(() => editor.marks().length === 1);
+
+            expect(editor.marks()).toEqual([{ line: 1, endLine: 1, kind: 'info' }]);
+        });
+
+        test('marks nothing in the margin without editorDecorations.provide and the decoration listed', async () => {
             const decoration = { id: 'probe', provide: (): Client.EditorDecoration[] => [{ line: 1, kind: 'info' }] };
-            const listed = { proposed: ['editorDecorations'], provides: { editorDecorations: ['probe'] } };
+            const listed: WorldSeed = { provides: { editorDecorations: ['probe'] } };
 
             for (const [permissions, seed, refused] of [
                 [{}, listed, `${NAME} did not ask for the permission editorDecorations.provide in its manifest`],
-                [MARKS, { provides: listed.provides }, 'defineEditorDecoration is still proposed; name editorDecorations under proposed in manifest.json'],
-                [MARKS, { proposed: listed.proposed }, 'defineEditorDecoration got probe, which manifest.json does not list under provides.editorDecorations']
+                [MARKS, {}, 'defineEditorDecoration got probe, which manifest.json does not list under provides.editorDecorations']
             ] as const) {
                 const world = await open(permissions, seed);
 

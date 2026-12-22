@@ -30,6 +30,7 @@ let adapter: FakePtyAdapter;
 let manager: SessionManager;
 let store: LaunchStore;
 let sources: LaunchSources;
+let sourceTimers: ManualTimers;
 let runner: LaunchRunner;
 let events: SessionEvent[];
 // What the fake extension lists, and which of its sources the machine asked to tell of changes.
@@ -65,7 +66,9 @@ beforeEach(async () => {
     listings = [harbor('digest-1')];
     watched = [];
     lists = 0;
+    sourceTimers = new ManualTimers();
     sources = new LaunchSources({
+        timers: sourceTimers,
         host: {
             list: async () => {
                 lists += 1;
@@ -253,6 +256,28 @@ describe('the launches a source of an extension lists', () => {
 
         expect(await host.start('p1', WEB, false, null)).toEqual({ outcome: 'started' });
         expect(await host.entries('p1')).toEqual([]);
+    });
+
+    test('are read once for a source that says all the time that it changed, and not for a project let go of meanwhile', async () => {
+        await store.resolveAll('p1');
+
+        const before = lists;
+
+        for (let said = 0; said < 20; said++) {
+            sources.told('p1');
+        }
+
+        sourceTimers.advance(500);
+        await sources.settled('p1');
+
+        expect(lists).toBe(before + 1);
+
+        sources.told('p1');
+        store.closeProject('p1');
+        sourceTimers.advance(500);
+
+        expect(sourceTimers.waiting).toBe(0);
+        expect(lists).toBe(before + 1);
     });
 
     test('stop being followed when the project is let go of, and are asked for again when an extension changed', async () => {

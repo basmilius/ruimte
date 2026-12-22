@@ -1,4 +1,4 @@
-import type { AgentRunOptions, Json, NodeRef, ProjectAgents, ProjectApi, ProjectEvents, ProjectRef, Result, ViewRef } from './project';
+import type { AgentRunOptions, Json, NodeRef, ProjectAgents, ProjectApi, ProjectEvents, ProjectRef, Result, Text, ViewRef } from './project';
 
 export * from './project';
 
@@ -23,7 +23,7 @@ export interface ProjectNotifications {
      * per extension, past which it answers `limit`; a person's quiet hours and notification settings hold for it, and no
      * phone gets one.
      */
-    send(notification: { title: string; body: string; opens: ViewRef | NodeRef }): Promise<Result<void>>;
+    send(notification: { title: Text; body: Text; opens: ViewRef | NodeRef }): Promise<Result<void>>;
 }
 
 /** The project API on this machine, with what only `server/` has. */
@@ -144,14 +144,14 @@ export interface SpawnDescription {
 }
 
 /**
- * Needs `terminalProfiles.provide`. Proposed: name `terminalProfiles` under `proposed` in the manifest, and the id under
- * `provides.terminalProfiles`, which is how the menu of a new terminal lists it before `server/` runs. Picking it
- * starts `server/` and asks `spawn`; `available` hides it in a project where it has nothing to open, asked while
- * `server/` runs. Throws for an id the manifest does not list.
+ * Needs `terminalProfiles.provide`, and the id under `provides.terminalProfiles` in the manifest, which is how the menu of
+ * a new terminal lists it before `server/` runs. Picking it starts `server/` and asks `spawn`; a throw there leaves a
+ * plain shell that says why. `available` hides it in a project where it has nothing to open. Ruimte asks it only while
+ * `server/` runs, and shows the profile when no answer comes within 2 seconds. Throws for an id the manifest does not list.
  */
 export function defineTerminalProfile(profile: {
     id: string;
-    title: string;
+    title: Text;
     /** A Lucide name. */
     icon?: string;
     available?(project: ProjectInfo): boolean | Promise<boolean>;
@@ -173,14 +173,15 @@ export interface LaunchDescription {
 }
 
 /**
- * Needs `launchSources.provide`. Proposed: name `launchSources` under `proposed` in the manifest, and the id under
- * `provides.launchSources`, which starts `server/` once a project's launches are read. Its launches show beside a person's
- * own, under `title`, and start only after a person approved them on this machine: the command, the folder, the variables
- * and the fingerprint together. At most 64 launches per source. Throws for an id the manifest does not list.
+ * Needs `launchSources.provide`, and the id under `provides.launchSources` in the manifest, which starts `server/` once a
+ * project's launches are read. Its launches show beside a person's own, under `title`, and start only after a person
+ * approved them on this machine: the command, the folder, the variables and the fingerprint together. At most 64
+ * launches per source. A `list` that throws or takes over 10 seconds lists nothing, with the reason in the log. Throws
+ * for an id the manifest does not list.
  */
 export function defineLaunchSource(source: {
     id: string;
-    title: string;
+    title: Text;
     list(project: ProjectInfo): LaunchDescription[] | Promise<LaunchDescription[]>;
     /** Call `changed` when the list should be read again, such as after the file it comes from changed. Answers how to stop. */
     watch?(project: ProjectInfo, changed: () => void): (() => void) | Promise<() => void>;
@@ -248,7 +249,7 @@ export interface PrepareContext {
  */
 export function defineMachineSource(source: {
     id: string;
-    title: string;
+    title: Text;
     list(project: ProjectInfo): MachineCandidate[] | Promise<MachineCandidate[]>;
     start(candidate: MachineCandidate, context: PrepareContext): MachineStart | Promise<MachineStart>;
 }): void;
@@ -265,14 +266,13 @@ export interface Notification {
 }
 
 /**
- * Needs `notificationChannels.provide`. Proposed: name `notificationChannels` under `proposed` in the manifest, and the id under
- * `provides.notificationChannels`. A channel shows under Settings, Notifications of the app on this computer and is off
+ * Needs `notificationChannels.provide`, and the id under `provides.notificationChannels` in the manifest. A channel shows under Settings, Notifications of the app on this computer and is off
  * until a person turns it on. Ruimte decides when: `deliver` runs when a phone would get the push, so it waits while
  * the person is at a desktop and skips what they read or snoozed there. The channel only delivers. One that throws or
  * does not settle in time loses that one notification, with a line in the extension's log. Throws for an id the
  * manifest does not list.
  */
-export function defineNotificationChannel(channel: { id: string; title: string; deliver(notification: Notification): void | Promise<void> }): void;
+export function defineNotificationChannel(channel: { id: string; title: Text; deliver(notification: Notification): void | Promise<void> }): void;
 
 /**
  * Needs `uiSources.provide`. Proposed: name `uiSources` under `proposed` in the manifest, and the id under
@@ -322,7 +322,7 @@ export interface ReferenceItem {
  */
 export function defineReference(reference: {
     id: string;
-    title: string;
+    title: Text;
     list(context: { project: ProjectInfo }): ReferenceItem[] | Promise<ReferenceItem[]>;
     read(item: ReferenceItem, context: { project: ProjectInfo }): string | Promise<string>;
 }): void;
@@ -335,7 +335,8 @@ export function defineReference(reference: {
  */
 export function defineSlashCommand(command: {
     name: string;
-    description: string;
+    /** At most 200 characters. */
+    description: Text;
     run(args: string, context: { project: ProjectInfo }): string | Promise<string>;
 }): void;
 
@@ -360,8 +361,9 @@ export interface FileProblems {
 }
 
 /**
- * Needs `problemSources.provide`, and the id under `provides.problemSources` in the manifest. Names a source `problems.report` speaks for; its problems show under `title`. Throws for
- * an id the manifest does not list.
+ * Needs `problemSources.provide`, and the id under `provides.problemSources` in the manifest. Names a source that
+ * `problems.report` speaks for; its problems show under `title`. That is a plain string, the name of a tool, since an agent
+ * reads it beside each problem too. Throws for an id the manifest does not list.
  */
 export function defineProblemSource(source: { id: string; title: string }): void;
 

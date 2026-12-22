@@ -21,7 +21,7 @@ import {
     type ProjectContent,
     type Worktree
 } from '@ruimte/contracts';
-import { extensionActionOutputToWire } from '@ruimte/contracts/extension-client';
+import { extensionActionOutputToWire, textInLanguage } from '@ruimte/contracts/extension-client';
 import { worldFiles } from '../../../../extensions/poc/contract/contract/files.ts';
 import { HOLDS, projectContract, type ActionAnswers } from '../../../../extensions/poc/contract/contract/project.ts';
 import { playedAgent, serverContract, serverProjectWorld, ID, type OpenServerWorld } from '../../../../extensions/poc/contract/contract/server.ts';
@@ -371,8 +371,14 @@ const heldChats: Omit<ExtensionChatsPort, 'list' | 'read' | 'start' | 'run' | 's
  * or linked as `ruimte extension dev` links it when its manifest uses a proposed part, which an install refuses.
  * Its terminals are sessions of the daemon on fake PTYs, opened and typed into by the machine's own rules.
  */
-const openWorld: OpenServerWorld = async (permissions, { provenance, actions: scripted = {}, changed = () => undefined, ...provided } = {}) => {
+const openWorld: OpenServerWorld = async (
+    permissions,
+    { provenance, language = 'en', actions: scripted = {}, changed = () => undefined, ...provided } = {}
+) => {
     worlds += 1;
+
+    // The machine sends a title in every language its pack has it in, and the client shows the one a person reads.
+    const titleOf = ({ title, titles }: { title: string; titles?: Record<string, string> | undefined }): string => textInLanguage(title, titles, language);
 
     const folder = join(root, `probe-${worlds}`);
     const manifest = JSON.parse(readFileSync(join(PROBE, 'manifest.json'), 'utf8')) as object;
@@ -380,7 +386,10 @@ const openWorld: OpenServerWorld = async (permissions, { provenance, actions: sc
     const personTerminal = `shell-${worlds}`;
     const records = new ExtensionTerminals();
 
-    cpSync(join(PROBE, 'server'), join(folder, 'server'), { recursive: true });
+    for (const part of ['server', 'locales']) {
+        cpSync(join(PROBE, part), join(folder, part), { recursive: true });
+    }
+
     writeFileSync(join(folder, 'manifest.json'), JSON.stringify({ ...manifest, permissions, ...provided }));
 
     const store = new ExtensionStore(join(root, `home-${worlds}`));
@@ -532,9 +541,9 @@ const openWorld: OpenServerWorld = async (permissions, { provenance, actions: sc
 
             emitted.push(said === undefined ? { name } : { name, payload: said });
         } else if (event === 'extension.notification') {
-            const { title, body, viewId, nodeId } = ExtensionNotificationEventSchema.parse(JSON.parse(JSON.stringify(payload)));
+            const { title, titles, body, viewId, nodeId } = ExtensionNotificationEventSchema.parse(JSON.parse(JSON.stringify(payload)));
 
-            notified.push({ title, body, opens: nodeId ?? viewId });
+            notified.push({ title: titleOf({ title, titles }), body, opens: nodeId ?? viewId });
         }
     });
     hosts.push(host);
@@ -587,6 +596,18 @@ const openWorld: OpenServerWorld = async (permissions, { provenance, actions: sc
                 message: 'Claude needs your permission to use Bash'
             });
         },
+        profile: async (id) => {
+            // The menu lists a profile before the process of its extension runs, which is what names it.
+            await call('heard');
+
+            const listed = (await host.terminalProfiles(project)).find((profile) => profile.id === id);
+
+            if (listed === undefined) {
+                throw new Error(`${ID} lists no terminal profile ${id}`);
+            }
+
+            return titleOf(listed);
+        },
         launches: async (source) => {
             const listed = (await host.launchSources(project)).find((listing) => listing.source === source);
 
@@ -596,7 +617,7 @@ const openWorld: OpenServerWorld = async (permissions, { provenance, actions: sc
 
             await host.watchLaunchSource(ID, source, project, true);
 
-            return { title: listed.title, launches: listed.launches };
+            return { title: titleOf(listed), launches: listed.launches };
         },
         launchChanges: async (source) => launchChanges.get(source) ?? 0,
         unfollowLaunches: (source) => host.watchLaunchSource(ID, source, project, false),
@@ -607,7 +628,7 @@ const openWorld: OpenServerWorld = async (permissions, { provenance, actions: sc
                 throw new Error(`${ID} lists no machine source ${source}`);
             }
 
-            return { title: listed.title, candidates: listed.candidates };
+            return { title: titleOf(listed), candidates: listed.candidates };
         },
         machineStart: async (source, candidate, stopped) => {
             const stop = new AbortController();
@@ -634,8 +655,11 @@ const openWorld: OpenServerWorld = async (permissions, { provenance, actions: sc
             const offered = await host.composerItems(project);
 
             return {
-                references: offered.references.map(({ extension: _extension, ...thing }) => thing),
-                commands: offered.commands.map(({ extension: _extension, ...command }) => command)
+                references: offered.references.map(({ extension: _extension, title, titles, ...thing }) => ({ ...thing, title: titleOf({ title, titles }) })),
+                commands: offered.commands.map(({ name, description, descriptions }) => ({
+                    name,
+                    description: textInLanguage(description, descriptions, language)
+                }))
             };
         },
         pick: (reference, item) => host.readReference(ID, reference, item, project),
@@ -691,7 +715,7 @@ const openWorld: OpenServerWorld = async (permissions, { provenance, actions: sc
             const delivered = await host.deliverNotification(ID, channel, notification);
 
             // The title a process that ran gave it, which the list only knows after the first delivery.
-            return { title: (await host.notificationChannels()).find((each) => each.id === channel)?.title ?? listed.title, delivered };
+            return { title: titleOf((await host.notificationChannels()).find((each) => each.id === channel) ?? listed), delivered };
         },
         launchIs: (launch, state, exitCode) => host.forwardEvent('launch.status', { project: { id: projectId }, launch: { id: launch }, state, exitCode }),
         projectIs: (open) => {

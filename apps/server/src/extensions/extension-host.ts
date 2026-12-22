@@ -18,7 +18,8 @@ import {
     type ExtensionStatus,
     type ExtensionComposerCommand,
     type ExtensionComposerReference,
-    type ExtensionTerminalProfile
+    type ExtensionTerminalProfile,
+    type Translations
 } from '@ruimte/contracts';
 import { z } from 'zod';
 import { bestEffort } from '../best-effort.ts';
@@ -53,8 +54,15 @@ import { extensionProvenance } from './provenance.ts';
 import { ExtensionRefusal, extensionFailureOf, refuse } from './refusal.ts';
 import { ownValue, parseKeyValues } from './server-api.ts';
 import { isDamaged, manifestOfPack, type DamagedExtension, type ExtensionStore, type StoredExtension } from './store.ts';
+import { COMMAND_DESCRIPTION_LENGTH, readLocales, TITLE_LENGTH, toldIn, type Locales } from './words.ts';
 
 const MAX_CRASHES = 3;
+// How long a list waits for one extension. A person waits on the list, and what the others answered is in it already.
+const LIST_TIMEOUT_MS = 10_000;
+// `available` is asked while a menu opens, and a profile that does not answer shows.
+const SHOWS_TIMEOUT_MS = 2_000;
+const NOTIFICATION_TITLE_LENGTH = 100;
+const NOTIFICATION_BODY_LENGTH = 300;
 const KILL_AFTER_MS = 5_000;
 const RUNTIME_FILE = 'runtime.js';
 
@@ -67,15 +75,15 @@ const ProtocolMessageSchema = z.discriminatedUnion('type', [
     z.object({ type: z.literal('tool'), name: z.string(), description: z.string(), parameters: z.unknown().optional() }),
     z.object({ type: z.literal('ready') }),
     z.object({ type: z.literal('subscribe'), name: z.string() }),
-    z.object({ type: z.literal('profile'), id: z.string(), title: z.string().min(1).max(80), icon: z.string().max(60).optional(), available: z.boolean() }),
-    z.object({ type: z.literal('launchSource'), id: z.string(), title: z.string().min(1).max(80), watches: z.boolean() }),
+    z.object({ type: z.literal('profile'), id: z.string(), title: z.unknown(), icon: z.string().max(60).optional().catch(undefined), available: z.boolean() }),
+    z.object({ type: z.literal('launchSource'), id: z.string(), title: z.unknown(), watches: z.boolean() }),
     z.object({ type: z.literal('launchesChanged'), source: z.string(), projectId: z.string() }),
-    z.object({ type: z.literal('problemSource'), id: z.string(), title: z.string().min(1).max(80) }),
-    z.object({ type: z.literal('machineSource'), id: z.string(), title: z.string().min(1).max(80) }),
+    z.object({ type: z.literal('problemSource'), id: z.string(), title: z.unknown() }),
+    z.object({ type: z.literal('machineSource'), id: z.string(), title: z.unknown() }),
     z.object({ type: z.literal('machineReport'), run: z.number(), line: z.string() }),
-    z.object({ type: z.literal('notificationChannel'), id: z.string(), title: z.string().min(1).max(80) }),
-    z.object({ type: z.literal('reference'), id: z.string(), title: z.string().min(1).max(80) }),
-    z.object({ type: z.literal('slashCommand'), name: z.string(), description: z.string().max(200) }),
+    z.object({ type: z.literal('notificationChannel'), id: z.string(), title: z.unknown() }),
+    z.object({ type: z.literal('reference'), id: z.string(), title: z.unknown() }),
+    z.object({ type: z.literal('slashCommand'), name: z.string(), description: z.unknown() }),
     z.object({ type: z.literal('uiSource'), id: z.string(), description: z.unknown(), parameters: z.unknown().optional() }),
     z.object({ type: z.literal('agentProvider'), id: z.string(), description: z.unknown() }),
     z.object({ type: z.literal('emit'), name: z.string(), payload: z.unknown().optional() }),
@@ -132,21 +140,23 @@ interface Running {
     // The manifest it started with, and whether a proposed part works for where it came from.
     manifest: ExtensionManifest;
     proposedAllowed: boolean;
+    // The words of its `locales/`, which every title it defines is read in.
+    locales: Locales;
     // The terminal profiles its module defined, by id.
     profiles: Map<string, DefinedProfile>;
     // The launch sources and problem sources its module defined, by id.
-    launchSources: Map<string, { title: string; watches: boolean }>;
+    launchSources: Map<string, Titled & { watches: boolean }>;
     problemSources: Map<string, { title: string }>;
-    machineSources: Map<string, { title: string }>;
+    machineSources: Map<string, Titled>;
     // Who reads the lines a machine source reports while it describes a start, by the number it was asked under.
     machineReports: Map<number, (line: string) => void>;
-    notificationChannels: Map<string, { title: string }>;
+    notificationChannels: Map<string, Titled>;
     uiSources: Map<string, UiSourceDescription>;
     // The agents its module described for the machine to start, by id.
     agentProviders: Map<string, AgentProviderDescription>;
     // What its module offers after `#` and `/` in a chat, by id and by name.
-    references: Map<string, { title: string }>;
-    slashCommands: Map<string, { description: string }>;
+    references: Map<string, Titled>;
+    slashCommands: Map<string, { description: string; descriptions?: Translations }>;
     subscriptions: Set<string>;
     // What lets go of an ask under way once the extension abandons it, by the number it asked under.
     asks: Map<number, AbortController>;
@@ -163,8 +173,13 @@ interface Starting {
     attempt: { cancelled: boolean };
 }
 
-interface DefinedProfile {
+/* What a person calls a thing an extension defined, in English and in the other languages of its `locales/`. */
+interface Titled {
     title: string;
+    titles?: Translations;
+}
+
+interface DefinedProfile extends Titled {
     icon?: string | undefined;
     // Whether it has a say in which project it shows in.
     available: boolean;
@@ -177,23 +192,32 @@ export interface ExtensionProject {
     folder: string;
 }
 
+/* A notification channel as Settings lists it, before a person's own switch is added. */
+export interface ListedChannel extends Titled {
+    extension: string;
+    id: string;
+}
+
+/* What a provider goes by while its `server/` did not run yet: the name of its extension, with its id where there are more. */
+function unnamed(extension: string, id: string, ids: readonly string[]): string {
+    return ids.length === 1 ? extension : `${extension}: ${id}`.slice(0, TITLE_LENGTH);
+}
+
 export type { SpawnDescription };
 
 /* What one launch source of an extension lists in a project. */
-export interface SourceListing {
+export interface SourceListing extends Titled {
     extension: string;
     source: string;
-    title: string;
     // Whether it tells when its list changed, so the machine asks it to.
     watches: boolean;
     launches: LaunchDescription[];
 }
 
 /* What one machine source of an extension lists in a project. */
-export interface MachineSourceListing {
+export interface MachineSourceListing extends Titled {
     extension: string;
     source: string;
-    title: string;
     candidates: MachineCandidateDescription[];
 }
 
@@ -907,6 +931,7 @@ export class ExtensionHost {
             permissions: permissionsOf(extension.manifest),
             manifest: extension.manifest,
             proposedAllowed,
+            locales: readLocales(extension.folder, (problem) => this.note(id, problem)),
             profiles: new Map(),
             launchSources: new Map(),
             problemSources: new Map(),
@@ -1016,27 +1041,29 @@ export class ExtensionHost {
             this.defineProfile(id, running, message);
         } else if (message.type === 'launchSource') {
             if (this.mayProvide(id, running, 'defineLaunchSource', message.id)) {
-                running.launchSources.set(message.id, { title: message.title, watches: message.watches });
+                running.launchSources.set(message.id, { ...this.titled(id, running, message.id, message.title), watches: message.watches });
             }
         } else if (message.type === 'problemSource') {
             if (this.mayProvide(id, running, 'defineProblemSource', message.id)) {
-                running.problemSources.set(message.id, { title: message.title });
+                running.problemSources.set(message.id, { title: this.titled(id, running, message.id, message.title).title });
             }
         } else if (message.type === 'machineSource') {
             if (this.mayProvide(id, running, 'defineMachineSource', message.id)) {
-                running.machineSources.set(message.id, { title: message.title });
+                running.machineSources.set(message.id, this.titled(id, running, message.id, message.title));
             }
         } else if (message.type === 'notificationChannel') {
             if (this.mayProvide(id, running, 'defineNotificationChannel', message.id)) {
-                running.notificationChannels.set(message.id, { title: message.title });
+                running.notificationChannels.set(message.id, this.titled(id, running, message.id, message.title));
             }
         } else if (message.type === 'reference') {
             if (this.mayProvide(id, running, 'defineReference', message.id)) {
-                running.references.set(message.id, { title: message.title });
+                running.references.set(message.id, this.titled(id, running, message.id, message.title));
             }
         } else if (message.type === 'slashCommand') {
             if (this.mayProvide(id, running, 'defineSlashCommand', message.name)) {
-                running.slashCommands.set(message.name, { description: message.description });
+                const { title, titles } = this.titled(id, running, message.name, message.description, COMMAND_DESCRIPTION_LENGTH);
+
+                running.slashCommands.set(message.name, { description: title, ...(titles === undefined ? {} : { descriptions: titles }) });
             }
         } else if (message.type === 'uiSource') {
             if (this.mayProvide(id, running, 'defineUiSource', message.id)) {
@@ -1139,9 +1166,93 @@ export class ExtensionHost {
         return false;
     }
 
-    private defineProfile(id: string, running: Running, profile: DefinedProfile & { id: string }): void {
+    /* A line in the log of an extension, which `extension dev` prints to its author. */
+    private note(id: string, line: string): void {
+        void bestEffort('files.append', this.files.append(this.options.store.logFile(id), `${line}\n`));
+    }
+
+    private titled(id: string, running: Running, name: string, title: unknown, length = TITLE_LENGTH): Titled {
+        const { text, translations } = toldIn(running.locales, title, name, length, (problem) => this.note(id, problem));
+
+        return { title: text, ...(translations === undefined ? {} : { titles: translations }) };
+    }
+
+    private defineProfile(id: string, running: Running, profile: { id: string; title?: unknown; icon?: string | undefined; available: boolean }): void {
         if (this.mayProvide(id, running, 'defineTerminalProfile', profile.id)) {
-            running.profiles.set(profile.id, { title: profile.title, icon: profile.icon, available: profile.available });
+            running.profiles.set(profile.id, { ...this.titled(id, running, profile.id, profile.title), icon: profile.icon, available: profile.available });
+        }
+    }
+
+    /* The enabled extensions of this machine whose manifest lists something of these kinds, with the ids of each kind in their order. */
+    private async suppliers(...kinds: string[]): Promise<{ id: string; name: string; ids: (readonly string[])[] }[]> {
+        return (await this.options.store.list()).flatMap((extension) => {
+            if (isDamaged(extension) || !extension.enabled || this.refusedReason(extension) !== null || this.options.store.serverEntry(extension) === null) {
+                return [];
+            }
+
+            const { id, name } = extension.manifest;
+            const proposedAllowed = allowsProposed(this.provenanceOf(extension));
+            const ids = kinds.map((kind) => providedIds(extension.manifest, kind, proposedAllowed));
+
+            return ids.every((each) => each.length === 0) ? [] : [{ id, name, ids }];
+        });
+    }
+
+    /*
+     * What every extension that supplies one of these kinds lists, each asked at the same time and in its own process,
+     * which starts for it. One that does not start or answer in time lists nothing, and its log says why.
+     */
+    private async listedBy<Listing>(
+        kinds: string[],
+        missed: string,
+        list: (id: string, running: Running, ids: (readonly string[])[]) => Promise<Listing[]>
+    ): Promise<Listing[]> {
+        const listings = await Promise.all(
+            (await this.suppliers(...kinds)).map(async ({ id, ids }) => {
+                const { promise: late, reject } = Promise.withResolvers<never>();
+                const timer = setTimeout(() => reject(new ExtensionRefusal('timeout', `${id} did not start in time`)), LIST_TIMEOUT_MS);
+
+                try {
+                    const running = await Promise.race([this.runningFor(id), late]);
+
+                    clearTimeout(timer);
+
+                    return await list(id, running, ids);
+                } catch (e) {
+                    this.note(id, `${missed}: ${errorText(e)}`);
+
+                    return [];
+                } finally {
+                    clearTimeout(timer);
+                }
+            })
+        );
+
+        return listings.flat();
+    }
+
+    /* One thing of an extension that lists, on its own: a source that throws, hangs or answers another shape leaves the others of its extension alone. */
+    private async listOne<Item>(
+        id: string,
+        running: Running,
+        message: { type: string; source: string; input: object },
+        what: string,
+        read: (answer: unknown, refused: (reason: string) => void) => Item[]
+    ): Promise<Item[] | null> {
+        const label = `${id} ${what} ${message.source}`;
+
+        try {
+            const answer = await this.send(running, { ...message, method: 'list' }, label, LIST_TIMEOUT_MS);
+            const refused: string[] = [];
+            const items = read(answer, (reason) => refused.push(`${message.source} ${reason}`));
+
+            await this.logRefused(id, refused);
+
+            return items;
+        } catch (e) {
+            this.note(id, `The ${what} ${message.source} listed nothing: ${errorText(e)}`);
+
+            return null;
         }
     }
 
@@ -1151,47 +1262,24 @@ export class ExtensionHost {
      * another shape lists nothing, and its log says why.
      */
     async launchSources(project: ExtensionProject): Promise<SourceListing[]> {
-        const listings: SourceListing[] = [];
-
-        for (const extension of await this.options.store.list()) {
-            if (isDamaged(extension) || !extension.enabled || this.refusedReason(extension) !== null || this.options.store.serverEntry(extension) === null) {
-                continue;
-            }
-
-            const { id } = extension.manifest;
-            const ids = providedIds(extension.manifest, 'launchSources', allowsProposed(this.provenanceOf(extension)));
-
-            if (ids.length === 0) {
-                continue;
-            }
-
-            try {
-                const running = await this.runningFor(id);
-
-                for (const source of ids) {
+        return this.listedBy(['launchSources'], 'Its launches were not listed', async (id, running, [ids = []]) => {
+            const listings = await Promise.all(
+                ids.map(async (source): Promise<SourceListing[]> => {
                     const defined = running.launchSources.get(source);
 
-                    if (defined !== undefined) {
-                        listings.push({ extension: id, source, ...defined, launches: await this.launchesOf(id, running, source, project) });
+                    if (defined === undefined) {
+                        return [];
                     }
-                }
-            } catch (e) {
-                void bestEffort('files.append', this.files.append(this.options.store.logFile(id), `Its launches were not listed: ${errorText(e)}\n`));
-            }
-        }
 
-        return listings;
-    }
+                    // One that failed is still listed, so the machine hears from its watch when to ask again.
+                    const launches = await this.listOne(id, running, { type: 'launchSource', source, input: project }, 'launch source', launchesListed);
 
-    private async launchesOf(id: string, running: Running, source: string, project: ExtensionProject): Promise<LaunchDescription[]> {
-        const answer = await this.send(running, { type: 'launchSource', source, method: 'list', input: project }, `${id} launch source ${source}`);
+                    return [{ extension: id, source, ...defined, launches: launches ?? [] }];
+                })
+            );
 
-        const refused: string[] = [];
-        const launches = launchesListed(answer, (reason) => refused.push(`${source} ${reason}`));
-
-        await this.logRefused(id, refused);
-
-        return launches;
+            return listings.flat();
+        });
     }
 
     /* Writes why parts of a listing were left out before the listing is answered, so whoever reads the list finds the reasons in the log. */
@@ -1207,8 +1295,16 @@ export class ExtensionHost {
     async watchLaunchSource(id: string, source: string, project: ExtensionProject, watch: boolean): Promise<void> {
         const running = this.running.get(id);
 
-        if (running?.launchSources.get(source)?.watches === true) {
+        if (running?.launchSources.get(source)?.watches !== true) {
+            return;
+        }
+
+        try {
             await this.send(running, { type: 'launchSource', source, method: watch ? 'watch' : 'unwatch', input: project }, `${id} launch source ${source}`);
+        } catch (e) {
+            this.note(id, `The launch source ${source} did not ${watch ? 'watch' : 'stop watching'} ${project.name}: ${errorText(e)}`);
+
+            throw e;
         }
     }
 
@@ -1217,47 +1313,29 @@ export class ExtensionHost {
      * source's process starts for the list, and one that fails or answers another shape lists nothing.
      */
     async machineSources(project: ExtensionProject): Promise<MachineSourceListing[]> {
-        const listings: MachineSourceListing[] = [];
-
-        for (const extension of await this.options.store.list()) {
-            if (isDamaged(extension) || !extension.enabled || this.refusedReason(extension) !== null || this.options.store.serverEntry(extension) === null) {
-                continue;
-            }
-
-            const { id } = extension.manifest;
-            const ids = providedIds(extension.manifest, 'machineSources', allowsProposed(this.provenanceOf(extension)));
-
-            if (ids.length === 0) {
-                continue;
-            }
-
-            try {
-                const running = await this.runningFor(id);
-
-                for (const source of ids) {
+        return this.listedBy(['machineSources'], 'Its machines were not listed', async (id, running, [ids = []]) => {
+            const listings = await Promise.all(
+                ids.map(async (source): Promise<MachineSourceListing[]> => {
                     const defined = running.machineSources.get(source);
 
                     if (defined === undefined) {
-                        continue;
+                        return [];
                     }
 
-                    const answer = await this.send(
+                    const candidates = await this.listOne(
+                        id,
                         running,
-                        { type: 'machineSource', source, method: 'list', input: { project } },
-                        `${id} machine source ${source}`
+                        { type: 'machineSource', source, input: { project } },
+                        'machine source',
+                        candidatesListed
                     );
-                    const refused: string[] = [];
-                    const candidates = candidatesListed(answer, (reason) => refused.push(`${source} ${reason}`));
 
-                    await this.logRefused(id, refused);
-                    listings.push({ extension: id, source, title: defined.title, candidates });
-                }
-            } catch (e) {
-                void bestEffort('files.append', this.files.append(this.options.store.logFile(id), `Its machines were not listed: ${errorText(e)}\n`));
-            }
-        }
+                    return candidates === null ? [] : [{ extension: id, source, ...defined, candidates }];
+                })
+            );
 
-        return listings;
+            return listings.flat();
+        });
     }
 
     /*
@@ -1308,35 +1386,28 @@ export class ExtensionHost {
      * names it; one that does not run is not started for a list.
      */
     async terminalProfiles(project: ExtensionProject): Promise<ExtensionTerminalProfile[]> {
-        const listed = await this.options.store.list();
-        const profiles: ExtensionTerminalProfile[] = [];
-
-        for (const extension of listed) {
-            if (isDamaged(extension) || !extension.enabled || this.refusedReason(extension) !== null || this.options.store.serverEntry(extension) === null) {
-                continue;
-            }
-
-            const { id, name } = extension.manifest;
-            const ids = providedIds(extension.manifest, 'terminalProfiles', allowsProposed(this.provenanceOf(extension)));
-            const running = this.running.get(id);
-
-            for (const profile of ids) {
+        const profiles = (await this.suppliers('terminalProfiles')).flatMap(({ id, name, ids: [ids = []] }) =>
+            ids.map(async (profile): Promise<ExtensionTerminalProfile[]> => {
+                const running = this.running.get(id);
                 const defined = running?.profiles.get(profile);
 
                 if (running !== undefined && defined?.available === true && !(await this.profileShows(id, running, profile, project))) {
-                    continue;
+                    return [];
                 }
 
-                profiles.push({
-                    extension: id,
-                    id: profile,
-                    title: defined?.title ?? (ids.length === 1 ? name : `${name}: ${profile}`),
-                    ...(defined?.icon === undefined ? {} : { icon: defined.icon })
-                });
-            }
-        }
+                return [
+                    {
+                        extension: id,
+                        id: profile,
+                        title: defined?.title ?? unnamed(name, profile, ids),
+                        ...(defined?.titles === undefined ? {} : { titles: defined.titles }),
+                        ...(defined?.icon === undefined ? {} : { icon: defined.icon })
+                    }
+                ];
+            })
+        );
 
-        return profiles;
+        return (await Promise.all(profiles)).flat();
     }
 
     /*
@@ -1345,61 +1416,40 @@ export class ExtensionHost {
      * does not start or answer offers nothing, with the reason in its log.
      */
     async composerItems(project: ExtensionProject): Promise<{ references: ExtensionComposerReference[]; commands: ExtensionComposerCommand[] }> {
-        const references: ExtensionComposerReference[] = [];
-        const commands: ExtensionComposerCommand[] = [];
-
-        for (const extension of await this.options.store.list()) {
-            if (isDamaged(extension) || !extension.enabled || this.refusedReason(extension) !== null || this.options.store.serverEntry(extension) === null) {
-                continue;
-            }
-
-            const { id } = extension.manifest;
-            const proposedAllowed = allowsProposed(this.provenanceOf(extension));
-            const referenceIds = providedIds(extension.manifest, 'references', proposedAllowed);
-            const commandNames = providedIds(extension.manifest, 'slashCommands', proposedAllowed);
-
-            if (referenceIds.length === 0 && commandNames.length === 0) {
-                continue;
-            }
-
-            try {
-                const running = await this.runningFor(id);
-
-                for (const name of commandNames) {
+        const offered = await this.listedBy(
+            ['references', 'slashCommands'],
+            'What it offers in a chat was not listed',
+            async (id, running, [referenceIds = [], commandNames = []]) => {
+                const commands = commandNames.flatMap((name): ExtensionComposerCommand[] => {
                     const defined = running.slashCommands.get(name);
 
-                    if (defined !== undefined) {
-                        commands.push({ extension: id, name, description: defined.description });
-                    }
-                }
+                    return defined === undefined ? [] : [{ extension: id, name, ...defined }];
+                });
+                const references = await Promise.all(
+                    referenceIds.map(async (reference): Promise<ExtensionComposerReference[]> => {
+                        const defined = running.references.get(reference);
 
-                for (const reference of referenceIds) {
-                    const defined = running.references.get(reference);
+                        if (defined === undefined) {
+                            return [];
+                        }
 
-                    if (defined === undefined) {
-                        continue;
-                    }
+                        const items = await this.listOne(
+                            id,
+                            running,
+                            { type: 'reference', source: reference, input: { project } },
+                            'reference',
+                            referenceItemsListed
+                        );
 
-                    const answer = await this.send(
-                        running,
-                        { type: 'reference', source: reference, method: 'list', input: { project } },
-                        `${id} reference ${reference}`
-                    );
-                    const refused: string[] = [];
-                    const items = referenceItemsListed(answer, (reason) => refused.push(`${reference} ${reason}`));
-
-                    await this.logRefused(id, refused);
-                    references.push(...items.map((item) => ({ extension: id, reference, title: defined.title, ...item })));
-                }
-            } catch (e) {
-                void bestEffort(
-                    'files.append',
-                    this.files.append(this.options.store.logFile(id), `What it offers in a chat was not listed: ${errorText(e)}\n`)
+                        return (items ?? []).map((item) => ({ extension: id, reference, ...defined, ...item }));
+                    })
                 );
-            }
-        }
 
-        return { references, commands };
+                return [{ references: references.flat(), commands }];
+            }
+        );
+
+        return { references: offered.flatMap((each) => each.references), commands: offered.flatMap((each) => each.commands) };
     }
 
     /* The text of a thing a reference listed, which goes in the prompt of the person who picked it. */
@@ -1535,25 +1585,14 @@ export class ExtensionHost {
      * The notification channels the extensions of this machine supply, from their manifests, so Settings lists one
      * before its `server/` ran. A process that runs names its channel; one that does not is not started for a list.
      */
-    async notificationChannels(): Promise<{ extension: string; id: string; title: string }[]> {
-        const channels: { extension: string; id: string; title: string }[] = [];
-
-        for (const extension of await this.options.store.list()) {
-            if (isDamaged(extension) || !extension.enabled || this.refusedReason(extension) !== null || this.options.store.serverEntry(extension) === null) {
-                continue;
-            }
-
-            const { id, name } = extension.manifest;
-            const ids = providedIds(extension.manifest, 'notificationChannels', allowsProposed(this.provenanceOf(extension)));
-
-            for (const channel of ids) {
-                const title = this.running.get(id)?.notificationChannels.get(channel)?.title;
-
-                channels.push({ extension: id, id: channel, title: title ?? (ids.length === 1 ? name : `${name}: ${channel}`) });
-            }
-        }
-
-        return channels;
+    async notificationChannels(): Promise<ListedChannel[]> {
+        return (await this.suppliers('notificationChannels')).flatMap(({ id, name, ids: [ids = []] }) =>
+            ids.map((channel) => ({
+                extension: id,
+                id: channel,
+                ...(this.running.get(id)?.notificationChannels.get(channel) ?? { title: unnamed(name, channel, ids) })
+            }))
+        );
     }
 
     /*
@@ -1585,8 +1624,12 @@ export class ExtensionHost {
     /* A profile whose answer fails or never comes still shows: picking it says what is wrong. */
     private async profileShows(id: string, running: Running, profile: string, project: ExtensionProject): Promise<boolean> {
         try {
-            return (await this.send(running, { type: 'profile', profile, method: 'available', input: project }, `${id} profile ${profile}`)) !== false;
-        } catch {
+            const asked = this.send(running, { type: 'profile', profile, method: 'available', input: project }, `${id} profile ${profile}`, SHOWS_TIMEOUT_MS);
+
+            return (await asked) !== false;
+        } catch (e) {
+            this.note(id, `Whether the profile ${profile} shows is not known, so it does: ${errorText(e)}`);
+
             return true;
         }
     }
@@ -1758,12 +1801,27 @@ export class ExtensionHost {
                     running.child.stdin.write(`${JSON.stringify({ type: 'agentPiece', run, text })}\n`);
                 }
             },
-            notify: (notification) => this.sinks.emit({ event: 'extension.notification', payload: { id, name: running.manifest.name, ...notification } }),
+            notify: ({ title, body, ...opens }) => {
+                const said = this.titled(id, running, 'The notification', title, NOTIFICATION_TITLE_LENGTH);
+                const told = this.titled(id, running, 'The notification', body, NOTIFICATION_BODY_LENGTH);
+
+                this.sinks.emit({
+                    event: 'extension.notification',
+                    payload: {
+                        id,
+                        name: running.manifest.name,
+                        ...opens,
+                        ...said,
+                        body: told.title,
+                        ...(told.titles === undefined ? {} : { bodies: told.titles })
+                    }
+                });
+            },
             problemSource: (source) => running.problemSources.get(source)?.title
         };
     }
 
-    private send(running: Running, message: object, label: string): Promise<unknown> {
+    private send(running: Running, message: object, label: string, timeout = ANSWER_TIMEOUT_MS): Promise<unknown> {
         const id = running.nextCall;
 
         running.nextCall += 1;
@@ -1772,7 +1830,7 @@ export class ExtensionHost {
             const timer = setTimeout(() => {
                 running.pending.delete(id);
                 reject(new ExtensionRefusal('timeout', `${label} did not answer in time`));
-            }, ANSWER_TIMEOUT_MS);
+            }, timeout);
 
             running.pending.set(id, { resolve, reject, timer });
             running.child.stdin.write(`${JSON.stringify({ ...message, id })}\n`);

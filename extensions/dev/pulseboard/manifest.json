@@ -17,5 +17,5 @@
     "provides": {
         "notificationChannels": ["log"]
     },
-    "proposed": ["notificationChannels", "charts"]
+    "proposed": ["charts"]
 }

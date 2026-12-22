@@ -76,27 +76,26 @@ describe('a pack read whole', () => {
 
     test('refuses a pack that uses a proposed part, since a pack is read to install it', async () => {
         const proposed = {
-            permissions: { 'terminalProfiles.provide': 'Adds a shell' },
-            provides: { terminalProfiles: ['service-shell'] },
-            proposed: ['terminalProfiles']
+            permissions: { 'uiSources.provide': 'Lists issues' },
+            provides: { uiSources: ['issues'] },
+            proposed: ['uiSources']
         };
 
         expect(await readExtensionPack(packOf({ 'manifest.json': manifestOf(proposed) }), gunzip)).toEqual({
             ok: false,
             code: 'pack-manifest',
             message:
-                'This extension uses a part of Ruimte that is not final yet (terminalProfiles). It works while its author develops it, and an installed extension cannot use it.'
+                'This extension uses a part of Ruimte that is not final yet (uiSources). It works while its author develops it, and an installed extension cannot use it.'
         });
         // The same manifest holds together, so a dev link takes it.
         expect(extensionManifestProblem({ id: 'acme.pack', name: 'Pack', version: '0.1.0', api: EXTENSION_API_VERSION, ...proposed })).toBeNull();
     });
 
     test('refuses a manifest whose provides and proposed do not hold together, wherever it comes in', async () => {
-        expect(await readExtensionPack(packOf({ 'manifest.json': manifestOf({ provides: { terminalProfiles: ['shell'] } }) }), gunzip)).toEqual({
+        expect(await readExtensionPack(packOf({ 'manifest.json': manifestOf({ provides: { uiSources: ['issues'] } }) }), gunzip)).toEqual({
             ok: false,
             code: 'pack-manifest',
-            message:
-                'acme.pack: provides.terminalProfiles needs the permission terminalProfiles.provide; provides.terminalProfiles is still proposed; name terminalProfiles under proposed'
+            message: 'acme.pack: provides.uiSources needs the permission uiSources.provide; provides.uiSources is still proposed; name uiSources under proposed'
         });
         expect(await readExtensionPack(packOf({ 'manifest.json': manifestOf({ proposed: ['teleport'] }) }), gunzip)).toMatchObject({
             ok: false,

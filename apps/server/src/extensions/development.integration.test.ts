@@ -9,14 +9,12 @@ import { ExtensionStore } from './store.ts';
 
 const EXTENSIONS = join(import.meta.dir, '../../../../extensions');
 // Each by its folder and the id its manifest carries.
-const PRODUCTS = ['boardwalk'].map((name) => [`dev/${name}`, `dev.${name}`] as const);
+const PRODUCTS = ['boardwalk', 'harbor', 'lintel'].map((name) => [`dev/${name}`, `dev.${name}`] as const);
 const POCS = ['machine', 'frame', 'themes', 'broken', 'broken-load'].map((name) => [`poc/${name}`, `poc.${name}`] as const);
 // The ones that use a proposed part, each with the parts a person reads of.
 const PROPOSED = [
     ['dev/beacon', 'dev.beacon', 'agentProviders'],
-    ['dev/harbor', 'dev.harbor', 'terminalProfiles, launchSources'],
-    ['dev/lintel', 'dev.lintel', 'languages, editorDecorations'],
-    ['dev/pulseboard', 'dev.pulseboard', 'notificationChannels, charts'],
+    ['dev/pulseboard', 'dev.pulseboard', 'charts'],
     ['dev/trackline', 'dev.trackline', 'uiSources'],
     ['poc/surfaces', 'poc.surfaces', 'viewAccessory']
 ] as const;

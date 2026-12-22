@@ -62,11 +62,10 @@ const SAVES = 'saves bytes where the person points the dialog, and picks a file 
 const NO_FILE_RENDER = 'asks files.read to render a file, before anything else, and keeps the file inside the project';
 const NO_RENDER = 'asks context.read for a node or a view, and answers which kinds and formats it renders';
 const BUSY = 'keeps one toast from the start of busy work to its first outcome';
-const DEFINES = 'defines a terminal profile only when its manifest asks for it, names it as proposed and lists it';
+const DEFINES = 'defines a terminal profile only when its manifest asks for it and lists it';
 const SAVES_LAUNCH = 'adds a launch and changes one through the machine, which is handed what the call gave';
 const LISTS_LAUNCHES = 'lists its launches for the machine to start, and tells when they change until it is asked to stop';
-const DEFINES_SOURCES =
-    'defines a launch source and a problem source only when its manifest asks for each and lists it, and names the launch source as proposed';
+const DEFINES_SOURCES = 'defines a launch source and a problem source only when its manifest asks for each and lists it';
 const REPORTS = 'reports the problems of a source file by file, replaces what it said of a file and takes it all back';
 const NO_REPORT = 'reports no problem without its permission, outside the project or past what the machine holds of one file';
 const FILES = 'reads and lists the files of a project, and hears a file change until it stops following it';
@@ -317,12 +316,12 @@ export const EXTENSION_API_SCENARIOS: Readonly<Partial<Record<ExtensionApiRow, E
     },
     'client/provider/defineEditorDecoration': {
         scenario: 'marks lines in the margin of an open file, told only which file, and is asked again after it says they changed until the editor goes',
-        refusal: 'marks nothing in the margin without editorDecorations.provide, the part named as proposed and the decoration listed',
+        refusal: 'marks nothing in the margin without editorDecorations.provide and the decoration listed',
         cleanup: 'marks lines in the margin of an open file, told only which file, and is asked again after it says they changed until the editor goes'
     },
     'client/provider/defineLanguage': {
         scenario: 'covers the files of a language of its own by extension and by name, and refuses a grammar outside its pack',
-        refusal: 'covers no file with a language without languages.provide, the part named as proposed and the language listed'
+        refusal: 'covers no file with a language without languages.provide and the language listed'
     },
     'client/provider/defineNode': { scenario: NODE },
     'client/provider/defineProjectSettings': { scenario: PROJECT_SETTING, refusal: NO_PROJECT_SETTING },
@@ -374,7 +373,7 @@ export const EXTENSION_API_SCENARIOS: Readonly<Partial<Record<ExtensionApiRow, E
     },
     'server/provider/defineNotificationChannel': {
         scenario: 'hands a notification channel what to tell a person, and keeps a channel that throws to its own log',
-        refusal: 'defines a notification channel only when its manifest asks for it, names it as proposed and lists it'
+        refusal: 'defines a notification channel only when its manifest asks for it and lists it'
     },
     'server/provider/defineReference': {
         scenario: 'offers a reference and a slash command of server/ in a chat, and puts what each answers in the prompt',

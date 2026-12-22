@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, test } from 'bun:test';
 import { MAX_LANGUAGE_GRAMMAR_BYTES, type ExtensionManifest } from '@ruimte/contracts';
+import { ensureGrammar, registerGrammar } from '@/code-highlighter';
 import { CODE_PALETTES } from '@/code-themes';
 import { clientApiFor, type LoadedExtension } from '@/extensions/host/client-api';
 import { fetchGrammar } from '@/extensions/languages';
@@ -36,10 +37,9 @@ describe('the grammar of a language an extension defines', () => {
             version: '0.1.0',
             api: '1.0',
             permissions: { 'languages.provide': 'Colors its files' },
-            provides: { languages: ['pack-probe'] },
-            proposed: ['languages']
+            provides: { languages: ['pack-probe'] }
         };
-        const extension: LoadedExtension = { manifest, base: '/extensions/acme.pack/', disposers: [], settings: null, dev: true };
+        const extension: LoadedExtension = { manifest, base: '/extensions/acme.pack/', disposers: [], settings: null };
 
         answer(GRAMMAR);
         clientApiFor(extension).defineLanguage({ id: 'pack-probe', name: 'Probe', extensions: ['probe'], grammar: 'assets/probe.tmLanguage.json' });
@@ -62,7 +62,32 @@ describe('the grammar of a language an extension defines', () => {
         answer('{"patterns":[]}');
         await expect(fetchGrammar('/none.json')).rejects.toThrow('the grammar is no TextMate grammar: it has no scopeName');
 
+        answer('{"scopeName":"source.none"}');
+        await expect(fetchGrammar('/none.json')).rejects.toThrow('the grammar is no TextMate grammar: it has no patterns');
+
         answer('', 404);
         await expect(fetchGrammar('/gone.json')).rejects.toThrow('the grammar could not be read (404)');
+    });
+
+    test('is the one of the extension that defined the language first, until that one goes', async () => {
+        const colored: string[] = [];
+        const told: string[] = [];
+        const grammarOf = (name: string) => async () => {
+            colored.push(name);
+            throw new Error('Not needed here');
+        };
+        const removeFirst = registerGrammar('shared-probe', grammarOf('first'), () => undefined);
+        const removeSecond = registerGrammar('shared-probe', grammarOf('second'), (reason) => told.push(reason));
+
+        await ensureGrammar('shared-probe');
+
+        expect(told).toEqual(['another extension already defines this language, so its grammar colors the files']);
+
+        removeFirst();
+        await ensureGrammar('shared-probe');
+        removeSecond();
+        await ensureGrammar('shared-probe');
+
+        expect(colored).toEqual(['first', 'second']);
     });
 });
