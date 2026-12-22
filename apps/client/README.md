@@ -75,4 +75,6 @@ A release build of the desktop app and the station always reports the page's err
 - a request without an answer within 60 seconds, by type
 - a machine refused at the protocol check, with how the versions differ
 
+A chunk of the build that failed to load is reported with its file name, without the hash. The desktop app adds the updater's status (`src/telemetry/chunks.ts`).
+
 The SDK loads with the first report. Every report goes through the scrubber of `@ruimte/telemetry`, which also removes the names and folders of listed projects. The same error goes out once a day (`ruimte.telemetry.sent` in local storage). No breadcrumbs, tracing, sessions, replays, or the page's address.

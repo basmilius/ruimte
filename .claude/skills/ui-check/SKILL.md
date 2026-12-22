@@ -17,7 +17,7 @@ UI work is done once you saw it work in Ruimte Dev, with a screenshot. Tests and
 
 1. **ADE CORE.** `bun run adecore:status --brief`. A change in `../adecore` shows in Ruimte Dev only while it says `linked`. Linking changes resolution for every agent in this checkout, so run `bun run adecore:link` only when your task says so; otherwise say the check waits for the link.
 2. **Fresh window.** Restart the dev launch (`launch_control` with `restart` and `dev`), so Ruimte Dev runs the code you wrote and not a build from before. Call `computer_apps` until it lists Ruimte Dev; that takes up to a minute.
-3. **Throwaway project.** `bun run ui-check` opens a new empty project in a temp folder on the dev machine and prints its name. Open it in Ruimte Dev from the project menu (`computer_state` with `find`, then `computer_act` click).
+3. **Throwaway project.** `bun run ui-check` opens a new empty project in a temp folder on the dev machine and prints its name. It also deletes every earlier check that nobody used for four hours, project and folder, so keep nothing there that has to last. A test project you open yourself goes in the same `ruimte-ui-check` folder, or nothing cleans it up. Open it in Ruimte Dev from the project menu (`computer_state` with `find`, then `computer_act` click).
 4. **Check.** Bring about the state your change is for, then `computer_state` and look at the picture. A window another one covers shows a stale picture: read the tree then (`find`), or say so.
 5. **Report.** Say what you saw, with the screenshot path, and list what you could not check for Bas.
 

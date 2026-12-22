@@ -19,7 +19,9 @@ import {
     withScope
 } from '@sentry/browser';
 import { useProjectList } from '@/state/project-list';
+import { useUpdates } from '@/state/updates';
 import { TransportError } from '@/transport-api/transport';
+import { failedChunk } from './chunks';
 import { CLIENT_TAGS, connectionEvent, storageDedupeStore, type ConnectionProblem } from './events';
 import type { PageMetric } from './metrics';
 
@@ -72,6 +74,18 @@ export function reportError(error: unknown, mechanism: string, handled: boolean)
     withScope((scope) => {
         if (error instanceof TransportError && error.request !== undefined) {
             scope.setTag('request', error.request);
+        }
+
+        const chunk = failedChunk(error, window.location.origin);
+
+        if (chunk !== null) {
+            const { supported, status } = useUpdates.getState();
+            scope.setTag('chunk', chunk);
+
+            // An update that replaces the app's files while it runs removes the chunks of the running build.
+            if (supported) {
+                scope.setTag('update', status);
+            }
         }
 
         captureException(error, { mechanism: { type: mechanism, handled } });
