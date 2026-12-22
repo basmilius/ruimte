@@ -648,6 +648,61 @@ export function projectContract(open: OpenProjectWorld): void {
             expect(changed).toHaveLength(6);
         });
 
+        test('lists, finds, reads and writes the files of a project by paths from its folder, and writes over nothing that changed', async () => {
+            const { api } = await open(granted(['files.read', 'files.write']), {
+                files: { 'notes/today.md': 'Hello', 'notes/sub/deep.md': 'Deep', 'src/app.ts': 'export {};', '.git/config': 'hello' }
+            });
+            const refused = (code: string) => ({ ok: false, error: { code } });
+            const bytes = new Uint8Array([137, 80, 78, 71, 0, 255]);
+
+            expect(await api.files.list('notes')).toEqual({
+                ok: true,
+                value: [
+                    { path: 'notes/sub', name: 'sub', kind: 'directory' },
+                    { path: 'notes/today.md', name: 'today.md', kind: 'file' }
+                ]
+            });
+            expect(await api.files.find({ extensions: ['md'] })).toEqual({
+                ok: true,
+                value: { paths: ['notes/sub/deep.md', 'notes/today.md'], truncated: false }
+            });
+            expect(await api.files.find({ globs: ['**/*.md'], folder: 'notes', limit: 1 })).toEqual({
+                ok: true,
+                value: { paths: ['notes/sub/deep.md'], truncated: true }
+            });
+
+            const read = valueOf(await api.files.readText('notes/today.md', { version: true }));
+
+            expect(read.text).toBe('Hello');
+
+            const written = valueOf(await api.files.write('notes/today.md', 'Mine', { version: read.version }));
+
+            expect(await api.files.write('notes/today.md', 'Late', { version: read.version })).toMatchObject(refused('conflict'));
+            expect(await api.files.readText('notes/today.md', { version: true })).toEqual({ ok: true, value: { text: 'Mine', version: written } });
+
+            const logo = valueOf(await api.files.writeBytes('assets/logo.png', bytes));
+
+            expect(await api.files.writeBytes('assets/logo.png', bytes)).toMatchObject(refused('exists'));
+            expect(valueOf(await api.files.readBytes('assets/logo.png'))).toEqual(bytes);
+            expect(await api.files.readBytes('assets/logo.png', { version: true })).toEqual({ ok: true, value: { bytes, version: logo } });
+
+            for (const answer of [
+                await api.files.readText('.git/config'),
+                await api.files.readBytes('.git/config'),
+                await api.files.list('.git'),
+                await api.files.write('.git/config', 'Hi'),
+                await api.files.writeBytes('.ruimte/logo.png', bytes)
+            ]) {
+                expect(answer).toMatchObject(refused('refused'));
+            }
+
+            for (const answer of [await api.files.readText('../secret'), await api.files.list('..'), await api.files.write('../secret', 'Hi')]) {
+                expect(answer).toMatchObject(refused('outside-project'));
+            }
+
+            expect(await api.files.readText('gone.md')).toMatchObject(refused('not-found'));
+        });
+
         test('searches the files of a project, makes a folder, and moves a file and removes it', async () => {
             const { api } = await open(granted(['files.read', 'files.write']), {
                 files: { 'notes.md': 'First\nSay hello', 'taken.md': 'Taken', '.git/config': 'hello' }

@@ -138,6 +138,7 @@ const openWorld: OpenClientWorld = async (permissions, seed = {}) => {
             'database.connections': () => HOLDS.connections,
             'database.query': () => HOLDS.rows,
             ...(seed.dialogs === undefined ? {} : { saveFile: seed.dialogs.save, pickFile: seed.dialogs.pick }),
+            ...(seed.dialogs?.folder === undefined ? {} : { pickFolder: seed.dialogs.folder }),
             ...(seed.printer === undefined && seed.htmlDocument === undefined ? {} : { render: printerOf(seed.printer, seed.htmlDocument) }),
             ...(seed.printer === undefined ? {} : { print: dialogOf(seed.printer) }),
             ...(seed.clipboard === undefined
@@ -209,6 +210,10 @@ const openWorld: OpenClientWorld = async (permissions, seed = {}) => {
         failures: () => host.notifications.flatMap(({ text, detail }) => (detail === undefined ? [] : [{ text, detail }])),
         typed: () => host.terminals.flatMap((terminal) => terminal.written.map((text) => ({ terminal: terminal.id, text }))),
         focused: () => [...host.focused],
+        revealed: () => host.canvas.revealed(),
+        inFront: () => host.views().find((view) => view.active)?.id ?? null,
+        opened: () => host.opened.flatMap(({ kind, id }) => (kind === 'settings' ? [kind] : kind === 'url' ? [id ?? ''] : [])),
+        fileIcon: async (path) => host.fileIconOf(path),
         // An extension under test is never one Ruimte ships, which alone gets a section of its own.
         settingsSections: () => [],
         settingsTabs: () =>

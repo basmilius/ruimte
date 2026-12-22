@@ -1,6 +1,7 @@
 import { afterEach, expect } from 'bun:test';
 import { useChats, useProvidersStore } from '@adecore/agents-react/state';
 import { FakeEditor } from '@adecore/editor/fake';
+import { FileIcon } from '@adecore/ui';
 import { REQUEST_SCHEMAS, type ChatSubagentItem, type ExtensionManifest, type ProjectView, type RequestMap, type RequestType } from '@ruimte/contracts';
 import { parseExtensionActionInput, type ExtensionActionName } from '@ruimte/contracts/extension-actions';
 import { extensionActionOutputToWire, extensionProjectPath } from '@ruimte/contracts/extension-client';
@@ -31,11 +32,13 @@ import { useDocument } from '@/state/document';
 import { showDrawnChat } from '@/state/drawn-chat-shows';
 import { useContributions } from '@/state/extension-registry';
 import { endpointKey } from '@/state/keys';
+import { onNodeActivated } from '@/state/node-activation';
 import { useProject } from '@/state/project';
 import { useSessions } from '@/state/sessions';
 import { useSnoozes } from '@/state/snooze';
 import { useTheme as useUiTheme } from '@/state/theme';
 import { useToasts } from '@/state/toasts';
+import { useUi } from '@/state/ui';
 import { TransportError } from '@/transport';
 import type { Connection } from '@/workspace/connections';
 import { useWindow } from '@/workspace/window';
@@ -71,6 +74,7 @@ let stopAnswering: (() => void) | null = null;
 let stopFocus: (() => void) | null = null;
 let restoreClipboard: (() => void) | null = null;
 let stopToasts: (() => void) | null = null;
+let stopOpening: (() => void) | null = null;
 
 afterEach(async () => {
     for (const mounted of mounts.splice(0)) {
@@ -89,6 +93,8 @@ afterEach(async () => {
     restoreClipboard = null;
     stopToasts?.();
     stopToasts = null;
+    stopOpening?.();
+    stopOpening = null;
     delete document.documentElement.dataset.theme;
     useUiTheme.setState({ resolved: themeBefore });
     useChats.setState({ byKey: {}, statusByKey: {}, activityByKey: {} });
@@ -562,15 +568,57 @@ const openWorld: OpenClientWorld = async (permissions, seed = {}) => {
 
     // The files of the seed, read whole inside the project as the stage and `<FileDocument>` read them.
     answer('fs.readBytes', ({ path, offset }) => {
-        const relative = path.startsWith(`${SEED.project.folder}/`) ? path.slice(SEED.project.folder.length + 1) : null;
+        const { bytes, version } = files.read(inFolder(path));
 
-        if (relative === null || seed.files === undefined || !Object.hasOwn(seed.files, relative)) {
-            throw new TransportError('not-found', `${path} is not there`);
-        }
+        return { mime: 'text/markdown', size: bytes.byteLength, version, offset, data: base64Of(bytes.subarray(offset)) };
+    });
+    answer('fs.list', ({ path }) => ({
+        path,
+        entries: files.list(inFolder(path)).map((entry) => ({
+            ...entry,
+            path: `${SEED.project.folder}/${entry.path}`,
+            size: null,
+            mtime: 0,
+            hidden: false,
+            ignored: false
+        })),
+        truncated: false
+    }));
+    answer('extension.fileRead', ({ path }) => {
+        const { bytes, version } = files.read(inFolder(path));
 
-        const bytes = new TextEncoder().encode(seed.files[relative]);
+        return { text: new TextDecoder().decode(bytes), version };
+    });
+    answer('extension.fileWrite', ({ path, text, version }) => ({
+        version: files.write(inFolder(path), new TextEncoder().encode(text), { replace: true, version })
+    }));
+    answer('extension.fileFind', ({ folder = '.', globs, extensions, limit }) =>
+        files.find(inFolder(folder), {
+            ...(globs === undefined ? {} : { globs }),
+            ...(extensions === undefined ? {} : { extensions }),
+            ...(limit === undefined ? {} : { limit })
+        })
+    );
 
-        return { mime: 'text/markdown', size: bytes.byteLength, version: 'v1', offset, data: base64Of(bytes.subarray(offset)) };
+    // Bytes on their way to a file, by their upload, which only the commit puts there.
+    const uploads = new Map<string, { path: string; bytes: Uint8Array; options: { replace?: boolean | undefined; version?: string | undefined } }>();
+
+    answer('fs.writeBytesStart', ({ path, size, replace, expectedVersion }) => {
+        const uploadId = `upload-${uploads.size + 1}`;
+
+        uploads.set(uploadId, { path: inFolder(path), bytes: new Uint8Array(size), options: { replace, version: expectedVersion } });
+
+        return { uploadId };
+    });
+    answer('fs.writePiece', ({ uploadId, offset, data }) => {
+        uploads.get(uploadId)?.bytes.set(Uint8Array.fromBase64(data), offset);
+
+        return {};
+    });
+    answer('fs.writeCommit', ({ uploadId }) => {
+        const { path, bytes, options } = uploads.get(uploadId)!;
+
+        return { size: bytes.byteLength, mtime: 0, version: files.write(path, bytes, options) };
     });
     answer('extension.chatRead', ({ chatId }) => {
         const text = chats.get(chatId);
@@ -732,7 +780,9 @@ const openWorld: OpenClientWorld = async (permissions, seed = {}) => {
         views: [
             emptyCanvas(SEED.view.id, SEED.view.name),
             ...(seed.views ?? []).map((view) => ({ ...view, url: '' }) as ProjectView),
-            ...[...new Set(nodes.map(viewOf))].filter((view) => view !== SEED.view.id).map((view) => emptyCanvas(view, view))
+            ...[...new Set(nodes.map(viewOf))]
+                .filter((view) => view !== SEED.view.id)
+                .map((view) => ({ ...emptyCanvas(view, view), nodes: (seed.nodes ?? []).filter((node) => viewOf(node) === view).map(canvasNodeOf) }))
         ],
         activeViewId: null
     });
@@ -759,6 +809,28 @@ const openWorld: OpenClientWorld = async (permissions, seed = {}) => {
     seedAgents(seed.nodes ?? []);
 
     const focused: string[] = [];
+    const revealed: string[] = [];
+    const outside: string[] = [];
+    const openWindow = window.open;
+    const stopReveals = onNodeActivated((id) => revealed.push(id));
+    const stopSettings = useUi.subscribe(({ settings }, last) => {
+        if (settings.open && !last.settings.open) {
+            outside.push('settings');
+        }
+    });
+
+    window.open = (url) => {
+        outside.push(String(url));
+
+        return null;
+    };
+    stopOpening?.();
+    stopOpening = () => {
+        stopReveals();
+        stopSettings();
+        window.open = openWindow;
+        useUi.getState().setSettings({ open: false, section: 'general' });
+    };
 
     stopFocus?.();
     stopFocus = provideViewFocus(SEED.view.id, () => focused.push(SEED.view.id));
@@ -774,8 +846,12 @@ const openWorld: OpenClientWorld = async (permissions, seed = {}) => {
     const shell: Partial<DesktopBridge> = {};
 
     if (seed.dialogs !== undefined) {
-        const { save, pick } = seed.dialogs;
+        const { save, pick, folder } = seed.dialogs;
         const pieces: Uint8Array[] = [];
+
+        if (folder !== undefined) {
+            shell.pickFolder = async () => folder;
+        }
 
         // The shell's save stream and open dialog, which take a file only once it is whole.
         shell.saveFileStream = {
@@ -958,6 +1034,18 @@ const openWorld: OpenClientWorld = async (permissions, seed = {}) => {
                 .edges.map((edge) => ({ from: edge.from, to: edge.to })),
         typed: () => [...typed],
         focused: () => [...focused],
+        revealed: () => [...revealed],
+        inFront: () => useDocument.getState().activeViewId,
+        opened: () => [...outside],
+        // As the files panel draws it, from the pack at `base`.
+        async fileIcon(path) {
+            const drawn = mount();
+
+            mounts.push(drawn);
+            await drawn.render(createElement(FileIcon, { path }));
+
+            return drawn.host.querySelector('img')?.getAttribute('src')?.slice(extension.base.length) ?? null;
+        },
         saved: () => [...saved],
         toasts: () => toasts.map(({ id: _id, ...toast }) => toast),
         copied: async () =>

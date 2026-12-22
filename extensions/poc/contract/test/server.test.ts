@@ -73,6 +73,8 @@ const openWorld: OpenServerWorld = async (permissions, { provenance, language, a
         },
         profile: async (id) => server.profile(id).title,
         launches: async (source) => ({ title: server.launchSource(source).title, launches: await server.launchSource(source).list() }),
+        languageServers: async () => server.languageServers,
+        nodeContext: (type, data) => server.nodeContext(type, data),
         launchChanges: async (source) => server.launchSource(source).changes,
         unfollowLaunches: (source) => server.launchSource(source).stop(),
         machines: async (source) => ({ title: server.machineSource(source).title, candidates: await server.machineSource(source).list() }),

@@ -106,10 +106,10 @@ export interface WorldSeed {
     /* The person says no to every confirmation. */
     declines?: true;
     /*
-     * The save and open dialogs of the desktop app, answered as the person does: where they save, the file they pick, or
-     * null for a canceled dialog. Without them the world has no dialog to save or pick with, as in a browser.
+     * The save and open dialogs of the desktop app, answered as the person does: where they save, the file or folder they
+     * pick, or null for a canceled dialog. Without them the world has no dialog to save or pick with, as in a browser.
      */
-    dialogs?: { save: string | null; pick: Client.PickedFile | null };
+    dialogs?: { save: string | null; pick: Client.PickedFile | null; folder?: string | null };
     /*
      * What the desktop app answers when it prints a document: the bytes of a PDF and what the person does in the print
      * dialog (`print` by default), or a failure such as `timeout`. Without it the world has nothing to print with, as in a
@@ -184,6 +184,13 @@ export interface ClientWorld {
     typed(): { terminal: string; text: string }[];
     /* Each view `views.focus` handed the keyboard to. */
     focused(): string[];
+    /* Each node `canvas.reveal` went to, and the view in front now. */
+    revealed(): string[];
+    inFront(): string | null;
+    /* What `host.openUrl` and `host.openSettings` opened, in order: the address, or `settings`. */
+    opened(): string[];
+    /* The icon of its pack this extension gives a file, by the file's path, or null for one it gives none. */
+    fileIcon(path: string): Promise<string | null>;
     /* The sections of their own this extension has in the settings navigation. */
     settingsSections(): string[];
     /* The tabs of this extension's page under Settings, Extensions, each with the labels of the fields Ruimte draws in it. */
@@ -1782,6 +1789,61 @@ export function clientContract(open: OpenClientWorld): void {
             expect(() => world.api.host.saveFile({ ...file, mime: 'binary' })).toThrow(TypeError);
             expect(() => world.api.host.pickFile({ extensions: ['.bin'] })).toThrow(TypeError);
             expect(world.saved()).toEqual([]);
+        });
+
+        test('picks the folder the person picks, none when they cancel, and none where no dialog can', async () => {
+            // The browser first: a desktop app stays in the page until the scenario ends.
+            const browser = await open({});
+
+            expect(await browser.api.host.pickFolder()).toStrictEqual({
+                ok: false,
+                error: { code: 'unavailable', message: 'Picking a folder needs the desktop app' }
+            });
+
+            const picked = await open({}, { dialogs: { save: null, pick: null, folder: '/Users/me/plans' } });
+
+            expect(await picked.api.host.pickFolder()).toStrictEqual({ ok: true, value: '/Users/me/plans' });
+
+            const canceled = await open({}, { dialogs: { save: null, pick: null, folder: null } });
+
+            expect(await canceled.api.host.pickFolder('/Users/me')).toStrictEqual({ ok: true, value: null });
+        });
+
+        test('opens an address outside Ruimte, and the settings', async () => {
+            const world = await open({});
+
+            world.api.host.openUrl('https://ruimte.app/docs');
+
+            expect(world.opened()).toEqual(['https://ruimte.app/docs']);
+
+            world.api.host.openSettings();
+
+            expect(world.opened()).toEqual(['https://ruimte.app/docs', 'settings']);
+        });
+
+        test('goes to a node it reveals, on the canvas in front or on another one', async () => {
+            const world = await open({}, { nodes: [{ id: 'far-1', kind: 'terminal', title: 'Far', text: '', view: 'view-2' }] });
+
+            const screen = await world.render(() => null);
+
+            world.api.canvas.reveal(REF);
+
+            expect(world.inFront()).toBe(SEED.view.id);
+
+            world.api.canvas.reveal({ id: 'far-1' });
+            await screen.until(() => world.inFront() === 'view-2');
+
+            expect(world.revealed()).toEqual([REF.id, 'far-1']);
+        });
+
+        test('gives the files of an extension an icon of its pack, whatever the case of the name', async () => {
+            const world = await open({});
+
+            world.api.defineFileIcon({ extensions: ['probe'], path: 'assets/probe.svg' });
+
+            expect(await world.fileIcon('src/rules.probe')).toBe('assets/probe.svg');
+            expect(await world.fileIcon('src/RULES.PROBE')).toBe('assets/probe.svg');
+            expect(await world.fileIcon('src/probe.ts')).toBeNull();
         });
 
         test('copies text, and every format of a rich copy as one entry', async () => {

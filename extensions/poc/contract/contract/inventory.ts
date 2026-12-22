@@ -87,6 +87,9 @@ const AGENTS_AND_LIMITS = 'reads the agents of the canvas in front and the plan 
 const HOOK_REFUSED = 'fails a surface that calls a hook without its permission, in the words of Ruimte';
 const FOLLOWS_AGENTS = 'hears agent.status only with agents.status, and a module without it still loads';
 const SELECTS = 'reads what a person selected in the editor they were in last, until it closes, and nothing of a file it could not read';
+const OPENS = 'opens an address outside Ruimte, and the settings';
+const ADDS_SERVER = 'adds a language server under its name, and changes the one it added before';
+const SCHEDULES = 'sets a task on a clock of its own only with clock, and at least 10 seconds apart';
 const REGISTERS = 'registers each surface, source and command where Ruimte keeps it, by the id it was given';
 const ASKS_PERSON = 'asks a person through the dialogs of Ruimte and an overlay of its own, and tells them what it did';
 
@@ -95,6 +98,7 @@ const EVERY_REFUSAL = 'refuses every call of a project without its permission, b
 const MACHINE = 'answers each call that is an action of the machine with what the machine answered, in the shape its type promises';
 const READS_PROJECT = 'reads the repository and the databases of a project';
 const CHANGES_REPOSITORY = 'stages, commits, branches and fetches in a repository, and makes a worktree of it';
+const OWN_FILES = 'lists, finds, reads and writes the files of a project by paths from its folder, and writes over nothing that changed';
 const MOVES = 'searches the files of a project, makes a folder, and moves a file and removes it';
 const NODES = 'puts nodes on a canvas it names, reads them back and changes only what is there';
 const CONTEXT = 'reads the nodes it names and those on the view it names, each once, and nothing when it names neither';
@@ -237,7 +241,18 @@ export const EXTENSION_API_SCENARIOS: Readonly<Partial<Record<ExtensionApiRow, E
     },
     'client/hook/useSubagents': { scenario: 'reads the sub-agents a chat has at work, with the node of a task it gave', refusal: HOOK_REFUSED },
     'client/hook/useChat': { scenario: SURFACE, refusal: HOOK_REFUSED },
+    ...Object.fromEntries(
+        ['files.find', 'files.list', 'files.readBytes', 'files.readText', 'files.write', 'files.writeBytes'].map((call) => [
+            `client/call/${call}`,
+            { scenario: OWN_FILES, refusal: EVERY_REFUSAL }
+        ])
+    ),
     'client/call/files.open': { scenario: 'opens a file of the project, and none outside the project folder' },
+    'client/call/canvas.reveal': { scenario: 'goes to a node it reveals, on the canvas in front or on another one' },
+    'client/call/host.openSettings': { scenario: OPENS },
+    'client/call/host.openUrl': { scenario: OPENS },
+    'client/call/host.pickFolder': { scenario: 'picks the folder the person picks, none when they cancel, and none where no dialog can' },
+    'client/provider/defineFileIcon': { scenario: 'gives the files of an extension an icon of its pack, whatever the case of the name' },
     'client/provider/defineOverlay': { scenario: ASKS_PERSON },
     'client/call/agents.start': { scenario: STARTS, refusal: REFUSES },
     'client/call/agents.stream': { scenario: 'ends a stream that fails after some pieces with that failure', refusal: REFUSES },
@@ -330,6 +345,7 @@ export const EXTENSION_API_SCENARIOS: Readonly<Partial<Record<ExtensionApiRow, E
     'client/slot/selectionBar': { scenario: SLOT },
     'client/slot/viewAccessory': { scenario: BESIDE },
     'client/slot/viewToolbar': { scenario: SLOT },
+    'manifest/contribution/api': { scenario: 'does not load with a version of the API this Ruimte does not have' },
     'manifest/contribution/id': { scenario: NOT_ASKED },
     'manifest/contribution/name': { scenario: REFUSES },
     'manifest/contribution/permissions': { scenario: REFUSES },
@@ -406,6 +422,8 @@ export const EXTENSION_API_SCENARIOS: Readonly<Partial<Record<ExtensionApiRow, E
     'server/call/terminals.stop': { scenario: STOPS_TERMINAL, refusal: EACH_TERMINAL },
     'server/call/unwrap': { scenario: UNWRAPS },
     'server/event/chat.event': { scenario: HEARS, refusal: HEARS },
+    'server/call/languageServers.add': { scenario: ADDS_SERVER, refusal: ADDS_SERVER },
+    'server/provider/defineNodeContext': { scenario: 'tells an agent what a node of its own holds, and nothing of a node it says nothing about' },
     'server/provider/defineAgentTool': { scenario: TOOL, refusal: TOOL },
     'server/provider/defineTerminalProfile': { scenario: PROFILE, refusal: DEFINES },
     'server/provider/defineServer': { scenario: 'goes on after its own code prints, also what reads as a message' }
@@ -420,25 +438,9 @@ function gaps(reason: string, rows: readonly ExtensionApiRow[]): Partial<Record<
  * without a reason, and a call the API gains is not here until someone decides it belongs.
  */
 export const EXTENSION_API_KNOWN_GAPS: Readonly<Partial<Record<ExtensionApiRow, string>>> = {
-    ...gaps('Only its refusal is held: the worlds of a client answer no file of the machine yet.', [
-        'client/call/files.find',
-        'client/call/files.list',
-        'client/call/files.readBytes',
-        'client/call/files.readText',
-        'client/call/files.write',
-        'client/call/files.writeBytes'
-    ]),
-    ...gaps('Leaves the page or reaches what a desktop app has, which the worlds of the suite, a page alone, do not.', [
-        'client/call/host.openSettings',
-        'client/call/host.openUrl',
-        'client/call/host.pickFolder'
-    ]),
-    ...gaps('Moves the camera without an answer, and a world of the suite reads it back for no call yet.', ['client/call/canvas.reveal']),
     ...gaps(`Draws Ruimte's own chat on a chat core no world of the suite runs. Its refusal is held: ${HOOK_REFUSED}.`, ['client/call/Chat']),
-    ...gaps("Adds an icon to a set of the client's own, which a world of the suite does not read yet.", ['client/provider/defineFileIcon']),
     ...gaps('Read by the pack, the store or the loader before any code of the extension runs, and a world of the suite starts after that.', [
         'manifest/contribution/activation',
-        'manifest/contribution/api',
         'manifest/contribution/autostart',
         'manifest/contribution/category',
         'manifest/contribution/color',
@@ -447,5 +449,7 @@ export const EXTENSION_API_KNOWN_GAPS: Readonly<Partial<Record<ExtensionApiRow, 
         'manifest/contribution/themes',
         'manifest/contribution/version'
     ]),
-    ...gaps("The probe's `server/` does not use it yet.", ['server/call/languageServers.add', 'server/call/schedule', 'server/provider/defineNodeContext'])
+    ...gaps(`Runs on the clock of a real process, which no world moves on, and its shortest wait is 10 seconds. What it refuses is held: ${SCHEDULES}.`, [
+        'server/call/schedule'
+    ])
 };

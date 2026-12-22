@@ -43,6 +43,10 @@ export interface ServerWorld {
     profile(id: string): Promise<string>;
     /* What a launch source lists in `project`, read as the machine reads it, which also has the source tell of changes. */
     launches(source: string): Promise<{ title: string; launches: Server.LaunchDescription[] }>;
+    /* The language servers the extension has in Settings. */
+    languageServers(): Promise<Server.LanguageServer[]>;
+    /* What an agent reads of a node of this type along a line. */
+    nodeContext(type: string, data: Server.Json): Promise<{ text: string }[]>;
     /* How often a launch source said its list changed. */
     launchChanges(source: string): Promise<number>;
     /* Has a launch source stop telling of changes, as when the project closes. */
@@ -97,6 +101,8 @@ export interface ServerWorld {
 export interface WorldManifest {
     provides?: Record<string, string[]>;
     proposed?: string[];
+    /* The version of the extension API it asks for, over the one of this Ruimte. */
+    api?: string;
     provenance?: 'installed';
     /* The language a person reads the titles in. English by default. */
     language?: string;
@@ -593,6 +599,40 @@ export function serverContract(open: OpenServerWorld): void {
         test('does not load with a proposed part as an extension a person installed', async () => {
             await expect(open(SHOWS, { ...UI_SOURCES, provenance: 'installed' })).rejects.toThrow(NOT_FINAL);
             await expect(open(SHOWS, { proposed: ['uiSources'], provenance: 'installed' })).rejects.toThrow(NOT_FINAL);
+        });
+
+        test('does not load with a version of the API this Ruimte does not have', async () => {
+            await expect(open({}, { api: '1.999' })).rejects.toThrow('1.999');
+            await expect(open({}, { api: '99.0' })).rejects.toThrow('99.0');
+        });
+
+        test('adds a language server under its name, and changes the one it added before', async () => {
+            const world = await open({ 'languageServers.provide': 'Adds a server' });
+            const refused = await open({});
+            const added: Server.Result<unknown> = { ok: true, value: { ok: true, keys: ['ok', 'value'], value: 'undefined' } };
+
+            expect(await refused.call('addsLanguageServer', 'Probe', 'probe-lsp')).toEqual(denied('languageServers.provide'));
+            expect(await refused.languageServers()).toEqual([]);
+            expect(await world.call('addsLanguageServer', 'Probe', 'probe-lsp')).toEqual(added);
+            expect(await world.call('addsLanguageServer', 'Other', 'other-lsp')).toEqual(added);
+            expect(await world.call('addsLanguageServer', 'Probe', 'probe-lsp-2')).toEqual(added);
+            expect((await world.languageServers()).map(({ name, command }) => `${name} ${command}`)).toEqual(['Probe probe-lsp-2', 'Other other-lsp']);
+        });
+
+        test('tells an agent what a node of its own holds, and nothing of a node it says nothing about', async () => {
+            const world = await open({});
+
+            expect(await world.nodeContext('probe', { count: 3 })).toEqual([{ text: 'The probe counts 3' }]);
+            expect(await world.nodeContext('other', { count: 3 })).toEqual([]);
+        });
+
+        test('sets a task on a clock of its own only with clock, and at least 10 seconds apart', async () => {
+            const world = await open({ clock: 'Checks now and then' });
+            const refused = await open({});
+
+            expect(await refused.call('schedules', '1h')).toEqual({ ok: true, value: 'schedule needs the permission clock in manifest.json' });
+            expect(await world.call('schedules', '1h')).toEqual({ ok: true, value: null });
+            expect(await world.call('schedules', '1s')).toMatchObject({ ok: true, value: expect.stringContaining('10') });
         });
 
         test('takes an installed extension whose manifest still names parts under proposed that are final by now', async () => {

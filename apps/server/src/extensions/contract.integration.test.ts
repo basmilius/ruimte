@@ -5,7 +5,6 @@ import { join, relative } from 'node:path';
 import type { ChatProvider } from '@adecore/agents/providers';
 import { ManualClock } from '@adecore/agents/testing';
 import {
-    EXTENSION_FIND_DEFAULT_LIMIT,
     ExtensionMessageEventSchema,
     ExtensionNotificationEventSchema,
     extensionAgentKind,
@@ -25,6 +24,7 @@ import { extensionActionOutputToWire, textInLanguage } from '@ruimte/contracts/e
 import { worldFiles } from '../../../../extensions/poc/contract/contract/files.ts';
 import { HOLDS, projectContract, type ActionAnswers } from '../../../../extensions/poc/contract/contract/project.ts';
 import { playedAgent, serverContract, serverProjectWorld, ID, type OpenServerWorld } from '../../../../extensions/poc/contract/contract/server.ts';
+import type { LanguageServer } from '../../../../packages/extension/server';
 import { extensionActionCall } from '../actions/context.ts';
 import { serverActions } from '../actions/server-actions-test-helpers.ts';
 import type { DiagramStore } from '../projects/diagram-store.ts';
@@ -39,7 +39,7 @@ import type { ExtensionActionsPort, ExtensionChatsPort, ProjectCallMachine } fro
 import { extensionChatStarter } from './extension-chat.ts';
 import { ExtensionHost } from './extension-host.ts';
 import { extensionNodes } from './extension-nodes.ts';
-import { findsFile, isClosedToExtensions } from './file-rules.ts';
+import { isClosedToExtensions } from './file-rules.ts';
 import { linuxArchOf } from './linux-runtime.ts';
 import { outputOf } from './machine-actions.ts';
 import { heldProcesses, heldUsage } from './machine-readings-test-helpers.ts';
@@ -96,9 +96,6 @@ afterAll(async () => {
  * a scenario writes it and no watcher of the disk decides when. `project-files.test.ts` holds the real port.
  */
 function memoryFiles(folder: string): { port: ExtensionFilesPort; write(path: string, text: string): void } {
-    const texts = new Map<string, Uint8Array>();
-    // Moves with every write, so a version is the count of writes a file has seen.
-    const versions = new Map<string, number>();
     const watches = new Map<string, { path: string; changed(paths: string[] | null): void }>();
     const placed = (path: string): string => {
         const full = extensionProjectPath(folder, path);
@@ -118,91 +115,35 @@ function memoryFiles(folder: string): { port: ExtensionFilesPort; write(path: st
 
         return key;
     };
-    const read = (path: string): { bytes: Uint8Array; version: string } => {
-        const key = readable(path);
-        const bytes = texts.get(key);
-
-        if (bytes === undefined) {
-            throw new ExtensionRefusal('not-found', `No file ${path} in the project`);
-        }
-
-        return { bytes, version: String(versions.get(key) ?? 0) };
-    };
-    const store = (path: string, bytes: Uint8Array): string => {
-        texts.set(path, bytes);
-        versions.set(path, (versions.get(path) ?? 0) + 1);
-
-        for (const watch of [...watches.values()]) {
-            if (watch.path === '' || watch.path === path || path.startsWith(`${watch.path}/`)) {
-                watch.changed([path]);
+    const files = worldFiles(
+        new Map(),
+        (code, message) => new ExtensionRefusal(code, message),
+        (path) => {
+            for (const watch of [...watches.values()]) {
+                if (watch.path === '' || watch.path === path || path.startsWith(`${watch.path}/`)) {
+                    watch.changed([path]);
+                }
             }
         }
-
-        return String(versions.get(path));
-    };
-    const write = (path: string, contents: Uint8Array, { replace, version }: { replace?: boolean; version?: string }): string => {
-        const key = readable(path);
-
-        if (version !== undefined && (!texts.has(key) || String(versions.get(key)) !== version)) {
-            throw new ExtensionRefusal('conflict', 'That file changed since it was read');
-        }
-
-        if (texts.has(key) && version === undefined && replace !== true) {
-            throw new ExtensionRefusal('exists', `${path} is there already`);
-        }
-
-        return store(key, contents);
-    };
-
-    const moves = worldFiles(texts, (code, message) => new ExtensionRefusal(code, message));
+    );
 
     return {
         port: {
             readText: async (_projectId, path) => {
-                const { bytes, version } = read(path);
+                const { bytes, version } = files.read(placed(path));
 
                 return { text: new TextDecoder().decode(bytes), version };
             },
-            readBytes: async (_projectId, path) => read(path),
-            check: async (_projectId, path) => {
-                const key = readable(path);
-
-                if (texts.has(key)) {
-                    return 'file';
-                }
-
-                return key === '' || [...texts.keys()].some((each) => each.startsWith(`${key}/`)) ? 'directory' : 'missing';
-            },
-            writeText: async (_projectId, path, text, version) => write(path, new TextEncoder().encode(text), { replace: true, version }),
-            writeBytes: async (_projectId, path, bytes, options) => write(path, bytes, options),
-            find: async (_projectId, { folder: under = '.', globs, extensions, limit = EXTENSION_FIND_DEFAULT_LIMIT }) => {
-                const matched = [...texts.keys()].filter(findsFile({ folder: placed(under), globs, extensions })).sort();
-
-                return { paths: matched.slice(0, limit), truncated: matched.length > limit };
-            },
-            search: async (_projectId, text) => moves.search(text),
-            createFolder: async (_projectId, path) => moves.createFolder(placed(path)),
-            rename: async (_projectId, path, to) => moves.rename(placed(path), placed(to)),
-            remove: async (_projectId, path) => moves.remove(placed(path)),
-            list: async (_projectId, listed) => {
-                const key = readable(listed);
-                const under = key === '' ? '' : `${key}/`;
-                const names = new Map<string, 'file' | 'directory'>();
-
-                for (const path of texts.keys()) {
-                    if (path.startsWith(under)) {
-                        const [name, ...deeper] = path.slice(under.length).split('/') as [string, ...string[]];
-
-                        names.set(name, deeper.length === 0 ? 'file' : 'directory');
-                    }
-                }
-
-                return [...names]
-                    .toSorted(([left, leftKind], [right, rightKind]) =>
-                        leftKind === rightKind ? left.localeCompare(right) : leftKind === 'directory' ? -1 : 1
-                    )
-                    .map(([name, kind]) => ({ path: join(folder, under, name), name, kind }));
-            },
+            readBytes: async (_projectId, path) => files.read(placed(path)),
+            check: async (_projectId, path) => files.kindOf(placed(path)),
+            writeText: async (_projectId, path, text, version) => files.write(placed(path), new TextEncoder().encode(text), { replace: true, version }),
+            writeBytes: async (_projectId, path, bytes, options) => files.write(placed(path), bytes, options),
+            find: async (_projectId, { folder: under = '.', ...options }) => files.find(placed(under), options),
+            search: async (_projectId, text) => files.search(text),
+            createFolder: async (_projectId, path) => files.createFolder(placed(path)),
+            rename: async (_projectId, path, to) => files.rename(placed(path), placed(to)),
+            remove: async (_projectId, path) => files.remove(placed(path)),
+            list: async (_projectId, listed) => files.list(placed(listed)),
             watch: async (extensionId, watch, _projectId, path, changed) => void watches.set(`${extensionId}:${watch}`, { path: readable(path), changed }),
             unwatch: (extensionId, watch) => void watches.delete(`${extensionId}:${watch}`),
             unwatchAll: (extensionId) => {
@@ -211,7 +152,7 @@ function memoryFiles(folder: string): { port: ExtensionFilesPort; write(path: st
                 }
             }
         },
-        write: (path, text) => void store(path, new TextEncoder().encode(text))
+        write: (path, text) => void files.put(path, new TextEncoder().encode(text))
     };
 }
 
@@ -426,6 +367,7 @@ const openWorld: OpenServerWorld = async (
     // Whether a client has the project open, as the last `projectIs` said.
     let opened = false;
     const launchChanges = new Map<string, number>();
+    const languageServers = new Map<string, LanguageServer>();
     // The probe lists its models before it says what its agent is, so that comes a moment after its process is up.
     const agentDescribed = Promise.withResolvers<void>();
     const offered = new Map<string, ChatProvider>();
@@ -529,7 +471,9 @@ const openWorld: OpenServerWorld = async (
             };
         },
         launchesChanged: (_id, source) => void launchChanges.set(source, (launchChanges.get(source) ?? 0) + 1),
-        agentsDescribed: () => agentDescribed.resolve()
+        agentsDescribed: () => agentDescribed.resolve(),
+        // Under its name, as the machine's own list keeps one (`CustomLanguageServers.saveFor`).
+        addLanguageServer: async (_id, server) => void languageServers.set((server as LanguageServer).name, server as LanguageServer)
     });
     const emitted: { name: string; payload?: unknown }[] = [];
     const notified: { title: string; body: string; opens: string }[] = [];
@@ -619,6 +563,8 @@ const openWorld: OpenServerWorld = async (
 
             return { title: titleOf(listed), launches: listed.launches };
         },
+        languageServers: async () => [...languageServers.values()],
+        nodeContext: async (type, data) => (await host.nodeContext(ID, type, data)) as { text: string }[],
         launchChanges: async (source) => launchChanges.get(source) ?? 0,
         unfollowLaunches: (source) => host.watchLaunchSource(ID, source, project, false),
         machines: async (source) => {

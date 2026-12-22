@@ -5,6 +5,7 @@ import {
     defineAgentTool,
     defineLaunchSource,
     defineMachineSource,
+    defineNodeContext,
     defineNotificationChannel,
     defineProblemSource,
     defineReference,
@@ -14,11 +15,13 @@ import {
     defineUiSource,
     emit,
     inProject,
+    languageServers,
     log,
     machine,
     onDispose,
     onEvent,
     projects,
+    schedule,
     secrets,
     serverEvents,
     storage,
@@ -410,6 +413,8 @@ try {
     channelRefused = (e as Error).message;
 }
 
+defineNodeContext<{ count: number }>('probe', ({ data }) => [{ text: `The probe counts ${data.count}` }]);
+
 // What it heard of the machine, in the shape it was handed. The second listener follows another project only.
 const heardOfMachine: object[] = [];
 const heardElsewhere: object[] = [];
@@ -447,6 +452,21 @@ const providerApi = defineServer({
     },
     async channelRefused() {
         return channelRefused;
+    },
+    async addsLanguageServer(name: string, command: string) {
+        const added = await languageServers.add({ name, command, languages: ['probe'], patterns: ['*.probe'] });
+
+        return added.ok ? { ok: true, keys: Object.keys(added), value: String(added.value) } : added;
+    },
+    /* Why the task was refused, or null for one that waits its turn. */
+    async schedules(every: string) {
+        try {
+            schedule({ id: 'probe-tick', every, run: () => undefined });
+
+            return null;
+        } catch (e) {
+            return (e as Error).message;
+        }
     },
     async delivered() {
         return delivered;
