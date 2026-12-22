@@ -5,7 +5,7 @@ import { FS_SEARCH_MAX_RESULTS, type FsSearchResult } from '@ruimte/contracts';
 import { NO_MACHINE_HOME, type MachineHomePolicy } from '../disk/machine-home.ts';
 import { cachedRepos } from '../git/repo-cache.ts';
 import { firstInOrder, inOrder } from './ordered.ts';
-import { isOpenName, isOpenPath, searchRoot } from './searchable.ts';
+import { isOpenName, isOpenPath, meetsMachineHome, searchRoot } from './searchable.ts';
 import { classifyEntry } from './visibility.ts';
 
 // A walk outside a git repo cannot read .gitignore cheaply; it stops here and skips the usual weight.
@@ -42,15 +42,35 @@ function wordsOf(query: string): string[] {
     return composed(query.toLowerCase()).split(/\s+/).filter(Boolean);
 }
 
-function scorePath(words: readonly string[], path: string): number | null {
+/* A path as the words are looked for in it. */
+interface Haystack {
+    text: string;
+    // As the disk spells it, only when that is another text.
+    decomposed: string | null;
+}
+
+// Every keystroke scores the same listing, so its paths are lowered once. It goes with the listing.
+const haystacks = new WeakMap<readonly string[], Haystack[]>();
+
+function haystacksOf(paths: readonly string[]): Haystack[] {
+    let found = haystacks.get(paths);
+    if (found === undefined) {
+        found = paths.map((path) => {
+            const lowered = path.toLowerCase();
+            const text = composed(lowered);
+            return { text, decomposed: text === lowered ? null : lowered };
+        });
+        haystacks.set(paths, found);
+    }
+    return found;
+}
+
+function scorePath(words: readonly string[], { text, decomposed }: Haystack): number | null {
     if (words.length === 0) {
         return 0;
     }
-    const lowered = path.toLowerCase();
-    const haystack = composed(lowered);
-
     // A plain "cafe" should still find a decomposed café, which the composed form no longer holds an e for.
-    return scoreWords(words, haystack) ?? (haystack === lowered ? null : scoreWords(words, lowered));
+    return scoreWords(words, text) ?? (decomposed === null ? null : scoreWords(words, decomposed));
 }
 
 function scoreWords(words: readonly string[], haystack: string): number | null {
@@ -116,8 +136,9 @@ function scoreFiles(files: string[], query: string, ignored: string[]): ScoredFi
     const scored: ScoredFile[] = [];
     const words = wordsOf(query);
     const add = (paths: string[], isIgnored: boolean): void => {
-        for (const path of paths) {
-            const score = scorePath(words, path);
+        const texts = haystacksOf(paths);
+        for (const [index, path] of paths.entries()) {
+            const score = scorePath(words, texts[index]!);
             if (score !== null) {
                 scored.push({ path, score, ignored: isIgnored, index: scored.length });
             }
@@ -285,7 +306,9 @@ function listIgnoredFiles(cwd: string): Promise<Listing> {
 export async function searchFiles(cwd: string, query: string, limit = 20, policy: MachineHomePolicy = NO_MACHINE_HOME): Promise<FsSearchResult> {
     const root = await searchRoot(cwd, policy);
     const [tracked, ignored] = await Promise.all([listSearchableFiles(root.cwd), listIgnoredFiles(root.cwd)]);
-    const open = (paths: string[]): string[] => paths.filter((path) => isOpenName(root, path));
+    // Away from the machine's home no name can lead into it, and the listing goes in as it is.
+    const judged = meetsMachineHome(root);
+    const open = (paths: string[]): string[] => (judged ? paths.filter((path) => isOpenName(root, path)) : paths);
     const files: string[] = [];
     const wanted = Math.min(limit, FS_SEARCH_MAX_RESULTS);
     // A path that no longer passes gives way to the next match, without sorting every match for an eight-row picker.
