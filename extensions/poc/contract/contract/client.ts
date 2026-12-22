@@ -4,18 +4,13 @@
  * Each world seeds `SEED` and gives the API of `poc.contract` with the permissions a scenario asks for.
  */
 import { describe, expect, test } from 'bun:test';
-import {
-    EXTENSION_CLIENT_PERMISSIONS,
-    EXTENSION_FILE_MAX_BYTES,
-    EXTENSION_SLOT_NAMES,
-    EXTENSION_UI_NAMES,
-    extensionActionCall
-} from '@ruimte/contracts/extension-client';
-import { EXTENSION_ACTIONS } from '@ruimte/contracts/extension-permissions';
+import { EXTENSION_CLIENT_PERMISSIONS, EXTENSION_FILE_MAX_BYTES, EXTENSION_SLOT_NAMES, EXTENSION_UI_NAMES } from '@ruimte/contracts/extension-client';
+import { EXTENSION_MACHINE_EVENTS, EXTENSION_PROJECT_CALL_NAMES } from '@ruimte/contracts/extension-project-calls';
 import { NODE_ACCENT_COLORS } from '@ruimte/contracts/node-accents';
 import { act } from 'react';
 import type * as Client from '../../../../packages/extension/client';
 import type * as Ui from '../../../../packages/extension/ui';
+import type { ActionAnswers, OpenProjectWorld } from './project';
 
 type Result<Value> = Client.Result<Value>;
 
@@ -85,7 +80,7 @@ export interface WorldSeed {
     /* The methods of `server/`, as `useServer` reaches them. */
     server?: Record<string, (...args: never[]) => unknown>;
     /* What the machine answers an action it runs for the extension, by the action's name, in the shape the API promises. */
-    actions?: Record<string, (input: unknown) => unknown>;
+    actions?: ActionAnswers;
     /* The pieces `agents.stream` answers. */
     stream?: string[];
     /* What the run does after its pieces: fail with this message, or wait until it is stopped. It ends by default. */
@@ -204,6 +199,12 @@ export interface ClientWorld {
     defined(kind: DefinedKind): string[];
     /* `server/` saying `emit(name, payload)`. */
     fromServerEvent(name: string, payload: Client.Json): Promise<void>;
+    /* A person deleting a view of the project. */
+    removeView(id: string): Promise<void>;
+    /* The window going to another project, or to none. */
+    goTo(project: { id: string; name: string; folder: string } | null): Promise<void>;
+    /* The machine telling of an event of the project, to whoever asked it to. */
+    fromMachine(name: string, payload: object): Promise<void>;
     /* What the machine sent to a chat for the extension, in order. */
     sent(): { chat: string; text: string }[];
     /* What the extension told a person that is no failure, in order. */
@@ -218,6 +219,35 @@ export interface ClientWorld {
 
 export type OpenClientWorld = (permissions: Record<string, string>, seed?: WorldSeed) => Promise<ClientWorld>;
 
+/* A world of the client as the scenarios both sides share take it (`project.ts`). */
+export function clientProjectWorld(open: OpenClientWorld): OpenProjectWorld {
+    return async (permissions, { actions = {} } = {}) => {
+        const world = await open(permissions, {
+            actions,
+            nodes: [{ id: CHAT.id, kind: 'chat', title: 'Chat', text: 'The thread', agent: { provider: 'claude', doing: 'turn' } }]
+        });
+        const heard: { name: string; payload: object }[] = [];
+
+        // A node only goes on a canvas once the extension says how it draws.
+        world.api.defineNode({ id: 'probe', title: 'Probe', component: async () => ({ default: () => null }) });
+
+        return {
+            api: world.api,
+            side: 'client',
+            name: NAME,
+            canvas: { id: SEED.view.id },
+            events: EXTENSION_MACHINE_EVENTS,
+            follow: async (names) => {
+                for (const name of names) {
+                    world.api.onEvent(name, (payload) => void heard.push({ name, payload }));
+                }
+            },
+            tell: world.fromMachine,
+            heard: async () => heard
+        };
+    };
+}
+
 const ALL = { 'canvas.write': 'Writes' };
 const PROJECT_SECTION = { 'projectSettings.provide': 'Adds a section to the settings of a project' };
 const LANGUAGES = { 'languages.provide': 'Colors its files' };
@@ -231,75 +261,16 @@ interface CountEvents {
     other: null;
 }
 
-/* An argument for every call of the permission table that is no hook, so a call it gains is held here too. */
+/* What only `client/` adds to an area, beside the calls of a project that `project.ts` holds. */
 const CALLS: Readonly<Record<string, (api: typeof Client) => unknown>> = {
-    'files.readText': (api) => api.files.readText('notes.md'),
-    'files.readBytes': (api) => api.files.readBytes('logo.png'),
-    'files.write': (api) => api.files.write('notes.md', 'Hi'),
-    'files.writeBytes': (api) => api.files.writeBytes('logo.png', new Uint8Array([1])),
-    'files.list': (api) => api.files.list('.'),
-    'files.find': (api) => api.files.find({ extensions: ['md'] }),
-    'files.watch': (api) => api.files.watch('notes.md', () => undefined),
-    'git.status': (api) => api.git.status(),
-    'git.diff': (api) => api.git.diff({ path: 'notes.md' }),
-    'git.log': (api) => api.git.log(),
-    'terminals.read': (api) => api.terminals.read(REF),
-    'terminals.open': (api) => api.terminals.open(),
-    'terminals.write': (api) => api.terminals.write(REF, 'ls\n'),
-    'database.connections': (api) => api.database.connections(),
-    'database.query': (api) => api.database.query({ id: 'main' }, 'select 1'),
-    'chats.list': (api) => api.chats.list(),
-    'chats.read': (api) => api.chats.read(CHAT),
-    'chats.send': (api) => api.chats.send(CHAT, 'Hi'),
-    'views.createCanvas': (api) => api.views.createCanvas('New'),
-    'views.rename': (api) => api.views.rename({ id: 'view-1' }, 'New'),
-    'context.read': (api) => api.context.read({ nodes: [REF] }),
-    'agents.run': (api) => api.agents.run({ prompt: 'Hi' }),
     'agents.stream': async (api) => {
-        for await (const piece of api.agents.stream({ prompt: 'Hi' })) {
+        for await (const piece of api.agents.stream('Hi')) {
             return piece;
         }
 
         return null;
     },
-    'agents.start': (api) => api.agents.start({ prompt: 'Hi' }),
-    'canvas.createNote': (api) => api.canvas.createNote({ text: 'Hi' }),
-    'canvas.createFile': (api) => api.canvas.createFile('notes.md'),
-    'canvas.createBrowser': (api) => api.canvas.createBrowser('https://ruimte.app'),
-    'canvas.createNode': (api) => api.canvas.createNode('probe'),
-    'canvas.update': (api) => api.canvas.update(REF, { title: 'New' }),
-    'canvas.writeNote': (api) => api.canvas.writeNote(REF, 'Hi'),
-    'canvas.arrange': (api) => api.canvas.arrange([REF], 'row'),
-    'canvas.remove': (api) => api.canvas.remove([REF]),
-    'canvas.group': (api) => api.canvas.group([REF]),
-    'canvas.link': (api) => api.canvas.link(REF, REF),
-    'canvas.unlink': (api) => api.canvas.unlink(REF, REF),
-    'launches.list': (api) => api.launches.list(),
-    'launches.read': (api) => api.launches.read({ launch: { id: 'web' } }),
-    'launches.start': (api) => api.launches.start({ launch: { id: 'web' } }),
-    'launches.restart': (api) => api.launches.restart({ launch: { id: 'web' } }),
-    'launches.stop': (api) => api.launches.stop({ launch: { id: 'web' } }),
-    'launches.create': (api) => api.launches.create({ name: 'Web', kind: 'service', command: 'bun dev' }),
-    'launches.edit': (api) => api.launches.edit({ launch: { id: 'web' }, command: 'bun run dev' }),
-    'routines.list': (api) => api.routines.list(),
-    'routines.run': (api) => api.routines.run({ routine: { id: 'nightly' } }),
-    'routines.pause': (api) => api.routines.pause({ routine: { id: 'nightly' } }),
-    'routines.resume': (api) => api.routines.resume({ routine: { id: 'nightly' } }),
-    'artifacts.list': (api) => api.artifacts.list(),
-    'artifacts.read': (api) => api.artifacts.read({ artifact: { id: 'report' }, version: { id: 'version-1' } }),
-    'artifacts.publish': (api) => api.artifacts.publish({ files: [{ name: 'a.txt', text: 'a' }] }),
-    'browser.inspect': (api) => api.browser.inspect({ node: REF }),
-    'browser.navigate': (api) => api.browser.navigate({ node: REF, url: 'https://ruimte.app' }),
-    'browser.back': (api) => api.browser.back({ node: REF }),
-    'browser.forward': (api) => api.browser.forward({ node: REF }),
-    'browser.reload': (api) => api.browser.reload({ node: REF }),
-    'browser.screenshot': (api) => api.browser.screenshot({ node: REF }),
-    'devices.list': (api) => api.devices.list(),
-    'devices.inspect': (api) => api.devices.inspect({ node: REF }),
-    'devices.screenshot': (api) => api.devices.screenshot({ node: REF }),
-    'devices.tap': (api) => api.devices.tap({ node: REF, x: 1, y: 1 }),
-    'devices.launch': (api) => api.devices.launch({ node: REF, app: 'app.ruimte' }),
-    'chats.inspect': (api) => api.chats.inspect({ chat: CHAT })
+    'canvas.remove': (api) => api.canvas.remove([REF])
 };
 const HOOKS = new Set(['useAgents', 'useAgent', 'useSubagents', 'useChat', 'useUsageLimits', 'Chat']);
 
@@ -366,81 +337,6 @@ function toldOf(value: unknown): unknown {
     return value === REF ? { id: SEED.node.id, title: SEED.node.title } : value;
 }
 
-const LAUNCH: Client.LaunchSummary = {
-    id: 'web',
-    name: 'Web',
-    kind: 'service',
-    state: 'running',
-    exitCode: null,
-    approved: true,
-    port: 5173,
-    url: 'http://localhost:5173',
-    members: [{ id: 'api' }],
-    source: null
-};
-const ARTIFACT: Client.ArtifactInfo = { id: 'report', title: 'Report', kind: 'report', key: null, createdAt: 1 };
-const ARTIFACT_FILE: Client.ArtifactFileInfo = { name: 'a.txt', mime: 'text/plain', size: 1 };
-const PAGE: Client.BrowserState = {
-    node: REF,
-    open: true,
-    page: { url: 'https://ruimte.app', title: 'Ruimte', loading: false, canGoBack: true, canGoForward: false },
-    error: null
-};
-const PHONE: Client.DeviceInfo = { name: 'iPhone', platform: 'ios', kind: 'simulator', runtime: 'iOS 27' };
-// The first bytes of a PNG, which cross the wire as base64 and reach the extension as bytes again.
-const PNG = new Uint8Array([137, 80, 78, 71]);
-
-/* What the machine answers each of its actions, in the shape the API promises, so an action the API gains is held here too. */
-const MACHINE_ANSWERS: { [Name in Client.MachineActionName]: Client.MachineOutput<Name> } = {
-    'launch.list': { launches: [LAUNCH] },
-    'launch.read': { id: 'web', name: 'Web', text: 'Listening on 5173' },
-    'launch.start': { id: 'web', name: 'Web' },
-    'launch.restart': { id: 'web', name: 'Web' },
-    'launch.stop': { id: 'web', name: 'Web', stopping: 1 },
-    'launch.create': { id: 'web', name: 'Web' },
-    'launch.edit': { id: 'web', name: 'Web' },
-    'routine.list': {
-        routines: [{ id: 'nightly', title: 'Nightly', kind: 'agent', approved: true, paused: false, next: 2, lastRun: { state: 'done', at: 1 } }]
-    },
-    'routine.run': { id: 'nightly', title: 'Nightly', runId: 'run-1' },
-    'routine.pause': { id: 'nightly', title: 'Nightly' },
-    'routine.resume': { id: 'nightly', title: 'Nightly' },
-    'artifact.list': { artifacts: [{ ...ARTIFACT, latest: { id: 'version-1', number: 1, createdAt: 1, files: [ARTIFACT_FILE] }, versions: 1 }] },
-    'artifact.read': { artifact: ARTIFACT, version: { id: 'version-1', number: 1 }, file: ARTIFACT_FILE, text: 'a', truncated: false },
-    'artifact.publish': { artifact: ARTIFACT, version: { id: 'version-1', number: 1 }, existing: false },
-    'browser.inspect': PAGE,
-    'browser.navigate': { node: REF },
-    'browser.back': { node: REF },
-    'browser.forward': { node: REF },
-    'browser.reload': { node: REF },
-    'browser.screenshot': { ...PAGE, png: PNG },
-    'device.list': { devices: [{ ...PHONE, id: 'phone-1', state: 'booted' }] },
-    'device.inspect': {
-        node: REF,
-        device: PHONE,
-        present: true,
-        state: 'booted',
-        screen: { width: 390, height: 844 },
-        buttons: ['home'],
-        can: { shot: true, input: true, type: true, launch: true }
-    },
-    'device.screenshot': { node: REF, png: PNG, width: 390, height: 844 },
-    'device.tap': { node: REF },
-    'device.launch': { node: REF },
-    'chat.inspect': {
-        id: 'chat-1',
-        title: 'Import',
-        provider: 'claude',
-        model: 'sonnet',
-        mode: 'supervised',
-        working: false,
-        queued: 0,
-        waitsOn: null,
-        subagents: 0,
-        background: 0
-    }
-};
-
 const LAZY = async () => ({ default: () => null });
 
 /* One of each, under the id `probe`, for every define function whose registration only Ruimte's own lists show. */
@@ -461,13 +357,11 @@ const DEFINES: { [Kind in DefinedKind]: (api: typeof Client) => void } = {
 
 export function clientContract(open: OpenClientWorld): void {
     describe('the client contract', () => {
-        test('refuses every call without its permission, before anything else, in the words of Ruimte', async () => {
+        test('refuses a call only a client has without its permission, before anything else, in the words of Ruimte', async () => {
             const world = await open({});
+            const held = [...Object.keys(CALLS), ...EXTENSION_PROJECT_CALL_NAMES];
 
-            // `createNode` needs a node of the extension's own, or it throws for the wrong argument first.
-            world.api.defineNode({ id: 'probe', title: 'Probe', component: async () => ({ default: () => null }) });
-
-            expect(Object.keys(CALLS)).toEqual(Object.keys(EXTENSION_CLIENT_PERMISSIONS).filter((call) => !HOOKS.has(call) && call !== 'FileDocument'));
+            expect(Object.keys(EXTENSION_CLIENT_PERMISSIONS).filter((call) => !HOOKS.has(call) && call !== 'FileDocument' && !held.includes(call))).toEqual([]);
 
             for (const [call, ask] of Object.entries(CALLS)) {
                 const message = `${NAME} did not ask for the permission ${EXTENSION_CLIENT_PERMISSIONS[call]} in its manifest`;
@@ -542,7 +436,7 @@ export function clientContract(open: OpenClientWorld): void {
 
         test('writes a note beside a node and links the two, with value undefined for a link', async () => {
             const world = await open(ALL);
-            const note = await world.api.canvas.createNote({ title: 'Summary', text: 'Short', near: [{ id: 'note-1' }] });
+            const note = await world.api.canvas.createNote('Short', { title: 'Summary', near: [{ id: 'note-1' }] });
 
             expect(note.ok).toBe(true);
 
@@ -553,25 +447,10 @@ export function clientContract(open: OpenClientWorld): void {
             expect(await world.api.canvas.link({ id: 'note-1' }, note.value)).toStrictEqual({ ok: true, value: undefined });
             expect(await world.api.canvas.link({ id: 'gone' }, note.value)).toStrictEqual({
                 ok: false,
-                error: { code: 'not-found', message: 'No node gone on a canvas of this window' }
+                error: { code: 'not-found', message: 'No node gone on a canvas of this project' }
             });
             expect(world.notes()).toContainEqual({ title: 'Summary', text: 'Short' });
             expect(world.links()).toContainEqual({ from: 'note-1', to: note.value.id });
-        });
-
-        test('reads the nodes it names and those on the view it names, each once, and nothing when it names neither', async () => {
-            const { api } = await open({ 'context.read': 'Reads' });
-            const ids = async (of: Parameters<typeof api.context.read>[0]) => {
-                const read = await api.context.read(of);
-
-                return read.ok ? read.value.map((source) => source.id) : read;
-            };
-
-            expect(await ids({})).toEqual([]);
-            expect(await ids({ nodes: [REF] })).toEqual(['note-1']);
-            expect(await ids({ view: { id: 'view-1' } })).toEqual(['note-1']);
-            expect(await ids({ nodes: [REF], view: { id: 'view-1' } })).toEqual(['note-1']);
-            expect(await ids({ view: { id: 'view-2' } })).toEqual([]);
         });
 
         test('hands a client event to what listens, until it stops', async () => {
@@ -584,6 +463,19 @@ export function clientContract(open: OpenClientWorld): void {
             world.select([]);
 
             expect(heard).toEqual([['note-1']]);
+        });
+
+        test('hears the window leave a project and go to one', async () => {
+            const world = await open({});
+            const heard: string[] = [];
+
+            world.api.onEvent('project.closed', ({ project }) => void heard.push(`left ${project.id}`));
+            world.api.onEvent('project.opened', ({ project }) => void heard.push(`at ${project.id} ${project.name} ${project.folder}`));
+
+            await world.goTo({ id: 'project-b', name: 'B', folder: '/work/b' });
+            await world.goTo(null);
+
+            expect(heard).toEqual([`left ${SEED.project.id}`, 'at project-b B /work/b', 'left project-b']);
         });
 
         test('hands the chat a person opens under Needs you to what listens, until it stops', async () => {
@@ -771,14 +663,14 @@ export function clientContract(open: OpenClientWorld): void {
         test('answers cancelled for an agent run its signal stopped, and the machine stops the run', async () => {
             const world = await open({ 'agents.run': 'Answers' }, { stream: ['Never'], streamEnd: 'waits' });
             const controller = new AbortController();
-            const running = world.api.agents.run({ prompt: 'Hi', signal: controller.signal });
+            const running = world.api.agents.run('Hi', { signal: controller.signal });
 
             await world.streamAsked();
             controller.abort(new Error('Not needed'));
 
             expect(await running).toEqual({ ok: false, error: { code: 'cancelled', message: 'The run was stopped' } });
             expect(world.streamStopped()).toBe(true);
-            expect(await world.api.agents.run({ prompt: 'Hi', signal: AbortSignal.abort(new Error('Too late')) })).toEqual({
+            expect(await world.api.agents.run('Hi', { signal: AbortSignal.abort(new Error('Too late')) })).toEqual({
                 ok: false,
                 error: { code: 'cancelled', message: 'The run was stopped' }
             });
@@ -806,7 +698,7 @@ export function clientContract(open: OpenClientWorld): void {
             const read = async (signal?: AbortSignal): Promise<string[]> => {
                 const pieces: string[] = [];
 
-                for await (const piece of api.agents.stream({ prompt: 'Hi', ...(signal === undefined ? {} : { signal }) })) {
+                for await (const piece of api.agents.stream('Hi', signal === undefined ? {} : { signal })) {
                     pieces.push(piece.ok ? piece.value.text : piece.error.code);
                 }
 
@@ -821,7 +713,7 @@ export function clientContract(open: OpenClientWorld): void {
             const { api } = await open({ 'agents.run': 'Answers' }, { stream: ['First', 'Second'], streamEnd: { fails: 'Broke' } });
             const pieces: string[] = [];
 
-            for await (const piece of api.agents.stream({ prompt: 'Hi' })) {
+            for await (const piece of api.agents.stream('Hi')) {
                 pieces.push(piece.ok ? piece.value.text : `${piece.error.code}: ${piece.error.message}`);
             }
 
@@ -833,7 +725,7 @@ export function clientContract(open: OpenClientWorld): void {
             const controller = new AbortController();
             const pieces: string[] = [];
 
-            for await (const piece of world.api.agents.stream({ prompt: 'Hi', signal: controller.signal })) {
+            for await (const piece of world.api.agents.stream('Hi', { signal: controller.signal })) {
                 pieces.push(piece.ok ? piece.value.text : piece.error.code);
                 controller.abort();
             }
@@ -848,7 +740,7 @@ export function clientContract(open: OpenClientWorld): void {
             const reading = (async () => {
                 const pieces: string[] = [];
 
-                for await (const piece of world.api.agents.stream({ prompt: 'Hi', signal: controller.signal })) {
+                for await (const piece of world.api.agents.stream('Hi', { signal: controller.signal })) {
                     pieces.push(piece.ok ? piece.value.text : piece.error.code);
                 }
 
@@ -937,7 +829,7 @@ export function clientContract(open: OpenClientWorld): void {
                 throw new Error(made.error.message);
             }
 
-            const note = await api.canvas.createNote({ text: 'Hi' });
+            const note = await api.canvas.createNote('Hi');
 
             if (!note.ok) {
                 throw new Error(note.error.message);
@@ -952,7 +844,7 @@ export function clientContract(open: OpenClientWorld): void {
         test('makes a note the size and title of a note, centered beside its node on the grid, and selects it', async () => {
             const world = await open(ALL);
             const { api, createElement: h } = world;
-            const note = await api.canvas.createNote({ text: 'Hi', near: [REF] });
+            const note = await api.canvas.createNote('Hi', { near: [REF] });
 
             if (!note.ok) {
                 throw new Error(note.error.message);
@@ -1004,8 +896,8 @@ export function clientContract(open: OpenClientWorld): void {
                 ]
             });
 
-            world.api.canvas.link(REF, REF);
-            world.api.canvas.link({ id: 'shell-1' }, { id: 'chat-1' });
+            await world.api.canvas.link(REF, REF);
+            await world.api.canvas.link({ id: 'shell-1' }, { id: 'chat-1' });
 
             expect(world.links()).toEqual([
                 { from: 'shell-1', to: 'chat-1' },
@@ -1019,7 +911,7 @@ export function clientContract(open: OpenClientWorld): void {
 
             world.select(['note-1', 'shell-1']);
 
-            expect(await api.canvas.remove([REF])).toStrictEqual({ ok: true, value: undefined });
+            expect(await api.canvas.remove([REF])).toStrictEqual({ ok: true, value: true });
 
             const Selected = () => h('p', null, `selected ${api.useSelection().length}`);
             const screen = await world.render(Selected);
@@ -1352,7 +1244,7 @@ export function clientContract(open: OpenClientWorld): void {
 
         test('unwraps an answer to its value, and a refusal to a throw that keeps its code', async () => {
             const { api } = await open({});
-            const refused = await api.agents.run({ prompt: 'Hi' });
+            const refused = await api.agents.run('Hi');
 
             expect(api.unwrap(await api.storage.computer.set('count', 5))).toBeUndefined();
             expect(api.unwrap(await api.storage.computer.get('count'))).toBe(5);
@@ -1629,11 +1521,11 @@ export function clientContract(open: OpenClientWorld): void {
             };
             const world = await open({ 'launches.write': 'Adds a launch' }, { actions: { 'launch.create': saved, 'launch.edit': saved } });
             const added = { name: 'Web', kind: 'service' as const, command: 'bun dev', env: { PORT: '5173' } };
-            const changed = { launch: { id: 'web' }, env: { PORT: null } };
+            const changed = { env: { PORT: null } };
 
             expect(await world.api.launches.create(added)).toEqual({ ok: true, value: { id: 'web', name: 'Web' } });
-            expect(await world.api.launches.edit(changed)).toEqual({ ok: true, value: { id: 'web', name: 'Web' } });
-            expect(asked).toEqual([added, changed]);
+            expect(await world.api.launches.edit({ id: 'web' }, changed)).toEqual({ ok: true, value: { id: 'web', name: 'Web' } });
+            expect(asked).toEqual([added, { ...changed, launch: { id: 'web' } }]);
         });
 
         test('reads what a chat runs on and that something waits in it through the machine, which is handed the chat it named', async () => {
@@ -1663,7 +1555,7 @@ export function clientContract(open: OpenClientWorld): void {
                 }
             );
 
-            expect(await world.api.chats.inspect({ chat: { id: 'chat-1' } })).toEqual({ ok: true, value: state });
+            expect(await world.api.chats.inspect({ id: 'chat-1' })).toEqual({ ok: true, value: state });
             expect(asked).toEqual([{ chat: { id: 'chat-1' } }]);
         });
 
@@ -1672,7 +1564,7 @@ export function clientContract(open: OpenClientWorld): void {
                 { 'devices.read': 'Takes screenshots' },
                 { actions: { 'device.screenshot': () => ({ node: { id: 'device-1' }, path: '/tmp/shot.png', width: 390, height: 844 }) } }
             );
-            const shot = await world.api.devices.screenshot({ node: { id: 'device-1' } });
+            const shot = await world.api.devices.screenshot({ id: 'device-1' });
 
             expect(shot.ok ? null : shot.error.code).toBe('unavailable');
         });
@@ -2100,21 +1992,18 @@ export function clientContract(open: OpenClientWorld): void {
             });
         });
 
-        test('prints through the system dialog and answers once, as printed or as refused for a dialog the person closed', async () => {
+        test('prints through the system dialog and answers once, as printed or as false for a dialog the person closed', async () => {
             const pdf = new Uint8Array([0x25, 0x50, 0x44, 0x46]);
             const printing = await open({}, { printer: { pdf, dialog: 'print' } });
 
             expect(await printing.api.host.print({ html: '<h1>Report</h1>' }, { theme: 'light', page: { size: 'Letter' } })).toStrictEqual({
                 ok: true,
-                value: undefined
+                value: true
             });
 
             const canceling = await open({}, { printer: { pdf, dialog: 'cancel' } });
 
-            expect(await canceling.api.host.print({ html: '<h1>Report</h1>' })).toStrictEqual({
-                ok: false,
-                error: { code: 'refused', message: 'the print was canceled' }
-            });
+            expect(await canceling.api.host.print({ html: '<h1>Report</h1>' })).toStrictEqual({ ok: true, value: false });
 
             const reading = await open({}, { printer: { pdf } });
 
@@ -2190,7 +2079,7 @@ export function clientContract(open: OpenClientWorld): void {
             const world = await open({});
             const heard: (string | null)[] = [];
 
-            world.api.onEvent('view.changed', ({ view }) => void heard.push(view?.id ?? null));
+            world.api.onEvent('view.opened', ({ view }) => void heard.push(view?.id ?? null));
             world.api.views.open({ id: 'view-1' });
             world.api.defineAction({
                 id: 'stops',
@@ -2236,44 +2125,21 @@ export function clientContract(open: OpenClientWorld): void {
             }
         });
 
-        test('answers each action of the machine with what the machine answered, in the shape its type promises', async () => {
-            const asked: string[] = [];
-            const permissions = Object.fromEntries(Object.values(EXTENSION_ACTIONS).map((permission) => [permission, 'Uses the machine']));
-            const actions = Object.fromEntries(
-                Object.entries(MACHINE_ANSWERS).map(([action, output]) => [
-                    action,
-                    () => {
-                        asked.push(action);
-
-                        return output;
-                    }
-                ])
-            );
-            const world = await open(permissions, { actions });
-
-            expect(Object.keys(MACHINE_ANSWERS).sort()).toEqual(Object.keys(EXTENSION_ACTIONS).sort());
-
-            for (const [action, output] of Object.entries(MACHINE_ANSWERS)) {
-                const call = extensionActionCall(action);
-
-                expect({ call, answer: await CALLS[call]?.(world.api) }).toEqual({ call, answer: { ok: true, value: output } });
-            }
-
-            expect(asked).toEqual(Object.keys(MACHINE_ANSWERS));
-        });
-
-        test('changes the canvas in front with canvas.write and a view with views.write, and tells what listens of each node it adds, changes and removes', async () => {
+        test('changes the canvas in front with canvas.write and a view with views.write, and tells what listens of each node and view it adds, changes and removes', async () => {
             const world = await open({ ...ALL, 'views.write': 'Renames' }, { nodes: [{ id: 'shell-1', kind: 'terminal', title: 'Shell', text: '' }] });
             const { api, createElement: h } = world;
             const heard: string[] = [];
             const stops = [
                 api.onEvent('node.added', ({ node }) => void heard.push(`added ${node.kind}`)),
                 api.onEvent('node.changed', ({ node }) => void heard.push(`changed ${node.id} ${node.title}`)),
-                api.onEvent('node.removed', ({ node }) => void heard.push(`removed ${node.id}`))
+                api.onEvent('node.removed', ({ node }) => void heard.push(`removed ${node.id}`)),
+                api.onEvent('view.added', ({ view }) => void heard.push(`view added ${view.kind} ${view.name}`)),
+                api.onEvent('view.changed', ({ view }) => void heard.push(`view changed ${view.id} ${view.name}`)),
+                api.onEvent('view.removed', ({ view }) => void heard.push(`view removed ${view.id}`))
             ];
             const file = await api.canvas.createFile('notes.md');
             const page = await api.canvas.createBrowser('https://ruimte.app');
-            const note = await api.canvas.createNote({ text: 'Hi' });
+            const note = await api.canvas.createNote('Hi');
 
             if (!file.ok || !page.ok || !note.ok) {
                 throw new Error('A node was not made');
@@ -2303,7 +2169,26 @@ export function clientContract(open: OpenClientWorld): void {
 
             await api.canvas.remove([file.value]);
 
-            expect(heard).toEqual(expect.arrayContaining(['added file', 'added browser', 'added note', 'changed note-1 Renamed', `removed ${file.value.id}`]));
+            const spare = await api.views.createCanvas('Spare');
+
+            if (!spare.ok) {
+                throw new Error('No canvas was made');
+            }
+
+            await world.removeView(spare.value.id);
+
+            expect(heard).toEqual(
+                expect.arrayContaining([
+                    'added file',
+                    'added browser',
+                    'added note',
+                    'changed note-1 Renamed',
+                    `removed ${file.value.id}`,
+                    `view changed ${SEED.view.id} Board`,
+                    'view added canvas Spare',
+                    `view removed ${spare.value.id}`
+                ])
+            );
 
             for (const stop of stops) {
                 stop();
@@ -2311,7 +2196,7 @@ export function clientContract(open: OpenClientWorld): void {
 
             const told = heard.length;
 
-            await api.canvas.createNote({ text: 'Unheard' });
+            await api.canvas.createNote('Unheard');
 
             expect(heard).toHaveLength(told);
         });
@@ -2328,7 +2213,7 @@ export function clientContract(open: OpenClientWorld): void {
             const summaries = (result: typeof listed) =>
                 result.ok ? result.value.map((chat) => `${chat.id} ${chat.provider} ${chat.status ?? 'none'}`) : result;
 
-            expect(await world.api.agents.run({ prompt: 'Hi' })).toStrictEqual({ ok: true, value: { text: 'Hello there' } });
+            expect(await world.api.agents.run('Hi')).toStrictEqual({ ok: true, value: { text: 'Hello there' } });
             expect(summaries(listed)).toEqual(['chat-1 claude none']);
             expect(await world.api.chats.send({ id: 'chat-1' }, 'Go on')).toStrictEqual({ ok: true, value: undefined });
             expect(world.sent()).toEqual([{ chat: 'chat-1', text: 'Go on' }]);

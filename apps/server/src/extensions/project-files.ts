@@ -3,6 +3,7 @@ import { open, realpath, stat, type FileHandle } from 'node:fs/promises';
 import { dirname, relative, sep } from 'node:path';
 import { isWithin } from '@adecore/utils/path';
 import { EXTENSION_FILE_MAX_BYTES, EXTENSION_FIND_DEFAULT_LIMIT, EXTENSION_TEXT_MAX_BYTES, extensionProjectPath } from '@ruimte/contracts';
+import type { FileEntry, FindFiles, FoundFiles } from '../../../../packages/extension/project';
 import type { MachineHome } from '../disk/machine-home.ts';
 import { realOfNearest, realOrNull, realOrSelf } from '../disk/real-path.ts';
 import { planByteWrite, publishBytes } from '../fs/byte-uploads.ts';
@@ -13,12 +14,29 @@ import { isOpenPath, searchRoot } from '../fs/searchable.ts';
 import type { FolderWatcher } from '../fs/watch.ts';
 import { refuseOutside } from '../fs/within.ts';
 import type { WriteBoundary } from '../fs/write.ts';
-import type { ExtensionFilesPort } from './extension-host.ts';
 import { findsFile, isClosedToExtensions } from './file-rules.ts';
 import { ExtensionRefusal } from './refusal.ts';
 
 // Windows has no `O_NONBLOCK`; elsewhere a FIFO named like a file never holds a read open.
 const READ_FLAGS = constants.O_RDONLY | (constants.O_NONBLOCK ?? 0);
+
+/* The files of a project, as far as an extension reads and writes them: inside its folder only. */
+export interface ExtensionFilesPort {
+    readText(projectId: string, path: string): Promise<{ text: string; version: string }>;
+    readBytes(projectId: string, path: string): Promise<{ bytes: Uint8Array; version: string }>;
+    /* What a path of the project is, judged as a read judges it, without reading it. */
+    check(projectId: string, path: string): Promise<'file' | 'directory' | 'missing'>;
+    /* Over a file that is there too. Answers the version it wrote; with `version`, refused as `stale` once the file is another. */
+    writeText(projectId: string, path: string, text: string, version?: string): Promise<string>;
+    /* A file that is there is `exists`, unless `replace` or its `version` swaps it. */
+    writeBytes(projectId: string, path: string, bytes: Uint8Array, options: { replace?: boolean | undefined; version?: string | undefined }): Promise<string>;
+    list(projectId: string, folder: string): Promise<FileEntry[]>;
+    find(projectId: string, options: FindFiles): Promise<FoundFiles>;
+    /* Follows a file or folder for one extension under a number of its own, until `unwatch` or `unwatchAll`. Null paths: it could not name them. */
+    watch(extensionId: string, watch: number, projectId: string, path: string, changed: (paths: string[] | null) => void): Promise<void>;
+    unwatch(extensionId: string, watch: number): void;
+    unwatchAll(extensionId: string): void;
+}
 
 interface ProjectFilesDeps {
     folderOf(projectId: string): string | null;

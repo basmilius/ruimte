@@ -94,9 +94,11 @@ describe('the permission of the extension a client asks for', () => {
         const handlers = new Map<string, Handler>();
         const dispatcher = { register: (type: string, handler: Handler) => void handlers.set(type, handler) } as unknown as Dispatcher;
         const host = {
-            requirePermission: async (id: string, permission: string) => {
-                if (id === 'acme.lean') {
-                    throw new ExtensionRefusal('permission-denied', `${id} needs ${permission}`);
+            calls: {
+                requirePermission: async (id: string, permission: string) => {
+                    if (id === 'acme.lean') {
+                        throw new ExtensionRefusal('permission-denied', `${id} needs ${permission}`);
+                    }
                 }
             }
         } as unknown as ExtensionHost;

@@ -1,23 +1,16 @@
 import { homedir } from 'node:os';
 import { cliExecutable, type ChatProvider } from '@adecore/agents/providers';
-import {
-    isCanvasView,
-    sourceOf,
-    type ContextSource,
-    type ExtensionDatabaseValue,
-    type ExtensionTerminalProfile,
-    type ProjectNode,
-    type ProjectView
-} from '@ruimte/contracts';
-import { contextSelection } from '@ruimte/contracts/extension-context';
+import { type ContextSource, type ExtensionDatabaseValue, type ExtensionProjectCall, type ExtensionTerminalProfile, type ProjectView } from '@ruimte/contracts';
+import type { FoundFiles, VersionedText } from '../../../../packages/extension/project';
 import type { Area } from '../area.ts';
 import type { ChatDocument } from '../context/context-store.ts';
 import { type Dispatcher } from '../dispatcher.ts';
-import { errorText } from '../error-text.ts';
+import { readContext } from '../extensions/calls/context.ts';
 import type { ExtensionChatThread } from '../extensions/chat-changes.ts';
 import type { ExtensionHost, ExtensionProject } from '../extensions/extension-host.ts';
 import type { NotificationChannels } from '../extensions/notification-channels.ts';
-import { asExtensionRefusal, ExtensionRefusal } from '../extensions/refusal.ts';
+import type { ExtensionProjectEvents } from '../extensions/project-events.ts';
+import { asExtensionRefusal, ExtensionRefusal, unknownProject } from '../extensions/refusal.ts';
 import { oneShotProvider, oneShotRun, runOneShot } from '../git/one-shot.ts';
 import type { ProviderRegistry } from '../providers/registry.ts';
 import { sendEvent } from '../wire.ts';
@@ -26,6 +19,7 @@ const AGENT_RUN_TIMEOUT_MS = 180_000;
 const STDERR_TAIL_CHARS = 2_000;
 
 export interface ExtensionHandlerDeps {
+    events: ExtensionProjectEvents;
     viewsOf(projectId: string): readonly ProjectView[] | null;
     folderOf(projectId: string): string | null;
     readSource(source: ContextSource, projectId: string): Promise<string>;
@@ -42,12 +36,6 @@ interface ExtensionsDeps extends ExtensionHandlerDeps {
     readChat(chatId: string, since?: number): Promise<ExtensionChatThread>;
     /* A chat for an export, or null when there is none. */
     chatDocument(chatId: string, tail: number | null): Promise<ChatDocument | null>;
-}
-
-function nodesIn(views: readonly ProjectView[], of: { nodeIds?: readonly string[] | undefined; viewId?: string | undefined }): ProjectNode[] {
-    const selects = contextSelection(of);
-
-    return views.filter(isCanvasView).flatMap((view) => view.nodes.filter((node) => selects(node.id, view.id)));
 }
 
 /* An `agentStop` for a run, also one that comes before its CLI started. */
@@ -121,10 +109,11 @@ async function tailOf(stream: ReadableStream<Uint8Array>, limit: number): Promis
     return tail;
 }
 
-/* One process that reads a prompt and prints an answer, for `agents.run` in `server/`, with no project behind it. */
+/* One process that reads a prompt and prints an answer, for `agents.run` through the machine, in the folder of its project. */
 export async function runExtensionPrompt(
     providers: ProviderRegistry,
-    options: { prompt: string; context?: string[]; provider?: string },
+    folder: string,
+    options: { prompt: string; provider?: string | undefined },
     signal?: AbortSignal
 ): Promise<{ text: string }> {
     const provider = await oneShotProvider(
@@ -143,7 +132,7 @@ export async function runExtensionPrompt(
             signal?.addEventListener('abort', kill, { once: true });
         }
     };
-    const result = await runOneShot(provider, homedir(), [options.prompt, ...(options.context ?? [])].join('\n\n'), AGENT_RUN_TIMEOUT_MS, { onSpawn });
+    const result = await runOneShot(provider, folder, options.prompt, AGENT_RUN_TIMEOUT_MS, { onSpawn });
 
     if (result.code !== 0) {
         throw new Error(`${provider.name} did not answer: ${result.stderr.trim()}`);
@@ -161,7 +150,8 @@ export function extensionsArea(deps: ExtensionsDeps): Area {
 
     return {
         name: 'extensions',
-        sources: [host],
+        sources: [host, deps.events],
+        holders: [deps.events],
         handlers: (dispatcher) => {
             const extensionDispatcher = forExtension(dispatcher);
 
@@ -230,9 +220,9 @@ function forExtension(dispatcher: Dispatcher): Pick<Dispatcher, 'register'> {
  * Holds a request to the permission of the extension its client names, as the file requests are held. A client of
  * 0.32.0-beta.13 names none, and checks the permission alone.
  */
-async function permitted(host: Pick<ExtensionHost, 'requirePermission'>, id: string | undefined, permission: string): Promise<void> {
+async function permitted(host: Pick<ExtensionHost, 'calls'>, id: string | undefined, permission: string): Promise<void> {
     if (id !== undefined) {
-        await host.requirePermission(id, permission);
+        await host.calls.requirePermission(id, permission);
     }
 }
 
@@ -252,25 +242,11 @@ function registerExtensionCalls(dispatcher: Pick<Dispatcher, 'register'>, host: 
         const folder = deps.folderOf(payload.projectId);
         const views = deps.viewsOf(payload.projectId);
 
-        if (views === null) {
-            throw new ExtensionRefusal('not-found', `No project ${payload.projectId} on this machine`);
+        if (views === null || folder === null) {
+            throw unknownProject(payload.projectId);
         }
 
-        const nodes = nodesIn(views, payload);
-        const sources = nodes
-            .flatMap((node) => sourceOf(node, undefined, folder) ?? [])
-            .filter((source) => payload.kind === undefined || source.kind === payload.kind);
-
-        return {
-            sources: await Promise.all(
-                sources.map(async (source) => ({
-                    id: source.id,
-                    kind: source.kind,
-                    title: source.title,
-                    text: await deps.readSource(source, payload.projectId).catch((e: unknown) => `(${errorText(e)})`)
-                }))
-            )
-        };
+        return { sources: await readContext(deps, { views: [...views] }, { projectId: payload.projectId, folder }, payload) };
     });
 
     const streams = new AgentStreams();
@@ -388,15 +364,41 @@ function registerExtensionCalls(dispatcher: Pick<Dispatcher, 'register'>, host: 
         return {};
     };
 
-    dispatcher.register('extension.action', async ({ id, projectId, action, input }) => ({ output: await host.runAction(id, projectId, action, input) }));
+    // Any other call of `ProjectApi`, which the client's window does not answer itself.
+    dispatcher.register('extension.projectCall', async ({ id, projectId, call, args, runId }, client) => {
+        const stop = runId === undefined ? null : streams.claim(client.id, runId);
+        const abort = new AbortController();
+
+        stop?.started({ kill: () => abort.abort() });
+
+        try {
+            return { value: await host.calls.callFor(id, { projectId, call, args, signal: abort.signal }) };
+        } finally {
+            if (stop !== null && runId !== undefined) {
+                streams.release(client.id, runId, stop);
+            }
+        }
+    });
+    dispatcher.register('extension.watch', async (watch, client) => {
+        await deps.events.watch(client.id, watch);
+
+        return {};
+    });
+    dispatcher.register('extension.unwatch', async (watch, client) => {
+        deps.events.unwatch(client.id, watch);
+
+        return {};
+    });
+
+    dispatcher.register('extension.action', async ({ id, projectId, action, input }) => ({ output: await host.calls.runAction(id, projectId, action, input) }));
     dispatcher.register('extension.clientFiles', ({ id }) => host.clientFiles(id));
 
-    dispatcher.register('extension.agentStart', async ({ id, ...start }) => host.startAgent(id, start));
+    dispatcher.register('extension.agentStart', async ({ id, ...start }) => host.calls.startAgent(id, start));
 
     dispatcher.register('extension.terminalProfiles', async ({ projectId }) => ({ profiles: await deps.terminalProfiles(projectId) }));
-    dispatcher.register('extension.terminalOpen', async ({ id, ...start }) => host.openTerminal(id, start));
+    dispatcher.register('extension.terminalOpen', async ({ id, ...start }) => host.calls.openTerminal(id, start));
     dispatcher.register('extension.terminalWrite', async ({ id, nodeId, text }) => {
-        await host.writeTerminal(id, nodeId, text);
+        await host.calls.writeTerminal(id, nodeId, text);
 
         return {};
     });
@@ -417,11 +419,16 @@ function registerExtensionCalls(dispatcher: Pick<Dispatcher, 'register'>, host: 
 
     dispatcher.register('extension.call', async (payload) => ({ result: await host.call(payload.id, payload.method, payload.args) }));
 
-    dispatcher.register('extension.fileRead', ({ id, projectId, path }) => host.readFile(id, projectId, path));
-    dispatcher.register('extension.fileWrite', ({ id, ...write }) => host.writeFile(id, write));
-    dispatcher.register('extension.fileFind', ({ id, projectId, ...options }) => host.findFiles(id, projectId, options));
-    dispatcher.register('extension.fileCheck', ({ id, projectId, path }) => host.checkFile(id, projectId, path));
-    dispatcher.register('extension.fileView', ({ id, projectId, path }) => host.viewFile(id, projectId, path));
+    const run = async <Value>(id: string, projectId: string, call: ExtensionProjectCall, args: unknown[]): Promise<Value> =>
+        (await host.calls.callFor(id, { projectId, call, args })) as Value;
+
+    dispatcher.register('extension.fileRead', ({ id, projectId, path }) => run<VersionedText>(id, projectId, 'files.readText', [path, { version: true }]));
+    dispatcher.register('extension.fileWrite', async ({ id, projectId, path, text, version }) => ({
+        version: await run<string>(id, projectId, 'files.write', [path, text, { version }])
+    }));
+    dispatcher.register('extension.fileFind', ({ id, projectId, ...options }) => run<FoundFiles>(id, projectId, 'files.find', [options]));
+    dispatcher.register('extension.fileCheck', ({ id, projectId, path }) => host.calls.checkFile(id, projectId, path));
+    dispatcher.register('extension.fileView', ({ id, projectId, path }) => host.calls.viewFile(id, projectId, path));
 
     dispatcher.register('extension.storageGet', async (payload) => ({ value: await host.storageGet(payload.id, payload.key) }));
     dispatcher.register('extension.storageSet', async (payload) => {

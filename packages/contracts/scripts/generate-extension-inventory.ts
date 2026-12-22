@@ -8,6 +8,7 @@
 import { readFile, writeFile } from 'node:fs/promises';
 import { join, relative } from 'node:path';
 import { extensionCallPermission } from '../src/extension-client.ts';
+import { EXTENSION_PROJECT_EVENTS, isExtensionProjectEvent } from '../src/extension-project-calls.ts';
 import { extensionPointOf } from '../src/extension-providers.ts';
 import { ExtensionManifestSchema } from '../src/extension.ts';
 
@@ -41,7 +42,7 @@ function permissionIn(doc: string): string | undefined {
 
 /* The keys of an `export interface Name {` whose members are objects, each with the doc comment above it. */
 function membersOf(declarations: string, name: string): { key: string; doc: string }[] {
-    const body = new RegExp(`export interface ${name} \\{\\n([\\s\\S]*?)\\n\\}`).exec(declarations)?.[1];
+    const body = new RegExp(`export interface ${name}(?: extends \\w+)? \\{\\n([\\s\\S]*?)\\n\\}`).exec(declarations)?.[1];
 
     if (body === undefined) {
         throw new Error(`No ${name} found`);
@@ -53,9 +54,17 @@ function membersOf(declarations: string, name: string): { key: string; doc: stri
     }));
 }
 
+/* The areas an interface such as `ProjectApi` names, each by the interface that holds its calls. */
+function areasOf(declarations: string, api: string): Map<string, string> {
+    const body = new RegExp(`export interface ${api}(?: extends \\w+)? \\{\\n([\\s\\S]*?)\\n\\}`).exec(declarations)?.[1];
+
+    return new Map([...(body ?? '').matchAll(/^ {4}(\w+): (\w+);$/gm)].map((match) => [match[2] as string, match[1] as string]));
+}
+
 /*
  * The rows a `.d.ts` of `@ruimte/extension` declares: its `export function`s, the members of its `export const area: {`
- * objects, and its events. A declaration counts once, whatever its overloads.
+ * objects, those of the interfaces `ProjectApi` and `ServerProjectApi` name an area by, and its events. A declaration counts
+ * once, whatever its overloads.
  */
 export function rowsOf(side: 'client' | 'server', declarations: string): InventoryRow[] {
     const rows = new Map<string, InventoryRow>();
@@ -67,6 +76,7 @@ export function rowsOf(side: 'client' | 'server', declarations: string): Invento
         }
     };
     const lines = declarations.split('\n');
+    const interfaces = new Map([...areasOf(declarations, 'ProjectApi'), ...areasOf(declarations, 'ServerProjectApi')]);
     let area: string | null = null;
     // An object within an area, such as `computer` of `storage`, whose members are calls of `storage.computer`.
     let inner: string | null = null;
@@ -84,20 +94,20 @@ export function rowsOf(side: 'client' | 'server', declarations: string): Invento
         }
 
         const documented = permissionIn(doc);
-        const open = /^export const (\w+): \{$/.exec(line);
+        const opened = interfaces.get(/^export interface (\w+) \{$/.exec(line)?.[1] ?? '') ?? /^export const (\w+): (?:\w+ & )?\{$/.exec(line)?.[1];
         const openInner = area !== null && inner === null ? /^ {4}(\w+): \{$/.exec(line) : null;
         const indent = area === null ? '' : inner === null ? '    ' : '        ';
         const name = area === null ? /^export function (\w+)/.exec(line)?.[1] : new RegExp(`^${indent}(\\w+)[(<]`).exec(line)?.[1];
 
         doc = '';
 
-        if (open !== null) {
-            area = open[1] as string;
+        if (opened !== undefined) {
+            area = opened;
         } else if (openInner !== null) {
             inner = openInner[1] as string;
         } else if (inner !== null && line === '    };') {
             inner = null;
-        } else if (line === '};') {
+        } else if (line === '};' || line === '}') {
             area = null;
         } else if (name !== undefined) {
             const call = [area, inner, name].filter((part) => part !== null).join('.');
@@ -113,11 +123,19 @@ export function rowsOf(side: 'client' | 'server', declarations: string): Invento
         }
     });
 
-    for (const event of membersOf(declarations, side === 'client' ? 'ClientEvents' : 'ServerEvents')) {
-        add('event', event.key, permissionIn(event.doc), false);
+    // What `server/` hears are the events of a project, which `project.d.ts` declares for both sides.
+    for (const events of ['ProjectEvents', 'ClientEvents'].filter((name) => new RegExp(`export interface ${name}[ <]`).test(declarations))) {
+        for (const event of membersOf(declarations, events)) {
+            add(
+                'event',
+                event.key,
+                isExtensionProjectEvent(event.key) ? (EXTENSION_PROJECT_EVENTS[event.key][side] ?? undefined) : permissionIn(event.doc),
+                false
+            );
+        }
     }
 
-    if (side === 'client') {
+    if (/export interface SlotContexts \{/.test(declarations)) {
         for (const slot of membersOf(declarations, 'SlotContexts')) {
             add('slot', slot.key, undefined, false);
         }
@@ -142,7 +160,7 @@ export function render(rows: readonly InventoryRow[]): string {
         });
 
     return [
-        '// Generated from packages/extension/client.d.ts, server.d.ts and the manifest schema by packages/contracts/scripts/generate-extension-inventory.ts. Do not edit.',
+        '// Generated from packages/extension/client.d.ts, server.d.ts, project.d.ts and the manifest schema by packages/contracts/scripts/generate-extension-inventory.ts. Do not edit.',
         '',
         '/*',
         ' * Every call, hook, provider, slot and event of `@ruimte/extension` and every field of a manifest, as `<side>/<kind>/<name>`:',
@@ -227,9 +245,11 @@ export function inventoryProblems(
 }
 
 export async function readInventory(): Promise<InventoryRow[]> {
-    const [client, server] = await Promise.all([readFile(join(EXTENSION, 'client.d.ts'), 'utf8'), readFile(join(EXTENSION, 'server.d.ts'), 'utf8')]);
+    const [client, server, project] = (await Promise.all(
+        ['client.d.ts', 'server.d.ts', 'project.d.ts'].map((file) => readFile(join(EXTENSION, file), 'utf8'))
+    )) as [string, string, string];
 
-    return [...rowsOf('client', client), ...rowsOf('server', server), ...manifestRows()];
+    return [...rowsOf('client', client), ...rowsOf('client', project), ...rowsOf('server', server), ...rowsOf('server', project), ...manifestRows()];
 }
 
 /* What the contract suite says of the inventory as it is on disk. */
@@ -238,11 +258,17 @@ export async function checkInventory(rows: readonly InventoryRow[]): Promise<str
         EXTENSION_API_SCENARIOS: Record<string, Coverage>;
         EXTENSION_API_KNOWN_GAPS: Record<string, string>;
     };
-    const [client, server] = await Promise.all([readFile(join(CONTRACT, 'client.ts'), 'utf8'), readFile(join(CONTRACT, 'server.ts'), 'utf8')]);
+    const [client, server, project] = (await Promise.all(['client.ts', 'server.ts', 'project.ts'].map((file) => readFile(join(CONTRACT, file), 'utf8')))) as [
+        string,
+        string,
+        string
+    ];
+    // Run on both sides, so a scenario of it counts for either.
+    const shared = scenariosOf(project);
 
     return inventoryProblems(Object.fromEntries(rows.map((row) => [row.id, row])), EXTENSION_API_SCENARIOS, EXTENSION_API_KNOWN_GAPS, {
-        client: scenariosOf(client),
-        server: scenariosOf(server)
+        client: [...scenariosOf(client), ...shared],
+        server: [...scenariosOf(server), ...shared]
     });
 }
 

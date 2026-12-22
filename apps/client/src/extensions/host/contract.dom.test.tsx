@@ -35,13 +35,16 @@ import { useToasts } from '@/state/toasts';
 import { TransportError } from '@/transport';
 import {
     clientContract,
+    clientProjectWorld,
     NAME,
     SEED,
     type ClientWorld,
     type ContractScreen,
     type DefinedKind,
+    type OpenClientWorld,
     type SeedNode
 } from '../../../../../extensions/poc/contract/contract/client';
+import { HOLDS, projectContract } from '../../../../../extensions/poc/contract/contract/project';
 import { chatInfoOf } from '../../../testing/chat-info';
 import { clickOn, mount, until, type Mounted } from '../../../testing/dom';
 import { installDesktop, removeDesktop } from '../../../testing/dom-helpers';
@@ -264,7 +267,7 @@ function seedAgents(nodes: readonly SeedNode[]): void {
 }
 
 /* The real client host of `poc.contract`, on a fake machine that keeps what it is told to store and answers by its own rules. */
-clientContract(async (permissions, seed = {}) => {
+const openWorld: OpenClientWorld = async (permissions, seed = {}) => {
     const manifest: ExtensionManifest = {
         id: ID,
         name: NAME,
@@ -387,12 +390,19 @@ clientContract(async (permissions, seed = {}) => {
 
         return {};
     });
-    // The machine's own rule over the nodes of the seed: it skips another kind before it reads.
-    answer('extension.contextRead', (of) => ({
-        sources: nodes
-            .filter((node) => contextSelection(of)(node.id, viewOf(node)) && (of.kind === undefined || node.kind === of.kind))
-            .map((node) => ({ id: node.id, kind: node.kind, title: node.title, text: node.text }))
-    }));
+    // The machine's own rule over the nodes of the project: it skips another kind before it reads.
+    answer('extension.contextRead', (of) => {
+        const seeded = nodes.map((node) => ({ id: node.id, view: viewOf(node), kind: node.kind, title: node.title, text: node.text }));
+        const made = Object.values(focusedCanvas().getState().nodes).flatMap(({ id, kind, title, body }) =>
+            seeded.every((node) => node.id !== id) ? [{ id, view: SEED.view.id, kind, title, text: body ?? '' }] : []
+        );
+
+        return {
+            sources: [...seeded, ...made]
+                .filter((node) => contextSelection(of)(node.id, node.view) && (of.kind === undefined || node.kind === of.kind))
+                .map(({ id, kind, title, text }) => ({ id, kind, title, text }))
+        };
+    });
     // The files of the seed, read whole inside the project as the stage and `<FileDocument>` read them.
     answer('fs.readBytes', ({ path, offset }) => {
         const relative = path.startsWith(`${SEED.project.folder}/`) ? path.slice(SEED.project.folder.length + 1) : null;
@@ -455,7 +465,7 @@ clientContract(async (permissions, seed = {}) => {
         }
     });
     answer('extension.action', ({ action, input }) => {
-        const run = seed.actions !== undefined && Object.hasOwn(seed.actions, action) ? seed.actions[action] : undefined;
+        const run = seed.actions?.[action as ExtensionActionName];
 
         if (run === undefined) {
             throw new TransportError('unavailable', `This machine does not run ${action} for an extension`);
@@ -470,6 +480,25 @@ clientContract(async (permissions, seed = {}) => {
         // As a machine sends it, with a picture as base64.
         return { output: extensionActionOutputToWire(action, run(parsed.input)) };
     });
+    // The repository and the database of `HOLDS`, in the shape the machine's own requests give them.
+    answer('git.status', () => ({
+        ...HOLDS.status,
+        repo: HOLDS.status.repository,
+        detached: false,
+        base: null,
+        mergeBase: null,
+        live: true,
+        files: HOLDS.status.files
+    }));
+    answer('git.diff', () => ({ ...HOLDS.diff, kind: undefined }));
+    answer('database.connections', () => ({
+        rev: 1,
+        connections: HOLDS.connections.map((connection) => ({ ...connection, config: { engine: 'sqlite', path: '/work/a/main.db' }, shared: false }))
+    }));
+    answer('git.log', () => ({ commits: HOLDS.log.map((commit) => ({ ...commit, at: commit.at / 1000 })), cursor: null }));
+    answer('extension.databaseQuery', () => HOLDS.rows);
+    answer('extension.watch', () => ({}));
+    answer('extension.unwatch', () => ({}));
     answer('extension.agentStream', async ({ runId }) => {
         asked.resolve();
 
@@ -832,9 +861,28 @@ clientContract(async (permissions, seed = {}) => {
                 .getState()
                 .toasts.slice(before)
                 .filter((toast) => toast.kind !== 'error')
-                .map((toast) => String(toast.title))
+                .map((toast) => String(toast.title)),
+        removeView: async (id) => {
+            await act(async () => useDocument.getState().deleteView(id));
+        },
+        goTo: async (project) => {
+            await act(async () =>
+                useProject.setState({ current: project === null ? null : { ...PROJECT, projectId: project.id, name: project.name, folder: project.folder } })
+            );
+        },
+        // Only what the window asked it for, as the machine tells it to no one else.
+        async fromMachine(name, payload) {
+            await act(async () => {
+                for (const { id, projectId } of machine.requests('extension.watch').filter((watch) => watch.event === name)) {
+                    machine.emit('extension.projectEvent', { id, projectId, name, payload: { ...payload } });
+                }
+            });
+        }
     };
-});
+};
+
+clientContract(openWorld);
+projectContract(clientProjectWorld(openWorld));
 
 type Contributions = ReturnType<typeof useContributions.getState>;
 

@@ -1,7 +1,8 @@
 import { ChatItemSchema, EmptySchema, RuntimeModeSchema } from '@adecore/agent-contracts';
 import { z } from 'zod';
 import { EXTENSION_API_PATTERN, extensionApiOf } from './extension-api.ts';
-import { EXTENSION_FIND_MAX_LIMIT } from './extension-client.ts';
+import { EXTENSION_FIND_MAX_LIMIT, EXTENSION_TERMINAL_TEXT_MAX } from './extension-client.ts';
+import { EXTENSION_MACHINE_EVENTS } from './extension-project-calls.ts';
 
 export const ExtensionIdSchema = z.string().regex(/^[a-z0-9][a-z0-9-]*\.[a-z0-9][a-z0-9-]*$/);
 
@@ -435,9 +436,6 @@ export const ExtensionTerminalOpenPayloadSchema = z.object({
 });
 export const ExtensionTerminalOpenResultSchema = z.object({ nodeId: z.string() });
 
-// As much as a pasted script, and far below what a frame of the wire holds.
-export const EXTENSION_TERMINAL_TEXT_MAX = 65_536;
-
 /* Text typed into a terminal the extension opened itself. */
 export const ExtensionTerminalWritePayloadSchema = z.object({
     id: ExtensionIdSchema,
@@ -498,6 +496,34 @@ export const ExtensionFileCheckResultSchema = z.object({ kind: z.enum(['file', '
 /* The text a file viewer of an extension shows, read as `extension.fileRead` reads text, with no permission: a person opened the file. */
 export const ExtensionFileViewResultSchema = z.object({ text: z.string(), version: z.string().min(1) });
 
+/*
+ * A call of `ProjectApi` by its path, such as `canvas.nodes`, that the window does not answer itself: the machine holds it to the
+ * extension's permission and runs the same handler `server/` reaches. Bytes in the arguments and the answer cross as `{ $bytes }`.
+ * With `runId`, `extension.agentStop` stops it.
+ */
+export const ExtensionProjectCallPayloadSchema = z.object({
+    id: ExtensionIdSchema,
+    projectId: z.string().min(1),
+    call: z.string().min(1).max(120),
+    args: z.array(z.unknown()).max(16),
+    runId: z.string().min(1).max(64).optional()
+});
+export const ExtensionProjectCallResultSchema = z.object({ value: z.unknown().optional() });
+
+/*
+ * Follows an event of `ProjectEvents` in one project for one extension of this client, until `extension.unwatch` or the socket
+ * goes. Only the events a client cannot see itself.
+ */
+export const ExtensionWatchPayloadSchema = z.object({ id: ExtensionIdSchema, projectId: z.string().min(1), event: z.enum(EXTENSION_MACHINE_EVENTS) });
+export type ExtensionWatchPayload = z.infer<typeof ExtensionWatchPayloadSchema>;
+
+export const ExtensionProjectEventEventSchema = z.object({
+    id: ExtensionIdSchema,
+    projectId: z.string().min(1),
+    name: z.string().min(1).max(120),
+    payload: z.record(z.string(), z.unknown())
+});
+
 export const EXTENSION_REQUEST_SCHEMAS = {
     'extension.contextRead': { payload: ExtensionContextReadPayloadSchema, result: ExtensionContextReadResultSchema },
     'extension.chatRead': { payload: ExtensionChatReadPayloadSchema, result: ExtensionChatReadResultSchema },
@@ -529,12 +555,16 @@ export const EXTENSION_REQUEST_SCHEMAS = {
     'extension.fileWrite': { payload: ExtensionFileWritePayloadSchema, result: ExtensionFileWriteResultSchema },
     'extension.fileFind': { payload: ExtensionFileFindPayloadSchema, result: ExtensionFileFindResultSchema },
     'extension.fileCheck': { payload: ExtensionFilePathPayloadSchema, result: ExtensionFileCheckResultSchema },
-    'extension.fileView': { payload: ExtensionFilePathPayloadSchema, result: ExtensionFileViewResultSchema }
+    'extension.fileView': { payload: ExtensionFilePathPayloadSchema, result: ExtensionFileViewResultSchema },
+    'extension.projectCall': { payload: ExtensionProjectCallPayloadSchema, result: ExtensionProjectCallResultSchema },
+    'extension.watch': { payload: ExtensionWatchPayloadSchema, result: EmptySchema },
+    'extension.unwatch': { payload: ExtensionWatchPayloadSchema, result: EmptySchema }
 } as const;
 
 export const EXTENSION_EVENT_SCHEMAS = {
     'extension.changed': EmptySchema,
     'extension.message': ExtensionMessageEventSchema,
     'extension.agentChunk': ExtensionAgentChunkEventSchema,
-    'extension.storageChanged': ExtensionStorageChangedEventSchema
+    'extension.storageChanged': ExtensionStorageChangedEventSchema,
+    'extension.projectEvent': ExtensionProjectEventEventSchema
 } as const;

@@ -1,11 +1,13 @@
 import { describeDevcontainer, findDevcontainer, namesOf, type ReadText } from '@ruimte/devcontainer';
-import { defineMachineSource, files, log, machine, type ProjectInfo } from '@ruimte/extension/server';
+import { defineMachineSource, inProject, log, machine, type ProjectInfo } from '@ruimte/extension/server';
 
 export const SOURCE = 'devcontainer';
 export const CANDIDATE = 'devcontainer';
 
 function readerOf(project: ProjectInfo): ReadText {
-    return (path) => files.readText(project, path);
+    const { files } = inProject(project);
+
+    return (path) => files.readText(path);
 }
 
 /*

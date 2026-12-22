@@ -60,6 +60,7 @@ const UNBOUNDED_REQUESTS: ReadonlySet<RequestType> = new Set<RequestType>([
     'extension.clientFiles',
     'extension.agentStream',
     'extension.databaseQuery',
+    'extension.projectCall',
     'extension.call',
     'chat.summarize',
     'database.request',

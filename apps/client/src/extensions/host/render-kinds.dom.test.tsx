@@ -1330,7 +1330,7 @@ describe('a render of a file or a note, which the desktop app captures', () => {
 
         expect(await outsideAct(() => api.host.print({ node: { id: 'gray-note' } }, { theme: 'dark', page: { size: 'A3' } }))).toEqual({
             ok: true,
-            value: undefined
+            value: true
         });
         expect(await api.host.print({ view: { id: 'vectors' } })).toEqual({ ok: false, error: { code: 'unavailable', message: 'A canvas cannot be printed' } });
         expect(printed).toHaveLength(1);

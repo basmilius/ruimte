@@ -1,14 +1,15 @@
 import { readFile } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 import { renderTranscript } from '@adecore/agents/context';
-import { CustomLanguageServerInputSchema, extensionChatOf, type ExtensionTerminalProfile } from '@ruimte/contracts';
+import { CustomLanguageServerInputSchema, extensionChatOf, type ExtensionActionName, type ExtensionTerminalProfile } from '@ruimte/contracts';
 import { extensionActionCall } from '../actions/context.ts';
 import type { ChatDocument } from '../context/context-store.ts';
 import { errorText } from '../error-text.ts';
 import { ExtensionAgentProviders } from '../extensions/agent-providers.ts';
+import type { ExtensionActionsPort, ExtensionChatsPort, ExtensionDatabasePort, ExtensionProjectsPort, ProjectCallMachine } from '../extensions/calls/call.ts';
 import { ChatChanges, type ExtensionChatThread } from '../extensions/chat-changes.ts';
 import { extensionChatStarter } from '../extensions/extension-chat.ts';
-import { ExtensionHost, type ExtensionAsks, type ExtensionFilesPort, type ExtensionProject, type ExtensionTerminalPort } from '../extensions/extension-host.ts';
+import { ExtensionHost, type ExtensionProject } from '../extensions/extension-host.ts';
 import { extensionNodes } from '../extensions/extension-nodes.ts';
 import { linuxArchOf } from '../extensions/linux-runtime.ts';
 import { runMachineAction, outputOf } from '../extensions/machine-actions.ts';
@@ -16,10 +17,12 @@ import { MachineSources, reachEnv } from '../extensions/machine-sources.ts';
 import { NotificationChannels } from '../extensions/notification-channels.ts';
 import { terminalWriteRefusal } from '../extensions/policy.ts';
 import { ExtensionProblems } from '../extensions/problems.ts';
-import { extensionProjectFiles } from '../extensions/project-files.ts';
-import { ExtensionRefusal } from '../extensions/refusal.ts';
+import { ExtensionProjectEvents } from '../extensions/project-events.ts';
+import { extensionProjectFiles, type ExtensionFilesPort } from '../extensions/project-files.ts';
+import { extensionProjectGit, type ExtensionGitPort } from '../extensions/project-git.ts';
+import { ExtensionRefusal, unknownProject } from '../extensions/refusal.ts';
 import { ExtensionStore } from '../extensions/store.ts';
-import { ExtensionTerminals, extensionTerminalOpener, insideProject } from '../extensions/terminals.ts';
+import { ExtensionTerminals, extensionTerminalOpener, insideProject, type ExtensionTerminalPort } from '../extensions/terminals.ts';
 import { ExtensionUiSources } from '../extensions/ui-sources.ts';
 import { listSearchableFiles } from '../fs/search.ts';
 import { runExtensionPrompt, type ExtensionHandlerDeps } from '../handlers/extensions.ts';
@@ -37,6 +40,8 @@ const EXTENSION_QUERY_ROWS = 500;
 
 export interface ExtensionsBundle {
     host: ExtensionHost;
+    /* What happens in the projects, told to `server/` and to the clients that follow it. */
+    events: ExtensionProjectEvents;
     /* The terminals an extension opened or a profile starts, which a project's `placed` event prunes. */
     terminals: ExtensionTerminals;
     /* What the problem sources of extensions report, which a client and an agent read beside the language servers'. */
@@ -128,22 +133,12 @@ export function wireExtensions({ home, hostRole }: { home: string; hostRole: boo
         const folder = index().folderOf(projectId);
 
         if (folder === null) {
-            throw new ExtensionRefusal('not-found', `No project ${projectId} on this machine`);
+            throw unknownProject(projectId);
         }
 
         return folder;
     };
-    const asks: ExtensionAsks = {
-        'agents.run': (options: { prompt: string; context?: string[]; provider?: string }, signal: AbortSignal) =>
-            runExtensionPrompt(later.providers().providers, options, signal),
-        'chats.send': async (chatId: string, text: string) => {
-            await later.agents().chats.send(chatId, text);
-        },
-        'chats.list': async () => (await later.agents().chats.list()).map(extensionChatOf),
-        'chats.read': readChat,
-        'machine.linuxRuntime': async (wanted: unknown) => linuxRuntimes.describe(linuxArchOf(wanted))
-    };
-    const startChat = (...args: Parameters<ReturnType<typeof extensionChatStarter>>) =>
+    const startChat: ExtensionChatsPort['start'] = (...args) =>
         extensionChatStarter({
             host: later.agentHost(),
             actions: later.actions(),
@@ -216,6 +211,81 @@ export function wireExtensions({ home, hostRole }: { home: string; hostRole: boo
 
         return files;
     };
+    let git: ExtensionGitPort | null = null;
+    const projectGit = (): ExtensionGitPort => {
+        git ??= extensionProjectGit({ machineHome: later.machine().machineHome, statuses: later.git().statuses });
+
+        return git;
+    };
+    const projectOfNode = (nodeId: string): string | null => index().locate(nodeId)?.projectId ?? null;
+    const projects: ExtensionProjectsPort = {
+        folderOf: (projectId) => index().folderOf(projectId),
+        content: async (projectId) => {
+            // Asked first, so one this machine does not know answers in the extension's words.
+            folderOfProject(projectId);
+
+            return later.projects().store.read(projectId);
+        },
+        projectOfNode,
+        readSource: async (source, projectId) => (await later.agents().context.answerSource('extension', source, null, null, projectId)).text ?? ''
+    };
+    const actionCall = (id: string, projectId: string) =>
+        extensionActionCall(later.agentHost(), { projectId, folder: folderOfProject(projectId), standing: 'outside', canvasId: null }, id);
+    const actions: ExtensionActionsPort = {
+        execute: async (id, projectId, name, input) => outputOf(await later.actions().execute(name, input, actionCall(id, projectId))),
+        run: async (id, projectId, action, input) => {
+            const call = actionCall(id, projectId);
+
+            // The host let through only a name of `EXTENSION_ACTIONS`.
+            return runMachineAction(
+                action as ExtensionActionName,
+                input,
+                async (name, translated) => outputOf(await later.actions().execute(name, translated, call)),
+                (files) => later.artifacts().artifacts.publishFor(projectId, files),
+                async (path) => new Uint8Array(await readFile(path))
+            );
+        }
+    };
+    const chats: ExtensionChatsPort = {
+        list: async (projectId) =>
+            (await later.agents().chats.list()).filter((info) => info.hidden !== true && projectOfNode(info.chatId) === projectId).map(extensionChatOf),
+        read: readChat,
+        send: async (chatId, text) => {
+            await later.agents().chats.send(chatId, text);
+        },
+        start: startChat,
+        run: (folder, options, signal) => runExtensionPrompt(later.providers().providers, folder, options, signal)
+    };
+    const databases: ExtensionDatabasePort = {
+        connections: async (place) => (await later.databases().agents.list(place)).map(({ id, name }) => ({ id, name })),
+        query: async (projectId, connection, sql) => {
+            const folder = folderOfProject(projectId);
+            const { result } = await later
+                .databases()
+                .agents.query({ projectId, folder }, 'extension', connection, sql, { schema: null, limit: EXTENSION_QUERY_ROWS });
+
+            return {
+                columns: result.columns.map((column) => (typeof column === 'string' ? column : column.name)),
+                rows: result.rows.map((row) => [...row]),
+                hasMore: result.hasMore
+            };
+        }
+    };
+    const machine: ProjectCallMachine = {
+        projects: () => projects,
+        actions: () => actions,
+        files: projectFiles,
+        git: projectGit,
+        nodes: () =>
+            extensionNodes({
+                folderOf: (projectId) => index().folderOf(projectId),
+                mutate: (projectId, apply) => later.projects().store.mutate(projectId, apply)
+            }),
+        chats: () => chats,
+        terminals: () => terminalPort,
+        problems: () => problems,
+        databases: () => databases
+    };
     // The projects a client has open, so each opening and each close is told once.
     const open = new Set<string>();
     const host = new ExtensionHost({
@@ -223,37 +293,18 @@ export function wireExtensions({ home, hostRole }: { home: string; hostRole: boo
         projectOf: async (projectId) => (index().folderOf(projectId) === null ? null : projectOf(projectId)),
         openProjects: () => Promise.all([...open].map(projectOf)),
         developmentRoots: seams.developmentExtensions,
-        asks: () => asks,
-        terminals: () => terminalPort,
-        projectFiles,
-        nodes: () =>
-            extensionNodes({
-                folderOf: (projectId) => index().folderOf(projectId),
-                read: (projectId) => later.projects().store.read(projectId),
-                mutate: (projectId, apply) => later.projects().store.mutate(projectId, apply)
-            }),
-        problems: () => problems,
+        machine,
+        linuxRuntime: async (wanted) => linuxRuntimes.describe(linuxArchOf(wanted)),
+        followed: () => events.followGit(),
         launchesChanged: (_id, _source, projectId) => void launchSources.refresh(projectId),
         providersChanged: (id) => {
             launchSources.extensionChanged(id);
             // Without starting anything: a process that just ended must not come back for a list.
             void uiSources.refresh(false);
             void agentProviders.refresh(false);
+            void events.extensionChanged(id);
         },
         agentsDescribed: () => void agentProviders.refresh(false),
-        startChat: async (...args) => startChat(...args),
-        runAction: async (id, projectId, action, input) => {
-            const folder = folderOfProject(projectId);
-            const call = extensionActionCall(later.agentHost(), { projectId, folder, standing: 'outside', canvasId: null }, id);
-
-            return runMachineAction(
-                action,
-                input,
-                async (name, translated) => outputOf(await later.actions().execute(name, translated, call)),
-                (files) => later.artifacts().artifacts.publishFor(projectId, files),
-                async (path) => new Uint8Array(await readFile(path))
-            );
-        },
         // Saved like one a person added, so it is listed in Settings and held when its file changes.
         addLanguageServer: async (id, server) => {
             const input = CustomLanguageServerInputSchema.safeParse({ args: [], ...server, id: undefined });
@@ -266,6 +317,13 @@ export function wireExtensions({ home, hostRole }: { home: string; hostRole: boo
         },
         removeLanguageServers: async (id) => later.language().host.customRemoveOwned(id),
         languageServerOwners: () => later.language().host.customOwners()
+    });
+    const events: ExtensionProjectEvents = new ExtensionProjectEvents({
+        host,
+        projectOfNode,
+        folderOf: (projectId) => index().folderOf(projectId),
+        openProjects: () => open,
+        git: () => later.git().statuses
     });
     const launchSources: LaunchSources = new LaunchSources({
         host: {
@@ -331,6 +389,7 @@ export function wireExtensions({ home, hostRole }: { home: string; hostRole: boo
     });
     return {
         host,
+        events,
         terminals,
         problems,
         launchSources,
@@ -351,13 +410,13 @@ export function wireExtensions({ home, hostRole }: { home: string; hostRole: boo
 
             open.add(projectId);
             void projectOf(projectId).then(
-                (project) => host.forwardEvent('project.opened', { project }),
+                (project) => events.projectOpened(project),
                 (e: unknown) => console.warn(`No extension heard that ${projectId} opened: ${errorText(e)}`)
             );
         },
         projectClosed: (projectId) => {
             if (open.delete(projectId)) {
-                host.forwardEvent('project.closed', { projectId });
+                events.projectClosed(projectId);
             }
 
             problems.dropProject(projectId);
@@ -393,25 +452,15 @@ export function wireExtensions({ home, hostRole }: { home: string; hostRole: boo
             return Array.isArray(parts) ? parts.map((part: { text?: string }) => part.text ?? '').join('\n') : typeof parts === 'string' ? parts : null;
         },
         handlerDeps: () => ({
+            events,
             viewsOf: (projectId) => index().viewsOf(projectId),
             folderOf: (projectId) => index().folderOf(projectId),
-            readSource: async (source, projectId) => (await later.agents().context.answerSource('extension', source, null, null, projectId)).text ?? '',
+            readSource: projects.readSource,
             providers: later.providers().providers,
             terminalProfiles: async (projectId) => host.terminalProfiles(await projectOf(projectId)),
             notificationChannels,
             projectOf,
-            databaseQuery: async (projectId, connection, sql) => {
-                const folder = folderOfProject(projectId);
-                const { result } = await later
-                    .databases()
-                    .agents.query({ projectId, folder }, 'extension', connection, sql, { schema: null, limit: EXTENSION_QUERY_ROWS });
-
-                return {
-                    columns: result.columns.map((column) => (typeof column === 'string' ? column : column.name)),
-                    rows: result.rows.map((row) => [...row]),
-                    hasMore: result.hasMore
-                };
-            }
+            databaseQuery: databases.query
         })
     };
 }

@@ -1106,7 +1106,7 @@ export function isHiddenChatView(view: ProjectView): view is ProjectChatView {
     return view.kind === 'chat' && view.hidden === true;
 }
 
-function isHiddenView(view: ProjectView): view is ProjectChatView | ProjectCanvasView {
+export function isHiddenView(view: ProjectView): view is ProjectChatView | ProjectCanvasView {
     return (view.kind === 'chat' || view.kind === 'canvas') && view.hidden === true;
 }
 

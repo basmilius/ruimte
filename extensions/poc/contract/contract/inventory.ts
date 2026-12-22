@@ -4,11 +4,17 @@
  * does not hold yet is a known gap with its reason. `bun run check` fails for a row in neither list, so a call the API
  * gains lands with its scenario.
  */
-import { EXTENSION_SLOT_NAMES, extensionActionCall } from '@ruimte/contracts/extension-client';
+import { EXTENSION_SLOT_NAMES } from '@ruimte/contracts/extension-client';
 import type { ExtensionApiCoverage, ExtensionApiRow } from '@ruimte/contracts/extension-inventory';
-import { EXTENSION_ACTIONS } from '@ruimte/contracts/extension-permissions';
+import {
+    EXTENSION_PROJECT_CALL_NAMES,
+    EXTENSION_PROJECT_CALLS,
+    EXTENSION_PROJECT_EVENTS,
+    extensionCallAction,
+    type ExtensionProjectCall
+} from '@ruimte/contracts/extension-project-calls';
 
-const REFUSES = 'refuses every call without its permission, before anything else, in the words of Ruimte';
+const REFUSES = 'refuses a call only a client has without its permission, before anything else, in the words of Ruimte';
 const SLOT = 'tells a slot what is true at its place, and hands the same to run';
 const NOTE = 'writes a note beside a node and links the two, with value undefined for a link';
 const EVENT = 'hands a client event to what listens, until it stops';
@@ -36,6 +42,7 @@ const CHAT = 'starts a chat a person sees with agents.start, and none without it
 const TOOL = 'answers an agent through its tool with tools.provide, and has no tool without it';
 const ASKS = 'asks an agent and lists the chats, each only with its permission';
 const EMITS = 'says an event without a payload as one a client hears with none, and one typed once';
+const LISTS_PROJECTS = 'lists the projects of the machine with projects.read, and none without it';
 const OWN_NODES = 'reads its own nodes of a project with no window open, and changes one only with canvas.write';
 const RELOADS = 'asks server/ again for what .use() kept after reload, an event it reloads on, and the connection coming back';
 const SECRET = 'keeps a secret apart from what it stores, and writes what it logs';
@@ -45,7 +52,7 @@ const PROFILE = 'opens a terminal with its profile, and types only into a termin
 const EACH_TERMINAL = 'opens, types into and reads a terminal each only with its permission';
 const RENDERS = 'prints HTML and a component of its own to PDF, in the theme and on the page asked for';
 const DRAWS_FILE = 'draws a file of the project in a component of its own, in one side of the theme, and renders that to PDF';
-const PRINTS = 'prints through the system dialog and answers once, as printed or as refused for a dialog the person closed';
+const PRINTS = 'prints through the system dialog and answers once, as printed or as false for a dialog the person closed';
 const COPIES = 'copies text, and every format of a rich copy as one entry';
 const SAVES = 'saves bytes where the person points the dialog, and picks a file back as it was';
 const NO_FILE_RENDER = 'asks files.read to render a file, before anything else, and keeps the file inside the project';
@@ -69,9 +76,8 @@ const PROJECT_SETTING = "puts a section in a project's settings, also as an exte
 const NO_PROJECT_SETTING = "puts no section in a project's settings without projectSettings.provide and the section listed";
 const CHOSEN = "reads what a person chose in a project's settings, also as an extension a person installed";
 const EVERY_SLOT = 'tells an action in every slot what is true at its place, and hands the same to run';
-const MACHINE = 'answers each action of the machine with what the machine answered, in the shape its type promises';
 const CANVAS_WRITES =
-    'changes the canvas in front with canvas.write and a view with views.write, and tells what listens of each node it adds, changes and removes';
+    'changes the canvas in front with canvas.write and a view with views.write, and tells what listens of each node and view it adds, changes and removes';
 const THROUGH_MACHINE = 'asks an agent once, lists the chats of the machine and sends one a message, each through the machine';
 const SURFACE = 'reads the machine, the theme, the nodes, a chat and its words in a surface, and hears an event there and what server/ says';
 const AGENTS_AND_LIMITS = 'reads the agents of the canvas in front and the plan windows of the machine with their permission';
@@ -80,12 +86,56 @@ const FOLLOWS_AGENTS = 'hears agent.status only with agents.status and chat.turn
 const REGISTERS = 'registers each surface, source and command where Ruimte keeps it, by the id it was given';
 const ASKS_PERSON = 'asks a person through the dialogs of Ruimte and an overlay of its own, and tells them what it did';
 
+// The scenarios of `project.ts`, which run on both sides.
+const EVERY_REFUSAL = 'refuses every call of a project without its permission, before anything else';
+const MACHINE = 'answers each call that is an action of the machine with what the machine answered, in the shape its type promises';
+const READS_PROJECT = 'reads the repository and the databases of a project';
+const NODES = 'puts nodes on a canvas it names, reads them back and changes only what is there';
+const CONTEXT = 'reads the nodes it names and those on the view it names, each once, and nothing when it names neither';
+const CANVASES = 'makes a canvas and renames it, and none it does not find';
+const PROJECT_EVENTS = 'hears each event the machine tells only with its permission';
+const LEAVES = 'hears the window leave a project and go to one';
+
+/* The scenario of `project.ts` that uses a call; undefined for one each side holds in a scenario of its own. */
+function sharedScenario(call: ExtensionProjectCall): string | undefined {
+    if (extensionCallAction(call, []) !== null) {
+        return MACHINE;
+    }
+
+    if (call.startsWith('git.') || call.startsWith('database.')) {
+        return READS_PROJECT;
+    }
+
+    if (call.startsWith('views.')) {
+        return CANVASES;
+    }
+
+    if (call === 'context.read') {
+        return CONTEXT;
+    }
+
+    return call.startsWith('canvas.') ? NODES : undefined;
+}
+
+function projectRows(side: 'client' | 'server'): [string, ExtensionApiCoverage][] {
+    const calls = EXTENSION_PROJECT_CALL_NAMES.flatMap((call): [string, ExtensionApiCoverage][] => {
+        const scenario = sharedScenario(call);
+        const refusal = EXTENSION_PROJECT_CALLS[call] === null ? {} : { refusal: EVERY_REFUSAL };
+
+        return scenario === undefined ? [] : [[`${side}/call/${call}`, { scenario, ...refusal }]];
+    });
+    const events = Object.keys(EXTENSION_PROJECT_EVENTS).map((event): [string, ExtensionApiCoverage] => [
+        `${side}/event/${event}`,
+        { scenario: PROJECT_EVENTS, refusal: PROJECT_EVENTS }
+    ]);
+
+    return [...calls, ...events];
+}
+
 /* Rows one scenario holds for every member of its kind: it walks the table of that kind and fails for a member it lacks. */
 const GENERATED: Readonly<Partial<Record<ExtensionApiRow, ExtensionApiCoverage>>> = {
     ...Object.fromEntries(EXTENSION_SLOT_NAMES.map((slot) => [`client/slot/${slot}`, { scenario: EVERY_SLOT }])),
-    ...Object.fromEntries(
-        Object.keys(EXTENSION_ACTIONS).map((action) => [`client/call/${extensionActionCall(action)}`, { scenario: MACHINE, refusal: REFUSES }])
-    ),
+    ...Object.fromEntries((['client', 'server'] as const).flatMap((side) => projectRows(side))),
     ...Object.fromEntries(
         [
             'definePanel',
@@ -112,7 +162,13 @@ const GENERATED: Readonly<Partial<Record<ExtensionApiRow, ExtensionApiCoverage>>
     ...Object.fromEntries(
         ['useEvent', 'useLocale', 'useMachine', 'useNodes', 'useServerEvent', 'useTheme'].map((hook) => [`client/hook/${hook}`, { scenario: SURFACE }])
     ),
-    ...Object.fromEntries(['node.added', 'node.changed', 'node.removed'].map((event) => [`client/event/${event}`, { scenario: CANVAS_WRITES }])),
+    ...Object.fromEntries(
+        ['node.added', 'node.changed', 'node.removed', 'view.added', 'view.changed', 'view.removed'].map((event) => [
+            `client/event/${event}`,
+            { scenario: CANVAS_WRITES }
+        ])
+    ),
+    ...Object.fromEntries(['project.opened', 'project.closed'].map((event) => [`client/event/${event}`, { scenario: LEAVES }])),
     ...Object.fromEntries(['confirm', 'prompt', 'pick', 'notify'].map((call) => [`client/call/host.${call}`, { scenario: ASKS_PERSON }]))
 };
 
@@ -144,15 +200,12 @@ export const EXTENSION_API_SCENARIOS: Readonly<Partial<Record<ExtensionApiRow, E
         refusal: REFUSES
     },
     'client/call/chats.read': { scenario: 'reads a chat it started in a view of its own', refusal: REFUSES },
-    'client/call/context.read': {
-        scenario: 'reads the nodes it names and those on the view it names, each once, and nothing when it names neither',
-        refusal: REFUSES
-    },
     'client/call/files.watch': { scenario: WATCH, refusal: REFUSES, cleanup: WATCH },
     'client/call/launches.create': { scenario: SAVES_LAUNCH, refusal: REFUSES },
     'client/call/launches.edit': { scenario: SAVES_LAUNCH, refusal: REFUSES },
     'client/call/getServer': { scenario: 'calls server/ outside a component with getServer, answering as useServer does' },
     'client/call/nodeColorValue': { scenario: 'reads a node a collapsed group hides as hidden, and its color by its accent and as it is drawn' },
+    'client/event/view.opened': { scenario: IN_FRONT },
     'client/call/onEvent': { scenario: EVENT, cleanup: EVENT },
     'client/call/onServerEvent': { scenario: SERVER_EVENT, cleanup: SERVER_EVENT },
     'client/call/agents.onShow': { scenario: SHOWN, cleanup: SHOWN },
@@ -185,7 +238,6 @@ export const EXTENSION_API_SCENARIOS: Readonly<Partial<Record<ExtensionApiRow, E
     'client/event/selection.changed': { scenario: EVENT },
     'client/event/agent.status': { scenario: FOLLOWS_AGENTS, refusal: FOLLOWS_AGENTS },
     'client/event/chat.turnFinished': { scenario: FOLLOWS_AGENTS, refusal: FOLLOWS_AGENTS },
-    'client/event/view.changed': { scenario: IN_FRONT },
     'client/hook/useActiveView': { scenario: NEW_CANVAS },
     'client/hook/useCanvasView': { scenario: ON_SCREEN },
     'client/hook/useInView': { scenario: ON_SCREEN },
@@ -231,8 +283,9 @@ export const EXTENSION_API_SCENARIOS: Readonly<Partial<Record<ExtensionApiRow, E
     'server/call/agents.start': { scenario: CHAT, refusal: CHAT },
     'server/call/chats.list': { scenario: ASKS, refusal: ASKS },
     'server/call/chats.read': { scenario: ASKS, refusal: ASKS },
-    'server/call/canvas.nodes': { scenario: OWN_NODES },
     'server/call/canvas.update': { scenario: OWN_NODES, refusal: OWN_NODES },
+    'server/call/inProject': { scenario: OWN_NODES },
+    'server/call/projects.list': { scenario: LISTS_PROJECTS, refusal: LISTS_PROJECTS },
     'server/call/onDispose': { scenario: 'runs what it set to run once Ruimte stops its process' },
     'server/call/chats.send': { scenario: SENDS, refusal: NOT_ASKED },
     'server/call/emit': { scenario: EMITS },
@@ -278,7 +331,6 @@ export const EXTENSION_API_SCENARIOS: Readonly<Partial<Record<ExtensionApiRow, E
     },
     'server/call/log.error': { scenario: SECRET },
     'server/call/log.info': { scenario: SECRET },
-    'server/call/machine.run': { scenario: "checks a machine action's input, and throws for one of the wrong shape" },
     'server/call/machine.linuxRuntime': {
         scenario: 'tells a machine source where Ruimte for Linux comes from, only with machineSources.provide',
         refusal: 'tells a machine source where Ruimte for Linux comes from, only with machineSources.provide'
@@ -309,18 +361,13 @@ function gaps(reason: string, rows: readonly ExtensionApiRow[]): Partial<Record<
  * without a reason, and a call the API gains is not here until someone decides it belongs.
  */
 export const EXTENSION_API_KNOWN_GAPS: Readonly<Partial<Record<ExtensionApiRow, string>>> = {
-    ...gaps('Only its refusal is held: the worlds of the suite answer no file, repository or database of the machine yet.', [
+    ...gaps('Only its refusal is held: the worlds of a client answer no file of the machine yet.', [
         'client/call/files.find',
         'client/call/files.list',
         'client/call/files.readBytes',
         'client/call/files.readText',
         'client/call/files.write',
-        'client/call/files.writeBytes',
-        'client/call/git.diff',
-        'client/call/git.log',
-        'client/call/git.status',
-        'client/call/database.connections',
-        'client/call/database.query'
+        'client/call/files.writeBytes'
     ]),
     ...gaps('Leaves the page or reaches what a desktop app has, which the worlds of the suite, a page alone, do not.', [
         'client/call/host.openSettings',
@@ -329,7 +376,6 @@ export const EXTENSION_API_KNOWN_GAPS: Readonly<Partial<Record<ExtensionApiRow, 
     ]),
     ...gaps('Moves the camera without an answer, and a world of the suite reads it back for no call yet.', ['client/call/canvas.reveal']),
     ...gaps(`Draws Ruimte's own chat on a chat core no world of the suite runs. Its refusal is held: ${HOOK_REFUSED}.`, ['client/call/Chat']),
-    ...gaps('No world of the suite makes this happen yet: it needs a project to open in front.', ['client/event/project.opened']),
     ...gaps("Adds an icon to a set of the client's own, which a world of the suite does not read yet.", ['client/provider/defineFileIcon']),
     ...gaps('Read by the pack, the store or the loader before any code of the extension runs, and a world of the suite starts after that.', [
         'manifest/contribution/activation',
@@ -342,11 +388,5 @@ export const EXTENSION_API_KNOWN_GAPS: Readonly<Partial<Record<ExtensionApiRow, 
         'manifest/contribution/themes',
         'manifest/contribution/version'
     ]),
-    ...gaps("The probe's `server/` does not use it yet.", [
-        'server/call/languageServers.add',
-        'server/call/schedule',
-        'server/event/chat.status',
-        'server/event/session.status',
-        'server/provider/defineNodeContext'
-    ])
+    ...gaps("The probe's `server/` does not use it yet.", ['server/call/languageServers.add', 'server/call/schedule', 'server/provider/defineNodeContext'])
 };

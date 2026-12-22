@@ -3,7 +3,8 @@ import * as client from '@ruimte/extension/client';
 import { createTestHost, createTestServer, refusal, type TestNode } from '@ruimte/extension/testing';
 import * as ui from '@ruimte/extension/ui';
 import { createElement, useState } from 'react';
-import { clientContract, NAME, SEED, type DefinedKind, type SeedAgent, type WorldSeed } from '../contract/client';
+import { clientContract, clientProjectWorld, NAME, SEED, type DefinedKind, type OpenClientWorld, type SeedAgent, type WorldSeed } from '../contract/client';
+import { answersOf, HOLDS, projectContract } from '../contract/project';
 import type { ContractServer } from '../server';
 
 async function* streamOf(pieces: string[], end: WorldSeed['streamEnd'], signal: AbortSignal): AsyncGenerator<string> {
@@ -37,15 +38,13 @@ function printerOf(printer: WorldSeed['printer'], htmlDocument: string | undefin
 }
 
 /* The person in the desktop app's print dialog, as the test host answers it. */
-function dialogOf(printer: NonNullable<WorldSeed['printer']>): () => void {
+function dialogOf(printer: NonNullable<WorldSeed['printer']>): () => boolean {
     return () => {
         if ('fails' in printer) {
             throw refusal(printer.fails.code, printer.fails.message);
         }
 
-        if (printer.dialog === 'cancel') {
-            throw refusal('refused', 'the print was canceled');
-        }
+        return printer.dialog !== 'cancel';
     };
 }
 
@@ -69,7 +68,7 @@ function agentOf(agent: SeedAgent): Pick<TestNode, 'agent' | 'subagents'> {
     };
 }
 
-clientContract(async (permissions, seed = {}) => {
+const openWorld: OpenClientWorld = async (permissions, seed = {}) => {
     const nodes: TestNode[] = (seed.nodes ?? []).map((node) =>
         node.kind === 'extension'
             ? { id: node.id, extension: { type: node.type, data: node.data, ...(node.dataVersion === undefined ? {} : { dataVersion: node.dataVersion }) } }
@@ -91,6 +90,7 @@ clientContract(async (permissions, seed = {}) => {
         ...(seed.nodes ?? []).flatMap((node) => ('view' in node && node.view !== undefined ? [{ id: node.view, kind: 'canvas', name: node.view }] : []))
     ];
     let stopped = false;
+    let at: string = SEED.project.id;
     const sent: { chat: string; text: string }[] = [];
     // The chats the machine runs, in the shape `chats.list` promises, as the machine's own rule reads them off the seed.
     const chats = (seed.nodes ?? []).flatMap((node) =>
@@ -113,7 +113,7 @@ clientContract(async (permissions, seed = {}) => {
         ...(seed.providers === undefined ? {} : { providers: seed.providers }),
         ...(seed.visible === undefined ? {} : { canvas: { visible: seed.visible } }),
         answers: {
-            'agents.run': ({ signal }) => {
+            'agents.run': (_prompt, { signal }) => {
                 asked.resolve();
 
                 if (seed.streamEnd !== 'waits') {
@@ -135,7 +135,12 @@ clientContract(async (permissions, seed = {}) => {
                 ? {}
                 : { confirm: true, prompt: seed.person.prompt, pick: seed.person.pick, overlays: { probe: () => seed.person?.overlay ?? null } }),
             ...(seed.server === undefined ? {} : { server: seed.server }),
-            ...(seed.actions === undefined ? {} : { 'machine.run': seed.actions }),
+            ...answersOf(seed.actions ?? {}),
+            'git.status': () => HOLDS.status,
+            'git.diff': () => HOLDS.diff,
+            'git.log': () => HOLDS.log,
+            'database.connections': () => HOLDS.connections,
+            'database.query': () => HOLDS.rows,
             ...(seed.dialogs === undefined ? {} : { saveFile: seed.dialogs.save, pickFile: seed.dialogs.pick }),
             ...(seed.printer === undefined && seed.htmlDocument === undefined ? {} : { render: printerOf(seed.printer, seed.htmlDocument) }),
             ...(seed.printer === undefined ? {} : { print: dialogOf(seed.printer) }),
@@ -152,7 +157,7 @@ clientContract(async (permissions, seed = {}) => {
             ...(seed.stream === undefined
                 ? {}
                 : {
-                      'agents.stream': ({ signal }) => {
+                      'agents.stream': (_prompt, { signal }) => {
                           signal.addEventListener('abort', () => {
                               stopped = true;
                           });
@@ -237,13 +242,26 @@ clientContract(async (permissions, seed = {}) => {
                 recorded === DEFINED_KINDS[kind] ? [String((definition as { id?: string; language?: string }).id ?? definition.language)] : []
             ),
         fromServerEvent: async (name, payload) => host.emit(name, payload),
+        removeView: async (id) => host.fire('view.removed', { view: { id } }),
+        goTo: async (project) => {
+            host.fire('project.closed', { project: { id: at } });
+
+            if (project !== null) {
+                host.fire('project.opened', { project });
+                at = project.id;
+            }
+        },
+        fromMachine: async (name, payload) => host.fire(name as 'chat.event', payload as never),
         sent: () => [...sent],
         notified: () => host.notifications.flatMap(({ text, tone }) => (tone === 'error' ? [] : [text])),
         saved: () => host.saved.map(({ path, bytes }) => ({ path, bytes })),
         toasts: () => host.toasts.map(({ title, state, text, reveal }) => ({ title, state, text, reveal })),
         copied: async () => [...host.clipboard]
     };
-});
+};
+
+clientContract(openWorld);
+projectContract(clientProjectWorld(openWorld));
 
 /* What the test host records each define function under. */
 const DEFINED_KINDS: Record<DefinedKind, string> = {
@@ -290,9 +308,7 @@ describe('a test host', () => {
 
         await expect(createTestHost({ server } as never)).rejects.toThrow('createTestHost takes server under answers, not beside it');
         await expect(createTestHost({ selected: ['a'] } as never)).rejects.toThrow('createTestHost has no option selected');
-        await expect(createTestHost({ answers: { 'launches.start': () => null } } as never)).rejects.toThrow(
-            'createTestHost answers nothing under launches.start'
-        );
+        await expect(createTestHost({ answers: { 'machine.run': () => null } } as never)).rejects.toThrow('createTestHost answers nothing under machine.run');
     });
 
     test("shares the machine's storage with a test server it is handed, both ways", async () => {

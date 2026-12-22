@@ -1,0 +1,760 @@
+/*
+ * What both sides of an extension share: the project API, its events and every type they name. `client.d.ts` and
+ * `server.d.ts` hand it on, so an author imports it from `@ruimte/extension/client` or `/server` and never from here.
+ */
+
+/**
+ * Why a call came back without its answer. `permission-denied`: the manifest does not ask for the permission. `no-project`: no
+ * project with a folder is open. `no-canvas`: no canvas is in front. `not-found`: what it names is not there. `outside-project`: a
+ * path leaves the project folder. `refused`: the machine or the person said no. `exists`: the name is taken. `conflict`: a file
+ * changed while the call ran, or is no longer the version a write named. `limit`: too many calls in a while, or more than one call
+ * takes. `timeout`: no answer in time. `unavailable`: this window, the machine or `server/` cannot do it, now or at all, such as a
+ * print in a browser. `cancelled`: the call's `signal` stopped it. `failed`: anything else, with its message.
+ */
+export type ExtensionErrorCode =
+    | 'permission-denied'
+    | 'no-project'
+    | 'no-canvas'
+    | 'not-found'
+    | 'outside-project'
+    | 'exists'
+    | 'conflict'
+    | 'refused'
+    | 'limit'
+    | 'timeout'
+    | 'unavailable'
+    | 'cancelled'
+    | 'failed';
+
+/**
+ * What a call that can fail answers: its value, or why not. Only a wrong argument or an invalid registration throws, and a
+ * person's dismissal answers `null` or `false`. A call with nothing to answer, a `Result<void>`, answers `{ ok: true, value: undefined }`
+ * with the key `value` there.
+ */
+export type Result<Value, Code extends string = ExtensionErrorCode> = { ok: true; value: Value } | { ok: false; error: { code: Code; message: string } };
+
+/** What {@link unwrap} throws: the error of a Result, with its `code`. */
+export interface ExtensionError<Code extends string = ExtensionErrorCode> extends Error {
+    code: Code;
+}
+
+/**
+ * The value of a Result, or a throw of its error as an {@link ExtensionError}. For code where a failure ends the work, such
+ * as the `run` of an action, whose throw reaches the person as a toast, or a method of `defineServer`, whose throw the client
+ * reads as `failed` with its message.
+ */
+export function unwrap<Value, Code extends string = ExtensionErrorCode>(result: Result<Value, Code>): Value;
+
+/** A value as it crosses to the machine and back. */
+export type Json = string | number | boolean | null | Json[] | { [key: string]: Json | undefined };
+
+export interface NodeRef {
+    id: string;
+}
+
+export interface ViewRef {
+    id: string;
+}
+
+export interface ProjectRef {
+    id: string;
+}
+
+/** A launch of the project, by the id `launches.list` answers. */
+export interface LaunchRef {
+    id: string;
+}
+
+/** A routine of the project, by the id `routines.list` answers. */
+export interface RoutineRef {
+    id: string;
+}
+
+/** Something in the project's Output, by the id `artifacts.list` answers. */
+export interface ArtifactRef {
+    id: string;
+}
+
+/** A version of something in Output, by the id `artifacts.list` answers as `latest` and `artifacts.read` as `version`. */
+export interface ArtifactVersionRef {
+    id: string;
+}
+
+/** A database connection of the project, by the id `database.connections` answers. */
+export interface DatabaseConnectionRef {
+    id: string;
+}
+
+/** A project as a hook, a slot and an event tell of it. `folder` is null for a project with no folder a person sees, such as Chats. */
+export interface ProjectInfo extends ProjectRef {
+    name: string;
+    folder: string | null;
+}
+
+/** What an agent may do without asking, from asking for everything to asking for nothing. */
+export type AgentMode = 'supervised' | 'auto-accept-edits' | 'auto' | 'full-access';
+
+/** Where an agent is, the same word everywhere it shows. */
+export type AgentStatus = 'idle' | 'running' | 'needsYou' | 'stopped';
+
+/**
+ * What an agent works on, as its node shows it: a turn of its own, agents it handed work to, or only commands it left running.
+ * Null while it works on nothing, and while it waits on a person.
+ */
+export type AgentActivity = 'turn' | 'delegating' | 'background' | null;
+
+export interface AgentInfo {
+    /** The CLI it runs on, as `useProviders` names it; null until the chat or the terminal's CLI reported which. */
+    provider: string | null;
+    account: string | null;
+    status: AgentStatus;
+    activity: AgentActivity;
+
+    /** It waits on a person, who put that off for a while; `status` stays `needsYou`. */
+    snoozed: boolean;
+
+    cwd: string | null;
+    branch: string | null;
+    worktree: string | null;
+}
+
+/** A sub-agent at work for a chat. `node` is the node of a task the chat gave, `paused` while that task waits for a limit to lift. */
+export interface SubagentInfo {
+    status: 'running' | 'paused';
+    node: NodeRef | null;
+}
+
+/** A chat on the machine, as `chats.list` answers it. Its id is the id of its node. */
+export interface ChatSummary {
+    id: string;
+    provider: string;
+    /** What its agent is doing, only for an extension with `agents.status`, as the `agent` of a node. */
+    status?: AgentStatus;
+    model: string | null;
+    cwd: string;
+}
+
+/**
+ * A node on a canvas. In `server/` it carries no `agent`: `agent.status` tells what an agent does there.
+ */
+export interface NodeInfo {
+    id: string;
+    kind: string;
+    title: string;
+    color: NodeColor | null;
+    bounds: { x: number; y: number; width: number; height: number };
+    groupId: string | null;
+
+    /** A collapsed group hides it. It is on the canvas but not drawn. */
+    hidden: boolean;
+
+    viewId: string;
+    machine: string | null;
+    linkedTo: string[];
+
+    /**
+     * The agent in a chat or a terminal, only for an extension with `agents.status`. Everything else of a node is on screen
+     * and needs no permission, wherever a node reaches you: a hook, a slot's context or an event.
+     */
+    agent?: AgentInfo;
+
+    path?: string;
+    url?: string;
+    extension?: { id: string; type: string };
+}
+
+/** A view of the project, as a hook and an event tell of it. */
+export interface ViewInfo extends ViewRef {
+    kind: string;
+    name: string;
+}
+
+/** An accent of Ruimte, which follows the theme. */
+export type NodeColor =
+    | 'red'
+    | 'orange'
+    | 'amber'
+    | 'yellow'
+    | 'lime'
+    | 'green'
+    | 'emerald'
+    | 'teal'
+    | 'cyan'
+    | 'sky'
+    | 'blue'
+    | 'indigo'
+    | 'violet'
+    | 'purple'
+    | 'fuchsia'
+    | 'pink'
+    | 'rose';
+
+export interface FileEntry {
+    path: string;
+    name: string;
+    kind: 'file' | 'directory' | 'symlink' | 'other';
+}
+
+/** What a read answers with `{ version: true }`: the contents, and the version a write names to change only this one. */
+export interface VersionedText {
+    text: string;
+    version: string;
+}
+
+export interface VersionedBytes {
+    bytes: Uint8Array;
+    version: string;
+}
+
+export interface WriteOptions {
+    /** The version a read answered. The write answers `conflict` once the file is another, or gone, and changes nothing. */
+    version?: string;
+}
+
+export interface WriteBytesOptions extends WriteOptions {
+    /** Swaps a file that is there, whatever its version. */
+    replace?: boolean;
+}
+
+export interface FindFiles {
+    /** The folder of the project to look under; the project folder by default. */
+    folder?: string;
+    /** Globs, such as `*.md` or `src/**`, of which a path relative to the project folder matches one. */
+    globs?: string[];
+    /** Extensions without the dot, such as `ts` or `d.ts`, of which a file ends in one. One with the dot throws. */
+    extensions?: string[];
+    /** 1000 by default and 5000 at most. */
+    limit?: number;
+}
+
+export interface FoundFiles {
+    /** Relative to the project folder, with `/` between names. */
+    paths: string[];
+    /** More files matched than `limit`, or the project is larger than Ruimte walks. */
+    truncated: boolean;
+}
+
+export interface FileChange {
+    /** What changed under the path a watch follows, relative to the project folder; null when the machine could not name it all. */
+    paths: string[] | null;
+}
+
+/**
+ * The files of the project. Only its folder, so a path outside it answers `outside-project`, also through a symlink that leads
+ * out. Needs `files.read` or `files.write`. Nothing in `.git` or `.ruimte` is read, listed, followed or written, also through a
+ * symlink that leads there, which answers `refused`. A write makes a file that is not there with its folders. One read or write
+ * of bytes carries at most 32 MiB, one of text 2 MiB, past which it answers `limit`.
+ */
+export interface ProjectFiles {
+    readText(path: string): Promise<Result<string>>;
+    readText(path: string, options: { version: true }): Promise<Result<VersionedText>>;
+    /** Every byte of a file, read the same way on a machine elsewhere. A file that changes while it is read answers `conflict`. */
+    readBytes(path: string): Promise<Result<Uint8Array>>;
+    readBytes(path: string, options: { version: true }): Promise<Result<VersionedBytes>>;
+    /** Makes the file or writes over the one there. Answers the version it wrote, for the next write. */
+    write(path: string, text: string, options?: WriteOptions): Promise<Result<string>>;
+    /**
+     * Makes a new file of `bytes` and answers the version it wrote. A file that is there answers `exists`, unless `replace`
+     * swaps it whole or `version` names the one it swaps; one that changed while the bytes were on their way answers
+     * `conflict` and stays as it was. Only a whole file takes the name. In `client/` two writes of a window go at once and
+     * the rest wait their turn, so a batch may start them all together.
+     */
+    writeBytes(path: string, bytes: Uint8Array, options?: WriteBytesOptions): Promise<Result<string>>;
+    list(folder: string): Promise<Result<FileEntry[]>>;
+    /** The files of the project a person keeps: what git does not ignore, or outside a repository what a walk finds. */
+    find(options?: FindFiles): Promise<Result<FoundFiles>>;
+    /**
+     * Calls back when the file or anything under the folder changes, with what changed. Answers how to stop once the
+     * machine follows it, or why it does not. A file is followed through its folder, so a save that replaces it is heard.
+     */
+    watch(path: string, listener: (change: FileChange) => void): Promise<Result<() => void>>;
+}
+
+export interface GitFileStatus {
+    /** Relative to the root of the repository. */
+    path: string;
+    state: 'staged' | 'unstaged' | 'untracked' | 'conflicted';
+    /** The porcelain letter, such as `M`, `A`, `D` or `?`. */
+    status: string;
+    added: number;
+    deleted: number;
+    binary: boolean;
+}
+
+export interface GitStatus {
+    /** False outside a repository, with everything below empty. */
+    repository: boolean;
+    root: string | null;
+    branch: string | null;
+    upstream: string | null;
+    ahead: number;
+    behind: number;
+    files: GitFileStatus[];
+    /** More files changed than `files` holds. */
+    truncated: boolean;
+}
+
+export interface GitFileDiff {
+    path: string;
+    /** The unified diff, empty for a binary file or one too large. */
+    diff: string;
+    added: number;
+    deleted: number;
+    binary: boolean;
+    kind: 'add' | 'update' | 'delete' | null;
+}
+
+export interface GitCommit {
+    hash: string;
+    shortHash: string;
+    subject: string;
+    author: string;
+    /** Epoch milliseconds of the author date. */
+    at: number;
+    refs: string[];
+}
+
+/** Needs `git.read`. `repository` is a folder in the project, the project folder by default, also past any symlink. */
+export interface ProjectGit {
+    status(options?: { repository?: string }): Promise<Result<GitStatus>>;
+    /** What changed in one file of the working tree, or in the index with `staged`. */
+    diff(path: string, options?: { repository?: string; staged?: boolean }): Promise<Result<GitFileDiff>>;
+    /** The newest commits first, 30 by default. */
+    log(options?: { repository?: string; limit?: number }): Promise<Result<GitCommit[]>>;
+}
+
+/** A chat's thread as `chats.read` answers it. */
+export interface ChatThread {
+    /** As an agent reads it. With `since`, only the items that came or changed after it. */
+    text: string;
+    /** The newest change in the chat the answer holds, to hand over as `since` next time. 0 when the machine heard nothing of the chat since it started. */
+    seq: number;
+    /** The whole thread: asked without `since`, or with one from before what the machine keeps, such as from before it restarted. */
+    whole: boolean;
+}
+
+/**
+ * What a chat runs on and whether something waits in it. `waitsOn` says that the agent asked a question or wants an approval,
+ * never what it asked: answering is the person's. `mode` is its permission mode, `queued` the messages that wait for its turn to
+ * end, `background` the commands it left running.
+ */
+export interface ChatState {
+    id: string;
+    title: string;
+    provider: string;
+    model: string;
+    mode: string;
+    working: boolean;
+    queued: number;
+    waitsOn: 'approval' | 'question' | null;
+    subagents: number;
+    background: number;
+}
+
+/** The chats of the project, on a canvas or as views of their own. `list`, `read` and `inspect` need `chats.read`, `send` needs `chats.send`. */
+export interface ProjectChats {
+    list(): Promise<Result<ChatSummary[]>>;
+    /** The thread as text, as an agent reads it. With `since`, the `seq` of an earlier answer or of a `chat.event`, only what changed after it. */
+    read(chat: NodeRef, options?: { since?: number }): Promise<Result<ChatThread>>;
+    /** Wakes the chat. From `server/` at most 20 messages per chat per hour, past which it answers `limit`. */
+    send(chat: NodeRef, text: string): Promise<Result<void>>;
+    inspect(chat: NodeRef): Promise<Result<ChatState>>;
+}
+
+/** What `agents.run` and `agents.stream` of `client/` take beside the prompt. */
+export interface AgentRunOptions {
+    context?: string[];
+    /** A CLI by its id, the person's default without one. */
+    provider?: string;
+    signal?: AbortSignal;
+}
+
+export interface AgentStartOptions {
+    prompt?: string;
+    provider?: string;
+    title?: string;
+    mode?: AgentMode;
+    /** The canvas it goes on. Without one, `client/` takes the canvas in front, and `server/` makes a view of its own. */
+    view?: ViewRef;
+    /** Beside the first of these, on its canvas. */
+    near?: NodeRef[];
+    /** The folder of another project this machine knows, which it works in as a view of that project; `not-found` for any other folder. */
+    folder?: string;
+    /** Keeps it out of the sidebar, for a chat `client/` draws itself with `Chat`, except under "Needs you" while it waits on the person. */
+    hidden?: boolean;
+}
+
+export interface ProjectAgents {
+    /**
+     * Needs `agents.run`. One hidden prompt on a CLI of the person, in the project folder, with the answer whole. Once `signal`
+     * aborts, the CLI stops and the call answers `cancelled`.
+     */
+    run(prompt: string, options?: AgentRunOptions): Promise<Result<{ text: string }>>;
+    /**
+     * Needs `agents.start`. A chat a person sees and can stop: on a canvas, or a view of its own in the sidebar. It starts in
+     * `mode`, and the person changes it from there. Without one, `client/` takes the mode the person picked for new chats and
+     * `server/` the CLI's own default.
+     */
+    start(options?: AgentStartOptions): Promise<Result<NodeRef>>;
+}
+
+export interface LaunchSummary {
+    id: string;
+    name: string;
+    kind: 'service' | 'task' | 'group';
+    /** Null when it has not run since the machine started, and for a group. */
+    state: 'starting' | 'running' | 'stopping' | 'exited' | null;
+    exitCode: number | null;
+    /** Whether a person approved it on this machine; only then does it start. */
+    approved: boolean;
+    port: number | null;
+    url: string | null;
+    /** The launches a group starts. */
+    members: LaunchRef[];
+    /** What a person calls the launch source of an extension that lists it; null for a launch of the project's own files. */
+    source: string | null;
+}
+
+/** What a launch an extension adds or changes runs. A variable set to null is removed, and one that holds a secret stays the person's. */
+export interface LaunchFields {
+    command?: string;
+    /** A folder of the project or of one of its worktrees; the project folder without one. */
+    cwd?: string;
+    /** The address of a service, whose port tells when it is up. */
+    url?: string;
+    env?: Record<string, string | null>;
+    /** The launches a group starts, in order. */
+    members?: LaunchRef[];
+}
+
+export interface RoutineSummary {
+    id: string;
+    title: string;
+    kind: 'agent' | 'command' | 'launch';
+    approved: boolean;
+    paused: boolean;
+    /** Epoch milliseconds of its next run, or null when none is due. */
+    next: number | null;
+    lastRun: { state: 'skipped' | 'starting' | 'running' | 'needsYou' | 'limit' | 'done' | 'failed'; at: number } | null;
+}
+
+export interface ArtifactFileInfo {
+    name: string;
+    mime: string;
+    size: number;
+}
+
+export interface ArtifactInfo {
+    id: string;
+    title: string;
+    kind: string;
+    key: string | null;
+    /** Epoch milliseconds. */
+    createdAt: number;
+}
+
+export interface ArtifactSummary extends ArtifactInfo {
+    latest: { id: string; number: number; createdAt: number; files: ArtifactFileInfo[] };
+    versions: number;
+}
+
+export interface BrowserState {
+    node: NodeRef;
+    /** Whether anyone has the page open; with nobody, `page` is null. */
+    open: boolean;
+    page: { url: string; title: string; loading: boolean; canGoBack: boolean; canGoForward: boolean } | null;
+    error: string | null;
+}
+
+export interface DeviceInfo {
+    name: string;
+    platform: 'ios' | 'android';
+    kind: 'simulator' | 'physical';
+    runtime: string;
+}
+
+export interface DeviceState {
+    node: NodeRef;
+    device: DeviceInfo;
+    /** False when this machine has no such device right now. */
+    present: boolean;
+    state: 'booted' | 'shutdown' | 'transitioning' | null;
+    /** The size of the last shot, which `tap` counts its pixels in. */
+    screen: { width: number; height: number } | null;
+    buttons: string[];
+    can: { shot: boolean; input: boolean; type: boolean; launch: boolean };
+}
+
+/** `list` and `read` need `launches.read`, `create` and `edit` need `launches.write`, the rest `launches.run`. */
+export interface ProjectLaunches {
+    list(): Promise<Result<LaunchSummary[]>>;
+    /** What it printed, the last `tail` lines of it with one. `text` is null for a launch that has not run. */
+    read(launch: LaunchRef, options?: { tail?: number }): Promise<Result<{ id: string; name: string; text: string | null }>>;
+    start(launch: LaunchRef): Promise<Result<{ id: string; name: string }>>;
+    restart(launch: LaunchRef): Promise<Result<{ id: string; name: string }>>;
+    stop(launch: LaunchRef): Promise<Result<{ id: string; name: string; stopping: number }>>;
+    /**
+     * Adds a launch to this person's own launches. It starts only after a person approved it on this machine, so `start`
+     * answers `refused` until then.
+     */
+    create(launch: { name: string; kind: 'service' | 'task' | 'group' } & LaunchFields): Promise<Result<{ id: string; name: string }>>;
+    /** Changes a launch of the project's files. A change to what it runs waits for a person's approval again. */
+    edit(launch: LaunchRef, change: { name?: string } & LaunchFields): Promise<Result<{ id: string; name: string }>>;
+}
+
+/** `list` needs `routines.read`, the rest `routines.run`. */
+export interface ProjectRoutines {
+    list(): Promise<Result<RoutineSummary[]>>;
+    run(routine: RoutineRef): Promise<Result<{ id: string; title: string; runId: string }>>;
+    pause(routine: RoutineRef): Promise<Result<{ id: string; title: string }>>;
+    resume(routine: RoutineRef): Promise<Result<{ id: string; title: string }>>;
+}
+
+/** One file of a version in Output, by its place among the files of that version. */
+export interface ArtifactContents {
+    artifact: ArtifactInfo;
+    version: { id: string; number: number };
+    file: ArtifactFileInfo;
+    /** Null for a file that is no text. */
+    text: string | null;
+    truncated: boolean;
+}
+
+/** `list` and `read` need `artifacts.read`, `publish` `artifacts.write`. */
+export interface ProjectArtifacts {
+    list(): Promise<Result<ArtifactSummary[]>>;
+    /** The latest version and its first file unless `version` and `file` say otherwise. */
+    read(artifact: ArtifactRef, options?: { version?: ArtifactVersionRef; file?: number }): Promise<Result<ArtifactContents>>;
+    /**
+     * The files themselves, as `text` or as `base64` bytes, up to 2 MB together. The same `key` makes a new version of the
+     * same artifact, and the same `requestId` makes a retry land once.
+     */
+    publish(
+        files: ({ name: string; text: string } | { name: string; base64: string })[],
+        options?: {
+            title?: string;
+            kind?: 'report' | 'image' | 'build' | 'export' | 'recording' | 'page';
+            key?: string;
+            requestId?: string;
+        }
+    ): Promise<Result<{ artifact: ArtifactInfo; version: { id: string; number: number }; existing: boolean }>>;
+}
+
+/**
+ * The page in a browser node. `inspect` and `screenshot` need `browser.read`, the rest `browser.control`, which drives a page,
+ * answers which node it drove and reads nothing of it.
+ */
+export interface ProjectBrowser {
+    inspect(node: NodeRef): Promise<Result<BrowserState>>;
+    navigate(node: NodeRef, url: string): Promise<Result<{ node: NodeRef }>>;
+    back(node: NodeRef): Promise<Result<{ node: NodeRef }>>;
+    forward(node: NodeRef): Promise<Result<{ node: NodeRef }>>;
+    reload(node: NodeRef, options?: { hard?: boolean }): Promise<Result<{ node: NodeRef }>>;
+    /** `png` is the picture of the page, or null when nobody has the page open. */
+    screenshot(node: NodeRef): Promise<Result<BrowserState & { png: Uint8Array | null }>>;
+}
+
+/** The device in a device node. `list`, `inspect` and `screenshot` need `devices.read`, `tap` and `launch` `devices.control`. */
+export interface ProjectDevices {
+    /** Every device of the machine, also one no node shows. */
+    list(): Promise<Result<(DeviceInfo & { id: string; state: 'booted' | 'shutdown' | 'transitioning' })[]>>;
+    inspect(node: NodeRef): Promise<Result<DeviceState>>;
+    /** `png` is the picture of the screen, `width` and `height` its pixels. */
+    screenshot(node: NodeRef): Promise<Result<{ node: NodeRef; png: Uint8Array; width: number; height: number }>>;
+    /** A pixel of the last shot, counted from its top-left corner. */
+    tap(node: NodeRef, at: { x: number; y: number }): Promise<Result<{ node: NodeRef }>>;
+    /** `app` is a bundle id on iOS or a package name on Android. */
+    launch(node: NodeRef, app: string): Promise<Result<{ node: NodeRef }>>;
+}
+
+export interface OpenTerminal {
+    /** A profile of this extension, by its id. Without one it is a plain shell. */
+    profile?: string;
+    title?: string;
+    cwd?: string;
+    /** Beside the first of these, on its canvas. Without one, `client/` takes the canvas in front, and `server/` makes a view of its own. */
+    near?: NodeRef[];
+}
+
+export interface ProjectTerminals {
+    /** Needs `terminals.read`. What the terminal shows now. */
+    read(terminal: NodeRef): Promise<Result<string>>;
+    /** Needs `terminals.control`. Opens a terminal and starts it, so `write` reaches it at once. */
+    open(options?: OpenTerminal): Promise<Result<NodeRef>>;
+    /**
+     * Needs `terminals.control`. Types `text` as it is, so end a line with `\n` to run it. Answers `refused` for a terminal this
+     * extension did not open itself, and while an agent in it waits for the person.
+     */
+    write(terminal: NodeRef, text: string): Promise<Result<void>>;
+}
+
+/**
+ * A cell as the database gave it: a large number, a decimal or a date as the text the server writes for it. Bytes come
+ * as hex, with their whole `length` only when the hex is cut off, and a long text cut off as `preview` with its whole `length`.
+ */
+export type DatabaseValue =
+    | string
+    | number
+    | boolean
+    | null
+    | { kind: 'binary'; hex: string; length?: number }
+    | { kind: 'longText'; preview: string; length: number };
+
+/** Needs `database.read`. One SELECT or WITH statement on a read-only session, as for an agent. */
+export interface ProjectDatabase {
+    connections(): Promise<Result<{ id: string; name: string }[]>>;
+    query(connection: DatabaseConnectionRef, sql: string): Promise<Result<{ columns: string[]; rows: DatabaseValue[][]; hasMore: boolean }>>;
+}
+
+/** Needs `views.write`. */
+export interface ProjectViews {
+    /** `client/` opens the canvas it makes, as a person's new canvas opens. */
+    createCanvas(name: string): Promise<Result<ViewRef>>;
+    rename(view: ViewRef, name: string): Promise<Result<void>>;
+}
+
+export interface ContextSource {
+    id: string;
+    /** Such as `text`, `terminal`, `chat`, `browser`, `file` or `extension`; a newer Ruimte may add one. */
+    kind: string;
+    title: string;
+    text: string;
+}
+
+/** What an agent reads along a line. Needs `context.read`. */
+export interface ProjectContext {
+    /** Each node in `nodes` and every node on `view`, each once. Naming neither reads nothing. */
+    read(of: { nodes?: NodeRef[]; view?: ViewRef }): Promise<Result<ContextSource[]>>;
+}
+
+/** A node of this extension's own on a canvas, as `canvas.ownNodes` answers it. */
+export interface ExtensionNode<Data = Json> extends NodeRef {
+    /** The id it gave `defineNode`. */
+    type: string;
+    title: string;
+    /** As it was stored: a client migrates data of an older `dataVersion` only once it draws the node. */
+    data: Data;
+    /** The `dataVersion` of `defineNode` the data was written in, 1 for a node from before any version. */
+    dataVersion: number;
+    /** The canvas it stands on. */
+    view: ViewRef;
+}
+
+/** Where a new node goes. */
+export interface NodePlace {
+    /** Right of the first of these. */
+    near?: NodeRef[];
+    /** The canvas it goes on. Without one it is the canvas of `near`, or else the canvas in front in `client/` and the project's first canvas in `server/`. */
+    view?: ViewRef;
+}
+
+/** What `canvas.update` changes of a node; what it leaves out stays. */
+export interface NodePatch<Data = Json> {
+    title?: string;
+    x?: number;
+    y?: number;
+    width?: number;
+    height?: number;
+    /**
+     * Takes the place of what a node of this extension's own held, as the setter of `useNodeData` does. More than 256 KB as
+     * JSON answers `limit`, since it lands in the project file a team commits. Any other node answers `refused`.
+     */
+    data?: Data;
+    /** The `dataVersion` the shape of `data` belongs to, so a client does not migrate it again; without one the node keeps the version it had. */
+    dataVersion?: number;
+}
+
+/**
+ * The canvases of the project. Everything that changes one needs `canvas.write`, and what makes a node answers `no-canvas` where
+ * there is no canvas for it. In `client/` a write lands in the canvas a person has open, where they can undo it; from `server/`
+ * a client that has the project open shows it at once.
+ */
+export interface ProjectCanvas {
+    /** Needs `context.read`. Every node on every canvas of the project, or on `view` alone. */
+    nodes(options?: { view?: ViewRef }): Promise<Result<NodeInfo[]>>;
+    /** Every node of this extension's own on the canvases of the project, of `type` only with one. Needs no permission. */
+    ownNodes<Data = Json>(options?: { type?: string }): Promise<Result<ExtensionNode<Data>[]>>;
+    createNote(text: string, options?: NodePlace & { title?: string; color?: NodeColor }): Promise<Result<NodeRef>>;
+    /** A file of the project, held to it as `files.readText` is. */
+    createFile(path: string, options?: NodePlace): Promise<Result<NodeRef>>;
+    createBrowser(url: string, options?: NodePlace): Promise<Result<NodeRef>>;
+    /**
+     * A node of this extension's own, by the id it gave `defineNode`. `client/` starts it with the title, the size and the data
+     * of that definition; `server/` does not know them, so there it takes what you give and the size of a plain node.
+     */
+    createNode<Data = Json>(type: string, options?: NodePlace & { data?: Data; dataVersion?: number; title?: string }): Promise<Result<NodeRef>>;
+    update<Data = Json>(node: NodeRef, patch: NodePatch<Data>): Promise<Result<void>>;
+    writeNote(node: NodeRef, text: string): Promise<Result<void>>;
+    /** Nodes of one canvas, which in `client/` is the one in front. */
+    arrange(nodes: NodeRef[], layout: 'row' | 'column' | 'grid'): Promise<Result<void>>;
+    /** A frame around nodes of one canvas, which in `client/` is the one in front. */
+    group(nodes: NodeRef[]): Promise<Result<NodeRef>>;
+    link(from: NodeRef, to: NodeRef): Promise<Result<void>>;
+    unlink(from: NodeRef, to: NodeRef): Promise<Result<void>>;
+}
+
+/**
+ * What an extension does in one project, the same on both sides. In `client/` each area is an export of its own for the project
+ * in front; in `server/`, `inProject(project)` answers them for that project. A call without its permission answers
+ * `permission-denied`, and in `client/` one with no project open answers `no-project`.
+ */
+export interface ProjectApi {
+    files: ProjectFiles;
+    git: ProjectGit;
+    canvas: ProjectCanvas;
+    views: ProjectViews;
+    chats: ProjectChats;
+    agents: ProjectAgents;
+    launches: ProjectLaunches;
+    routines: ProjectRoutines;
+    artifacts: ProjectArtifacts;
+    terminals: ProjectTerminals;
+    browser: ProjectBrowser;
+    devices: ProjectDevices;
+    database: ProjectDatabase;
+    context: ProjectContext;
+}
+
+/**
+ * What happens in a project, each naming what it is about by a ref. `client/` hears the project in front. `server/` hears every
+ * project of the machine, each event with its `project`. One that needs a permission the manifest does not ask for is never heard.
+ */
+export interface ProjectEvents {
+    /** In `server/` this needs `context.read`. */
+    'node.added': { node: NodeInfo };
+    /** In `server/` this needs `context.read`. */
+    'node.changed': { node: NodeInfo };
+    /** In `server/` this needs `context.read`. */
+    'node.removed': { node: NodeRef };
+    /** In `server/` this needs `context.read`. */
+    'view.added': { view: ViewInfo };
+    /** Its name changed, not what is on it. In `server/` this needs `context.read`. */
+    'view.changed': { view: ViewInfo };
+    /** In `server/` this needs `context.read`. */
+    'view.removed': { view: ViewRef };
+    /** The agent in a chat or a terminal changed what it is doing. Needs `agents.status`. */
+    'agent.status': { node: NodeRef; status: AgentStatus };
+    /** A chat's turn ended, which waiting on a person does not do. Needs `chats.read`. */
+    'chat.turnFinished': { chat: NodeRef };
+    /**
+     * Something new in a chat's thread: an `item` (a message, a tool call or another part) came or changed, an item's `text`
+     * grew, the chat's `info` (its status or model) changed, or a `reset` replaced its thread. `item` is the id of the item,
+     * null for `info` and `reset`. `chats.read` with `since` reads only what came after a `seq`. Needs `chats.read`.
+     */
+    'chat.event': { chat: NodeRef; seq: number; change: 'item' | 'text' | 'info' | 'reset'; item: string | null };
+    /** A launch started, came up, is being stopped or ended. `exitCode` is null until it ended. Needs `launches.read`. */
+    'launch.status': { launch: LaunchRef; state: 'starting' | 'running' | 'stopping' | 'exited'; exitCode: number | null };
+    /** A run of a routine ended. Needs `routines.read`. */
+    'routine.finished': { routine: RoutineRef; runId: string; state: 'done' | 'failed' };
+    /** A new version landed in the project's Output, also the first of an artifact. Needs `artifacts.read`. */
+    'artifact.published': { artifact: ArtifactRef; version: ArtifactVersionRef };
+    /**
+     * The working tree or the state of the project folder's repository changed. `paths` are relative to the project folder, null when
+     * the machine could not name them all or git's own state moved. Only while the project is open. Needs `git.read`.
+     */
+    'git.changed': { paths: string[] | null };
+    /** In `client/` the window went to this project; in `server/` its first client opened it, and this needs `projects.read`. */
+    'project.opened': { project: ProjectInfo };
+    /** In `client/` the window left this project; in `server/` its last client closed it, and this needs `projects.read`. */
+    'project.closed': { project: ProjectRef };
+}

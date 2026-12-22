@@ -5,7 +5,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PassThrough } from 'node:stream';
 import type { ExtensionManifest } from '@ruimte/contracts';
-import { ExtensionHost, type ExtensionFilesPort, type ExtensionHostOptions } from './extension-host.ts';
+import { ExtensionHost, type ExtensionHostOptions } from './extension-host.ts';
+import { machineWith } from './project-calls-test-helpers.ts';
 import type { ExtensionStore, StoredExtension } from './store.ts';
 
 const root = mkdtempSync(join(tmpdir(), 'ruimte-extension-host-unit-'));
@@ -49,12 +50,7 @@ interface Hosted {
 
 function hostWith(
     manifest: Partial<ExtensionManifest>,
-    options: Partial<
-        Pick<
-            ExtensionHostOptions,
-            'removeLanguageServers' | 'asks' | 'now' | 'files' | 'runAction' | 'startChat' | 'terminals' | 'openProjects' | 'projectFiles'
-        >
-    > = {},
+    options: Partial<Pick<ExtensionHostOptions, 'removeLanguageServers' | 'machine' | 'now' | 'files' | 'openProjects'>> = {},
     // With `devFolder` it is a dev link, where a proposed part works; without, one a person installed.
     stored: Partial<Pick<StoredExtension, 'devFolder'>> = {}
 ): Hosted {
@@ -182,22 +178,20 @@ describe('ExtensionHost', () => {
         expect(child.told.filter((message) => message.type === 'event')).toEqual([{ type: 'event', name: 'project.opened', payload: { project } }]);
     });
 
-    test('hands on only the events its permissions cover, as much of them as the API names', async () => {
+    test('hands on only the events its permissions cover', async () => {
         const hosted = hostWith({ permissions: { 'agents.status': 'Shows what your agents do' } });
         const child = await runningChild(hosted, (ready) => {
-            ready.say({ type: 'subscribe', name: 'chat.status' });
+            ready.say({ type: 'subscribe', name: 'agent.status' });
             ready.say({ type: 'subscribe', name: 'chat.event' });
             ready.say({ type: 'subscribe', name: 'session.output' });
         });
-        const info = { chatId: 'chat-1', provider: 'claude', status: 'needs-you', model: 'opus', cwd: '/work', requests: [], agentSessionId: 'secret' };
+        const told = { project: { id: 'project-1' }, node: { id: 'chat-1' }, status: 'needsYou' };
 
-        hosted.host.forwardEvent('chat.status', { chatId: 'chat-1', info });
+        hosted.host.forwardEvent('agent.status', told);
         hosted.host.forwardEvent('session.output', { sessionId: 'term-1', data: 'ls' });
         await until(() => child.told.some((message) => message.type === 'event'));
 
-        expect(child.told.filter((message) => message.type === 'event')).toEqual([
-            { type: 'event', name: 'chat.status', payload: { chat: { id: 'chat-1' }, status: 'needsYou' } }
-        ]);
+        expect(child.told.filter((message) => message.type === 'event')).toEqual([{ type: 'event', name: 'agent.status', payload: told }]);
         // The two refusals reach the log in either order, so wait for both.
         await until(() => hosted.log().includes('session.output') && hosted.log().includes('chat.event'));
         expect(hosted.log()).toContain('chat.event needs the permission chats.read');
@@ -207,8 +201,8 @@ describe('ExtensionHost', () => {
     test('an action outside the list or the manifest is refused under its own code', async () => {
         const { host } = hostWith({ permissions: { 'launches.read': 'Lists launches' } }, {});
 
-        await expect(host.runAction('acme.builds', 'project', 'launch.start', { launch: 'web' })).rejects.toMatchObject({ code: 'permission-denied' });
-        await expect(host.runAction('acme.builds', 'project', 'session.write', {})).rejects.toMatchObject({ code: 'not-found' });
+        await expect(host.calls.runAction('acme.builds', 'project', 'launch.start', { launch: 'web' })).rejects.toMatchObject({ code: 'permission-denied' });
+        await expect(host.calls.runAction('acme.builds', 'project', 'session.write', {})).rejects.toMatchObject({ code: 'not-found' });
     });
 
     test('one that is turned off neither runs an action nor starts a chat', async () => {
@@ -216,19 +210,23 @@ describe('ExtensionHost', () => {
         const { host } = hostWith(
             { permissions: { 'launches.run': 'Starts launches', 'agents.start': 'Starts chats' } },
             {
-                runAction: async (_id, _project, action) => void ran.push(action),
-                startChat: async () => {
-                    ran.push('chat');
+                machine: machineWith({
+                    actions: { run: async (_id, _project, action) => void ran.push(action) },
+                    chats: {
+                        start: async () => {
+                            ran.push('chat');
 
-                    return { nodeId: 'node-1' };
-                }
+                            return { nodeId: 'node-1' };
+                        }
+                    }
+                })
             }
         );
 
         await host.setEnabled('acme.builds', false);
 
-        await expect(host.runAction('acme.builds', 'project', 'launch.start', { launch: 'web' })).rejects.toMatchObject({ code: 'unavailable' });
-        await expect(host.startAgent('acme.builds', { projectId: 'project' })).rejects.toMatchObject({ code: 'unavailable' });
+        await expect(host.calls.runAction('acme.builds', 'project', 'launch.start', { launch: 'web' })).rejects.toMatchObject({ code: 'unavailable' });
+        await expect(host.calls.startAgent('acme.builds', { projectId: 'project' })).rejects.toMatchObject({ code: 'unavailable' });
         expect(ran).toEqual([]);
     });
 
@@ -236,19 +234,19 @@ describe('ExtensionHost', () => {
         const sent: unknown[] = [];
         const hosted = hostWith(
             { permissions: { 'chats.send': 'Pokes a chat' } },
-            { asks: () => ({ 'chats.send': async (...args: never[]) => void sent.push(args) }) }
+            { machine: machineWith({ projects: { projectOfNode: () => 'project' }, chats: { send: async (...args) => void sent.push(args) } }) }
         );
         const child = await runningChild(hosted);
         const release = hosted.holdReads();
 
-        child.say({ type: 'ask', id: 9, method: 'chats.send', args: ['chat-1', 'Hello'] });
+        child.say({ type: 'ask', id: 9, method: 'project', args: ['project', 'chats.send', [{ id: 'chat-1' }, 'Hello']] });
         await new Promise((resolve) => setImmediate(resolve));
         await hosted.host.setEnabled('acme.builds', false);
         release();
-        await until(() => sent.length > 0 || hosted.log().includes('chats.send answered'));
+        await until(() => sent.length > 0 || hosted.log().includes('chats.send'));
 
         expect(sent).toEqual([]);
-        expect(hosted.log()).toContain('chats.send answered unavailable');
+        expect(hosted.log()).toMatch(/chats\.send.*unavailable/);
     });
 
     test('an action or a chat asked before a turn off that lands while the store answers neither runs nor starts', async () => {
@@ -256,18 +254,22 @@ describe('ExtensionHost', () => {
         const hosted = hostWith(
             { permissions: { 'launches.run': 'Starts launches', 'agents.start': 'Starts chats' } },
             {
-                runAction: async (_id, _project, action) => void ran.push(action),
-                startChat: async () => {
-                    ran.push('chat');
+                machine: machineWith({
+                    actions: { run: async (_id, _project, action) => void ran.push(action) },
+                    chats: {
+                        start: async () => {
+                            ran.push('chat');
 
-                    return { nodeId: 'node-1' };
-                }
+                            return { nodeId: 'node-1' };
+                        }
+                    }
+                })
             }
         );
         const release = hosted.holdReads();
         const asked = Promise.allSettled([
-            hosted.host.runAction('acme.builds', 'project', 'launch.start', { launch: 'web' }),
-            hosted.host.startAgent('acme.builds', { projectId: 'project' })
+            hosted.host.calls.runAction('acme.builds', 'project', 'launch.start', { launch: 'web' }),
+            hosted.host.calls.startAgent('acme.builds', { projectId: 'project' })
         ]);
 
         await hosted.host.setEnabled('acme.builds', false);
@@ -444,7 +446,7 @@ describe('ExtensionHost', () => {
 
         expect((await host.list())[0]).toMatchObject({ provenance: 'installed', refused: reason, status: 'idle' });
         await expect(host.call('acme.builds', 'add', [])).rejects.toMatchObject({ code: 'unavailable', message: reason });
-        await expect(host.runAction('acme.builds', 'project-1', 'launch.list', {})).rejects.toMatchObject({ code: 'unavailable', message: reason });
+        await expect(host.calls.runAction('acme.builds', 'project-1', 'launch.list', {})).rejects.toMatchObject({ code: 'unavailable', message: reason });
         expect(await host.terminalProfiles(PROJECT)).toEqual([]);
         expect(children).toEqual([]);
     });
@@ -534,13 +536,13 @@ describe('ExtensionHost', () => {
             write: async (...args: unknown[]) => void typed.push(args),
             read: async () => 'screen'
         };
-        const { host } = hostWith(PROFILES, { terminals: () => terminals }, { devFolder: '/work/builds' });
+        const { host } = hostWith(PROFILES, { machine: machineWith({ terminals }) }, { devFolder: '/work/builds' });
         const start = { projectId: 'project-1', profile: 'build-shell' };
 
-        await expect(host.openTerminal('acme.builds', start)).rejects.toMatchObject({ code: 'permission-denied' });
-        await expect(host.openTerminal('acme.builds', { ...start, profile: 'another', picked: true })).rejects.toMatchObject({ code: 'not-found' });
-        await expect(host.writeTerminal('acme.builds', 'terminal-1', 'ls\n')).rejects.toMatchObject({ code: 'permission-denied' });
-        expect(await host.openTerminal('acme.builds', { ...start, picked: true })).toEqual({ nodeId: 'terminal-1' });
+        await expect(host.calls.openTerminal('acme.builds', start)).rejects.toMatchObject({ code: 'permission-denied' });
+        await expect(host.calls.openTerminal('acme.builds', { ...start, profile: 'another', picked: true })).rejects.toMatchObject({ code: 'not-found' });
+        await expect(host.calls.writeTerminal('acme.builds', 'terminal-1', 'ls\n')).rejects.toMatchObject({ code: 'permission-denied' });
+        expect(await host.calls.openTerminal('acme.builds', { ...start, picked: true })).toEqual({ nodeId: 'terminal-1' });
         expect(opened).toEqual([{ id: 'acme.builds', ...start, picked: true }]);
         expect(typed).toEqual([]);
     });
@@ -555,25 +557,27 @@ describe('ExtensionHost', () => {
                 return 'v2';
             },
             find: async () => ({ paths: ['a.ts'], truncated: false })
-        } as unknown as ExtensionFilesPort;
-        const reads = hostWith({ permissions: { 'files.read': 'Reads' } }, { projectFiles: () => port });
-        const writes = hostWith({ permissions: { 'files.write': 'Writes' } }, { projectFiles: () => port });
-        const write = { projectId: 'project-1', path: 'notes.md', text: 'Mine', version: 'v1' };
+        };
+        const reads = hostWith({ permissions: { 'files.read': 'Reads' } }, { machine: machineWith({ files: port }) });
+        const writes = hostWith({ permissions: { 'files.write': 'Writes' } }, { machine: machineWith({ files: port }) });
+        const read = { projectId: 'project-1', call: 'files.readText', args: ['notes.md', { version: true }] };
+        const find = { projectId: 'project-1', call: 'files.find', args: [{ extensions: ['ts'] }] };
+        const write = { projectId: 'project-1', call: 'files.write', args: ['notes.md', 'Mine', { version: 'v1' }] };
 
-        expect(await reads.host.readFile('acme.builds', 'project-1', 'notes.md')).toEqual({ text: 'Hi', version: 'v1' });
-        expect(await reads.host.findFiles('acme.builds', 'project-1', { extensions: ['.ts'] })).toEqual({ paths: ['a.ts'], truncated: false });
-        await expect(reads.host.writeFile('acme.builds', write)).rejects.toMatchObject({ code: 'permission-denied' });
-        await expect(writes.host.readFile('acme.builds', 'project-1', 'notes.md')).rejects.toMatchObject({ code: 'permission-denied' });
-        expect(await writes.host.writeFile('acme.builds', write)).toEqual({ version: 'v2' });
+        expect(await reads.host.calls.callFor('acme.builds', read)).toEqual({ text: 'Hi', version: 'v1' });
+        expect(await reads.host.calls.callFor('acme.builds', find)).toEqual({ paths: ['a.ts'], truncated: false });
+        await expect(reads.host.calls.callFor('acme.builds', write)).rejects.toMatchObject({ code: 'permission-denied' });
+        await expect(writes.host.calls.callFor('acme.builds', read)).rejects.toMatchObject({ code: 'permission-denied' });
+        expect(await writes.host.calls.callFor('acme.builds', write)).toBe('v2');
         expect(written).toEqual([['project-1', 'notes.md', 'Mine', 'v1']]);
     });
 
     test('holds a request a client names an extension in to what its manifest asks, and one it does not know to nothing', async () => {
         const { host } = hostWith({ permissions: { 'chats.read': 'Reads' } });
 
-        expect(await host.requirePermission('acme.builds', 'chats.read')).toBeUndefined();
-        await expect(host.requirePermission('acme.builds', 'agents.run')).rejects.toMatchObject({ code: 'permission-denied' });
-        await expect(host.requirePermission('acme.other', 'chats.read')).rejects.toMatchObject({ code: 'permission-denied' });
+        expect(await host.calls.requirePermission('acme.builds', 'chats.read')).toBeUndefined();
+        await expect(host.calls.requirePermission('acme.builds', 'agents.run')).rejects.toMatchObject({ code: 'permission-denied' });
+        await expect(host.calls.requirePermission('acme.other', 'chats.read')).rejects.toMatchObject({ code: 'permission-denied' });
     });
 
     test('a line on stdout that is no message neither stops the machine nor the extension', async () => {

@@ -97,7 +97,10 @@ export async function wireDaemon({ runtime, launcher, seams, shutdown }: WireInp
     seams.redactions.secret(machine.access.localSecret);
     const stores = provide('stores', await loadAgentStores(home, seams.clock));
     stores.lifecycle.on('placed', (projectId, ids) => extensions.terminals.places(projectId, ids));
-    stores.lifecycle.on('closed', (nodeId) => extensions.chatChanges.forget(nodeId));
+    stores.lifecycle.on('closed', (nodeId) => {
+        extensions.chatChanges.forget(nodeId);
+        extensions.events.forget(nodeId);
+    });
     const computer = provide('computer', createComputer(runtime, stores.computerStore, stores.lifecycle, later));
     const stats = provide('stats', await wireUsageStats(home, identity, machine.auth, launcher));
     const providers = provide('providers', await wireProviders(config, () => computer.start(), stats.flush, seams));
@@ -113,7 +116,7 @@ export async function wireDaemon({ runtime, launcher, seams, shutdown }: WireInp
     const remote = provide('remote', await wireRemote({ home, identity, machine, outbox: stores.outbox, later }));
     const work = provide('work', wireAgentWork({ home, identity, stores, agents, projects: projects.store, remote, providers, seams, later }));
     const launches = provide('launches', wireLaunches({ home, stores, agents, work, projects: projects.store, sources: extensions.launchSources, later }));
-    launches.runner.observe((status) => extensions.host.forwardEvent('launch.status', status));
+    launches.runner.observe((status) => extensions.events.launchStatus(status));
     const secrets = provide('secrets', wireSecrets({ home, stores, agents, launches, seams }));
     const routines = provide('routines', await wireRoutines({ home, machineId: identity.id, stores, agents, projects, launches, artifacts }));
     // Before the socket answers, so an agent whose project nobody opened since the restart still reads its links.
@@ -205,9 +208,12 @@ export async function wireDaemon({ runtime, launcher, seams, shutdown }: WireInp
             extensions.chatChanges.heard(event.payload);
         }
 
-        extensions.host.forwardEvent(event.event, event.payload);
+        extensions.events.chatEvent(event);
     });
-    sessions.observe((event) => extensions.host.forwardEvent(event.event, event.payload));
+    sessions.observe((event) => extensions.events.sessionEvent(event));
+    projects.store.index.onViews = (projectId, before, after) => extensions.events.viewsChanged(projectId, before, after);
+    artifacts.store.onPublished = (published) => extensions.events.artifactPublished(published);
+    routines.runs.onEnded = (run) => extensions.events.routineEnded(run);
     chats.observe((event) => agents.proposals.observe(event));
     chats.observe((event) => tunnels.proposals.observe(event));
     chats.observe((event) => git.mergeProposals.observe(event));

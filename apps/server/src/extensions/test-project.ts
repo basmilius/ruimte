@@ -1,0 +1,629 @@
+/*
+ * The project a test runs against, in memory: its views, nodes, lines, chats, terminals and files. `createTestHost` and
+ * `createTestServer` both stand on it, so a call of `ProjectApi` answers alike on either (`test-project-calls.ts`).
+ */
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { EXTENSION_FIND_DEFAULT_LIMIT, extensionCallPermission, extensionProjectPath, missingPermissionMessage } from '@ruimte/contracts/extension-client';
+import { extensionValueFromJson, extensionValueToJson } from '@ruimte/contracts/extension-project-calls';
+import { allowsProposed, extensionRunRefusal } from '@ruimte/contracts/extension-providers';
+import { CANVAS_GRID, DEFAULT_TITLES, groupFrame, NODE_SIZE } from '@ruimte/contracts/node-defaults';
+import type * as PublicClient from '../../../../packages/extension/client';
+import type * as PublicTesting from '../../../../packages/extension/testing';
+import { findsFile, isClosedToExtensions } from './file-rules.ts';
+import { permissionsOf } from './policy.ts';
+
+type ErrorCode = PublicClient.ExtensionErrorCode;
+type NodeInfo = PublicClient.NodeInfo;
+type Options = Pick<PublicTesting.TestHostOptions, 'manifest' | 'provenance' | 'project' | 'files'>;
+
+/* Ends a call with a Result of this code, as a refusal of the host or the machine does. */
+export class Refused extends Error {
+    readonly code: ErrorCode;
+
+    constructor(code: ErrorCode, message: string) {
+        super(message);
+        this.code = code;
+    }
+}
+
+export interface HostNode {
+    id: string;
+    kind: string;
+    title: string;
+    text: string;
+    color: PublicClient.NodeColor | null;
+    bounds: { x: number; y: number; width: number; height: number };
+    viewId: string;
+    groupId: string | null;
+    hidden: boolean;
+    agent?: Partial<PublicClient.AgentInfo>;
+    subagents?: PublicTesting.TestSubagent[];
+    path?: string;
+    url?: string;
+    extension?: { id: string; type: string };
+    data?: unknown;
+    dataVersion?: number;
+}
+
+const NOTE = { width: 320, height: 200 };
+// A node of the extension's own without a `size`, as the client host makes it.
+export const NEW_NODE = { width: 420, height: 300 };
+const BESIDE_GAP = 240;
+// The kinds a line runs both ways between, as `isAgentKind` of the client's canvas reads them.
+const AGENT_KINDS = new Set(['terminal', 'chat', 'design']);
+
+type Bounds = HostNode['bounds'];
+
+function snapped(value: number): number {
+    return Math.round(value / CANVAS_GRID) * CANVAS_GRID;
+}
+
+/* The size a new node of a built-in kind takes, as a person's click makes it. */
+export function sizeOfKind(kind: string): { width: number; height: number } {
+    const size = (NODE_SIZE as Partial<Record<string, { w: number; h: number }>>)[kind];
+
+    return size === undefined ? NEW_NODE : { width: size.w, height: size.h };
+}
+
+/* A chat the machine runs, on a canvas or in a view of its own, which `chats.read` and `useChat` find either way. */
+export interface HostChat {
+    id: string;
+    title: string;
+    text: string;
+    provider: string;
+    status: PublicClient.AgentStatus;
+}
+
+/*
+ * The agent in a node or view of this kind, as the client host reads it: a chat or a design always has one, a terminal only
+ * once a test says its CLI runs there, since a shell running anything else is no agent.
+ */
+export function agentIn(kind: string, agent: Partial<PublicClient.AgentInfo> | undefined): PublicClient.AgentInfo | undefined {
+    if (kind !== 'chat' && kind !== 'design' && (kind !== 'terminal' || agent === undefined)) {
+        return undefined;
+    }
+
+    // As in the client, no CLI is known until a test says which one reported.
+    return { provider: null, account: null, status: 'idle', activity: null, snoozed: false, cwd: null, branch: null, worktree: null, ...agent };
+}
+
+/* As it crosses to the machine and back, bytes included, so a value JSON cannot carry fails here and not only in Ruimte. */
+export function wire<Value>(value: unknown): Value {
+    return value === undefined ? (undefined as Value) : (extensionValueFromJson(JSON.parse(JSON.stringify(extensionValueToJson(value)))) as Value);
+}
+
+export type TestManifest = NonNullable<Options['manifest']> & { api?: number | string };
+
+function manifestIn(folder: string): TestManifest {
+    try {
+        return JSON.parse(readFileSync(join(folder, 'manifest.json'), 'utf8')) as TestManifest;
+    } catch {
+        return {};
+    }
+}
+
+export function errorText(e: unknown): string {
+    return e instanceof Error ? e.message : String(e);
+}
+
+/* Where a new node goes: its canvas, and the point it is centered on. */
+export interface Place {
+    viewId: string;
+    at: { x: number; y: number };
+}
+
+export interface DefinedNode {
+    title: string;
+    size: { width: number; height: number };
+    data: unknown;
+    dataVersion?: number | undefined;
+}
+
+export abstract class TestProject {
+    readonly id: string;
+    readonly name: string;
+    readonly manifest: TestManifest & { id: string };
+    readonly permissions: ReadonlySet<string>;
+    readonly proposedAllowed: boolean;
+    // Why Ruimte would not run this extension at all, such as a proposed part in one a person installed.
+    readonly notLoaded: string | null;
+    readonly project: { id: string; name: string; folder: string | null } | null;
+    readonly views: { id: string; kind: string; name: string }[];
+    readonly nodes = new Map<string, HostNode>();
+    readonly chats = new Map<string, HostChat>();
+    readonly edges: { from: string; to: string }[] = [];
+    readonly createdIds: string[] = [];
+    readonly notes: string[] = [];
+    readonly terminals: PublicTesting.TestTerminal[] = [];
+    // The files by their path in the project folder, or null for a test that gave none, where only its answers have any.
+    readonly files: Record<string, string | Uint8Array> | null;
+    readonly logs: string[] = [];
+    abstract readonly answers: object;
+
+    private readonly watches = new Set<{ key: string; changed(paths: string[]): void }>();
+    private readonly fileVersions = new Map<string, number>();
+    private nextId = 1;
+
+    constructor(options: Options, folder: string, defaults: { id: string; name: string; folder: string; view: string }) {
+        const manifest = { ...manifestIn(folder), ...options.manifest };
+        // An author's own run is a dev link, where a proposed part works; a test names `installed` to see what a person gets.
+        const provenance = options.provenance ?? 'dev-link';
+
+        this.id = manifest.id ?? 'test.extension';
+        this.name = manifest.name ?? this.id;
+        this.manifest = { ...manifest, id: this.id };
+        this.permissions = permissionsOf(manifest);
+        this.proposedAllowed = allowsProposed(provenance);
+        this.notLoaded = extensionRunRefusal(this.manifest, provenance);
+        this.files = options.files === undefined ? null : { ...options.files };
+        this.project =
+            options.project === null
+                ? null
+                : {
+                      id: options.project?.id ?? defaults.id,
+                      name: options.project?.name ?? defaults.name,
+                      folder: options.project?.folder === undefined ? defaults.folder : options.project.folder
+                  };
+        this.views =
+            options.project === null
+                ? []
+                : (options.project?.views ?? [{ id: defaults.view, kind: 'canvas', name: 'Canvas' }]).map((view) => ({
+                      id: view.id,
+                      kind: view.kind ?? 'canvas',
+                      name: view.name ?? ''
+                  }));
+
+        for (const given of options.project?.nodes ?? []) {
+            this.seedNode(given);
+        }
+
+        // Once every node is there, so a line to one seeded later is drawn too.
+        for (const given of options.project?.nodes ?? []) {
+            for (const to of given.linkedTo ?? []) {
+                this.addEdge(given.id, to);
+            }
+        }
+    }
+
+    protected seedNode(node: PublicTesting.TestNode): void {
+        this.nodes.set(node.id, {
+            id: node.id,
+            kind: node.extension === undefined ? (node.kind ?? 'note') : 'extension',
+            title: node.title ?? '',
+            text: node.text ?? '',
+            color: node.color ?? null,
+            bounds: node.bounds ?? { ...NOTE, x: 0, y: 0 },
+            viewId: node.view ?? this.views[0]?.id ?? '',
+            groupId: null,
+            hidden: node.hidden === true,
+            ...(node.agent === undefined ? {} : { agent: node.agent }),
+            ...(node.subagents === undefined ? {} : { subagents: node.subagents }),
+            ...(node.path === undefined ? {} : { path: node.path }),
+            ...(node.url === undefined ? {} : { url: node.url }),
+            ...(node.extension === undefined
+                ? {}
+                : { extension: { id: this.id, type: node.extension.type }, data: wire(node.extension.data === undefined ? {} : node.extension.data) }),
+            ...(node.extension?.dataVersion === undefined ? {} : { dataVersion: node.extension.dataVersion })
+        });
+
+        if (node.kind === 'chat') {
+            this.chats.set(node.id, {
+                id: node.id,
+                title: node.title ?? '',
+                text: node.text ?? '',
+                provider: node.agent?.provider ?? 'claude',
+                status: node.agent?.status ?? 'idle'
+            });
+        }
+    }
+
+    /* Something of the project is another than it was, for what draws it. */
+    changed(): void {}
+
+    /* An event of `ProjectEvents`, to whoever follows it on this side. */
+    abstract deliver(name: string, payload: object): void;
+
+    /* The canvas a new node goes on when the call names none: the one in front in a client, the project's first on the machine. */
+    abstract canvasInFrontOrNull(): string | null;
+
+    /* The canvas `arrange` and `group` work on. */
+    abstract canvasOfNodes(ids: readonly string[]): string;
+
+    /* Whether a node tells its agent, which only a client knows. */
+    protected abstract readonly tellsAgent: boolean;
+
+    /* What a new node of the extension's own starts with, which only a client reads from its `defineNode`. */
+    definedNode(type: string): DefinedNode {
+        return { title: type, size: NEW_NODE, data: null };
+    }
+
+    /* Where a chat or a terminal stands that a call opens, or null for a view of its own. */
+    agentPlace({ near, view }: PublicClient.NodePlace): Place | null {
+        return near?.[0] === undefined && view === undefined ? null : this.placeOf({ near, view });
+    }
+
+    /* What a terminal profile starts, asked of `server/` where a test runs it. */
+    async spawnOf(_profile: string, _cwd: string | undefined): Promise<PublicTesting.TestTerminal['spawn']> {
+        return undefined;
+    }
+
+    /* A canvas a call made, which a client opens as a person's own new one. */
+    madeCanvas(_id: string): void {}
+
+    /* A node a call made, which a person's own click would leave selected. */
+    protected made(_id: string): void {}
+
+    /* Counts a message to a chat, or refuses one past the limit. */
+    countSend(_chatId: string): void {}
+
+    /* Why a call is refused before it starts, as the client host asks it first. */
+    permitCall(what: string): void {
+        const permission = extensionCallPermission(what);
+
+        if (permission !== null) {
+            this.permit(permission);
+        }
+    }
+
+    /* How a refusal names the extension: a window by its name, the machine by its id. */
+    protected refusedAs(): string {
+        return this.name;
+    }
+
+    permit(permission: string): void {
+        if (!this.permissions.has(permission)) {
+            throw new Refused('permission-denied', missingPermissionMessage(this.refusedAs(), permission));
+        }
+    }
+
+    projectId(): string {
+        if (this.project === null) {
+            throw new Refused('no-project', 'This needs an open project');
+        }
+
+        return this.project.id;
+    }
+
+    inProject(path: string): string {
+        const folder = this.project?.folder;
+
+        if (folder === null || folder === undefined) {
+            throw new Refused('no-project', 'This needs a project with a folder');
+        }
+
+        const full = extensionProjectPath(folder, path);
+
+        if (full === null) {
+            throw new Refused('outside-project', `${path} is outside the project folder`);
+        }
+
+        return full;
+    }
+
+    /* A path a read, a watch, an open or a file node may name: inside the project folder and outside `.git` and `.ruimte`, as the machine holds it. */
+    readableInProject(path: string): string {
+        const full = this.inProject(path);
+
+        if (isClosedToExtensions(this.keyOf(path))) {
+            throw new Refused('refused', `${path} is the state of a repository or of Ruimte, which no extension reads or writes`);
+        }
+
+        return full;
+    }
+
+    /* The key in `files` of a path that names something in the project folder. */
+    keyOf(path: string): string {
+        return this.inProject(path)
+            .slice(this.project?.folder?.length ?? 0)
+            .replace(/^[\\/]+/, '')
+            .replaceAll('\\', '/');
+    }
+
+    /* Starts at 1 for a file the test gave, and moves with every write, also one that removed the file. */
+    versionOf(key: string): string {
+        return String(this.fileVersions.get(key) ?? 1);
+    }
+
+    fileAt(path: string): { contents: string | Uint8Array; version: string } {
+        const key = this.keyOf(path);
+        const contents = this.files !== null && Object.hasOwn(this.files, key) ? this.files[key] : undefined;
+
+        if (contents === undefined) {
+            throw new Refused('not-found', `No file ${path} in the project`);
+        }
+
+        return { contents, version: this.versionOf(key) };
+    }
+
+    listFolder(path: string): PublicClient.FileEntry[] {
+        const key = this.keyOf(path);
+        const under = key === '' ? '' : `${key}/`;
+        const names = new Map<string, PublicClient.FileEntry['kind']>();
+
+        for (const file of Object.keys(this.files ?? {})) {
+            if (file.startsWith(under)) {
+                const [name, ...deeper] = file.slice(under.length).split('/') as [string, ...string[]];
+
+                names.set(name, deeper.length === 0 ? 'file' : 'directory');
+            }
+        }
+
+        return [...names]
+            .sort(([left, leftKind], [right, rightKind]) => (leftKind === rightKind ? left.localeCompare(right) : leftKind === 'directory' ? -1 : 1))
+            .map(([name, kind]) => ({ path: `${this.project?.folder ?? ''}/${under}${name}`, name, kind }));
+    }
+
+    findFiles({ folder = '.', globs, extensions, limit = EXTENSION_FIND_DEFAULT_LIMIT }: PublicClient.FindFiles): PublicClient.FoundFiles {
+        const matched = Object.keys(this.files ?? {})
+            .filter(findsFile({ folder: this.keyOf(folder), globs, extensions }))
+            .sort();
+
+        return { paths: matched.slice(0, limit), truncated: matched.length > limit };
+    }
+
+    /* Follows a file or a folder, called back with the paths in the project that changed under it. */
+    watchFiles(path: string, changed: (paths: string[]) => void): () => void {
+        this.readableInProject(path);
+
+        const watch = { key: this.keyOf(path), changed };
+
+        this.watches.add(watch);
+
+        return () => {
+            this.watches.delete(watch);
+        };
+    }
+
+    /* A file that changed, by its path in the project, told to every watch of it or of a folder above it. */
+    changeFile(path: string): void {
+        const key = this.keyOf(path);
+
+        for (const watch of [...this.watches]) {
+            if (watch.key === '' || watch.key === key || key.startsWith(`${watch.key}/`)) {
+                watch.changed([key]);
+            }
+        }
+    }
+
+    /* Puts a file in the project, or removes it with null, and answers the version it is now. */
+    writeFile(path: string, contents: string | Uint8Array | null): string {
+        const key = this.keyOf(path);
+
+        if (this.files === null) {
+            throw new Error('This test gave the project no files');
+        }
+
+        if (contents === null) {
+            delete this.files[key];
+        } else {
+            this.files[key] = contents;
+        }
+
+        this.fileVersions.set(key, Number(this.versionOf(key)) + 1);
+        this.changeFile(path);
+
+        return this.versionOf(key);
+    }
+
+    nodeOnCanvas(node: { id: string }): HostNode {
+        const found = this.nodes.get(node.id);
+
+        if (found === undefined) {
+            throw new Refused('not-found', `No node ${node.id} on a canvas of this project`);
+        }
+
+        return found;
+    }
+
+    /* The canvas in front, for what needs one. */
+    canvasInFront(): string {
+        const viewId = this.canvasInFrontOrNull();
+
+        if (viewId === null) {
+            throw new Refused('no-canvas', 'This needs a canvas in front');
+        }
+
+        return viewId;
+    }
+
+    /* Where a new node goes: right of the first of `near` on its canvas, as a person would drag it, or on `view`, or on the canvas in front. */
+    placeOf({ near, view }: PublicClient.NodePlace = {}): Place {
+        if (near?.[0] !== undefined) {
+            const { bounds, viewId } = this.nodeOnCanvas(near[0]);
+
+            if (view !== undefined && view.id !== viewId) {
+                throw new Refused('not-found', `No node ${near[0].id} on a canvas of this project`);
+            }
+
+            return { viewId, at: { x: bounds.x + bounds.width + BESIDE_GAP, y: bounds.y + bounds.height / 2 } };
+        }
+
+        if (view !== undefined && !this.views.some((each) => each.id === view.id && each.kind === 'canvas')) {
+            throw new Refused('no-canvas', `${view.id} is no canvas of this project`);
+        }
+
+        return { viewId: view?.id ?? this.canvasInFront(), at: { x: 0, y: 0 } };
+    }
+
+    /*
+     * A new node as the client's canvas adds one: centered on its place and on the grid, the size of its kind and the title
+     * of its kind unless it has one.
+     */
+    addNode(kind: string, { viewId, at }: Place, details: Partial<HostNode>, size: { width: number; height: number } = sizeOfKind(kind)): { id: string } {
+        const bounds = { x: snapped(at.x - size.width / 2), y: snapped(at.y - size.height / 2), ...size };
+
+        return this.placeNode(kind, viewId, bounds, { title: (DEFAULT_TITLES as Partial<Record<string, string>>)[kind] ?? '', ...details });
+    }
+
+    private placeNode(kind: string, viewId: string, bounds: Bounds, details: Partial<HostNode>): { id: string } {
+        let id = `${kind}-${this.nextId}`;
+
+        while (this.nodes.has(id) || this.views.some((view) => view.id === id) || this.terminals.some((terminal) => terminal.id === id)) {
+            this.nextId += 1;
+            id = `${kind}-${this.nextId}`;
+        }
+
+        this.nextId += 1;
+        this.nodes.set(id, { id, kind, title: '', text: '', color: null, bounds, viewId, groupId: null, hidden: false, ...details });
+        this.createdIds.push(id);
+        this.changed();
+        this.deliver('node.added', { node: this.info(id) });
+        this.made(id);
+
+        return { id };
+    }
+
+    /*
+     * A group around these nodes of one canvas, as a person's grouping draws it: groups and nodes elsewhere stay
+     * out, the frame is the shared one, and the group is what is selected after. Null when none of them is there.
+     */
+    addGroup(ids: readonly string[], viewId: string): { id: string } | null {
+        const members = ids.flatMap((id) => {
+            const node = this.nodes.get(id);
+
+            return node === undefined || node.viewId !== viewId || node.kind === 'group' ? [] : [node];
+        });
+        const frame = groupFrame(members.map(({ bounds }) => ({ x: bounds.x, y: bounds.y, w: bounds.width, h: bounds.height })));
+
+        if (frame === null) {
+            return null;
+        }
+
+        const group = this.placeNode('group', viewId, { x: frame.x, y: frame.y, width: frame.w, height: frame.h }, { title: DEFAULT_TITLES.group });
+
+        for (const member of members) {
+            this.changeNode(member.id, { groupId: group.id });
+        }
+
+        return group;
+    }
+
+    /* A chat in a view of its own. A hidden one no list of views shows, as the machine keeps one an extension draws. */
+    addChatView(title: string, provider: string, hidden = false): { id: string } {
+        const view = hidden ? { id: `chat-${this.chats.size + 1}` } : this.addView('chat', title);
+
+        this.chats.set(view.id, { id: view.id, title, text: '', provider, status: 'running' });
+
+        return view;
+    }
+
+    addView(kind: string, name: string): { id: string } {
+        let count = this.views.length + 1;
+
+        while (this.views.some((view) => view.id === `view-${count}`)) {
+            count += 1;
+        }
+
+        const id = `view-${count}`;
+
+        this.views.push({ id, kind, name });
+        this.changed();
+        this.deliver('view.added', { view: { id, kind, name } });
+
+        return { id };
+    }
+
+    changeNode(id: string, change: Partial<HostNode>): void {
+        const node = this.nodes.get(id);
+
+        if (node !== undefined) {
+            Object.assign(node, change);
+            this.changed();
+            this.deliver('node.changed', { node: this.info(id) });
+        }
+    }
+
+    /*
+     * A line as the client's canvas draws one: between two nodes of one canvas, never from a node to itself or twice, and
+     * both ways between two agents, since a line lets only its head read its tail.
+     */
+    addEdge(from: string, to: string): void {
+        const start = this.nodes.get(from);
+        const end = this.nodes.get(to);
+
+        if (start === undefined || end === undefined || start.viewId !== end.viewId) {
+            return;
+        }
+
+        const draw = (tail: string, head: string): void => {
+            if (tail !== head && !this.edges.some((edge) => edge.from === tail && edge.to === head)) {
+                this.edges.push({ from: tail, to: head });
+            }
+        };
+
+        draw(from, to);
+
+        if (AGENT_KINDS.has(start.kind) && AGENT_KINDS.has(end.kind)) {
+            draw(to, from);
+        }
+    }
+
+    /* What the client host says of a node that is not on the canvas it reads. */
+    unknownNode(id: string, viewId: string): NodeInfo {
+        return {
+            id,
+            kind: 'unknown',
+            title: '',
+            color: null,
+            bounds: { x: 0, y: 0, width: 0, height: 0 },
+            groupId: null,
+            hidden: false,
+            viewId,
+            machine: null,
+            linkedTo: []
+        };
+    }
+
+    /*
+     * A readable copy, as the client host hands out: an extension never holds the host's own node, and reads its agent
+     * only with `agents.status`.
+     */
+    info(id: string): NodeInfo {
+        const node = this.nodes.get(id);
+
+        if (node === undefined) {
+            return this.unknownNode(id, this.canvasInFrontOrNull() ?? '');
+        }
+
+        const agent = this.tellsAgent && this.permissions.has('agents.status') ? this.nodeAgent(id) : undefined;
+
+        return {
+            id,
+            kind: node.kind,
+            title: node.title,
+            color: node.color,
+            bounds: { ...node.bounds },
+            groupId: node.groupId,
+            hidden: node.hidden,
+            viewId: node.viewId,
+            machine: null,
+            // Once each, also where a pair of lines runs both ways between two agents.
+            linkedTo: [...new Set(this.edges.flatMap((edge) => (edge.from === id ? [edge.to] : edge.to === id ? [edge.from] : [])))],
+            ...(agent === undefined ? {} : { agent }),
+            ...(node.path === undefined ? {} : { path: node.path }),
+            ...(node.url === undefined ? {} : { url: node.url }),
+            ...(node.extension === undefined ? {} : { extension: { ...node.extension } })
+        };
+    }
+
+    /* What the canvases of the project show of what the extension did, for a test to read. */
+    canvasShown(): Pick<PublicTesting.TestHost['canvas'], 'nodes' | 'notes' | 'links'> {
+        return {
+            nodes: () => [...this.nodes.keys()].map((id) => this.info(id)),
+            notes: () =>
+                this.notes.flatMap((id) => {
+                    const note = this.nodes.get(id);
+
+                    return note === undefined ? [] : [{ id, title: note.title, text: note.text, color: note.color }];
+                }),
+            links: () => this.edges.map((edge) => ({ ...edge }))
+        };
+    }
+
+    nodeAgent(id: string): PublicClient.AgentInfo | undefined {
+        const node = this.nodes.get(id);
+
+        return node === undefined ? undefined : agentIn(node.kind, node.agent);
+    }
+}

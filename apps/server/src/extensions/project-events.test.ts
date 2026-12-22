@@ -1,0 +1,185 @@
+import { describe, expect, test } from 'bun:test';
+import { ProjectViewSchema, type ChatInfo, type ExtensionProjectEvent, type LaunchStatus, type ProjectView, type RoutineRun } from '@ruimte/contracts';
+import type { SessionEvent, SessionSink } from '../wire.ts';
+import { ExtensionProjectEvents } from './project-events.ts';
+import { ExtensionRefusal } from './refusal.ts';
+
+/* The events of a machine with two projects open, what `server/` was told of them and what the client `phone` was sent. */
+function eventsOf({ follows = [], refused = [] }: { follows?: ExtensionProjectEvent[]; refused?: string[] } = {}) {
+    const told: { name: string; payload: unknown }[] = [];
+    const sent: unknown[] = [];
+    const watched: string[] = [];
+    let git: SessionSink = () => undefined;
+    const events = new ExtensionProjectEvents({
+        host: {
+            follows: (name) => (follows as string[]).includes(name),
+            forwardEvent: (name, payload) => void told.push({ name, payload }),
+            calls: {
+                requirePermission: async (_id: string, permission: string) => {
+                    if (refused.includes(permission)) {
+                        throw new ExtensionRefusal('permission-denied', permission);
+                    }
+                }
+            } as never
+        },
+        projectOfNode: (nodeId) => (nodeId === 'elsewhere' ? null : 'p1'),
+        folderOf: (projectId) => `/work/${projectId}`,
+        openProjects: () => ['p1', 'p2'],
+        git: () => ({
+            subscribe: (_clientId: string, sink: SessionSink) => {
+                git = sink;
+
+                return () => undefined;
+            },
+            watch: async (_clientId: string, folder: string) => {
+                watched.push(folder);
+
+                return null as never;
+            },
+            unwatch: (_clientId: string, folder: string) => void watched.splice(watched.indexOf(folder), 1)
+        })
+    });
+
+    events.subscribe('phone', (event) => void sent.push(event.payload));
+
+    return { events, told, sent, refused, watched, git: (event: SessionEvent) => git(event) };
+}
+
+function chat(event: object, seq?: number): SessionEvent {
+    return { event: 'chat.event', payload: { chatId: 'chat-1', ...(seq === undefined ? {} : { seq }), event } } as unknown as SessionEvent;
+}
+
+function info(status: string, activeTurnId: string | null): object {
+    return { type: 'info', info: { status, activeTurnId, requests: [] } as unknown as ChatInfo };
+}
+
+function canvas(nodes: object[], name = 'Main'): ProjectView {
+    return ProjectViewSchema.parse({ id: 'view-1', kind: 'canvas', name, nodes, texts: [], edges: [] });
+}
+
+const NOTE = { kind: 'note', id: 'note-1', title: 'Note', x: 0, y: 0, w: 200, h: 100, body: 'Secret plans' };
+const PROJECT = { id: 'p1' };
+
+describe('what an extension hears of a project', () => {
+    test('is what changed in a chat and under which seq, never what was said, and nothing the log did not number', () => {
+        const { events, told } = eventsOf();
+        const message = { id: 'item-1', type: 'message', text: 'Secret plans' };
+
+        events.chatEvent(chat({ type: 'item', item: message }, 4));
+        events.chatEvent(chat({ type: 'delta', itemId: 'item-1', text: 'More' }, 5));
+        events.chatEvent(chat({ type: 'item', item: message }));
+
+        expect(told).toEqual([
+            { name: 'chat.event', payload: { project: PROJECT, chat: { id: 'chat-1' }, seq: 4, change: 'item', item: 'item-1' } },
+            { name: 'chat.event', payload: { project: PROJECT, chat: { id: 'chat-1' }, seq: 5, change: 'text', item: 'item-1' } }
+        ]);
+    });
+
+    test('is the end of a turn once, and the status of an agent only when the word changes', () => {
+        const { events, told } = eventsOf();
+
+        events.chatEvent(chat(info('running', 'turn-1')));
+        events.chatEvent(chat(info('running', 'turn-1')));
+        events.chatEvent(chat(info('idle', null)));
+        events.chatEvent(chat(info('idle', null)));
+
+        expect(told).toEqual([
+            { name: 'agent.status', payload: { project: PROJECT, node: { id: 'chat-1' }, status: 'running' } },
+            { name: 'agent.status', payload: { project: PROJECT, node: { id: 'chat-1' }, status: 'idle' } },
+            { name: 'chat.turnFinished', payload: { project: PROJECT, chat: { id: 'chat-1' } } }
+        ]);
+    });
+
+    test('is a launch by its id and state, without the session it runs in or where, and a routine only once it ended', () => {
+        const { events, told } = eventsOf();
+
+        events.launchStatus({
+            projectId: 'p1',
+            launchId: 'dev',
+            sessionId: 'launch-1',
+            state: 'exited',
+            exitCode: 1,
+            worktree: '/work/tree'
+        } as unknown as LaunchStatus);
+        events.routineEnded({ projectId: 'p1', routineId: 'nightly', runId: 'run-1', state: 'running' } as unknown as RoutineRun);
+        events.routineEnded({ projectId: 'p1', routineId: 'nightly', runId: 'run-1', state: 'failed' } as unknown as RoutineRun);
+
+        expect(told).toEqual([
+            { name: 'launch.status', payload: { project: PROJECT, launch: { id: 'dev' }, state: 'exited', exitCode: 1 } },
+            { name: 'routine.finished', payload: { project: PROJECT, routine: { id: 'nightly' }, runId: 'run-1', state: 'failed' } }
+        ]);
+    });
+
+    test('is each node and view that came, changed or went, without the text of a note', () => {
+        const { events, told } = eventsOf({ follows: ['node.added'] });
+
+        events.viewsChanged('p1', [], [canvas([NOTE])]);
+        events.viewsChanged('p1', [canvas([NOTE])], [canvas([{ ...NOTE, title: 'New' }], 'Renamed')]);
+        events.viewsChanged('p1', [canvas([NOTE])], [canvas([NOTE])]);
+        events.viewsChanged('p1', [canvas([NOTE])], []);
+
+        expect(told.map(({ name }) => name)).toEqual(['view.added', 'node.added', 'view.changed', 'node.changed', 'node.removed', 'view.removed']);
+        expect(JSON.stringify(told)).not.toContain('Secret plans');
+    });
+
+    test('is nothing of a chat that is in no project', () => {
+        const { events, told } = eventsOf();
+
+        events.chatEvent({
+            event: 'chat.event',
+            payload: { chatId: 'elsewhere', seq: 1, event: { type: 'item', item: { id: 'item-1' } } }
+        } as unknown as SessionEvent);
+
+        expect(told).toEqual([]);
+    });
+});
+
+describe('a client that follows an event', () => {
+    const watch = { id: 'acme.builds', projectId: 'p1', event: 'launch.status' } as const;
+    const launch = (projectId: string) => ({ projectId, launchId: 'dev', state: 'running', exitCode: null }) as unknown as LaunchStatus;
+
+    test('hears it of that project alone, until it stops', async () => {
+        const { events, sent } = eventsOf();
+
+        await events.watch('phone', watch);
+        events.launchStatus(launch('p1'));
+        events.launchStatus(launch('p2'));
+        events.unwatch('phone', watch);
+        events.launchStatus(launch('p1'));
+
+        expect(sent).toEqual([
+            { id: 'acme.builds', projectId: 'p1', name: 'launch.status', payload: { launch: { id: 'dev' }, state: 'running', exitCode: null } }
+        ]);
+    });
+
+    test('is refused without the permission, and hears no more once the extension lost it', async () => {
+        const { events, sent, refused } = eventsOf();
+
+        await events.watch('phone', watch);
+        refused.push('launches.read');
+        await events.extensionChanged('acme.builds');
+        events.launchStatus(launch('p1'));
+
+        expect(sent).toEqual([]);
+        await expect(events.watch('phone', watch)).rejects.toMatchObject({ code: 'permission-denied' });
+    });
+});
+
+describe('git.changed', () => {
+    test('watches the repository of a project only while someone follows it there, and names paths in the project', async () => {
+        const { events, sent, watched, git } = eventsOf();
+        const watch = { id: 'acme.builds', projectId: 'p1', event: 'git.changed' } as const;
+
+        await events.watch('phone', watch);
+
+        expect(watched).toEqual(['/work/p1']);
+
+        git({ event: 'git.changed', payload: { cwd: '/work/p1', changedPaths: ['/work/p1/src/a.ts', '/work/outside.ts'] } } as unknown as SessionEvent);
+
+        expect(sent).toEqual([{ id: 'acme.builds', projectId: 'p1', name: 'git.changed', payload: { paths: ['src/a.ts'] } }]);
+
+        events.unwatch('phone', watch);
+
+        expect(watched).toEqual([]);
+    });
+});

@@ -1,0 +1,152 @@
+import { z } from 'zod';
+import { EXTENSION_ACTION_INPUTS } from './extension-actions.ts';
+import { EXTENSION_FIND_MAX_LIMIT, fileExtensionsProblem, isUint8Array, EXTENSION_TERMINAL_TEXT_MAX, writeBytesProblem } from './extension-client.ts';
+import { ExtensionFileProblemsSchema, ExtensionProblemSchema } from './extension-problems.ts';
+import { extensionCallAction, type ExtensionActionCall, type ExtensionServerProjectCall } from './extension-project-calls.ts';
+import { NODE_ACCENT_NAMES } from './node-accents.ts';
+
+/*
+ * The arguments of each call of `ProjectApi`, held the same by the machine and by both test hosts, so a wrong one throws the
+ * same way wherever an extension runs. A call that is one of the machine's actions is not here: the schema of that action
+ * (`EXTENSION_ACTION_INPUTS`) holds it.
+ */
+const RefSchema = z.object({ id: z.string().min(1) });
+const path = z.string().min(1);
+const name = z.string().trim().min(1).max(200);
+const at = z.number().finite();
+const size = z.number().finite().positive();
+const place = { near: z.array(RefSchema).optional(), view: RefSchema.optional() };
+const dataVersion = z.number().int().positive().optional();
+const mode = z.enum(['supervised', 'auto-accept-edits', 'auto', 'full-access']);
+const runOptions = z.object({ context: z.array(z.string()).optional(), provider: z.string().min(1).optional() });
+const versioned = z.object({ version: z.boolean().optional() });
+const repository = path.optional();
+// The same ids a manifest lists under `provides`.
+const provided = z.string().regex(/^[a-z0-9][a-z0-9-]{0,63}$/);
+
+const INPUTS: Readonly<Record<Exclude<ExtensionServerProjectCall, ExtensionActionCall>, z.ZodTuple>> = {
+    'files.readText': z.tuple([path, versioned.optional()]),
+    'files.readBytes': z.tuple([path, versioned.optional()]),
+    'files.write': z.tuple([path, z.string(), z.object({ version: z.string().min(1).optional() }).optional()]),
+    // `writeBytesProblem` holds the bytes and the options, in words the author reads.
+    'files.writeBytes': z.tuple([path, z.custom<Uint8Array>(isUint8Array), z.unknown().optional()]),
+    'files.list': z.tuple([path]),
+    'files.find': z.tuple([
+        z
+            .object({
+                folder: path.optional(),
+                globs: z.array(z.string().min(1).max(512)).max(50).optional(),
+                extensions: z.array(z.string().min(1).max(64)).max(50).optional(),
+                limit: z.number().int().positive().max(EXTENSION_FIND_MAX_LIMIT).optional()
+            })
+            .optional()
+    ]),
+    'files.watch': z.tuple([path, z.unknown().optional()]),
+    'git.status': z.tuple([z.object({ repository }).optional()]),
+    'git.diff': z.tuple([path, z.object({ repository, staged: z.boolean().optional() }).optional()]),
+    'git.log': z.tuple([z.object({ repository, limit: z.number().int().positive().max(1000).optional() }).optional()]),
+    'canvas.nodes': z.tuple([z.object({ view: RefSchema.optional() }).optional()]),
+    'canvas.ownNodes': z.tuple([z.object({ type: z.string().min(1).optional() }).optional()]),
+    'canvas.createNote': z.tuple([
+        z.string(),
+        z.object({ ...place, title: z.string().max(200).optional(), color: z.enum(NODE_ACCENT_NAMES).optional() }).optional()
+    ]),
+    'canvas.createFile': z.tuple([path, z.object(place).optional()]),
+    'canvas.createBrowser': z.tuple([z.string().min(1), z.object(place).optional()]),
+    'canvas.createNode': z.tuple([
+        z.string().min(1),
+        z.object({ ...place, title: z.string().max(200).optional(), data: z.unknown().optional(), dataVersion }).optional()
+    ]),
+    'canvas.update': z.tuple([
+        RefSchema,
+        z.object({
+            title: name.optional(),
+            x: at.optional(),
+            y: at.optional(),
+            width: size.optional(),
+            height: size.optional(),
+            data: z.unknown().optional(),
+            dataVersion
+        })
+    ]),
+    'canvas.writeNote': z.tuple([RefSchema, z.string()]),
+    'canvas.arrange': z.tuple([z.array(RefSchema), z.enum(['row', 'column', 'grid'])]),
+    'canvas.group': z.tuple([z.array(RefSchema)]),
+    'canvas.link': z.tuple([RefSchema, RefSchema]),
+    'canvas.unlink': z.tuple([RefSchema, RefSchema]),
+    'views.createCanvas': z.tuple([name]),
+    'views.rename': z.tuple([RefSchema, name]),
+    'chats.list': z.tuple([]),
+    'chats.read': z.tuple([RefSchema, z.object({ since: z.number().int().nonnegative().optional() }).optional()]),
+    'chats.send': z.tuple([RefSchema, z.string().min(1)]),
+    'agents.run': z.tuple([z.string().min(1), runOptions.optional()]),
+    'agents.start': z.tuple([
+        z
+            .object({
+                ...place,
+                prompt: z.string().optional(),
+                provider: z.string().min(1).optional(),
+                title: z.string().max(200).optional(),
+                mode: mode.optional(),
+                folder: path.optional(),
+                hidden: z.boolean().optional()
+            })
+            .optional()
+    ]),
+    'terminals.read': z.tuple([RefSchema]),
+    'terminals.open': z.tuple([z.object({ near: place.near, profile: provided.optional(), title: name.optional(), cwd: path.optional() }).optional()]),
+    'terminals.write': z.tuple([RefSchema, z.string().min(1).max(EXTENSION_TERMINAL_TEXT_MAX)]),
+    'database.connections': z.tuple([]),
+    'database.query': z.tuple([RefSchema, z.string().min(1)]),
+    'context.read': z.tuple([z.object({ nodes: z.array(RefSchema).max(100).optional(), view: RefSchema.optional() })]),
+    // Without a bound: a linter that finds too much made no mistake in its call, so the machine answers `limit`.
+    'problems.report': z.tuple([provided, z.array(ExtensionFileProblemsSchema.extend({ problems: z.array(ExtensionProblemSchema) }))]),
+    'problems.clear': z.tuple([provided])
+};
+
+/* What the schema says in fewer words than the author needs. */
+function problemOf(call: string, args: readonly unknown[]): string | null {
+    if (call === 'files.writeBytes') {
+        return writeBytesProblem(args[1], args[2]);
+    }
+
+    const { extensions } = (call === 'files.find' ? (args[0] as { extensions?: unknown } | undefined) : undefined) ?? {};
+
+    return extensions === undefined ? null : fileExtensionsProblem(call, extensions);
+}
+
+/*
+ * The arguments of a call as the machine takes them, or why it takes others: the extension's mistake, which it hears as a throw.
+ * One more argument than the call has is dropped, as JavaScript does.
+ */
+export function parseExtensionProjectArgs(
+    call: ExtensionServerProjectCall,
+    args: readonly unknown[]
+): { ok: true; args: unknown[] } | { ok: false; message: string } {
+    const mapped = extensionCallAction(call, args);
+
+    if (mapped !== null) {
+        const parsed = EXTENSION_ACTION_INPUTS[mapped.action].safeParse(mapped.input);
+
+        return parsed.success ? { ok: true, args: [...args] } : { ok: false, message: wrongArgument(call, parsed.error) };
+    }
+
+    const problem = problemOf(call, args);
+
+    if (problem !== null) {
+        return { ok: false, message: problem };
+    }
+
+    const schema = INPUTS[call as keyof typeof INPUTS];
+    const parsed = schema.safeParse(args.slice(0, schema.def.items.length));
+
+    return parsed.success ? { ok: true, args: parsed.data as unknown[] } : { ok: false, message: wrongArgument(call, parsed.error) };
+}
+
+function wrongArgument(call: string, error: z.ZodError): string {
+    const issue = error.issues[0];
+    // The first step names the argument by its place, which says less than what it holds.
+    const where = issue?.path.slice(1).join('.') ?? '';
+
+    return `${call} takes another argument: ${where === '' ? '' : `${where}: `}${issue?.message ?? 'invalid'}`;
+}

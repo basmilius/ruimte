@@ -81,18 +81,21 @@ interface DeclaredCall {
 }
 
 /*
- * The calls an `.d.ts` of `@ruimte/extension` declares: the members of its `export const area: {` objects and, when asked,
- * its `export function`s, each with the permission its doc comment names. A doc on the object covers its members.
+ * The calls an `.d.ts` of `@ruimte/extension` declares: the members of its `export const area: {` objects and of the areas of
+ * `ProjectApi`, and when asked its `export function`s, each with the permission its doc comment names. A doc on the object covers its members.
  */
-function declaredCalls(module: 'client' | 'server', options: { functions: boolean }): DeclaredCall[] {
+function declaredCalls(module: 'client' | 'server' | 'project', options: { functions: boolean }): DeclaredCall[] {
     const calls: DeclaredCall[] = [];
+    const declarations = readFileSync(join(import.meta.dir, '../../extension', `${module}.d.ts`), 'utf8');
+    // The areas `ProjectApi` and `ServerProjectApi` name, by the interface that holds the calls of each.
+    const areas = new Map([...declarations.matchAll(/^ {4}(\w+): (Project\w+);$/gm)].map((match) => [match[2] as string, match[1] as string]));
     let area: { name: string; documented: string | null } | null = null;
     // An object within an area, such as `computer` of `storage`.
     let inner: string | null = null;
     let doc = '';
     let inDoc = false;
 
-    for (const line of readFileSync(join(import.meta.dir, '../../extension', `${module}.d.ts`), 'utf8').split('\n')) {
+    for (const line of declarations.split('\n')) {
         const trimmed = line.trim();
 
         if (inDoc || trimmed.startsWith('/**')) {
@@ -103,18 +106,18 @@ function declaredCalls(module: 'client' | 'server', options: { functions: boolea
 
         const documented = /Needs (?:the permission )?`([\w.]+)`/.exec(doc)?.[1] ?? null;
         const objectDocumented = /Needs the permission `([\w.]+)`/.exec(doc)?.[1] ?? null;
-        const open = /^export const (\w+): \{$/.exec(line);
+        const open = areas.get(/^export interface (\w+) \{$/.exec(line)?.[1] ?? '') ?? /^export const (\w+): (?:\w+ & )?\{$/.exec(line)?.[1];
         doc = '';
 
         const openInner = area !== null && inner === null ? /^ {4}(\w+): \{$/.exec(line) : null;
 
-        if (open !== null) {
-            area = { name: open[1] as string, documented: objectDocumented };
+        if (open !== undefined) {
+            area = { name: open, documented: objectDocumented };
         } else if (openInner !== null) {
             inner = openInner[1] as string;
         } else if (inner !== null && line === '    };') {
             inner = null;
-        } else if (line === '};') {
+        } else if (line === '};' || line === '}') {
             area = null;
         } else if (area !== null) {
             const member = (inner === null ? /^ {4}(\w+)[(<]/ : /^ {8}(\w+)[(<]/).exec(line)?.[1];
@@ -146,8 +149,9 @@ describe('the extensions a call takes', () => {
 });
 
 describe('the permission of each call', () => {
-    const client = declaredCalls('client', { functions: true });
-    const server = declaredCalls('server', { functions: true });
+    const project = declaredCalls('project', { functions: true });
+    const client = [...declaredCalls('client', { functions: true }), ...project];
+    const server = [...declaredCalls('server', { functions: true }), ...project];
     const members = (calls: DeclaredCall[]) => calls.filter((entry) => entry.call.includes('.')).map((entry) => entry.call);
     const guarded = [...Object.keys(EXTENSION_CLIENT_PERMISSIONS), ...Object.keys(EXTENSION_SERVER_PERMISSIONS)];
 

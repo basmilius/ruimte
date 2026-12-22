@@ -1,34 +1,29 @@
 import { useChats } from '@adecore/agents-react/state';
-import { extensionChatOf, extensionTerminalStatus, type ExtensionAgentStatus } from '@ruimte/contracts';
+import { EXTENSION_MACHINE_EVENTS, extensionChatOf, extensionTerminalStatus } from '@ruimte/contracts';
 import type { StoreApi } from 'zustand';
-import { nodeInfoOf, type NodeInfo } from '@/extensions/slots';
+import { onMachineEvent, type MachineEvent } from '@/extensions/machine-events';
+import { followProjectNodes } from '@/extensions/project-nodes';
+import { nodeInfoOf } from '@/extensions/slots';
 import { defaultCanvases, focusedCanvas, type CanvasState } from '@/state/canvas';
 import { useDocument } from '@/state/document';
 import { splitKey } from '@/state/keys';
 import { endpointOfNodeId } from '@/state/node-endpoint';
 import { shownFolderOf, useProject } from '@/state/project';
 import { useSessions } from '@/state/sessions';
+import type { ClientEvents } from '../../../../packages/extension/client';
 
-export interface ClientEvents {
-    'node.added': { node: NodeInfo };
-    'node.removed': { node: { id: string } };
-    'node.changed': { node: NodeInfo };
-    'selection.changed': { nodes: NodeInfo[] };
-    'view.changed': { view: { id: string } | null };
-    'project.opened': { project: { id: string; name: string; folder: string | null } };
-    'agent.status': { node: { id: string }; status: ExtensionAgentStatus };
-    'chat.turnFinished': { chat: { id: string } };
-}
+/* The events this window sees itself; the rest only the machine knows the moment of. */
+export type WindowEvents = Omit<ClientEvents, MachineEvent>;
 
 type Listener = (event: never) => void;
 
 const listeners = new Map<string, Set<Listener>>();
 
 // Each listener on its own: one that throws would otherwise end the store's notification, and every one after it hears nothing.
-function emit<Name extends keyof ClientEvents>(name: Name, event: ClientEvents[Name]): void {
+function emit<Name extends keyof WindowEvents>(name: Name, event: WindowEvents[Name]): void {
     for (const listener of listeners.get(name) ?? []) {
         try {
-            (listener as (event: ClientEvents[Name]) => void)(event);
+            (listener as (event: WindowEvents[Name]) => void)(event);
         } catch (e) {
             console.error(`A listener of ${name} failed`, e);
         }
@@ -70,28 +65,11 @@ function start(): void {
             if (state.selection !== previous.selection) {
                 emit('selection.changed', { nodes: state.selection.map(nodeInfoOf) });
             }
-
-            if (state.nodes === previous.nodes) {
-                return;
-            }
-
-            for (const id of Object.keys(state.nodes)) {
-                if (previous.nodes[id] === undefined) {
-                    emit('node.added', { node: nodeInfoOf(id) });
-                } else if (previous.nodes[id] !== state.nodes[id]) {
-                    emit('node.changed', { node: nodeInfoOf(id) });
-                }
-            }
-
-            for (const id of Object.keys(previous.nodes)) {
-                if (state.nodes[id] === undefined) {
-                    emit('node.removed', { node: { id } });
-                }
-            }
         });
     };
 
     followCanvas();
+    followProjectNodes(emit);
     /*
      * The registry, not `activeViewId`: the document names the new view before the registry moves its focus there,
      * and a reload makes a new editor for a view whose id stays.
@@ -99,11 +77,19 @@ function start(): void {
     defaultCanvases.subscribeShape(followCanvas);
     useDocument.subscribe((state, previous) => {
         if (state.activeViewId !== previous.activeViewId) {
-            emit('view.changed', { view: state.activeViewId === null ? null : { id: state.activeViewId } });
+            emit('view.opened', { view: state.activeViewId === null ? null : { id: state.activeViewId } });
         }
     });
     useProject.subscribe((state, previous) => {
-        if (state.current?.projectId !== previous.current?.projectId && state.current) {
+        if (state.current?.projectId === previous.current?.projectId) {
+            return;
+        }
+
+        if (previous.current !== null) {
+            emit('project.closed', { project: { id: previous.current.projectId } });
+        }
+
+        if (state.current !== null) {
             emit('project.opened', { project: { id: state.current.projectId, name: state.current.name, folder: shownFolderOf(state.current) } });
         }
     });
@@ -142,7 +128,17 @@ function start(): void {
     });
 }
 
-export function onClientEvent<Name extends keyof ClientEvents>(name: Name, listener: (event: ClientEvents[Name]) => void): () => void {
+/* Follows an event of the window for an extension, from this window or from the machine of the project in front. */
+export function onExtensionEvent<Name extends keyof ClientEvents>(id: string, name: Name, listener: (event: ClientEvents[Name]) => void): () => void {
+    // Told apart here once, which the types of a name out of either list cannot follow.
+    return isMachineEvent(name) ? onMachineEvent(id, name, listener as never) : onClientEvent(name as keyof WindowEvents, listener as never);
+}
+
+function isMachineEvent(name: string): name is MachineEvent {
+    return (EXTENSION_MACHINE_EVENTS as readonly string[]).includes(name);
+}
+
+export function onClientEvent<Name extends keyof WindowEvents>(name: Name, listener: (event: WindowEvents[Name]) => void): () => void {
     start();
 
     const group = listeners.get(name) ?? new Set<Listener>();

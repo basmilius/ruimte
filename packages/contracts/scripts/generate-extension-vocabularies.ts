@@ -1,14 +1,14 @@
 /*
  * Writes the closed vocabularies of `@ruimte/extension` that the host needs at runtime, from the `.d.ts` an author reads:
  * the error codes a call can answer, the places a slot can go and the components of `ui`. The `.d.ts` keeps the types and the prose, so it is the
- * source and the host's lists follow it. `--check` fails on a stale file, and when the two `.d.ts` files name other codes.
+ * source and the host's lists follow it. `--check` fails on a stale file.
  */
 import { readFile, writeFile } from 'node:fs/promises';
 import { join, relative } from 'node:path';
 
 const ROOT = join(import.meta.dir, '..', '..', '..');
 const CLIENT = join(ROOT, 'packages', 'extension', 'client.d.ts');
-const SERVER = join(ROOT, 'packages', 'extension', 'server.d.ts');
+const PROJECT = join(ROOT, 'packages', 'extension', 'project.d.ts');
 const UI = join(ROOT, 'packages', 'extension', 'ui.d.ts');
 const OUTPUT = join(ROOT, 'packages', 'contracts', 'src', 'extension-vocabularies.generated.ts');
 const PRINT_WIDTH = 160;
@@ -59,7 +59,7 @@ function list(name: string, items: readonly string[]): string {
 
 export function render(errorCodes: readonly string[], slotNames: readonly string[], uiNames: readonly string[]): string {
     return [
-        '// Generated from packages/extension/client.d.ts and ui.d.ts by packages/contracts/scripts/generate-extension-vocabularies.ts. Do not edit.',
+        '// Generated from packages/extension/client.d.ts, project.d.ts and ui.d.ts by packages/contracts/scripts/generate-extension-vocabularies.ts. Do not edit.',
         '',
         '/* Why a call of an extension came back without its answer, the `ExtensionErrorCode` of `@ruimte/extension`. */',
         list('EXTENSION_ERROR_CODES', errorCodes),
@@ -75,13 +75,7 @@ export function render(errorCodes: readonly string[], slotNames: readonly string
 
 if (import.meta.main) {
     const client = await readFile(CLIENT, 'utf8');
-    const server = await readFile(SERVER, 'utf8');
-    const errorCodes = errorCodesOf(client);
-
-    if (errorCodesOf(server).join() !== errorCodes.join()) {
-        throw new Error('ExtensionErrorCode differs between packages/extension/client.d.ts and server.d.ts. Make them the same.');
-    }
-
+    const errorCodes = errorCodesOf(await readFile(PROJECT, 'utf8'));
     const contents = render(errorCodes, slotNamesOf(client), uiNamesOf(await readFile(UI, 'utf8')));
 
     if (!process.argv.includes('--check')) {

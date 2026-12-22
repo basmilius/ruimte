@@ -8,33 +8,17 @@ import {
     allowsProposed,
     ANSWER_TIMEOUT_MS,
     EXTENSION_API_VERSION,
-    EXTENSION_PROBLEM_FILES,
-    EXTENSION_PROBLEMS_PER_FILE,
-    EXTENSION_TERMINAL_TEXT_MAX,
-    ExtensionProblemsClearSchema,
-    ExtensionProblemsReportSchema,
-    ExtensionProvidedIdSchema,
     providedIds,
-    extensionChatFor,
     extensionRunRefusal,
     extensionPointOf,
     extensionPointRefusal,
     wireManifest,
-    ExtensionFileFindPayloadSchema,
-    ExtensionFileWritePayloadSchema,
-    type ExtensionActionName,
-    type ExtensionChatSummary,
-    type ExtensionFileFindOptions,
-    type ExtensionFileFindResult,
-    type ExtensionFileProblems,
-    type ExtensionFileReadResult,
     type ExtensionInfo,
     type ExtensionManifest,
     type ExtensionStatus,
     type ExtensionComposerCommand,
     type ExtensionComposerReference,
-    type ExtensionTerminalProfile,
-    type RuntimeMode
+    type ExtensionTerminalProfile
 } from '@ruimte/contracts';
 import { z } from 'zod';
 import { bestEffort } from '../best-effort.ts';
@@ -42,6 +26,7 @@ import { ClientSinks } from '../client-sinks.ts';
 import { errorText } from '../error-text.ts';
 import { bunRuntime } from '../language/runtime.ts';
 import type { SessionSink } from '../wire.ts';
+import type { ExtensionGrant, ProjectCallMachine, ServerCaller } from './calls/call.ts';
 import { clientFilesOf } from './client-files.ts';
 import {
     agentProviderDescribed,
@@ -62,19 +47,8 @@ import {
 } from './descriptions.ts';
 // Bun hands over the file's text, so a compiled daemon carries it.
 import runtimeSource from './generated/server-runtime.js' with { type: 'text' };
-import {
-    actionRefusal,
-    askRefusal,
-    eventPayload,
-    eventRefusal,
-    missingPermission,
-    permissionsOf,
-    problemSourceRefusal,
-    SendLimit,
-    startsWithMachine,
-    terminalProfileRefusal,
-    type Refusal
-} from './policy.ts';
+import { askRefusal, eventRefusal, missingPermission, permissionsOf, startsWithMachine, terminalProfileRefusal } from './policy.ts';
+import { ExtensionProjectCalls, refuse } from './project-calls.ts';
 import { extensionProvenance } from './provenance.ts';
 import { ExtensionRefusal, extensionFailureOf } from './refusal.ts';
 import { ownValue, parseKeyValues } from './server-api.ts';
@@ -83,12 +57,6 @@ import { isDamaged, manifestOfPack, type DamagedExtension, type ExtensionStore, 
 const MAX_CRASHES = 3;
 const KILL_AFTER_MS = 5_000;
 const RUNTIME_FILE = 'runtime.js';
-
-function refuse(refusal: Refusal | null): void {
-    if (refusal !== null) {
-        throw new ExtensionRefusal(refusal.code, refusal.message);
-    }
-}
 
 // Why an ask stopped when the extension let go of it, apart from a stop of the process, which still says why in the log.
 const ABANDONED = new Error('The extension let go of the ask');
@@ -143,12 +111,6 @@ function damagedInfo({ id, error }: DamagedExtension): ExtensionInfo {
         status: 'disabled',
         error
     };
-}
-
-function tooManyProblems(file: unknown): boolean {
-    const problems = (file as { problems?: unknown } | null)?.problems;
-
-    return Array.isArray(problems) && problems.length > EXTENSION_PROBLEMS_PER_FILE;
 }
 
 function stopped(): ExtensionRefusal {
@@ -235,124 +197,14 @@ export interface MachineSourceListing {
     candidates: MachineCandidateDescription[];
 }
 
-const FileReadAskSchema = z.tuple([z.string().min(1), z.string().min(1)]);
-const FileWatchAskSchema = z.tuple([z.string().min(1), z.string().min(1), z.number().int().positive()]);
-const FileWriteAskSchema = ExtensionFileWritePayloadSchema.omit({ id: true });
-// Bytes cross to `server/` as JSON too, so in base64; a client sends them over `fs.writeBytesStart`.
-const FileWriteBytesAskSchema = FileWriteAskSchema.omit({ text: true }).extend({ data: z.base64(), replace: z.boolean().optional() });
-const FileFindAskSchema = ExtensionFileFindPayloadSchema.omit({ id: true });
-const NodesAskSchema = z.union([z.tuple([z.string().min(1)]), z.tuple([z.string().min(1), z.string().min(1)])]);
-const NodeUpdateAskSchema = z.tuple([
-    z.string().min(1),
-    z.string().min(1),
-    z.object({ title: z.string().min(1).max(200).optional(), data: z.unknown().optional(), dataVersion: z.number().int().positive().optional() })
-]);
-
-/* The nodes of an extension's own kinds on the canvases of a project, open in a window or not. */
-export interface ExtensionNodesPort {
-    list(extensionId: string, projectId: string, type: string | undefined): Promise<unknown>;
-    update(
-        extensionId: string,
-        projectId: string,
-        nodeId: string,
-        patch: { title?: string | undefined; data?: unknown; dataVersion?: number | undefined }
-    ): Promise<void>;
-}
-
-type ExtensionFileWrite = z.infer<typeof FileWriteAskSchema>;
-
-/* The files of a project, as far as an extension reads and writes them: inside its folder only. */
-export interface ExtensionFilesPort {
-    readText(projectId: string, path: string): Promise<{ text: string; version: string }>;
-    readBytes(projectId: string, path: string): Promise<{ bytes: Uint8Array; version: string }>;
-    /* What a path of the project is, judged as a read judges it, without reading it. */
-    check(projectId: string, path: string): Promise<'file' | 'directory' | 'missing'>;
-    /* Over a file that is there too. Answers the version it wrote; with `version`, refused as `stale` once the file is another. */
-    writeText(projectId: string, path: string, text: string, version?: string): Promise<string>;
-    /* A file that is there is `exists`, unless `replace` or its `version` swaps it. */
-    writeBytes(projectId: string, path: string, bytes: Uint8Array, options: { replace?: boolean | undefined; version?: string | undefined }): Promise<string>;
-    list(projectId: string, folder: string): Promise<unknown>;
-    find(projectId: string, options: ExtensionFileFindOptions): Promise<ExtensionFileFindResult>;
-    /* Follows a file or folder for one extension under a number of its own, until `unwatch` or `unwatchAll`. Null paths: it could not name them. */
-    watch(extensionId: string, watch: number, projectId: string, path: string, changed: (paths: string[] | null) => void): Promise<void>;
-    unwatch(extensionId: string, watch: number): void;
-    unwatchAll(extensionId: string): void;
-}
-
-/* Where the problems of an extension's sources go: beside what the language servers report. */
-export interface ExtensionProblemsPort {
-    report(source: { extension: string; id: string; title: string }, projectId: string, files: readonly ExtensionFileProblems[]): Promise<void>;
-    clear(extension: string, source: string, projectId: string): void;
-    /* Everything an extension said, in every project. */
-    drop(extension: string): void;
-}
-
-const TerminalOpenAskSchema = z.object({
-    projectId: z.string().min(1),
-    profile: ExtensionProvidedIdSchema.optional(),
-    title: z.string().min(1).max(200).optional(),
-    cwd: z.string().min(1).optional(),
-    beside: z.string().min(1).optional()
-});
-const TerminalWriteAskSchema = z.tuple([z.string().min(1), z.string().min(1).max(EXTENSION_TERMINAL_TEXT_MAX)]);
-
-interface ExtensionTerminalStart {
-    projectId: string;
-    profile?: string | undefined;
-    picked?: boolean | undefined;
-    title?: string | undefined;
-    cwd?: string | undefined;
-    viewId?: string | undefined;
-    beside?: string | undefined;
-    at?: { x: number; y: number } | undefined;
-}
-
-/* The terminals of the machine, as far as an extension reaches them. */
-export interface ExtensionTerminalPort {
-    // `check` throws once the extension was turned off, changed or removed since it was granted.
-    open(extensionId: string, start: ExtensionTerminalStart, check: () => void): Promise<{ nodeId: string }>;
-    /* Types into a terminal, or refuses with what the machine itself keeps of who opened it. */
-    write(extensionId: string, nodeId: string, text: string): Promise<void>;
-    read(nodeId: string): Promise<string>;
-}
-
-/* What an extension may do as the store held it once no change of what runs was under way. */
-interface Grant {
-    permissions: ReadonlySet<string>;
-    // Null for an extension that is gone.
-    manifest: ExtensionManifest | null;
-    proposedAllowed: boolean;
-    // Throws once a change of what runs came after the grant, for a side effect that follows an await of its own.
-    check(): void;
-}
-
-/* What `server/` may ask the daemon, each behind the permission of the same name. */
-export type ExtensionAsks = Readonly<Record<string, (...args: never[]) => Promise<unknown>>>;
-
-interface ExtensionChatStart {
-    projectId: string;
-    // Where the chat works instead: the project the machine knows in this folder, which then wins over `projectId`.
-    folder?: string | undefined;
-    // A chat the extension draws itself with `Chat`: never on a canvas, and a view the sidebar does not list.
-    hidden?: boolean | undefined;
-    viewId?: string | undefined;
-    beside?: string | undefined;
-    provider?: string | undefined;
-    title?: string | undefined;
-    prompt?: string | undefined;
-    mode?: RuntimeMode | undefined;
-}
-
 export interface ExtensionHostOptions {
     store: ExtensionStore;
-    asks?: () => ExtensionAsks;
-    // `check` throws once the extension was turned off, changed or removed since it was granted, so call it after every await before the chat starts.
-    startChat?: (extensionId: string, start: ExtensionChatStart, check: () => void) => Promise<{ nodeId: string }>;
-    runAction?: (extensionId: string, projectId: string, action: ExtensionActionName, input: unknown) => Promise<unknown>;
-    terminals?: () => ExtensionTerminalPort;
-    projectFiles?: () => ExtensionFilesPort;
-    nodes?: () => ExtensionNodesPort;
-    problems?: () => ExtensionProblemsPort;
+    // What the calls of `ProjectApi` reach of this machine; without it each of them answers `unavailable`.
+    machine?: ProjectCallMachine;
+    // Where Ruimte for Linux of this version comes from, for `machine.linuxRuntime`.
+    linuxRuntime?: (arch: unknown) => Promise<unknown>;
+    // The events a process follows changed, so what the machine watches for them may as well.
+    followed?: () => void;
     // A project of this machine as an extension reads it, for the tool an agent calls there; null for one it does not know.
     projectOf?: (projectId: string) => Promise<ExtensionProject | null>;
     // The projects a client has open now, which a process that starts to follow `project.opened` hears first.
@@ -382,6 +234,11 @@ export interface ExtensionHostFiles {
     write(file: string, text: string, mode?: number): Promise<void>;
     rename(from: string, to: string): Promise<void>;
     append(file: string, text: string | Uint8Array): Promise<void>;
+}
+
+/* What an author calls the ask by: a call of a project by its own name, which crosses as an argument. */
+function askName({ method, args }: { method: string; args: readonly unknown[] }): string {
+    return method === 'project' && typeof args[1] === 'string' ? args[1] : method;
 }
 
 const NODE_FILES: ExtensionHostFiles = {
@@ -417,12 +274,17 @@ export class ExtensionHost {
 
     private readonly options: ExtensionHostOptions;
     private readonly files: ExtensionHostFiles;
-    private readonly sends: SendLimit;
+    /* The calls of `ProjectApi`, for a client and for `server/`. */
+    readonly calls: ExtensionProjectCalls;
 
     constructor(options: ExtensionHostOptions) {
         this.options = options;
         this.files = options.files ?? NODE_FILES;
-        this.sends = new SendLimit(() => (options.now ?? Date.now)());
+        this.calls = new ExtensionProjectCalls({
+            machine: options.machine ?? null,
+            grantOf: (id) => this.grantedTo(id),
+            now: () => (options.now ?? Date.now)()
+        });
     }
 
     subscribe(clientId: string, sink: SessionSink): () => void {
@@ -526,20 +388,24 @@ export class ExtensionHost {
         return this.send(running, { type: 'nodeContext', node, data }, `${id} context`);
     }
 
-    /* Hands a machine event to every running extension that asked for it, as much of it as `ServerEvents` says. */
+    /* Hands an event to every running extension that follows it, whose permission was checked when it asked to. */
     forwardEvent(name: string, payload: unknown): void {
         const listeners = [...this.running.values()].filter((running) => running.subscriptions.has(name));
-        const heard = listeners.length === 0 ? null : eventPayload(name, payload);
 
-        if (heard === null) {
+        if (listeners.length === 0) {
             return;
         }
 
-        const line = `${JSON.stringify({ type: 'event', name, payload: heard })}\n`;
+        const line = `${JSON.stringify({ type: 'event', name, payload })}\n`;
 
         for (const running of listeners) {
             running.child.stdin.write(line);
         }
+    }
+
+    /* Whether a running extension follows an event, for one the machine only watches while someone does. */
+    follows(name: string): boolean {
+        return [...this.running.values()].some((running) => running.subscriptions.has(name));
     }
 
     setEnabled(id: string, enabled: boolean): Promise<void> {
@@ -903,13 +769,14 @@ export class ExtensionHost {
         this.running.delete(id);
         this.forgetTools(id);
         this.forgetHeld(id);
+        this.options.followed?.();
         this.failPending(running, stopped());
     }
 
     /* What the machine held for a process that is gone: the files it followed and the problems it reported. */
     private forgetHeld(id: string): void {
-        this.options.projectFiles?.().unwatchAll(id);
-        this.options.problems?.().drop(id);
+        this.options.machine?.files().unwatchAll(id);
+        this.options.machine?.problems().drop(id);
     }
 
     private async runningFor(id: string): Promise<Running> {
@@ -1129,7 +996,7 @@ export class ExtensionHost {
                     const { code, message: reason } = extensionFailureOf(e);
 
                     // A refusal answers as a Result, so the terminal of `extension dev` is where a person still sees it.
-                    void bestEffort('files.append', this.files.append(this.options.store.logFile(id), `${message.method} answered ${code}: ${reason}\n`));
+                    void bestEffort('files.append', this.files.append(this.options.store.logFile(id), `${askName(message)} answered ${code}: ${reason}\n`));
                     running.child.stdin.write(`${JSON.stringify({ type: 'answer', id: message.id, error: reason, code })}\n`);
                 }
             );
@@ -1233,11 +1100,7 @@ export class ExtensionHost {
         }
 
         for (const project of projects) {
-            const heard = eventPayload('project.opened', { project });
-
-            if (heard !== null) {
-                running.child.stdin.write(`${JSON.stringify({ type: 'event', name: 'project.opened', payload: heard })}\n`);
-            }
+            running.child.stdin.write(`${JSON.stringify({ type: 'event', name: 'project.opened', payload: { project } })}\n`);
         }
     }
 
@@ -1248,6 +1111,7 @@ export class ExtensionHost {
             const first = !running.subscriptions.has(name);
 
             running.subscriptions.add(name);
+            this.options.followed?.();
 
             if (first && name === 'project.opened') {
                 void this.tellOpenProjects(id, running);
@@ -1762,88 +1626,13 @@ export class ExtensionHost {
         return described.data;
     }
 
-    /* A terminal for a client: one its extension opens, or with `picked` one whose profile a person chose from a menu. */
-    async openTerminal(id: string, start: ExtensionTerminalStart): Promise<{ nodeId: string }> {
-        return this.openTerminalWith(id, await this.grantedTo(id), start);
-    }
-
-    private async openTerminalWith(id: string, grant: Grant, start: ExtensionTerminalStart): Promise<{ nodeId: string }> {
-        // A person's own pick asks nothing of the extension but the profile itself.
-        if (start.picked !== true) {
-            refuse(missingPermission(id, 'terminals.control', grant.permissions));
-        }
-
-        if (start.profile !== undefined) {
-            if (grant.manifest === null) {
-                throw new ExtensionRefusal('not-found', `No extension ${id} on this machine`);
-            }
-
-            refuse(terminalProfileRefusal(grant.manifest, start.profile, grant.proposedAllowed));
-        } else if (start.picked === true) {
-            throw new ExtensionRefusal('invalid-input', 'A person picks a profile, so the terminal names one');
-        }
-
-        return this.terminalPort().open(id, start, grant.check);
-    }
-
-    /* Typed only into a terminal this extension opened, which the port decides on the machine's own record. */
-    async writeTerminal(id: string, nodeId: string, text: string): Promise<void> {
-        return this.writeTerminalWith(id, await this.grantedTo(id), nodeId, text);
-    }
-
-    private async writeTerminalWith(id: string, grant: Grant, nodeId: string, text: string): Promise<void> {
-        refuse(missingPermission(id, 'terminals.control', grant.permissions));
-        await this.terminalPort().write(id, nodeId, text);
-    }
-
-    private terminalPort(): ExtensionTerminalPort {
-        const port = this.options.terminals?.();
-
-        if (port === undefined) {
-            throw new ExtensionRefusal('unavailable', 'This machine opens no terminals for an extension');
-        }
-
-        return port;
-    }
-
-    /* Whoever asks, client or `server/`: a chat the person sees, behind the same permission. */
-    async startAgent(id: string, start: ExtensionChatStart): Promise<{ nodeId: string }> {
-        return this.startChatWith(id, await this.grantedTo(id), start);
-    }
-
-    private async startChatWith(id: string, grant: Grant, start: ExtensionChatStart): Promise<{ nodeId: string }> {
-        refuse(missingPermission(id, 'agents.start', grant.permissions));
-
-        if (this.options.startChat === undefined) {
-            throw new ExtensionRefusal('unavailable', 'This machine does not start chats for an extension');
-        }
-
-        return this.options.startChat(id, start, grant.check);
-    }
-
-    /* An action of the machine, within the list and the manifest. Both checked here, so the client's own check is only a courtesy. */
-    async runAction(id: string, projectId: string, action: string, input: unknown): Promise<unknown> {
-        return this.runActionWith(id, await this.grantedTo(id), projectId, action, input);
-    }
-
-    private async runActionWith(id: string, grant: Grant, projectId: string, action: string, input: unknown): Promise<unknown> {
-        refuse(actionRefusal(id, action, grant.permissions));
-
-        if (this.options.runAction === undefined) {
-            throw new ExtensionRefusal('unavailable', 'This machine does not run actions for an extension');
-        }
-
-        // `actionRefusal` let through only a name of `EXTENSION_ACTIONS`.
-        return this.options.runAction(id, projectId, action as ExtensionActionName, input);
-    }
-
     /*
      * What the manifest asks for as it is stored once no change of what runs is under way, so an update that drops a
      * permission takes it away at once, and nothing for one that is turned off. A store read that a change came between
      * is read again, as `runningFor` does. With `running`, also nothing once that process is no longer the one that runs:
      * an ask that came in before a turn off is not answered after it.
      */
-    private async grantedTo(id: string, running?: Running): Promise<Grant> {
+    private async grantedTo(id: string, running?: Running): Promise<ExtensionGrant> {
         await this.lifecycles.get(id);
 
         const generation = this.generations.get(id);
@@ -1898,7 +1687,7 @@ export class ExtensionHost {
     private async answerAsk(id: string, running: Running, method: string, args: unknown[], signal: AbortSignal): Promise<unknown> {
         const grant = await this.grantedTo(id, running);
 
-        refuse(askRefusal(id, method, args, grant.permissions));
+        refuse(askRefusal(id, method, grant.permissions));
 
         if (method === 'storage.get') {
             return { value: await this.storageGet(id, String(args[0])) };
@@ -1912,10 +1701,30 @@ export class ExtensionHost {
             return this.storageDelete(id, String(args[0]));
         }
 
-        if (method === 'action') {
-            const [projectId, action, input] = args as [string, string, unknown];
+        if (method === 'project') {
+            const [projectId, call, callArgs] = args as [unknown, unknown, unknown];
 
-            return this.runActionWith(id, grant, projectId, action, input);
+            if (typeof projectId !== 'string' || typeof call !== 'string' || !Array.isArray(callArgs)) {
+                throw new ExtensionRefusal('invalid-input', 'A project call names a project, a call and its arguments');
+            }
+
+            // In an object, since a call with nothing to answer crosses the pipe as nothing at all.
+            return { value: await this.calls.run(id, grant, { projectId, call, args: callArgs, signal }, this.callerOf(id, running)) };
+        }
+
+        if (method === 'projects.list') {
+            return (await this.options.openProjects?.()) ?? [];
+        }
+
+        // Stopping a watch takes no project, since a stop only knows the number the watch went under.
+        if (method === 'files.unwatch') {
+            this.options.machine?.files().unwatch(id, Number(args[0]));
+
+            return null;
+        }
+
+        if (method === 'machine.linuxRuntime' && this.options.linuxRuntime !== undefined) {
+            return this.options.linuxRuntime(args[0]);
         }
 
         if (method === 'languages.add') {
@@ -1933,303 +1742,19 @@ export class ExtensionHost {
             });
         }
 
-        if (method === 'agents.start') {
-            return this.startChatWith(id, grant, args[0] as ExtensionChatStart);
-        }
-
-        if (method === 'terminals.open') {
-            const start = TerminalOpenAskSchema.safeParse(args[0]);
-
-            if (!start.success) {
-                throw new ExtensionRefusal('invalid-input', `terminals.open takes another shape: ${start.error.issues[0]?.message ?? 'invalid'}`);
-            }
-
-            return this.openTerminalWith(id, grant, start.data);
-        }
-
-        if (method === 'terminals.write') {
-            const written = TerminalWriteAskSchema.safeParse(args);
-
-            if (!written.success) {
-                throw new ExtensionRefusal('invalid-input', `terminals.write takes a terminal and text of at most ${EXTENSION_TERMINAL_TEXT_MAX} characters`);
-            }
-
-            return this.writeTerminalWith(id, grant, ...written.data);
-        }
-
-        if (method === 'terminals.read') {
-            return this.terminalPort().read(String(args[0]));
-        }
-
-        if (method.startsWith('files.')) {
-            return this.answerFiles(id, running, grant, method, args);
-        }
-
-        if (method === 'problems.report' || method === 'problems.clear') {
-            return this.answerProblems(id, running, grant, method, args);
-        }
-
-        if (method === 'canvas.nodes' || method === 'canvas.update') {
-            return this.answerNodes(id, grant, method, args);
-        }
-
-        const run = this.options.asks?.()[method];
-
-        if (run === undefined) {
-            throw new ExtensionRefusal('unavailable', `This machine does not answer ${method}`);
-        }
-
-        if (method === 'chats.send') {
-            refuse(this.sends.take(id, String(args[0])));
-        }
-
-        // Only a run of a CLI is worth stopping; every other ask is over before an extension could let go of it.
-        if (method === 'agents.run') {
-            return (run as (options: unknown, signal: AbortSignal) => Promise<unknown>)(args[0], signal);
-        }
-
-        if (method === 'chats.list') {
-            const seesStatus = grant.permissions.has('agents.status');
-
-            return ((await run()) as ExtensionChatSummary[]).map((chat) => extensionChatFor(chat, seesStatus));
-        }
-
-        return (run as (...values: unknown[]) => Promise<unknown>)(...args);
+        throw new ExtensionRefusal('unavailable', `This machine does not answer ${method}`);
     }
 
-    private async answerNodes(id: string, grant: Grant, method: string, args: unknown[]): Promise<unknown> {
-        const port = this.options.nodes?.();
-
-        if (port === undefined) {
-            throw new ExtensionRefusal('unavailable', 'This machine reaches no canvas for an extension');
-        }
-
-        if (method === 'canvas.nodes') {
-            const asked = NodesAskSchema.safeParse(args);
-
-            if (!asked.success) {
-                throw new ExtensionRefusal('invalid-input', 'canvas.nodes takes a project and a type');
-            }
-
-            return port.list(id, asked.data[0], asked.data[1]);
-        }
-
-        const asked = NodeUpdateAskSchema.safeParse(args);
-
-        if (!asked.success) {
-            throw new ExtensionRefusal(
-                'invalid-input',
-                `canvas.update takes a project, a node and a title or data: ${asked.error.issues[0]?.message ?? 'invalid'}`
-            );
-        }
-
-        const [projectId, nodeId, patch] = asked.data;
-
-        grant.check();
-
-        return port.update(id, projectId, nodeId, patch);
-    }
-
-    /* A read of a client of the extension, held on the machine to its permission and to the project folder. */
-    async readFile(id: string, projectId: string, path: string): Promise<ExtensionFileReadResult> {
-        refuse(missingPermission(id, 'files.read', (await this.grantedTo(id)).permissions));
-
-        return this.filesPort().readText(projectId, path);
-    }
-
-    /* A path of the project a client is about to open, follow or place on the canvas, judged as a read without reading it. */
-    async checkFile(id: string, projectId: string, path: string): Promise<{ kind: 'file' | 'directory' | 'missing' }> {
-        await this.grantedTo(id);
-
-        return { kind: await this.filesPort().check(projectId, path) };
-    }
-
-    /*
-     * The text a file viewer of the extension shows, which takes no permission: a person opened the file. It is read as
-     * `files.readText` reads, so a viewer gets nothing outside the project, in `.git` or in `.ruimte`, also on a refresh.
-     */
-    async viewFile(id: string, projectId: string, path: string): Promise<{ text: string; version: string }> {
-        await this.grantedTo(id);
-
-        return this.filesPort().readText(projectId, path);
-    }
-
-    async writeFile(id: string, { projectId, path, text, version }: ExtensionFileWrite): Promise<{ version: string }> {
-        refuse(missingPermission(id, 'files.write', (await this.grantedTo(id)).permissions));
-
-        return { version: await this.filesPort().writeText(projectId, path, text, version) };
-    }
-
-    async findFiles(id: string, projectId: string, options: ExtensionFileFindOptions): Promise<ExtensionFileFindResult> {
-        refuse(missingPermission(id, 'files.read', (await this.grantedTo(id)).permissions));
-
-        return this.filesPort().find(projectId, options);
-    }
-
-    /* Refuses a request a client makes for an extension without `permission`, for a request that reads or runs no more than that. */
-    async requirePermission(id: string, permission: string): Promise<void> {
-        refuse(missingPermission(id, permission, (await this.grantedTo(id)).permissions));
-    }
-
-    private filesPort(): ExtensionFilesPort {
-        const port = this.options.projectFiles?.();
-
-        if (port === undefined) {
-            throw new ExtensionRefusal('unavailable', 'This machine reads no files for an extension');
-        }
-
-        return port;
-    }
-
-    private async answerFiles(id: string, running: Running, grant: Grant, method: string, args: unknown[]): Promise<unknown> {
-        const port = this.filesPort();
-
-        if (method === 'files.write') {
-            const asked = FileWriteAskSchema.safeParse(args[0]);
-
-            if (!asked.success) {
-                throw new ExtensionRefusal('invalid-input', 'files.write takes a project, a path and the text to write');
-            }
-
-            const { projectId, path, text, version } = asked.data;
-
-            return { version: await port.writeText(projectId, path, text, version) };
-        }
-
-        if (method === 'files.writeBytes') {
-            const asked = FileWriteBytesAskSchema.safeParse(args[0]);
-
-            if (!asked.success) {
-                throw new ExtensionRefusal('invalid-input', 'files.writeBytes takes a project, a path and the bytes to write');
-            }
-
-            const { projectId, path, data, ...options } = asked.data;
-
-            return { version: await port.writeBytes(projectId, path, Buffer.from(data, 'base64'), options) };
-        }
-
-        if (method === 'files.find') {
-            const asked = FileFindAskSchema.safeParse(args[0]);
-
-            if (!asked.success) {
-                throw new ExtensionRefusal('invalid-input', `files.find takes another shape: ${asked.error.issues[0]?.message ?? 'invalid'}`);
-            }
-
-            const { projectId, ...options } = asked.data;
-
-            return port.find(projectId, options);
-        }
-
-        if (method === 'files.unwatch') {
-            port.unwatch(id, Number(args[0]));
-
-            return null;
-        }
-
-        if (method === 'files.watch') {
-            const asked = FileWatchAskSchema.safeParse(args);
-
-            if (!asked.success) {
-                throw new ExtensionRefusal('invalid-input', 'files.watch takes a project, a path and a listener');
-            }
-
-            const [projectId, path, watch] = asked.data;
-
-            await port.watch(id, watch, projectId, path, (paths) => {
+    /* What a project call of this process reaches of the process itself. */
+    private callerOf(id: string, running: Running): ServerCaller {
+        return {
+            fileChanged: (watch, paths) => {
                 if (this.running.get(id) === running) {
                     running.child.stdin.write(`${JSON.stringify({ type: 'fileChanged', watch, paths })}\n`);
                 }
-            });
-
-            // The extension may have been turned off while the path was judged, after its watches were let go.
-            try {
-                grant.check();
-            } catch (e) {
-                port.unwatch(id, watch);
-
-                throw e;
-            }
-
-            return null;
-        }
-
-        const asked = FileReadAskSchema.safeParse(args);
-
-        if (!asked.success) {
-            throw new ExtensionRefusal('invalid-input', `${method} takes a project and a path`);
-        }
-
-        if (method === 'files.list') {
-            return port.list(...asked.data);
-        }
-
-        if (method === 'files.readBytes') {
-            const { bytes, version } = await port.readBytes(...asked.data);
-
-            return { data: Buffer.from(bytes).toString('base64'), version };
-        }
-
-        return port.readText(...asked.data);
-    }
-
-    private async answerProblems(id: string, running: Running, grant: Grant, method: string, args: unknown[]): Promise<unknown> {
-        const port = this.options.problems?.();
-
-        if (port === undefined || grant.manifest === null) {
-            throw new ExtensionRefusal('unavailable', 'This machine keeps no problems for an extension');
-        }
-
-        if (method === 'problems.clear') {
-            const cleared = ExtensionProblemsClearSchema.safeParse(args);
-
-            if (!cleared.success) {
-                throw new ExtensionRefusal('invalid-input', 'problems.clear takes a project and a source');
-            }
-
-            refuse(problemSourceRefusal(grant.manifest, cleared.data[1], grant.proposedAllowed));
-            port.clear(id, cleared.data[1], cleared.data[0]);
-
-            return null;
-        }
-
-        const [, , files] = args as [unknown, unknown, unknown];
-
-        // Said as a limit and not as a wrong shape, since a linter that finds too much made no mistake in its call.
-        if (Array.isArray(files) && (files.length > EXTENSION_PROBLEM_FILES || files.some((file) => tooManyProblems(file)))) {
-            throw new ExtensionRefusal(
-                'limit',
-                `A source reports at most ${EXTENSION_PROBLEMS_PER_FILE} problems per file and ${EXTENSION_PROBLEM_FILES} files at once`
-            );
-        }
-
-        const reported = ExtensionProblemsReportSchema.safeParse(args);
-
-        if (!reported.success) {
-            throw new ExtensionRefusal('invalid-input', `problems.report takes another shape: ${reported.error.issues[0]?.message ?? 'invalid'}`);
-        }
-
-        const [projectId, source, problems] = reported.data;
-
-        refuse(problemSourceRefusal(grant.manifest, source, grant.proposedAllowed));
-
-        const title = running.problemSources.get(source)?.title;
-
-        if (title === undefined) {
-            throw new ExtensionRefusal('not-found', `${id} lists the problem source ${source} and did not define it`);
-        }
-
-        await port.report({ extension: id, id: source, title }, projectId, problems);
-
-        // A turn off that came between let go of what the extension reported before this landed.
-        try {
-            grant.check();
-        } catch (e) {
-            port.drop(id);
-
-            throw e;
-        }
-
-        return null;
+            },
+            problemSource: (source) => running.problemSources.get(source)?.title
+        };
     }
 
     private send(running: Running, message: object, label: string): Promise<unknown> {
@@ -2258,6 +1783,7 @@ export class ExtensionHost {
         this.running.delete(id);
         this.forgetTools(id);
         this.forgetHeld(id);
+        this.options.followed?.();
         this.crashes.set(id, (this.crashes.get(id) ?? 0) + 1);
         this.changed();
         this.options.providersChanged?.(id);

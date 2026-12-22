@@ -1,4 +1,3 @@
-import { parseExtensionActionInput, type ExtensionActionName } from '@ruimte/contracts/extension-actions';
 /*
  * `@ruimte/extension/client` under `ruimte extension test`, over one test host: each `define*` is recorded, a call answers
  * what the host holds or what the test scripted, and a hook reads the host as React draws. Held to the public types, so a
@@ -9,10 +8,6 @@ import {
     copyContentProblem,
     copyContentRefusal,
     EXTENSION_FILE_MAX_BYTES,
-    extensionActionInputToWire,
-    extensionActionOutputGap,
-    extensionActionOutputOf,
-    extensionActionOutputToWire,
     extensionWord,
     fileExtensionsProblem,
     fileTooLargeMessage,
@@ -29,10 +24,9 @@ import {
     renderVectorProblem,
     saveFileProblem,
     shortcutProblem,
-    unwrapExtensionResult,
-    writeBytesProblem
+    unwrapExtensionResult
 } from '@ruimte/contracts/extension-client';
-import { contextSelection } from '@ruimte/contracts/extension-context';
+import { extensionProjectCalls, type ExtensionProjectCall } from '@ruimte/contracts/extension-project-calls';
 import {
     extensionPointOf,
     extensionPointRefusal,
@@ -45,9 +39,10 @@ import { extensionChatFor } from '@ruimte/contracts/extension-results';
 import { NODE_ACCENT_COLORS } from '@ruimte/contracts/node-accents';
 import type * as PublicClient from '../../../../packages/extension/client';
 import type * as PublicTesting from '../../../../packages/extension/testing';
-import { terminalProfileRefusal, terminalWriteRefusal } from './policy.ts';
 import { callHandler, MissingHandler } from './server-api.ts';
-import { NEW_NODE, Refused, wire, type Entry, type TestHost } from './test-host.ts';
+import type { Entry, TestHost } from './test-host.ts';
+import { givenArgs, RUN_STOPPED, runTestCall, untilAborted } from './test-project-calls.ts';
+import { NEW_NODE, Refused, wire } from './test-project.ts';
 import { formatModule, nodeContextOf, react } from './test-react.ts';
 
 type Result<Value> = PublicClient.Result<Value>;
@@ -56,9 +51,7 @@ type ViewRef = PublicClient.ViewRef;
 type Format = ReturnType<typeof PublicClient.useLocale>['format'];
 type Slots = Record<string, unknown>;
 type Lazy = { component?: unknown; frame?: unknown };
-
-const ARRANGE_GAP = 40;
-const RUN_STOPPED = 'The run was stopped';
+type ProjectAreas = Pick<typeof PublicClient, keyof PublicClient.ProjectApi>;
 
 function assertLazy(surface: Lazy, what: string): void {
     const problem = lazyComponentProblem(surface, what);
@@ -288,70 +281,6 @@ function serverClient(host: TestHost): unknown {
     );
 }
 
-/* `launches.start` for `launch.start`, each behind the permission of its action and checked by the machine's own schema. */
-function machineCalls<Name extends ExtensionActionName>(
-    host: TestHost,
-    area: string,
-    names: readonly Name[]
-): Record<string, (input?: object) => Promise<Result<unknown>>> {
-    return Object.fromEntries(
-        names.map((action) => {
-            const verb = action.slice(action.indexOf('.') + 1);
-            const path = `${area}.${verb}`;
-
-            return [
-                verb,
-                (input: object = {}) =>
-                    host.settle(path, [input], async () => {
-                        const project = host.projectId();
-                        const parsed = parseExtensionActionInput(action, wire(extensionActionInputToWire(action, input)));
-
-                        if (!parsed.ok) {
-                            throw new TypeError(`${path}: ${parsed.message}`);
-                        }
-
-                        const run = (host.answers['machine.run'] as Record<string, ((input: unknown, project: NodeRef) => unknown) | undefined> | undefined)?.[
-                            action
-                        ];
-
-                        if (run === undefined) {
-                            throw new Refused('unavailable', `Nothing answers ${action} in this test. Give it under answers['machine.run']`);
-                        }
-
-                        const output = wire(extensionActionOutputToWire(action, await run(parsed.input, { id: project })));
-                        const gap = extensionActionOutputGap(action, output);
-
-                        if (gap !== null) {
-                            throw new Refused('unavailable', gap);
-                        }
-
-                        return extensionActionOutputOf(action, output);
-                    })
-            ];
-        })
-    );
-}
-
-/* What an agent reads of a node of this kind: its `text`, which a test seeds. Each kind takes its own permission, so another kind reads nothing. */
-function nodeText(host: TestHost, id: string, kind: 'terminal' | 'chat'): string {
-    host.projectId();
-
-    // A chat is the machine's, with or without a node, so one in a view of its own reads too.
-    const chat = kind === 'chat' ? host.chats.get(id) : undefined;
-
-    if (chat !== undefined) {
-        return chat.text;
-    }
-
-    const node = host.nodes.get(id);
-
-    if (node?.kind !== kind) {
-        throw new Refused('not-found', `No ${kind} ${id} in this project`);
-    }
-
-    return node.text;
-}
-
 function settingDefault(host: TestHost, of: 'settings' | 'projectSettings', key: string): unknown {
     for (const { kind, definition } of host.definitions) {
         if (kind !== of) {
@@ -382,55 +311,182 @@ function cancelledRun(): Result<never> {
     return { ok: false, error: { code: 'cancelled', message: RUN_STOPPED } };
 }
 
-/* The answer of a render, or `cancelled` once its signal aborts, also for an answer that never comes. */
-async function untilAborted<Value>(signal: AbortSignal | undefined, answer: () => Promise<Value>): Promise<Value> {
-    if (signal === undefined) {
-        return answer();
-    }
-
-    if (signal.aborted) {
-        throw new Refused('cancelled', RUN_STOPPED);
-    }
-
-    const { promise, reject } = Promise.withResolvers<never>();
-    const stop = (): void => reject(new Refused('cancelled', RUN_STOPPED));
-
-    signal.addEventListener('abort', stop, { once: true });
-
-    try {
-        return await Promise.race([answer(), promise]);
-    } finally {
-        signal.removeEventListener('abort', stop);
-    }
-}
-
 function iteratorOf(pieces: string[] | AsyncIterable<string>): AsyncIterator<string> | Iterator<string> {
     return Symbol.asyncIterator in pieces ? pieces[Symbol.asyncIterator]() : pieces[Symbol.iterator]();
 }
 
-export function clientApi(host: TestHost) {
-    const fullId = (id: string): string => `${host.id}/${id}`;
-    // A call that reads under a folder of the project, which the client host checks before it asks the machine.
-    const inFolder = <Value>(what: string, path: string, args: unknown[]): Promise<Result<Value>> =>
-        host.settle(what, args, () => {
-            host.inProject(path);
+/* The pieces of a run as they come. `answers['agents.stream']` gives them whole or one by one, and a run that is stopped ends with `cancelled`. */
+async function* streamAgent(
+    host: TestHost,
+    prompt: string,
+    { signal, ...options }: PublicClient.AgentRunOptions = {}
+): AsyncGenerator<Result<{ text: string }>> {
+    const asked = givenArgs([prompt, Object.keys(options).length === 0 ? undefined : options]);
 
-            return host.scripted<Value>(what, args);
+    const refused = (): boolean => {
+        try {
+            host.permitCall('agents.stream');
+            host.projectId();
+
+            return false;
+        } catch {
+            return true;
+        }
+    };
+
+    // Aborted before it began, so no run starts, as in Ruimte; a refusal still answers first, below.
+    if (signal?.aborted === true && !refused()) {
+        yield cancelledRun();
+
+        return;
+    }
+
+    // The run sees the signal from before it starts, so a fixture that waits, also to start, ends once it is stopped.
+    const stop = new AbortController();
+    const stopRun = (): void => stop.abort(signal?.reason);
+    const stopped = new Promise<'stopped'>((resolve) => {
+        stop.signal.addEventListener('abort', () => resolve('stopped'), { once: true });
+    });
+    const answer = (host.answers as Record<string, unknown>)['agents.stream'];
+    const close = (iterator: AsyncIterator<string> | Iterator<string>): void => {
+        void Promise.resolve(iterator.return?.()).catch(() => undefined);
+    };
+    let source: AsyncIterator<string> | Iterator<string> | null = null;
+
+    signal?.addEventListener('abort', stopRun);
+
+    try {
+        const starting = host.settle('agents.stream', asked, () => {
+            host.projectId();
+
+            if (typeof answer !== 'function') {
+                throw new Refused('unavailable', 'Nothing answers agents.stream in this test. Give it under answers');
+            }
+
+            // An iterable is read as it goes, so a fixture can give some pieces and then fail.
+            return (answer as (prompt: string, options: object) => unknown)(prompt, { ...wire<object>(options), signal: stop.signal }) as
+                | string[]
+                | AsyncIterable<string>
+                | Promise<string[]>;
         });
-    // A write answers the version it wrote, `2` when the test's answer names none.
-    const written = async (what: 'files.write' | 'files.writeBytes', path: string, contents: string | Uint8Array, options?: PublicClient.WriteOptions) => {
-        host.readableInProject(path);
+        const pieces = await Promise.race([starting, stopped]);
 
-        const answer = host.answers[what] as ((...values: unknown[]) => unknown) | undefined;
+        // Stopped while it started: what the fixture hands over after that is closed unread.
+        if (pieces === 'stopped') {
+            void starting.then(
+                (late) => {
+                    if (late.ok) {
+                        close(iteratorOf(late.value));
+                    }
+                },
+                () => undefined
+            );
 
-        if (answer === undefined) {
-            throw new Refused('unavailable', `Nothing answers ${what} in this test. Give it under answers`);
+            yield cancelledRun();
+
+            return;
         }
 
-        const version = await answer(path, contents, ...(options === undefined ? [] : [wire(options)]));
+        if (!pieces.ok) {
+            yield pieces;
 
-        return typeof version === 'string' ? version : '2';
-    };
+            return;
+        }
+
+        source = iteratorOf(pieces.value);
+
+        while (!stop.signal.aborted) {
+            let next: IteratorResult<string> | 'stopped';
+
+            try {
+                next = await Promise.race([source.next(), stopped]);
+            } catch (e) {
+                yield host.failure('agents.stream', asked, e);
+
+                return;
+            }
+
+            // A run stopped while a piece was on its way says no more than that it was stopped, as in Ruimte.
+            if (next === 'stopped' || stop.signal.aborted) {
+                break;
+            }
+
+            if (next.done === true) {
+                return;
+            }
+
+            yield { ok: true, value: { text: String(next.value) } };
+        }
+
+        yield cancelledRun();
+    } finally {
+        signal?.removeEventListener('abort', stopRun);
+
+        // A loop that broke off stops the run with it, without waiting on a fixture that never ends.
+        stop.abort();
+
+        if (source !== null) {
+            close(source);
+        }
+    }
+}
+
+/* The areas of `ProjectApi` for the project in front, with what only a client has: a listener, the canvas in front and the person. */
+function projectAreas(host: TestHost): ProjectAreas {
+    const areas = extensionProjectCalls((call, args) => host.call(call as ExtensionProjectCall, args));
+
+    return {
+        ...areas,
+        files: {
+            ...areas.files,
+            // Called back by `changeFile` of the test host, and by a write, for this path or anything under it.
+            watch: (path: string, listener: (change: PublicClient.FileChange) => void) =>
+                host.settle('files.watch', [path], () => host.watchFiles(path, (paths) => listener({ paths }))),
+            open: (path: string) =>
+                host.settle('files.open', [path], () => {
+                    host.readableInProject(path);
+                    host.opened.push({ kind: 'file', id: path });
+                })
+        },
+        views: {
+            ...areas.views,
+            open: (view: ViewRef) => host.openView(view.id),
+            focus: (view: ViewRef) => void host.focused.push(view.id)
+        },
+        agents: {
+            ...areas.agents,
+            stream: (prompt: string, options?: PublicClient.AgentRunOptions) => streamAgent(host, prompt, options),
+            // Not a client event, so `fire` cannot reach it; `showChat` does.
+            onShow: (listener: (chat: NodeRef) => void) => host.listen('agents.onShow', listener as (payload: never) => void)
+        },
+        canvas: {
+            ...areas.canvas,
+            // A person confirms, as anywhere a node goes away.
+            remove: (nodes: NodeRef[]) =>
+                host.settle('canvas.remove', [nodes], () => {
+                    host.canvasInFront();
+
+                    const title = removeTitle(nodes.length);
+                    const body = removeBody(nodes.length, host.name);
+
+                    if (!host.ask('confirm', title, ask(host.answers.confirm, { title, body }, true), body)) {
+                        return false;
+                    }
+
+                    host.remove(nodes.map((node) => node.id));
+
+                    return true;
+                }),
+            select: (nodes: NodeRef[]) => host.select(nodes.map((node) => node.id)),
+            reveal: (target: NodeRef) => void host.revealed.push(target.id)
+        }
+        // Built from the list that `ProjectApi` types, so its keys are those of the type.
+    } as unknown as ProjectAreas;
+}
+
+export function clientApi(host: TestHost) {
+    const fullId = (id: string): string => `${host.id}/${id}`;
+    const project = projectAreas(host);
     const entry = (definition: object, details: Omit<Entry, 'slots'> & { slots?: Slots }): void => {
         const slots = details.slots ?? {};
         const refused = proposedSlotRefusal(host.manifest, slots, host.proposedAllowed);
@@ -544,7 +600,7 @@ export function clientApi(host: TestHost) {
                 run: (context) => {
                     host.addNode(
                         'extension',
-                        (context as { at?: { x: number; y: number } }).at ?? { x: 0, y: 0 },
+                        { viewId: host.canvasInFront(), at: (context as { at?: { x: number; y: number } }).at ?? { x: 0, y: 0 } },
                         {
                             title: node.title,
                             extension: { id: host.id, type: node.id },
@@ -870,11 +926,7 @@ export function clientApi(host: TestHost) {
                 const settle = (text: string) => live && setRead({ text });
 
                 Promise.resolve()
-                    .then(() => {
-                        host.inProject(path);
-
-                        return host.scripted<string>('files.readText', [path]);
-                    })
+                    .then(() => runTestCall(host, 'files.readText', [path]) as Promise<string>)
                     .then(settle, (e: unknown) => settle(e instanceof Error ? e.message : String(e)));
 
                 return () => {
@@ -1120,7 +1172,8 @@ export function clientApi(host: TestHost) {
                         host.inProject(target.file);
                     }
 
-                    await answer(target as PublicClient.RenderTarget<unknown>, options ?? {});
+                    // A person who closed the dialog is an answer, not a failure.
+                    return (await answer(target as PublicClient.RenderTarget<unknown>, options ?? {})) !== false;
                 });
             },
             openSettings(): void {
@@ -1170,562 +1223,7 @@ export function clientApi(host: TestHost) {
                 });
             }
         },
-        files: {
-            readText: ((path: string, options?: { version: true }) =>
-                host.settle('files.readText', [path], async () => {
-                    host.readableInProject(path);
-
-                    const read = await host.scripted<string | PublicClient.VersionedText>('files.readText', options === undefined ? [path] : [path, options]);
-                    const versioned = typeof read === 'string' ? { text: read, version: '1' } : read;
-
-                    return options?.version === true ? versioned : versioned.text;
-                })) as typeof PublicClient.files.readText,
-            readBytes: ((path: string, options?: { version: true }) =>
-                host.settle('files.readBytes', [path], async () => {
-                    host.readableInProject(path);
-
-                    const answer = host.answers['files.readBytes'];
-
-                    if (answer === undefined) {
-                        throw new Refused('unavailable', 'Nothing answers files.readBytes in this test. Give it under answers');
-                    }
-
-                    // Bytes cross as they are, never as JSON, and each side gets a copy of its own as it would from the machine.
-                    const read: unknown = await answer(path, ...(options === undefined ? [] : [options]));
-                    const { bytes, version } = isUint8Array(read) ? { bytes: read, version: '1' } : (read as PublicClient.VersionedBytes);
-
-                    if (!isUint8Array(bytes)) {
-                        throw new Refused('failed', 'files.readBytes under answers has to give a Uint8Array, or one with its version');
-                    }
-
-                    if (bytes.byteLength > EXTENSION_FILE_MAX_BYTES) {
-                        throw new Refused('limit', fileTooLargeMessage(path));
-                    }
-
-                    return options?.version === true ? { bytes: new Uint8Array(bytes), version } : new Uint8Array(bytes);
-                })) as typeof PublicClient.files.readBytes,
-            write: (path: string, text: string, options?: PublicClient.WriteOptions) =>
-                host.settle('files.write', [path, text], () => written('files.write', path, text, options)),
-            writeBytes: (path: string, bytes: Uint8Array, options?: PublicClient.WriteBytesOptions) => {
-                assertShape(writeBytesProblem(bytes, options));
-
-                const held = bytes.byteLength > EXTENSION_FILE_MAX_BYTES ? null : bytes.slice();
-
-                return host.settle('files.writeBytes', [path, held ?? bytes, ...(options === undefined ? [] : [options])], () => {
-                    host.inProject(path);
-
-                    if (held === null) {
-                        throw new Refused('limit', fileTooLargeMessage(path));
-                    }
-
-                    return written('files.writeBytes', path, held.slice(), options);
-                });
-            },
-            list: (folder: string) =>
-                host.settle('files.list', [folder], () => {
-                    host.readableInProject(folder);
-
-                    return host.scripted<PublicClient.FileEntry[]>('files.list', [folder]);
-                }),
-            find: async (options: PublicClient.FindFiles = {}) => {
-                if (options.extensions !== undefined) {
-                    assertFileExtensions('files.find', options.extensions);
-                }
-
-                return inFolder<PublicClient.FoundFiles>('files.find', options.folder ?? '.', [options]);
-            },
-            // Called back by `changeFile` of the test host, for this path or anything under it.
-            watch: (path: string, listener: (change: PublicClient.FileChange) => void) =>
-                host.settle('files.watch', [path], () => {
-                    const watch = { path: host.readableInProject(path), listener };
-
-                    host.watches.add(watch);
-
-                    return () => {
-                        host.watches.delete(watch);
-                    };
-                }),
-            open: (path: string) =>
-                host.settle('files.open', [path], async () => {
-                    host.readableInProject(path);
-                    host.opened.push({ kind: 'file', id: path });
-                })
-        },
-        git: {
-            status: (options: { repository?: string } = {}) => inFolder<PublicClient.GitStatus>('git.status', options.repository ?? '.', [options]),
-            diff: (options: { path: string; repository?: string; staged?: boolean }) =>
-                inFolder<PublicClient.GitFileDiff>('git.diff', options.repository ?? '.', [options]),
-            log: (options: { repository?: string; limit?: number } = {}) => inFolder<PublicClient.GitCommit[]>('git.log', options.repository ?? '.', [options])
-        },
-        launches: machineCalls(host, 'launches', [
-            'launch.list',
-            'launch.read',
-            'launch.start',
-            'launch.restart',
-            'launch.stop',
-            'launch.create',
-            'launch.edit'
-        ]) as unknown as typeof PublicClient.launches,
-        routines: machineCalls(host, 'routines', ['routine.list', 'routine.run', 'routine.pause', 'routine.resume']) as unknown as typeof PublicClient.routines,
-        artifacts: machineCalls(host, 'artifacts', ['artifact.list', 'artifact.read', 'artifact.publish']) as unknown as typeof PublicClient.artifacts,
-        browser: machineCalls(host, 'browser', [
-            'browser.inspect',
-            'browser.navigate',
-            'browser.back',
-            'browser.forward',
-            'browser.reload',
-            'browser.screenshot'
-        ]) as unknown as typeof PublicClient.browser,
-        devices: machineCalls(host, 'devices', [
-            'device.list',
-            'device.inspect',
-            'device.screenshot',
-            'device.tap',
-            'device.launch'
-        ]) as unknown as typeof PublicClient.devices,
-        terminals: {
-            read: (terminal: NodeRef) =>
-                host.settle('terminals.read', [terminal], () => host.scripted('terminals.read', [terminal], () => nodeText(host, terminal.id, 'terminal'))),
-            open: (options: { profile?: string; title?: string; cwd?: string; near?: NodeRef[] } = {}) =>
-                host.settle('terminals.open', [options], () => {
-                    const { profile, title, cwd } = options;
-                    const refused = profile === undefined ? null : terminalProfileRefusal(host.manifest, profile, host.proposedAllowed);
-
-                    if (refused !== null) {
-                        throw new Refused(refused.code, refused.message);
-                    }
-
-                    const opened = host.addNode('terminal', host.beside(options.near), {
-                        ...(title === undefined ? {} : { title }),
-                        ...(cwd === undefined ? {} : { path: cwd })
-                    });
-
-                    host.terminals.push({
-                        id: opened.id,
-                        openedBy: 'extension',
-                        needsYou: false,
-                        written: [],
-                        ...(profile === undefined ? {} : { profile }),
-                        ...(title === undefined ? {} : { title }),
-                        ...(cwd === undefined ? {} : { cwd })
-                    });
-
-                    return opened;
-                }),
-            write: (terminal: NodeRef, text: string) =>
-                host.settle('terminals.write', [terminal, text], () => {
-                    const opened = host.terminals.find((candidate) => candidate.id === terminal.id);
-                    const record = opened === undefined ? null : { openedBy: opened.openedBy === 'extension' ? host.id : undefined };
-                    const refused = terminalWriteRefusal(host.id, terminal.id, record, opened?.needsYou === true);
-
-                    if (refused !== null) {
-                        throw new Refused(refused.code, refused.message);
-                    }
-
-                    opened?.written.push(text);
-
-                    return undefined;
-                })
-        },
-        database: {
-            connections: () => host.settle('database.connections', [], () => host.scripted<{ id: string; name: string }[]>('database.connections', [])),
-            query: (connection: PublicClient.DatabaseConnectionRef, sql: string) =>
-                host.settle('database.query', [connection, sql], () => {
-                    host.projectId();
-
-                    return host.scripted<{ columns: string[]; rows: PublicClient.DatabaseValue[][]; hasMore: boolean }>('database.query', [connection, sql]);
-                })
-        },
-        chats: {
-            list: () =>
-                host.settle('chats.list', [], async () => {
-                    const seesStatus = host.permissions.has('agents.status');
-
-                    return (await host.scripted<PublicClient.ChatSummary[]>('chats.list', [])).map((chat) => extensionChatFor(chat, seesStatus));
-                }),
-            // A test host keeps no seq of a chat, so it reads the whole thread, as a machine does for a `since` it cannot answer.
-            read: (chat: NodeRef, options: { since?: number } = {}) =>
-                host.settle('chats.read', options.since === undefined ? [chat] : [chat, options], () =>
-                    host.scripted<PublicClient.ChatThread>('chats.read', [chat, options], () => ({
-                        text: nodeText(host, chat.id, 'chat'),
-                        seq: 0,
-                        whole: true
-                    }))
-                ),
-            send: (chat: NodeRef, text: string) =>
-                host.settle('chats.send', [chat, text], async () => {
-                    await host.scripted<void>('chats.send', [chat, text]);
-                }),
-            ...(machineCalls(host, 'chats', ['chat.inspect']) as unknown as Pick<typeof PublicClient.chats, 'inspect'>)
-        },
-        views: {
-            open(view: { id: string }): void {
-                host.openView(view.id);
-            },
-            focus(view: { id: string }): void {
-                host.focused.push(view.id);
-            },
-            createCanvas: (name: string) =>
-                host.settle('views.createCanvas', [name], () => {
-                    host.projectId();
-
-                    // Opened as it is made, as a person's new canvas is, so a node made next lands on it.
-                    const view = host.addView('canvas', name);
-
-                    host.openView(view.id);
-
-                    return view;
-                }),
-            rename: (view: { id: string }, name: string) =>
-                host.settle('views.rename', [view, name], () => {
-                    const found = host.views.find((each) => each.id === view.id);
-
-                    if (found === undefined) {
-                        throw new Refused('not-found', `No view ${view.id} in this project`);
-                    }
-
-                    found.name = name;
-                    host.changed();
-                })
-        },
-        context: {
-            read: (of: { nodes?: NodeRef[]; view?: { id: string } }) =>
-                host.settle('context.read', [of], () => {
-                    host.projectId();
-
-                    return host.scripted<PublicClient.ContextSource[]>('context.read', [of], () => {
-                        const selects = contextSelection({ nodeIds: of.nodes?.map((node) => node.id), viewId: of.view?.id });
-
-                        return [...host.nodes.values()]
-                            .filter((node) => selects(node.id, node.viewId))
-                            .map((node) => ({ id: node.id, kind: node.kind, title: node.title, text: node.text }));
-                    });
-                })
-        },
-        agents: {
-            async run(options: { prompt: string; context?: string[]; provider?: string; signal?: AbortSignal }) {
-                const { signal, ...asked } = options;
-                const stop = new AbortController();
-                const answered = host.settle('agents.run', [asked], () => {
-                    if (signal?.aborted === true) {
-                        throw new Refused('cancelled', RUN_STOPPED);
-                    }
-
-                    host.projectId();
-
-                    const answer = host.answers['agents.run'];
-
-                    if (answer === undefined) {
-                        return host.scripted<{ text: string }>('agents.run', [asked]);
-                    }
-
-                    // The signal crosses as it is, which the JSON of a scripted answer would drop.
-                    return Promise.resolve(answer({ ...wire<typeof asked>(asked), signal: stop.signal })).then((value) => wire<{ text: string }>(value));
-                });
-
-                if (signal === undefined) {
-                    return answered;
-                }
-
-                // As on the machine: the call answers `cancelled`, and the answer's own signal aborts, as the CLI stops.
-                const { promise: aborted, resolve } = Promise.withResolvers<Result<{ text: string }>>();
-                const abort = (): void => {
-                    stop.abort(signal.reason);
-                    resolve(cancelledRun());
-                };
-
-                signal.addEventListener('abort', abort, { once: true });
-
-                try {
-                    return await Promise.race([answered, aborted]);
-                } finally {
-                    signal.removeEventListener('abort', abort);
-                }
-            },
-            async *stream(options: { prompt: string; context?: string[]; provider?: string; signal?: AbortSignal }): AsyncGenerator<Result<{ text: string }>> {
-                const { signal, ...asked } = options;
-
-                const refused = (): boolean => {
-                    try {
-                        host.permitCall('agents.stream');
-                        host.projectId();
-
-                        return false;
-                    } catch {
-                        return true;
-                    }
-                };
-
-                // Aborted before it began, so no run starts, as in Ruimte; a refusal still answers first, below.
-                if (signal?.aborted === true && !refused()) {
-                    yield cancelledRun();
-
-                    return;
-                }
-
-                // The run sees the signal from before it starts, so a fixture that waits, also to start, ends once it is stopped.
-                const stop = new AbortController();
-                const stopRun = (): void => stop.abort(signal?.reason);
-                const stopped = new Promise<'stopped'>((resolve) => {
-                    stop.signal.addEventListener('abort', () => resolve('stopped'), { once: true });
-                });
-                const answer = (host.answers as Record<string, unknown>)['agents.stream'];
-                const close = (iterator: AsyncIterator<string> | Iterator<string>): void => {
-                    void Promise.resolve(iterator.return?.()).catch(() => undefined);
-                };
-                let source: AsyncIterator<string> | Iterator<string> | null = null;
-
-                signal?.addEventListener('abort', stopRun);
-
-                try {
-                    const starting = host.settle('agents.stream', [asked], () => {
-                        host.projectId();
-
-                        if (typeof answer !== 'function') {
-                            return host.scripted<string[] | AsyncIterable<string>>('agents.stream', [asked]);
-                        }
-
-                        // An iterable is read as it goes, so a fixture can give some pieces and then fail.
-                        return (answer as (options: object) => unknown)({ ...wire<object>(asked), signal: stop.signal }) as
-                            | string[]
-                            | AsyncIterable<string>
-                            | Promise<string[]>;
-                    });
-                    const pieces = await Promise.race([starting, stopped]);
-
-                    // Stopped while it started: what the fixture hands over after that is closed unread.
-                    if (pieces === 'stopped') {
-                        void starting.then(
-                            (late) => {
-                                if (late.ok) {
-                                    close(iteratorOf(late.value));
-                                }
-                            },
-                            () => undefined
-                        );
-
-                        yield cancelledRun();
-
-                        return;
-                    }
-
-                    if (!pieces.ok) {
-                        yield pieces;
-
-                        return;
-                    }
-
-                    source = iteratorOf(pieces.value);
-
-                    while (!stop.signal.aborted) {
-                        let next: IteratorResult<string> | 'stopped';
-
-                        try {
-                            next = await Promise.race([source.next(), stopped]);
-                        } catch (e) {
-                            yield host.failure('agents.stream', [asked], e);
-
-                            return;
-                        }
-
-                        // A run stopped while a piece was on its way says no more than that it was stopped, as in Ruimte.
-                        if (next === 'stopped' || stop.signal.aborted) {
-                            break;
-                        }
-
-                        if (next.done === true) {
-                            return;
-                        }
-
-                        yield { ok: true, value: { text: String(next.value) } };
-                    }
-
-                    yield cancelledRun();
-                } finally {
-                    signal?.removeEventListener('abort', stopRun);
-
-                    // A loop that broke off stops the run with it, without waiting on a fixture that never ends.
-                    stop.abort();
-
-                    if (source !== null) {
-                        close(source);
-                    }
-                }
-            },
-            // Not a client event, so `fire` cannot reach it; `showChat` does.
-            onShow: (listener: (chat: NodeRef) => void) => host.listen('agents.onShow', listener as (payload: never) => void),
-            // A chat a person can see, unless the test answers otherwise: beside the node it is about on the canvas in front, or a view of its own with none there.
-            // With a `folder`, as the machine does: a view of the project there, which in a test is only the open one.
-            start: (options: { prompt?: string; provider?: string; title?: string; near?: NodeRef[]; folder?: string; hidden?: boolean }) =>
-                host.settle('agents.start', [options], () => {
-                    host.projectId();
-
-                    return host.scripted<NodeRef>('agents.start', [options], () => {
-                        const title = options.title ?? 'Chat';
-
-                        const provider = options.provider ?? 'claude';
-                        const hidden = options.hidden === true;
-
-                        if (options.folder !== undefined) {
-                            if (options.folder !== host.project?.folder) {
-                                throw new Refused('not-found', `No project in ${options.folder} on this machine`);
-                            }
-
-                            return host.addChatView(title, provider, hidden);
-                        }
-
-                        if (hidden) {
-                            return host.addChatView(title, provider, true);
-                        }
-
-                        if (host.views.find((view) => view.id === host.activeViewId)?.kind !== 'canvas') {
-                            return host.addChatView(title, provider);
-                        }
-
-                        const created = host.addNode('chat', host.beside(options.near), { title, agent: { provider, status: 'running' } });
-
-                        host.chats.set(created.id, { id: created.id, title, text: '', provider, status: 'running' });
-
-                        return created;
-                    });
-                })
-        },
-        canvas: {
-            createNote: (note: { title?: string; text: string; near?: NodeRef[]; color?: PublicClient.NodeColor }) =>
-                host.settle('canvas.createNote', [note], () => {
-                    const created = host.addNode('note', host.beside(note.near), {
-                        ...(note.title === undefined ? {} : { title: note.title }),
-                        text: note.text,
-                        color: note.color ?? null
-                    });
-
-                    host.notes.push(created.id);
-
-                    return created;
-                }),
-            createFile: (path: string, options: { near?: NodeRef[] } = {}) =>
-                host.settle('canvas.createFile', [path, options], () => {
-                    host.readableInProject(path);
-
-                    return host.addNode('file', host.beside(options.near), { path });
-                }),
-            createBrowser: (url: string, options: { near?: NodeRef[] } = {}) =>
-                host.settle('canvas.createBrowser', [url, options], () => host.addNode('browser', host.beside(options.near), { url })),
-            createNode: <Data>(type: string, options: { data?: Data; title?: string; near?: NodeRef[] } = {}) => {
-                const node = host.definitions.find((each) => each.kind === 'node' && (each.definition as { id: string }).id === type);
-
-                // A type the extension never defined is its own mistake, as a wrong argument is.
-                if (node === undefined) {
-                    throw new TypeError(`${host.name} has no node ${type}`);
-                }
-
-                const defined = node.definition as { title: string; size?: { width: number; height: number }; initialData?: unknown; dataVersion?: number };
-
-                return host.settle('canvas.createNode', [type, options], () =>
-                    host.addNode(
-                        'extension',
-                        options.near === undefined ? { x: 0, y: 0 } : host.beside(options.near),
-                        {
-                            title: options.title ?? defined.title,
-                            extension: { id: host.id, type },
-                            data: wire(options.data ?? defined.initialData ?? {}),
-                            ...(defined.dataVersion === undefined ? {} : { dataVersion: defined.dataVersion })
-                        },
-                        defined.size ?? NEW_NODE
-                    )
-                );
-            },
-            update: (node: NodeRef, patch: { title?: string; x?: number; y?: number; width?: number; height?: number }) =>
-                host.settle('canvas.update', [node, patch], () => {
-                    const { bounds, title } = host.nodeOnCanvas(node);
-
-                    host.changeNode(node.id, {
-                        title: patch.title ?? title,
-                        bounds: { x: patch.x ?? bounds.x, y: patch.y ?? bounds.y, width: patch.width ?? bounds.width, height: patch.height ?? bounds.height }
-                    });
-                }),
-            writeNote: (node: NodeRef, text: string) =>
-                host.settle('canvas.writeNote', [node, text], () => {
-                    host.nodeOnCanvas(node);
-                    host.changeNode(node.id, { text });
-                }),
-            arrange: (nodes: NodeRef[], layout: 'row' | 'column' | 'grid') =>
-                host.settle('canvas.arrange', [nodes, layout], () => {
-                    const viewId = host.canvasInFront();
-                    const placed = nodes.flatMap((node) => {
-                        const found = host.nodes.get(node.id);
-
-                        return found?.viewId === viewId ? [found] : [];
-                    });
-                    const first = placed[0];
-
-                    if (first === undefined) {
-                        throw new Refused('not-found', 'None of these nodes is on the canvas in front');
-                    }
-
-                    const columns = layout === 'row' ? placed.length : layout === 'column' ? 1 : Math.ceil(Math.sqrt(placed.length));
-                    const width = Math.max(...placed.map((node) => node.bounds.width));
-                    const height = Math.max(...placed.map((node) => node.bounds.height));
-                    const { x, y } = first.bounds;
-
-                    placed.forEach((node, index) => {
-                        host.changeNode(node.id, {
-                            bounds: {
-                                ...node.bounds,
-                                x: x + (index % columns) * (width + ARRANGE_GAP),
-                                y: y + Math.floor(index / columns) * (height + ARRANGE_GAP)
-                            }
-                        });
-                    });
-                }),
-            // A person confirms, as anywhere a node goes away.
-            remove: (nodes: NodeRef[]) =>
-                host.settle('canvas.remove', [nodes], () => {
-                    host.canvasInFront();
-
-                    const title = removeTitle(nodes.length);
-                    const body = removeBody(nodes.length, host.name);
-
-                    if (!host.ask('confirm', title, ask(host.answers.confirm, { title, body }, true), body)) {
-                        throw new Refused('refused', 'The person kept them');
-                    }
-
-                    host.remove(nodes.map((node) => node.id));
-                }),
-            group: (nodes: NodeRef[]) =>
-                host.settle('canvas.group', [nodes], () => {
-                    const group = host.addGroup(nodes.map((node) => node.id));
-
-                    if (group === null) {
-                        throw new Refused('refused', 'These nodes make no group on the canvas in front');
-                    }
-
-                    return group;
-                }),
-            link: (from: NodeRef, to: NodeRef) =>
-                host.settle('canvas.link', [from, to], () => {
-                    host.nodeOnCanvas(from);
-                    host.addEdge(from.id, to.id);
-                    host.changed();
-                }),
-            unlink: (from: NodeRef, to: NodeRef) =>
-                host.settle('canvas.unlink', [from, to], () => {
-                    host.nodeOnCanvas(from);
-
-                    const at = host.edges.findIndex((edge) => (edge.from === from.id && edge.to === to.id) || (edge.from === to.id && edge.to === from.id));
-
-                    if (at >= 0) {
-                        host.edges.splice(at, 1);
-                        host.changed();
-                    }
-                }),
-            select(nodes: NodeRef[]): void {
-                host.select(nodes.map((node) => node.id));
-            },
-            reveal(target: NodeRef): void {
-                host.revealed.push(target.id);
-            }
-        }
+        ...project
     } satisfies typeof PublicClient;
 }
 

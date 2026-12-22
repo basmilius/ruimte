@@ -26,7 +26,7 @@ defineAction({
     title: 'Inspect this browser',
     icon: 'globe',
     slots: { nodeHeader: ({ node }) => node.kind === 'browser' },
-    run: async ({ node }) => show(await browser.inspect({ node }))
+    run: async ({ node }) => show(await browser.inspect(node))
 });
 
 export const LISTS = { launches, routines, artifacts, devices };

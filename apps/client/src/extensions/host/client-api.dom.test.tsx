@@ -115,7 +115,7 @@ describe('the client API', () => {
         const { api } = loaded();
         const heard: (string | null)[] = [];
 
-        api.onEvent('view.changed', ({ view }) => heard.push(view?.id ?? null));
+        api.onEvent('view.opened', ({ view }) => heard.push(view?.id ?? null));
         useDocument.setState({ activeViewId: 'one' });
         forgetExtension('acme.probe');
         useDocument.setState({ activeViewId: 'two' });
@@ -339,7 +339,7 @@ describe('the client API', () => {
         await until(() => mounted?.host.textContent === 'unavailable 0');
 
         expect(await api.launches.list()).toMatchObject({ ok: false, error: { code: 'unavailable' } });
-        expect(await api.agents.run({ prompt: 'Hi' })).toMatchObject({ ok: false, error: { code: 'unavailable' } });
+        expect(await api.agents.run('Hi')).toMatchObject({ ok: false, error: { code: 'unavailable' } });
         expect(await api.context.read({ nodes: [{ id: 'note-1' }] })).toMatchObject({ ok: false, error: { code: 'unavailable' } });
         expect(machine.sent.filter((request) => request.type.startsWith('extension.'))).toEqual([]);
     });
@@ -347,11 +347,13 @@ describe('the client API', () => {
     test('answers no-canvas for a node with no canvas in front, and makes it once there is one', async () => {
         const { api } = loaded({ 'canvas.write': 'Writes notes' });
 
-        expect(await api.canvas.createNote({ text: 'Hello' })).toMatchObject({ ok: false, error: { code: 'no-canvas' } });
+        useProject.setState({ current: PROJECT });
+
+        expect(await api.canvas.createNote('Hello')).toMatchObject({ ok: false, error: { code: 'no-canvas' } });
 
         focusedCanvas().setState({ viewId: 'view-1' });
 
-        const note = await api.canvas.createNote({ text: 'Hello' });
+        const note = await api.canvas.createNote('Hello');
 
         expect(note.ok).toBe(true);
         expect(note.ok && focusedCanvas().getState().nodes[note.value.id]?.body).toBe('Hello');
@@ -363,6 +365,7 @@ describe('the client API', () => {
 
         extension.dev = true;
         disconnect = connectFakeMachine(machine);
+        useProject.setState({ current: PROJECT });
         machine.answer('chat.send', ({ text }) => {
             throw new TransportError(text === '' ? 'bad-request' : 'forbidden', 'No');
         });
@@ -390,7 +393,7 @@ describe('the client API', () => {
         const signal = new AbortController();
         const pieces: string[] = [];
 
-        for await (const piece of api.agents.stream({ prompt: 'Hi', signal: signal.signal })) {
+        for await (const piece of api.agents.stream('Hi', { signal: signal.signal })) {
             pieces.push(piece.ok ? piece.value.text : piece.error.code);
             break;
         }
@@ -465,7 +468,7 @@ describe('the client API', () => {
         useProject.setState({ current: PROJECT });
 
         const signal = new AbortController();
-        const stream = api.agents.stream({ prompt: 'Hi', signal: signal.signal });
+        const stream = api.agents.stream('Hi', { signal: signal.signal })[Symbol.asyncIterator]();
         const next = stream.next();
 
         await until(() => first.requests('extension.agentStream').length === 1);
@@ -481,7 +484,7 @@ describe('the client API', () => {
 
         expect(first.requests('extension.agentStop')).toEqual([{ runId }]);
         expect(second.requests('extension.agentStop')).toEqual([]);
-        await stream.return(undefined);
+        await stream.return?.();
     });
 
     test("hears a watched file's changes from the machine that holds the watch, not from a path of the same name on another", async () => {
@@ -529,7 +532,7 @@ describe('the client API', () => {
 
         const panel = api.definePanel({ id: 'side', title: 'Side', component: async () => ({ default: () => null }) });
         const read = api.files.readText('notes.md');
-        const stream = api.agents.stream({ prompt: 'Hi' });
+        const stream = api.agents.stream('Hi')[Symbol.asyncIterator]();
         const next = stream.next();
 
         await until(() => machine.requests('extension.fileRead').length === 1 && machine.requests('extension.agentStream').length === 1);
@@ -585,9 +588,10 @@ describe('the client API', () => {
         await expect(api.host.busy({ title: 'Late' }, () => 'done')).rejects.toThrow('turned off or replaced');
     });
 
-    test('asks a person in their own words before it removes nodes, and answers refused when they keep them', async () => {
+    test('asks a person in their own words before it removes nodes, and answers false when they keep them', async () => {
         const { api } = loaded({ 'canvas.write': 'Tidies up' });
 
+        useProject.setState({ current: PROJECT });
         focusedCanvas().setState({ viewId: 'view-1' });
 
         const removing = api.canvas.remove([{ id: 'one' }]);
@@ -599,7 +603,7 @@ describe('the client API', () => {
 
         useHostDialog.getState().request?.answer(null);
 
-        expect(await removing).toMatchObject({ ok: false, error: { code: 'refused' } });
+        expect(await removing).toEqual({ ok: true, value: false });
     });
 
     test('moves what an older version of a node stored up before it draws, and saves it with the version it is now', async () => {
@@ -669,8 +673,10 @@ describe('the client API', () => {
 
     test('renames a node of an extension, whose title lives in what the extension stored', async () => {
         const { api } = loaded({ 'canvas.write': 'Renames' });
-        const raw = { kind: 'extension', id: 'node-1', extension: 'acme.probe', type: 'counter', title: 'Counter' };
 
+        useProject.setState({ current: PROJECT });
+
+        const raw = { kind: 'extension', id: 'node-1', extension: 'acme.probe', type: 'counter', title: 'Counter' };
         const canvas = defaultCanvases.of('view-rename');
 
         canvas.setState({
@@ -1970,7 +1976,7 @@ describe('a render to PDF', () => {
         expect(document.querySelectorAll('[data-render-stage]')).toHaveLength(0);
     });
 
-    test('prints through the system dialog once, and answers refused for a dialog the person closed', async () => {
+    test('prints through the system dialog once, and answers false for a dialog the person closed', async () => {
         await projectWith({});
 
         const { api } = loaded();
@@ -1979,7 +1985,7 @@ describe('a render to PDF', () => {
         expect(await settled(() => api.host.print({ html: '<h1>Report</h1>' }, { theme: 'dark', page: { size: 'Letter', orientation: 'landscape' } }))).toEqual(
             {
                 ok: true,
-                value: undefined
+                value: true
             }
         );
         expect(printed).toHaveLength(1);
@@ -1991,10 +1997,7 @@ describe('a render to PDF', () => {
         const canceled = dialog({ ok: false, code: 'refused', message: 'the print was canceled' });
 
         act(() => useTheme.setState({ resolved: 'dark' }));
-        expect(await settled(() => api.host.print({ html: '<h1>Report</h1>' }))).toEqual({
-            ok: false,
-            error: { code: 'refused', message: 'the print was canceled' }
-        });
+        expect(await settled(() => api.host.print({ html: '<h1>Report</h1>' }))).toEqual({ ok: true, value: false });
         expect(canceled).toHaveLength(1);
         // Light on paper, also from a dark window.
         expect(canceled[0]?.html).toContain('data-theme="light"');

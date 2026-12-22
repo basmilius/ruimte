@@ -149,7 +149,7 @@ describe('loading extensions', () => {
                 [
                     "const { client } = globalThis.__ruimteExtension.for('acme.later');",
                     "globalThis.__registerLater = () => client.defineCommand({ id: 'hello', title: 'Hello', run: () => undefined });",
-                    "globalThis.__listenLater = () => client.onEvent('view.changed', () => undefined);",
+                    "globalThis.__listenLater = () => client.onEvent('view.opened', () => undefined);",
                     ''
                 ].join('\n')
             )

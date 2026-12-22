@@ -1,0 +1,324 @@
+import type { ProjectApi, ProjectEvents } from '../../extension/project';
+import type { ExtensionActionName } from './extension-actions.ts';
+
+/*
+ * The calls and events of `ProjectApi`, the one list both sides, the machine and the test hosts are built from. Adding a call is
+ * its type in `packages/extension/project.d.ts`, its permission here, its arguments in `extension-project-inputs.ts`, its handler
+ * in `apps/server/src/extensions/calls` and its scenario in `extensions/poc/contract/contract/project.ts`. Nothing here imports
+ * zod, so the runtime of `server/` carries it.
+ */
+type ProjectCallsOf<Api> = { [Area in keyof Api & string]: `${Area}.${keyof Api[Area] & string}` }[keyof Api & string];
+
+export type ExtensionProjectCall = ProjectCallsOf<ProjectApi>;
+
+/* The function behind the path of a call. */
+export type ExtensionProjectFunction<Name extends ExtensionProjectCall> = Name extends `${infer Area extends keyof ProjectApi}.${infer Call}`
+    ? Call extends keyof ProjectApi[Area]
+        ? ProjectApi[Area][Call]
+        : never
+    : never;
+
+/* The permission of each call, or null for one that needs none. */
+export const EXTENSION_PROJECT_CALLS: Readonly<Record<ExtensionProjectCall, string | null>> = {
+    'files.readText': 'files.read',
+    'files.readBytes': 'files.read',
+    'files.write': 'files.write',
+    'files.writeBytes': 'files.write',
+    'files.list': 'files.read',
+    'files.find': 'files.read',
+    'files.watch': 'files.read',
+    'git.status': 'git.read',
+    'git.diff': 'git.read',
+    'git.log': 'git.read',
+    'canvas.nodes': 'context.read',
+    // Only the extension's own nodes, whose data it wrote, as `useNodeData` reads it.
+    'canvas.ownNodes': null,
+    'canvas.createNote': 'canvas.write',
+    'canvas.createFile': 'canvas.write',
+    'canvas.createBrowser': 'canvas.write',
+    'canvas.createNode': 'canvas.write',
+    'canvas.update': 'canvas.write',
+    'canvas.writeNote': 'canvas.write',
+    'canvas.arrange': 'canvas.write',
+    'canvas.group': 'canvas.write',
+    'canvas.link': 'canvas.write',
+    'canvas.unlink': 'canvas.write',
+    'views.createCanvas': 'views.write',
+    'views.rename': 'views.write',
+    'chats.list': 'chats.read',
+    'chats.read': 'chats.read',
+    'chats.send': 'chats.send',
+    'chats.inspect': 'chats.read',
+    'agents.run': 'agents.run',
+    'agents.start': 'agents.start',
+    'launches.list': 'launches.read',
+    'launches.read': 'launches.read',
+    'launches.start': 'launches.run',
+    'launches.restart': 'launches.run',
+    'launches.stop': 'launches.run',
+    'launches.create': 'launches.write',
+    'launches.edit': 'launches.write',
+    'routines.list': 'routines.read',
+    'routines.run': 'routines.run',
+    'routines.pause': 'routines.run',
+    'routines.resume': 'routines.run',
+    'artifacts.list': 'artifacts.read',
+    'artifacts.read': 'artifacts.read',
+    'artifacts.publish': 'artifacts.write',
+    'terminals.read': 'terminals.read',
+    'terminals.open': 'terminals.control',
+    'terminals.write': 'terminals.control',
+    'browser.inspect': 'browser.read',
+    'browser.navigate': 'browser.control',
+    'browser.back': 'browser.control',
+    'browser.forward': 'browser.control',
+    'browser.reload': 'browser.control',
+    'browser.screenshot': 'browser.read',
+    'devices.list': 'devices.read',
+    'devices.inspect': 'devices.read',
+    'devices.screenshot': 'devices.read',
+    'devices.tap': 'devices.control',
+    'devices.launch': 'devices.control',
+    'database.connections': 'database.read',
+    'database.query': 'database.read',
+    'context.read': 'context.read'
+};
+
+export const EXTENSION_PROJECT_CALL_NAMES = Object.keys(EXTENSION_PROJECT_CALLS) as ExtensionProjectCall[];
+
+/* What only `inProject()` of `server/` has beside `ProjectApi` and the machine answers. */
+export const EXTENSION_SERVER_PROJECT_CALLS = {
+    'problems.report': 'problemSources.provide',
+    'problems.clear': 'problemSources.provide'
+} as const;
+
+export type ExtensionServerProjectCall = ExtensionProjectCall | keyof typeof EXTENSION_SERVER_PROJECT_CALLS;
+
+export function isExtensionProjectCall(name: string): name is ExtensionProjectCall {
+    return Object.hasOwn(EXTENSION_PROJECT_CALLS, name);
+}
+
+export function isExtensionServerProjectCall(name: string): name is ExtensionServerProjectCall {
+    return isExtensionProjectCall(name) || Object.hasOwn(EXTENSION_SERVER_PROJECT_CALLS, name);
+}
+
+/* The calls by area: `{ files: ['readText', ...] }`, for a host that makes a function of each. */
+export function extensionProjectAreas(names: readonly string[] = EXTENSION_PROJECT_CALL_NAMES): Map<string, string[]> {
+    const areas = new Map<string, string[]>();
+
+    for (const name of names) {
+        const [area, call] = name.split('.') as [string, string];
+
+        areas.set(area, [...(areas.get(area) ?? []), call]);
+    }
+
+    return areas;
+}
+
+/* What each event of `ProjectEvents` takes. In `client/` a null says what is on screen; `server/` always names a permission. */
+export const EXTENSION_PROJECT_EVENTS: Readonly<Record<keyof ProjectEvents, { client: string | null; server: string }>> = {
+    'node.added': { client: null, server: 'context.read' },
+    'node.changed': { client: null, server: 'context.read' },
+    'node.removed': { client: null, server: 'context.read' },
+    'view.added': { client: null, server: 'context.read' },
+    'view.changed': { client: null, server: 'context.read' },
+    'view.removed': { client: null, server: 'context.read' },
+    'agent.status': { client: 'agents.status', server: 'agents.status' },
+    'chat.turnFinished': { client: 'chats.read', server: 'chats.read' },
+    'chat.event': { client: 'chats.read', server: 'chats.read' },
+    'launch.status': { client: 'launches.read', server: 'launches.read' },
+    'routine.finished': { client: 'routines.read', server: 'routines.read' },
+    'artifact.published': { client: 'artifacts.read', server: 'artifacts.read' },
+    'git.changed': { client: 'git.read', server: 'git.read' },
+    'project.opened': { client: null, server: 'projects.read' },
+    'project.closed': { client: null, server: 'projects.read' }
+};
+
+export type ExtensionProjectEvent = keyof ProjectEvents;
+
+export function isExtensionProjectEvent(name: string): name is ExtensionProjectEvent {
+    return Object.hasOwn(EXTENSION_PROJECT_EVENTS, name);
+}
+
+/* The events only the machine knows the moment of, which a client follows over `extension.watch`. */
+export const EXTENSION_MACHINE_EVENTS = [
+    'chat.event',
+    'launch.status',
+    'routine.finished',
+    'artifact.published',
+    'git.changed'
+] as const satisfies readonly ExtensionProjectEvent[];
+
+interface Ref {
+    id: string;
+}
+
+interface CallAction {
+    action: ExtensionActionName;
+    input(...args: never[]): object;
+    // The key of the output that holds the answer, for an action that answers a list in an object.
+    answer?: string;
+}
+
+const onLaunch = (launch: Ref) => ({ launch });
+const onRoutine = (routine: Ref) => ({ routine });
+const onNode = (node: Ref) => ({ node });
+
+/* The calls that are one of the machine's actions, and how its arguments become the input of that action. */
+const CALL_ACTIONS = {
+    'chats.inspect': { action: 'chat.inspect', input: (chat: Ref) => ({ chat }) },
+    'launches.list': { action: 'launch.list', input: () => ({}), answer: 'launches' },
+    'launches.read': { action: 'launch.read', input: (launch: Ref, options?: object) => ({ ...options, launch }) },
+    'launches.start': { action: 'launch.start', input: onLaunch },
+    'launches.restart': { action: 'launch.restart', input: onLaunch },
+    'launches.stop': { action: 'launch.stop', input: onLaunch },
+    'launches.create': { action: 'launch.create', input: (launch: object) => launch },
+    'launches.edit': { action: 'launch.edit', input: (launch: Ref, change: object) => ({ ...change, launch }) },
+    'routines.list': { action: 'routine.list', input: () => ({}), answer: 'routines' },
+    'routines.run': { action: 'routine.run', input: onRoutine },
+    'routines.pause': { action: 'routine.pause', input: onRoutine },
+    'routines.resume': { action: 'routine.resume', input: onRoutine },
+    'artifacts.list': { action: 'artifact.list', input: () => ({}), answer: 'artifacts' },
+    'artifacts.read': { action: 'artifact.read', input: (artifact: Ref, options?: object) => ({ ...options, artifact }) },
+    'artifacts.publish': { action: 'artifact.publish', input: (files: unknown, options?: object) => ({ ...options, files }) },
+    'browser.inspect': { action: 'browser.inspect', input: onNode },
+    'browser.navigate': { action: 'browser.navigate', input: (node: Ref, url: string) => ({ node, url }) },
+    'browser.back': { action: 'browser.back', input: onNode },
+    'browser.forward': { action: 'browser.forward', input: onNode },
+    'browser.reload': { action: 'browser.reload', input: (node: Ref, options?: object) => ({ ...options, node }) },
+    'browser.screenshot': { action: 'browser.screenshot', input: onNode },
+    'devices.list': { action: 'device.list', input: () => ({}), answer: 'devices' },
+    'devices.inspect': { action: 'device.inspect', input: onNode },
+    'devices.screenshot': { action: 'device.screenshot', input: onNode },
+    'devices.tap': { action: 'device.tap', input: (node: Ref, at?: object) => ({ ...at, node }) },
+    'devices.launch': { action: 'device.launch', input: (node: Ref, app: string) => ({ node, app }) }
+} as const satisfies Partial<Record<ExtensionProjectCall, CallAction>>;
+
+export type ExtensionActionCall = keyof typeof CALL_ACTIONS;
+
+export const EXTENSION_ACTION_CALLS = Object.keys(CALL_ACTIONS) as ExtensionActionCall[];
+
+export function isExtensionActionCall(call: string): call is ExtensionActionCall {
+    return Object.hasOwn(CALL_ACTIONS, call);
+}
+
+function callAction(call: string): CallAction | undefined {
+    return isExtensionActionCall(call) ? CALL_ACTIONS[call] : undefined;
+}
+
+/* The action a call is and the input its arguments make, or null for a call that is none. */
+export function extensionCallAction(call: string, args: readonly unknown[]): { action: ExtensionActionName; input: object } | null {
+    const mapped = callAction(call);
+
+    return mapped === undefined ? null : { action: mapped.action, input: (mapped.input as (...values: unknown[]) => object)(...args) };
+}
+
+/* What a call answers of the output its action gave. */
+export function extensionCallAnswer(call: string, output: unknown): unknown {
+    const answer = callAction(call)?.answer;
+
+    return answer === undefined ? output : (output as Record<string, unknown>)[answer];
+}
+
+/* The output an action gives for the answer of a call, the way back, for an answer a test gives. */
+export function extensionCallOutput(call: string, answer: unknown): unknown {
+    const key = callAction(call)?.answer;
+
+    return key === undefined ? answer : { [key]: answer };
+}
+
+const BYTES_KEY = '$bytes';
+// As many as one `String.fromCharCode` takes as arguments.
+const BASE64_CHUNK = 0x8000;
+
+function isBytes(value: unknown): value is Uint8Array {
+    return Object.prototype.toString.call(value) === '[object Uint8Array]';
+}
+
+function base64Of(bytes: Uint8Array): string {
+    let binary = '';
+
+    for (let at = 0; at < bytes.length; at += BASE64_CHUNK) {
+        binary += String.fromCharCode(...bytes.subarray(at, at + BASE64_CHUNK));
+    }
+
+    return btoa(binary);
+}
+
+function plainObject(value: unknown): value is Record<string, unknown> {
+    return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+/* An argument or an answer as JSON carries it: bytes as `{ $bytes: base64 }`, wherever they stand in it. */
+export function extensionValueToJson(value: unknown): unknown {
+    if (isBytes(value)) {
+        return { [BYTES_KEY]: base64Of(value) };
+    }
+
+    if (Array.isArray(value)) {
+        return value.map(extensionValueToJson);
+    }
+
+    // A value with a `toJSON`, such as a Date, says itself how it crosses.
+    if (!plainObject(value) || typeof value.toJSON === 'function') {
+        return value;
+    }
+
+    return Object.fromEntries(Object.entries(value).map(([key, each]) => [key, extensionValueToJson(each)]));
+}
+
+export function extensionValueFromJson(value: unknown): unknown {
+    if (Array.isArray(value)) {
+        return value.map(extensionValueFromJson);
+    }
+
+    if (!plainObject(value)) {
+        return value;
+    }
+
+    const keys = Object.keys(value);
+    const bytes = value[BYTES_KEY];
+
+    if (keys.length === 1 && typeof bytes === 'string') {
+        return Uint8Array.from(atob(bytes), (character) => character.charCodeAt(0));
+    }
+
+    return Object.fromEntries(keys.map((key) => [key, extensionValueFromJson(value[key])]));
+}
+
+/* The arguments of a call on their way to the machine, without the undefined ones at the end, which JSON would make null. */
+export function extensionArgsToJson(args: readonly unknown[]): unknown[] {
+    const end = args.findLastIndex((value) => value !== undefined) + 1;
+
+    return args.slice(0, end).map(extensionValueToJson);
+}
+
+function isAbortSignal(value: unknown): value is AbortSignal {
+    return typeof value === 'object' && value !== null && typeof (value as AbortSignal).addEventListener === 'function' && 'aborted' in value;
+}
+
+/* The `signal` a call took in its options, and its arguments without it: it stops the ask, and never crosses to the machine. */
+export function extensionCallSignal(args: readonly unknown[]): { args: unknown[]; signal: AbortSignal | undefined } {
+    const at = args.findIndex((value) => plainObject(value) && isAbortSignal(value.signal));
+
+    if (at < 0) {
+        return { args: [...args], signal: undefined };
+    }
+
+    const { signal, ...rest } = args[at] as { signal: AbortSignal };
+
+    return { args: args.map((value, index) => (index === at ? rest : value)), signal };
+}
+
+/* An object of the areas of `ProjectApi`, each call of which goes through `run` by its path. */
+export function extensionProjectCalls(
+    run: (call: string, args: unknown[]) => unknown,
+    names: readonly string[] = EXTENSION_PROJECT_CALL_NAMES
+): Record<string, Record<string, (...args: unknown[]) => unknown>> {
+    return Object.fromEntries(
+        [...extensionProjectAreas(names)].map(([area, calls]) => [
+            area,
+            Object.fromEntries(calls.map((call) => [call, (...args: unknown[]) => run(`${area}.${call}`, args)]))
+        ])
+    );
+}

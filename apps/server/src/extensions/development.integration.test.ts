@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { ExtensionHost } from './extension-host.ts';
 import { packExtension } from './pack.ts';
+import { machineWith } from './project-calls-test-helpers.ts';
 import { ExtensionStore } from './store.ts';
 
 const EXTENSIONS = join(import.meta.dir, '../../../../extensions');
@@ -110,7 +111,7 @@ describe('the development extensions', () => {
 
         expect(JSON.stringify(heard)).toContain('issues.changed');
 
-        host.forwardEvent('chat.status', { chatId: 'chat-1', info: { chatId: 'chat-1', provider: 'claude', status: 'running', model: null, cwd: '/work' } });
+        host.forwardEvent('agent.status', { project: { id: 'project-1' }, node: { id: 'chat-1' }, status: 'running' });
 
         // The event goes down the same pipe ahead of this call, so it has been handled by the answer.
         expect(await host.call(TRACKLINE, 'issues', [])).toMatchObject([{ key: 'TRK-101', working: true }, {}, {}, {}]);
@@ -141,38 +142,42 @@ describe('the development extensions', () => {
         const started: unknown[] = [];
         const host = new ExtensionHost({
             store: new ExtensionStore(join(root, 'starts')),
-            startChat: async (id, start) => {
-                started.push({ id, ...start });
+            machine: machineWith({
+                chats: {
+                    start: async (id, start) => {
+                        started.push({ id, ...start });
 
-                return { nodeId: 'chat-1' };
-            }
+                        return { nodeId: 'chat-1' };
+                    }
+                }
+            })
         });
 
         hosts.push(host);
         await linkTrackline(host);
         await host.install(await packOf('dev/boardwalk'));
 
-        expect(await host.startAgent(TRACKLINE, { projectId: 'project-1', title: 'TRK-101' })).toEqual({ nodeId: 'chat-1' });
+        expect(await host.calls.startAgent(TRACKLINE, { projectId: 'project-1', title: 'TRK-101' })).toEqual({ nodeId: 'chat-1' });
         expect(started[0]).toMatchObject({ id: TRACKLINE, projectId: 'project-1', title: 'TRK-101' });
-        await expect(host.startAgent('dev.boardwalk', { projectId: 'project-1' })).rejects.toMatchObject({ code: 'permission-denied' });
+        await expect(host.calls.startAgent('dev.boardwalk', { projectId: 'project-1' })).rejects.toMatchObject({ code: 'permission-denied' });
     });
 
     test('an action of the machine goes only through the list and the manifest', async () => {
         const ran: string[] = [];
         const host = new ExtensionHost({
             store: new ExtensionStore(join(root, 'actions')),
-            runAction: async (_id, _project, action) => void ran.push(action)
+            machine: machineWith({ actions: { run: async (_id, _project, action) => void ran.push(action) } })
         });
 
         hosts.push(host);
         // Linked, as `bun dev` does: Beacon uses proposed parts, which no install takes.
         await packOf('dev/beacon');
         await host.linked(join(EXTENSIONS, 'dev/beacon', 'dist'));
-        await host.runAction('dev.beacon', 'project', 'browser.inspect', {});
+        await host.calls.runAction('dev.beacon', 'project', 'browser.inspect', {});
 
         expect(ran).toEqual(['browser.inspect']);
-        await expect(host.runAction('dev.beacon', 'project', 'launch.start', {})).rejects.toMatchObject({ code: 'permission-denied' });
-        await expect(host.runAction('dev.beacon', 'project', 'node.delete', {})).rejects.toMatchObject({ code: 'not-found' });
+        await expect(host.calls.runAction('dev.beacon', 'project', 'launch.start', {})).rejects.toMatchObject({ code: 'permission-denied' });
+        await expect(host.calls.runAction('dev.beacon', 'project', 'node.delete', {})).rejects.toMatchObject({ code: 'not-found' });
     });
 
     test('a language server of an extension goes through the manifest, and leaves with the extension', async () => {

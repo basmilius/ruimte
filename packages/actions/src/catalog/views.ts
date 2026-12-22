@@ -3,6 +3,7 @@ import { z } from 'zod';
 import {
     PERSON_AND_VOICE,
     PERSON,
+    EVERY_ACTOR,
     PERSON_VOICE_AGENT_AND_AUTOMATION,
     ActionViewKindSchema,
     CREATABLE_VIEW_KINDS,
@@ -45,7 +46,7 @@ export const VIEWS_ACTIONS = {
         agentDescription: 'Renames a view; nothing the view hosts renames over it again.',
         effect: 'shared',
         domain: 'views',
-        actors: PERSON_VOICE_AGENT_AND_AUTOMATION,
+        actors: EVERY_ACTOR,
         input: z.object({ viewId, name: givenName }),
         output: z.object({
             viewId,
@@ -62,7 +63,7 @@ export const VIEWS_ACTIONS = {
         agentDescription: 'Adds a view to the sidebar, written down as yours.',
         effect: 'shared',
         domain: 'views',
-        actors: PERSON_VOICE_AGENT_AND_AUTOMATION,
+        actors: EVERY_ACTOR,
         input: z.object({
             kind: z.union([ActionCreatableViewKindSchema, z.enum(PERSON_VIEW_KINDS).meta({ actors: [...PERSON] })]),
             name: givenName.nullable(),

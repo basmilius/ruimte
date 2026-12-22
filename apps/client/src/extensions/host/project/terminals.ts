@@ -1,0 +1,45 @@
+import type { ProjectCallHost, WindowCalls } from '@/extensions/host/project/calls';
+import { besideNode, canvasInFront, createdNode } from '@/extensions/host/project/canvas';
+import { callScope, currentProjectId } from '@/extensions/host/project/scope';
+import { readNodeText } from '@/extensions/host/project/threads';
+import { Refused } from '@/extensions/host/refused';
+import { extensionRequest } from '@/extensions/machine-request';
+import { machineAnswers } from '@/transport/features';
+
+export function terminalsCalls({ id }: ProjectCallHost): WindowCalls<'terminals'> {
+    return {
+        'terminals.read': (terminal) => readNodeText(id, terminal.id, 'terminal'),
+        // The machine makes and starts it, and writes down that this extension opened it: that record is what `write` goes by.
+        'terminals.open': async (options = {}) => {
+            const { near, profile, title, cwd } = options;
+            const beside = near?.[0]?.id;
+            const canvas = canvasInFront();
+            const { link } = callScope();
+
+            if (!machineAnswers(link.connection, 'extension.terminalOpen')) {
+                if (profile !== undefined) {
+                    throw new Refused('unavailable', 'This machine starts no terminal profiles');
+                }
+
+                return createdNode(
+                    canvas.addNode('terminal', besideNode(canvas, beside), { ...(title === undefined ? {} : { title }), ...(cwd === undefined ? {} : { cwd }) })
+                );
+            }
+
+            const { nodeId } = await extensionRequest(link, 'extension.terminalOpen', {
+                id,
+                projectId: currentProjectId(),
+                ...(canvas.viewId === null ? {} : { viewId: canvas.viewId }),
+                ...(beside === undefined ? {} : { beside }),
+                ...(profile === undefined ? {} : { profile }),
+                ...(title === undefined ? {} : { title }),
+                ...(cwd === undefined ? {} : { cwd })
+            });
+
+            return { id: nodeId };
+        },
+        'terminals.write': async (terminal, text) => {
+            await extensionRequest(callScope().link, 'extension.terminalWrite', { id, nodeId: terminal.id, text });
+        }
+    };
+}

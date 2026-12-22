@@ -461,7 +461,8 @@ var import_server = __toESM(require_server(), 1);
 var SOURCE = "devcontainer";
 var CANDIDATE = "devcontainer";
 function readerOf(project) {
-  return (path) => import_server.files.readText(project, path);
+  const { files } = import_server.inProject(project);
+  return (path) => files.readText(path);
 }
 import_server.defineMachineSource({
   id: SOURCE,

@@ -157,7 +157,7 @@ describe('ExtensionHost under forced orders', () => {
         await disabling;
         heard.length = 0;
         child?.say({ type: 'emit', name: 'late', payload: {} });
-        child?.say({ type: 'ask', id: 9, method: 'chats.list', args: [] });
+        child?.say({ type: 'ask', id: 9, method: 'projects.list', args: [] });
         await turnOver();
         await gates.drain();
 

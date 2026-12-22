@@ -3,17 +3,11 @@
  * daemon, its clock, where it says things and where it keeps its values. The process an extension runs in hands in
  * pipes and files (`server-runtime.ts`); `createTestServer` hands in memory and a clock a test turns.
  */
-import {
-    EXTENSION_FILE_MAX_BYTES,
-    extensionActionOutputOf,
-    fileExtensionsProblem,
-    missingPermissionMessage,
-    unwrapExtensionResult,
-    writeBytesProblem
-} from '@ruimte/contracts/extension-client';
-import { extensionAgentKind, extensionPointOf, extensionPointRefusal, projectSettingKey } from '@ruimte/contracts/extension-providers';
+import { missingPermissionMessage, unwrapExtensionResult } from '@ruimte/contracts/extension-client';
+import { extensionAgentKind, extensionPointOf, extensionPointRefusal } from '@ruimte/contracts/extension-providers';
 import type * as PublicServer from '../../../../packages/extension/server';
-import { askRefusal, everyMs, SCHEDULE_NEEDS_CLOCK } from './policy.ts';
+import { everyMs, SCHEDULE_NEEDS_CLOCK } from './policy.ts';
+import { createInProject } from './server-project.ts';
 
 type Result<Value> = PublicServer.Result<Value>;
 
@@ -184,12 +178,9 @@ export function createServerApi(options: ServerApiOptions): ServerCore {
     const slashCommands = new Map<string, SlashCommand>();
     // Settles once every agent provider that lists its models said what it is.
     let agentsDescribed: Promise<void> = Promise.resolve();
-    const fileWatches = new Map<number, (change: PublicServer.FileChange) => void>();
-    let nextFileWatch = 1;
     const disposers: (() => unknown)[] = [];
     const typed = <Value>(method: string, args: unknown[], signal?: AbortSignal) => ask(method, args, signal) as Promise<Result<Value>>;
-    const writeFile = async (method: 'files.write' | 'files.writeBytes', project: Ref, path: string, contents: object): Promise<Result<string>> =>
-        mapResult(await typed<{ version: string }>(method, [{ projectId: project.id, path, ...contents }]), (written) => written.version);
+    const project = createInProject({ id: provides.id, permissions, ask, storage: options.storage });
 
     /* A provider registers at the top of the module, where a Result has nobody to read it, so one it may not register throws. */
     const mayDefine = (define: string, id: string): void => {
@@ -210,70 +201,13 @@ export function createServerApi(options: ServerApiOptions): ServerCore {
         machine: {
             platform: options.platform,
             dataFolder: options.dataFolder,
-            run: async <Name extends PublicServer.MachineActionName>(project: Ref, action: Name, input: PublicServer.MachineInput<Name>) =>
-                mapResult(
-                    await typed<unknown>('action', [project.id, action, input ?? {}]),
-                    (output) => extensionActionOutputOf(action, output) as PublicServer.MachineOutput<Name>
-                ),
             linuxRuntime: (wanted: { arch?: PublicServer.LinuxArch } = {}) => typed<PublicServer.LinuxRuntime>('machine.linuxRuntime', [wanted])
         },
         languageServers: {
             add: async (languageServer: PublicServer.LanguageServer) => mapResult(await ask('languages.add', [languageServer]), () => undefined)
         },
-        agents: {
-            run: ({ signal, ...runOptions }: { prompt: string; context?: string[]; provider?: string; signal?: AbortSignal }) =>
-                typed<{ text: string }>('agents.run', [runOptions], signal),
-            async start({
-                project,
-                folder,
-                view,
-                near,
-                prompt,
-                provider,
-                title,
-                mode,
-                hidden
-            }: {
-                project?: Ref;
-                folder?: string;
-                view?: Ref;
-                near?: Ref[];
-                prompt?: string;
-                provider?: string;
-                title?: string;
-                mode?: PublicServer.AgentMode;
-                hidden?: boolean;
-            }) {
-                if ((project === undefined) === (folder === undefined)) {
-                    throw new TypeError('agents.start needs a project or a folder, not both');
-                }
-
-                const beside = near?.[0]?.id;
-                // A chat in another project's folder has no canvas of this one to stand on, and one the extension draws stands on none.
-                const placed = folder === undefined && hidden !== true;
-                const started = await typed<{ nodeId: string }>('agents.start', [
-                    {
-                        projectId: project?.id ?? '',
-                        ...(folder === undefined ? {} : { folder }),
-                        ...(view === undefined || !placed ? {} : { viewId: view.id }),
-                        ...(beside === undefined || !placed ? {} : { beside }),
-                        ...(prompt === undefined ? {} : { prompt }),
-                        ...(provider === undefined ? {} : { provider }),
-                        ...(title === undefined ? {} : { title }),
-                        ...(mode === undefined ? {} : { mode }),
-                        ...(hidden === true ? { hidden: true } : {})
-                    }
-                ]);
-
-                return mapResult(started, ({ nodeId }) => ({ id: nodeId }));
-            }
-        },
-        chats: {
-            list: () => typed<PublicServer.ChatSummary[]>('chats.list', []),
-            read: (chat: Ref, readOptions: { since?: number } = {}) =>
-                typed<PublicServer.ChatThread>('chats.read', readOptions.since === undefined ? [chat.id] : [chat.id, readOptions.since]),
-            send: async (chat: Ref, text: string) => mapResult(await ask('chats.send', [chat.id, text]), () => undefined)
-        },
+        projects: { list: () => typed<PublicServer.ProjectInfo[]>('projects.list', []) },
+        inProject: project.inProject,
         defineTerminalProfile(profile: TerminalProfile): void {
             mayDefine('defineTerminalProfile', profile.id);
             profiles.set(profile.id, profile);
@@ -349,106 +283,6 @@ export function createServerApi(options: ServerApiOptions): ServerCore {
 
             agentsDescribed = Promise.all([agentsDescribed, listed]).then(() => undefined);
         },
-        problems: {
-            report: async (project: Ref, source: string, reported: PublicServer.FileProblems[]) =>
-                mapResult(await ask('problems.report', [project.id, source, reported]), () => undefined),
-            clear: async (project: Ref, source: string) => mapResult(await ask('problems.clear', [project.id, source]), () => undefined)
-        },
-        files: {
-            readText: (async (project: Ref, path: string, options?: { version?: boolean }) =>
-                mapResult(await typed<{ text: string; version: string }>('files.readText', [project.id, path]), ({ text, version }) =>
-                    options?.version === true ? { text, version } : text
-                )) as typeof PublicServer.files.readText,
-            readBytes: (async (project: Ref, path: string, options?: { version?: boolean }) =>
-                mapResult(await typed<{ data: string; version: string }>('files.readBytes', [project.id, path]), ({ data, version }) => {
-                    const bytes = new Uint8Array(Buffer.from(data, 'base64'));
-
-                    return options?.version === true ? { bytes, version } : bytes;
-                })) as typeof PublicServer.files.readBytes,
-            write: (project: Ref, path: string, text: string, options?: PublicServer.WriteOptions) =>
-                writeFile('files.write', project, path, { text, version: options?.version }),
-            writeBytes: (project: Ref, path: string, bytes: Uint8Array, options?: PublicServer.WriteBytesOptions) => {
-                const problem = writeBytesProblem(bytes, options);
-
-                if (problem !== null) {
-                    throw new TypeError(problem);
-                }
-
-                // Encoded, it would pass the wire's own bound and fail as a wrong argument, where the client answers `limit`.
-                if (bytes.byteLength > EXTENSION_FILE_MAX_BYTES) {
-                    const refused = askRefusal(provides.id, 'files.writeBytes', [], permissions) ?? {
-                        code: 'limit' as const,
-                        message: `One write carries at most ${EXTENSION_FILE_MAX_BYTES} bytes`
-                    };
-
-                    return Promise.resolve({ ok: false, error: refused });
-                }
-
-                const data = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength).toString('base64');
-
-                return writeFile('files.writeBytes', project, path, { data, replace: options?.replace, version: options?.version });
-            },
-            list: (project: Ref, folder: string) => typed<PublicServer.FileEntry[]>('files.list', [project.id, folder]),
-            find: async (project: Ref, { folder, globs, extensions, limit }: PublicServer.FindFiles = {}) => {
-                const problem = extensions === undefined ? null : fileExtensionsProblem('files.find', extensions);
-
-                if (problem !== null) {
-                    throw new TypeError(problem);
-                }
-
-                // Named one by one, so no key of the options stands in for the project.
-                return typed<PublicServer.FoundFiles>('files.find', [
-                    {
-                        ...(folder === undefined ? {} : { folder }),
-                        ...(globs === undefined ? {} : { globs }),
-                        ...(extensions === undefined ? {} : { extensions }),
-                        ...(limit === undefined ? {} : { limit }),
-                        projectId: project.id
-                    }
-                ]);
-            },
-            async watch(project: Ref, path: string, listener: (change: PublicServer.FileChange) => void) {
-                const watch = nextFileWatch;
-
-                nextFileWatch += 1;
-                // Before the ask, so a change the machine reports with its answer is heard.
-                fileWatches.set(watch, listener);
-
-                const watching = await ask('files.watch', [project.id, path, watch]);
-
-                if (!watching.ok) {
-                    fileWatches.delete(watch);
-
-                    return watching;
-                }
-
-                const stop = (): void => {
-                    if (fileWatches.delete(watch)) {
-                        void ask('files.unwatch', [watch]);
-                    }
-                };
-
-                return { ok: true as const, value: stop };
-            }
-        },
-        terminals: {
-            read: (terminal: Ref) => typed<string>('terminals.read', [terminal.id]),
-            async open({ project, profile, title, cwd, near }: PublicServer.OpenTerminal) {
-                const beside = near?.[0]?.id;
-                const opened = await typed<{ nodeId: string }>('terminals.open', [
-                    {
-                        projectId: project.id,
-                        ...(profile === undefined ? {} : { profile }),
-                        ...(title === undefined ? {} : { title }),
-                        ...(cwd === undefined ? {} : { cwd }),
-                        ...(beside === undefined ? {} : { beside })
-                    }
-                ]);
-
-                return mapResult(opened, ({ nodeId }) => ({ id: nodeId }));
-            },
-            write: async (terminal: Ref, text: string) => mapResult(await ask('terminals.write', [terminal.id, text]), () => undefined)
-        },
         defineAgentTool(tool: {
             id: string;
             description: string;
@@ -505,12 +339,6 @@ export function createServerApi(options: ServerApiOptions): ServerCore {
         onDispose(listener: () => unknown): void {
             disposers.push(listener);
         },
-        canvas: {
-            nodes: <Data>(project: Ref, nodesOptions: { type?: string } = {}) =>
-                typed<PublicServer.ExtensionNode<Data>[]>('canvas.nodes', nodesOptions.type === undefined ? [project.id] : [project.id, nodesOptions.type]),
-            update: async <Data>(project: Ref, node: Ref, patch: { title?: string; data?: Data; dataVersion?: number }) =>
-                mapResult(await ask('canvas.update', [project.id, node.id, patch]), () => undefined)
-        },
         defineNodeContext<Data>(nodeType: string, read: (node: { data: Data }) => Promise<{ text: string }[]> | { text: string }[]): void {
             nodeContexts.set(nodeType, read as (node: { data: unknown }) => unknown);
         },
@@ -520,12 +348,6 @@ export function createServerApi(options: ServerApiOptions): ServerCore {
                 get: async <Value>(key: string) => (await options.storage.get(key)) as Result<Value | undefined>,
                 set: <Value>(key: string, value: Value) => options.storage.set(key, value),
                 delete: (key: string) => options.storage.delete(key)
-            }
-        },
-        projectSettings: {
-            // The client's section writes the key into what this extension stores, so the read needs no ask of its own.
-            async get<Value extends boolean | string>(project: Ref, key: string) {
-                return (await options.storage.get(projectSettingKey(project.id, key))) as Result<Value | undefined>;
             }
         },
         secrets: {
@@ -671,9 +493,7 @@ export function createServerApi(options: ServerApiOptions): ServerCore {
                 listener(payload);
             }
         },
-        fileChanged(watch, paths) {
-            fileWatches.get(watch)?.({ paths });
-        },
+        fileChanged: project.fileChanged,
         async dispose() {
             await Promise.all(
                 disposers.map(async (dispose) => {

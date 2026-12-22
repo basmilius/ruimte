@@ -68,10 +68,10 @@ test('tells every listener, also after one that throws', async () => {
     const heard: string[] = [];
     const quiet = spyOn(console, 'error').mockImplementation(() => undefined);
     const stops = [
-        onClientEvent('view.changed', () => {
+        onClientEvent('view.opened', () => {
             throw new Error('Broken');
         }),
-        onClientEvent('view.changed', ({ view }) => void heard.push(view?.id ?? ''))
+        onClientEvent('view.opened', ({ view }) => void heard.push(view?.id ?? ''))
     ];
 
     try {

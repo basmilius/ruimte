@@ -1,9 +1,6 @@
 import { existsSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
-    agents,
-    canvas,
-    chats,
     defineAgentProvider,
     defineAgentTool,
     defineLaunchSource,
@@ -16,20 +13,20 @@ import {
     defineTerminalProfile,
     defineUiSource,
     emit,
-    files,
+    inProject,
     log,
     machine,
     onDispose,
     onEvent,
-    problems,
-    projectSettings,
+    projects,
     secrets,
     serverEvents,
     storage,
-    terminals,
     unwrap,
-    type ExtensionError
+    type ExtensionError,
+    type ServerEvents
 } from '@ruimte/extension/server';
+import { carried, uncarried } from './carry';
 import { hear, heard } from './heard';
 
 const SHELL = 'probe-shell';
@@ -52,6 +49,9 @@ defineAgentTool<{ text: string }>({
     parameters: { type: 'object', properties: { text: { type: 'string' } } },
     run: ({ text }, { caller, project }) => `${text}, for ${caller.id} in ${project.id}`
 });
+
+// What `follows` had it follow, in the order it came.
+const followed: { name: string; payload: object }[] = [];
 
 const api = defineServer({
     async heard() {
@@ -76,7 +76,7 @@ const api = defineServer({
     // What a person chose for a project, or why the read was refused: a proposed part throws, where a Result would go unread.
     async chosen(projectId: string, key: string) {
         try {
-            return unwrap(await projectSettings.get<string>({ id: projectId }, key)) ?? null;
+            return unwrap(await inProject({ id: projectId }).projectSettings.get<string>(key)) ?? null;
         } catch (e) {
             return `refused: ${(e as Error).message}`;
         }
@@ -92,44 +92,45 @@ const api = defineServer({
         return 'printed';
     },
     // The keys go back too: a Result crosses as JSON, which drops a key set to undefined.
-    async send(chatId: string) {
-        const sent = await chats.send({ id: chatId }, 'Hello');
+    async send(projectId: string, chatId: string) {
+        const sent = await inProject({ id: projectId }).chats.send({ id: chatId }, 'Hello');
 
         return sent.ok ? { ok: true, keys: Object.keys(sent), value: String(sent.value) } : sent;
     },
-    async asks(prompt: string) {
-        return agents.run({ prompt });
+    async asks(projectId: string, prompt: string) {
+        return inProject({ id: projectId }).agents.run(prompt);
     },
-    async listsChats() {
-        const listed = await chats.list();
+    async listsChats(projectId: string) {
+        const listed = await inProject({ id: projectId }).chats.list();
 
         return listed.ok ? listed.value.map((chat) => `${chat.id} ${chat.status ?? 'none'}`) : listed;
     },
-    async readsChat(chatId: string, since?: number) {
-        return chats.read({ id: chatId }, since === undefined ? {} : { since });
+    async readsChat(projectId: string, chatId: string, since?: number) {
+        return inProject({ id: projectId }).chats.read({ id: chatId }, since === undefined ? {} : { since });
     },
     // Whether an earlier process of it ran its `onDispose`, which writes in the folder that outlives it.
     async disposed() {
         return existsSync(join(machine.dataFolder, 'disposed'));
     },
     // Lets go of the answer at once, as a person who moved on does, and asks once more with a signal that already stopped.
-    async asksAndLetsGo(prompt: string) {
+    async asksAndLetsGo(projectId: string, prompt: string) {
+        const { agents } = inProject({ id: projectId });
         const controller = new AbortController();
-        const asked = agents.run({ prompt, signal: controller.signal });
+        const asked = agents.run(prompt, { signal: controller.signal });
 
         controller.abort(new Error('Not needed'));
 
-        return [await asked, await agents.run({ prompt, signal: AbortSignal.abort(new Error('Too late')) })];
+        return [await asked, await agents.run(prompt, { signal: AbortSignal.abort(new Error('Too late')) })];
     },
     async ownNodes(projectId: string) {
-        return canvas.nodes<{ count: number }>({ id: projectId }, { type: 'probe' });
+        return inProject({ id: projectId }).canvas.ownNodes<{ count: number }>({ type: 'probe' });
     },
     // A string of `length` characters, which with its quotes and key is past a bound of that many bytes.
     async fillsNode(projectId: string, nodeId: string, length: number) {
-        return canvas.update({ id: projectId }, { id: nodeId }, { data: { text: 'x'.repeat(length) } });
+        return inProject({ id: projectId }).canvas.update({ id: nodeId }, { data: { text: 'x'.repeat(length) } });
     },
     async updateNode(projectId: string, nodeId: string, count: number) {
-        return canvas.update({ id: projectId }, { id: nodeId }, { title: `Probe ${count}`, data: { count }, dataVersion: 2 });
+        return inProject({ id: projectId }).canvas.update({ id: nodeId }, { title: `Probe ${count}`, data: { count }, dataVersion: 2 });
     },
     // Beside what storage holds under the same key, which a secret never reaches.
     async hide(value: string) {
@@ -145,22 +146,39 @@ const api = defineServer({
         return unwrap(await secrets.get('token')) ?? null;
     },
     // The value of an answer, or the code and message of a refusal, as `unwrap` throws it.
-    async unwraps(prompt: string) {
+    async unwraps(projectId: string, prompt: string) {
         try {
-            return unwrap(await agents.run({ prompt })).text;
+            return unwrap(await inProject({ id: projectId }).agents.run(prompt)).text;
         } catch (e) {
             return { code: (e as ExtensionError).code, message: (e as ExtensionError).message };
         }
     },
     async startsChat(projectId: string) {
-        return agents.start({ project: { id: projectId }, prompt: 'Hello', title: 'Helper' });
+        return inProject({ id: projectId }).agents.start({ prompt: 'Hello', title: 'Helper' });
     },
-    async start(input: object) {
+    async listsProjects() {
+        return projects.list();
+    },
+    // A call by its path, for the scenarios both sides share: what an extension reads as a throw goes back as one.
+    async project(projectId: string, call: string, args: unknown[]) {
+        const [area, name] = call.split('.') as [string, string];
+        const calls = (inProject({ id: projectId }) as unknown as Record<string, Record<string, (...values: unknown[]) => Promise<unknown>>>)[area];
+        // A listener is no JSON, so a watch gets one here.
+        const given = call === 'files.watch' ? [args[0], () => undefined] : args.map(uncarried);
+
         try {
-            return await machine.run({ id: 'project-a' }, 'launch.start', input as { launch: { id: string } });
+            return { answer: carried(await calls![name]!(...given)) };
         } catch (e) {
-            return `${(e as Error).name}: ${(e as Error).message}`;
+            return { thrown: (e as Error).name, message: (e as Error).message };
         }
+    },
+    async follows(names: (keyof ServerEvents)[]) {
+        for (const name of names) {
+            onEvent(name, (payload) => void followed.push({ name, payload }));
+        }
+    },
+    async followed() {
+        return followed;
     }
 });
 
@@ -182,18 +200,18 @@ const terminalApi = defineServer({
         return profileRefused;
     },
     async opensShell(projectId: string) {
-        return terminals.open({ project: { id: projectId }, profile: SHELL, title: 'Probe' });
+        return inProject({ id: projectId }).terminals.open({ profile: SHELL, title: 'Probe' });
     },
     async opensPlain(projectId: string) {
-        return terminals.open({ project: { id: projectId } });
+        return inProject({ id: projectId }).terminals.open();
     },
-    async types(terminalId: string, text: string) {
-        const typed = await terminals.write({ id: terminalId }, text);
+    async types(projectId: string, terminalId: string, text: string) {
+        const typed = await inProject({ id: projectId }).terminals.write({ id: terminalId }, text);
 
         return typed.ok ? { ok: true, keys: Object.keys(typed), value: String(typed.value) } : typed;
     },
-    async reads(terminalId: string) {
-        return terminals.read({ id: terminalId });
+    async reads(projectId: string, terminalId: string) {
+        return inProject({ id: projectId }).terminals.read({ id: terminalId });
     }
 });
 
@@ -418,23 +436,23 @@ const providerApi = defineServer({
         return { heard: heardOfMachine, elsewhere: heardElsewhere };
     },
     async reports(projectId: string, source: string, reported: { path: string; problems: object[] }[]) {
-        const answer = await problems.report({ id: projectId }, source, reported as never);
+        const answer = await inProject({ id: projectId }).problems.report(source, reported as never);
 
         return answer.ok ? { ok: true, keys: Object.keys(answer), value: String(answer.value) } : answer;
     },
     async clears(projectId: string, source: string) {
-        return problems.clear({ id: projectId }, source);
+        return inProject({ id: projectId }).problems.clear(source);
     },
     async readsFile(projectId: string, path: string) {
-        return files.readText({ id: projectId }, path);
+        return inProject({ id: projectId }).files.readText(path);
     },
     async listsFolder(projectId: string, folder: string) {
-        const listed = await files.list({ id: projectId }, folder);
+        const listed = await inProject({ id: projectId }).files.list(folder);
 
         return listed.ok ? listed.value.map((entry) => `${entry.kind} ${entry.name}`) : listed;
     },
     async watchesFile(projectId: string, path: string) {
-        const watching = await files.watch({ id: projectId }, path, (change) => {
+        const watching = await inProject({ id: projectId }).files.watch(path, (change) => {
             fileChanges.set(path, (fileChanges.get(path) ?? 0) + 1);
             fileChangedPaths.set(path, [...(fileChangedPaths.get(path) ?? []), change.paths]);
         });
@@ -457,13 +475,13 @@ const providerApi = defineServer({
         return fileChangedPaths.get(path) ?? [];
     },
     async readsBytes(projectId: string, path: string) {
-        const read = await files.readBytes({ id: projectId }, path);
+        const read = await inProject({ id: projectId }).files.readBytes(path);
 
         return read.ok ? { ok: true, value: [...read.value] } : read;
     },
     // Keeps the version it read, so `writesOverRead` changes only that one.
     async readsVersion(projectId: string, path: string) {
-        const read = await files.readText({ id: projectId }, path, { version: true });
+        const read = await inProject({ id: projectId }).files.readText(path, { version: true });
 
         if (!read.ok) {
             return read;
@@ -474,7 +492,7 @@ const providerApi = defineServer({
         return { ok: true, value: read.value.text };
     },
     async writesOverRead(projectId: string, path: string, text: string) {
-        const written = await files.write({ id: projectId }, path, text, { version: readVersions.get(path) ?? 'never-read' });
+        const written = await inProject({ id: projectId }).files.write(path, text, { version: readVersions.get(path) ?? 'never-read' });
 
         if (!written.ok) {
             return written;
@@ -485,21 +503,21 @@ const providerApi = defineServer({
         return { ok: true, value: null };
     },
     async writesText(projectId: string, path: string, text: string) {
-        const written = await files.write({ id: projectId }, path, text);
+        const written = await inProject({ id: projectId }).files.write(path, text);
 
         return written.ok ? { ok: true, value: typeof written.value } : written;
     },
     async writesBytes(projectId: string, path: string, bytes: number[]) {
-        const written = await files.writeBytes({ id: projectId }, path, new Uint8Array(bytes));
+        const written = await inProject({ id: projectId }).files.writeBytes(path, new Uint8Array(bytes));
 
         return written.ok ? { ok: true, value: typeof written.value } : written;
     },
     // Made here, since the bytes would cross the pipe as JSON first.
     async writesPastTheBound(projectId: string, path: string, bytes: number) {
-        return files.writeBytes({ id: projectId }, path, new Uint8Array(bytes));
+        return inProject({ id: projectId }).files.writeBytes(path, new Uint8Array(bytes));
     },
     async findsFiles(projectId: string, options: { folder?: string; globs?: string[]; extensions?: string[]; limit?: number }) {
-        return files.find({ id: projectId }, options);
+        return inProject({ id: projectId }).files.find(options);
     }
 });
 

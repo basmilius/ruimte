@@ -3,14 +3,17 @@
  * `ExtensionHost` of the machine with a real process (`apps/server/src/extensions/contract.integration.test.ts`).
  * Each world runs `poc.contract`'s own `server/` with the permissions a scenario asks for, answers `chats.send`,
  * answers `agents.run` with `Answer to <prompt>`, lists the one chat `chat-1`, reads it as `The thread` at seq 4 and as
- * `After <since>` with a `since`, answers `launch.start` with the launch it was given, and starts a chat in `project`,
+ * `After <since>` with a `since`, holds the repository and the database of `HOLDS`, and starts a chat in `project`,
  * which the machine's world does with its own chat start and action registry. `project` has the canvas `probe-view` with
  * the node `probe-1` of the probe's own type `probe` (title `Probe`, data `{ count: 1 }`) and `other-1` of another extension.
  */
 import { describe, expect, test } from 'bun:test';
 import { EXTENSION_FILE_MAX_BYTES, EXTENSION_NODE_DATA_MAX_BYTES } from '@ruimte/contracts/extension-client';
+import { EXTENSION_PROJECT_EVENTS, extensionProjectCalls, type ExtensionProjectEvent } from '@ruimte/contracts/extension-project-calls';
 import { projectSettingKey } from '@ruimte/contracts/extension-providers';
 import type * as Server from '../../../../packages/extension/server';
+import { carried, uncarried } from '../server/carry';
+import type { ActionAnswers, OpenProjectWorld } from './project';
 
 export const ID = 'poc.contract';
 
@@ -89,9 +92,49 @@ export interface WorldManifest {
     provides?: Record<string, string[]>;
     proposed?: string[];
     provenance?: 'installed';
+    /* What the machine answers an action it runs for the extension, in the shape the API promises. */
+    actions?: ActionAnswers;
 }
 
 export type OpenServerWorld = (permissions: Record<string, string>, manifest?: WorldManifest) => Promise<ServerWorld>;
+
+/* A world of `server/` as the scenarios both sides share take it (`project.ts`): each call goes through the probe's own process. */
+export function serverProjectWorld(open: OpenServerWorld): OpenProjectWorld {
+    return async (permissions, seed = {}) => {
+        const world = await open(permissions, seed);
+
+        return {
+            api: extensionProjectCalls(async (call, args) => {
+                const crossed = await world.call('project', world.project, call, args.map(carried));
+
+                if (!crossed.ok) {
+                    throw new Error(crossed.error.message);
+                }
+
+                const { answer, thrown, message } = crossed.value as { answer?: unknown; thrown?: string; message?: string };
+
+                if (thrown !== undefined) {
+                    throw Object.assign(new Error(message), { name: thrown });
+                }
+
+                return uncarried(answer);
+            }) as unknown as Server.ProjectApi,
+            side: 'server',
+            name: ID,
+            canvas: { id: 'probe-view' },
+            events: Object.keys(EXTENSION_PROJECT_EVENTS) as ExtensionProjectEvent[],
+            follow: async (names) => {
+                await world.call('follows', names);
+            },
+            tell: async (name, payload) => world.fire(name, payload),
+            heard: async () => {
+                const heard = await world.call('followed');
+
+                return heard.ok ? (heard.value as { name: string; payload: object }[]) : [];
+            }
+        };
+    };
+}
 
 const SENDS = { 'chats.send': 'Says hello' };
 const TERMINALS = { 'terminals.control': 'Opens and types', 'terminalProfiles.provide': 'Adds a shell' };
@@ -223,7 +266,7 @@ export function serverContract(open: OpenServerWorld): void {
             const sent: Server.Result<unknown>[] = [];
 
             for (let send = 0; send < 21; send++) {
-                sent.push(await world.call('send', 'chat-1'));
+                sent.push(await world.call('send', world.project, 'chat-1'));
             }
 
             expect(sent.slice(0, 20)).toEqual(Array.from({ length: 20 }, () => ({ ok: true, value: { ok: true, keys: ['ok', 'value'], value: 'undefined' } })));
@@ -236,7 +279,7 @@ export function serverContract(open: OpenServerWorld): void {
         test('refuses what the manifest does not ask for, in the words of the machine', async () => {
             const world = await open({});
 
-            expect(await world.call('send', 'chat-1')).toEqual({
+            expect(await world.call('send', world.project, 'chat-1')).toEqual({
                 ok: true,
                 value: { ok: false, error: { code: 'permission-denied', message: `${ID} did not ask for the permission chats.send in its manifest` } }
             });
@@ -247,14 +290,20 @@ export function serverContract(open: OpenServerWorld): void {
             const withStatus = await open({ 'chats.read': 'Lists', 'agents.status': 'Shows' });
             const refused = await open({});
 
-            expect(await allowed.call('asks', 'Hi')).toEqual({ ok: true, value: { ok: true, value: { text: 'Answer to Hi' } } });
-            expect(await allowed.call('listsChats')).toEqual({ ok: true, value: ['chat-1 none'] });
-            expect(await withStatus.call('listsChats')).toEqual({ ok: true, value: ['chat-1 idle'] });
-            expect(await allowed.call('readsChat', 'chat-1')).toEqual({ ok: true, value: { ok: true, value: { text: 'The thread', seq: 4, whole: true } } });
-            expect(await allowed.call('readsChat', 'chat-1', 3)).toEqual({ ok: true, value: { ok: true, value: { text: 'After 3', seq: 4, whole: false } } });
-            expect(await refused.call('asks', 'Hi')).toEqual(denied('agents.run'));
-            expect(await refused.call('listsChats')).toEqual(denied('chats.read'));
-            expect(await refused.call('readsChat', 'chat-1')).toEqual(denied('chats.read'));
+            expect(await allowed.call('asks', allowed.project, 'Hi')).toEqual({ ok: true, value: { ok: true, value: { text: 'Answer to Hi' } } });
+            expect(await allowed.call('listsChats', allowed.project)).toEqual({ ok: true, value: ['chat-1 none'] });
+            expect(await withStatus.call('listsChats', withStatus.project)).toEqual({ ok: true, value: ['chat-1 idle'] });
+            expect(await allowed.call('readsChat', allowed.project, 'chat-1')).toEqual({
+                ok: true,
+                value: { ok: true, value: { text: 'The thread', seq: 4, whole: true } }
+            });
+            expect(await allowed.call('readsChat', allowed.project, 'chat-1', 3)).toEqual({
+                ok: true,
+                value: { ok: true, value: { text: 'After 3', seq: 4, whole: false } }
+            });
+            expect(await refused.call('asks', refused.project, 'Hi')).toEqual(denied('agents.run'));
+            expect(await refused.call('listsChats', refused.project)).toEqual(denied('chats.read'));
+            expect(await refused.call('readsChat', refused.project, 'chat-1')).toEqual(denied('chats.read'));
         });
 
         test('runs what it set to run once Ruimte stops its process', async () => {
@@ -271,7 +320,7 @@ export function serverContract(open: OpenServerWorld): void {
             const world = await open({ 'agents.run': 'Asks' });
             const cancelled = { ok: false, error: { code: 'cancelled', message: 'The call was stopped' } };
 
-            expect(await world.call('asksAndLetsGo', 'Hi')).toEqual({ ok: true, value: [cancelled, cancelled] });
+            expect(await world.call('asksAndLetsGo', world.project, 'Hi')).toEqual({ ok: true, value: [cancelled, cancelled] });
         });
 
         test('reads its own nodes of a project with no window open, and changes one only with canvas.write', async () => {
@@ -286,7 +335,7 @@ export function serverContract(open: OpenServerWorld): void {
             });
             expect(await allowed.call('updateNode', allowed.project, 'other-1', 2)).toEqual({
                 ok: true,
-                value: { ok: false, error: { code: 'not-found', message: `No node other-1 of ${ID} in this project` } }
+                value: { ok: false, error: { code: 'refused', message: `other-1 is no node of ${ID}, so its data is not its to write` } }
             });
 
             // Opened after the write, since the machine's world keeps one project for every world.
@@ -305,6 +354,19 @@ export function serverContract(open: OpenServerWorld): void {
                 value: { ok: false, error: { code: 'limit', message: `The data of one node is at most ${EXTENSION_NODE_DATA_MAX_BYTES} bytes as JSON` } }
             });
             expect(await world.call('ownNodes', world.project)).toEqual(before);
+        });
+
+        test('lists the projects of the machine with projects.read, and none without it', async () => {
+            const allowed = await open({ 'projects.read': 'Lists' });
+            const refused = await open({});
+
+            allowed.projectIs(true);
+
+            expect(await allowed.call('listsProjects')).toEqual({
+                ok: true,
+                value: { ok: true, value: [{ id: allowed.project, name: expect.any(String), folder: expect.any(String) }] }
+            });
+            expect(await refused.call('listsProjects')).toEqual(denied('projects.read'));
         });
 
         test('keeps a secret apart from what it stores, and writes what it logs', async () => {
@@ -327,8 +389,8 @@ export function serverContract(open: OpenServerWorld): void {
             const allowed = await open({ 'agents.run': 'Asks' });
             const refused = await open({});
 
-            expect(await allowed.call('unwraps', 'Hi')).toEqual({ ok: true, value: 'Answer to Hi' });
-            expect(await refused.call('unwraps', 'Hi')).toEqual({
+            expect(await allowed.call('unwraps', allowed.project, 'Hi')).toEqual({ ok: true, value: 'Answer to Hi' });
+            expect(await refused.call('unwraps', refused.project, 'Hi')).toEqual({
                 ok: true,
                 value: { code: 'permission-denied', message: `${ID} did not ask for the permission agents.run in its manifest` }
             });
@@ -363,13 +425,18 @@ export function serverContract(open: OpenServerWorld): void {
 
             expect(await world.variable(shell, 'PROBE_PROJECT')).toBe(world.project);
             expect(await world.variable(plain, 'PROBE_PROJECT')).toBeUndefined();
-            expect(await world.call('types', shell, 'ls\n')).toEqual({ ok: true, value: { ok: true, keys: ['ok', 'value'], value: 'undefined' } });
-            expect(await world.call('types', plain, 'pwd\n')).toMatchObject({ ok: true, value: { ok: true } });
+            expect(await world.call('types', world.project, shell, 'ls\n')).toEqual({
+                ok: true,
+                value: { ok: true, keys: ['ok', 'value'], value: 'undefined' }
+            });
+            expect(await world.call('types', world.project, plain, 'pwd\n')).toMatchObject({ ok: true, value: { ok: true } });
             expect([await world.typed(shell), await world.typed(plain)]).toEqual(['ls\n', 'pwd\n']);
-            expect(await world.call('types', world.personTerminal, 'ls\n')).toEqual(
+            expect(await world.call('types', world.project, world.personTerminal, 'ls\n')).toEqual(
                 refusedWith(`${ID} did not open the terminal ${world.personTerminal}, so it cannot type into it`)
             );
-            expect(await world.call('types', 'nowhere', 'ls\n')).toEqual(refusedWith(`${ID} did not open the terminal nowhere, so it cannot type into it`));
+            expect(await world.call('types', world.project, 'nowhere', 'ls\n')).toEqual(
+                refusedWith(`${ID} did not open the terminal nowhere, so it cannot type into it`)
+            );
             expect(await world.typed(world.personTerminal)).toBe('');
         });
 
@@ -379,7 +446,7 @@ export function serverContract(open: OpenServerWorld): void {
 
             await world.waits(shell);
 
-            expect(await world.call('types', shell, 'y\n')).toEqual(
+            expect(await world.call('types', world.project, shell, 'y\n')).toEqual(
                 refusedWith(`An agent in the terminal ${shell} waits for the person, so nothing is typed into it`)
             );
             expect(await world.typed(shell)).toBe('');
@@ -389,10 +456,10 @@ export function serverContract(open: OpenServerWorld): void {
             const allowed = await open({ 'terminals.read': 'Reads' });
             const refused = await open({});
 
-            expect(await allowed.call('reads', allowed.personTerminal)).toEqual({ ok: true, value: { ok: true, value: 'The screen' } });
-            expect(await refused.call('reads', refused.personTerminal)).toEqual(denied('terminals.read'));
+            expect(await allowed.call('reads', allowed.project, allowed.personTerminal)).toEqual({ ok: true, value: { ok: true, value: 'The screen' } });
+            expect(await refused.call('reads', refused.project, refused.personTerminal)).toEqual(denied('terminals.read'));
             expect(await refused.call('opensPlain', refused.project)).toEqual(denied('terminals.control'));
-            expect(await refused.call('types', refused.personTerminal, 'ls\n')).toEqual(denied('terminals.control'));
+            expect(await refused.call('types', refused.project, refused.personTerminal, 'ls\n')).toEqual(denied('terminals.control'));
         });
 
         test('defines a terminal profile only when its manifest asks for it, names it as proposed and lists it', async () => {
@@ -943,11 +1010,10 @@ export function serverContract(open: OpenServerWorld): void {
             );
         });
 
-        test("checks a machine action's input, and throws for one of the wrong shape", async () => {
-            const world = await open({ 'launches.run': 'Starts' });
+        test('answers not-found for a method it does not have, and for a project the machine does not know', async () => {
+            const world = await open({ 'chats.read': 'Lists' });
 
-            expect(await world.call('start', { launch: { id: 'web' } })).toEqual({ ok: true, value: { ok: true, value: { id: 'web', name: 'web' } } });
-            expect(await world.call('start', {})).toEqual({ ok: true, value: expect.stringMatching(/^TypeError: launch\.start takes another input: /) });
+            expect(await world.call('listsChats', 'gone')).toMatchObject({ ok: true, value: { ok: false, error: { code: 'not-found' } } });
             expect(await world.call('missing')).toEqual({ ok: false, error: { code: 'not-found', message: 'No method missing' } });
         });
     });

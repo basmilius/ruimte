@@ -15,9 +15,20 @@ export function onEvent<Name extends keyof ServerEvents>(
 export function defineServer<Api>(api: Api): Api;
 export function defineServer<Api>(api: Api, more: object): Api;
 
-export interface ServerEvents {
-    /** A chat changed. Needs \`chats.read\`. */
-    'chat.status': { chat: string };
+export interface ProjectEvents {
+    /** A chat changed. */
+    'chat.event': { chat: string };
+}
+
+export interface ProjectGit {
+    /** Needs \`git.read\`. */
+    status(options?: {
+        repository?: string;
+    }): Promise<string>;
+}
+
+export interface ProjectApi {
+    git: ProjectGit;
 }
 
 export const files: {
@@ -33,9 +44,10 @@ describe('the rows read from a .d.ts of @ruimte/extension', () => {
             { id: 'server/call/schedule', permission: 'clock' },
             { id: 'server/call/onEvent', stops: true },
             { id: 'server/provider/defineServer' },
+            { id: 'server/call/git.status', permission: 'git.read' },
             { id: 'server/call/files.peek', permission: 'files.read' },
             { id: 'server/call/files.watch', permission: 'files.read', stops: true },
-            { id: 'server/event/chat.status', permission: 'chats.read' }
+            { id: 'server/event/chat.event', permission: 'chats.read' }
         ]);
     });
 });

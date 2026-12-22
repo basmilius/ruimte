@@ -1,67 +1,93 @@
 import type { ComponentType } from 'react';
 import type {
-    AgentInfo,
-    AgentMode,
     CanvasArea,
     CanvasView,
     ClientEvents,
     ClipboardContent,
     ContextOf,
-    ContextSource,
-    DatabaseConnectionRef,
-    DatabaseValue,
     EditorDecoration,
-    FileEntry,
-    FindFiles,
-    FoundFiles,
-    GitCommit,
-    GitFileDiff,
-    GitStatus,
-    NodeColor,
-    NodeInfo,
     PickedFile,
     PrintOptions,
     RenderOptions,
     RenderTarget,
     Returned,
-    VersionedBytes,
-    VersionedText,
-    WriteBytesOptions,
-    WriteOptions,
     SlotContexts,
     SlotName,
     useUsageLimits
 } from './client';
 import type {
-    ChatSummary,
-    ChatThread,
+    AgentInfo,
+    AgentRunOptions,
     ExtensionErrorCode,
     ExtensionNode,
-    FileProblems,
     Json,
+    NodeColor,
+    NodeInfo,
+    NodePatch,
+    NodePlace,
+    NodeRef,
+    ProjectApi,
+    Result,
+    VersionedBytes,
+    VersionedText,
+    WriteBytesOptions,
+    WriteOptions
+} from './project';
+import type {
+    FileProblems,
     LanguageServer,
     LaunchDescription,
     LinuxArch,
     LinuxRuntime,
     MachineCandidate,
     MachineStart,
-    MachineActionName,
-    MachineInput,
-    MachineOutput,
     Notification,
-    ReferenceItem,
-    NodeRef,
     ProjectInfo,
     ProjectRef,
-    Result,
+    ReferenceItem,
     ServerEvents,
-    SpawnDescription,
-    ViewRef
+    SpawnDescription
 } from './server';
 
 type Answer<Value> = Value | Promise<Value>;
 
-/** A node of the project a test host starts with. Only `id` is needed: a node is a note on the first view unless it says otherwise. */
+type CallPath = { [Area in keyof ProjectApi & string]: `${Area}.${keyof ProjectApi[Area] & string}` }[keyof ProjectApi & string];
+
+type CallAt<Path extends CallPath> = Path extends `${infer Area extends keyof ProjectApi & string}.${infer Name}`
+    ? ProjectApi[Area][Name & keyof ProjectApi[Area]]
+    : never;
+
+type AnswerTo<Call> = Call extends (...args: infer Args) => Promise<Result<infer Value>> ? (...args: Args) => Answer<Value> : never;
+
+/** The calls whose answer a test writes in another shape than their type. */
+interface ReshapedAnswers {
+    /** With `{ version: true }` a plain text answer reads as version `1`. */
+    'files.readText'?(path: string, options?: { version?: boolean }): Answer<string | VersionedText>;
+    /** The bytes of the file; more than 32 MiB answers `limit`. With `{ version: true }` plain bytes read as version `1`. */
+    'files.readBytes'?(path: string, options?: { version?: boolean }): Answer<Uint8Array | VersionedBytes>;
+    /** The version it wrote; `2` without one. */
+    'files.write'?(path: string, text: string, options?: WriteOptions): Answer<string | void>;
+    /** A copy of the bytes as they were handed over, and the version it wrote; `2` without one. More than 32 MiB answers `limit` before it is asked. */
+    'files.writeBytes'?(path: string, bytes: Uint8Array, options?: WriteBytesOptions): Answer<string | void>;
+    /** `signal` aborts once the extension lets go of the call, as the CLI on the machine stops then. */
+    'agents.run'?(prompt: string, options: AgentRunOptions & { signal: AbortSignal }): Answer<{ text: string }>;
+    'canvas.ownNodes'?(options?: { type?: string }): Answer<ExtensionNode[]>;
+    'canvas.createNode'?(type: string, options?: NodePlace & { data?: Json; dataVersion?: number; title?: string }): Answer<NodeRef>;
+    'canvas.update'?(node: NodeRef, patch: NodePatch): Answer<void>;
+}
+
+type PlainAnswers = { [Path in Exclude<CallPath, keyof ReshapedAnswers | 'files.watch'>]?: AnswerTo<CallAt<Path>> };
+
+/**
+ * What a call of the project answers in a test, by its path: `'git.status': () => status`. It gets the arguments the extension
+ * gave and returns the value; throw `refusal(code, message)` to answer a failure. The permission, the arguments and the project
+ * folder are held first, as in Ruimte. Without an answer here a call answers from the project of the test: its canvases, views,
+ * `files`, terminals and chats, whose text is the `text` of their node. What is not in there, such as git, launches or a
+ * database, answers `unavailable`.
+ */
+export interface TestProjectAnswers extends ReshapedAnswers, PlainAnswers {}
+
+/** A node of the project a test starts with. Only `id` is needed: a node is a note on the first view unless it says otherwise. */
 export interface TestNode {
     id: string;
     kind?: string;
@@ -95,11 +121,10 @@ export interface TestSubagent {
 }
 
 /**
- * What the machine and the person answer the client in a test. A call that asks the machine gets what it was asked and returns the
- * value; throw `refusal(code, message)` to answer a failure. A call nothing answers is `unavailable`, except where the test host
- * keeps the state itself: the canvas, views, storage, settings, and what an agent reads of a node with `text`.
+ * What the machine and the person answer the client in a test: the calls of the project by their path, and what the person does in
+ * a dialog. The clipboard, storage and settings are the test host's own.
  */
-export interface TestHostAnswers {
+export interface TestHostAnswers extends TestProjectAnswers {
     /** How the person answers `host.confirm` and the question before `canvas.remove`. Yes by default. */
     confirm?: boolean | ((options: { title: string; body: string }) => boolean);
     /** Null, by default, is a dismissed prompt. */
@@ -127,12 +152,11 @@ export interface TestHostAnswers {
     render?(target: RenderTarget<unknown>, options: RenderOptions): Answer<Uint8Array>;
     /**
      * The person in the print dialog of `host.print`, handed the target and options as the extension gave them: return
-     * once they printed, or throw `refusal('refused', message)` for a dialog they closed, or another code for a print that
-     * fails. Unanswered, it answers `unavailable`, as in a browser. The permissions and the project folder are held first,
+     * once they printed, or false for a dialog they closed. Throw `refusal(code, message)` for a print that fails. Unanswered, it answers `unavailable`, as in a browser. The permissions and the project folder are held first,
      * as for `render`, and a node or a view of a kind that does not render to a `pdf` answers `unavailable` before this is
      * asked.
      */
-    print?(target: RenderTarget<unknown>, options: PrintOptions): Answer<void>;
+    print?(target: RenderTarget<unknown>, options: PrintOptions): Answer<boolean | void>;
     /**
      * What the clipboard does with a `host.copy`, which takes it by default, as the desktop app does. Throw
      * `refusal('refused', ...)` for a window without focus or `refusal('unavailable', ...)` for one that cannot hold a format.
@@ -145,45 +169,21 @@ export interface TestHostAnswers {
      * then the `machine` storage of `useStorage`, as on one machine.
      */
     server?: Record<string, (...args: never[]) => unknown> | TestServer<unknown>;
-    /** `signal` aborts once the extension lets go of the call, as the CLI on the machine stops then. */
-    'agents.run'?(options: { prompt: string; context?: string[]; provider?: string; signal: AbortSignal }): Answer<{ text: string }>;
     /**
      * The pieces of the answer, in order. An async iterable is read piece by piece: a throw after some pieces ends the
      * stream with that failure, and `signal` aborts once the extension stops the stream, which then ends with `cancelled`.
      */
-    'agents.stream'?(options: { prompt: string; context?: string[]; provider?: string; signal: AbortSignal }): Answer<string[]> | AsyncIterable<string>;
-    /** A chat node on the canvas in front by default. */
-    'agents.start'?(options: {
-        prompt?: string;
-        provider?: string;
-        title?: string;
-        mode?: AgentMode;
-        near?: NodeRef[];
-        folder?: string;
-        hidden?: boolean;
-    }): Answer<NodeRef>;
-    'chats.list'?(): Answer<ChatSummary[]>;
-    'chats.send'?(chat: NodeRef, text: string): Answer<void>;
-    /** With `{ version: true }` a plain text answer reads as version `1`. */
-    'files.readText'?(path: string, options?: { version: true }): Answer<string | VersionedText>;
-    /** The bytes of the file; more than 32 MiB answers `limit`. With `{ version: true }` plain bytes read as version `1`. */
-    'files.readBytes'?(path: string, options?: { version: true }): Answer<Uint8Array | VersionedBytes>;
-    /** The version it wrote; `2` without one. */
-    'files.write'?(path: string, text: string, options?: WriteOptions): Answer<string | void>;
-    /** A copy of the bytes as they were handed over, and the version it wrote; `2` without one. More than 32 MiB answers `limit` before it is asked. */
-    'files.writeBytes'?(path: string, bytes: Uint8Array, options?: WriteBytesOptions): Answer<string | void>;
-    'files.list'?(folder: string): Answer<FileEntry[]>;
-    'files.find'?(options: FindFiles): Answer<FoundFiles>;
-    'git.status'?(options: { repository?: string }): Answer<GitStatus>;
-    'git.diff'?(options: { path: string; repository?: string; staged?: boolean }): Answer<GitFileDiff>;
-    'git.log'?(options: { repository?: string; limit?: number }): Answer<GitCommit[]>;
-    'database.connections'?(): Answer<{ id: string; name: string }[]>;
-    'database.query'?(connection: DatabaseConnectionRef, sql: string): Answer<{ columns: string[]; rows: DatabaseValue[][]; hasMore: boolean }>;
-    /** What `context.read` answers; by default the `text` of each node it names and of every node on the view it names. */
-    'context.read'?(of: { nodes?: NodeRef[]; view?: ViewRef }): Answer<ContextSource[]>;
-    /** `launches`, `routines`, `artifacts`, `browser` and `devices`, by the action each call is: `launches.start` is `launch.start`. */
-    'machine.run'?: { [Name in MachineActionName]?: (input: MachineInput<Name>, project: ProjectRef) => Answer<MachineOutput<Name>> };
+    'agents.stream'?(prompt: string, options: AgentRunOptions & { signal: AbortSignal }): Answer<string[]> | AsyncIterable<string>;
     'usage.limits'?: ReturnType<typeof useUsageLimits>;
+}
+
+/** The project of a test, with its views and nodes: one canvas and nothing on it, unless it says otherwise. */
+export interface TestProjectOptions {
+    id?: string;
+    name?: string;
+    folder?: string | null;
+    views?: { id: string; kind?: string; name?: string }[];
+    nodes?: TestNode[];
 }
 
 export interface TestHostOptions {
@@ -196,8 +196,10 @@ export interface TestHostOptions {
     provenance?: 'dev-link' | 'installed';
     /** `client/index.ts` by default, loaded afresh for this host. */
     entry?: string;
-    /** The open project, with its views and nodes; the first view is in front. Null for no open project. */
-    project?: { id?: string; name?: string; folder?: string | null; views?: { id: string; kind?: string; name?: string }[]; nodes?: TestNode[] } | null;
+    /** The open project; its first view is in front. Null for no open project. */
+    project?: TestProjectOptions | null;
+    /** The files of the project by their path in its folder: text, or bytes. Without this only `answers` say what a file holds. */
+    files?: Record<string, string | Uint8Array>;
     /** The ids of the selected nodes. */
     selection?: string[];
     machine?: { id: string };
@@ -405,30 +407,10 @@ export interface TestHost {
  */
 export function createTestHost(options?: TestHostOptions): Promise<TestHost>;
 
-/**
- * What the machine answers `server/` in a test. Each answer gets what `server/` asked and returns the value; throw `refusal(code, message)`
- * to answer a failure. A call nothing answers is `unavailable`.
- */
-export interface TestServerAnswers {
-    /** `signal` aborts once `server/` lets go of the call, as the CLI on the machine stops then. */
-    'agents.run'?(options: { prompt: string; context?: string[]; provider?: string; signal: AbortSignal }): Answer<{ text: string }>;
-    /** `near` holds only the first node, as the machine only uses that one. */
-    'agents.start'?(options: {
-        project?: ProjectRef;
-        folder?: string;
-        view?: ViewRef;
-        near?: NodeRef[];
-        prompt?: string;
-        provider?: string;
-        title?: string;
-        mode?: AgentMode;
-        hidden?: boolean;
-    }): Answer<NodeRef>;
-    'chats.list'?(): Answer<ChatSummary[]>;
-    'chats.read'?(chat: NodeRef, options: { since?: number }): Answer<ChatThread>;
-    'chats.send'?(chat: NodeRef, text: string): Answer<void>;
-    'terminals.read'?(terminal: NodeRef): Answer<string>;
-    'machine.run'?: { [Name in MachineActionName]?: (input: MachineInput<Name>, project: ProjectRef) => Answer<MachineOutput<Name>> };
+/** What the machine answers `server/` in a test: the calls of `inProject` by their path, and those of the machine itself. */
+export interface TestServerAnswers extends TestProjectAnswers {
+    /** The project of the test alone by default. */
+    'projects.list'?(): Answer<ProjectInfo[]>;
     /** What `machine.linuxRuntime` answers, with `arch` as `server/` gave it. */
     'machine.linuxRuntime'?(options: { arch?: LinuxArch }): Answer<LinuxRuntime>;
 }
@@ -458,13 +440,13 @@ export interface TestServerOptions {
      * proposed part does not load, and `createTestServer` rejects with what a person reads in Settings.
      */
     provenance?: 'dev-link' | 'installed';
-    /** The project a terminal profile is asked about. */
-    project?: Partial<ProjectInfo>;
+    /** The one project of the machine. A call in any other answers `not-found`. */
+    project?: TestProjectOptions & { folder?: string };
     /** Terminals that are there already, opened by a person unless one says otherwise. */
     terminals?: (Pick<TestTerminal, 'id'> & Partial<TestTerminal>)[];
-    /** The files of the project `files` reads, by their path in the project folder: text, or bytes. */
+    /** The files of the project by their path in its folder: text, or bytes. */
     files?: Record<string, string | Uint8Array>;
-    /** The nodes of this extension's own in the project `canvas.nodes` reads: on the view `view-1`, titled by their type, with null data, unless one says otherwise. */
+    /** Nodes of this extension's own beside those of `project`: on its first view, titled by their type, with null data, unless one says otherwise. */
     nodes?: (Pick<ExtensionNode, 'id' | 'type'> & Partial<ExtensionNode>)[];
     /** `server/index.ts` by default. */
     entry?: string;
@@ -475,29 +457,10 @@ export interface TestServerOptions {
 
 /** A call of `server/` to the machine, with what it was answered. */
 export interface TestAsk {
-    method:
-        | 'agents.run'
-        | 'agents.start'
-        | 'chats.list'
-        | 'chats.read'
-        | 'chats.send'
-        | 'terminals.read'
-        | 'terminals.open'
-        | 'terminals.write'
-        | 'files.readText'
-        | 'files.readBytes'
-        | 'files.write'
-        | 'files.writeBytes'
-        | 'files.list'
-        | 'files.find'
-        | 'files.watch'
-        | 'problems.report'
-        | 'problems.clear'
-        | 'machine.run'
-        | 'machine.linuxRuntime'
-        | 'canvas.nodes'
-        | 'canvas.update'
-        | 'languageServers.add';
+    /** Its path, such as `canvas.createNote`, `problems.report` or `projects.list`. */
+    method: CallPath | 'problems.report' | 'problems.clear' | 'projects.list' | 'languageServers.add' | 'machine.linuxRuntime';
+    /** The project a call of `inProject` was in, null for one of the machine itself. */
+    project: ProjectRef | null;
     args: Json[];
     result: Result<unknown>;
 }
@@ -603,8 +566,17 @@ export interface TestServer<Api> {
      */
     files: Record<string, string | Uint8Array>;
     writeFile(path: string, contents: string | Uint8Array | null): void;
-    /** The nodes of this extension's own in the project, as `canvas.update` left them. */
-    nodes: ExtensionNode[];
+    /** The nodes of this extension's own in the project, as they are now. */
+    readonly nodes: ExtensionNode[];
+    canvas: {
+        /** Every node on every canvas of the project. */
+        nodes(): NodeInfo[];
+        /** Each note the extension made, in order. */
+        notes(): { id: string; title: string; text: string; color: string | null }[];
+        /** Each line between two nodes, in order. */
+        links(): { from: string; to: string }[];
+    };
+    views(): { id: string; kind: string; name: string }[];
     /** Runs every `onDispose` listener, as a stop of the process does, and settles once all did. */
     dispose(): Promise<void>;
     /** A person choosing a field of `defineProjectSettings` in the settings of a project, the test's own unless it names another. */

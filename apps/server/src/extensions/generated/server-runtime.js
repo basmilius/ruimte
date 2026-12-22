@@ -5,87 +5,8 @@ import { Console } from "console";
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "fs";
 import { join } from "path";
 
-// packages/contracts/src/extension-permissions.ts
-var EXTENSION_ACTIONS = {
-  "launch.list": "launches.read",
-  "launch.read": "launches.read",
-  "launch.start": "launches.run",
-  "launch.restart": "launches.run",
-  "launch.stop": "launches.run",
-  "launch.create": "launches.write",
-  "launch.edit": "launches.write",
-  "routine.list": "routines.read",
-  "routine.run": "routines.run",
-  "routine.pause": "routines.run",
-  "routine.resume": "routines.run",
-  "artifact.list": "artifacts.read",
-  "artifact.read": "artifacts.read",
-  "artifact.publish": "artifacts.write",
-  "browser.inspect": "browser.read",
-  "browser.navigate": "browser.control",
-  "browser.back": "browser.control",
-  "browser.forward": "browser.control",
-  "browser.reload": "browser.control",
-  "browser.screenshot": "browser.read",
-  "device.list": "devices.read",
-  "device.inspect": "devices.read",
-  "device.screenshot": "devices.read",
-  "device.tap": "devices.control",
-  "device.launch": "devices.control",
-  "chat.inspect": "chats.read"
-};
-function extensionActionPermission(action) {
-  return Object.hasOwn(EXTENSION_ACTIONS, action) ? EXTENSION_ACTIONS[action] ?? null : null;
-}
-
-// packages/contracts/src/extension-client.ts
-var EXTENSION_NODE_DATA_MAX_BYTES = 256 * 1024;
-var MACHINE_AREAS = {
-  launch: "launches",
-  routine: "routines",
-  artifact: "artifacts",
-  browser: "browser",
-  device: "devices",
-  chat: "chats"
-};
-function extensionActionCall(action) {
-  const dot = action.indexOf(".");
-  return `${MACHINE_AREAS[action.slice(0, dot)] ?? action.slice(0, dot)}${action.slice(dot)}`;
-}
-function fileExtensionsProblem(call, extensions) {
-  const named = (each) => typeof each === "string" && each !== "" && !each.startsWith(".") && !/[\\/]/.test(each);
-  return Array.isArray(extensions) && extensions.every(named) ? null : `${call} takes extensions without the dot, such as ts or md`;
-}
-var PICTURE_ACTIONS = ["browser.screenshot", "device.screenshot"];
-function withEachLaunch(output, change) {
-  if (!("launches" in output) || !Array.isArray(output.launches)) {
-    return output;
-  }
-  return {
-    ...output,
-    launches: output.launches.map((launch) => typeof launch === "object" && launch !== null ? change(launch) : launch)
-  };
-}
-function withMembers(launch, member) {
-  return Array.isArray(launch.members) ? { ...launch, members: launch.members.map(member) } : launch;
-}
-function extensionActionOutputOf(action, output) {
-  if (typeof output !== "object" || output === null) {
-    return output;
-  }
-  if (action === "launch.list") {
-    return withEachLaunch(output, (launch) => ({ source: null, ...withMembers(launch, (each) => typeof each === "string" ? { id: each } : each) }));
-  }
-  if (!PICTURE_ACTIONS.includes(action)) {
-    return output;
-  }
-  const { path: _path, ...picture } = output;
-  if (typeof picture.png !== "string") {
-    return picture;
-  }
-  return { ...picture, png: Uint8Array.from(atob(picture.png), (char) => char.charCodeAt(0)) };
-}
-var EXTENSION_CLIENT_PERMISSIONS = {
+// packages/contracts/src/extension-project-calls.ts
+var EXTENSION_PROJECT_CALLS = {
   "files.readText": "files.read",
   "files.readBytes": "files.read",
   "files.write": "files.write",
@@ -96,20 +17,8 @@ var EXTENSION_CLIENT_PERMISSIONS = {
   "git.status": "git.read",
   "git.diff": "git.read",
   "git.log": "git.read",
-  "terminals.read": "terminals.read",
-  "terminals.open": "terminals.control",
-  "terminals.write": "terminals.control",
-  "database.connections": "database.read",
-  "database.query": "database.read",
-  "chats.list": "chats.read",
-  "chats.read": "chats.read",
-  "chats.send": "chats.send",
-  "views.createCanvas": "views.write",
-  "views.rename": "views.write",
-  "context.read": "context.read",
-  "agents.run": "agents.run",
-  "agents.stream": "agents.run",
-  "agents.start": "agents.start",
+  "canvas.nodes": "context.read",
+  "canvas.ownNodes": null,
   "canvas.createNote": "canvas.write",
   "canvas.createFile": "canvas.write",
   "canvas.createBrowser": "canvas.write",
@@ -117,19 +26,193 @@ var EXTENSION_CLIENT_PERMISSIONS = {
   "canvas.update": "canvas.write",
   "canvas.writeNote": "canvas.write",
   "canvas.arrange": "canvas.write",
-  "canvas.remove": "canvas.write",
   "canvas.group": "canvas.write",
   "canvas.link": "canvas.write",
   "canvas.unlink": "canvas.write",
+  "views.createCanvas": "views.write",
+  "views.rename": "views.write",
+  "chats.list": "chats.read",
+  "chats.read": "chats.read",
+  "chats.send": "chats.send",
+  "chats.inspect": "chats.read",
+  "agents.run": "agents.run",
+  "agents.start": "agents.start",
+  "launches.list": "launches.read",
+  "launches.read": "launches.read",
+  "launches.start": "launches.run",
+  "launches.restart": "launches.run",
+  "launches.stop": "launches.run",
+  "launches.create": "launches.write",
+  "launches.edit": "launches.write",
+  "routines.list": "routines.read",
+  "routines.run": "routines.run",
+  "routines.pause": "routines.run",
+  "routines.resume": "routines.run",
+  "artifacts.list": "artifacts.read",
+  "artifacts.read": "artifacts.read",
+  "artifacts.publish": "artifacts.write",
+  "terminals.read": "terminals.read",
+  "terminals.open": "terminals.control",
+  "terminals.write": "terminals.control",
+  "browser.inspect": "browser.read",
+  "browser.navigate": "browser.control",
+  "browser.back": "browser.control",
+  "browser.forward": "browser.control",
+  "browser.reload": "browser.control",
+  "browser.screenshot": "browser.read",
+  "devices.list": "devices.read",
+  "devices.inspect": "devices.read",
+  "devices.screenshot": "devices.read",
+  "devices.tap": "devices.control",
+  "devices.launch": "devices.control",
+  "database.connections": "database.read",
+  "database.query": "database.read",
+  "context.read": "context.read"
+};
+var EXTENSION_PROJECT_CALL_NAMES = Object.keys(EXTENSION_PROJECT_CALLS);
+var EXTENSION_SERVER_PROJECT_CALLS = {
+  "problems.report": "problemSources.provide",
+  "problems.clear": "problemSources.provide"
+};
+function extensionProjectAreas(names = EXTENSION_PROJECT_CALL_NAMES) {
+  const areas = new Map;
+  for (const name of names) {
+    const [area, call] = name.split(".");
+    areas.set(area, [...areas.get(area) ?? [], call]);
+  }
+  return areas;
+}
+var EXTENSION_PROJECT_EVENTS = {
+  "node.added": { client: null, server: "context.read" },
+  "node.changed": { client: null, server: "context.read" },
+  "node.removed": { client: null, server: "context.read" },
+  "view.added": { client: null, server: "context.read" },
+  "view.changed": { client: null, server: "context.read" },
+  "view.removed": { client: null, server: "context.read" },
+  "agent.status": { client: "agents.status", server: "agents.status" },
+  "chat.turnFinished": { client: "chats.read", server: "chats.read" },
+  "chat.event": { client: "chats.read", server: "chats.read" },
+  "launch.status": { client: "launches.read", server: "launches.read" },
+  "routine.finished": { client: "routines.read", server: "routines.read" },
+  "artifact.published": { client: "artifacts.read", server: "artifacts.read" },
+  "git.changed": { client: "git.read", server: "git.read" },
+  "project.opened": { client: null, server: "projects.read" },
+  "project.closed": { client: null, server: "projects.read" }
+};
+var onLaunch = (launch) => ({ launch });
+var onRoutine = (routine) => ({ routine });
+var onNode = (node) => ({ node });
+var CALL_ACTIONS = {
+  "chats.inspect": { action: "chat.inspect", input: (chat) => ({ chat }) },
+  "launches.list": { action: "launch.list", input: () => ({}), answer: "launches" },
+  "launches.read": { action: "launch.read", input: (launch, options) => ({ ...options, launch }) },
+  "launches.start": { action: "launch.start", input: onLaunch },
+  "launches.restart": { action: "launch.restart", input: onLaunch },
+  "launches.stop": { action: "launch.stop", input: onLaunch },
+  "launches.create": { action: "launch.create", input: (launch) => launch },
+  "launches.edit": { action: "launch.edit", input: (launch, change) => ({ ...change, launch }) },
+  "routines.list": { action: "routine.list", input: () => ({}), answer: "routines" },
+  "routines.run": { action: "routine.run", input: onRoutine },
+  "routines.pause": { action: "routine.pause", input: onRoutine },
+  "routines.resume": { action: "routine.resume", input: onRoutine },
+  "artifacts.list": { action: "artifact.list", input: () => ({}), answer: "artifacts" },
+  "artifacts.read": { action: "artifact.read", input: (artifact, options) => ({ ...options, artifact }) },
+  "artifacts.publish": { action: "artifact.publish", input: (files, options) => ({ ...options, files }) },
+  "browser.inspect": { action: "browser.inspect", input: onNode },
+  "browser.navigate": { action: "browser.navigate", input: (node, url) => ({ node, url }) },
+  "browser.back": { action: "browser.back", input: onNode },
+  "browser.forward": { action: "browser.forward", input: onNode },
+  "browser.reload": { action: "browser.reload", input: (node, options) => ({ ...options, node }) },
+  "browser.screenshot": { action: "browser.screenshot", input: onNode },
+  "devices.list": { action: "device.list", input: () => ({}), answer: "devices" },
+  "devices.inspect": { action: "device.inspect", input: onNode },
+  "devices.screenshot": { action: "device.screenshot", input: onNode },
+  "devices.tap": { action: "device.tap", input: (node, at) => ({ ...at, node }) },
+  "devices.launch": { action: "device.launch", input: (node, app) => ({ node, app }) }
+};
+var EXTENSION_ACTION_CALLS = Object.keys(CALL_ACTIONS);
+var BYTES_KEY = "$bytes";
+var BASE64_CHUNK = 32768;
+function isBytes(value) {
+  return Object.prototype.toString.call(value) === "[object Uint8Array]";
+}
+function base64Of(bytes) {
+  let binary = "";
+  for (let at = 0;at < bytes.length; at += BASE64_CHUNK) {
+    binary += String.fromCharCode(...bytes.subarray(at, at + BASE64_CHUNK));
+  }
+  return btoa(binary);
+}
+function plainObject(value) {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+function extensionValueToJson(value) {
+  if (isBytes(value)) {
+    return { [BYTES_KEY]: base64Of(value) };
+  }
+  if (Array.isArray(value)) {
+    return value.map(extensionValueToJson);
+  }
+  if (!plainObject(value) || typeof value.toJSON === "function") {
+    return value;
+  }
+  return Object.fromEntries(Object.entries(value).map(([key, each]) => [key, extensionValueToJson(each)]));
+}
+function extensionValueFromJson(value) {
+  if (Array.isArray(value)) {
+    return value.map(extensionValueFromJson);
+  }
+  if (!plainObject(value)) {
+    return value;
+  }
+  const keys = Object.keys(value);
+  const bytes = value[BYTES_KEY];
+  if (keys.length === 1 && typeof bytes === "string") {
+    return Uint8Array.from(atob(bytes), (character) => character.charCodeAt(0));
+  }
+  return Object.fromEntries(keys.map((key) => [key, extensionValueFromJson(value[key])]));
+}
+function extensionArgsToJson(args) {
+  const end = args.findLastIndex((value) => value !== undefined) + 1;
+  return args.slice(0, end).map(extensionValueToJson);
+}
+function isAbortSignal(value) {
+  return typeof value === "object" && value !== null && typeof value.addEventListener === "function" && "aborted" in value;
+}
+function extensionCallSignal(args) {
+  const at = args.findIndex((value) => plainObject(value) && isAbortSignal(value.signal));
+  if (at < 0) {
+    return { args: [...args], signal: undefined };
+  }
+  const { signal, ...rest } = args[at];
+  return { args: args.map((value, index) => index === at ? rest : value), signal };
+}
+function extensionProjectCalls(run, names = EXTENSION_PROJECT_CALL_NAMES) {
+  return Object.fromEntries([...extensionProjectAreas(names)].map(([area, calls]) => [
+    area,
+    Object.fromEntries(calls.map((call) => [call, (...args) => run(`${area}.${call}`, args)]))
+  ]));
+}
+
+// packages/contracts/src/extension-client.ts
+var EXTENSION_NODE_DATA_MAX_BYTES = 256 * 1024;
+function fileExtensionsProblem(call, extensions) {
+  const named = (each) => typeof each === "string" && each !== "" && !each.startsWith(".") && !/[\\/]/.test(each);
+  return Array.isArray(extensions) && extensions.every(named) ? null : `${call} takes extensions without the dot, such as ts or md`;
+}
+var EXTENSION_CLIENT_PERMISSIONS = {
+  ...Object.fromEntries(Object.entries(EXTENSION_PROJECT_CALLS).flatMap(([call, permission]) => permission === null ? [] : [[call, permission]])),
+  "agents.stream": "agents.run",
+  "canvas.remove": "canvas.write",
   useAgents: "agents.status",
   useAgent: "agents.status",
   useSubagents: "agents.status",
   useChat: "chats.read",
   useUsageLimits: "usage.read",
   Chat: "agents.start",
-  FileDocument: "files.read",
-  ...Object.fromEntries(Object.entries(EXTENSION_ACTIONS).map(([action, permission]) => [extensionActionCall(action), permission]))
+  FileDocument: "files.read"
 };
+var EXTENSION_CLIENT_EVENT_PERMISSIONS = Object.fromEntries(Object.entries(EXTENSION_PROJECT_EVENTS).flatMap(([event, { client }]) => client === null ? [] : [[event, client]]));
 var EXTENSION_CALLS_WITHOUT_PERMISSION = [
   "host.busy",
   "host.notify",
@@ -151,7 +234,8 @@ var EXTENSION_CALLS_WITHOUT_PERMISSION = [
   "views.focus",
   "canvas.select",
   "canvas.reveal",
-  "canvas.nodes",
+  ...Object.entries(EXTENSION_PROJECT_CALLS).flatMap(([call, permission]) => permission === null ? [call] : []),
+  "inProject",
   "agents.onShow",
   "storage.computer.get",
   "storage.computer.set",
@@ -169,13 +253,12 @@ var EXTENSION_CALLS_WITHOUT_PERMISSION = [
   "secrets.set",
   "secrets.delete",
   "projectSettings.get",
-  "machine.run",
   "log.info",
   "log.error"
 ];
 var EXTENSION_SERVER_PERMISSIONS = {
-  "problems.report": "problemSources.provide",
-  "problems.clear": "problemSources.provide",
+  ...EXTENSION_SERVER_PROJECT_CALLS,
+  "projects.list": "projects.read",
   "machine.linuxRuntime": "machineSources.provide",
   "languageServers.add": "languageServers.provide"
 };
@@ -284,6 +367,7 @@ function extensionPointRefusal(manifest, side, define, id, proposedAllowed) {
   const { kind } = found;
   return proposedPartRefusal(manifest, kind, proposedAllowed) ?? ((manifest.provides?.[kind] ?? []).includes(id) ? null : `${define} got ${id}, which manifest.json does not list under provides.${kind}`);
 }
+
 // apps/server/src/extensions/policy.ts
 function missingPermission(id, permission, permissions) {
   if (permissions.has(permission)) {
@@ -291,29 +375,7 @@ function missingPermission(id, permission, permissions) {
   }
   return { code: "permission-denied", message: missingPermissionMessage(id, permission) };
 }
-function actionRefusal(id, action, permissions) {
-  const permission = extensionActionPermission(action);
-  if (permission === null) {
-    return { code: "not-found", message: `An extension cannot ask for ${action}` };
-  }
-  return missingPermission(id, permission, permissions);
-}
 var STORAGE_ASKS = new Set(["storage.get", "storage.set", "storage.delete"]);
-function askRefusal(id, method, args, permissions) {
-  if (STORAGE_ASKS.has(method) || EXTENSION_CALLS_WITHOUT_PERMISSION.includes(method)) {
-    return null;
-  }
-  if (method === "action") {
-    return actionRefusal(id, String(args[1]), permissions);
-  }
-  if (method === "languages.add") {
-    return missingPermission(id, "languageServers.provide", permissions);
-  }
-  if (method === "files.unwatch") {
-    return missingPermission(id, "files.read", permissions);
-  }
-  return missingPermission(id, extensionCallPermission(method) ?? method, permissions);
-}
 var SCHEDULE_NEEDS_CLOCK = "schedule needs the permission clock in manifest.json";
 var UNITS = { s: 1000, m: 60000, h: 3600000 };
 var MIN_EVERY_MS = 1e4;
@@ -325,6 +387,75 @@ function everyMs(every) {
     throw new Error(`schedule takes something like 30s, 5m or 1h, of at least 10 seconds and at most 596h, not ${every}`);
   }
   return ms;
+}
+
+// apps/server/src/extensions/server-project.ts
+function heldBack({ id, permissions }, call, args) {
+  if (call === "files.find") {
+    const { extensions } = args[0] ?? {};
+    const problem = extensions === undefined ? null : fileExtensionsProblem(call, extensions);
+    if (problem !== null) {
+      throw new TypeError(problem);
+    }
+  }
+  if (call !== "files.writeBytes") {
+    return null;
+  }
+  const [, bytes, options] = args;
+  const problem = writeBytesProblem(bytes, options);
+  if (problem !== null) {
+    throw new TypeError(problem);
+  }
+  if (!isUint8Array(bytes) || bytes.byteLength <= EXTENSION_FILE_MAX_BYTES) {
+    return null;
+  }
+  const refused = missingPermission(id, extensionCallPermission(call) ?? call, permissions);
+  return { ok: false, error: refused ?? { code: "limit", message: `One write carries at most ${EXTENSION_FILE_MAX_BYTES} bytes` } };
+}
+function createInProject(options) {
+  const watches = new Map;
+  let nextWatch = 1;
+  const call = async (projectId, name, given) => {
+    const { args, signal } = extensionCallSignal(given);
+    const held = heldBack(options, name, args);
+    if (held !== null) {
+      return held;
+    }
+    const answer = await options.ask("project", [projectId, name, extensionArgsToJson(args)], signal);
+    return answer.ok ? { ok: true, value: extensionValueFromJson(answer.value?.value) } : answer;
+  };
+  const watchFiles = async (projectId, path, listener) => {
+    const watch = nextWatch;
+    nextWatch += 1;
+    watches.set(watch, listener);
+    const watching = await call(projectId, "files.watch", [path, watch]);
+    if (!watching.ok) {
+      watches.delete(watch);
+      return watching;
+    }
+    return {
+      ok: true,
+      value: () => {
+        if (watches.delete(watch)) {
+          options.ask("files.unwatch", [watch]);
+        }
+      }
+    };
+  };
+  return {
+    inProject({ id: projectId }) {
+      const areas = extensionProjectCalls((name, args) => call(projectId, name, args), [...EXTENSION_PROJECT_CALL_NAMES, ...Object.keys(EXTENSION_SERVER_PROJECT_CALLS)]);
+      return {
+        ...areas,
+        files: {
+          ...areas.files,
+          watch: (path, listener) => watchFiles(projectId, path, listener)
+        },
+        projectSettings: { get: (key) => options.storage.get(projectSettingKey(projectId, key)) }
+      };
+    },
+    fileChanged: (watch, paths) => watches.get(watch)?.({ paths })
+  };
 }
 
 // apps/server/src/extensions/server-api.ts
@@ -369,11 +500,9 @@ function createServerApi(options) {
   const references = new Map;
   const slashCommands = new Map;
   let agentsDescribed = Promise.resolve();
-  const fileWatches = new Map;
-  let nextFileWatch = 1;
   const disposers = [];
   const typed = (method, args, signal) => ask(method, args, signal);
-  const writeFile = async (method, project, path, contents) => mapResult(await typed(method, [{ projectId: project.id, path, ...contents }]), (written) => written.version);
+  const project = createInProject({ id: provides.id, permissions, ask, storage: options.storage });
   const mayDefine = (define, id) => {
     const permission = extensionPointOf("server", define)?.point.permission;
     if (permission !== undefined && !permissions.has(permission)) {
@@ -388,7 +517,6 @@ function createServerApi(options) {
     machine: {
       platform: options.platform,
       dataFolder: options.dataFolder,
-      run: async (project, action, input) => mapResult(await typed("action", [project.id, action, input ?? {}]), (output) => extensionActionOutputOf(action, output)),
       linuxRuntime: (wanted = {}) => typed("machine.linuxRuntime", [wanted])
     },
     languageServers: {
@@ -396,47 +524,8 @@ function createServerApi(options) {
         return;
       })
     },
-    agents: {
-      run: ({ signal, ...runOptions }) => typed("agents.run", [runOptions], signal),
-      async start({
-        project,
-        folder,
-        view,
-        near,
-        prompt,
-        provider,
-        title,
-        mode,
-        hidden
-      }) {
-        if (project === undefined === (folder === undefined)) {
-          throw new TypeError("agents.start needs a project or a folder, not both");
-        }
-        const beside = near?.[0]?.id;
-        const placed = folder === undefined && hidden !== true;
-        const started = await typed("agents.start", [
-          {
-            projectId: project?.id ?? "",
-            ...folder === undefined ? {} : { folder },
-            ...view === undefined || !placed ? {} : { viewId: view.id },
-            ...beside === undefined || !placed ? {} : { beside },
-            ...prompt === undefined ? {} : { prompt },
-            ...provider === undefined ? {} : { provider },
-            ...title === undefined ? {} : { title },
-            ...mode === undefined ? {} : { mode },
-            ...hidden === true ? { hidden: true } : {}
-          }
-        ]);
-        return mapResult(started, ({ nodeId }) => ({ id: nodeId }));
-      }
-    },
-    chats: {
-      list: () => typed("chats.list", []),
-      read: (chat, readOptions = {}) => typed("chats.read", readOptions.since === undefined ? [chat.id] : [chat.id, readOptions.since]),
-      send: async (chat, text) => mapResult(await ask("chats.send", [chat.id, text]), () => {
-        return;
-      })
-    },
+    projects: { list: () => typed("projects.list", []) },
+    inProject: project.inProject,
     defineTerminalProfile(profile) {
       mayDefine("defineTerminalProfile", profile.id);
       profiles.set(profile.id, profile);
@@ -506,88 +595,6 @@ function createServerApi(options) {
         return;
       });
     },
-    problems: {
-      report: async (project, source, reported) => mapResult(await ask("problems.report", [project.id, source, reported]), () => {
-        return;
-      }),
-      clear: async (project, source) => mapResult(await ask("problems.clear", [project.id, source]), () => {
-        return;
-      })
-    },
-    files: {
-      readText: async (project, path, options) => mapResult(await typed("files.readText", [project.id, path]), ({ text, version }) => options?.version === true ? { text, version } : text),
-      readBytes: async (project, path, options) => mapResult(await typed("files.readBytes", [project.id, path]), ({ data, version }) => {
-        const bytes = new Uint8Array(Buffer.from(data, "base64"));
-        return options?.version === true ? { bytes, version } : bytes;
-      }),
-      write: (project, path, text, options) => writeFile("files.write", project, path, { text, version: options?.version }),
-      writeBytes: (project, path, bytes, options) => {
-        const problem = writeBytesProblem(bytes, options);
-        if (problem !== null) {
-          throw new TypeError(problem);
-        }
-        if (bytes.byteLength > EXTENSION_FILE_MAX_BYTES) {
-          const refused = askRefusal(provides.id, "files.writeBytes", [], permissions) ?? {
-            code: "limit",
-            message: `One write carries at most ${EXTENSION_FILE_MAX_BYTES} bytes`
-          };
-          return Promise.resolve({ ok: false, error: refused });
-        }
-        const data = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength).toString("base64");
-        return writeFile("files.writeBytes", project, path, { data, replace: options?.replace, version: options?.version });
-      },
-      list: (project, folder) => typed("files.list", [project.id, folder]),
-      find: async (project, { folder, globs, extensions, limit } = {}) => {
-        const problem = extensions === undefined ? null : fileExtensionsProblem("files.find", extensions);
-        if (problem !== null) {
-          throw new TypeError(problem);
-        }
-        return typed("files.find", [
-          {
-            ...folder === undefined ? {} : { folder },
-            ...globs === undefined ? {} : { globs },
-            ...extensions === undefined ? {} : { extensions },
-            ...limit === undefined ? {} : { limit },
-            projectId: project.id
-          }
-        ]);
-      },
-      async watch(project, path, listener) {
-        const watch = nextFileWatch;
-        nextFileWatch += 1;
-        fileWatches.set(watch, listener);
-        const watching = await ask("files.watch", [project.id, path, watch]);
-        if (!watching.ok) {
-          fileWatches.delete(watch);
-          return watching;
-        }
-        const stop = () => {
-          if (fileWatches.delete(watch)) {
-            ask("files.unwatch", [watch]);
-          }
-        };
-        return { ok: true, value: stop };
-      }
-    },
-    terminals: {
-      read: (terminal) => typed("terminals.read", [terminal.id]),
-      async open({ project, profile, title, cwd, near }) {
-        const beside = near?.[0]?.id;
-        const opened = await typed("terminals.open", [
-          {
-            projectId: project.id,
-            ...profile === undefined ? {} : { profile },
-            ...title === undefined ? {} : { title },
-            ...cwd === undefined ? {} : { cwd },
-            ...beside === undefined ? {} : { beside }
-          }
-        ]);
-        return mapResult(opened, ({ nodeId }) => ({ id: nodeId }));
-      },
-      write: async (terminal, text) => mapResult(await ask("terminals.write", [terminal.id, text]), () => {
-        return;
-      })
-    },
     defineAgentTool(tool) {
       tools.set(tool.id, tool);
       send({ type: "tool", name: tool.id, description: tool.description, parameters: tool.parameters ?? { type: "object", properties: {} } });
@@ -625,12 +632,6 @@ function createServerApi(options) {
     onDispose(listener) {
       disposers.push(listener);
     },
-    canvas: {
-      nodes: (project, nodesOptions = {}) => typed("canvas.nodes", nodesOptions.type === undefined ? [project.id] : [project.id, nodesOptions.type]),
-      update: async (project, node, patch) => mapResult(await ask("canvas.update", [project.id, node.id, patch]), () => {
-        return;
-      })
-    },
     defineNodeContext(nodeType, read) {
       nodeContexts.set(nodeType, read);
     },
@@ -639,11 +640,6 @@ function createServerApi(options) {
         get: async (key) => await options.storage.get(key),
         set: (key, value) => options.storage.set(key, value),
         delete: (key) => options.storage.delete(key)
-      }
-    },
-    projectSettings: {
-      async get(project, key) {
-        return await options.storage.get(projectSettingKey(project.id, key));
       }
     },
     secrets: {
@@ -759,9 +755,7 @@ ${project.id}`;
         listener(payload);
       }
     },
-    fileChanged(watch, paths) {
-      fileWatches.get(watch)?.({ paths });
-    },
+    fileChanged: project.fileChanged,
     async dispose() {
       await Promise.all(disposers.map(async (dispose) => {
         try {

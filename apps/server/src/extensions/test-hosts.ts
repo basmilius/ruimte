@@ -4,13 +4,15 @@
  */
 import { existsSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import { EXTENSION_PROJECT_CALL_NAMES } from '@ruimte/contracts/extension-project-calls';
 import { definedLanguageOf, editorDecorationsOf, projectSettingKey } from '@ruimte/contracts/extension-providers';
 import type * as PublicClient from '../../../../packages/extension/client';
 import type * as PublicTesting from '../../../../packages/extension/testing';
 import { clientApi, type ClientApi } from './test-client.ts';
 import { render } from './test-dom.ts';
-import { TestHost, wire } from './test-host.ts';
+import { TestHost } from './test-host.ts';
 import { loadFresh } from './test-loader.ts';
+import { wire } from './test-project.ts';
 
 let current: { host: TestHost; api: ClientApi } | null = null;
 
@@ -177,14 +179,8 @@ function publicHost(host: TestHost, api: ClientApi): PublicTesting.TestHost {
             return render(drawable as object, options);
         },
         canvas: {
+            ...host.canvasShown(),
             nodes: () => host.nodesInFront(),
-            notes: () =>
-                host.notes.flatMap((id) => {
-                    const note = host.nodes.get(id);
-
-                    return note === undefined ? [] : [{ id, title: note.title, text: note.text, color: note.color }];
-                }),
-            links: () => host.edges.map((edge) => ({ ...edge })),
             created,
             selection: () => [...host.selection],
             revealed: () => [...host.revealed]
@@ -221,6 +217,7 @@ const OPTIONS = Object.keys({
     provenance: true,
     entry: true,
     project: true,
+    files: true,
     selection: true,
     machine: true,
     theme: true,
@@ -232,7 +229,7 @@ const OPTIONS = Object.keys({
     answers: true
 } satisfies Record<keyof PublicTesting.TestHostOptions, true>);
 
-const ANSWERS = Object.keys({
+const PERSON_ANSWERS = Object.keys({
     confirm: true,
     prompt: true,
     pick: true,
@@ -244,26 +241,12 @@ const ANSWERS = Object.keys({
     print: true,
     overlays: true,
     server: true,
-    'agents.run': true,
     'agents.stream': true,
-    'agents.start': true,
-    'chats.list': true,
-    'chats.send': true,
-    'files.readText': true,
-    'files.readBytes': true,
-    'files.write': true,
-    'files.writeBytes': true,
-    'files.list': true,
-    'files.find': true,
-    'git.status': true,
-    'git.diff': true,
-    'git.log': true,
-    'database.connections': true,
-    'database.query': true,
-    'context.read': true,
-    'machine.run': true,
     'usage.limits': true
-} satisfies Record<keyof PublicTesting.TestHostAnswers, true>);
+} satisfies Record<Exclude<keyof PublicTesting.TestHostAnswers, keyof PublicTesting.TestProjectAnswers>, true>);
+
+// A watch answers with a listener of the extension, so `changeFile` drives it.
+const ANSWERS = [...PERSON_ANSWERS, ...EXTENSION_PROJECT_CALL_NAMES.filter((call) => call !== 'files.watch')];
 
 /* A key the test host would never read fails the test at once, rather than leave it on answers nobody gave. */
 function assertKnownOptions(options: PublicTesting.TestHostOptions): void {

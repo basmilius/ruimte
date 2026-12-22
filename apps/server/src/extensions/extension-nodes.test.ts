@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { ProjectViewSchema, type ProjectContent } from '@ruimte/contracts';
-import { extensionNodes } from './extension-nodes.ts';
+import { extensionNodes, ownNodesOf } from './extension-nodes.ts';
 import { ExtensionRefusal } from './refusal.ts';
 
 function storedNode(id: string, extension: string, extra: object = {}) {
@@ -21,7 +21,6 @@ function storeOf(content: ProjectContent) {
         held,
         store: {
             folderOf: (projectId: string) => (projectId === 'project-1' ? '/work/shop' : null),
-            read: async () => held.content,
             mutate: async <T>(_projectId: string, apply: (content: ProjectContent) => { content: ProjectContent | null; result: T }) => {
                 const { content: next, result } = apply(held.content);
 
@@ -38,7 +37,7 @@ function storeOf(content: ProjectContent) {
 
 describe('the nodes of an extension in server/', () => {
     test('lists only its own nodes, of one type when asked, with the version their data has', async () => {
-        const { store } = storeOf(
+        const { held } = storeOf(
             projectWith([
                 storedNode('TRK-1', 'acme.trackline', { dataVersion: 2 }),
                 storedNode('TRK-2', 'acme.trackline', { type: 'board' }),
@@ -46,14 +45,10 @@ describe('the nodes of an extension in server/', () => {
                 { kind: 'note', id: 'note-1', title: 'Note', x: 0, y: 0, w: 200, h: 100, body: '' }
             ])
         );
-        const nodes = extensionNodes(store);
-
-        expect(await nodes.list('acme.trackline', 'project-1', 'issue')).toEqual([
+        expect(ownNodesOf(held.content, 'acme.trackline', 'issue')).toEqual([
             { id: 'TRK-1', type: 'issue', title: 'TRK-1', data: { key: 'TRK-1' }, dataVersion: 2, view: { id: 'view-1' } }
         ]);
-        expect(
-            ((await nodes.list('acme.trackline', 'project-1', undefined)) as { id: string; dataVersion: number }[]).map((node) => [node.id, node.dataVersion])
-        ).toEqual([
+        expect(ownNodesOf(held.content, 'acme.trackline', undefined).map((node) => [node.id, node.dataVersion])).toEqual([
             ['TRK-1', 2],
             ['TRK-2', 1]
         ]);
@@ -63,22 +58,28 @@ describe('the nodes of an extension in server/', () => {
         const { store, held } = storeOf(projectWith([storedNode('TRK-1', 'acme.trackline')]));
         const nodes = extensionNodes(store);
 
-        await nodes.update('acme.trackline', 'project-1', 'TRK-1', { title: 'TRK-1 done', data: { key: 'TRK-1', done: true }, dataVersion: 3 });
+        await nodes.update(
+            'acme.trackline',
+            'project-1',
+            'TRK-1',
+            { title: 'TRK-1 done', data: { key: 'TRK-1', done: true }, dataVersion: 3 },
+            () => undefined
+        );
 
         expect(held.writes).toBe(1);
-        expect(await nodes.list('acme.trackline', 'project-1', undefined)).toEqual([
+        expect(ownNodesOf(held.content, 'acme.trackline', undefined)).toEqual([
             { id: 'TRK-1', type: 'issue', title: 'TRK-1 done', data: { key: 'TRK-1', done: true }, dataVersion: 3, view: { id: 'view-1' } }
         ]);
     });
 
-    test('refuses a node of another extension and a project the machine does not know, and writes nothing', async () => {
+    test('refuses data for a node of another extension and a project the machine does not know, and writes nothing', async () => {
         const { store, held } = storeOf(projectWith([storedNode('OTHER-1', 'acme.other')]));
         const nodes = extensionNodes(store);
 
-        await expect(nodes.update('acme.trackline', 'project-1', 'OTHER-1', { title: 'Mine now' })).rejects.toEqual(
-            new ExtensionRefusal('not-found', 'No node OTHER-1 of acme.trackline in this project')
+        await expect(nodes.update('acme.trackline', 'project-1', 'OTHER-1', { data: { key: 'mine' } }, () => undefined)).rejects.toEqual(
+            new ExtensionRefusal('refused', 'OTHER-1 is no node of acme.trackline, so its data is not its to write')
         );
-        await expect(nodes.list('acme.trackline', 'project-2', undefined)).rejects.toEqual(
+        await expect(nodes.update('acme.trackline', 'project-2', 'OTHER-1', { title: 'Mine now' }, () => undefined)).rejects.toEqual(
             new ExtensionRefusal('not-found', 'No project project-2 on this machine')
         );
         expect(held.writes).toBe(0);

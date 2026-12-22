@@ -50422,6 +50422,48 @@
       "channels"
     ]
   },
+  "request.extension.projectCall.payload": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string",
+        "pattern": "^[a-z0-9][a-z0-9-]*\\.[a-z0-9][a-z0-9-]*$"
+      },
+      "projectId": {
+        "type": "string",
+        "minLength": 1
+      },
+      "call": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 120
+      },
+      "args": {
+        "maxItems": 16,
+        "type": "array",
+        "items": {}
+      },
+      "runId": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 64
+      }
+    },
+    "required": [
+      "id",
+      "projectId",
+      "call",
+      "args"
+    ]
+  },
+  "request.extension.projectCall.result": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "value": {}
+    }
+  },
   "request.extension.referenceRead.payload": {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "type": "object",
@@ -50706,6 +50748,74 @@
     ]
   },
   "request.extension.terminalWrite.result": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {}
+  },
+  "request.extension.unwatch.payload": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string",
+        "pattern": "^[a-z0-9][a-z0-9-]*\\.[a-z0-9][a-z0-9-]*$"
+      },
+      "projectId": {
+        "type": "string",
+        "minLength": 1
+      },
+      "event": {
+        "type": "string",
+        "enum": [
+          "chat.event",
+          "launch.status",
+          "routine.finished",
+          "artifact.published",
+          "git.changed"
+        ]
+      }
+    },
+    "required": [
+      "id",
+      "projectId",
+      "event"
+    ]
+  },
+  "request.extension.unwatch.result": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {}
+  },
+  "request.extension.watch.payload": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string",
+        "pattern": "^[a-z0-9][a-z0-9-]*\\.[a-z0-9][a-z0-9-]*$"
+      },
+      "projectId": {
+        "type": "string",
+        "minLength": 1
+      },
+      "event": {
+        "type": "string",
+        "enum": [
+          "chat.event",
+          "launch.status",
+          "routine.finished",
+          "artifact.published",
+          "git.changed"
+        ]
+      }
+    },
+    "required": [
+      "id",
+      "projectId",
+      "event"
+    ]
+  },
+  "request.extension.watch.result": {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "type": "object",
     "properties": {}
@@ -99497,6 +99607,38 @@
     "required": [
       "id",
       "name"
+    ]
+  },
+  "event.extension.projectEvent": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string",
+        "pattern": "^[a-z0-9][a-z0-9-]*\\.[a-z0-9][a-z0-9-]*$"
+      },
+      "projectId": {
+        "type": "string",
+        "minLength": 1
+      },
+      "name": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 120
+      },
+      "payload": {
+        "type": "object",
+        "propertyNames": {
+          "type": "string"
+        },
+        "additionalProperties": {}
+      }
+    },
+    "required": [
+      "id",
+      "projectId",
+      "name",
+      "payload"
     ]
   },
   "event.extension.storageChanged": {

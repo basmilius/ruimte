@@ -7,60 +7,29 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
+    EXTENSION_FILE_MAX_BYTES,
     EXTENSION_SLOT_NAMES,
     extensionCallPermission,
     extensionClientEventPermission,
-    extensionProjectPath,
     isExtensionSlotName,
+    isUint8Array,
     missingPermissionMessage,
     wordsOver,
     type ExtensionWords
 } from '@ruimte/contracts/extension-client';
-import { allowsProposed, extensionRunRefusal } from '@ruimte/contracts/extension-providers';
-import { CANVAS_GRID, DEFAULT_TITLES, groupFrame, NODE_SIZE } from '@ruimte/contracts/node-defaults';
+import { extensionCallSignal, type ExtensionProjectCall } from '@ruimte/contracts/extension-project-calls';
 import type * as PublicClient from '../../../../packages/extension/client';
-import type * as PublicServer from '../../../../packages/extension/server';
 import type * as PublicTesting from '../../../../packages/extension/testing';
-import { isClosedToExtensions } from './file-rules.ts';
-import { permissionsOf } from './policy.ts';
-import { machineStorageOf, TestRefusal } from './test-server.ts';
+import { givenArgs, runTestCall } from './test-project-calls.ts';
+import { agentIn, errorText, NEW_NODE, Refused, TestProject, wire, type DefinedNode, type Place } from './test-project.ts';
+import { machineStorageOf } from './test-server.ts';
 
 type Result<Value> = PublicClient.Result<Value>;
-type ErrorCode = PublicClient.ExtensionErrorCode;
 type NodeInfo = PublicClient.NodeInfo;
 type Json = PublicClient.Json;
 type Options = PublicTesting.TestHostOptions;
 type Answers = PublicTesting.TestHostAnswers;
 type Listener = (payload: never) => void;
-
-/* Ends a call with a Result of this code, as the client host's own refusal does. */
-export class Refused extends Error {
-    readonly code: ErrorCode;
-
-    constructor(code: ErrorCode, message: string) {
-        super(message);
-        this.code = code;
-    }
-}
-
-interface HostNode {
-    id: string;
-    kind: string;
-    title: string;
-    text: string;
-    color: PublicClient.NodeColor | null;
-    bounds: { x: number; y: number; width: number; height: number };
-    viewId: string;
-    groupId: string | null;
-    hidden: boolean;
-    agent?: Partial<PublicClient.AgentInfo>;
-    subagents?: PublicTesting.TestSubagent[];
-    path?: string;
-    url?: string;
-    extension?: { id: string; type: string };
-    data?: unknown;
-    dataVersion?: number;
-}
 
 export interface Entry {
     id: string;
@@ -72,63 +41,7 @@ export interface Entry {
     items?: unknown;
 }
 
-const NOTE = { width: 320, height: 200 };
-// A node of the extension's own without a `size`, as the client host makes it.
-export const NEW_NODE = { width: 420, height: 300 };
-const BESIDE_GAP = 240;
 const NODE_PLACES = ['node', 'nodes', 'from', 'to'];
-// The kinds a line runs both ways between, as `isAgentKind` of the client's canvas reads them.
-const AGENT_KINDS = new Set(['terminal', 'chat', 'design']);
-
-type Bounds = HostNode['bounds'];
-
-function snapped(value: number): number {
-    return Math.round(value / CANVAS_GRID) * CANVAS_GRID;
-}
-
-/* The size a new node of a built-in kind takes, as a person's click makes it. */
-export function sizeOfKind(kind: string): { width: number; height: number } {
-    const size = (NODE_SIZE as Partial<Record<string, { w: number; h: number }>>)[kind];
-
-    return size === undefined ? NEW_NODE : { width: size.w, height: size.h };
-}
-
-/* A chat the machine runs, on a canvas or in a view of its own, which `chats.read` and `useChat` find either way. */
-interface HostChat {
-    id: string;
-    title: string;
-    text: string;
-    provider: string;
-    status: PublicServer.AgentStatus;
-}
-
-/*
- * The agent in a node or view of this kind, as the client host reads it: a chat or a design always has one, a terminal only
- * once a test says its CLI runs there, since a shell running anything else is no agent.
- */
-function agentIn(kind: string, agent: Partial<PublicClient.AgentInfo> | undefined): PublicClient.AgentInfo | undefined {
-    if (kind !== 'chat' && kind !== 'design' && (kind !== 'terminal' || agent === undefined)) {
-        return undefined;
-    }
-
-    // As in the client, no CLI is known until a test says which one reported.
-    return { provider: null, account: null, status: 'idle', activity: null, snoozed: false, cwd: null, branch: null, worktree: null, ...agent };
-}
-
-/* As it crosses to the machine and back. */
-export function wire<Value>(value: unknown): Value {
-    return value === undefined ? (undefined as Value) : (JSON.parse(JSON.stringify(value)) as Value);
-}
-
-type TestManifest = NonNullable<Options['manifest']> & { api?: number | string };
-
-function manifestIn(folder: string): TestManifest {
-    try {
-        return JSON.parse(readFileSync(join(folder, 'manifest.json'), 'utf8')) as TestManifest;
-    } catch {
-        return {};
-    }
-}
 
 function wordsIn(folder: string, language: string): ExtensionWords {
     const read = (name: string): ExtensionWords => {
@@ -142,23 +55,13 @@ function wordsIn(folder: string, language: string): ExtensionWords {
     return wordsOver(read('en'), read(language));
 }
 
-function errorText(e: unknown): string {
-    return e instanceof Error ? e.message : String(e);
-}
-
-export class TestHost {
-    readonly id: string;
-    readonly name: string;
+export class TestHost extends TestProject {
     readonly folder: string;
-    readonly permissions: ReadonlySet<string>;
     readonly answers: Answers;
+    protected readonly tellsAgent = true;
     readonly language: string;
     readonly theme: 'light' | 'dark';
     readonly machineId: string;
-    readonly project: { id: string; name: string; folder: string | null } | null;
-    readonly views: { id: string; kind: string; name: string }[];
-    readonly nodes = new Map<string, HostNode>();
-    readonly chats = new Map<string, HostChat>();
     // The agent of a chat or terminal open as a view of its own, which has no node to carry it.
     readonly viewAgents = new Map<string, { agent?: Partial<PublicClient.AgentInfo>; subagents?: PublicTesting.TestSubagent[] }>();
     readonly providers: { id: string; name: string }[];
@@ -166,10 +69,6 @@ export class TestHost {
     // What asks the decorations of each editor a test opened again, which `refresh` of a decoration runs.
     readonly editors = new Set<() => void>();
     canvasView: PublicClient.CanvasView;
-    readonly watches = new Set<{ path: string; listener: (change: PublicClient.FileChange) => void }>();
-    readonly edges: { from: string; to: string }[] = [];
-    readonly createdIds: string[] = [];
-    readonly notes: string[] = [];
     readonly revealed: string[] = [];
     readonly definitions: { kind: string; definition: PublicTesting.TestDefinition }[] = [];
     readonly entries: Entry[] = [];
@@ -185,12 +84,6 @@ export class TestHost {
     readonly clipboard: PublicTesting.TestHost['clipboard'] = [];
     readonly saved: PublicTesting.TestHost['saved'] = [];
     readonly calls: PublicTesting.TestCall[] = [];
-    readonly terminals: PublicTesting.TestTerminal[] = [];
-    readonly manifest: TestManifest & { id: string };
-    readonly proposedAllowed: boolean;
-    // Why a client of Ruimte would not load this extension, as `createTestHost` rejects with it.
-    readonly notLoaded: string | null;
-    readonly logs: string[] = [];
     readonly storage: { computer: Record<string, Json>; project: Record<string, Json>; machine: Record<string, Json> };
     readonly settings: Record<string, boolean | string>;
     readonly words: ExtensionWords;
@@ -204,42 +97,14 @@ export class TestHost {
     private readonly listeners = new Map<string, Set<Listener>>();
     private readonly changes = new Set<() => void>();
     private version = 0;
-    private nextId = 1;
 
     constructor(options: Options, folder: string) {
-        const manifest = { ...manifestIn(folder), ...options.manifest };
-        const project =
-            options.project === null
-                ? null
-                : {
-                      id: options.project?.id ?? 'test-project',
-                      name: options.project?.name ?? 'Test',
-                      folder: options.project?.folder === undefined ? '/test/project' : options.project.folder
-                  };
-
-        // An author's own run is a dev link, where a proposed part works; a test names `installed` to see what a person gets.
-        const provenance = options.provenance ?? 'dev-link';
-
-        this.id = manifest.id ?? 'test.extension';
-        this.manifest = { ...manifest, id: this.id };
-        this.proposedAllowed = allowsProposed(provenance);
-        this.notLoaded = extensionRunRefusal(this.manifest, provenance);
-        this.name = manifest.name ?? this.id;
+        super(options, folder, { id: 'test-project', name: 'Test', folder: '/test/project', view: 'test-view' });
         this.folder = folder;
-        this.permissions = permissionsOf(manifest);
         this.answers = options.answers ?? {};
         this.language = options.language ?? 'en';
         this.theme = options.theme ?? 'dark';
         this.machineId = options.machine?.id ?? 'local';
-        this.project = project;
-        this.views =
-            project === null
-                ? []
-                : (options.project?.views ?? [{ id: 'test-view', kind: 'canvas', name: 'Canvas' }]).map((view) => ({
-                      id: view.id,
-                      kind: view.kind ?? 'canvas',
-                      name: view.name ?? ''
-                  }));
         this.activeViewId = this.views[0]?.id ?? null;
         this.providers = (options.providers ?? [{ id: 'claude', name: 'Claude' }]).map((provider) => ({ ...provider }));
         // A window of a laptop at 100%, from the canvas's origin, unless the test says otherwise.
@@ -261,43 +126,6 @@ export class TestHost {
         this.settings = { ...options.settings };
         this.words = wordsIn(folder, this.language);
 
-        for (const node of options.project?.nodes ?? []) {
-            this.nodes.set(node.id, {
-                id: node.id,
-                kind: node.extension === undefined ? (node.kind ?? 'note') : 'extension',
-                title: node.title ?? '',
-                text: node.text ?? '',
-                color: node.color ?? null,
-                bounds: node.bounds ?? { ...NOTE, x: 0, y: 0 },
-                viewId: node.view ?? this.activeViewId ?? '',
-                groupId: null,
-                hidden: node.hidden === true,
-                ...(node.agent === undefined ? {} : { agent: node.agent }),
-                ...(node.subagents === undefined ? {} : { subagents: node.subagents }),
-                ...(node.path === undefined ? {} : { path: node.path }),
-                ...(node.url === undefined ? {} : { url: node.url }),
-                ...(node.extension === undefined ? {} : { extension: { id: this.id, type: node.extension.type }, data: wire(node.extension.data ?? {}) }),
-                ...(node.extension?.dataVersion === undefined ? {} : { dataVersion: node.extension.dataVersion })
-            });
-
-            if (node.kind === 'chat') {
-                this.chats.set(node.id, {
-                    id: node.id,
-                    title: node.title ?? '',
-                    text: node.text ?? '',
-                    provider: node.agent?.provider ?? 'claude',
-                    status: node.agent?.status ?? 'idle'
-                });
-            }
-        }
-
-        // Once every node is there, so a line to one seeded later is drawn too.
-        for (const node of options.project?.nodes ?? []) {
-            for (const to of node.linkedTo ?? []) {
-                this.addEdge(node.id, to);
-            }
-        }
-
         this.selection = [...(options.selection ?? [])];
     }
 
@@ -313,7 +141,7 @@ export class TestHost {
         return this.version;
     }
 
-    changed(): void {
+    override changed(): void {
         this.version += 1;
 
         for (const listener of [...this.changes]) {
@@ -332,7 +160,7 @@ export class TestHost {
         };
     }
 
-    deliver(name: string, payload: unknown): void {
+    override deliver(name: string, payload: unknown): void {
         for (const listener of [...(this.listeners.get(name) ?? [])]) {
             (listener as (event: unknown) => void)(payload);
         }
@@ -366,21 +194,6 @@ export class TestHost {
         return found.definition;
     }
 
-    /* Why a call is refused before it starts, as the client host asks it first. */
-    permitCall(what: string): void {
-        const permission = extensionCallPermission(what);
-
-        if (permission !== null) {
-            this.permit(permission);
-        }
-    }
-
-    permit(permission: string): void {
-        if (!this.permissions.has(permission)) {
-            throw new Refused('permission-denied', missingPermissionMessage(this.name, permission));
-        }
-    }
-
     hookPermission(hook: 'useAgents' | 'useAgent' | 'useSubagents' | 'useUsageLimits' | 'useChat' | 'Chat' | 'FileDocument'): void {
         const permission = extensionCallPermission(hook);
 
@@ -412,8 +225,7 @@ export class TestHost {
 
     /* A call that failed on the machine's side, recorded and logged: any throw there, a TypeError too, is a Result. */
     failure(what: string, args: unknown[], e: unknown): Result<never> {
-        const error =
-            e instanceof Refused || e instanceof TestRefusal ? { code: e.code, message: e.message } : { code: 'failed' as const, message: errorText(e) };
+        const error = e instanceof Refused ? { code: e.code, message: e.message } : { code: 'failed' as const, message: errorText(e) };
 
         this.logs.push(`${what}: ${error.code}: ${error.message}`);
         this.calls.push({ method: what, args, result: { ok: false, error } });
@@ -449,172 +261,57 @@ export class TestHost {
         }
     }
 
-    /* What a test scripted for a call that asks the machine, or `fallback`, or `unavailable`. */
-    async scripted<Value>(path: string, args: unknown[], fallback?: () => Value): Promise<Value> {
-        const answer = (this.answers as Record<string, unknown>)[path];
-
-        if (typeof answer === 'function') {
-            return wire<Value>(await (answer as (...values: unknown[]) => unknown)(...wire<unknown[]>(args)));
-        }
-
-        if (fallback !== undefined) {
-            return fallback();
-        }
-
-        throw new Refused('unavailable', `Nothing answers ${path} in this test. Give it under answers`);
-    }
-
-    projectId(): string {
-        if (this.project === null) {
-            throw new Refused('no-project', 'This needs an open project');
-        }
-
-        return this.project.id;
-    }
-
-    inProject(path: string): string {
-        const folder = this.project?.folder;
-
-        if (folder === null || folder === undefined) {
-            throw new Refused('no-project', 'This needs a project with a folder');
-        }
-
-        const full = extensionProjectPath(folder, path);
-
-        if (full === null) {
-            throw new Refused('outside-project', `${path} is outside the project folder`);
-        }
-
-        return full;
-    }
-
-    /* A path a read, a watch, an open or a file node may name: inside the project folder and outside `.git` and `.ruimte`, as the machine holds it. */
-    readableInProject(path: string): string {
-        const full = this.inProject(path);
-        const inProject = full
-            .slice(this.project?.folder?.length ?? 0)
-            .replace(/^[\\/]+/, '')
-            .replaceAll('\\', '/');
-
-        if (isClosedToExtensions(inProject)) {
-            throw new Refused('refused', `${path} is the state of a repository or of Ruimte, which no extension reads or writes`);
-        }
-
-        return full;
-    }
-
-    /* The view in front, if it is a canvas a node can go on. */
-    canvasInFront(): string {
+    override canvasInFrontOrNull(): string | null {
         const view = this.views.find((each) => each.id === this.activeViewId);
 
-        if (view?.kind !== 'canvas') {
-            throw new Refused('no-canvas', 'This needs a canvas in front');
+        return view?.kind === 'canvas' ? view.id : null;
+    }
+
+    override canvasOfNodes(): string {
+        return this.canvasInFront();
+    }
+
+    /* The title, the size and the data its `defineNode` starts with. A type the extension never defined is its own mistake, as a wrong argument is. */
+    override definedNode(type: string): DefinedNode {
+        const node = this.definitions.find((each) => each.kind === 'node' && each.definition.id === type);
+
+        if (node === undefined) {
+            throw new TypeError(`${this.name} has no node ${type}`);
         }
 
-        return view.id;
+        const { title, size, initialData, dataVersion } = node.definition as {
+            title?: string;
+            size?: DefinedNode['size'];
+            initialData?: unknown;
+            dataVersion?: number;
+        };
+
+        return { title: title ?? type, size: size ?? NEW_NODE, data: initialData ?? {}, dataVersion };
     }
 
-    nodeOnCanvas(node: { id: string }): HostNode {
-        const found = this.nodes.get(node.id);
+    /* The canvas in front unless the call names a place, so with none in front a view of its own. */
+    override agentPlace(place: PublicClient.NodePlace): Place | null {
+        return super.agentPlace(place) ?? (this.canvasInFrontOrNull() === null ? null : this.placeOf());
+    }
 
-        if (found === undefined) {
-            throw new Refused('not-found', `No node ${node.id} on a canvas of this window`);
+    /* Opened as it is made, as a person's new canvas is, so a node made next lands on it. */
+    override madeCanvas(id: string): void {
+        this.openView(id);
+    }
+
+    protected override made(id: string): void {
+        if (this.nodes.get(id)?.viewId === this.activeViewId) {
+            this.select([id]);
         }
-
-        return found;
     }
 
-    /* Right of the node it is about, as a person would drag it. */
-    beside(near: readonly { id: string }[] | undefined): { x: number; y: number } {
-        const anchor = near?.[0] === undefined ? undefined : this.nodes.get(near[0].id);
+    /* A call of `ProjectApi`, with what it answered. */
+    call(what: ExtensionProjectCall, given: readonly unknown[]): Promise<Result<unknown>> {
+        const { args: named, signal } = extensionCallSignal(given);
+        // What the extension changes in its array after the call is not what was written.
+        const args = givenArgs(named).map((value) => (isUint8Array(value) && value.byteLength <= EXTENSION_FILE_MAX_BYTES ? value.slice() : value));
 
-        return anchor === undefined ? { x: 0, y: 0 } : { x: anchor.bounds.x + anchor.bounds.width + BESIDE_GAP, y: anchor.bounds.y + anchor.bounds.height / 2 };
-    }
-
-    /*
-     * A node on the canvas in front as the client's canvas adds one: centered on `at` and on the grid, the size of its
-     * kind, the title of its kind unless it has one, and the only node selected.
-     */
-    addNode(
-        kind: string,
-        at: { x: number; y: number },
-        details: Partial<HostNode>,
-        size: { width: number; height: number } = sizeOfKind(kind)
-    ): { id: string } {
-        const bounds = { x: snapped(at.x - size.width / 2), y: snapped(at.y - size.height / 2), ...size };
-
-        return this.placeNode(kind, bounds, { title: (DEFAULT_TITLES as Partial<Record<string, string>>)[kind] ?? '', ...details });
-    }
-
-    private placeNode(kind: string, bounds: Bounds, details: Partial<HostNode>): { id: string } {
-        const viewId = this.canvasInFront();
-        let id = `${kind}-${this.nextId}`;
-
-        while (this.nodes.has(id)) {
-            this.nextId += 1;
-            id = `${kind}-${this.nextId}`;
-        }
-
-        this.nextId += 1;
-        this.nodes.set(id, { id, kind, title: '', text: '', color: null, bounds, viewId, groupId: null, hidden: false, ...details });
-        this.createdIds.push(id);
-        this.changed();
-        this.deliver('node.added', { node: this.info(id) });
-        this.select([id]);
-
-        return { id };
-    }
-
-    /*
-     * A group around these nodes of the canvas in front, as a person's grouping draws it: groups and nodes elsewhere stay
-     * out, the frame is the shared one, and the group is what is selected after. Null when none of them is there.
-     */
-    addGroup(ids: readonly string[]): { id: string } | null {
-        const viewId = this.canvasInFront();
-        const members = ids.flatMap((id) => {
-            const node = this.nodes.get(id);
-
-            return node === undefined || node.viewId !== viewId || node.kind === 'group' ? [] : [node];
-        });
-        const frame = groupFrame(members.map(({ bounds }) => ({ x: bounds.x, y: bounds.y, w: bounds.width, h: bounds.height })));
-
-        if (frame === null) {
-            return null;
-        }
-
-        const group = this.placeNode('group', { x: frame.x, y: frame.y, width: frame.w, height: frame.h }, { title: DEFAULT_TITLES.group });
-
-        for (const member of members) {
-            this.changeNode(member.id, { groupId: group.id });
-        }
-
-        return group;
-    }
-
-    /* A chat the machine started in a view of its own, with no canvas in front to put it on. */
-    /* A hidden one is a chat of the project that no list of views shows, as the machine keeps one an extension draws. */
-    addChatView(title: string, provider: string, hidden = false): { id: string } {
-        const view = hidden ? { id: `chat-${this.chats.size + 1}` } : this.addView('chat', title);
-
-        this.chats.set(view.id, { id: view.id, title, text: '', provider, status: 'running' });
-
-        return view;
-    }
-
-    changeFile(path: string): void {
-        const full = this.inProject(path);
-        const inProject = full
-            .slice(this.project?.folder?.length ?? 0)
-            .replace(/^[\\/]+/, '')
-            .replaceAll('\\', '/');
-
-        for (const watch of [...this.watches]) {
-            const folder = /[\\/]$/.test(watch.path) ? watch.path : `${watch.path}/`;
-
-            if (full === watch.path || full.startsWith(folder) || full.startsWith(folder.replace(/\/$/, '\\'))) {
-                watch.listener({ paths: [inProject] });
-            }
-        }
+        return this.settle(what, args, () => runTestCall(this, what, args, signal));
     }
 
     /*
@@ -633,56 +330,6 @@ export class TestHost {
 
         if (from < dataVersion) {
             this.changeNode(nodeId, { data: wire((migrate as (stored: unknown, from: number) => unknown)(node.data, from)), dataVersion });
-        }
-    }
-
-    addView(kind: string, name: string): { id: string } {
-        let count = this.views.length + 1;
-
-        while (this.views.some((view) => view.id === `view-${count}`)) {
-            count += 1;
-        }
-
-        const id = `view-${count}`;
-
-        this.views.push({ id, kind, name });
-        this.changed();
-
-        return { id };
-    }
-
-    changeNode(id: string, change: Partial<HostNode>): void {
-        const node = this.nodes.get(id);
-
-        if (node !== undefined) {
-            Object.assign(node, change);
-            this.changed();
-            this.deliver('node.changed', { node: this.info(id) });
-        }
-    }
-
-    /*
-     * A line as the client's canvas draws one: between two nodes of one canvas, never from a node to itself or twice, and
-     * both ways between two agents, since a line lets only its head read its tail.
-     */
-    addEdge(from: string, to: string): void {
-        const start = this.nodes.get(from);
-        const end = this.nodes.get(to);
-
-        if (start === undefined || end === undefined || start.viewId !== end.viewId) {
-            return;
-        }
-
-        const draw = (tail: string, head: string): void => {
-            if (tail !== head && !this.edges.some((edge) => edge.from === tail && edge.to === head)) {
-                this.edges.push({ from: tail, to: head });
-            }
-        };
-
-        draw(from, to);
-
-        if (AGENT_KINDS.has(start.kind) && AGENT_KINDS.has(end.kind)) {
-            draw(to, from);
         }
     }
 
@@ -714,61 +361,7 @@ export class TestHost {
 
         this.activeViewId = id;
         this.changed();
-        this.deliver('view.changed', { view: { id } });
-    }
-
-    /* What the client host says of a node that is not on the canvas it reads. */
-    unknownNode(id: string, viewId: string): NodeInfo {
-        return {
-            id,
-            kind: 'unknown',
-            title: '',
-            color: null,
-            bounds: { x: 0, y: 0, width: 0, height: 0 },
-            groupId: null,
-            hidden: false,
-            viewId,
-            machine: null,
-            linkedTo: []
-        };
-    }
-
-    /*
-     * A readable copy, as the client host hands out: an extension never holds the host's own node, and reads its agent
-     * only with `agents.status`.
-     */
-    info(id: string): NodeInfo {
-        const node = this.nodes.get(id);
-
-        if (node === undefined) {
-            return this.unknownNode(id, this.activeViewId ?? '');
-        }
-
-        const agent = this.permissions.has('agents.status') ? this.nodeAgent(id) : undefined;
-
-        return {
-            id,
-            kind: node.kind,
-            title: node.title,
-            color: node.color,
-            bounds: { ...node.bounds },
-            groupId: node.groupId,
-            hidden: node.hidden,
-            viewId: node.viewId,
-            machine: null,
-            // Once each, also where a pair of lines runs both ways between two agents.
-            linkedTo: [...new Set(this.edges.flatMap((edge) => (edge.from === id ? [edge.to] : edge.to === id ? [edge.from] : [])))],
-            ...(agent === undefined ? {} : { agent }),
-            ...(node.path === undefined ? {} : { path: node.path }),
-            ...(node.url === undefined ? {} : { url: node.url }),
-            ...(node.extension === undefined ? {} : { extension: { ...node.extension } })
-        };
-    }
-
-    nodeAgent(id: string): PublicClient.AgentInfo | undefined {
-        const node = this.nodes.get(id);
-
-        return node === undefined ? undefined : agentIn(node.kind, node.agent);
+        this.deliver('view.opened', { view: { id } });
     }
 
     /* The agent of a node on this canvas, or of a chat or terminal open as a view of its own. */

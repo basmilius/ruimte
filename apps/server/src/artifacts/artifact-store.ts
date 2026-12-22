@@ -47,6 +47,13 @@ interface Entry {
     versions: Manifest[];
 }
 
+/* A version that landed, also the first of an artifact. */
+export interface ArtifactPublished {
+    projectId: string;
+    artifactId: string;
+    versionId: string;
+}
+
 export interface CommitInput {
     projectId: string;
     projectName: string;
@@ -135,6 +142,8 @@ export class ArtifactStore {
     private readonly copied = new Map<string, Map<number, FileDigest>>();
     private readonly writes = new Serializer();
     private readonly listeners = new Set<(event: ArtifactChangedEvent) => void>();
+    /* Told of each version that landed, which `onChange` tells apart from no other change. */
+    onPublished: ((published: ArtifactPublished) => void) | null = null;
 
     constructor(deps: ArtifactStoreDeps) {
         this.root = deps.root;
@@ -544,6 +553,7 @@ export class ArtifactStore {
             entry.versions.push(manifest);
             this.entries.set(artifactId, entry);
             this.emit({ artifactId, projectId: input.projectId });
+            this.onPublished?.({ projectId: input.projectId, artifactId, versionId });
             await this.writeRegister();
             return { artifactId, versionId, existing: false };
         });

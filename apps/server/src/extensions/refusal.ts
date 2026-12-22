@@ -25,3 +25,7 @@ export function asExtensionRefusal(e: unknown): ExtensionRefusal {
 
     return new ExtensionRefusal(code, message);
 }
+
+export function unknownProject(projectId: string): ExtensionRefusal {
+    return new ExtensionRefusal('not-found', `No project ${projectId} on this machine`);
+}

@@ -29,6 +29,14 @@ export interface ReportedProblems {
     problems: readonly ExtensionProblem[];
 }
 
+/* Where the problems of an extension's sources go: beside what the language servers report. */
+export interface ExtensionProblemsPort {
+    report(source: { extension: string; id: string; title: string }, projectId: string, files: readonly ExtensionFileProblems[]): Promise<void>;
+    clear(extension: string, source: string, projectId: string): void;
+    /* Everything an extension said, in every project. */
+    drop(extension: string): void;
+}
+
 interface ExtensionProblemsOptions {
     folderOf(projectId: string): string | null;
     holders(projectId: string): readonly string[];

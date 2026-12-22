@@ -74,6 +74,15 @@ export interface ExtensionTerminalOpen {
     at?: { x: number; y: number } | undefined;
 }
 
+/* The terminals of the machine, as far as an extension reaches them. */
+export interface ExtensionTerminalPort {
+    // `check` throws once the extension was turned off, changed or removed since it was granted.
+    open(extensionId: string, start: ExtensionTerminalOpen, check: () => void): Promise<{ nodeId: string }>;
+    /* Types into a terminal, or refuses with what the machine itself keeps of who opened it. */
+    write(extensionId: string, nodeId: string, text: string): Promise<void>;
+    read(nodeId: string): Promise<string>;
+}
+
 interface TerminalOpenerDeps {
     projects: Pick<ProjectHost, 'mutate'>;
     terminals: ExtensionTerminals;

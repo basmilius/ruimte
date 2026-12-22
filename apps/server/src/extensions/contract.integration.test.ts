@@ -10,9 +10,16 @@ import {
     extensionAgentKind,
     extensionProjectPath,
     ProjectViewSchema,
+    type ExtensionActionName,
+    type GitDiffResult,
+    type GitLogResult,
+    type GitStatus,
     type ProjectContent
 } from '@ruimte/contracts';
-import { serverContract, ID } from '../../../../extensions/poc/contract/contract/server.ts';
+import { extensionActionOutputToWire } from '@ruimte/contracts/extension-client';
+import { HOLDS, projectContract, type ActionAnswers } from '../../../../extensions/poc/contract/contract/project.ts';
+import { serverContract, serverProjectWorld, ID, type OpenServerWorld } from '../../../../extensions/poc/contract/contract/server.ts';
+import { extensionActionCall } from '../actions/context.ts';
 import { serverActions } from '../actions/server-actions-test-helpers.ts';
 import { markDrawnChat } from '../projects/drawn-chat.ts';
 import { projectOverlays } from '../projects/overlays.ts';
@@ -20,14 +27,17 @@ import { projectLinks } from '../projects/project-file-test-helpers.ts';
 import { ProjectStore } from '../projects/project-store.ts';
 import { bootTestDaemon, type TestDaemon } from '../testing/test-daemon.ts';
 import { ExtensionAgentProviders } from './agent-providers.ts';
+import type { ExtensionActionsPort, ProjectCallMachine } from './calls/call.ts';
 import { extensionChatStarter } from './extension-chat.ts';
-import { ExtensionHost, type ExtensionFilesPort, type ExtensionNodesPort } from './extension-host.ts';
+import { ExtensionHost } from './extension-host.ts';
 import { extensionNodes } from './extension-nodes.ts';
 import { findsFile, isClosedToExtensions } from './file-rules.ts';
-import { runMachineAction } from './machine-actions.ts';
+import { linuxArchOf } from './linux-runtime.ts';
+import { outputOf } from './machine-actions.ts';
 import { buildExtension, packExtension } from './pack.ts';
 import { terminalWriteRefusal } from './policy.ts';
 import { ExtensionProblems } from './problems.ts';
+import type { ExtensionFilesPort } from './project-files.ts';
 import { ExtensionRefusal, extensionFailureOf } from './refusal.ts';
 import { ExtensionStore } from './store.ts';
 import { ExtensionTerminals, extensionTerminalOpener } from './terminals.ts';
@@ -35,6 +45,8 @@ import { ExtensionTerminals, extensionTerminalOpener } from './terminals.ts';
 const PROBE = join(import.meta.dir, '..', '..', '..', '..', 'extensions', 'poc', 'contract');
 const root = mkdtempSync(join(process.env.RUIMTE_INTEGRATION_FIXTURE_ROOT ?? tmpdir(), 'ruimte-extension-contract-'));
 const hosts: ExtensionHost[] = [];
+// The terminals a person has open in the project, one for each world of the scenario that runs.
+const terminals: string[] = [];
 let worlds = 0;
 let projects: ProjectStore;
 let projectId: string;
@@ -57,7 +69,10 @@ beforeAll(async () => {
     daemon = await bootTestDaemon({ home: join(root, 'daemon'), store: projects, clock: new ManualClock() });
 });
 
-afterEach(() => hosts.splice(0).forEach((host) => host.stopAll()));
+afterEach(() => {
+    hosts.splice(0).forEach((host) => host.stopAll());
+    terminals.length = 0;
+});
 afterAll(async () => {
     await daemon.stop();
     projects.closeAll();
@@ -182,15 +197,20 @@ function memoryFiles(folder: string): { port: ExtensionFilesPort; write(path: st
     };
 }
 
-/* The machine's own port on the project file, with the canvas `probe-view` put back as the contract describes it for each world. */
-async function probeNodes(): Promise<ExtensionNodesPort> {
+/* The canvas `probe-view` put back as the contract describes it for each world. */
+async function seedProject(): Promise<void> {
     const extensionNode = (id: string, extension: string) =>
         ({ kind: 'extension', id, extension, type: 'probe', title: 'Probe', x: 0, y: 0, w: 320, h: 200, data: { count: 1 } }) as const;
     const view = ProjectViewSchema.parse({
         id: 'probe-view',
         kind: 'canvas',
         name: 'Probe',
-        nodes: [extensionNode('probe-1', ID), extensionNode('other-1', 'acme.other')],
+        nodes: [
+            extensionNode('probe-1', ID),
+            extensionNode('other-1', 'acme.other'),
+            { kind: 'chat', id: 'chat-1', title: 'Chat', x: 400, y: 0, w: 320, h: 200 },
+            ...terminals.map((id) => ({ kind: 'terminal', id, title: 'Shell', x: 800, y: 0, w: 320, h: 200 }))
+        ],
         texts: [],
         edges: []
     });
@@ -199,12 +219,25 @@ async function probeNodes(): Promise<ExtensionNodesPort> {
         content: { ...content, views: [...content.views.filter((each) => each.id !== view.id), view] },
         result: null
     }));
+}
 
-    return extensionNodes({
-        folderOf: (id) => projects.index.folderOf(id),
-        read: (id) => projects.read(id),
-        mutate: (id, apply) => projects.mutate(id, apply)
-    });
+/* The actions of the catalog on the machine's own project, with the ones a scenario scripts answered as the machine writes them. */
+function scriptedActions(scripted: ActionAnswers): ExtensionActionsPort {
+    const callOf = (id: string, project: string) =>
+        extensionActionCall(daemon.host, { projectId: project, folder: projectFolder, standing: 'outside', canvasId: null }, id);
+
+    return {
+        execute: async (id, project, name, input) => outputOf(await serverActions.execute(name, input, callOf(id, project))),
+        run: async (_id, _project, action, input) => {
+            const run = scripted[action as ExtensionActionName];
+
+            if (run === undefined) {
+                throw new Error(`No ${action} here`);
+            }
+
+            return extensionActionOutputToWire(action as ExtensionActionName, run(input));
+        }
+    };
 }
 
 /*
@@ -212,7 +245,7 @@ async function probeNodes(): Promise<ExtensionNodesPort> {
  * or linked as `ruimte extension dev` links it when its manifest uses a proposed part, which an install refuses.
  * Its terminals are sessions of the daemon on fake PTYs, opened and typed into by the machine's own rules.
  */
-serverContract(async (permissions, { provenance, ...provided } = {}) => {
+const openWorld: OpenServerWorld = async (permissions, { provenance, actions: scripted = {}, ...provided } = {}) => {
     worlds += 1;
 
     const folder = join(root, `probe-${worlds}`);
@@ -250,8 +283,13 @@ serverContract(async (permissions, { provenance, ...provided } = {}) => {
     });
     const project = { id: projectId, name: 'Shop', folder: projectFolder };
     const files = memoryFiles(projectFolder);
-    const nodes = await probeNodes();
+
+    terminals.push(personTerminal);
+    await seedProject();
+
     const problems = new ExtensionProblems({ folderOf: (id) => projects.index.folderOf(id), holders: () => [] });
+    // Whether a client has the project open, as the last `projectIs` said.
+    let opened = false;
     const launchChanges = new Map<string, number>();
     // The probe lists its models before it says what its agent is, so that comes a moment after its process is up.
     const agentDescribed = Promise.withResolvers<void>();
@@ -260,14 +298,41 @@ serverContract(async (permissions, { provenance, ...provided } = {}) => {
         list: (start) => host.agentProviders(start),
         providers: { add: (provider) => void offered.set(provider.kind, provider), remove: (kind) => void offered.delete(kind), invalidate: () => undefined }
     });
-    const host: ExtensionHost = new ExtensionHost({
-        store,
-        projectOf: async () => project,
-        projectFiles: () => files.port,
-        nodes: () => nodes,
-        problems: () => problems,
-        launchesChanged: (_id, source) => void launchChanges.set(source, (launchChanges.get(source) ?? 0) + 1),
-        agentsDescribed: () => agentDescribed.resolve(),
+    const actions = scriptedActions(scripted);
+    const machine: ProjectCallMachine = {
+        projects: () => ({
+            folderOf: (id) => projects.index.folderOf(id),
+            content: (id) => projects.read(id),
+            projectOfNode: (nodeId) => projects.index.locate(nodeId)?.projectId ?? null,
+            readSource: async () => 'The thread'
+        }),
+        actions: () => actions,
+        files: () => files.port,
+        git: () => ({
+            status: async () => ({ ...HOLDS.status, repo: HOLDS.status.repository }) as unknown as GitStatus,
+            diff: async () => HOLDS.diff as unknown as GitDiffResult,
+            // As git writes an author date, in seconds.
+            log: async () => ({ commits: HOLDS.log.map((commit) => ({ ...commit, at: commit.at / 1000 })), cursor: null }) as unknown as GitLogResult
+        }),
+        nodes: () =>
+            extensionNodes({
+                folderOf: (id) => projects.index.folderOf(id),
+                mutate: (id, apply) => projects.mutate(id, apply)
+            }),
+        chats: () => ({
+            list: async () => [{ id: 'chat-1', provider: 'claude', status: 'idle', model: null, cwd: '/work' }],
+            read: async (_chat, since) =>
+                since === undefined ? { text: 'The thread', seq: 4, whole: true } : { text: `After ${since}`, seq: 4, whole: false },
+            send: async () => undefined,
+            start: extensionChatStarter({
+                host: daemon.host,
+                actions: serverActions,
+                folderOf: (id) => projects.index.folderOf(id),
+                projectOfFolder: (place) => projects.index.projectOfFolder(place),
+                markDrawn: (id, viewId, extensionId) => markDrawnChat(projects, id, viewId, extensionId)
+            }),
+            run: async (_folder, { prompt }) => ({ text: `Answer to ${prompt}` })
+        }),
         terminals: () => ({
             open: openTerminal,
             read: async () => 'The screen',
@@ -281,45 +346,25 @@ serverContract(async (permissions, { provenance, ...provided } = {}) => {
                 daemon.sessions.write(nodeId, text);
             }
         }),
-        asks: () => ({
-            'chats.send': async () => undefined,
-            'agents.run': async ({ prompt }: { prompt: string }) => ({ text: `Answer to ${prompt}` }),
-            'chats.list': async () => [{ id: 'chat-1', provider: 'claude', status: 'idle', model: null, cwd: '/work' }],
-            'chats.read': async (_chat: string, since?: number) =>
-                since === undefined ? { text: 'The thread', seq: 4, whole: true } : { text: `After ${since}`, seq: 4, whole: false },
-            'machine.linuxRuntime': async ({ arch = 'arm64' }: { arch?: string }) => ({
+        problems: () => problems,
+        databases: () => ({ connections: async () => HOLDS.connections, query: async () => HOLDS.rows })
+    };
+    const host: ExtensionHost = new ExtensionHost({
+        store,
+        projectOf: async () => project,
+        openProjects: async () => (opened ? [project] : []),
+        machine,
+        linuxRuntime: async (wanted) => {
+            const arch = linuxArchOf(wanted) ?? 'arm64';
+
+            return {
                 version: '1.0.0',
                 folder: `/runtimes/linux-${arch}`,
                 step: { title: 'Get Ruimte for Linux', spawn: { command: 'ruimte', args: ['linux-runtime', arch] } }
-            })
-        }),
-        startChat: extensionChatStarter({
-            host: daemon.host,
-            actions: serverActions,
-            folderOf: (id) => projects.index.folderOf(id),
-            projectOfFolder: (folder) => projects.index.projectOfFolder(folder),
-            markDrawn: (id, viewId, extensionId) => markDrawnChat(projects, id, viewId, extensionId)
-        }),
-        runAction: (_id, _projectId, action, input) =>
-            runMachineAction(
-                action,
-                input,
-                async (name, given) => {
-                    if (name !== 'launch.start') {
-                        throw new Error(`No ${name} here`);
-                    }
-
-                    const { launch } = given as { launch: string };
-
-                    return { launchId: launch, name: launch } as never;
-                },
-                async () => {
-                    throw new Error('No Output here');
-                },
-                async () => {
-                    throw new Error('No picture here');
-                }
-            )
+            };
+        },
+        launchesChanged: (_id, source) => void launchChanges.set(source, (launchChanges.get(source) ?? 0) + 1),
+        agentsDescribed: () => agentDescribed.resolve()
     });
     const emitted: { name: string; payload?: unknown }[] = [];
 
@@ -354,9 +399,8 @@ serverContract(async (permissions, { provenance, ...provided } = {}) => {
     return {
         project: projectId,
         call,
-        fire: (name, payload) => host.forwardEvent(name, payload),
-        // As the chat's log numbers an item that came, which the machine tells in a shape of its own.
-        chatChanged: (chatId, seq, item) => host.forwardEvent('chat.event', { chatId, seq, event: { type: 'item', item: { id: item } } }),
+        fire: (name, payload) => host.forwardEvent(name as 'chat.event', { project: { id: projectId }, ...payload } as never),
+        chatChanged: (chatId, seq, item) => host.forwardEvent('chat.event', { project: { id: projectId }, chat: { id: chatId }, seq, change: 'item', item }),
         // The call after it waits until this process ended, then starts another.
         stopProcess: async () => host.stopAll(),
         async tool(id, input, caller) {
@@ -486,21 +530,11 @@ serverContract(async (permissions, { provenance, ...provided } = {}) => {
             // The title a process that ran gave it, which the list only knows after the first delivery.
             return { title: (await host.notificationChannels()).find((each) => each.id === channel)?.title ?? listed.title, delivered };
         },
-        launchIs: (launch, state, exitCode) =>
-            host.forwardEvent('launch.status', {
-                projectId,
-                launchId: launch,
-                sessionId: `launch-${launch}`,
-                kind: 'service',
-                state,
-                exitCode,
-                startedAt: 1,
-                endedAt: state === 'exited' ? 2 : null,
-                port: null,
-                url: null,
-                stopped: false
-            }),
-        projectIs: (open) => host.forwardEvent(open ? 'project.opened' : 'project.closed', open ? { project } : { projectId }),
+        launchIs: (launch, state, exitCode) => host.forwardEvent('launch.status', { project: { id: projectId }, launch: { id: launch }, state, exitCode }),
+        projectIs: (open) => {
+            opened = open;
+            host.forwardEvent(open ? 'project.opened' : 'project.closed', { project: open ? project : { id: projectId } });
+        },
         problems: async () =>
             problems.of(projectId).map((file) => ({
                 source: file.server.slice(ID.length + 1),
@@ -513,4 +547,7 @@ serverContract(async (permissions, { provenance, ...provided } = {}) => {
                 .split('\n')
                 .filter((line) => line !== '')
     };
-});
+};
+
+serverContract(openWorld);
+projectContract(serverProjectWorld(openWorld));

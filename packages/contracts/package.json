@@ -12,6 +12,8 @@
         "./extension-inventory": "./src/extension-inventory.ts",
         "./extension-permissions": "./src/extension-permissions.ts",
         "./extension-problems": "./src/extension-problems.ts",
+        "./extension-project-calls": "./src/extension-project-calls.ts",
+        "./extension-project-inputs": "./src/extension-project-inputs.ts",
         "./extension-providers": "./src/extension-providers.ts",
         "./extension-results": "./src/extension-results.ts",
         "./node-defaults": "./src/node-defaults.ts",

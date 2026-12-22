@@ -1,4 +1,4 @@
-// Generated from packages/extension/client.d.ts and ui.d.ts by packages/contracts/scripts/generate-extension-vocabularies.ts. Do not edit.
+// Generated from packages/extension/client.d.ts, project.d.ts and ui.d.ts by packages/contracts/scripts/generate-extension-vocabularies.ts. Do not edit.
 
 /* Why a call of an extension came back without its answer, the `ExtensionErrorCode` of `@ruimte/extension`. */
 export const EXTENSION_ERROR_CODES = [

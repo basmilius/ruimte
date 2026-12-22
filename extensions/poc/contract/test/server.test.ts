@@ -1,25 +1,38 @@
 import { createTestServer } from '@ruimte/extension/testing';
-import { serverContract } from '../contract/server';
+import { answersOf, HOLDS, projectContract } from '../contract/project';
+import { serverContract, serverProjectWorld, type OpenServerWorld } from '../contract/server';
 import type { ContractServer } from '../server';
 
 const PERSON_TERMINAL = 'shell-1';
 
-serverContract(async (permissions, { provenance, ...manifest } = {}) => {
+const openWorld: OpenServerWorld = async (permissions, { provenance, actions = {}, ...manifest } = {}) => {
     const server = await createTestServer<ContractServer>({
         manifest: { permissions, ...manifest },
         ...(provenance === undefined ? {} : { provenance }),
-        project: { id: 'project-a' },
+        project: {
+            id: 'project-a',
+            views: [{ id: 'probe-view', name: 'Probe' }],
+            nodes: [
+                { id: 'chat-1', kind: 'chat', view: 'probe-view' },
+                { id: 'other-1', kind: 'note', view: 'probe-view' }
+            ]
+        },
         terminals: [{ id: PERSON_TERMINAL }],
         nodes: [{ id: 'probe-1', type: 'probe', title: 'Probe', data: { count: 1 }, view: { id: 'probe-view' } }],
         answers: {
+            ...answersOf(actions),
+            'git.status': () => HOLDS.status,
+            'git.diff': () => HOLDS.diff,
+            'git.log': () => HOLDS.log,
+            'database.connections': () => HOLDS.connections,
+            'database.query': () => HOLDS.rows,
             'agents.start': () => ({ id: 'chat-1' }),
             'chats.send': () => undefined,
-            'agents.run': ({ prompt }) => ({ text: `Answer to ${prompt}` }),
+            'agents.run': (prompt) => ({ text: `Answer to ${prompt}` }),
             'chats.list': () => [{ id: 'chat-1', provider: 'claude', status: 'idle', model: null, cwd: '/work' }],
-            'chats.read': (_chat, { since }) =>
+            'chats.read': (_chat, { since } = {}) =>
                 since === undefined ? { text: 'The thread', seq: 4, whole: true } : { text: `After ${since}`, seq: 4, whole: false },
             'terminals.read': () => 'The screen',
-            'machine.run': { 'launch.start': ({ launch }) => ({ id: launch.id, name: launch.id }) },
             'machine.linuxRuntime': ({ arch = 'arm64' }) => ({
                 version: '1.0.0',
                 folder: `/runtimes/linux-${arch}`,
@@ -33,7 +46,7 @@ serverContract(async (permissions, { provenance, ...manifest } = {}) => {
         project: 'project-a',
         call: (method, ...args) => server.call(method as never, ...(args as [never])),
         fire: (name, payload) => server.fire(name as 'launch.status', payload as never),
-        chatChanged: (chatId, seq, item) => server.fire('chat.event', { chat: { id: chatId }, seq, change: 'item', item }),
+        chatChanged: (chatId, seq, item) => server.fire('chat.event', { project: { id: 'project-a' }, chat: { id: chatId }, seq, change: 'item', item }),
         stopProcess: () => server.dispose(),
         tool: (id, input, caller) => server.tool(id).run(input, { caller: { id: caller } }),
         logs: async () => server.logs,
@@ -119,4 +132,7 @@ serverContract(async (permissions, { provenance, ...manifest } = {}) => {
             ),
         writeFile: async (path, text) => server.writeFile(path, text)
     };
-});
+};
+
+serverContract(openWorld);
+projectContract(serverProjectWorld(openWorld));

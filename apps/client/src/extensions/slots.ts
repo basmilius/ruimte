@@ -1,11 +1,11 @@
 import { useChats, type ChatStatuses } from '@adecore/agents-react/state';
-import { isNodeAccent, type NodeAccent, type ProjectSummary, type ProjectView } from '@ruimte/contracts';
+import { isCanvasView, isNodeAccent, type NodeAccent, type ProjectSummary, type ProjectView } from '@ruimte/contracts';
 import type { LucideIcon } from 'lucide-react';
 import { useSyncExternalStore } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { agentInfoOf, type AgentInfo, type AgentSources } from '@/extensions/agent-info';
-import { canvasOfNode, focusedCanvas, useCanvas, type CanvasNode, type CanvasState } from '@/state/canvas';
-import { membersOf } from '@/state/canvas-model';
+import { canvasOfNode, focusedCanvas, liveCanvas, useCanvas, type CanvasNode, type CanvasState } from '@/state/canvas';
+import { hiddenIn, membersOf } from '@/state/canvas-model';
 import { currentEndpointId, useEndpointId } from '@/state/current-endpoint';
 import { useDocument } from '@/state/document';
 import { useContributions, type SlotEntry, type SlotName } from '@/state/extension-registry';
@@ -14,6 +14,7 @@ import { endpointKey, endpointOfNode } from '@/state/keys';
 import { shownFolderOf, useProject } from '@/state/project';
 import { useSessions, type SessionsByKey } from '@/state/sessions';
 import { useSnoozes } from '@/state/snooze';
+import { nodesOfView } from '@/state/view-nodes';
 
 export type { AgentInfo } from '@/extensions/agent-info';
 
@@ -206,18 +207,39 @@ export function nodeInfoIn(sources: NodeSources, id: string): NodeInfo {
 
 /* The same, read from the stores as they are now, for code outside a render. */
 export function nodeInfoOf(id: string): NodeInfo {
-    const canvas = (canvasOfNode(id) ?? focusedCanvas()).getState();
+    return nodeInfoIn(sourcesOf((canvasOfNode(id) ?? focusedCanvas()).getState()), id);
+}
 
-    return nodeInfoIn(
-        {
-            canvas,
-            sessions: useSessions.getState().byKey,
-            chats: useChats.getState().statusByKey,
-            snoozes: useSnoozes.getState().byKey,
-            endpointId: currentEndpointId()
-        },
-        id
-    );
+function sourcesOf(canvas: NodeSources['canvas']): NodeSources {
+    return {
+        canvas,
+        sessions: useSessions.getState().byKey,
+        chats: useChats.getState().statusByKey,
+        snoozes: useSnoozes.getState().byKey,
+        endpointId: currentEndpointId()
+    };
+}
+
+/* Every node of a canvas, outside a render: as its cell holds them while it is on screen, else as the document has them. */
+export function nodeInfosOfView(view: ProjectView): NodeInfo[] {
+    if (!isCanvasView(view)) {
+        return [];
+    }
+
+    const live = liveCanvas(view.id);
+
+    if (live?.viewId === view.id) {
+        const sources = sourcesOf(live);
+
+        return live.order.map((id) => nodeInfoIn(sources, id));
+    }
+
+    const listed = nodesOfView(view);
+    const nodes = Object.fromEntries(listed.map((node) => [node.id, node]));
+    const texts = Object.fromEntries((view.texts ?? []).map((text) => [text.id, text]));
+    const sources = sourcesOf({ nodes, edges: view.edges, viewId: view.id, hidden: hiddenIn(nodes, texts) });
+
+    return listed.map((node) => nodeInfoIn(sources, node.id));
 }
 
 // The info of a node without its agent, kept per info so it stays the same object while the info does.

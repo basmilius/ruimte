@@ -113,6 +113,8 @@ export const PERSON_AND_VOICE: readonly ActionActorKind[] = ['person', 'voice'];
 export const PERSON_VOICE_AND_AGENT: readonly ActionActorKind[] = ['person', 'voice', 'agent'];
 /* Every actor of a project's own: an extension runs only the actions that name it. */
 export const PERSON_VOICE_AGENT_AND_AUTOMATION: readonly ActionActorKind[] = ['person', 'voice', 'agent', 'automation'];
+/* Everyone a canvas is open to. */
+export const EVERY_ACTOR: readonly ActionActorKind[] = ['person', 'voice', 'agent', 'automation', 'extension'];
 /* What an extension with the permission may run, as an agent's verb, held to the fields an agent gives. */
 export const AGENT_AND_EXTENSION: readonly ActionActorKind[] = ['agent', 'extension'];
 export const PERSON_VOICE_AGENT_AND_EXTENSION: readonly ActionActorKind[] = ['person', 'voice', 'agent', 'extension'];

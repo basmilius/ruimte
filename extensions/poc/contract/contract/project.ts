@@ -1,0 +1,430 @@
+/*
+ * What `ProjectApi` does on both sides, held the same way against the four hosts it has: `createTestHost` and
+ * `createTestServer` (`test/`), the client host (`apps/client/src/extensions/host/contract.dom.test.tsx`) and the
+ * `ExtensionHost` of the machine (`apps/server/src/extensions/contract.integration.test.ts`). A call the API gains lands here:
+ * the tables below do not compile without its arguments, nor without its answer when it is an action of the machine.
+ */
+import { describe, expect, test } from 'bun:test';
+import type { ExtensionActionName } from '@ruimte/contracts/extension-actions';
+import {
+    EXTENSION_PROJECT_CALL_NAMES,
+    EXTENSION_PROJECT_CALLS,
+    EXTENSION_PROJECT_EVENTS,
+    extensionCallAction,
+    extensionCallAnswer,
+    extensionCallOutput,
+    type ExtensionActionCall,
+    type ExtensionProjectCall,
+    type ExtensionProjectEvent,
+    type ExtensionProjectFunction
+} from '@ruimte/contracts/extension-project-calls';
+import type * as Project from '../../../../packages/extension/project';
+import type { TestProjectAnswers } from '../../../../packages/extension/testing';
+
+/* What each machine action answers a scenario, by its name and in the shape the API promises. */
+export type ActionAnswers = Partial<Record<ExtensionActionName, (input: unknown) => unknown>>;
+
+export interface ProjectWorld {
+    /* The areas of the project the scenario runs in. */
+    api: Project.ProjectApi;
+    side: 'client' | 'server';
+    /* How a refusal names the extension. */
+    name: string;
+    /* A canvas of the project, the one in front where there is a window. */
+    canvas: Project.ViewRef;
+    /* The events the machine tells this side of. */
+    events: readonly ExtensionProjectEvent[];
+    follow(names: readonly ExtensionProjectEvent[]): Promise<void>;
+    /* The machine telling of an event in the project. */
+    tell(name: ExtensionProjectEvent, payload: object): Promise<void>;
+    heard(): Promise<{ name: string; payload: object }[]>;
+}
+
+export type OpenProjectWorld = (permissions: Record<string, string>, seed?: { actions?: ActionAnswers }) => Promise<ProjectWorld>;
+
+const REF: Project.NodeRef = { id: 'chat-1' };
+
+// An overload answers its last form, which for a read is the one that asks for the version.
+type ArgsOf<Name extends ExtensionProjectCall> = Name extends 'files.readText' | 'files.readBytes'
+    ? [path: string]
+    : Parameters<ExtensionProjectFunction<Name>>;
+
+/* Arguments for every call, as an extension gives them. A first one that is a number is wrong for each. */
+const ARGS: { readonly [Name in ExtensionProjectCall]: ArgsOf<Name> } = {
+    'files.readText': ['notes.md'],
+    'files.readBytes': ['logo.png'],
+    'files.write': ['notes.md', 'Hi'],
+    'files.writeBytes': ['logo.png', new Uint8Array([1])],
+    'files.list': ['.'],
+    'files.find': [{ extensions: ['md'] }],
+    'files.watch': ['notes.md', () => undefined],
+    'git.status': [],
+    'git.diff': ['notes.md'],
+    'git.log': [{ limit: 5 }],
+    'canvas.nodes': [],
+    'canvas.ownNodes': [{ type: 'probe' }],
+    'canvas.createNote': ['Hi'],
+    'canvas.createFile': ['notes.md'],
+    'canvas.createBrowser': ['https://ruimte.app'],
+    'canvas.createNode': ['probe'],
+    'canvas.update': [REF, { title: 'New' }],
+    'canvas.writeNote': [REF, 'Hi'],
+    'canvas.arrange': [[REF], 'row'],
+    'canvas.group': [[REF]],
+    'canvas.link': [REF, REF],
+    'canvas.unlink': [REF, REF],
+    'views.createCanvas': ['New'],
+    'views.rename': [{ id: 'view-1' }, 'New'],
+    'chats.list': [],
+    'chats.read': [REF],
+    'chats.send': [REF, 'Hi'],
+    'chats.inspect': [REF],
+    'agents.run': ['Hi'],
+    'agents.start': [{ prompt: 'Hi' }],
+    'launches.list': [],
+    'launches.read': [{ id: 'web' }],
+    'launches.start': [{ id: 'web' }],
+    'launches.restart': [{ id: 'web' }],
+    'launches.stop': [{ id: 'web' }],
+    'launches.create': [{ name: 'Web', kind: 'service', command: 'bun dev' }],
+    'launches.edit': [{ id: 'web' }, { command: 'bun run dev' }],
+    'routines.list': [],
+    'routines.run': [{ id: 'nightly' }],
+    'routines.pause': [{ id: 'nightly' }],
+    'routines.resume': [{ id: 'nightly' }],
+    'artifacts.list': [],
+    'artifacts.read': [{ id: 'report' }, { version: { id: 'version-1' } }],
+    'artifacts.publish': [[{ name: 'a.txt', text: 'a' }], { title: 'Report' }],
+    'terminals.read': [REF],
+    'terminals.open': [],
+    'terminals.write': [REF, 'ls\n'],
+    'browser.inspect': [REF],
+    'browser.navigate': [REF, 'https://ruimte.app'],
+    'browser.back': [REF],
+    'browser.forward': [REF],
+    'browser.reload': [REF, { hard: true }],
+    'browser.screenshot': [REF],
+    'devices.list': [],
+    'devices.inspect': [REF],
+    'devices.screenshot': [REF],
+    'devices.tap': [REF, { x: 1, y: 1 }],
+    'devices.launch': [REF, 'app.ruimte'],
+    'database.connections': [],
+    'database.query': [{ id: 'main' }, 'select 1'],
+    'context.read': [{ nodes: [REF] }]
+};
+
+function ask(api: Project.ProjectApi, call: string, args: readonly unknown[] = ARGS[call as ExtensionProjectCall]): Promise<Project.Result<unknown>> {
+    const [area, name] = call.split('.') as [keyof Project.ProjectApi, string];
+
+    return (api[area] as unknown as Record<string, (...values: readonly unknown[]) => Promise<Project.Result<unknown>>>)[name]!(...args);
+}
+
+type ValueOf<Name extends ExtensionProjectCall> =
+    ExtensionProjectFunction<Name> extends (...args: never[]) => Promise<Project.Result<infer Value>> ? Value : never;
+
+const ARTIFACT: Project.ArtifactInfo = { id: 'report', title: 'Report', kind: 'report', key: null, createdAt: 1 };
+const ARTIFACT_FILE: Project.ArtifactFileInfo = { name: 'a.txt', mime: 'text/plain', size: 1 };
+const PAGE: Project.BrowserState = {
+    node: REF,
+    open: true,
+    page: { url: 'https://ruimte.app', title: 'Ruimte', loading: false, canGoBack: true, canGoForward: false },
+    error: null
+};
+const PHONE: Project.DeviceInfo = { name: 'iPhone', platform: 'ios', kind: 'simulator', runtime: 'iOS 27' };
+// The first bytes of a PNG, which cross the wire as base64 and reach the extension as bytes again.
+const PNG = new Uint8Array([137, 80, 78, 71]);
+
+/* What each call that is an action of the machine answers, in the shape the API promises. */
+const ANSWERS: { readonly [Name in ExtensionActionCall]: ValueOf<Name> } = {
+    'launches.list': [
+        {
+            id: 'web',
+            name: 'Web',
+            kind: 'service',
+            state: 'running',
+            exitCode: null,
+            approved: true,
+            port: 5173,
+            url: 'http://localhost:5173',
+            members: [{ id: 'api' }],
+            source: null
+        }
+    ],
+    'launches.read': { id: 'web', name: 'Web', text: 'Listening on 5173' },
+    'launches.start': { id: 'web', name: 'Web' },
+    'launches.restart': { id: 'web', name: 'Web' },
+    'launches.stop': { id: 'web', name: 'Web', stopping: 1 },
+    'launches.create': { id: 'web', name: 'Web' },
+    'launches.edit': { id: 'web', name: 'Web' },
+    'routines.list': [{ id: 'nightly', title: 'Nightly', kind: 'agent', approved: true, paused: false, next: 2, lastRun: { state: 'done', at: 1 } }],
+    'routines.run': { id: 'nightly', title: 'Nightly', runId: 'run-1' },
+    'routines.pause': { id: 'nightly', title: 'Nightly' },
+    'routines.resume': { id: 'nightly', title: 'Nightly' },
+    'artifacts.list': [{ ...ARTIFACT, latest: { id: 'version-1', number: 1, createdAt: 1, files: [ARTIFACT_FILE] }, versions: 1 }],
+    'artifacts.read': { artifact: ARTIFACT, version: { id: 'version-1', number: 1 }, file: ARTIFACT_FILE, text: 'a', truncated: false },
+    'artifacts.publish': { artifact: ARTIFACT, version: { id: 'version-1', number: 1 }, existing: false },
+    'browser.inspect': PAGE,
+    'browser.navigate': { node: REF },
+    'browser.back': { node: REF },
+    'browser.forward': { node: REF },
+    'browser.reload': { node: REF },
+    'browser.screenshot': { ...PAGE, png: PNG },
+    'devices.list': [{ ...PHONE, id: 'phone-1', state: 'booted' }],
+    'devices.inspect': {
+        node: REF,
+        device: PHONE,
+        present: true,
+        state: 'booted',
+        screen: { width: 390, height: 844 },
+        buttons: ['home'],
+        can: { shot: true, input: true, type: true, launch: true }
+    },
+    'devices.screenshot': { node: REF, png: PNG, width: 390, height: 844 },
+    'devices.tap': { node: REF },
+    'devices.launch': { node: REF },
+    'chats.inspect': {
+        id: 'chat-1',
+        title: 'Import',
+        provider: 'claude',
+        model: 'sonnet',
+        mode: 'supervised',
+        working: false,
+        queued: 0,
+        waitsOn: null,
+        subagents: 0,
+        background: 0
+    }
+};
+
+/* What every world's machine holds for the reads that are no action: one repository and one database. */
+export const HOLDS = {
+    status: {
+        repository: true,
+        root: '/work/a',
+        branch: 'main',
+        upstream: 'origin/main',
+        ahead: 1,
+        behind: 0,
+        files: [{ path: 'notes.md', state: 'unstaged', status: 'M', added: 1, deleted: 0, binary: false }],
+        truncated: false
+    },
+    diff: { path: 'notes.md', diff: '@@ -1 +1 @@\n-Hi\n+Hello\n', added: 1, deleted: 1, binary: false, kind: null },
+    // A second after the epoch, which git writes as 1 and an extension reads in milliseconds.
+    log: [{ hash: 'abc1234', shortHash: 'abc', subject: 'Say hello', author: 'Ada', at: 1000, refs: ['main'] }],
+    connections: [{ id: 'main', name: 'Main' }],
+    rows: { columns: ['one'], rows: [[1]], hasMore: false }
+} satisfies {
+    status: ValueOf<'git.status'>;
+    diff: ValueOf<'git.diff'>;
+    log: ValueOf<'git.log'>;
+    connections: ValueOf<'database.connections'>;
+    rows: ValueOf<'database.query'>;
+};
+
+/* What the machine tells of each event, without the `project` that `server/` reads beside it. */
+const NODE: Project.NodeInfo = {
+    id: 'note-9',
+    kind: 'note',
+    title: 'Nine',
+    color: null,
+    bounds: { x: 0, y: 0, width: 320, height: 200 },
+    groupId: null,
+    hidden: false,
+    viewId: 'view-1',
+    machine: null,
+    linkedTo: []
+};
+const EVENTS: { readonly [Name in ExtensionProjectEvent]: Project.ProjectEvents[Name] } = {
+    'node.added': { node: NODE },
+    'node.changed': { node: NODE },
+    'node.removed': { node: { id: NODE.id } },
+    'view.added': { view: { id: 'view-9', kind: 'canvas', name: 'Nine' } },
+    'view.changed': { view: { id: 'view-9', kind: 'canvas', name: 'Ten' } },
+    'view.removed': { view: { id: 'view-9' } },
+    'agent.status': { node: REF, status: 'idle' },
+    'chat.turnFinished': { chat: REF },
+    'chat.event': { chat: REF, seq: 4, change: 'item', item: 'item-1' },
+    'launch.status': { launch: { id: 'web' }, state: 'running', exitCode: null },
+    'routine.finished': { routine: { id: 'nightly' }, runId: 'run-1', state: 'done' },
+    'artifact.published': { artifact: { id: 'report' }, version: { id: 'version-1' } },
+    'git.changed': { paths: ['notes.md'] },
+    'project.opened': { project: { id: 'project-9', name: 'Nine', folder: '/work/nine' } },
+    'project.closed': { project: { id: 'project-9' } }
+};
+
+/* The same answers by the call of each action, which is how a test host takes them. */
+export function answersOf(actions: ActionAnswers): Pick<TestProjectAnswers, ExtensionActionCall & keyof TestProjectAnswers> {
+    return Object.fromEntries(
+        (Object.keys(ANSWERS) as ExtensionActionCall[]).flatMap((call) => {
+            const run = actions[extensionCallAction(call, ARGS[call])!.action];
+
+            return run === undefined ? [] : [[call, (...args: unknown[]) => extensionCallAnswer(call, run(extensionCallAction(call, args)!.input))]];
+        })
+    );
+}
+
+function granted(permissions: readonly (string | null)[]): Record<string, string> {
+    return Object.fromEntries(permissions.flatMap((permission) => (permission === null ? [] : [[permission, 'Uses it']])));
+}
+
+function valueOf<Value>(result: Project.Result<Value>): Value {
+    if (!result.ok) {
+        throw new Error(`${result.error.code}: ${result.error.message}`);
+    }
+
+    return result.value;
+}
+
+export function projectContract(open: OpenProjectWorld): void {
+    describe('the project contract', () => {
+        test('refuses every call of a project without its permission, before anything else', async () => {
+            const { api, name } = await open({});
+
+            for (const call of EXTENSION_PROJECT_CALL_NAMES) {
+                const permission = EXTENSION_PROJECT_CALLS[call];
+
+                if (permission !== null) {
+                    const message = `${name} did not ask for the permission ${permission} in its manifest`;
+
+                    expect({ call, answer: await ask(api, call) }).toEqual({ call, answer: { ok: false, error: { code: 'permission-denied', message } } });
+                }
+            }
+        });
+
+        test('throws for an argument of the wrong shape, whichever call it is for', async () => {
+            const { api } = await open(granted(Object.values(EXTENSION_PROJECT_CALLS)));
+
+            for (const call of EXTENSION_PROJECT_CALL_NAMES.filter((each) => ARGS[each].length > 0)) {
+                const thrown = await ask(api, call, [42, ...ARGS[call].slice(1)]).then(
+                    () => null,
+                    (e: Error) => e.name
+                );
+
+                expect({ call, thrown }).toEqual({ call, thrown: 'TypeError' });
+            }
+        });
+
+        test('answers each call that is an action of the machine with what the machine answered, in the shape its type promises', async () => {
+            const calls = Object.keys(ANSWERS) as ExtensionActionCall[];
+            const asked: unknown[] = [];
+            const actions: ActionAnswers = Object.fromEntries(
+                calls.map((call) => [
+                    extensionCallAction(call, ARGS[call])!.action,
+                    (input: unknown) => {
+                        asked.push(input);
+
+                        return extensionCallOutput(call, ANSWERS[call]);
+                    }
+                ])
+            );
+            const { api } = await open(granted(calls.map((call) => EXTENSION_PROJECT_CALLS[call])), { actions });
+
+            for (const call of calls) {
+                expect({ call, answer: await ask(api, call) }).toEqual({ call, answer: { ok: true, value: ANSWERS[call] } });
+            }
+
+            expect(asked).toEqual(calls.map((call) => extensionCallAction(call, ARGS[call])!.input));
+        });
+
+        test('reads the repository and the databases of a project', async () => {
+            const { api } = await open(granted(['git.read', 'database.read']));
+
+            expect(await api.git.status()).toEqual({ ok: true, value: HOLDS.status });
+            expect(await api.git.diff('notes.md')).toEqual({ ok: true, value: HOLDS.diff });
+            expect(await api.git.log()).toEqual({ ok: true, value: HOLDS.log });
+            expect(await api.database.connections()).toEqual({ ok: true, value: HOLDS.connections });
+            expect(await api.database.query({ id: 'main' }, 'select 1')).toEqual({ ok: true, value: HOLDS.rows });
+        });
+
+        test('puts nodes on a canvas it names, reads them back and changes only what is there', async () => {
+            const { api, canvas } = await open(granted(['canvas.write', 'context.read']));
+            const place = { view: canvas };
+            const note = valueOf(await api.canvas.createNote('Short', { ...place, title: 'Summary', color: 'blue' }));
+            const page = valueOf(await api.canvas.createBrowser('https://ruimte.app/', { near: [note] }));
+            const own = valueOf(await api.canvas.createNode('probe', { ...place, title: 'Count', data: { count: 1 } }));
+            const read = async (id: string) => valueOf(await api.canvas.nodes(place)).find((node) => node.id === id);
+
+            expect(await read(note.id)).toMatchObject({ kind: 'note', title: 'Summary', color: 'blue', viewId: canvas.id });
+            expect(await read(page.id)).toMatchObject({ kind: 'browser', url: 'https://ruimte.app/' });
+            expect(valueOf(await api.canvas.ownNodes({ type: 'probe' })).find((node) => node.id === own.id)).toEqual({
+                id: own.id,
+                type: 'probe',
+                title: 'Count',
+                data: { count: 1 },
+                dataVersion: 1,
+                view: canvas
+            });
+
+            expect(await api.canvas.link(note, page)).toEqual({ ok: true, value: undefined });
+            expect((await read(note.id))?.linkedTo).toEqual([page.id]);
+            expect(await api.canvas.unlink(note, page)).toEqual({ ok: true, value: undefined });
+            expect((await read(note.id))?.linkedTo).toEqual([]);
+            expect(await api.canvas.writeNote(note, 'Longer')).toEqual({ ok: true, value: undefined });
+            expect(await api.canvas.update(note, { title: 'Report', x: 40, y: 80 })).toEqual({ ok: true, value: undefined });
+            expect(await read(note.id)).toMatchObject({ title: 'Report', bounds: { x: 40, y: 80 } });
+            expect(await api.canvas.update(own, { data: { count: 2 }, dataVersion: 2 })).toEqual({ ok: true, value: undefined });
+            expect(valueOf(await api.canvas.ownNodes()).find((node) => node.id === own.id)).toMatchObject({ data: { count: 2 }, dataVersion: 2 });
+            expect(await api.canvas.arrange([note, page], 'column')).toEqual({ ok: true, value: undefined });
+
+            const below = (await read(page.id))!.bounds.y - (await read(note.id))!.bounds.y;
+
+            expect(below).toBeGreaterThan(0);
+
+            const group = valueOf(await api.canvas.group([note, page]));
+
+            expect((await read(note.id))?.groupId).toBe(group.id);
+
+            const code = async (answer: Promise<Project.Result<unknown>>) => {
+                const result = await answer;
+
+                return result.ok ? null : result.error.code;
+            };
+
+            expect(await code(api.canvas.writeNote(page, 'Hi'))).toBe('refused');
+            expect(await code(api.canvas.update(note, { data: 1 }))).toBe('refused');
+            expect(await code(api.canvas.link(note, { id: 'gone' }))).toBe('not-found');
+            expect(await code(api.canvas.createNote('Hi', { near: [{ id: 'gone' }] }))).toBe('not-found');
+            expect(await code(api.canvas.createNote('Hi', { view: { id: 'gone' } }))).toBe('no-canvas');
+            expect(await code(api.canvas.nodes({ view: { id: 'gone' } }))).toBe('no-canvas');
+        });
+
+        test('reads the nodes it names and those on the view it names, each once, and nothing when it names neither', async () => {
+            const { api, canvas } = await open(granted(['canvas.write', 'context.read']));
+            const note = valueOf(await api.canvas.createNote('Short', { view: canvas }));
+            const ids = async (of: Parameters<typeof api.context.read>[0]) => valueOf(await api.context.read(of)).map((source) => source.id);
+            const onCanvas = await ids({ view: canvas });
+
+            expect(await ids({})).toEqual([]);
+            expect(await ids({ nodes: [note] })).toEqual([note.id]);
+            expect(onCanvas.filter((id) => id === note.id)).toHaveLength(1);
+            expect(await ids({ nodes: [note], view: canvas })).toEqual(onCanvas);
+            expect(await ids({ view: { id: 'gone' } })).toEqual([]);
+        });
+
+        test('makes a canvas and renames it, and none it does not find', async () => {
+            const { api } = await open(granted(['views.write', 'canvas.write', 'context.read']));
+            const made = valueOf(await api.views.createCanvas('Plan'));
+
+            expect(await api.views.rename(made, 'Plans')).toEqual({ ok: true, value: undefined });
+            expect(await api.canvas.nodes({ view: made })).toEqual({ ok: true, value: [] });
+            expect(await api.views.rename({ id: 'gone' }, 'New')).toMatchObject({ ok: false, error: { code: 'not-found' } });
+        });
+
+        test('hears each event the machine tells only with its permission', async () => {
+            const refused = await open({});
+            const allowed = await open(granted(Object.values(EXTENSION_PROJECT_EVENTS).map((event) => event[refused.side])));
+
+            for (const world of [allowed, refused]) {
+                await world.follow(world.events);
+
+                for (const name of world.events) {
+                    await world.tell(name, EVENTS[name]);
+                }
+            }
+
+            expect(await allowed.heard()).toEqual(allowed.events.map((name) => ({ name, payload: expect.objectContaining(EVENTS[name]) })));
+            expect(await refused.heard()).toEqual([]);
+        });
+    });
+}

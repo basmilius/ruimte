@@ -10,7 +10,7 @@ export const cases: WriteCases = {
         refused: { 'an empty view': { viewId: '' }, 'no view': {} }
     },
     'view.rename': {
-        actors: ['person', 'voice', 'agent', 'automation'],
+        actors: ['person', 'voice', 'agent', 'automation', 'extension'],
         input: { viewId: 'board', name: 'Plan' },
         refused: {
             'a blank name': { viewId: 'board', name: '   ' },
@@ -19,7 +19,7 @@ export const cases: WriteCases = {
         }
     },
     'view.create': {
-        actors: ['person', 'voice', 'agent', 'automation'],
+        actors: ['person', 'voice', 'agent', 'automation', 'extension'],
         input: created,
         refused: {
             'a kind nobody may make': { ...created, kind: 'files' },

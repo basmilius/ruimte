@@ -253,7 +253,7 @@ export class GatedHost {
             store: store as unknown as ExtensionStore,
             files,
             now: () => 0,
-            asks: () => ({ 'chats.list': async () => [] }),
+            openProjects: async () => [],
             addLanguageServer: (id, server) =>
                 gates.hold('languages.add', id, () => {
                     const servers = this.languageServers.get(id) ?? new Set();

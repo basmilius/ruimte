@@ -1,4 +1,3 @@
-import { readChatPreferences } from '@adecore/agents-react/chat';
 import { useChats, useProvidersStore } from '@adecore/agents-react/state';
 import { ErrorBoundary, useThemeScope } from '@adecore/ui';
 import * as format from '@adecore/ui/format';
@@ -14,10 +13,6 @@ import {
     languageProblem,
     projectSettingKey,
     proposedSlotRefusal,
-    extensionActionCall,
-    extensionActionInputToWire,
-    extensionActionOutputGap,
-    extensionActionOutputOf,
     extensionAgentStatus,
     extensionCallPermission,
     extensionClientEventPermission,
@@ -29,10 +24,7 @@ import {
     extensionWord,
     EXTENSION_FILE_MAX_BYTES,
     fileExtensionsProblem,
-    relativeTo,
-    storedPathOf,
     wordsOver,
-    writeBytesProblem,
     type ExtensionWords,
     fileTooLargeMessage,
     isArgumentErrorCode,
@@ -49,16 +41,12 @@ import {
     renderUnavailable,
     resolveStoredPath,
     saveFileProblem,
-    type ExtensionActionInput,
-    type ExtensionActionName,
-    type ExtensionDatabaseValue,
     type ExtensionManifest,
     type ExtensionRenderFormat,
     type ExtensionRenderPage,
     type ExtensionResult,
     type NodeAccent,
-    type ReadRequestMap,
-    type RuntimeMode
+    type ReadRequestMap
 } from '@ruimte/contracts';
 import i18next from 'i18next';
 import { Package, type LucideIcon } from 'lucide-react';
@@ -81,14 +69,12 @@ import { create } from 'zustand';
 import { accentColor } from '@/canvas-model/accents';
 import { clipboardOrRefuse, clipboardTypesMissing, NO_CLIPBOARD, writeClipboardItem } from '@/clipboard';
 import { registerGrammar } from '@/code-highlighter';
-import { folderWatches } from '@/controllers/fs-watch';
-import { databaseConnections } from '@/database/connections';
 import { desktop, type DesktopBridge } from '@/desktop/bridge';
 import { runAction, trackRun, useActionRuns } from '@/extensions/action-runs';
 import { assertShortcut } from '@/extensions/action-shortcuts';
 import { useAgentOf, useSubagentsOf } from '@/extensions/agent-hooks';
 import { useCanvasViewOf, useNodeInView } from '@/extensions/canvas-view';
-import { onClientEvent, type ClientEvents } from '@/extensions/client-events';
+import { onExtensionEvent } from '@/extensions/client-events';
 import { sendDevLog } from '@/extensions/dev-log';
 import { DevReport } from '@/extensions/DevReport';
 import { ExtensionGlyph } from '@/extensions/ExtensionTile';
@@ -106,16 +92,17 @@ import { ExtensionChat } from '@/extensions/host/ExtensionChat';
 import { askHost, openOverlay, type OpenOverlay } from '@/extensions/host/host-dialog-state';
 import { useMachineStorage } from '@/extensions/host/machine-storage';
 import { namedIcon } from '@/extensions/host/named-icon';
+import { projectAreas } from '@/extensions/host/project/areas';
+import type { Settle } from '@/extensions/host/project/calls';
+import { assertScope, callScope, currentProjectId, inProject, projectFolder, RUN_STOPPED, untilAborted } from '@/extensions/host/project/scope';
 import { Refused } from '@/extensions/host/refused';
 import { useInstalledExtensions } from '@/extensions/installed';
 import { fetchGrammar } from '@/extensions/languages';
 import { extensionRequest } from '@/extensions/machine-request';
 import { ProjectSchemaSettings } from '@/extensions/ProjectSchemaSettings';
 import { baseContext, nodeInfoIn, useNodeInfo, useNodeSources, withoutAgents, type NodeInfo } from '@/extensions/slots';
-import { focusView } from '@/extensions/view-focus';
 import { sanitizeForeignHtml } from '@/foreign-html';
-import { basenameOf, dirnameOf, isUnderFolder } from '@/paths/file-path';
-import { revealNode } from '@/project/views';
+import { basenameOf } from '@/paths/file-path';
 import { exportKindRegistry, filePathOf, subjectKind, type ExportSubject, type KindExportRequest } from '@/registry/export-kinds';
 import {
     fileDocumentView,
@@ -126,10 +113,9 @@ import {
     type RenderTarget,
     type TakenDocument
 } from '@/render-port/render-port';
-import { canvasOfNode, focusedCanvas, useCanvas, useCanvasStore, type CanvasState } from '@/state/canvas';
+import { canvasOfNode, focusedCanvas, useCanvas, useCanvasStore } from '@/state/canvas';
 import { currentEndpointId, useEndpointId } from '@/state/current-endpoint';
 import { useDocument } from '@/state/document';
-import { onDrawnChatShow } from '@/state/drawn-chat-shows';
 import { useEndpoints } from '@/state/endpoints';
 import {
     contribute,
@@ -151,13 +137,10 @@ import { useUi } from '@/state/ui';
 import { nodesOfView } from '@/state/view-nodes';
 import { IS_STATION } from '@/station';
 import { canvasMembers } from '@/surface/canvas-members';
-import { openFileLink } from '@/surface/panels/file-links';
 import { machineTransport, TransportError, type Transport } from '@/transport';
-import { FileBytesError, readFileWithin, type FileBytes } from '@/transport-api/file-bytes';
+import { readFileWithin } from '@/transport-api/file-bytes';
 import { fireAndForget, orNull } from '@/transport-api/transport';
-import { machineAnswers } from '@/transport/features';
 import { hostLink } from '@/transport/host-transport';
-import { uploadPieces } from '@/transport/upload-pieces';
 import { useFocusedMachine } from '@/workspace/connections';
 import { useWindow } from '@/workspace/window';
 import type * as PublicClient from '../../../../../packages/extension/client';
@@ -178,29 +161,17 @@ export interface LoadedExtension {
     words?: Readonly<Record<string, () => Promise<{ default: object }>>>;
 }
 
-const RUN_STOPPED = 'The run was stopped';
-
 const usePanelParams = create<{ params: Record<string, unknown> }>(() => ({ params: {} }));
 
 type UsageLimitsResult = ReadRequestMap['usage.limits']['result'];
 type ExtensionRefusal = Extract<ExtensionResult<never>, { ok: false }>;
 type ServerClient<Server> = PublicClient.ServerClient<Server>;
 
-/* `launches.start` for `launch.start`: each action of one area, by its verb. */
-type MachineCalls<Name extends ExtensionActionName> = {
-    [Action in Name as Action extends `${string}.${infer Verb}` ? Verb : never]: (
-        input?: ExtensionActionInput<Action>
-    ) => Promise<ExtensionResult<Action extends PublicClient.MachineActionName ? PublicClient.MachineOutput<Action> : never>>;
-};
 type LazyComponent<Props = {}> = () => Promise<{ default: ComponentType<Props> }>;
 type Surface<Props = {}> = { component: LazyComponent<Props> } | { frame: string };
 
 const ExtensionContext = createContext<LoadedExtension | null>(null);
 const NodeContext = createContext<string | null>(null);
-
-function cancelledRun(): ExtensionRefusal {
-    return { ok: false, error: { code: 'cancelled', message: RUN_STOPPED } };
-}
 
 /* A surface's icon: the Lucide one it names, or the extension's own mark in the ink around it. */
 function iconOf(name: string | undefined, extension: LoadedExtension): LucideIcon {
@@ -341,14 +312,6 @@ function assertLazy(surface: { component?: unknown; frame?: unknown }, what: str
     if (problem !== null) {
         throw new TypeError(problem);
     }
-}
-
-/* Where a new node goes: right of the one it is about, as a person would drag it. */
-function besideNode(nodeId: string | undefined): { x: number; y: number } {
-    const canvas = focusedCanvas().getState();
-    const anchor = nodeId === undefined ? undefined : canvas.nodes[nodeId];
-
-    return anchor === undefined ? { x: 0, y: 0 } : { x: anchor.x + anchor.w + 240, y: anchor.y + anchor.h / 2 };
 }
 
 /* The most the shell takes of a save stream at once. */
@@ -505,9 +468,10 @@ function shellRender(format: Exclude<TakenDocument['format'], 'html'>): NonNulla
 
 /*
  * A print's delivery: the document a PDF would be, opened in the system's print dialog of the shell's render window.
- * What the person did there is the answer, and a print that went is a print, whatever the window did meanwhile.
+ * `closed` hears that the person closed the dialog, which the shell calls `refused` and an extension reads as an answer. A
+ * print that went is a print, whatever the window did meanwhile.
  */
-function printDelivery(): Delivery {
+function printDelivery(closed: () => void): Delivery {
     return {
         assertDelivers: (format) => {
             if (format !== 'pdf') {
@@ -523,7 +487,9 @@ function printDelivery(): Delivery {
 
             const printed = await shellPrint()({ html: document.html, page: document.page });
 
-            if (!printed.ok) {
+            if (!printed.ok && printed.code === 'refused') {
+                closed();
+            } else if (!printed.ok) {
                 throw new RenderError(printed.code, printed.message);
             }
 
@@ -739,16 +705,6 @@ function clipboardRefusal(e: unknown): unknown {
     return e;
 }
 
-/*
- * The machine and project a call began on, taken before its first await. Every later step goes over this one link,
- * never the facade that follows the window, and a step after an await is refused once the window shows another.
- */
-interface CallScope {
-    readonly endpointId: string;
-    readonly link: Transport;
-    readonly projectId: string | null;
-}
-
 /* A list of `extensions` the API takes, or a throw that says how to write one. */
 function assertFileExtensions(call: string, extensions: unknown): void {
     const problem = fileExtensionsProblem(call, extensions);
@@ -756,207 +712,6 @@ function assertFileExtensions(call: string, extensions: unknown): void {
     if (problem !== null) {
         throw new TypeError(problem);
     }
-}
-
-function callScope(): CallScope {
-    const endpointId = currentEndpointId();
-
-    return { endpointId, link: machineTransport(endpointId), projectId: useProject.getState().current?.projectId ?? null };
-}
-
-// The transport, not the id, says which machine: a row that learns its daemon id keeps its transport under the new name.
-function assertScope(scope: CallScope): void {
-    if (machineTransport(currentEndpointId()) !== scope.link || (useProject.getState().current?.projectId ?? null) !== scope.projectId) {
-        throw new Refused('unavailable', 'The window moved to another machine or project during this call');
-    }
-}
-
-function currentProjectId(): string {
-    const projectId = useProject.getState().current?.projectId;
-
-    if (projectId === undefined) {
-        throw new Refused('no-project', 'This needs an open project');
-    }
-
-    return projectId;
-}
-
-function projectFolder(): string {
-    const folder = useProject.getState().current?.folder;
-
-    if (folder === undefined) {
-        throw new Refused('no-project', 'This needs a project with a folder');
-    }
-
-    return folder;
-}
-
-/* A file request stays inside the project folder, whatever an extension asks for. */
-function inProject(path: string): string {
-    const full = extensionProjectPath(projectFolder(), path);
-
-    if (full === null) {
-        throw new Refused('outside-project', `${path} is outside the project folder`);
-    }
-
-    return full;
-}
-
-/* The same for a read, where the machine also holds the real path, past any symlink, to the real project folder. */
-function readInProject(path: string): { path: string; within: string } {
-    return { path: inProject(path), within: projectFolder() };
-}
-
-/*
- * `within` is an optional field a machine from before it leaves out without a word, so a symlink would lead there out
- * of the project. It came in the release that brought the extension API, which is what says a machine holds to it.
- */
-function assertBoundedFiles(link: Transport): void {
-    if (!machineAnswers(link.connection, 'extension.call')) {
-        throw new Refused('unavailable', 'This machine cannot keep a file request inside the project folder');
-    }
-}
-
-/*
- * The folder a `git.*` call runs in, which the machine holds by its real path to the real project folder, so a symlink
- * in the project cannot lead to another repository. `within` came with `extension.fileCheck`; a machine before it would
- * leave it out without a word.
- */
-function inRepository(link: Transport, repository: string | undefined): { cwd: string; within: string } {
-    if (!machineAnswers(link.connection, 'extension.fileCheck')) {
-        throw new Refused('unavailable', 'This machine cannot keep a git call inside the project folder');
-    }
-
-    return { cwd: inProject(repository ?? '.'), within: projectFolder() };
-}
-
-/* What a call answers, or `cancelled` once its signal aborts; the work itself stops at its next step. */
-function untilAborted<Value>(signal: AbortSignal | undefined, work: () => Promise<Value>): Promise<Value> {
-    if (signal === undefined) {
-        return work();
-    }
-
-    return new Promise((resolve, reject) => {
-        const stop = (): void => reject(new Refused('cancelled', RUN_STOPPED));
-
-        if (signal.aborted) {
-            stop();
-
-            return;
-        }
-
-        signal.addEventListener('abort', stop, { once: true });
-        void work()
-            .then(resolve, reject)
-            .finally(() => signal.removeEventListener('abort', stop));
-    });
-}
-
-/*
- * Byte uploads of this window that run at once, across its extensions; the rest wait their turn. A machine keeps four
- * uploads and 64 MiB of bytes per client and pushes out the oldest past that, so two of at most 32 MiB never push out one
- * another, however large a batch an extension starts.
- */
-const BYTE_UPLOADS_AT_ONCE = 2;
-let byteUploadsRunning = 0;
-const byteUploadsWaiting: (() => void)[] = [];
-
-async function inTurnOfByteUploads<Value>(run: () => Promise<Value>): Promise<Value> {
-    if (byteUploadsRunning < BYTE_UPLOADS_AT_ONCE) {
-        byteUploadsRunning += 1;
-    } else {
-        // The one that ends hands its turn over, so the count stays as it is.
-        await new Promise<void>((resolve) => byteUploadsWaiting.push(resolve));
-    }
-
-    try {
-        return await run();
-    } finally {
-        const next = byteUploadsWaiting.shift();
-
-        if (next === undefined) {
-            byteUploadsRunning -= 1;
-        } else {
-            next();
-        }
-    }
-}
-
-/* A file past what one read or upload holds is `limit` to an extension, whichever end found it. */
-function overLimit(e: unknown): unknown {
-    return e instanceof TransportError && e.code === 'too-large' ? new Refused('limit', e.message) : e;
-}
-
-/* Every byte of a file inside the project, up to the bound of the API, under the code an extension reads. */
-async function readWholeFile(link: Transport, read: { path: string; within: string }, between: () => void): Promise<FileBytes> {
-    try {
-        return await readFileWithin(link, read, { maxBytes: EXTENSION_FILE_MAX_BYTES, between });
-    } catch (e) {
-        if (!(e instanceof FileBytesError)) {
-            throw e;
-        }
-
-        throw new Refused(e.code, e.code === 'limit' ? fileTooLargeMessage(read.path) : e.message);
-    }
-}
-
-/* The canvas a new node goes on. A view that is no canvas reads a blank store without a view, which saves nothing. */
-function canvasInFront(): CanvasState {
-    const canvas = focusedCanvas().getState();
-
-    if (canvas.viewId === null) {
-        throw new Refused('no-canvas', 'This needs a canvas in front');
-    }
-
-    return canvas;
-}
-
-function createdNode(nodeId: string | null): { id: string } {
-    if (nodeId === null) {
-        throw new Refused('no-canvas', 'This needs a canvas in front');
-    }
-
-    return { id: nodeId };
-}
-
-/*
- * What an agent reads of one node of the project in front, only when it is of this kind: each kind takes its own
- * permission, so a chat's id handed to `terminals.read` reads nothing. The machine skips another kind before it reads;
- * one from before `kind` reads it all the same, which the check here then drops.
- */
-async function readNodeText(id: string, nodeId: string, kind: 'terminal' | 'chat'): Promise<string> {
-    const { sources } = await extensionRequest(callScope().link, 'extension.contextRead', { id, projectId: currentProjectId(), nodeIds: [nodeId], kind });
-    const source = sources[0];
-
-    if (source?.kind !== kind) {
-        throw new Refused('not-found', `No ${kind} ${nodeId} in this project`);
-    }
-
-    return source.text;
-}
-
-/* A chat as `server/` reads it, also one in a view of its own. A machine from before that request only reads one on a canvas. */
-async function readChatThread(id: string, chatId: string, since: number | undefined): Promise<PublicClient.ChatThread> {
-    const { link } = callScope();
-
-    if (!machineAnswers(link.connection, 'extension.chatRead')) {
-        return { text: await readNodeText(id, chatId, 'chat'), seq: 0, whole: true };
-    }
-
-    // A machine from before `since` answers the whole thread with neither of the two.
-    const { text, seq = 0, whole = true } = await extensionRequest(link, 'extension.chatRead', { id, chatId, ...(since === undefined ? {} : { since }) });
-
-    return { text, seq, whole };
-}
-
-function nodeStore(node: { id: string }): CanvasState {
-    const store = canvasOfNode(node.id)?.getState();
-
-    if (store === undefined) {
-        throw new Refused('not-found', `No node ${node.id} on a canvas of this window`);
-    }
-
-    return store;
 }
 
 const wordsCache = new Map<string, Promise<ExtensionWords>>();
@@ -1018,9 +773,6 @@ function grantsSettingsSection(extension: LoadedExtension): boolean {
     return extension.builtIn === true;
 }
 
-const ARRANGE_GAP = 40;
-const NEW_NODE_SIZE = { width: 420, height: 300 };
-
 function hasPermission(extension: LoadedExtension, permission: string): boolean {
     return hasExtensionPermission(extension.manifest.permissions, permission);
 }
@@ -1049,7 +801,7 @@ function readableBy<Value>(extension: LoadedExtension, value: Value): Value {
     return hasPermission(extension, 'agents.status') ? value : withoutAgents(value);
 }
 
-type Settle = <Value>(what: string, run: () => Value | Promise<Value>) => Promise<ExtensionResult<Value>>;
+const NEW_NODE_SIZE = { width: 420, height: 300 };
 
 interface KeptServer {
     methods: unknown;
@@ -1472,29 +1224,6 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
             throw e instanceof RenderError ? new Refused(e.code, e.message) : e;
         }
     };
-    const machineActions = <Name extends ExtensionActionName>(names: readonly Name[]): MachineCalls<Name> =>
-        Object.fromEntries(
-            names.map((action) => [
-                action.slice(action.indexOf('.') + 1),
-                (input: object = {}) =>
-                    // The machine checks the permission too; this one only saves the trip.
-                    settle(extensionActionCall(action), async () => {
-                        const { output } = await extensionRequest(callScope().link, 'extension.action', {
-                            id,
-                            projectId: currentProjectId(),
-                            action,
-                            input: extensionActionInputToWire(action, input)
-                        });
-                        const gap = extensionActionOutputGap(action, output);
-
-                        if (gap !== null) {
-                            throw new Refused('unavailable', gap);
-                        }
-
-                        return extensionActionOutputOf(action, output);
-                    })
-            ])
-        ) as MachineCalls<Name>;
     /* A slot names its icon by a word; what a host draws is the icon itself. A proposed slot throws as a point does. */
     const slotsOf = (slots: PublicSlots): SlotEntry['slots'] => {
         const refused = proposedSlotRefusal(extension.manifest, slots, proposedAllowed);
@@ -2388,7 +2117,7 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
                 t: (key: string, values?: Record<string, string | number>) => extensionWord(words, i18n.language, key, values)
             };
         },
-        useEvent<Name extends keyof ClientEvents>(name: Name, listener: (event: ClientEvents[Name]) => void) {
+        useEvent<Name extends keyof PublicClient.ClientEvents>(name: Name, listener: (event: PublicClient.ClientEvents[Name]) => void) {
             const extensionNow = useReader(extension);
 
             useEffect(() => {
@@ -2400,11 +2129,11 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
                     return undefined;
                 }
 
-                return onClientEvent(name, (event) => listener(readableBy(extensionNow, event)));
+                return onExtensionEvent(id, name, (event) => listener(readableBy(extensionNow, event)));
             }, [extensionNow, name, listener]);
         },
         // Stopped with the extension too, or one turned off or built again keeps listening.
-        onEvent<Name extends keyof ClientEvents>(name: Name, listener: (event: ClientEvents[Name]) => void): () => void {
+        onEvent<Name extends keyof PublicClient.ClientEvents>(name: Name, listener: (event: PublicClient.ClientEvents[Name]) => void): () => void {
             const refusal = eventRefusal(extension, name);
 
             if (refusal !== null) {
@@ -2413,7 +2142,7 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
                 return () => undefined;
             }
 
-            const stop = onClientEvent(name, (event) => {
+            const stop = onExtensionEvent(id, name, (event) => {
                 try {
                     listener(readableBy(extension, event));
                 } catch (e) {
@@ -2558,7 +2287,15 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
                 // Taken as for a PDF, since the same render window prints it; what the person did in the dialog is the answer.
                 // Light unless asked otherwise: a dark window would fill every sheet with ink.
                 return settle('host.print', async () => {
-                    await exportTarget('print', target, { ...options, theme: options?.theme ?? 'light' }, 'pdf', printDelivery);
+                    let printed = true;
+                    const delivery = (): Delivery =>
+                        printDelivery(() => {
+                            printed = false;
+                        });
+
+                    await exportTarget('print', target, { ...options, theme: options?.theme ?? 'light' }, 'pdf', delivery);
+
+                    return printed;
                 });
             },
             openSettings: whileLive(() => {
@@ -2594,716 +2331,20 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
                 return settle('host.copy', () => (typeof content === 'string' ? copiedText(content) : copiedContent(content)));
             }
         },
-        files: {
-            readText: ((path: string, options?: { version: true }) =>
-                settle('files.readText', async () => {
-                    // The machine holds these to the extension's permission and the project folder itself, past every symlink, outside
-                    // `.git` and `.ruimte`, and reads the bytes from the file it judged.
-                    inProject(path);
-
-                    const read = await extensionRequest(callScope().link, 'extension.fileRead', { id, projectId: currentProjectId(), path });
-
-                    return options?.version === true ? read : read.text;
-                })) as typeof PublicClient.files.readText,
-            readBytes: ((path: string, options?: { version: true }) =>
-                settle('files.readBytes', async () => {
-                    const scope = callScope();
-                    // Every piece goes to the machine the call began on, and a window that moved meanwhile ends it.
-                    const between = (): void => {
-                        assertScope(scope);
-                        assertLive();
-                    };
-                    const read = await readOnMachine(scope.link, path);
-
-                    between();
-
-                    try {
-                        const { bytes, version } = await readWholeFile(scope.link, read, between);
-
-                        return options?.version === true ? { bytes, version } : bytes;
-                    } catch (e) {
-                        throw overLimit(e);
-                    }
-                })) as typeof PublicClient.files.readBytes,
-            write: (path: string, text: string, options?: PublicClient.WriteOptions) =>
-                settle('files.write', async () => {
-                    const version = options?.version === undefined ? {} : { version: options.version };
-
-                    inProject(path);
-
-                    return (await extensionRequest(callScope().link, 'extension.fileWrite', { id, projectId: currentProjectId(), path, text, ...version }))
-                        .version;
-                }),
-            writeBytes: (path: string, bytes: Uint8Array, options?: PublicClient.WriteBytesOptions) => {
-                assertShape(writeBytesProblem(bytes, options));
-
-                // Taken now, so what the extension changes in its array while the pieces go is not what lands. An array over
-                // the limit is never copied, so handing over a gigabyte by mistake costs the window nothing.
-                const held = bytes.byteLength > EXTENSION_FILE_MAX_BYTES ? null : bytes.slice();
-
-                return settle('files.writeBytes', async () => {
-                    const scope = callScope();
-                    const between = (): void => {
-                        assertScope(scope);
-                        assertLive();
-                    };
-
-                    inProject(path);
-
-                    if (held === null) {
-                        throw new Refused('limit', fileTooLargeMessage(path));
-                    }
-
-                    const target = await readOnMachine(scope.link, path);
-
-                    return inTurnOfByteUploads(async () => {
-                        // A window that moved, or a load that went, while this waited its turn starts nothing.
-                        between();
-
-                        try {
-                            const { uploadId } = await scope.link.request('fs.writeBytesStart', {
-                                ...target,
-                                size: held.byteLength,
-                                ...(options?.replace === true ? { replace: true } : {}),
-                                ...(options?.version === undefined ? {} : { expectedVersion: options.version })
-                            });
-
-                            await uploadPieces(scope.link, uploadId, held, between);
-
-                            try {
-                                between();
-                            } catch (e) {
-                                void fireAndForget('fs.writeAbort', scope.link.request('fs.writeAbort', { uploadId }));
-                                throw e;
-                            }
-
-                            const { version } = await scope.link.request('fs.writeCommit', { uploadId });
-
-                            if (version === undefined) {
-                                throw new Refused('failed', `The machine named no version for ${path}`);
-                            }
-
-                            return version;
-                        } catch (e) {
-                            throw overLimit(e);
-                        }
-                    });
-                });
-            },
-            find: (options: PublicClient.FindFiles = {}) =>
-                settle('files.find', async () => {
-                    const { folder, globs, extensions, limit } = options;
-
-                    inProject(folder ?? '.');
-
-                    if (extensions !== undefined) {
-                        assertFileExtensions('files.find', extensions);
-                    }
-
-                    // Named one by one, so no key of the options stands in for the extension or the project.
-                    return extensionRequest(callScope().link, 'extension.fileFind', {
-                        ...(folder === undefined ? {} : { folder }),
-                        ...(globs === undefined ? {} : { globs }),
-                        ...(extensions === undefined ? {} : { extensions }),
-                        ...(limit === undefined ? {} : { limit }),
-                        id,
-                        projectId: currentProjectId()
-                    });
-                }),
-            list: (folder: string) =>
-                settle('files.list', async () => {
-                    const { link } = callScope();
-                    const list = readInProject(folder);
-
-                    assertBoundedFiles(link);
-
-                    // Judged on the machine as a read is, so no folder of `.git` or `.ruimte` is listed. A machine before `extension.fileCheck` closes no read there either.
-                    if (machineAnswers(link.connection, 'extension.fileCheck')) {
-                        await checkOnMachine(link, folder);
-                    }
-
-                    const { entries } = await link.request('fs.list', list);
-
-                    return entries.map((entry) => ({ path: entry.path, name: entry.name, kind: entry.kind }));
-                }),
-            watch: (path: string, listener: (change: PublicClient.FileChange) => void) =>
-                settle('files.watch', async () => {
-                    const scope = callScope();
-                    const folder = projectFolder();
-                    const { full, kind } = await checkOnMachine(scope.link, path);
-                    // A file is followed through its folder, as in `server/`: a save that swaps the file in would leave a watch of the file itself behind.
-                    const watched = kind === 'directory' ? full : dirnameOf(full);
-
-                    // Awaited and bound to the real project folder, so a watch that answers is one that exists.
-                    await scope.link.request('fs.watch', { path: watched, within: folder });
-
-                    // On the machine that holds the watch, so a path of the same name on another never wakes it.
-                    const stopListening = scope.link.on('fs.changed', ({ root, changedPaths }) => {
-                        // A watcher above it that could not name every change may have changed it too.
-                        if (changedPaths === undefined) {
-                            if (root === full || isUnderFolder(full, root) || isUnderFolder(root, full)) {
-                                listener({ paths: null });
-                            }
-
-                            return;
-                        }
-
-                        const touched = changedPaths.filter((changed) => changed === full || isUnderFolder(changed, full));
-
-                        if (touched.length > 0) {
-                            listener({ paths: touched.map((changed) => relativeTo(folder, changed)) });
-                        }
-                    });
-                    // Counted with every other reader of the folder, so letting go of it leaves the files panel's watch alone.
-                    const held = folderWatches.watch(scope.endpointId, watched, () => listener({ paths: null }));
-                    const stop = (): void => {
-                        stopListening();
-                        held.release();
-                    };
-
-                    hold(stop);
-
-                    return stop;
-                }),
-            open: (path: string) =>
-                settle('files.open', async () => {
-                    const scope = callScope();
-                    const folder = projectFolder();
-                    // A person sees what opens, so the machine judges the real path as for a read, without reading the file.
-                    const { full, kind } = await checkOnMachine(scope.link, path);
-
-                    if (kind !== 'file') {
-                        throw new Refused(kind === 'missing' ? 'not-found' : 'refused', `${path} is ${kind === 'missing' ? 'not there' : 'a folder'}`);
-                    }
-
-                    assertScope(scope);
-
-                    void openFileLink(folder, { path: full, directory: false }, scope.endpointId);
-                })
-        },
-        git: {
-            status: (options?: { repository?: string }) =>
-                settle('git.status', async () => {
-                    const { link } = callScope();
-                    const status = await link.request('git.status', inRepository(link, options?.repository));
-
-                    return {
-                        repository: status.repo,
-                        root: status.root,
-                        branch: status.branch,
-                        upstream: status.upstream,
-                        ahead: status.ahead,
-                        behind: status.behind,
-                        files: status.files.map((file) => ({
-                            path: file.path,
-                            state: file.state,
-                            status: file.status,
-                            added: file.added,
-                            deleted: file.deleted,
-                            binary: file.binary
-                        })),
-                        truncated: status.truncated
-                    };
-                }),
-            diff: (options: { path: string; repository?: string; staged?: boolean }) =>
-                settle('git.diff', async () => {
-                    const { link } = callScope();
-                    const diff = await link.request('git.diff', {
-                        ...inRepository(link, options.repository),
-                        scope: 'worktree',
-                        path: options.path,
-                        omitNewText: true,
-                        ...(options.staged === undefined ? {} : { staged: options.staged })
-                    });
-
-                    return { path: diff.path, diff: diff.diff, added: diff.added, deleted: diff.deleted, binary: diff.binary, kind: diff.kind ?? null };
-                }),
-            log: (options?: { repository?: string; limit?: number }) =>
-                settle('git.log', async () => {
-                    const { link } = callScope();
-                    const { commits } = await link.request('git.log', { ...inRepository(link, options?.repository), limit: options?.limit ?? 30 });
-
-                    // Git writes an author date in seconds; everything else an extension reads is in milliseconds.
-                    return commits.map((commit) => ({
-                        hash: commit.hash,
-                        shortHash: commit.shortHash,
-                        subject: commit.subject,
-                        author: commit.author,
-                        at: commit.at * 1000,
-                        refs: commit.refs
-                    }));
-                })
-        },
-        launches: machineActions(['launch.list', 'launch.read', 'launch.start', 'launch.restart', 'launch.stop', 'launch.create', 'launch.edit']),
-        routines: machineActions(['routine.list', 'routine.run', 'routine.pause', 'routine.resume']),
-        artifacts: machineActions(['artifact.list', 'artifact.read', 'artifact.publish']),
-        browser: machineActions(['browser.inspect', 'browser.navigate', 'browser.back', 'browser.forward', 'browser.reload', 'browser.screenshot']),
-        devices: machineActions(['device.list', 'device.inspect', 'device.screenshot', 'device.tap', 'device.launch']),
-        terminals: {
-            read: (terminal: { id: string }) =>
-                settle('terminals.read', () => {
-                    return readNodeText(id, terminal.id, 'terminal');
-                }),
-            // The machine makes and starts it, and writes down that this extension opened it: that record is what `write` goes by.
-            open: (options?: { profile?: string; title?: string; cwd?: string; near?: { id: string }[] }) =>
-                settle('terminals.open', async () => {
-                    const canvas = canvasInFront();
-                    const { link } = callScope();
-                    const beside = options?.near?.[0]?.id;
-
-                    if (!machineAnswers(link.connection, 'extension.terminalOpen')) {
-                        if (options?.profile !== undefined) {
-                            throw new Refused('unavailable', 'This machine starts no terminal profiles');
-                        }
-
-                        return createdNode(
-                            canvas.addNode('terminal', besideNode(beside), {
-                                ...(options?.title === undefined ? {} : { title: options.title }),
-                                ...(options?.cwd === undefined ? {} : { cwd: options.cwd })
-                            })
-                        );
-                    }
-
-                    const { nodeId } = await extensionRequest(link, 'extension.terminalOpen', {
-                        id,
-                        projectId: currentProjectId(),
-                        ...(canvas.viewId === null ? {} : { viewId: canvas.viewId }),
-                        ...(beside === undefined ? {} : { beside }),
-                        ...(options?.profile === undefined ? {} : { profile: options.profile }),
-                        ...(options?.title === undefined ? {} : { title: options.title }),
-                        ...(options?.cwd === undefined ? {} : { cwd: options.cwd })
-                    });
-
-                    return { id: nodeId };
-                }),
-            write: (terminal: { id: string }, text: string) =>
-                settle('terminals.write', async () => {
-                    const { link } = callScope();
-
-                    if (!machineAnswers(link.connection, 'extension.terminalWrite')) {
-                        throw new Refused('unavailable', 'This machine types into no terminal for an extension');
-                    }
-
-                    await extensionRequest(link, 'extension.terminalWrite', { id, nodeId: terminal.id, text });
-                })
-        },
-        database: {
-            connections: () =>
-                settle('database.connections', async () => {
-                    return ((await databaseConnections.ready()) ?? []).map((connection: { id: string; name: string }) => ({
-                        id: connection.id,
-                        name: connection.name
-                    }));
-                }),
-            query: (connection: { id: string }, sql: string) =>
-                settle('database.query', async () => {
-                    const { columns, rows, hasMore } = await extensionRequest(callScope().link, 'extension.databaseQuery', {
-                        id,
-                        projectId: currentProjectId(),
-                        connection: connection.id,
-                        sql
-                    });
-
-                    // The machine sends the cells as its databases read them; the wire only leaves them open for a newer kind.
-                    return { columns, rows: rows as ExtensionDatabaseValue[][], hasMore };
-                })
-        },
-        chats: {
-            list: () =>
-                settle('chats.list', async () => {
-                    const { chats } = await callScope().link.request('chat.list', { omitCommands: true });
-
-                    const seesStatus = hasPermission(extension, 'agents.status');
-
-                    return chats.filter((chat) => chat.hidden !== true).map((chat) => extensionChatFor(extensionChatOf(chat), seesStatus));
-                }),
-            read: (chat: { id: string }, options: { since?: number } = {}) =>
-                settle('chats.read', () => {
-                    return readChatThread(id, chat.id, options.since);
-                }),
-            send: (chat: { id: string }, text: string) =>
-                settle('chats.send', async () => {
-                    await callScope().link.request('chat.send', { chatId: chat.id, text });
-                }),
-            ...machineActions(['chat.inspect'])
-        },
-        views: {
-            open: whileLive((view: { id: string }) => {
-                useDocument.getState().setActiveView(view.id);
-            }),
-            focus: whileLive((view: { id: string }) => focusView(view.id)),
-            createCanvas: (name: string) =>
-                settle('views.createCanvas', () => {
-                    currentProjectId();
-
-                    return { id: useDocument.getState().addCanvasView(name) };
-                }),
-            rename: (view: { id: string }, name: string) =>
-                settle('views.rename', () => {
-                    if (!useDocument.getState().views.some((each) => each.id === view.id)) {
-                        throw new Refused('not-found', `No view ${view.id} in this project`);
-                    }
-
-                    useDocument.getState().renameView(view.id, name);
-                })
-        },
-        context: {
-            read: (of: { nodes?: { id: string }[]; view?: { id: string } }) =>
-                settle('context.read', async () => {
-                    const { sources } = await extensionRequest(callScope().link, 'extension.contextRead', {
-                        id,
-                        projectId: currentProjectId(),
-                        ...(of.nodes === undefined ? {} : { nodeIds: of.nodes.map((node) => node.id) }),
-                        ...(of.view === undefined ? {} : { viewId: of.view.id })
-                    });
-
-                    return sources;
-                })
-        },
-        agents: {
-            async run(options: { prompt: string; context?: string[]; provider?: string; signal?: AbortSignal }) {
-                const { signal } = options;
-                const { link } = callScope();
-                const runId = signal === undefined ? undefined : crypto.randomUUID();
-                const answered = settle('agents.run', async () => {
-                    if (signal?.aborted === true) {
-                        throw new Refused('cancelled', RUN_STOPPED);
-                    }
-
-                    const { text } = await extensionRequest(link, 'extension.agentRun', {
-                        id,
-                        prompt: [options.prompt, ...(options.context ?? [])].join('\n\n'),
-                        ...(options.provider === undefined ? {} : { provider: options.provider }),
-                        ...(runId === undefined ? {} : { runId }),
-                        projectId: currentProjectId()
-                    });
-
-                    return { text };
-                });
-
-                if (signal === undefined || runId === undefined) {
-                    return answered;
-                }
-
-                // The call answers `cancelled` at once, and the machine stops the CLI it waited on.
-                const { promise: aborted, resolve } = Promise.withResolvers<ExtensionResult<{ text: string }>>();
-                const abort = (): void => {
-                    void fireAndForget('extensionRequest', extensionRequest(link, 'extension.agentStop', { runId }));
-                    resolve(cancelledRun());
-                };
-
-                signal.addEventListener('abort', abort, { once: true });
-
-                try {
-                    return await Promise.race([answered, aborted]);
-                } finally {
-                    signal.removeEventListener('abort', abort);
-                }
-            },
-            // Each piece is a Result, so a run that fails ends with its reason rather than a throw out of the loop.
-            async *stream(options: {
-                prompt: string;
-                context?: string[];
-                provider?: string;
-                signal?: AbortSignal;
-            }): AsyncGenerator<ExtensionResult<{ text: string }>> {
-                const ready = attempt('agents.stream', () => {
-                    return currentProjectId();
-                });
-
-                if (!ready.ok) {
-                    yield ready;
-
-                    return;
-                }
-
-                // Aborted before it began: no abort event comes any more, so the run would start and never be stopped.
-                if (options.signal?.aborted === true) {
-                    yield cancelledRun();
-
-                    return;
-                }
-
-                // The run, its chunks and its stop stay on the machine it began on, whatever the window shows next.
-                const { link } = callScope();
-                const runId = crypto.randomUUID();
-                const pieces: string[] = [];
-                let wake = (): void => undefined;
-                let done = false;
-                const stop = link.on('extension.agentChunk', (chunk) => {
-                    if (chunk.runId === runId) {
-                        pieces.push(chunk.text);
-                        wake();
-                    }
-                });
-                const finished = settle('agents.stream', () =>
-                    extensionRequest(link, 'extension.agentStream', {
-                        id,
-                        runId,
-                        prompt: [options.prompt, ...(options.context ?? [])].join('\n\n'),
-                        ...(options.provider === undefined ? {} : { provider: options.provider }),
-                        projectId: ready.value
-                    })
-                ).finally(() => {
-                    done = true;
-                    wake();
-                });
-
-                let stopped = false;
-                const stopRun = (): void => void fireAndForget('extensionRequest', extensionRequest(link, 'extension.agentStop', { runId }));
-                // A run stopped says only that, and nothing of a piece the machine sent before it heard so.
-                const abort = (): void => {
-                    stopped = true;
-                    stopRun();
-                    wake();
-                };
-
-                options.signal?.addEventListener('abort', abort);
-                // A load taken down stops reading, and the run behind it stops with the loop.
-                hold(() => wake());
-
-                try {
-                    while ((!done || pieces.length > 0) && live() && !stopped) {
-                        const text = pieces.shift();
-
-                        if (text !== undefined) {
-                            yield { ok: true, value: { text } };
-                        } else if (!done) {
-                            await new Promise<void>((resolve) => {
-                                wake = resolve;
-                            });
-                        }
-                    }
-
-                    if (!live()) {
-                        return;
-                    }
-
-                    if (stopped) {
-                        yield cancelledRun();
-
-                        return;
-                    }
-
-                    const outcome = await finished;
-
-                    if (!outcome.ok) {
-                        yield outcome;
-                    }
-                } finally {
-                    stop();
-                    options.signal?.removeEventListener('abort', abort);
-
-                    // A loop that broke off leaves no one to read the rest, so the process stops with it.
-                    if (!done && !stopped) {
-                        stopRun();
-                    }
-                }
-            },
-            // A chat a person can see, follow and stop: on the canvas in front, or a view of its own with none there.
-            start: (options: {
-                prompt?: string;
-                provider?: string;
-                title?: string;
-                mode?: RuntimeMode;
-                near?: { id: string }[];
-                folder?: string;
-                hidden?: boolean;
-            }) =>
-                settle('agents.start', async () => {
-                    const { views, activeViewId } = useDocument.getState();
-                    // A chat in another project's folder is a view of that project, and one the extension draws stands on no canvas.
-                    const onCanvas =
-                        options.folder === undefined && options.hidden !== true && views.find((view) => view.id === activeViewId)?.kind === 'canvas';
-                    const beside = options.near?.[0]?.id;
-                    const { nodeId } = await extensionRequest(callScope().link, 'extension.agentStart', {
-                        id,
-                        projectId: currentProjectId(),
-                        ...(onCanvas && activeViewId !== null ? { viewId: activeViewId } : {}),
-                        ...(onCanvas && beside !== undefined ? { beside } : {}),
-                        ...(options.provider === undefined ? {} : { provider: options.provider }),
-                        ...(options.title === undefined ? {} : { title: options.title }),
-                        ...(options.prompt === undefined ? {} : { prompt: options.prompt }),
-                        // Without a mode of the extension's own, the chat starts in the one the person picked for new chats, as a chat they open does.
-                        mode: options.mode ?? readChatPreferences().runtimeMode,
-                        ...(options.folder === undefined ? {} : { folder: options.folder }),
-                        ...(options.hidden === true ? { hidden: true } : {})
-                    });
-
-                    return { id: nodeId };
-                }),
-            // Stopped with the extension too, so a chat of one turned off opens as a view of its own again.
-            onShow(listener: (chat: { id: string }) => void): () => void {
-                const stop = onDrawnChatShow(id, (chatId) => {
-                    try {
-                        listener({ id: chatId });
-                    } catch (e) {
-                        reportFailure('agents.onShow')(e instanceof Error ? e.message : String(e));
-
-                        throw e;
-                    }
-                });
-
-                hold(stop);
-
-                return stop;
-            }
-        },
-        canvas: {
-            createNote: (note: { title?: string; text: string; near?: { id: string }[]; color?: NodeAccent }) =>
-                settle('canvas.createNote', () => {
-                    const canvas = canvasInFront();
-                    const created = createdNode(canvas.addNode('note', besideNode(note.near?.[0]?.id), note.title === undefined ? {} : { title: note.title }));
-
-                    canvas.updateNode(created.id, { body: note.text });
-
-                    if (note.color !== undefined) {
-                        canvas.setNodeColor(created.id, note.color);
-                    }
-
-                    return created;
-                }),
-            createFile: (path: string, options?: { near?: { id: string }[] }) =>
-                settle('canvas.createFile', async () => {
-                    const scope = callScope();
-                    const folder = projectFolder();
-                    // Its file node hands a file viewer the text, so it holds to the project as `files.open` does.
-                    const { full } = await checkOnMachine(scope.link, path);
-
-                    assertScope(scope);
-
-                    return createdNode(canvasInFront().addNode('file', besideNode(options?.near?.[0]?.id), { path: storedPathOf(folder, full) }));
-                }),
-            createBrowser: (url: string, options?: { near?: { id: string }[] }) =>
-                settle('canvas.createBrowser', () => {
-                    return createdNode(canvasInFront().addNode('browser', besideNode(options?.near?.[0]?.id), { url }));
-                }),
-            createNode: <Data,>(type: string, options?: { data?: Data; title?: string; near?: { id: string }[] }) => {
-                const contribution = useContributions.getState().extensionNodes.find((node) => node.id === `${id}/${type}`);
-
-                // A type the extension never defined is its own mistake, as a wrong argument is.
-                if (contribution === undefined) {
-                    throw new TypeError(`${extension.manifest.name} has no node ${type}`);
-                }
-
-                return settle('canvas.createNode', () => {
-                    return createdNode(
-                        canvasInFront().addExtensionNode(
-                            id,
-                            type,
-                            options?.title ?? contribution.title,
-                            contribution.size,
-                            options?.data ?? contribution.initialData,
-                            contribution.dataVersion,
-                            options?.near === undefined ? undefined : besideNode(options.near[0]?.id)
-                        )
-                    );
-                });
-            },
-            update: (node: { id: string }, patch: { title?: string; x?: number; y?: number; width?: number; height?: number }) =>
-                settle('canvas.update', () => {
-                    const store = nodeStore(node);
-                    const current = store.nodes[node.id];
-
-                    if (current === undefined) {
-                        throw new Refused('not-found', `No node ${node.id} on a canvas of this window`);
-                    }
-
-                    // A node of an extension is kept as `unknown`, which `renameNode` leaves alone; its title lives in `raw`.
-                    if (patch.title !== undefined && current.kind === 'unknown') {
-                        store.updateExtensionNode(node.id, { title: patch.title });
-                    } else if (patch.title !== undefined) {
-                        store.renameNode(node.id, patch.title);
-                    }
-
-                    store.resizeNode(node.id, { x: patch.x ?? current.x, y: patch.y ?? current.y, w: patch.width ?? current.w, h: patch.height ?? current.h });
-                }),
-            writeNote: (node: { id: string }, text: string) =>
-                settle('canvas.writeNote', () => {
-                    nodeStore(node).updateNode(node.id, { body: text });
-                }),
-            arrange: (nodes: { id: string }[], layout: 'row' | 'column' | 'grid') =>
-                settle('canvas.arrange', () => {
-                    const store = canvasInFront();
-                    const placed = nodes.flatMap((node) => {
-                        const current = store.nodes[node.id];
-
-                        return current === undefined ? [] : [current];
-                    });
-                    const first = placed[0];
-
-                    if (first === undefined) {
-                        throw new Refused('not-found', 'None of these nodes is on the canvas in front');
-                    }
-
-                    const columns = layout === 'row' ? placed.length : layout === 'column' ? 1 : Math.ceil(Math.sqrt(placed.length));
-                    const width = Math.max(...placed.map((node) => node.w));
-                    const height = Math.max(...placed.map((node) => node.h));
-
-                    placed.forEach((node, index) => {
-                        store.resizeNode(node.id, {
-                            x: first.x + (index % columns) * (width + ARRANGE_GAP),
-                            y: first.y + Math.floor(index / columns) * (height + ARRANGE_GAP),
-                            w: node.w,
-                            h: node.h
-                        });
-                    });
-                }),
-            // A person confirms, as anywhere a node goes away.
-            remove: (nodes: { id: string }[]) =>
-                settle('canvas.remove', async () => {
-                    const store = canvasInFront();
-                    const words = { count: nodes.length, extension: extension.manifest.name };
-                    const asked = await askHost({
-                        title: i18next.t('shell:extensions.removeNodes.title', words),
-                        body: i18next.t('shell:extensions.removeNodes.body', words),
-                        danger: true
-                    });
-
-                    // A person who said yes to a load that went meanwhile removes nothing for it.
-                    assertLive();
-
-                    if (asked === null) {
-                        throw new Refused('refused', 'The person kept them');
-                    }
-
-                    store.select(nodes.map((node) => node.id));
-                    store.deleteSelected();
-                }),
-            group: (nodes: { id: string }[]) =>
-                settle('canvas.group', () => {
-                    const store = canvasInFront();
-
-                    const groupId = store.groupSelection(nodes.map((node) => node.id));
-
-                    if (groupId === null) {
-                        throw new Refused('refused', 'These nodes make no group on the canvas in front');
-                    }
-
-                    return { id: groupId };
-                }),
-            link: (from: { id: string }, to: { id: string }) =>
-                settle('canvas.link', () => {
-                    nodeStore(from).addEdge(from.id, to.id);
-                }),
-            unlink: (from: { id: string }, to: { id: string }) =>
-                settle('canvas.unlink', () => {
-                    const store = nodeStore(from);
-                    const edge = store.edges.find((each) => (each.from === from.id && each.to === to.id) || (each.from === to.id && each.to === from.id));
-
-                    if (edge !== undefined) {
-                        store.removeEdge(edge.id);
-                    }
-                }),
-            select: whileLive((nodes: { id: string }[]) => {
-                focusedCanvas()
-                    .getState()
-                    .select(nodes.map((node) => node.id));
-            }),
-            reveal: whileLive((target: { id: string }) => {
-                revealNode(target.id);
-            })
-        }
+        ...projectAreas({
+            id,
+            name: extension.manifest.name,
+            settle,
+            attempt,
+            hold,
+            whileLive,
+            live,
+            assertLive,
+            reportFailure,
+            checkOnMachine,
+            readOnMachine,
+            may: (permission) => hasPermission(extension, permission)
+        })
         // Held to the public types, so a change to one side breaks the check rather than an extension.
     } satisfies typeof PublicClient;
 }

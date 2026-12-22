@@ -1,4 +1,4 @@
-import { EXTENSION_ACTIONS } from './extension-permissions.ts';
+import { EXTENSION_PROJECT_CALLS, EXTENSION_PROJECT_EVENTS, EXTENSION_SERVER_PROJECT_CALLS } from './extension-project-calls.ts';
 import { EXTENSION_SLOT_NAMES, EXTENSION_UI_NAMES } from './extension-vocabularies.generated.ts';
 
 /*
@@ -23,6 +23,9 @@ export function nodeDataProblem(data: unknown): string | null {
 export const EXTENSION_FIND_DEFAULT_LIMIT = 1000;
 export const EXTENSION_FIND_MAX_LIMIT = 5000;
 
+// As much as a pasted script, and far below what a frame of the wire holds.
+export const EXTENSION_TERMINAL_TEXT_MAX = 65_536;
+
 /* Every place an extension may put an action, a menu or a widget: the `SlotName` of `@ruimte/extension/client`, read from its `.d.ts`. */
 export { EXTENSION_SLOT_NAMES };
 export type ExtensionSlotName = (typeof EXTENSION_SLOT_NAMES)[number];
@@ -32,23 +35,6 @@ export { EXTENSION_UI_NAMES };
 
 export function isExtensionSlotName(name: string): name is ExtensionSlotName {
     return (EXTENSION_SLOT_NAMES as readonly string[]).includes(name);
-}
-
-// The area of the client API that calls the actions of the machine of each prefix: `launches.start` is `launch.start`.
-const MACHINE_AREAS: Readonly<Record<string, string>> = {
-    launch: 'launches',
-    routine: 'routines',
-    artifact: 'artifacts',
-    browser: 'browser',
-    device: 'devices',
-    chat: 'chats'
-};
-
-/* The client API's call of a machine action, by its path. */
-export function extensionActionCall(action: string): string {
-    const dot = action.indexOf('.');
-
-    return `${MACHINE_AREAS[action.slice(0, dot)] ?? action.slice(0, dot)}${action.slice(dot)}`;
 }
 
 /*
@@ -180,41 +166,10 @@ export function extensionActionOutputToWire(action: string, output: unknown): un
  * Result, so one without its permission fails the surface that draws it. A call that is not here needs none.
  */
 export const EXTENSION_CLIENT_PERMISSIONS: Readonly<Record<string, string>> = {
-    'files.readText': 'files.read',
-    'files.readBytes': 'files.read',
-    'files.write': 'files.write',
-    'files.writeBytes': 'files.write',
-    'files.list': 'files.read',
-    'files.find': 'files.read',
-    'files.watch': 'files.read',
-    'git.status': 'git.read',
-    'git.diff': 'git.read',
-    'git.log': 'git.read',
-    'terminals.read': 'terminals.read',
-    'terminals.open': 'terminals.control',
-    'terminals.write': 'terminals.control',
-    'database.connections': 'database.read',
-    'database.query': 'database.read',
-    'chats.list': 'chats.read',
-    'chats.read': 'chats.read',
-    'chats.send': 'chats.send',
-    'views.createCanvas': 'views.write',
-    'views.rename': 'views.write',
-    'context.read': 'context.read',
-    'agents.run': 'agents.run',
+    ...Object.fromEntries(Object.entries(EXTENSION_PROJECT_CALLS).flatMap(([call, permission]) => (permission === null ? [] : [[call, permission]]))),
+    // What only `client/` adds to an area of the project API.
     'agents.stream': 'agents.run',
-    'agents.start': 'agents.start',
-    'canvas.createNote': 'canvas.write',
-    'canvas.createFile': 'canvas.write',
-    'canvas.createBrowser': 'canvas.write',
-    'canvas.createNode': 'canvas.write',
-    'canvas.update': 'canvas.write',
-    'canvas.writeNote': 'canvas.write',
-    'canvas.arrange': 'canvas.write',
     'canvas.remove': 'canvas.write',
-    'canvas.group': 'canvas.write',
-    'canvas.link': 'canvas.write',
-    'canvas.unlink': 'canvas.write',
     useAgents: 'agents.status',
     useAgent: 'agents.status',
     useSubagents: 'agents.status',
@@ -223,18 +178,16 @@ export const EXTENSION_CLIENT_PERMISSIONS: Readonly<Record<string, string>> = {
     useUsageLimits: 'usage.read',
     // It opens the chat when it is not running, so it starts an agent as `agents.start` does.
     Chat: 'agents.start',
-    FileDocument: 'files.read',
-    ...Object.fromEntries(Object.entries(EXTENSION_ACTIONS).map(([action, permission]) => [extensionActionCall(action), permission]))
+    FileDocument: 'files.read'
 };
 
 /*
  * The client events that take a permission, as a `ServerEvents` of `server/` takes the read permission of its area. Every
  * other event tells what is on screen, and a node in one carries its agent only with `agents.status`, as `useNodes` does.
  */
-export const EXTENSION_CLIENT_EVENT_PERMISSIONS: Readonly<Record<string, string>> = {
-    'agent.status': 'agents.status',
-    'chat.turnFinished': 'chats.read'
-};
+export const EXTENSION_CLIENT_EVENT_PERMISSIONS: Readonly<Record<string, string>> = Object.fromEntries(
+    Object.entries(EXTENSION_PROJECT_EVENTS).flatMap(([event, { client }]) => (client === null ? [] : [[event, client]]))
+);
 
 /* The permission a client event takes, or null for one that tells only what is on screen. */
 export function extensionClientEventPermission(event: string): string | null {
@@ -243,7 +196,7 @@ export function extensionClientEventPermission(event: string): string | null {
 
 /*
  * The calls of `@ruimte/extension/client` and `/server` that need no permission, named so that a call in neither list is a
- * failing test (`extension-client.test.ts`) rather than an unguarded one. `machine.run` checks the permission of the action it runs.
+ * failing test (`extension-client.test.ts`) rather than an unguarded one.
  */
 export const EXTENSION_CALLS_WITHOUT_PERMISSION: readonly string[] = [
     'host.busy',
@@ -271,8 +224,9 @@ export const EXTENSION_CALLS_WITHOUT_PERMISSION: readonly string[] = [
     'views.focus',
     'canvas.select',
     'canvas.reveal',
-    // Only the extension's own nodes, whose data it wrote, as `useNodeData` reads it.
-    'canvas.nodes',
+    ...Object.entries(EXTENSION_PROJECT_CALLS).flatMap(([call, permission]) => (permission === null ? [call] : [])),
+    // It only names the project the calls after it go to, each held to its own permission.
+    'inProject',
     // It only hears of chats the extension started hidden, which took `agents.start`.
     'agents.onShow',
     'storage.computer.get',
@@ -291,7 +245,6 @@ export const EXTENSION_CALLS_WITHOUT_PERMISSION: readonly string[] = [
     'secrets.set',
     'secrets.delete',
     'projectSettings.get',
-    'machine.run',
     'log.info',
     'log.error'
 ];
@@ -301,8 +254,8 @@ export const EXTENSION_CALLS_WITHOUT_PERMISSION: readonly string[] = [
  * `files.readText`, takes the permission the client's table names.
  */
 export const EXTENSION_SERVER_PERMISSIONS: Readonly<Record<string, string>> = {
-    'problems.report': 'problemSources.provide',
-    'problems.clear': 'problemSources.provide',
+    ...EXTENSION_SERVER_PROJECT_CALLS,
+    'projects.list': 'projects.read',
     'machine.linuxRuntime': 'machineSources.provide',
     'languageServers.add': 'languageServers.provide'
 };

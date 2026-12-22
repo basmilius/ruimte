@@ -12,6 +12,8 @@ import { LAYOUT_GAP_MAX, MAX_PER_CALL } from '../limits.ts';
 import {
     PERSON_AND_VOICE,
     AGENT,
+    AGENT_AND_EXTENSION,
+    EVERY_ACTOR,
     PERSON,
     PERSON_VOICE_AGENT_AND_AUTOMATION,
     ActionViewKindSchema,
@@ -31,6 +33,7 @@ import {
     PERSON_VOICE_AND_AGENT,
     CLIENT_ACTORS,
     PERSON_AND_AGENT,
+    PERSON_AGENT_AND_EXTENSION,
     resumedSession,
     drawnLine,
     routineId,
@@ -71,7 +74,7 @@ export const CANVAS_ACTIONS = {
         agentDescription: 'Renames one node; nothing the node hosts renames over it again.',
         effect: 'shared',
         domain: 'canvas',
-        actors: PERSON_VOICE_AGENT_AND_AUTOMATION,
+        actors: EVERY_ACTOR,
         input: z.object({ viewId, nodeId: z.string().min(1), name: givenName }),
         output: z.object({
             viewId,
@@ -133,7 +136,7 @@ export const CANVAS_ACTIONS = {
         agentDescription: 'Adds one node to a canvas, with a line from you into it.',
         effect: 'shared',
         domain: 'canvas',
-        actors: PERSON_VOICE_AGENT_AND_AUTOMATION,
+        actors: EVERY_ACTOR,
         input: z.object({
             viewId,
             kind: z.union([
@@ -157,7 +160,7 @@ export const CANVAS_ACTIONS = {
                 'The id of a view of this project of the same kind as the node, a drawing for a drawing and a diagram for a diagram'
             ),
             cwd: forActors(PERSON_AND_AGENT, z.string().min(1)).describe('The directory the shell starts in'),
-            beside: agentField(nodeId).describe('Puts the node directly right of this node, top edges level, whatever is there already'),
+            beside: forActors(AGENT_AND_EXTENSION, nodeId).describe('Puts the node directly right of this node, top edges level, whatever is there already'),
             side: agentField(z.enum(PLACEMENT_SIDES)).describe(
                 'The side of beside the node goes on, in the group beside stands in. Without beside it is a side of the caller, past whatever is in the way'
             ),
@@ -167,7 +170,7 @@ export const CANVAS_ACTIONS = {
             h: agentField(z.number()).describe('The height, up to the next step of the grid'),
             device: agentField(z.string().min(1)).describe('The device a device node shows, by the id device.list gives it'),
             resume: resumedSession,
-            color: agentField(z.enum(NODE_ACCENT_NAMES)).describe('The color of the node; a note takes its paper from it'),
+            color: forActors(AGENT_AND_EXTENSION, z.enum(NODE_ACCENT_NAMES)).describe('The color of the node; a note takes its paper from it'),
             artifact: forActors(PERSON_AND_AGENT, ArtifactIdSchema).describe("The artifact of this project's Output an artifact node shows"),
             artifactVersion: forActors(PERSON_AND_AGENT, ArtifactVersionIdSchema).describe(
                 'The version an artifact node stays on; without it the node follows the latest'
@@ -286,7 +289,7 @@ export const CANVAS_ACTIONS = {
         agentDescription: 'Draws a frame around nodes that already stand together; your own lines into them become one line into the group.',
         effect: 'shared',
         domain: 'canvas',
-        actors: PERSON_VOICE_AGENT_AND_AUTOMATION,
+        actors: EVERY_ACTOR,
         input: z.object({
             viewId,
             nodeIds: z.array(z.string().min(1)).min(1),
@@ -468,7 +471,7 @@ export const CANVAS_ACTIONS = {
             'Lays nodes and groups out in a grid, a row or a column without overlap, or only spreads apart the ones that stand too close. A group moves with what it holds.',
         effect: 'shared',
         domain: 'canvas',
-        actors: PERSON_AND_AGENT,
+        actors: PERSON_AGENT_AND_EXTENSION,
         input: z.object({
             viewId,
             nodeIds: z.array(nodeId).min(1).describe('The nodes to tidy; they are laid out in the order they are named'),
@@ -492,7 +495,7 @@ export const CANVAS_ACTIONS = {
             'Moves and resizes nodes and groups of one canvas in one write: each to a position, to a side of another node, to a size, or any of these together. Every node is checked before any changes, so a refusal changes none.',
         effect: 'shared',
         domain: 'canvas',
-        actors: PERSON_AND_AGENT,
+        actors: PERSON_AGENT_AND_EXTENSION,
         input: z.object({
             viewId,
             nodes: z
@@ -527,7 +530,7 @@ export const CANVAS_ACTIONS = {
         description: 'Lists the lines of a canvas.',
         effect: 'read',
         domain: 'canvas',
-        actors: PERSON_AND_AGENT,
+        actors: PERSON_AGENT_AND_EXTENSION,
         input: z.object({ viewId }),
         // The revision is that of the project file.
         output: z.object({ viewId, edges: z.array(canvasLine), revision })
@@ -537,7 +540,7 @@ export const CANVAS_ACTIONS = {
         description: 'Draws a context line between nodes of one canvas; between two agents it draws both ways.',
         effect: 'shared',
         domain: 'canvas',
-        actors: PERSON_AND_AGENT,
+        actors: PERSON_AGENT_AND_EXTENSION,
         input: z.object({
             viewId,
             from: nodeId.nullable().describe('Where the line starts; without it, you'),
@@ -564,7 +567,7 @@ export const CANVAS_ACTIONS = {
         description: 'Removes one line whose ends are both yours.',
         effect: 'shared',
         domain: 'canvas',
-        actors: PERSON_AND_AGENT,
+        actors: PERSON_AGENT_AND_EXTENSION,
         input: z.object({ viewId, edgeId: z.string().min(1) }),
         output: z.object({ viewId, ...canvasLine.shape })
     },

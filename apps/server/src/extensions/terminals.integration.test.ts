@@ -128,7 +128,7 @@ describe('a terminal profile of an extension', () => {
         await request('extension.terminalWrite', { id: ID, nodeId: opened.id, text: 'pwd\n' });
 
         expect(pty.typed.endsWith('pwd\n')).toBe(true);
-        expect(await host.call(ID, 'type', ['term-own', 'rm -rf .\n'])).toEqual({
+        expect(await host.call(ID, 'type', [projectId, 'term-own', 'rm -rf .\n'])).toEqual({
             code: 'refused',
             message: 'dev.harbor did not open the terminal term-own, so it cannot type into it'
         });

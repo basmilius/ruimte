@@ -7,8 +7,7 @@ import { EXTENSION_FILE_MAX_BYTES, EXTENSION_TEXT_MAX_BYTES } from '@ruimte/cont
 import { MachineHome } from '../disk/machine-home.ts';
 import { SharedWatch } from '../disk/shared-watch.ts';
 import { FolderWatcher } from '../fs/watch.ts';
-import type { ExtensionFilesPort } from './extension-host.ts';
-import { extensionProjectFiles } from './project-files.ts';
+import { extensionProjectFiles, type ExtensionFilesPort } from './project-files.ts';
 
 const REPLACE = { replace: true };
 

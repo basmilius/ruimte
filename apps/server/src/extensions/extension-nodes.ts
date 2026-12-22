@@ -1,13 +1,35 @@
-import { isCanvasView, UNKNOWN_KIND, type ProjectContent, type ProjectNode } from '@ruimte/contracts';
+import { gridPoint, joinGroupUnder, UNKNOWN_KIND, type ProjectCanvasView, type ProjectContent, type ProjectNode } from '@ruimte/contracts';
 import { nodeDataProblem } from '@ruimte/contracts/extension-client';
-import type { ExtensionNodesPort } from './extension-host.ts';
-import { ExtensionRefusal } from './refusal.ts';
+import type { ExtensionNode, NodePatch } from '../../../../packages/extension/project';
+import { movedTo, resized, settled } from '../canvas/layout.ts';
+import { canvasFull, MAX_CANVAS_NODES } from '../canvas/nodes.ts';
+import { placeBeside, placeFree } from '../canvas/placement.ts';
+import { newId } from '../projects/ids.ts';
+import { canvasesOf, canvasHolding } from './node-info.ts';
+import { ExtensionRefusal, unknownProject } from './refusal.ts';
+
+// The size of a node whose definition only a client knows, as the client gives one without a size.
+const NODE_SIZE = { w: 420, h: 300 };
 
 /* The part of `ProjectStore` the nodes of an extension go through, so every write takes its lock and rev. */
 export interface ExtensionNodesStore {
     folderOf(projectId: string): string | null;
-    read(projectId: string): Promise<ProjectContent>;
     mutate<T>(projectId: string, apply: (content: ProjectContent) => { content: ProjectContent | null; result: T }): Promise<T>;
+}
+
+export interface NewExtensionNode {
+    type: string;
+    viewId: string;
+    beside?: string | undefined;
+    title?: string | undefined;
+    data?: unknown;
+    dataVersion?: number | undefined;
+}
+
+/* The nodes only an extension knows the kind of, which no action of the catalog makes or changes. */
+export interface ExtensionNodesPort {
+    create(extensionId: string, projectId: string, node: NewExtensionNode, check: () => void): Promise<{ id: string }>;
+    update(extensionId: string, projectId: string, nodeId: string, patch: NodePatch<unknown>, check: () => void): Promise<void>;
 }
 
 interface OwnNode {
@@ -15,85 +37,132 @@ interface OwnNode {
 }
 
 /* A node `defineNode` of this extension made: kept as an unknown kind, so its own fields live in `raw`. */
-function isOwnNode(node: ProjectNode, extension: string): node is ProjectNode & OwnNode {
+export function isOwnNode(node: ProjectNode, extension: string): node is ProjectNode & OwnNode {
     return node.kind === UNKNOWN_KIND && node.raw?.kind === 'extension' && node.raw.extension === extension && typeof node.raw.type === 'string';
 }
 
+/* An extension's own nodes on every canvas of a project. */
+export function ownNodesOf(content: Pick<ProjectContent, 'views'>, extension: string, type: string | undefined): ExtensionNode<unknown>[] {
+    return canvasesOf(content).flatMap((view) =>
+        view.nodes
+            .filter((node): node is ProjectNode & OwnNode => isOwnNode(node, extension) && (type === undefined || node.raw.type === type))
+            .map((node) => ({
+                id: node.id,
+                type: node.raw.type,
+                title: node.title,
+                data: node.raw.data ?? null,
+                // A node from before any version counts as 1, as `defineNode` reads it.
+                dataVersion: typeof node.raw.dataVersion === 'number' ? node.raw.dataVersion : 1,
+                view: { id: view.id }
+            }))
+    );
+}
+
+export function assertNodeData(data: unknown): void {
+    const problem = data === undefined ? null : nodeDataProblem(data);
+
+    if (problem !== null) {
+        throw new ExtensionRefusal('limit', problem);
+    }
+}
+
+function withCanvas(content: ProjectContent, canvas: ProjectCanvasView): ProjectContent {
+    return { ...content, views: content.views.map((view) => (view.id === canvas.id ? canvas : view)) };
+}
+
+function patched(canvas: ProjectCanvasView, node: ProjectNode, { title, data, dataVersion, x, y, width, height }: NodePatch<unknown>): ProjectCanvasView {
+    const next: ProjectNode = {
+        ...node,
+        ...(title === undefined ? {} : { title }),
+        raw: {
+            ...node.raw,
+            ...(title === undefined ? {} : { title }),
+            ...(data === undefined ? {} : { data }),
+            ...(dataVersion === undefined ? {} : { dataVersion })
+        }
+    };
+    const changed = { ...canvas, nodes: canvas.nodes.map((each) => (each.id === node.id ? resized(next, width, height) : each)) };
+    const moves = x !== undefined || y !== undefined;
+
+    if (!moves && width === undefined && height === undefined) {
+        return changed;
+    }
+
+    return settled(canvas, moves ? movedTo(changed, node.id, x === undefined ? node.x : gridPoint(x), y === undefined ? node.y : gridPoint(y)) : changed, [
+        { id: node.id, beside: null, moved: moves }
+    ]);
+}
+
 /*
- * What `canvas.nodes` and `canvas.update` of `server/` reach: an extension's own nodes on every canvas of a project, open
- * in a window or not. A client that holds the project hears the change as any other write of the store.
+ * What `canvas.createNode` and `canvas.update` of the machine write themselves. A client that holds the project hears it as
+ * any other write of the store.
  */
 export function extensionNodes(store: ExtensionNodesStore): ExtensionNodesPort {
     const known = (projectId: string): void => {
         if (store.folderOf(projectId) === null) {
-            throw new ExtensionRefusal('not-found', `No project ${projectId} on this machine`);
+            throw unknownProject(projectId);
         }
     };
 
     return {
-        async list(extension, projectId, type) {
+        async create(extension, projectId, { type, viewId, beside, title = type, data, dataVersion }, check) {
+            assertNodeData(data);
             known(projectId);
 
-            const content = await store.read(projectId);
+            return store.mutate(projectId, (content) => {
+                check();
 
-            return content.views.filter(isCanvasView).flatMap((view) =>
-                view.nodes
-                    .filter((node): node is ProjectNode & OwnNode => isOwnNode(node, extension) && (type === undefined || node.raw.type === type))
-                    .map((node) => ({
-                        id: node.id,
-                        type: node.raw.type,
-                        title: node.title,
-                        data: node.raw.data ?? null,
-                        // A node from before any version counts as 1, as `defineNode` reads it.
-                        dataVersion: typeof node.raw.dataVersion === 'number' ? node.raw.dataVersion : 1,
-                        view: { id: view.id }
-                    }))
-            );
-        },
-        async update(extension, projectId, nodeId, { title, data, dataVersion }) {
-            const tooMuch = data === undefined ? null : nodeDataProblem(data);
+                const canvas = canvasesOf(content).find((view) => view.id === viewId);
 
-            if (tooMuch !== null) {
-                throw new ExtensionRefusal('limit', tooMuch);
-            }
+                if (canvas === undefined) {
+                    throw new ExtensionRefusal('no-canvas', `${viewId} is no canvas of this project`);
+                }
 
-            known(projectId);
+                if (canvas.nodes.length >= MAX_CANVAS_NODES) {
+                    throw canvasFull(canvas, 1);
+                }
 
-            const found = await store.mutate(projectId, (content) => {
-                let seen = false;
-                const views = content.views.map((view) => {
-                    if (!isCanvasView(view)) {
-                        return view;
-                    }
+                const id = newId('extension', content);
+                const anchor = canvas.nodes.find((node) => node.id === beside);
+                const frame = anchor === undefined ? placeFree(canvas.nodes, NODE_SIZE, null) : placeBeside(anchor, NODE_SIZE);
+                // As a client writes one: a Ruimte without the extension keeps `raw` whole.
+                const raw = {
+                    kind: 'extension',
+                    id,
+                    extension,
+                    type,
+                    title,
+                    ...frame,
+                    ...(data === undefined ? {} : { data }),
+                    ...(dataVersion === undefined ? {} : { dataVersion })
+                };
+                const nodes = [...canvas.nodes, { id, kind: UNKNOWN_KIND, title, ...frame, raw } as ProjectNode];
 
-                    const nodes = view.nodes.map((node) => {
-                        if (node.id !== nodeId || !isOwnNode(node, extension)) {
-                            return node;
-                        }
-
-                        seen = true;
-
-                        return {
-                            ...node,
-                            ...(title === undefined ? {} : { title }),
-                            raw: {
-                                ...node.raw,
-                                ...(title === undefined ? {} : { title }),
-                                ...(data === undefined ? {} : { data }),
-                                ...(dataVersion === undefined ? {} : { dataVersion })
-                            }
-                        };
-                    });
-
-                    return { ...view, nodes };
-                });
-
-                return { content: seen ? { ...content, views } : null, result: seen };
+                return {
+                    content: withCanvas(content, { ...canvas, nodes: joinGroupUnder({ nodes, texts: canvas.texts }, id) }),
+                    result: { id }
+                };
             });
+        },
+        async update(extension, projectId, nodeId, patch, check) {
+            assertNodeData(patch.data);
+            known(projectId);
+            await store.mutate(projectId, (content) => {
+                check();
 
-            if (!found) {
-                throw new ExtensionRefusal('not-found', `No node ${nodeId} of ${extension} in this project`);
-            }
+                const canvas = canvasHolding(content, nodeId);
+                const node = canvas?.nodes.find((each) => each.id === nodeId);
+
+                if (canvas === null || node === undefined) {
+                    throw new ExtensionRefusal('not-found', `No node ${nodeId} on a canvas of this project`);
+                }
+
+                if (patch.data !== undefined && !isOwnNode(node, extension)) {
+                    throw new ExtensionRefusal('refused', `${nodeId} is no node of ${extension}, so its data is not its to write`);
+                }
+
+                return { content: withCanvas(content, patched(canvas, node, patch)), result: undefined };
+            });
         }
     };
 }
