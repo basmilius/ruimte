@@ -20,6 +20,7 @@ struct DesignPage: View {
     @State private var problem: String?
     @State private var catalog: NewChatModel
     @State private var accountFor: String?
+    @State private var addingChat = false
 
     init(workspace: MobileWorkspace, design: DesignPlace, title: String) {
         self.workspace = workspace
@@ -68,7 +69,7 @@ struct DesignPage: View {
             if let kind = accountFor, let agent = agents.first(where: { $0.kind == kind }) {
                 NewChatAccountSheet(
                     model: catalog, provider: kind, project: workspace.document,
-                    connected: workspace.session.connected,
+                    connected: workspace.session.connected, starting: addingChat,
                     start: { Task { await addChat(agent) } }, close: { accountFor = nil })
             }
         }
@@ -126,6 +127,9 @@ struct DesignPage: View {
 
     /// A further chat on the account picked, else the one Automatic names; a known refusal adds none.
     private func addChat(_ agent: (kind: String, name: String)) async {
+        guard !addingChat else { return }
+        addingChat = true
+        defer { addingChat = false }
         let account: String?
         do {
             account = try await catalog.prepare(provider: agent.kind, project: workspace.document)
