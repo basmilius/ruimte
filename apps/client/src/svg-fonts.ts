@@ -173,19 +173,20 @@ function weightDistance([lightest, heaviest]: [number, number], weight: number):
 
 /*
  * The faces a browser sets this text in: of its family those in its style, or in the other one to slant, then those
- * nearest its weight, then the subsets that hold one of its characters.
+ * nearest its weight, then for each character the subset that holds it, the last one declared where two do.
  */
 function facesFor(use: FontUse, faces: readonly PageFace[]): PageFace[] {
     const family = faces.filter((face) => face.family === use.family);
     const styled = family.filter((face) => face.italic === use.italic);
     const candidates = styled.length > 0 ? styled : family;
-    const nearest = Math.min(...candidates.map((face) => weightDistance(face.weights, use.weight)));
+    const distance = Math.min(...candidates.map((face) => weightDistance(face.weights, use.weight)));
+    const nearest = candidates.filter((face) => weightDistance(face.weights, use.weight) === distance);
 
-    return candidates.filter(
-        (face) =>
-            weightDistance(face.weights, use.weight) === nearest &&
-            [...use.characters].some((character) => face.ranges.some(([first, last]) => character >= first && character <= last))
-    );
+    return [...use.characters].flatMap((character) => {
+        const face = nearest.findLast(({ ranges }) => ranges.some(([first, last]) => character >= first && character <= last));
+
+        return face === undefined ? [] : [face];
+    });
 }
 
 async function embeddedRule(face: PageFace, deps: SvgFontDeps): Promise<string | null> {

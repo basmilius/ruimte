@@ -604,6 +604,22 @@ describe('a render of a canvas or some nodes of one', () => {
         expect(pictures[0]).toContain('data:font/woff2;base64,R2Vpc3Q=');
     });
 
+    test('draws a PNG of a diagram again once its fonts had time to load, and once when it carries none', async () => {
+        let drawn = 0;
+        const context = new Proxy({}, { get: (_, name) => () => (drawn += name === 'drawImage' ? 1 : 0), set: () => true });
+
+        // `restoreCanvas` puts the page's own back.
+        Object.defineProperty(HTMLCanvasElement.prototype, 'getContext', { configurable: true, value: () => context });
+
+        await loaded(READS).host.render({ view: { id: 'flow' } }, { format: 'png' });
+        expect(drawn).toBe(1);
+
+        themes.textContent = `${THEMES} [data-theme] { --font-sans: "Geist Variable", sans-serif; } @font-face { font-family: "Geist Variable"; font-weight: 100 900; src: url("data:font/woff2;base64,R2Vpc3Q=") format("woff2"); }`;
+
+        await loaded(READS).host.render({ view: { id: 'flow' } }, { format: 'png' });
+        expect(drawn).toBe(3);
+    });
+
     test('gives each drawing and diagram an svg of its own, with its own viewBox and ids no other picture shares', async () => {
         const svg = await svgOf(loaded(READS).host.render({ view: { id: 'vectors' } }, { format: 'svg' }));
         const nested = [...svg.matchAll(/<svg [^>]*>/g)].slice(1).map((match) => match[0]);

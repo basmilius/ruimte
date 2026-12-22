@@ -82,6 +82,22 @@ describe('the fonts of a saved SVG', () => {
         expect(deps.fetched).toEqual(['kalam-latin.woff2', 'kalam-latin-ext.woff2']);
     });
 
+    test('takes the last declared of two subsets that hold a character, the one a browser draws it from', async () => {
+        const deps = depsOf({
+            styleSheets: () => [
+                sheetOf(
+                    rule('Overlap', 'vietnamese', { 'unicode-range': 'U+0102-0103,U+1EA0-1EF9' }),
+                    rule('Overlap', 'latin-ext', { 'unicode-range': LATIN_EXT }),
+                    rule('Overlap', 'latin', { 'unicode-range': LATIN })
+                )
+            ]
+        });
+
+        await embedSvgFonts(picture('<text font-family="Overlap">Bună</text>'), deps);
+
+        expect(deps.fetched).toEqual(['latin-ext.woff2', 'latin.woff2']);
+    });
+
     test('reads the font a text inherits, as a diagram and a picture inside a canvas name it', async () => {
         const deps = depsOf();
         const nested = `<svg font-family="&quot;Geist Variable&quot;, sans-serif"><g><text font-weight="600">Ask</text></g></svg>`;
