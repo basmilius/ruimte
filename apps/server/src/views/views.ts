@@ -14,11 +14,7 @@ import {
 import { field } from '../agent-calls/host.ts';
 import type { IndexedPlace } from '../projects/project-index.ts';
 
-/*
- * A ceiling on the sidebar, not a budget: a project with this many rows is one nobody can read any
- * more, and the number is here to stop an agent in a loop long before that.
- */
-export const MAX_PROJECT_VIEWS = 100;
+export { MAX_PROJECT_VIEWS } from '@ruimte/contracts';
 
 /*
  * A device view needs a local discovery result, so agents may inspect it but cannot invent one. An

@@ -38,12 +38,12 @@ export class DiagramStore extends ProjectViewFileStore<DiagramDocument, DiagramC
     }
 
     /*
-     * Replaces the whole diagram of a view, open or not, and tells every client. There is no base
-     * rev: whoever writes this way rewrote the diagram on purpose, so it builds on the file on disk,
-     * and a client with unsaved edits gets the conflict banner rather than a silent loss. A file under
-     * the name that is not a diagram is refused, never written over.
+     * Replaces the whole diagram of a view, open or not, and tells every client. Without a `baseRev`
+     * whoever writes rewrote the diagram on purpose, so it builds on the file on disk, and a client
+     * with unsaved edits gets the conflict banner rather than a silent loss. A file under the name
+     * that is not a diagram is refused, never written over.
      */
-    write(projectId: string, viewId: string, content: DiagramContent): Promise<number> {
+    write(projectId: string, viewId: string, content: DiagramContent, baseRev?: number): Promise<number> {
         return this.lockedInPlace(projectId, async (placeOf) => {
             const problem = diagramProblemIn(content);
             if (problem) {
@@ -57,7 +57,11 @@ export class DiagramStore extends ProjectViewFileStore<DiagramDocument, DiagramC
             if (outcome.kind === 'too-new') {
                 throw new DiagramError('diagram-invalid', tooNewMessage('diagram', outcome.version, DIAGRAM_VERSION));
             }
-            const document = DIAGRAM_FILES.documentOf(content, (outcome.kind === 'ok' ? outcome.document.rev : 0) + 1);
+            const rev = outcome.kind === 'ok' ? outcome.document.rev : 0;
+            if (baseRev !== undefined && baseRev !== rev) {
+                throw new DiagramError('rev-conflict', `The diagram is at rev ${rev}, the write was based on ${baseRev}`);
+            }
+            const document = DIAGRAM_FILES.documentOf(content, rev + 1);
             const text = await writeDiagram(path, document);
             this.noteWritten(projectId, viewId, document.rev, text);
             this.emit(DIAGRAM_FILES.changed(projectId, viewId, document));

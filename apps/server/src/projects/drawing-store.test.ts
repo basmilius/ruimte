@@ -215,6 +215,18 @@ describe('DrawingStore', () => {
         await drawings.copy(projectId, 'view-c', 'view-c');
         expect(await fileExists(drawingFile('view-c'))).toBe(false);
     });
+
+    test('copy reaches a project nobody has open, and leaves it closed', async () => {
+        await drawings.open(projectId, 'view-a');
+        await drawings.save(projectId, 'view-a', 0, drawn(element('el-1')), 'c1');
+        await projects.save(projectId, 1, content('view-a', 'view-b'));
+        projects.release(projectId);
+
+        await drawings.copy(projectId, 'view-a', 'view-b');
+
+        expect(await drawings.read(projectId, 'view-b')).toMatchObject({ rev: 0, elements: [element('el-1')] });
+        expect(projects.openProjectIds()).toEqual([]);
+    });
 });
 
 describe('an edit by element id', () => {

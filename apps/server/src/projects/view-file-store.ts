@@ -152,17 +152,17 @@ export abstract class ProjectViewFileStore<TDocument extends TContent & { rev: n
         });
     }
 
-    /* A duplicated view starts from the same content at rev 0; ids are unique inside a file only. */
+    /* A duplicated view starts from the same content at rev 0, open or not; ids are unique inside a file only. */
     copy(projectId: string, from: string, to: string): Promise<void> {
-        return this.lockedInPlace(projectId, async () => {
-            const state = await this.stateOf(projectId, to);
-            const outcome = await this.kind.read(this.pathOf(projectId, from));
+        return this.lockedInPlace(projectId, async (placeOf) => {
+            const place = await this.viewPlace(placeOf, projectId, to);
+            const outcome = await this.kind.read(this.pathIn(place, from));
             if (outcome.kind !== 'ok') {
                 // Nothing was ever saved for the source, so the copy has nothing to be.
                 return;
             }
-            const text = await this.kind.write(this.pathOf(projectId, to), this.kind.documentOf(outcome.document, 0));
-            state.open.set(to, { rev: 0, lastText: text });
+            const text = await this.kind.write(this.pathIn(place, to), this.kind.documentOf(outcome.document, 0));
+            this.states.get(projectId)?.open.set(to, { rev: 0, lastText: text });
         });
     }
 

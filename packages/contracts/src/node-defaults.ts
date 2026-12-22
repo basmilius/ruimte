@@ -11,6 +11,10 @@ export {
     nodeColorPatch
 } from './node-accents.ts';
 
+// Ceilings, not budgets: they stop an agent or an extension in a loop long before a canvas or the sidebar stops drawing.
+export const MAX_CANVAS_NODES = 500;
+export const MAX_PROJECT_VIEWS = 100;
+
 export interface NodeSize {
     w: number;
     h: number;
