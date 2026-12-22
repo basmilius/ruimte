@@ -124,6 +124,7 @@ function publicHost(host: TestHost, api: ClientApi): PublicTesting.TestHost {
         },
         views: () => host.views.map((view) => ({ ...view, active: view.id === host.activeViewId })),
         notifications: host.notifications,
+        toasts: host.toasts,
         dialogs: host.dialogs,
         opened: host.opened,
         panels: host.panels,

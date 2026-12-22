@@ -248,8 +248,13 @@ const MIME = /^[a-z0-9][a-z0-9!#$&^_.+-]*\/[a-z0-9][a-z0-9!#$&^_.+-]*$/i;
  * never a path and at most `SAVE_FILE_NAME_MAX_BYTES` in UTF-8, a MIME type and bytes. Its size is no question of shape:
  * past the bound the call answers `limit`.
  */
-export function saveFileProblem(file: unknown): string | null {
-    const { name, bytes, mime } = (typeof file === 'object' && file !== null ? file : {}) as { name?: unknown; bytes?: unknown; mime?: unknown };
+export function saveFileProblem(file: unknown, isOwnToast: (toast: unknown) => boolean = () => false): string | null {
+    const { name, bytes, mime, announce } = (typeof file === 'object' && file !== null ? file : {}) as {
+        name?: unknown;
+        bytes?: unknown;
+        mime?: unknown;
+        announce?: unknown;
+    };
 
     if (typeof name !== 'string' || name.trim() === '' || name === '.' || name === '..' || /[/\\\0]/.test(name)) {
         return 'saveFile: name is a file name, not a path';
@@ -265,6 +270,10 @@ export function saveFileProblem(file: unknown): string | null {
 
     if (typeof mime !== 'string' || !MIME.test(mime)) {
         return 'saveFile: mime is a MIME type, such as application/pdf';
+    }
+
+    if (announce !== undefined && !isOwnToast(announce)) {
+        return 'saveFile: announce is the toast host.busy gave this extension';
     }
 
     return null;

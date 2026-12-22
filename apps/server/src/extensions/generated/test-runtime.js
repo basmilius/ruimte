@@ -6288,8 +6288,8 @@ var FILE_NAME_BYTES = new TextEncoder;
 var PICK_EXTENSIONS_MAX = 16;
 var PICK_EXTENSION = /^[a-z0-9]{1,10}$/i;
 var MIME = /^[a-z0-9][a-z0-9!#$&^_.+-]*\/[a-z0-9][a-z0-9!#$&^_.+-]*$/i;
-function saveFileProblem(file) {
-  const { name, bytes, mime } = typeof file === "object" && file !== null ? file : {};
+function saveFileProblem(file, isOwnToast = () => false) {
+  const { name, bytes, mime, announce } = typeof file === "object" && file !== null ? file : {};
   if (typeof name !== "string" || name.trim() === "" || name === "." || name === ".." || /[/\\\0]/.test(name)) {
     return "saveFile: name is a file name, not a path";
   }
@@ -6301,6 +6301,9 @@ function saveFileProblem(file) {
   }
   if (typeof mime !== "string" || !MIME.test(mime)) {
     return "saveFile: mime is a MIME type, such as application/pdf";
+  }
+  if (announce !== undefined && !isOwnToast(announce)) {
+    return "saveFile: announce is the toast host.busy gave this extension";
   }
   return null;
 }
@@ -7317,6 +7320,8 @@ class TestHost {
   entries = [];
   entryOf = new WeakMap;
   notifications = [];
+  toasts = [];
+  toastOf = new WeakMap;
   dialogs = [];
   opened = [];
   panels = {};
@@ -7911,6 +7916,22 @@ function assertLazy(surface, what) {
     throw new TypeError(problem);
   }
 }
+function settleToast(host, handle, end) {
+  const toast = host.toastOf.get(handle);
+  if (toast?.state === "busy") {
+    Object.assign(toast, end);
+  }
+}
+function busyToast(host, title) {
+  const toast = { title, state: "busy", text: null, announced: false, reveal: false };
+  const handle = {
+    done: (text) => settleToast(host, handle, { state: "done", text }),
+    fail: (text) => settleToast(host, handle, { state: "failed", text })
+  };
+  host.toasts.push(toast);
+  host.toastOf.set(handle, toast);
+  return handle;
+}
 function holdRender(host, target, format, call) {
   for (const permission of renderPermissions(target)) {
     host.permit(permission);
@@ -8458,11 +8479,16 @@ function clientApi(host) {
     host: {
       async busy(work, run) {
         const tracked = { actionId: null, nodeIds: (work.nodes ?? []).map((node) => node.id) };
+        const toast = work.toast === true ? busyToast(host, work.title) : null;
         host.runs.push(tracked);
         host.changed();
         try {
-          return await run(new AbortController().signal);
+          const { signal } = new AbortController;
+          return await (toast === null ? run(signal) : run(signal, toast));
         } finally {
+          if (toast !== null) {
+            settleToast(host, toast, { state: "closed" });
+          }
           host.runs.splice(host.runs.indexOf(tracked), 1);
           host.changed();
         }
@@ -8472,7 +8498,7 @@ function clientApi(host) {
       },
       pickFolder: async (initial) => host.ask("folder", initial ?? "", host.answers.pickFolder ?? null),
       saveFile: (file) => {
-        assertShape(saveFileProblem(file));
+        assertShape(saveFileProblem(file, (toast) => host.toastOf.has(toast)));
         return host.settle("host.saveFile", [file], () => {
           if (file.bytes.length > EXTENSION_FILE_MAX_BYTES) {
             throw new Refused("limit", fileTooLargeMessage(file.name));
@@ -8485,6 +8511,10 @@ function clientApi(host) {
           const path = host.ask("save", file.name, typeof answer === "function" ? answer({ name: file.name, mime: file.mime, size: bytes.length }) : answer);
           if (path !== null) {
             host.saved.push({ name: file.name, mime: file.mime, bytes, path });
+            if (file.announce !== undefined) {
+              const name = path.slice(Math.max(path.lastIndexOf("/"), path.lastIndexOf("\\")) + 1);
+              settleToast(host, file.announce, { state: "done", text: `Saved ${name}`, announced: true, reveal: true });
+            }
           }
           return path;
         });
@@ -9001,6 +9031,7 @@ function publicHost(host, api) {
     },
     views: () => host.views.map((view) => ({ ...view, active: view.id === host.activeViewId })),
     notifications: host.notifications,
+    toasts: host.toasts,
     dialogs: host.dialogs,
     opened: host.opened,
     panels: host.panels,
