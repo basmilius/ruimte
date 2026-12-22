@@ -29,10 +29,11 @@ function scaffolded(name: string): string {
 
 afterAll(() => rmSync(root, { recursive: true, force: true }));
 
-/* The contract runs in two processes: its suspend test waits out every turn of the host, and together they ran
-   into the five seconds of a busy macOS runner. */
+/* The contract runs in a process per slow file: the suspend test waits out every turn of the host and the bytes test
+   fills more than one read carries, and with the rest they ran into the five seconds of a busy runner. */
 const CONTRACT_RUNS: readonly (readonly string[])[] = [
-    ['test/bytes.dom.test.ts', 'test/client.dom.test.ts', 'test/server.test.ts'],
+    ['test/client.dom.test.ts', 'test/server.test.ts'],
+    ['test/bytes.dom.test.ts'],
     ['test/suspend.dom.test.ts']
 ];
 

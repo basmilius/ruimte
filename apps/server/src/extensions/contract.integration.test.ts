@@ -462,7 +462,7 @@ const openWorld: OpenServerWorld = async (
         openProjects: async () => (opened ? [project] : []),
         machine,
         linuxRuntime: async (wanted) => {
-            const arch = linuxArchOf(wanted) ?? 'arm64';
+            const arch = linuxArchOf(wanted, 'arm64');
 
             return {
                 version: '1.0.0',

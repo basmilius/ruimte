@@ -190,6 +190,7 @@ export const START_SCREEN_MODULES: readonly string[] = [
     'i18n/active.ts',
     'i18n/index.ts',
     'i18n/namespaces.ts',
+    'i18n/title-here.ts',
     'language/command-specs.ts',
     'language/command-table.ts',
     'language/dialogs.ts',
