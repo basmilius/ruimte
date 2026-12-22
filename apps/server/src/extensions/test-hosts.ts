@@ -79,6 +79,15 @@ function publicHost(host: TestHost, api: ClientApi): PublicTesting.TestHost {
 
             return definedLanguageOf(languages, path)?.id ?? null;
         },
+        fileIconOf(path) {
+            const end = path.slice(path.lastIndexOf('.') + 1).toLowerCase();
+            // The last one to name an end wins, as in Ruimte.
+            const icon = host.definitions.findLast(
+                ({ kind, definition }) => kind === 'fileIcon' && (definition.extensions as string[]).some((each) => each.toLowerCase() === end)
+            );
+
+            return icon === undefined ? null : String(icon.definition.path);
+        },
         openEditor(path) {
             const full = host.inProject(path);
             const name = full.slice(Math.max(full.lastIndexOf('/'), full.lastIndexOf('\\')) + 1);

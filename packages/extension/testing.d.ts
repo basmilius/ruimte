@@ -314,6 +314,8 @@ export interface TestHost {
     overlay(id: string): TestDefinition;
     /** The id of the language `defineLanguage` gave a file with this name or path, or null for a file none of yours covers. */
     languageOf(path: string): string | null;
+    /** The icon `defineFileIcon` gave a file with this name or path, by its path in the pack, or null for a file with none of yours. */
+    fileIconOf(path: string): string | null;
     /**
      * A file of the project opening in an editor, which asks every `defineEditorDecoration` for its marks, and again after a
      * `refresh()`. `decorations()` is what the margin shows now; wait for an answer with `until` of a screen, or a turn of the

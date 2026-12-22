@@ -61,6 +61,7 @@ This is the shape API 1 is meant to keep. An extension from an earlier preview h
 
 - `files` is the same in `client/` and `server/`, where the server part could only read text, list and watch. `write` writes text over what is there, and `writeBytes` makes only a new file unless you pass `replace` or `version`.
 - `readText` and `readBytes` take `{ version: true }` and answer the version beside the contents. Every write answers the version it wrote, and one that names a `version` answers `conflict` when the file is no longer that version.
+- `files.list` answers paths from the project folder, as every other call does. They were absolute.
 - `files.find` lists the files a person keeps, by `folder`, `extensions` and `globs`. `files.search` finds text in them.
 - `files.createFolder`, `files.rename` and `files.remove` are new, with `files.write`. `remove` moves to the trash, and in the client the person is asked first.
 - `files.watch` answers a promise, and its listener gets `{ paths }`: what changed, or null when Ruimte could not name it all.
@@ -144,6 +145,7 @@ This is the shape API 1 is meant to keep. An extension from an earlier preview h
 - Without an answer, both hosts answer from the project you seed: its canvases, views, files, terminals and chats. `createTestHost` takes `files` too.
 - `files` of the test server takes bytes, `nodes` holds what `canvas.ownNodes` reads, and both hosts have `dispose()`.
 - An answer under `chats.read` gets the ref and answers `{ text, seq, whole }`. One for `browser.screenshot` answers the bytes.
+- `canvas.reveal` in a test host opens the canvas the node is on, as Ruimte does, and `fileIconOf(path)` answers the icon a file gets.
 - `language`, `setLanguage` and `say` test [another language](/docs/extensions/testing#another-language).
 
 ### What to change

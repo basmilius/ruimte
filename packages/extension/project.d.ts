@@ -216,6 +216,7 @@ export type NodeColor =
     | 'rose';
 
 export interface FileEntry {
+    /** Relative to the project folder, with `/` between names. */
     path: string;
     name: string;
     kind: 'file' | 'directory' | 'symlink' | 'other';
@@ -317,6 +318,7 @@ export interface ProjectFiles {
      * the rest wait their turn, so a batch may start them all together.
      */
     writeBytes(path: string, bytes: Uint8Array, options?: WriteBytesOptions): Promise<Result<string>>;
+    /** What is in one folder, folders first and then by name, without what git ignores. `.` is the project folder. */
     list(folder: string): Promise<Result<FileEntry[]>>;
     /** The files of the project a person keeps: what git does not ignore, or outside a repository what a walk finds. */
     find(options?: FindFiles): Promise<Result<FoundFiles>>;

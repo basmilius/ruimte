@@ -300,7 +300,7 @@ export function extensionProjectFiles({ folderOf, machineHome, watcher, listFile
 
             const { entries } = await listDirectory(await placed(projectId, folder), { policy: await machineHome.policy() });
 
-            return entries.map((entry) => ({ path: entry.path, name: entry.name, kind: entry.kind }));
+            return entries.map((entry) => ({ path: inProjectPath(projectFolder(projectId), entry.path), name: entry.name, kind: entry.kind }));
         },
         async find(projectId, { folder: under = '.', globs, extensions, limit = EXTENSION_FIND_DEFAULT_LIMIT }) {
             const folder = projectFolder(projectId);

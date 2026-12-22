@@ -278,8 +278,10 @@ export function Chat(props: { chat: NodeRef }): ReactElement;
 export function FileDocument(props: { path: string }): ReactElement;
 
 export interface FileInfo {
+    /** Absolute on the machine, since a person also opens files outside the project folder. `files` takes one inside it as it is. */
     path: string;
     name: string;
+    /** Without the dot. */
     extension: string;
 }
 
@@ -886,5 +888,6 @@ export const canvas: ProjectCanvas & {
      */
     remove(items: (NodeRef | TextRef)[]): Promise<Result<boolean>>;
     select(nodes: NodeRef[]): void;
+    /** Moves the camera to a node, and opens the canvas it is on when another view is in front. */
     reveal(target: NodeRef): void;
 };

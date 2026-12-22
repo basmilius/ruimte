@@ -200,7 +200,7 @@ export function filesCalls({ id, name, assertLive, checkOnMachine, readOnMachine
 
             const { entries } = await link.request('fs.list', list);
 
-            return entries.map((entry) => ({ path: entry.path, name: entry.name, kind: entry.kind }));
+            return entries.map((entry) => ({ path: relativeTo(list.within, entry.path), name: entry.name, kind: entry.kind }));
         }
     };
 }

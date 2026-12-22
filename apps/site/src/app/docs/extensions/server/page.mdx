@@ -121,7 +121,7 @@ if (watching.ok) {
 
 `watch` follows one file, or everything under a folder. It also tells of a file that is not there yet, once someone writes it, and hands the listener the paths that changed, relative to the project folder, or `null` when Ruimte could not name them all. Ruimte lets go of every watch when the server part stops.
 
-`find` lists the files a person keeps and `search` finds text in them, as the client's do, and `readBytes` reads a file that is no text. With `files.write` as well, `write` and `writeBytes` change a file or make one with its folders, `createFolder` and `rename` arrange them, and `remove` moves one to the trash without asking the person. Nothing in `.git` or `.ruimte` is read, listed, searched, followed, written, moved or removed, also through a symlink that leads there. Each read takes `{ version: true }` and each write `{ version }`, which answers `conflict` when the file is no longer the one you read. [Files](/docs/extensions/project#files) has the details.
+Reading, finding and writing files work as in the client, which [Files](/docs/extensions/project#files) describes. One call differs: `remove` moves a file to the trash without asking the person.
 
 ## Storage and secrets
 

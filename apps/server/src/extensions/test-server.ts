@@ -470,7 +470,11 @@ class TestMachine extends TestProject {
 
     private async answerMachine(method: string, args: unknown[]): Promise<unknown> {
         if (method === 'languages.add') {
-            this.languageServers.push(wire(args[0]));
+            const added = wire(args[0]) as PublicServer.LanguageServer;
+            const known = this.languageServers.findIndex((server) => server.name === added.name);
+
+            // Under a name it added before, it changes that one, as the machine's list does.
+            this.languageServers.splice(known < 0 ? this.languageServers.length : known, known < 0 ? 0 : 1, added);
 
             return undefined;
         }

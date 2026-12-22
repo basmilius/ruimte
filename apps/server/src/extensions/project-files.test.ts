@@ -61,7 +61,7 @@ describe('the files of a project as an extension reads them', () => {
     test('are text files and folders inside the project folder', async () => {
         expect(await files.readText('p1', 'harbor.yaml')).toMatchObject({ text: 'services:\n' });
         expect(await files.readText('p1', join(folder, 'src', 'app.ts'))).toMatchObject({ text: 'export {};\n' });
-        expect(await files.list('p1', 'src')).toEqual([{ path: join(folder, 'src', 'app.ts'), name: 'app.ts', kind: 'file' }]);
+        expect(await files.list('p1', 'src')).toEqual([{ path: 'src/app.ts', name: 'app.ts', kind: 'file' }]);
         await expect(files.readText('p1', 'logo.png')).rejects.toMatchObject({ code: 'refused', message: 'logo.png is not a text file' });
     });
 

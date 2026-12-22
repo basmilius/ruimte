@@ -13134,7 +13134,7 @@ class TestProject {
         names.set(name, deeper.length === 0 ? "file" : "directory");
       }
     }
-    return [...names].sort(([left, leftKind], [right, rightKind]) => leftKind === rightKind ? left.localeCompare(right) : leftKind === "directory" ? -1 : 1).map(([name, kind]) => ({ path: `${this.project?.folder ?? ""}/${under}${name}`, name, kind }));
+    return [...names].sort(([left, leftKind], [right, rightKind]) => leftKind === rightKind ? left.localeCompare(right) : leftKind === "directory" ? -1 : 1).map(([name, kind]) => ({ path: `${under}${name}`, name, kind }));
   }
   findFiles({ folder = ".", globs, extensions, limit = EXTENSION_FIND_DEFAULT_LIMIT }) {
     const matched = Object.keys(this.files ?? {}).filter(findsFile({ folder: this.keyOf(folder), globs, extensions })).sort();
@@ -14411,7 +14411,13 @@ function projectAreas(host) {
         return true;
       }),
       select: (nodes) => host.select(nodes.map((node) => node.id)),
-      reveal: (target) => void host.revealed.push(target.id)
+      reveal: (target) => {
+        const canvas = host.nodes.get(target.id)?.viewId;
+        if (canvas !== undefined) {
+          host.openView(canvas);
+        }
+        host.revealed.push(target.id);
+      }
     }
   };
 }
@@ -15618,7 +15624,9 @@ class TestMachine extends TestProject {
   }
   async answerMachine(method, args) {
     if (method === "languages.add") {
-      this.languageServers.push(wire2(args[0]));
+      const added = wire2(args[0]);
+      const known = this.languageServers.findIndex((server) => server.name === added.name);
+      this.languageServers.splice(known < 0 ? this.languageServers.length : known, known < 0 ? 0 : 1, added);
       return;
     }
     if (method === "projects.list" && this.answers["projects.list"] === undefined) {
@@ -16468,6 +16476,11 @@ function publicHost(host, api) {
     languageOf(path) {
       const languages = host.definitions.flatMap(({ kind, definition }) => kind === "language" ? [{ id: String(definition.id), extensions: definition.extensions, filenames: definition.filenames ?? [] }] : []);
       return definedLanguageOf(languages, path)?.id ?? null;
+    },
+    fileIconOf(path) {
+      const end = path.slice(path.lastIndexOf(".") + 1).toLowerCase();
+      const icon = host.definitions.findLast(({ kind, definition }) => kind === "fileIcon" && definition.extensions.some((each) => each.toLowerCase() === end));
+      return icon === undefined ? null : String(icon.definition.path);
     },
     openEditor(path) {
       const full = host.inProject(path);

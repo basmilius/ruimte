@@ -464,7 +464,7 @@ export abstract class TestProject {
 
         return [...names]
             .sort(([left, leftKind], [right, rightKind]) => (leftKind === rightKind ? left.localeCompare(right) : leftKind === 'directory' ? -1 : 1))
-            .map(([name, kind]) => ({ path: `${this.project?.folder ?? ''}/${under}${name}`, name, kind }));
+            .map(([name, kind]) => ({ path: `${under}${name}`, name, kind }));
     }
 
     findFiles({ folder = '.', globs, extensions, limit = EXTENSION_FIND_DEFAULT_LIMIT }: PublicClient.FindFiles): PublicClient.FoundFiles {

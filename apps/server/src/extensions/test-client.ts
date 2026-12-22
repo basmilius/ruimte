@@ -499,7 +499,15 @@ function projectAreas(host: TestHost): ProjectAreas {
                     return true;
                 }),
             select: (nodes: NodeRef[]) => host.select(nodes.map((node) => node.id)),
-            reveal: (target: NodeRef) => void host.revealed.push(target.id)
+            reveal: (target: NodeRef) => {
+                const canvas = host.nodes.get(target.id)?.viewId;
+
+                if (canvas !== undefined) {
+                    host.openView(canvas);
+                }
+
+                host.revealed.push(target.id);
+            }
         }
         // Built from the list that `ProjectApi` types, so its keys are those of the type.
     } as unknown as ProjectAreas;
