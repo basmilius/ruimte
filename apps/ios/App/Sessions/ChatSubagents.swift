@@ -173,6 +173,20 @@ enum ChatSubagents {
         return SubagentStatusWord(agent.status)
     }
 
+    /// Whether a row of the chip's menu stands for a child that waits on the person's answer, which the row opens.
+    static func asksPerson(_ agent: ChatSubagentItem, task: AgentTask?, waiting: Bool) -> Bool {
+        agent.childId != nil && taskRowState(agent, task: task, childWaiting: waiting) == .waiting
+    }
+
+    /// What a row of the chip's menu says under its title: its state, which names a child that waits on the person,
+    /// and for a settled one when it ended.
+    static func menuDetail(_ agent: ChatSubagentItem, task: AgentTask?, waiting: Bool, time: String?) -> String {
+        let state =
+            asksPerson(agent, task: task, waiting: waiting)
+            ? String(localized: "Waiting for you") : statusWord(agent, task: task).title
+        return [state, time].compactMap { $0 }.joined(separator: " · ")
+    }
+
     static func taskRowState(_ agent: ChatSubagentItem, task: AgentTask?, childWaiting: Bool) -> TaskRowState {
         switch statusWord(agent, task: task) {
         case .running: return childWaiting ? .waiting : .running

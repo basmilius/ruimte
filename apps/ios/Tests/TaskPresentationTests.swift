@@ -83,8 +83,21 @@ final class TaskPresentationTests: XCTestCase {
             TaskWire.task(
                 "limit", project: "p", parent: "third", child: "limited", created: 1, status: "open",
                 paused: .object(["kind": .string("usage")])))
-        XCTAssertEqual(store.waitingChildren { $0 == "asks" }, ["lead": "asks", "third": "limited"])
-        XCTAssertEqual(store.waitingChildren { _ in false }, ["third": "limited"])
+        let asks = WaitingChild(id: "asks", title: "Task ask", reason: .person)
+        let limited = WaitingChild(id: "limited", title: "Task limit", reason: .limit)
+        XCTAssertEqual(store.waitingChildren { $0 == "asks" }, ["lead": asks, "third": limited])
+        XCTAssertEqual(store.waitingChildren { _ in false }, ["third": limited])
+    }
+
+    @MainActor func testAChildThatAsksComesBeforeAnOlderOneThatIsPaused() {
+        let store = TaskStore(client: TaskListMachine())
+        store.put(
+            TaskWire.task(
+                "limit", project: "p", parent: "lead", child: "limited", created: 1, status: "open",
+                paused: .object(["kind": .string("usage")])))
+        store.put(TaskWire.task("ask", project: "p", parent: "lead", child: "asks", created: 2, status: "open"))
+        XCTAssertEqual(store.waitingChildren { $0 == "asks" }["lead"]?.id, "asks")
+        XCTAssertEqual(store.waitingChildren { _ in false }["lead"]?.reason, .limit)
     }
 }
 

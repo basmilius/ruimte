@@ -30,7 +30,7 @@ struct NowAttention: Equatable {
     /// another agent that is still open.
     var delegating: Set<String> = []
     /// By parent id, a child agent of an open task that waits on a person or stopped on a limit.
-    var waitingChildren: [String: String] = [:]
+    var waitingChildren: [String: WaitingChild] = [:]
     /// What chats have going beside their turn.
     var activity: [String: ChatActivity] = [:]
     /// The CLI and account each chat runs on.
@@ -66,7 +66,10 @@ struct ProjectViewEntry: Identifiable, Hashable {
     /// Its own turn ended, but work it started still runs; the desktop draws such a node working, in gray.
     var delegating = false
     /// A child agent it gave a task that waits on a person or on a limit; its own status stays as it is.
-    var waitingChild: String?
+    var waitingChild: WaitingChild?
+    /// The chat whose requests `requests` holds when that is not this one: a child that waits on a person while this
+    /// one asks nothing itself, as the desktop's Needs you card shows what a hidden sub-agent asks.
+    var asking: String?
     var snoozedUntil: Date?
     /// Whether a denial of this chat's approval can tell the agent why.
     var repliesWithMessage = false
@@ -83,11 +86,15 @@ struct ProjectViewEntry: Identifiable, Hashable {
     var place: String { projectName }
 
     /// Whether it waits on a person through a child agent. A child that stands on Now itself already does, so the
-    /// parent is not counted a second time; `waiting` holds `machineID:itemID` of what waits by its own status.
+    /// parent is not counted a second time; `waiting` holds `machineID:itemID` of what waits by its own status. A child
+    /// paused on a limit waits on no answer, so it holds its parent among the working, as on the desktop.
     func waitsOnChild(besides waiting: Set<String>) -> Bool {
-        guard status != .needsYou, let child = waitingChild else { return false }
-        return !waiting.contains("\(target.machineID):\(child)")
+        guard status != .needsYou, let child = waitingChild, child.reason == .person else { return false }
+        return !waiting.contains("\(target.machineID):\(child.id)")
     }
+
+    /// The chat a request on its card is answered in.
+    var requestChatID: String { asking ?? target.itemID }
 
     /// Since when its oldest request waits, in epoch milliseconds; nil without a request that says.
     var waitingSince: Double? { requests.map(\.createdAt).filter { $0 > 0 }.min() }
@@ -100,6 +107,8 @@ struct ProjectViewEntry: Identifiable, Hashable {
             parts.append(name)
         } else if !activity.background.isEmpty {
             parts.append(String(localized: "\(activity.background.count) in the background"))
+        } else if delegating && status != .running && waitingChild?.reason == .limit {
+            parts.append(String(localized: "Sub-agent paused", comment: "A child agent stopped on a usage limit"))
         } else if delegating && status != .running {
             parts.append(String(localized: "Waiting on delegated work"))
         }
@@ -219,6 +228,9 @@ struct NowBoard: Equatable {
                     guard !itemID.isEmpty, seen.insert("\(machine.machineID):\(itemID)").inserted else { continue }
                     let kind = row.kind
                     let title = row.title
+                    let child = machine.attention.waitingChildren[itemID]
+                    let own = machine.attention.requests[itemID] ?? []
+                    let asking = own.isEmpty && child?.reason == .person ? child?.id : nil
                     result.append(
                         ProjectViewEntry(
                             target: ProjectViewTarget(
@@ -228,11 +240,12 @@ struct NowBoard: Equatable {
                             iconName: WorkspaceViewIcon.name(kind: kind, chosen: row.icon),
                             status: machine.attention.statuses[itemID],
                             unseen: machine.attention.unseen.contains(itemID),
-                            requests: machine.attention.requests[itemID] ?? [],
+                            requests: asking.flatMap { machine.attention.requests[$0] } ?? own,
                             delegating: Self.delegates(machine.attention, itemID),
-                            waitingChild: machine.attention.waitingChildren[itemID],
+                            waitingChild: child,
+                            asking: asking,
                             snoozedUntil: machine.snoozes[itemID],
-                            repliesWithMessage: machine.attention.providers[itemID].map {
+                            repliesWithMessage: machine.attention.providers[asking ?? itemID].map {
                                 machine.denyReason.contains($0)
                             } ?? false,
                             activity: machine.attention.activity[itemID] ?? ChatActivity(),

@@ -31,9 +31,16 @@ struct NowCard: View {
 
     /// Its project, and a waiting child agent where that is what waits.
     static func subtitle(_ entry: ProjectViewEntry) -> String {
-        guard entry.status != .needsYou && entry.waitingChild != nil else { return entry.place }
-        let child = String(localized: "Sub-agent waiting", comment: "A child agent waits on a person or on a limit")
+        guard entry.status != .needsYou, entry.waitingChild?.reason == .person else { return entry.place }
+        let child = String(localized: "Sub-agent waiting", comment: "A child agent waits on a person")
         return "\(entry.place) · \(child)"
+    }
+
+    /// Which sub-agent waits, by the title of the task it was given, where the card stands for its parent.
+    static func childLine(_ entry: ProjectViewEntry) -> String? {
+        guard entry.status != .needsYou, let child = entry.waitingChild, child.reason == .person else { return nil }
+        return String(
+            localized: "Sub-agent: \(child.title)", comment: "%@ is the title of the task a child agent works on")
     }
 
     var body: some View {
@@ -48,6 +55,9 @@ struct NowCard: View {
         ) {
             if let task { TaskMark(task: task) }
         } content: {
+            if let line = Self.childLine(entry) {
+                Label(line, lucideIcon: "bot").font(.caption).foregroundStyle(MobileStyle.muted).lineLimit(2)
+            }
             if let request {
                 switch request.kind {
                 case .approval(let approval): approvalBody(request, approval)

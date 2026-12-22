@@ -82,14 +82,14 @@ final class NowModel {
         guard let session = feeds[entry.target.machineID]?.session else { return }
         await answers.send(
             .chatApprove,
-            payload: request.approvePayload(chatID: entry.target.itemID, decision: decision, message: message),
+            payload: request.approvePayload(chatID: entry.requestChatID, decision: decision, message: message),
             key: NowAnswers.key(machineID: entry.target.machineID, requestID: request.requestID), client: session.rpc)
     }
 
     func answer(_ entry: ProjectViewEntry, _ request: NowRequest, with answers: [String: String]) async {
         guard let session = feeds[entry.target.machineID]?.session else { return }
         await self.answers.send(
-            .chatAnswer, payload: request.answerPayload(chatID: entry.target.itemID, answers: answers),
+            .chatAnswer, payload: request.answerPayload(chatID: entry.requestChatID, answers: answers),
             key: NowAnswers.key(machineID: entry.target.machineID, requestID: request.requestID), client: session.rpc)
     }
 
