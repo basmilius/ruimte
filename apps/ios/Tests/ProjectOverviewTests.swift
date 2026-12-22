@@ -46,10 +46,17 @@ final class ProjectOverviewTests: XCTestCase {
         let views = [view("lead", kind: "chat"), view("other", kind: "chat"), view("asks", kind: "chat")]
         let attention = NowAttention(
             statuses: ["lead": .idle, "other": .idle, "asks": .needsYou],
-            waitingChildren: ["lead": "limited", "other": "asks"])
+            waitingChildren: [
+                "lead": WaitingChild(id: "hidden", title: "Notes", reason: .person),
+                "other": WaitingChild(id: "asks", title: "Changelog", reason: .person),
+            ])
         let activity = ProjectOverview.activity(views: views, attention: attention, snoozed: [])
         XCTAssertEqual(activity.needsYou, 2)
         XCTAssertEqual(ProjectOverview.activity(views: views, attention: attention, snoozed: ["lead"]).needsYou, 1)
+        // A child paused on a limit waits on no answer, so its parent counts no wait.
+        var paused = attention
+        paused.waitingChildren["lead"] = WaitingChild(id: "limited", title: "Suite", reason: .limit)
+        XCTAssertEqual(ProjectOverview.activity(views: views, attention: paused, snoozed: []).needsYou, 1)
     }
 
     func testGroupsFollowTheProjectOpenedLastAndPutChatsAfterTheProjects() {
@@ -125,9 +132,11 @@ final class ProjectOverviewTests: XCTestCase {
     }
 
     func testTheMachineHeadingSaysTheRoundTripOrSinceWhenItIsGone() {
-        XCTAssertEqual(ProjectMachineHeading.state(reach: .connected(relayed: false), latency: 12, lastSeen: nil), "12 ms")
         XCTAssertEqual(
-            ProjectMachineHeading.state(reach: .connected(relayed: true), latency: 40, lastSeen: nil), "via relay · 40 ms")
+            ProjectMachineHeading.state(reach: .connected(relayed: false), latency: 12, lastSeen: nil), "12 ms")
+        XCTAssertEqual(
+            ProjectMachineHeading.state(reach: .connected(relayed: true), latency: 40, lastSeen: nil),
+            "via relay · 40 ms")
         XCTAssertEqual(
             ProjectMachineHeading.state(reach: .connected(relayed: false), latency: nil, lastSeen: nil), "Connected")
         XCTAssertEqual(ProjectMachineHeading.state(reach: .offline, latency: nil, lastSeen: nil), "Offline")

@@ -25035,13 +25035,35 @@
         }
       }
     },
+    "Sub-agent paused" : {
+      "comment" : "A child agent stopped on a usage limit",
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sub-agent gepauzeerd"
+          }
+        }
+      }
+    },
     "Sub-agent waiting" : {
-      "comment" : "A child agent waits on a person or on a limit",
+      "comment" : "A child agent waits on a person",
       "localizations" : {
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Sub-agent wacht"
+          }
+        }
+      }
+    },
+    "Sub-agent: %@" : {
+      "comment" : "%@ is the title of the task a child agent works on",
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sub-agent: %@"
           }
         }
       }
