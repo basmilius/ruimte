@@ -11,7 +11,7 @@ import { electron } from '../electron';
 import { copyablePaths, copyFilesOnWindows, fileClipboard, osClipboardFormat } from '../file-clipboard';
 import { openFileFilters, parseOpenFileRequest, readPickedFile } from '../open-file';
 import { openImageCopy } from '../open-image';
-import { captureFileTarget, createSaveDialog, saveDialogFilters, SaveStreams } from '../save-streams';
+import { captureFileTarget, createSaveDialog, saveDialogFilters, SaveStreams, WrittenFiles } from '../save-streams';
 import { isSystemSettingsPane } from '../web-guards';
 import type { DesktopIpc } from './ipc';
 
@@ -155,33 +155,7 @@ function installSaveStreams(ipc: DesktopIpc): void {
     const streams = new SaveStreams();
     const begin = createSaveDialog(streams);
     const folder = new CaptureFolderStore(join(app.getPath('userData'), 'capture-folder.json'), () => app.getPath('downloads'));
-    /*
-     * A recording or a screenshot goes straight into its folder (`capture-folder.ts`), asking nobody where, so the page names only
-     * the file (`captureFileTarget`) and the shell publishes it under a free name. What a page wrote
-     * this way is the only thing it may show in the file manager, until it navigates or goes.
-     */
-    const captures = new Map<number, { saves: Set<string>; written: Set<string> }>();
-
-    const capturesOf = (contents: Electron.WebContents): { saves: Set<string>; written: Set<string> } => {
-        const known = captures.get(contents.id);
-
-        if (known !== undefined) {
-            return known;
-        }
-
-        const owner = contents.id;
-        const own = { saves: new Set<string>(), written: new Set<string>() };
-        captures.set(owner, own);
-
-        contents.on('did-navigate', () => {
-            own.saves.clear();
-            own.written.clear();
-        });
-
-        contents.once('destroyed', () => captures.delete(owner));
-
-        return own;
-    };
+    const written = new WrittenFiles();
 
     ipc.handle('save-stream:begin', async (event, suggestedName: string, mime: string) => {
         const window = ipc.senderWindow(event);
@@ -189,24 +163,14 @@ function installSaveStreams(ipc: DesktopIpc): void {
         return window ? begin(event.sender, () => askSavePath(window, suggestedName, mime)) : null;
     });
     ipc.handle('save-stream:write', (event, id: string, bytes: Uint8Array) => streams.write(event.sender.id, id, bytes));
-    ipc.handle('save-stream:end', async (event, id: string) => {
-        const own = captures.get(event.sender.id);
-        const capture = own?.saves.delete(id) === true;
-        const path = await streams.end(event.sender.id, id);
+    ipc.handle('save-stream:end', (event, id: string) => written.end(streams, event.sender, id));
+    ipc.handle('save-stream:abort', (event, id: string) => streams.abort(event.sender.id, id));
+    ipc.handle('save-stream:reveal', (event, path: unknown) => written.reveal(event.sender, path, (own) => shell.showItemInFolder(own)));
 
-        if (capture) {
-            own.written.add(path);
-        }
-
-        return path;
-    });
-
-    ipc.handle('save-stream:abort', (event, id: string) => {
-        captures.get(event.sender.id)?.saves.delete(id);
-
-        return streams.abort(event.sender.id, id);
-    });
-
+    /*
+     * A recording or a screenshot goes straight into its folder (`capture-folder.ts`), asking nobody where, so the page names only
+     * the file (`captureFileTarget`) and the shell publishes it under a free name.
+     */
     ipc.handle('save-stream:begin-capture', async (event, suggestedName: unknown, mime: unknown) => {
         const target = captureFileTarget(folder.current().path, suggestedName, mime);
         const id = target !== null && ipc.senderWindow(event) !== null ? await begin(event.sender, async () => target, 'new-name') : null;
@@ -214,8 +178,6 @@ function installSaveStreams(ipc: DesktopIpc): void {
         if (id === null) {
             throw new Error('Refused');
         }
-
-        capturesOf(event.sender).saves.add(id);
 
         return id;
     });
@@ -237,14 +199,4 @@ function installSaveStreams(ipc: DesktopIpc): void {
     });
 
     ipc.handle('capture:reset-folder', () => folder.choose(null));
-
-    ipc.handle('capture:reveal', (event, path: unknown) => {
-        if (typeof path !== 'string' || captures.get(event.sender.id)?.written.has(path) !== true || !existsSync(path)) {
-            return false;
-        }
-
-        shell.showItemInFolder(path);
-
-        return true;
-    });
 }

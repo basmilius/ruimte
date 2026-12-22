@@ -1,9 +1,18 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { EventEmitter } from 'node:events';
-import { link, mkdtemp, open, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { link, mkdir, mkdtemp, open, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { captureFileTarget, createSaveDialog, numberedName, placeExclusive, SAVE_STREAM_PIECE_MAX, saveDialogFilters, SaveStreams } from './save-streams';
+import {
+    captureFileTarget,
+    createSaveDialog,
+    numberedName,
+    placeExclusive,
+    SAVE_STREAM_PIECE_MAX,
+    saveDialogFilters,
+    SaveStreams,
+    WrittenFiles
+} from './save-streams';
 
 const WINDOW = 1;
 const OTHER_WINDOW = 2;
@@ -305,6 +314,120 @@ describe('a recording or a screenshot saved into Downloads', () => {
 
         await expect(failing.end(WINDOW, id)).rejects.toThrow('Read-only');
         expect(await readdir(folder)).toEqual([]);
+    });
+});
+
+describe('showing a file a page saved', () => {
+    const shown: string[] = [];
+    let written: WrittenFiles;
+
+    beforeEach(() => {
+        shown.length = 0;
+        written = new WrittenFiles();
+    });
+
+    function pageOf(id: number) {
+        return Object.assign(new EventEmitter(), { id });
+    }
+
+    async function save(page: ReturnType<typeof pageOf>, name: string): Promise<string> {
+        return written.end(streams, page, await streams.begin(page.id, join(folder, name)));
+    }
+
+    function reveal(page: ReturnType<typeof pageOf>, path: unknown): Promise<boolean> {
+        return written.reveal(page, path, (own) => shown.push(own));
+    }
+
+    test('shows it, and again on a second click', async () => {
+        const page = pageOf(WINDOW);
+        const path = await save(page, 'plan.pdf');
+
+        expect(await reveal(page, path)).toBe(true);
+        expect(await reveal(page, path)).toBe(true);
+        expect(shown).toEqual([path, path]);
+    });
+
+    test('shows a capture under the free name it was published under', async () => {
+        const page = pageOf(WINDOW);
+        await writeFile(join(folder, 'clip.png'), 'earlier');
+        const path = await written.end(streams, page, await streams.begin(WINDOW, join(folder, 'clip.png'), 'new-name'));
+
+        expect(path).toBe(join(folder, 'clip 2.png'));
+        expect(await reveal(page, join(folder, 'clip.png'))).toBe(false);
+        expect(await reveal(page, path)).toBe(true);
+        expect(shown).toEqual([path]);
+    });
+
+    test('refuses a path this page did not save, also one another window did', async () => {
+        const page = pageOf(WINDOW);
+        const other = pageOf(OTHER_WINDOW);
+        const path = await save(page, 'plan.pdf');
+        await save(other, 'theirs.pdf');
+        await writeFile(join(folder, 'secret.txt'), 'x');
+
+        expect(await reveal(page, join(folder, 'secret.txt'))).toBe(false);
+        expect(await reveal(page, join(folder, 'theirs.pdf'))).toBe(false);
+        expect(await reveal(other, path)).toBe(false);
+        expect(await reveal(pageOf(3), path)).toBe(false);
+        expect(await reveal(page, { path })).toBe(false);
+        expect(shown).toEqual([]);
+    });
+
+    test.each(['did-navigate', 'render-process-gone', 'destroyed'])('forgets everything after %s', async (event) => {
+        const page = pageOf(WINDOW);
+        const path = await save(page, 'plan.pdf');
+        page.emit(event);
+
+        expect(await reveal(page, path)).toBe(false);
+        expect(shown).toEqual([]);
+    });
+
+    test.each(['did-navigate', 'render-process-gone', 'destroyed'])('a save that ends after %s is not for the page that came next', async (event) => {
+        const page = pageOf(WINDOW);
+        const id = await streams.begin(WINDOW, join(folder, 'plan.pdf'));
+        const ending = written.end(streams, page, id);
+        page.emit(event);
+        const path = await ending;
+
+        expect(await readdir(folder)).toEqual(['plan.pdf']);
+        expect(await reveal(page, path)).toBe(false);
+        expect(shown).toEqual([]);
+    });
+
+    test('a page that goes while the file is looked up shows nothing', async () => {
+        const page = pageOf(WINDOW);
+        const path = await save(page, 'plan.pdf');
+        const asked = reveal(page, path);
+        page.emit('did-navigate');
+
+        expect(await asked).toBe(false);
+        expect(shown).toEqual([]);
+    });
+
+    test('refuses a save that was aborted', async () => {
+        const page = pageOf(WINDOW);
+        const target = join(folder, 'plan.pdf');
+        await writeFile(target, 'previous');
+        await save(page, 'other.pdf');
+        await streams.abort(WINDOW, await streams.begin(WINDOW, target));
+
+        expect(await reveal(page, target)).toBe(false);
+    });
+
+    test('refuses once the file is gone, or a folder or a link stands under its name', async () => {
+        const page = pageOf(WINDOW);
+        const path = await save(page, 'plan.pdf');
+        await rm(path);
+        expect(await reveal(page, path)).toBe(false);
+
+        await mkdir(path);
+        expect(await reveal(page, path)).toBe(false);
+
+        await rm(path, { recursive: true });
+        await writeFile(join(folder, 'elsewhere.txt'), 'x');
+        await symlink(join(folder, 'elsewhere.txt'), path);
+        expect(await reveal(page, path)).toBe(false);
+        expect(shown).toEqual([]);
     });
 });
 

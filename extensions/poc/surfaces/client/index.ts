@@ -83,6 +83,7 @@ defineMenu({
 const OTHER_SLOTS = [
     'viewToolbar',
     'viewMenu',
+    'exportMenu',
     'panelHeader',
     'tabMenu',
     'emptyCanvas',

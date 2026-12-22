@@ -309,6 +309,12 @@ export interface SlotContexts {
     lineMenu: { from: NodeInfo; to: NodeInfo };
     viewToolbar: {};
     viewMenu: { target: { id: string; kind: string } };
+    /**
+     * The export menu in the dock of an open drawing or diagram, below Copy and Save as PNG and SVG. `target` is that view
+     * as a whole, also while a part of the drawing is selected, so say in the title what is exported. Nothing shows there
+     * while the view is empty.
+     */
+    exportMenu: { target: { id: string; kind: 'drawing' | 'diagram' } };
     panelHeader: { panel: string };
     commandPalette: { nodes: NodeInfo[] };
     projectMenu: {};
@@ -596,9 +602,26 @@ export interface RenderOptions extends PrintOptions {
     scale?: number;
 }
 
+/**
+ * The toast of one `host.busy`, which turns into the result of its work. Only the first outcome counts, and one after the
+ * work ended or the extension went shows nothing. A person who closed the toast meanwhile still sees its outcome.
+ */
+export interface BusyToast {
+    done(text: string): void;
+    fail(text: string): void;
+}
+
 export const host: {
-    /** Marks work that is no action as busy: a spinner on `nodes` until it is done, which also stops it through the signal. */
-    busy<Value>(work: { title: string; nodes?: NodeRef[] }, run: (signal: AbortSignal) => Value | Promise<Value>): Promise<Value>;
+    /**
+     * Marks work that is no action as busy: a spinner on `nodes` until it is done, which also stops it through the signal.
+     * With `toast` its title stands in a toast with a spinner too, which `run` gets to turn into a result. It goes by itself
+     * when the work ends or throws without one. An older Ruimte shows no toast and hands `run` none, so call it as
+     * `toast?.done()` and say the result with `host.notify` where it is undefined.
+     */
+    busy<Value>(
+        work: { title: string; nodes?: NodeRef[]; toast?: boolean },
+        run: (signal: AbortSignal, toast?: BusyToast) => Value | Promise<Value>
+    ): Promise<Value>;
     notify(text: string, options?: { tone?: 'neutral' | 'error'; action?: { title: string; run(): void } }): void;
     /** Null when the person closed the picker. */
     pickFolder(initial?: string): Promise<string | null>;
@@ -608,8 +631,13 @@ export const host: {
      * that breaks off leaves a file that was there as it was. At most 32 MiB, past which it answers `limit`. Only the
      * desktop app has the dialog: in a browser it answers `unavailable`. Throws for a `name` that is a path or longer
      * than 200 bytes in UTF-8.
+     *
+     * With `announce`, the toast `host.busy` gave you, Ruimte turns that toast into "Saved report.pdf" itself, under the name
+     * the person chose, with a button that shows the file in Finder, Explorer or Files where the desktop app can. Do this
+     * before the work of that `busy` ends. A canceled dialog or a failure leaves the toast to you, and a toast that has its
+     * outcome keeps it. An older Ruimte ignores `announce`. Throws for any other toast.
      */
-    saveFile(file: { name: string; bytes: Uint8Array; mime: string }): Promise<Result<string | null>>;
+    saveFile(file: { name: string; bytes: Uint8Array; mime: string; announce?: BusyToast }): Promise<Result<string | null>>;
     /**
      * Reads a file the person picks in the open dialog, of these `extensions` (without a dot) or any, once, with no
      * lasting access to it. Null when they canceled. Only a regular file, also one a picked link leads to, and at most

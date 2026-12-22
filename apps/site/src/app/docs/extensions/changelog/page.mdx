@@ -6,6 +6,15 @@ export const metadata = { title: 'Changes to the API' };
 
 API version `1` is a preview. It goes to a small group of invited developers first, and it can still change before Ruimte offers extensions to everyone. Every change lands on this page, newest first, with what an extension has to do about it.
 
+## 1, preview, an export menu, a progress toast and a saved file shown (December 2026)
+
+- The `exportMenu` slot is the export menu in the dock of an open drawing or diagram, below Ruimte's own exports. It gets the view as its `target`, and is left out while the view is empty.
+- `host.busy({ title, toast: true }, run)` shows its title in a toast with a spinner, and hands `run` that toast as its second argument. `done(text)` and `fail(text)` turn it into the result.
+- `host.saveFile` takes that toast as `announce` and turns it into "Saved report.pdf" itself, with a button that shows the file in Finder, Explorer or Files.
+- In the test host, `toasts` lists each of these toasts with its outcome.
+- An older Ruimte ignores the slot, `toast` and `announce`, and hands `run` no toast. An extension that also runs there calls `toast?.done()`, and says the result with `host.notify` where there is no toast.
+- An extension needs no change.
+
 ## 1, preview, fonts inside an SVG (December 2026)
 
 - `host.render` with `format: 'svg'` puts the fonts of the text inside the SVG, so it looks the same outside Ruimte and in an `<img>`. Only what the text uses goes in, about 30 to 65 KB for a font with Latin text. A system font is still only named, and an app that ignores fonts inside an SVG shows another one.

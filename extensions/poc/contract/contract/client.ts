@@ -147,6 +147,8 @@ export interface ClientWorld {
     settingsSections(): string[];
     /* Each file `host.saveFile` wrote, where the person saved it, in order. */
     saved(): { path: string; bytes: Uint8Array }[];
+    /* Each toast of `host.busy`, in order: what it says at its end, and whether it has the button that shows a saved file. */
+    toasts(): { title: string; state: 'busy' | 'done' | 'failed' | 'closed'; text: string | null; reveal: boolean }[];
     /* Each rich copy the clipboard took, one entry each, in order. */
     copied(): Promise<Client.ClipboardContent[]>;
 }
@@ -1061,6 +1063,113 @@ export function clientContract(open: OpenClientWorld): void {
                 value: null
             });
             expect(await world.api.host.pickFile()).toStrictEqual({ ok: true, value: null });
+            expect(world.saved()).toEqual([]);
+        });
+
+        test('keeps one toast from the start of busy work to its first outcome', async () => {
+            const { api, toasts } = await open({});
+
+            const answer = await api.host.busy({ title: 'Exporting…', toast: true }, async (signal, toast) => {
+                expect(signal.aborted).toBe(false);
+                expect(toasts()).toEqual([{ title: 'Exporting…', state: 'busy', text: null, reveal: false }]);
+                toast?.done('Saved next to the file');
+                toast?.fail('Too late');
+
+                return 7;
+            });
+
+            expect(answer).toBe(7);
+            expect(toasts()).toEqual([{ title: 'Exporting…', state: 'done', text: 'Saved next to the file', reveal: false }]);
+
+            await api.host.busy({ title: 'Again', toast: true }, (_signal, toast) => {
+                toast?.fail('The export failed');
+                toast?.done('Too late');
+            });
+
+            expect(toasts()[1]).toEqual({ title: 'Again', state: 'failed', text: 'The export failed', reveal: false });
+        });
+
+        test('takes a toast without an outcome away when the work ends or throws, and says nothing after it', async () => {
+            const { api, toasts } = await open({});
+            let kept: Client.BusyToast | undefined;
+
+            await api.host.busy({ title: 'Forgets', toast: true }, (_signal, toast) => {
+                kept = toast;
+            });
+            kept?.done('Too late');
+
+            const broken = api.host.busy({ title: 'Throws', toast: true }, () => {
+                throw new Error('No paper');
+            });
+
+            await expect(broken).rejects.toThrow('No paper');
+            expect(toasts()).toEqual([
+                { title: 'Forgets', state: 'closed', text: null, reveal: false },
+                { title: 'Throws', state: 'closed', text: null, reveal: false }
+            ]);
+        });
+
+        test('shows no toast for busy work that asks for none, and hands it none', async () => {
+            const { api, toasts } = await open({});
+            const handed: unknown[][] = [];
+
+            await api.host.busy({ title: 'Counting' }, (...args) => void handed.push(args));
+
+            expect(handed.map((args) => args.length)).toEqual([1]);
+            expect(toasts()).toEqual([]);
+        });
+
+        test('turns the toast into where a save went, by the name the person chose and with its button', async () => {
+            const world = await open({}, { dialogs: { save: '/Users/someone/Plan B.pdf', pick: null } });
+            const file = { name: 'report.pdf', bytes: new Uint8Array([1]), mime: 'application/pdf' };
+
+            await world.api.host.busy({ title: 'Exporting…', toast: true }, async (_signal, toast) => {
+                expect(await world.api.host.saveFile({ ...file, announce: toast })).toStrictEqual({ ok: true, value: '/Users/someone/Plan B.pdf' });
+                toast?.done('Too late');
+            });
+
+            expect(world.toasts()).toEqual([{ title: 'Exporting…', state: 'done', text: 'Saved Plan B.pdf', reveal: true }]);
+        });
+
+        test('leaves the toast to the extension when the person cancels the save, and when it already ended', async () => {
+            const canceled = await open({}, { dialogs: { save: null, pick: null } });
+            const file = { name: 'report.pdf', bytes: new Uint8Array([1]), mime: 'application/pdf' };
+
+            await canceled.api.host.busy({ title: 'Exporting…', toast: true }, async (_signal, toast) => {
+                expect(await canceled.api.host.saveFile({ ...file, announce: toast })).toStrictEqual({ ok: true, value: null });
+            });
+
+            expect(canceled.toasts()).toEqual([{ title: 'Exporting…', state: 'closed', text: null, reveal: false }]);
+
+            const ended = await open({}, { dialogs: { save: '/Users/someone/report.pdf', pick: null } });
+
+            await ended.api.host.busy({ title: 'Exporting…', toast: true }, async (_signal, toast) => {
+                toast?.fail('The export failed');
+                expect(await ended.api.host.saveFile({ ...file, announce: toast })).toMatchObject({ ok: true });
+            });
+
+            expect(ended.saved()).toHaveLength(1);
+            expect(ended.toasts()).toEqual([{ title: 'Exporting…', state: 'failed', text: 'The export failed', reveal: false }]);
+        });
+
+        test('lets the extension say why a save failed on the same toast', async () => {
+            const { api, toasts } = await open({});
+
+            await api.host.busy({ title: 'Exporting…', toast: true }, async (_signal, toast) => {
+                const saved = await api.host.saveFile({ name: 'report.pdf', bytes: new Uint8Array([1]), mime: 'application/pdf', announce: toast });
+
+                expect(saved).toMatchObject({ ok: false, error: { code: 'unavailable' } });
+                toast?.fail('The file could not be saved');
+            });
+
+            expect(toasts()).toEqual([{ title: 'Exporting…', state: 'failed', text: 'The file could not be saved', reveal: false }]);
+        });
+
+        test('throws for a toast it did not give, before anything is saved', async () => {
+            const world = await open({}, { dialogs: { save: '/Users/someone/report.pdf', pick: null } });
+            const announce = { done: () => undefined, fail: () => undefined };
+
+            expect(() => world.api.host.saveFile({ name: 'report.pdf', bytes: new Uint8Array([1]), mime: 'application/pdf', announce })).toThrow(TypeError);
             expect(world.saved()).toEqual([]);
         });
 

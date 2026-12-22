@@ -3,6 +3,7 @@ import { Copy, Download, MoreHorizontal, Redo2, Undo2 } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { historyAction } from '@/action-port/person-actions';
+import { SlotMenuItems } from '@/extensions/SlotSurfaces';
 
 type ExportFormat = 'png' | 'svg';
 type Shortcut = ReturnType<typeof shortcut>;
@@ -10,6 +11,7 @@ type Shortcut = ReturnType<typeof shortcut>;
 /* The exports and the way back at the end of a drawing's or a diagram's dock, in the same place and shape. */
 export function DockExportHistory({
     viewId,
+    kind,
     empty,
     canUndo,
     canRedo,
@@ -20,6 +22,7 @@ export function DockExportHistory({
     extra
 }: {
     viewId: string | null;
+    kind: 'drawing' | 'diagram';
     empty: boolean;
     canUndo: boolean;
     canRedo: boolean;
@@ -50,6 +53,7 @@ export function DockExportHistory({
                         <Icon icon={Download} size={14} /> {t('export.saveSvg')}
                     </Menu.Item>
                     {extra}
+                    {viewId !== null && !empty && <SlotMenuItems kit={Menu} place="exportMenu" context={{ target: { id: viewId, kind } }} />}
                 </Menu.Popup>
             </Menu.Root>
             <IconButton icon={Undo2} label={t('common:action.undo')} kbd={shortcuts.undo} disabled={!canUndo} onClick={() => historyAction('undo', viewId)} />

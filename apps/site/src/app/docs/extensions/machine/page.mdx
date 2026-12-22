@@ -250,6 +250,39 @@ Both answer a `Result`, with `value: null` when the person cancels. `saveFile` a
 
 Each call takes at most 32 MiB and answers `limit` past that. A `name` that is a path or longer than 200 bytes in UTF-8, or an extension with a dot, throws. These calls work only in the desktop app. In a browser, or in a desktop app from before them, they answer `unavailable`, so show the person why instead of trying something else.
 
+## Progress and where a save went
+
+An export takes a few seconds. With `toast: true`, `host.busy` shows its title in a toast with a spinner while the work runs, and hands `run` that toast. Give the toast to `host.saveFile` as `announce`, and Ruimte turns it into "Saved notes.pdf", under the name the person chose:
+
+```ts
+await host.busy({ title: 'Exporting…', toast: true }, async (signal, toast) => {
+    const pdf = await host.render({ file: 'notes.md' }, { format: 'pdf' });
+
+    if (!pdf.ok) {
+        toast?.fail('The export failed');
+
+        return;
+    }
+
+    const saved = await host.saveFile({
+        name: 'notes.pdf',
+        bytes: pdf.value,
+        mime: 'application/pdf',
+        announce: toast
+    });
+
+    if (!saved.ok) {
+        toast?.fail('The file could not be saved');
+    }
+});
+```
+
+The saved toast has a button that shows the file in Finder, Explorer or Files. A desktop app from before this button shows the toast without it. For a result that is no save on this computer, such as a file you wrote with `files.writeBytes`, call `toast.done(text)` yourself.
+
+Only the first outcome of a toast counts. When the work ends or throws without one, as after a canceled dialog, the toast goes away by itself. A person who closed the toast while it said "Exporting…" still sees how it ended. `announce` takes only a toast that `host.busy` gave your extension, and throws for anything else.
+
+An older Ruimte shows no toast and hands `run` none, which is why the example writes `toast?.fail`. Where `toast` is undefined, say the result with `host.notify`.
+
 ## Rendering to PDF, PNG or SVG
 
 `host.render` draws something out of view in the window and answers the bytes of a PDF, a PNG or an SVG. It writes nothing, so hand the bytes to `host.saveFile` or `files.writeBytes` yourself:

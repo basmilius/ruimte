@@ -205,6 +205,19 @@ export interface TestCall {
     result: Result<unknown>;
 }
 
+/** The toast of a `host.busy` with `toast`, as it is now. */
+export interface TestToast {
+    title: string;
+    /** `busy` while the work runs, `done` or `failed` after its first outcome, and `closed` when the work ended without one. */
+    state: 'busy' | 'done' | 'failed' | 'closed';
+    /** What its outcome says, or null without one: your own text, or "Saved report.pdf" where `announce` wrote it. */
+    text: string | null;
+    /** `announce` turned it into Ruimte's own word of a save. */
+    announced: boolean;
+    /** It has the button that shows the saved file, as in a desktop app that can. */
+    reveal: boolean;
+}
+
 /** Something drawn into the page of a `*.dom.test.tsx` file. Each step waits for what React does after it. */
 /** Each step lets React finish inside `act` and waits on no timer, so it works under `jest.useFakeTimers()` too. */
 export interface TestScreen {
@@ -304,6 +317,8 @@ export interface TestHost {
     views(): { id: string; kind: string; name: string; active: boolean }[];
     /** What `host.notify` said, and each failure a person was shown. */
     notifications: { text: string; detail?: string; tone: 'neutral' | 'error'; action?: string }[];
+    /** Each toast of `host.busy`, in order. */
+    toasts: TestToast[];
     /** Each question the person was asked, with their answer. A save or file dialog is titled by the name it suggests or the extensions it shows. */
     dialogs: { kind: 'confirm' | 'prompt' | 'pick' | 'folder' | 'save' | 'file'; title: string; body?: string; answer: unknown }[];
     /** What opened: a panel, view or overlay of the extension by its id, a file by its path, a url, or settings. */

@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { link, open, rename, rm, type FileHandle } from 'node:fs/promises';
+import { link, lstat, open, rename, rm, type FileHandle } from 'node:fs/promises';
 import { basename, dirname, extname, join } from 'node:path';
 import { isCaptureName } from '@ruimte/desktop-bridge';
 
@@ -251,6 +251,73 @@ interface SavePage {
     isDestroyed(): boolean;
     on(event: 'did-navigate', listener: () => void): void;
     once(event: 'destroyed', listener: () => void): void;
+}
+
+interface WritingPage {
+    readonly id: number;
+    on(event: 'did-navigate' | 'render-process-gone', listener: () => void): void;
+    once(event: 'destroyed', listener: () => void): void;
+}
+
+/*
+ * What each page wrote through a save stream, which is all it may show in the file manager. A page that navigates, loses
+ * its renderer or goes starts over with nothing.
+ */
+export class WrittenFiles {
+    private readonly byPage = new Map<number, Set<string>>();
+
+    /* Ends a save and keeps its path for the page that asked. */
+    async end(streams: SaveStreams, contents: WritingPage, id: string): Promise<string> {
+        const written = this.of(contents);
+        const path = await streams.end(contents.id, id);
+
+        // The page can go while the disk works. What it wrote is not for the page after it.
+        if (this.byPage.get(contents.id) === written) {
+            written.add(path);
+        }
+
+        return path;
+    }
+
+    /* False for a path this page did not write, or where that file no longer is, such as a folder or a link that took its name. */
+    async reveal(contents: Pick<WritingPage, 'id'>, path: unknown, show: (path: string) => void): Promise<boolean> {
+        const written = this.byPage.get(contents.id);
+
+        if (typeof path !== 'string' || written?.has(path) !== true) {
+            return false;
+        }
+
+        const isFile = await lstat(path).then(
+            (stats) => stats.isFile(),
+            () => false
+        );
+
+        if (!isFile || this.byPage.get(contents.id) !== written) {
+            return false;
+        }
+
+        show(path);
+
+        return true;
+    }
+
+    private of(contents: WritingPage): Set<string> {
+        const owner = contents.id;
+        const known = this.byPage.get(owner);
+
+        if (known !== undefined) {
+            return known;
+        }
+
+        const written = new Set<string>();
+        const startOver = (): void => void this.byPage.set(owner, new Set());
+        this.byPage.set(owner, written);
+        contents.on('did-navigate', startOver);
+        contents.on('render-process-gone', startOver);
+        contents.once('destroyed', () => this.byPage.delete(owner));
+
+        return written;
+    }
 }
 
 /* The last part of a name after a dot with something before it, of a few letters or digits: what a save dialog can filter on. */

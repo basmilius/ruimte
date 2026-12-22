@@ -24,11 +24,11 @@ function nameOf(path: string): string {
 
 /*
  * Draws the markdown file as it is saved into a PDF on A4 and hands it on: to the save dialog of this computer, or into
- * a file next to the markdown file, which also works where no person can answer a dialog. The spinner on `nodes` shows
- * while it works.
+ * a file next to the markdown file, which also works where no person can answer a dialog. While it works there is a
+ * spinner on `nodes`, and one toast that turns into where the PDF went. Why it failed is for the dialog, which stays open.
  */
 export function exportPdf(path: string, choice: ExportChoice, to: 'dialog' | 'beside', nodes: { id: string }[] = []): Promise<ExportOutcome> {
-    return host.busy({ title: `Exporting ${nameOf(path)}`, nodes }, async (): Promise<ExportOutcome> => {
+    return host.busy({ title: `Exporting ${nameOf(path)}…`, nodes, toast: true }, async (_signal, toast): Promise<ExportOutcome> => {
         const pdf = await host.render(
             { file: path },
             {
@@ -43,6 +43,8 @@ export function exportPdf(path: string, choice: ExportChoice, to: 'dialog' | 'be
         );
 
         if (!pdf.ok) {
+            toast?.fail('The export failed');
+
             return { kind: 'failed', message: pdf.error.message };
         }
 
@@ -51,12 +53,22 @@ export function exportPdf(path: string, choice: ExportChoice, to: 'dialog' | 'be
         if (to === 'beside') {
             const written = await files.writeBytes(target, pdf.value, { replace: true });
 
-            return written.ok ? { kind: 'saved', path: target } : { kind: 'failed', message: written.error.message };
+            if (!written.ok) {
+                toast?.fail('The PDF could not be saved');
+
+                return { kind: 'failed', message: written.error.message };
+            }
+
+            toast?.done(`Saved ${nameOf(target)}`);
+
+            return { kind: 'saved', path: target };
         }
 
-        const saved = await host.saveFile({ name: nameOf(target), bytes: pdf.value, mime: 'application/pdf' });
+        const saved = await host.saveFile({ name: nameOf(target), bytes: pdf.value, mime: 'application/pdf', announce: toast });
 
         if (!saved.ok) {
+            toast?.fail('The PDF could not be saved');
+
             return { kind: 'failed', message: saved.error.message };
         }
 
