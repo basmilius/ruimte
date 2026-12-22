@@ -204,7 +204,8 @@ describe('a task given to an agent that is already open', () => {
     test('is refused for a node whose agent the machine has not started yet', async () => {
         const daemon = await boot();
         await leadIdle(daemon);
-        // The worker is not running, so the node is on the canvas while its start is still owed.
+        // With the worker stopped, the node is on the canvas while its start is still owed.
+        daemon.worker.stop();
         const [line] = await invokeTool(daemon, 'chat-lead', 'agent_start', { cli: 'claude', prompt: 'look around' });
         const childId = line!.split('\t')[0]!;
         expect(daemon.chats.get(childId)).toBeUndefined();
