@@ -67,15 +67,17 @@ defineAction({
 });
 ```
 
+An action in the export menu of an open drawing or diagram goes in the `exportMenu` slot. It gets the view as its `target`, which you hand to `host.render` as `{ view: target }`.
+
 ## Render, then save
 
-`host.render` draws the file as it is saved and answers the bytes of the PDF. It writes nothing, so you pick where they go. `host.busy` shows a spinner while it works:
+`host.render` draws the file as it is saved and answers the bytes of the PDF. It writes nothing, so you pick where they go. `host.busy` shows a toast with a spinner while it works, and `announce` turns that toast into where the PDF went:
 
 ```ts
 import { files, host } from '@ruimte/extension/client';
 
 export function exportPdf(path: string, theme: 'light' | 'dark', to: 'dialog' | 'beside') {
-    return host.busy({ title: 'Exporting' }, async () => {
+    return host.busy({ title: 'Exporting…', toast: true }, async (signal, toast) => {
         const pdf = await host.render(
             { file: path },
             {
@@ -89,6 +91,8 @@ export function exportPdf(path: string, theme: 'light' | 'dark', to: 'dialog' | 
         );
 
         if (!pdf.ok) {
+            toast?.fail('The export failed');
+
             return pdf.error.message;
         }
 
@@ -97,21 +101,36 @@ export function exportPdf(path: string, theme: 'light' | 'dark', to: 'dialog' | 
                 replace: true
             });
 
-            return written.ok ? null : written.error.message;
+            if (!written.ok) {
+                toast?.fail('The PDF could not be saved');
+
+                return written.error.message;
+            }
+
+            toast?.done('Saved next to the file');
+
+            return null;
         }
 
         const saved = await host.saveFile({
             name: 'export.pdf',
             bytes: pdf.value,
-            mime: 'application/pdf'
+            mime: 'application/pdf',
+            announce: toast
         });
 
-        return saved.ok ? null : saved.error.message;
+        if (!saved.ok) {
+            toast?.fail('The PDF could not be saved');
+
+            return saved.error.message;
+        }
+
+        return null;
     });
 }
 ```
 
-When the person cancels the save dialog, `saved.value` is `null`. That is their choice, so say nothing. A failed render tells you why: a diagram that cannot be drawn, a picture outside the project, or `unavailable` in a browser. Show that reason in the dialog, so the person can fix the file and try again.
+When the person cancels the save dialog, `saved.value` is `null`. That is their choice, so say nothing: the toast goes away by itself. After a save it says "Saved export.pdf", with a button that shows the file in Finder, Explorer or Files. [Progress and where a save went](/docs/extensions/machine#progress-and-where-a-save-went) has the rest. A failed render tells you why: a diagram that cannot be drawn, a picture outside the project, or `unavailable` in a browser. Show that reason in the dialog, so the person can fix the file and try again.
 
 ## Copy a node as an image
 
@@ -162,4 +181,5 @@ const host = await createTestHost({
 
 expect(await exportPdf('notes.md', 'dark', 'dialog')).toBeNull();
 expect(host.saved).toHaveLength(1);
+expect(host.toasts[0]?.text).toBe('Saved export.pdf');
 ```

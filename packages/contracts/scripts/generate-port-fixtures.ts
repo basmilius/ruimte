@@ -25,6 +25,22 @@ interface CanvasStoreLike {
     getState(): { addEdge(from: string, to: string): string | null; edges: { from: string; to: string; label?: string }[] };
 }
 
+const { visibleText } = (await import(resolve(import.meta.dir, '../../../apps/client/src/surface/visible-text.ts'))) as {
+    visibleText(text: string): string;
+};
+
+const visibleTexts = [
+    'bun run dev',
+    'tab\tand\nnewline',
+    'safe\r\nrm -rf ~',
+    '\u0000\u001b[2K\u007f\u0085',
+    'a\u202eb\u2066c\u200bd\u200de\ufefff',
+    'line\u2028paragraph\u2029end',
+    'hangul\u3164filler\u115f\u034f',
+    'variation\ufe0f tag\u{e0041}',
+    'nbsp\u00a0stays, é and 🚀 too'
+];
+
 const { createCanvasStore } = (await import(resolve(import.meta.dir, '../../../apps/client/src/state/canvas.ts'))) as {
     createCanvasStore(): CanvasStoreLike;
 };
@@ -400,6 +416,7 @@ const ports = {
     })),
     freeSlug: freeSlugs.map((entry) => ({ ...entry, slug: freeSlug(entry.name, entry.fallback, new Set(entry.taken)) })),
     launchCwd: launchCwdCases.map((entry) => ({ ...entry, cwd: launchCwdOf(entry.folder, entry.launch) })),
+    visibleText: visibleTexts.map((text) => ({ text, visible: visibleText(text) })),
     launchGap: gapCases.map((launch) => ({ launch, gap: launchGap(launch) })),
     groupFrame: frameCases.map((members) => ({ members, frame: groupFrame(members) })),
     addEdge: edgeCases.map((entry) => ({ ...entry, drawn: edgesDrawn(entry) })),

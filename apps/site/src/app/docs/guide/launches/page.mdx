@@ -47,11 +47,13 @@ If another launch holds a service's port, **Stop and launch** stops that one fir
 
 ## Approval
 
-A command from a project file runs on your machine only after you approve it. The first run shows **Run a command from the project file?** with the command, folder and environment. Click **Launch** to approve and run it.
+A command from a project file runs on your machine only after you approve it. When you start a launch that waits for approval, a card comes up in the stack at the bottom of the canvas with the command, folder and environment. Click **Approve and start** to approve and run it, or **Not now** to leave it.
 
-An approval holds while the launch stays the same. When its command, folder or environment changes, for example after `git pull`, it asks again.
+An approval holds while the launch stays the same. When its command, folder or environment changes, for example after `git pull`, the next start asks again. A launch that changed after the card came up can't be approved from that card. Start it again for a new card with what it runs now.
 
-<Note>Agents can add and change launches, but never approve one. An agent starts, restarts and stops only launches you approved. For any other, its chat shows a card that asks you.</Note>
+Without a canvas on screen, a dialog asks the same question.
+
+<Note>An agent in Full access approves the launches it adds, and its changes to launches you approved. It can't approve a launch that already waits for you, for example after `git pull`. A launch from any other agent waits for you. When an agent starts a waiting launch from its chat, the card shows there and the agent hears your answer.</Note>
 
 An agent that needs a secret, such as an API key or a password, asks for it in a card in its chat instead of in the conversation. Type or paste the value and click **Save securely**, or click **Decline**. The card can open the page where you find the value, and you can answer it later: the agent hears your answer when you give it.
 

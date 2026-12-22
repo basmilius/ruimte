@@ -1482,6 +1482,8 @@
         "surfaceFailed": "{{name}} could not be shown",
         "storageFailed": "{{name}} could not save its data",
         "renderUnsaved": "{{name}} exports {{file}} as it is saved, without the changes not saved yet",
+        "saved": "Saved {{name}}",
+        "showIn": "Show in {{app}}",
         "newView": "New {{name}}",
         "nodeNeeds": "This needs an extension",
         "removeNodes": {

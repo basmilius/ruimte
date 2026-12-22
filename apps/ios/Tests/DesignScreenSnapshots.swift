@@ -260,10 +260,24 @@ import UIKit
         let held = LaunchHeld(
             launchId: "release-check", command: "bun run check", cwd: "~/Development/Projects/ruimte",
             env: ["CI": "1"])
+        let card = LaunchApproval(
+            requestId: "card", projectId: "ruimte", launchId: "release-check", name: "Release check",
+            chatId: "composer-queue", held: [held], restart: false, changed: false, createdAt: 0, expiresAt: 1)
+        // Follows no cards, so the sample card reads as standing.
+        let unread = ProjectLaunches(client: workspace.client, projectID: "ruimte", folder: "")
+        let proposals = ProposalStore(client: workspace.client)
+        proposals.setLaunches(LaunchApprovals(approvals: .array([try JSONValue(encoding: card)])))
         let launchPages: [(String, AnyView)] = [
             ("L2", AnyView(NavigationStack { LaunchOutputPage(store: launches, launchID: "dev") })),
             ("L3", AnyView(LaunchEditorSheet(store: launches, launchID: "dev"))),
             ("L4", AnyView(LaunchApprovalSheet(held: [held], onApprove: {}, onCancel: {}))),
+            ("L5", AnyView(LaunchCardSheet(store: unread, card: card))),
+            (
+                "L6",
+                AnyView(
+                    ChatProposalDock(
+                        store: proposals, chatID: "composer-queue", client: workspace.client, connected: true))
+            ),
         ]
         for (name, page) in pages + launchPages {
             let sheet = UIHostingController(rootView: page.environment(\.colorScheme, .dark))

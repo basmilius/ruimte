@@ -54,6 +54,29 @@ final class NowBoardTests: XCTestCase {
         XCTAssertEqual(board.needsYou.first?.projectName, "Recept Maker")
     }
 
+    func testTheBadgeLeavesOutAFinishedAgentNoProjectLists() throws {
+        let machine = NowMachineInput(
+            machineID: "mac", machineName: "MacBook Pro",
+            projects: [
+                project(
+                    "app", name: "App", opened: 1,
+                    views: [
+                        view("done", kind: "chat"),
+                        view("canvas", kind: "canvas", nodes: [node("node", kind: "chat", title: "Node")]),
+                        view("later", kind: "chat"),
+                    ])
+            ],
+            attention: NowAttention(
+                statuses: ["routine": .needsYou, "later": .needsYou, "hidden": .idle],
+                unseen: ["done", "node", "hidden"]),
+            snoozes: ["later": Date(timeIntervalSince1970: 1)])
+        let keys = NowBoard.attentionKeys([machine], entries: NowBoard.entries([machine]))
+        let expected = try ["done", "node", "routine"].map {
+            try PushReplayLedger.nodeKey(machineID: "mac", nodeID: $0)
+        }
+        XCTAssertEqual(keys, Set(expected))
+    }
+
     func testAParentWaitsThroughItsChildOnlyWhileTheChildIsNotOnNowItself() {
         let projects = [
             project(
@@ -130,7 +153,8 @@ final class NowBoardTests: XCTestCase {
         XCTAssertEqual(
             entries["canvas"]?.artwork,
             ViewArtworkReference(
-                machineID: "mac", projectID: "app", viewID: "canvas", image: ViewImage(light: .init(digest: digest, ext: "png"))))
+                machineID: "mac", projectID: "app", viewID: "canvas",
+                image: ViewImage(light: .init(digest: digest, ext: "png"))))
         XCTAssertNil(entries["agent"]?.artwork)
         XCTAssertNil(entries["plain"]?.artwork)
         XCTAssertEqual(entries["canvas"].map(SidebarShownView.init)?.artwork, entries["canvas"]?.artwork)
@@ -414,7 +438,11 @@ final class NowBoardTests: XCTestCase {
         XCTAssertEqual(builds, 1)
 
         let told = InvalidationFlag()
-        withObservationTracking { _ = memo.value } onChange: { told.raised = true }
+        withObservationTracking {
+            _ = memo.value
+        } onChange: {
+            told.raised = true
+        }
         feed.projects.append("app")
         XCTAssertTrue(told.raised, "A reader of the cached value hears the change")
         XCTAssertEqual(memo.value, 1)

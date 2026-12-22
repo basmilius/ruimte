@@ -84,7 +84,15 @@ import RuimtePulsar
     }
 }
 
+/// One socket per broker and key for every attempt at once. It stays open for `idleMilliseconds` after the last attempt
+/// left it, so retrying a machine that is away does not announce the key every time: the broker allows ten
+/// announcements at once and one per 6 s after that, for all machines of this device together.
 @MainActor public final class BrokerSockets {
+    /// Longer than the pause between two attempts at a machine that is away.
+    public static let idleMilliseconds: Double = 15_000
+    /// How long a socket that sat idle has to answer. The network may have changed under it without a close.
+    public static let reuseAnswerMilliseconds: Double = 3_000
+
     public struct Member {
         public var ready: ([JSONValue]) -> Void
         public var relayed: (JSONValue) -> Void
@@ -107,6 +115,13 @@ import RuimtePulsar
         var waiting = Set<UUID>()
         var ice: JSONValue?
         var iceID: String?
+        /// False once the broker refused to hand out servers, since the next attempt has to ask again.
+        var reusable = true
+        /// Until when the socket waits for another attempt; nil while one is on it.
+        var idleUntil: Double?
+        /// True from the moment an idle socket is used again until the broker says something on it.
+        var unproven = false
+        var cancelTimer: (() -> Void)?
         init(peer: BrokerPeer, socket: any SignalSocket) {
             self.peer = peer
             self.socket = socket
@@ -115,12 +130,15 @@ import RuimtePulsar
     private var open: [String: Shared] = [:]
     private let createSocket: @MainActor (URL) -> any SignalSocket
     private let now: () -> Double
+    private let scheduler: any TransportScheduling
 
     public init(
         now: @escaping () -> Double = { Date().timeIntervalSince1970 * 1_000 },
+        scheduler: any TransportScheduling = TaskTransportScheduler(),
         createSocket: @escaping @MainActor (URL) -> any SignalSocket = { URLSessionSignalSocket(url: $0) }
     ) {
         self.now = now
+        self.scheduler = scheduler
         self.createSocket = createSocket
     }
 
@@ -135,14 +153,20 @@ import RuimtePulsar
         let id = url.absoluteString + " " + signer.publicKey
         let memberID = UUID()
         let shared: Shared
-        let isNew = open[id] == nil
-        if let existing = open[id] {
+        let reused = reuse(id)
+        let isNew = reused == nil
+        if let existing = reused {
             shared = existing
         } else {
             shared = Shared(peer: BrokerPeer(host: hostPort, signer: signer), socket: createSocket(url))
             open[id] = shared
             shared.socket.received = { [weak self, weak shared] text in
                 guard let self, let shared, self.open[id] === shared else { return }
+                if shared.unproven {
+                    shared.unproven = false
+                    shared.cancelTimer?()
+                    shared.cancelTimer = nil
+                }
                 do {
                     let events = try shared.peer.receive(JSONValue.decode(Data(text.utf8)))
                     for event in events { try self.handle(event, id: id, shared: shared) }
@@ -168,6 +192,7 @@ import RuimtePulsar
                 }
             } else if shared.iceID == nil {
                 try requestIce(shared)
+                awaitAnswer(id, shared: shared)
             }
         }
         return BrokerMembership(
@@ -175,15 +200,52 @@ import RuimtePulsar
                 guard let self, let shared else { return }
                 shared.members.removeValue(forKey: memberID)
                 shared.waiting.remove(memberID)
-                if shared.members.isEmpty { self.drop(id, shared: shared) }
+                if shared.members.isEmpty { self.rest(id, shared: shared) }
             },
             relay: { [weak self, weak shared] to, envelope in
                 guard let self, let shared, self.open[id] === shared,
                     let frame = try shared.peer.relay(to: to, envelope: envelope)
                 else { return nil }
                 shared.socket.send(try wireText(frame))
+                self.awaitAnswer(id, shared: shared)
                 return frame["id"]?.stringValue
             })
+    }
+
+    /// The open socket, unless it idled past its time: a suspended app stops the timer, not the clock.
+    private func reuse(_ id: String) -> Shared? {
+        guard let shared = open[id] else { return nil }
+        guard let idleUntil = shared.idleUntil else { return shared }
+        guard idleUntil > now() else {
+            drop(id, shared: shared)
+            return nil
+        }
+        shared.cancelTimer?()
+        shared.cancelTimer = nil
+        shared.idleUntil = nil
+        shared.unproven = true
+        return shared
+    }
+
+    private func rest(_ id: String, shared: Shared) {
+        guard open[id] === shared else { return }
+        guard shared.peer.isReady, shared.ice != nil, shared.reusable, !shared.unproven else {
+            drop(id, shared: shared)
+            return
+        }
+        shared.idleUntil = now() + Self.idleMilliseconds
+        shared.cancelTimer = scheduler.after(milliseconds: Self.idleMilliseconds) { [weak self, weak shared] in
+            guard let self, let shared else { return }
+            self.drop(id, shared: shared)
+        }
+    }
+
+    private func awaitAnswer(_ id: String, shared: Shared) {
+        guard shared.unproven, shared.cancelTimer == nil else { return }
+        shared.cancelTimer = scheduler.after(milliseconds: Self.reuseAnswerMilliseconds) { [weak self, weak shared] in
+            guard let self, let shared else { return }
+            self.lose(id, shared: shared, error: TransportFailure.invalid(TransportWords.setupFailed))
+        }
     }
 
     private func requestIce(_ shared: Shared) throws {
@@ -206,6 +268,7 @@ import RuimtePulsar
             if let expiry = frame["expiresAt"]?.numberValue, expiry <= now() {
                 throw TransportFailure.invalid(TransportWords.setupFailed)
             }
+            shared.reusable = true
             settleIce(shared, frame: frame)
         case .relayed(let frame):
             for member in Array(shared.members.values) { member.relayed(frame) }
@@ -214,6 +277,7 @@ import RuimtePulsar
             if shared.peer.isReady, shared.iceID != nil,
                 frameID == shared.iceID || (frameID == nil && frame["code"]?.stringValue == "bad-frame")
             {
+                shared.reusable = false
                 settleIce(shared, frame: .object(["servers": .array([]), "expiresAt": .null]))
             } else if shared.peer.isReady, frameID != nil {
                 for member in Array(shared.members.values) { member.refused(frame) }
@@ -245,6 +309,8 @@ import RuimtePulsar
 
     private func drop(_ id: String, shared: Shared) {
         if open[id] === shared { open.removeValue(forKey: id) }
+        shared.cancelTimer?()
+        shared.cancelTimer = nil
         shared.socket.close()
     }
 }

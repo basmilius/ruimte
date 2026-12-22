@@ -11,7 +11,9 @@ import { useCanvasStore, type CanvasNode } from '@/state/canvas';
 import { subscribeChatThreads } from '@/state/chats';
 import { useEndpointId } from '@/state/current-endpoint';
 import { endpointKey, endpointOfNode } from '@/state/keys';
+import { launchApprovalsOf, useLaunchApprovals } from '@/state/launch-approvals';
 import { mergeProposalsOf, useMergeProposals } from '@/state/merge-proposals';
+import { useProject } from '@/state/project';
 import { useSessions } from '@/state/sessions';
 import { useSnoozes } from '@/state/snooze';
 import { tunnelProposalsOf, useTunnelProposals } from '@/state/tunnel-proposals';
@@ -79,6 +81,8 @@ function promptNodesChanged(before: Readonly<Record<string, CanvasNode>>, next: 
 export function useCanvasPrompts(): StackPrompts {
     const canvasStore = useCanvasStore();
     const endpointId = useEndpointId();
+    // The project's own cards show on each of its canvases; a canvas outside a project has none.
+    const projectId = useProject((s) => s.current?.projectId ?? null);
     const [prompts, setPrompts] = useState<StackPrompts>(NONE);
 
     useEffect(() => {
@@ -99,6 +103,8 @@ export function useCanvasPrompts(): StackPrompts {
                 proposals: machines.flatMap(proposalsOf),
                 tunnelProposals: machines.flatMap(tunnelProposalsOf),
                 mergeProposals: machines.flatMap(mergeProposalsOf),
+                launchApprovals: machines.flatMap(launchApprovalsOf),
+                ...(projectId === null ? {} : { project: { projectId, approvals: launchApprovalsOf(endpointId) } }),
                 waitingSince: useWaitingSince.getState().byKey,
                 snoozes: useSnoozes.getState().byKey
             });
@@ -152,6 +158,7 @@ export function useCanvasPrompts(): StackPrompts {
             useProposals.subscribe(update),
             useTunnelProposals.subscribe(update),
             useMergeProposals.subscribe(update),
+            useLaunchApprovals.subscribe(update),
             useSnoozes.subscribe(update)
         ];
         return () => {
@@ -162,7 +169,7 @@ export function useCanvasPrompts(): StackPrompts {
                 off();
             }
         };
-    }, [canvasStore, endpointId]);
+    }, [canvasStore, endpointId, projectId]);
 
     return prompts;
 }

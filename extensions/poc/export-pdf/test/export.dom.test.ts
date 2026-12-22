@@ -35,12 +35,12 @@ describe('POC export PDF', () => {
             { target: { file: 'notes/plan.md' }, options: { format: 'pdf', theme: 'dark', page: { size: 'A4', orientation: 'landscape' }, title: 'plan.md' } }
         ]);
         expect(host.saved).toEqual([{ name: 'plan.pdf', mime: 'application/pdf', bytes: PDF, path: '/Users/someone/plan.pdf' }]);
+        expect(host.toasts).toEqual([{ title: 'Exporting plan.md…', state: 'done', text: 'Saved plan.pdf', announced: true, reveal: true }]);
     });
 
     test('writes the PDF next to the markdown file, over one that is there', async () => {
         const written: { path: string; replace: boolean }[] = [];
-
-        await createTestHost({
+        const host = await createTestHost({
             answers: {
                 render: () => PDF,
                 'files.writeBytes': (path, _bytes, options) => void written.push({ path, replace: options.replace })
@@ -49,14 +49,16 @@ describe('POC export PDF', () => {
 
         expect(await exportPdf('notes/plan.md', { orientation: 'portrait', theme: 'light' }, 'beside')).toEqual({ kind: 'saved', path: 'notes/plan.pdf' });
         expect(written).toEqual([{ path: 'notes/plan.pdf', replace: true }]);
+        expect(host.toasts).toMatchObject([{ state: 'done', text: 'Saved plan.pdf', reveal: false }]);
     });
 
     test('stays quiet when the person cancels, and says why when the render fails', async () => {
-        await createTestHost({ answers: { render: () => PDF, saveFile: null } });
+        const canceled = await createTestHost({ answers: { render: () => PDF, saveFile: null } });
 
         expect(await exportPdf('plan.md', { orientation: 'portrait', theme: 'light' }, 'dialog')).toEqual({ kind: 'canceled' });
+        expect(canceled.toasts).toMatchObject([{ state: 'closed', text: null }]);
 
-        await createTestHost({
+        const failed = await createTestHost({
             answers: {
                 render: () => {
                     throw refusal('failed', 'A diagram could not be drawn');
@@ -68,6 +70,7 @@ describe('POC export PDF', () => {
             kind: 'failed',
             message: 'A diagram could not be drawn'
         });
+        expect(failed.toasts).toMatchObject([{ state: 'failed', text: 'The export failed' }]);
     });
 
     test('names the PDF after the markdown file', () => {

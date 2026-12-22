@@ -82,6 +82,9 @@ export interface SaveFileStreamBridge {
     write(id: string, bytes: Uint8Array): Promise<void>;
     end(id: string): Promise<string>;
     abort(id: string): Promise<void>;
+    /* Shows a file `end` answered this page, selected in the file manager; false for any other path or once the file is gone.
+       An older shell has none. */
+    reveal?(path: string): Promise<boolean>;
 }
 
 /* A rectangle of a window in CSS pixels, from its top left. */

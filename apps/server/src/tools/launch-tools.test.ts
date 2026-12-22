@@ -1,12 +1,13 @@
 import { beforeEach, describe, expect, test } from 'bun:test';
-import { LAUNCH_SECRET_REFERENCE, type LaunchConfig, type LaunchConfigEntry, type LaunchStartResult, type LaunchStatus } from '@ruimte/contracts';
+import { LAUNCH_SECRET_REFERENCE, type LaunchConfig, type LaunchConfigEntry, type LaunchStatus, type RuntimeMode } from '@ruimte/contracts';
+import { saveHeldBecause } from '../actions/launch-actions.ts';
 import type { AgentHost } from '../agent-calls/host.ts';
-import type { LaunchHost, LaunchReading } from '../launches/agent-host.ts';
+import type { AgentLaunchStart, LaunchHost, LaunchReading, LaunchSaved } from '../launches/agent-host.ts';
 import { agentLaunches } from '../launches/agent-host.ts';
 import type { LaunchStartOptions } from '../launches/runner.ts';
-import type { ResolvedLaunch } from '../launches/store.ts';
+import { LaunchError, type ResolvedLaunch } from '../launches/store.ts';
 import { launchToolkit } from './launch-tools.ts';
-import { launchReading as reading, toolAnswer, toolCall } from './tool-test-helpers.ts';
+import { externalToolCall, launchReading as reading, toolAnswer, toolCall } from './tool-test-helpers.ts';
 
 function status(launchId: string, overrides: Partial<LaunchStatus> = {}): LaunchStatus {
     return {
@@ -27,9 +28,14 @@ function status(launchId: string, overrides: Partial<LaunchStatus> = {}): Launch
 
 let launches: LaunchReading[];
 let entries: LaunchConfigEntry[];
-let saves: Array<{ launch: LaunchConfig; shared: boolean }>;
-let startResult: LaunchStartResult;
+let saves: Array<{ launch: LaunchConfig; shared: boolean; approve: boolean; expected?: string | null }>;
+/* What the store makes of the next save, in place of what an approving save of a launch that was approved would. */
+let nextSave: LaunchSaved | null;
+let launchHostSave: LaunchHost['save'] | null;
+let startResult: AgentLaunchStart;
 let calls: string[];
+let modes: Record<string, RuntimeMode>;
+let untrusted: Set<string>;
 let host: AgentHost;
 
 async function unused(): Promise<never> {
@@ -39,13 +45,29 @@ async function unused(): Promise<never> {
 function launchHost(): LaunchHost {
     return {
         entries: async () => entries,
-        save: async (_projectId, launch, shared) => {
-            saves.push({ launch, shared });
+        save: async (projectId, launch, shared, options) => {
+            if (launchHostSave !== null) {
+                return launchHostSave(projectId, launch, shared, options);
+            }
+            const { approve, expected } = options;
+            saves.push({ launch, shared, approve, ...(expected === null ? {} : { expected: expected.id }) });
+            const saved = nextSave;
+            nextSave = null;
+
+            if (saved !== null) {
+                return saved;
+            }
+
+            if (launch.kind === 'group') {
+                return { approval: 'held', held: approve ? 'group' : null, worktrees: false };
+            }
+
+            return approve ? { approval: 'saved', held: null, worktrees: launch.id === 'tests' } : { approval: 'held', held: null, worktrees: false };
         },
         list: async () => launches,
         text: async (_projectId, launchId) => (launchId === 'dev' ? 'one\ntwo\nthree' : null),
-        start: async (_projectId, launchId, restart) => {
-            calls.push(`${restart ? 'restart' : 'start'} ${launchId}`);
+        start: async (_projectId, launchId, restart, chatId) => {
+            calls.push(`${restart ? 'restart' : 'start'} ${launchId}${chatId === null ? '' : ` for ${chatId}`}`);
 
             return startResult;
         },
@@ -69,17 +91,39 @@ beforeEach(() => {
         { id: 'stack', name: 'Full stack', kind: 'group', launches: ['dev', 'tests'], shared: false }
     ];
     saves = [];
+    nextSave = null;
+    launchHostSave = null;
     startResult = { outcome: 'started' };
     calls = [];
+    modes = { 'chat-1': 'supervised', 'term-1': 'full-access', 'chat-full': 'full-access', 'chat-auto': 'auto', 'chat-peer': 'full-access' };
+    untrusted = new Set(['chat-peer']);
+    const nodes = [
+        { id: 'chat-1', kind: 'chat' },
+        { id: 'chat-full', kind: 'chat' },
+        { id: 'chat-auto', kind: 'chat' },
+        { id: 'chat-peer', kind: 'chat' },
+        { id: 'term-1', kind: 'terminal' }
+    ];
     host = {
-        projects: { locate: (id: string) => (id === 'chat-1' ? { projectId: 'p1', folder: '/tmp/p1', standing: 'node', canvasId: 'main' } : null) },
+        projects: {
+            locate: (id: string) =>
+                nodes.some((node) => node.id === id) || id.startsWith('external-')
+                    ? { projectId: 'p1', folder: '/tmp/p1', standing: 'node', canvasId: 'main' }
+                    : null,
+            read: async () => ({ views: [{ id: 'main', kind: 'canvas', nodes }] })
+        },
+        starts: { modeOf: (nodeId: string) => modes[nodeId] ?? 'supervised' },
+        untrusted: { node: (nodeId: string) => untrusted.has(nodeId), inFolder: () => false, fromPeer: (nodeId: string) => untrusted.has(nodeId) },
         launches: launchHost()
     } as unknown as AgentHost;
 });
 
-async function call(name: string, input: Record<string, unknown> = {}): Promise<string[]> {
-    return (await toolAnswer(name, input, toolCall('chat-1', host))).lines;
+async function call(name: string, input: Record<string, unknown> = {}, caller = 'chat-1'): Promise<string[]> {
+    return (await toolAnswer(name, input, toolCall(caller, host))).lines;
 }
+
+const HELD_BELOW =
+    'held\tIt waits for a person to approve it on this machine, since you run in supervised, and only an agent in Full access approves its own save; launch_control raises a card that asks them, and nothing starts until then';
 
 describe('the launch tools', () => {
     test('lists every launch with its state and whether a person approved it', async () => {
@@ -90,7 +134,7 @@ describe('the launch tools', () => {
         ]);
         launches = [];
         expect(await call('launch_list')).toEqual([
-            'note\tThis project has no launches; a person adds them from the launch chip in the toolbar, and launch_new adds one they approve'
+            'note\tThis project has no launches; a person adds them from the launch chip in the toolbar, and launch_new adds one'
         ]);
     });
 
@@ -122,14 +166,60 @@ describe('the launch tools', () => {
             'see\tlaunch_list\twhether it came up; launch_read with launch dev for its output'
         ]);
         expect((await call('launch_control', { action: 'restart', launch: 'Full stack' }))[0]).toBe('restarted\tstack\tFull stack\tdev,tests');
-        expect(calls).toEqual(['start dev', 'restart stack']);
+        expect(calls).toEqual(['start dev for chat-1', 'restart stack for chat-1']);
     });
 
-    test('refuses a launch nobody approved here, and one whose port is taken', async () => {
+    test('a held start of a chat raises a card in that chat and answers waiting at once', async () => {
+        startResult = {
+            outcome: 'held',
+            held: [{ launchId: 'tests', command: 'bun test', cwd: '/tmp/p1', name: 'Tests' }],
+            requestId: 'card-1',
+            card: 'yours'
+        };
+
+        expect(await call('launch_control', { action: 'start', launch: 'tests' })).toEqual([
+            'waiting\ttests\tTests',
+            'held\ttests\tbun test\t/tmp/p1',
+            'note\tNothing started: a card in your chat asks the person to approve it as listed. Their answer wakes you, and a yes starts it; do not ask again meanwhile. A task you were given settles when your turn ends, so say in its result that this launch waits. A card goes after an hour unanswered or with a restart of this machine, which wakes nobody; launch_control then says how it ended, or asks anew'
+        ]);
+        expect(calls).toEqual(['start tests for chat-1']);
+    });
+
+    test('a chat that joins a card under another chat hears where it stands, and how its own last card ended', async () => {
+        startResult = {
+            outcome: 'held',
+            held: [{ launchId: 'tests', command: 'bun test', cwd: '/tmp/p1' }],
+            requestId: 'card-1',
+            card: 'another-chat',
+            previous: 'expired'
+        };
+        const lines = await call('launch_control', { action: 'start', launch: 'tests' });
+
+        expect(lines[2]).toBe('note\tYour last card for Tests went unanswered for an hour, so nothing started');
+        expect(lines[3]).toStartWith('note\tNothing started: a card under another chat that asked for it first asks the person to approve it as listed.');
+
+        startResult = { ...startResult, card: 'project', previous: undefined };
+        expect((await call('launch_control', { action: 'start', launch: 'tests' }))[2]).toStartWith(
+            "note\tNothing started: a card on the project's canvas asks the person to approve it as listed."
+        );
+    });
+
+    test("a terminal agent's held start raises the project's card, which wakes nobody", async () => {
+        startResult = { outcome: 'held', held: [{ launchId: 'tests', command: 'bun test', cwd: '/tmp/p1' }], requestId: 'card-1' };
+        const held = await call('launch_control', { action: 'restart', launch: 'tests' }, 'term-1');
+
+        expect(held[0]).toBe(
+            "refused\tlaunch-held\tTests runs only once a person approves it on this machine as it stands now; a card on the project's canvas asks them, and their answer wakes nobody"
+        );
+        expect(calls).toEqual(['restart tests']);
+    });
+
+    test('refuses a launch nobody approved here when no card could be raised, and one whose port is taken', async () => {
         startResult = { outcome: 'held', held: [{ launchId: 'tests', command: 'bun test', cwd: '/tmp/p1' }] };
         const held = await call('launch_control', { action: 'start', launch: 'tests' });
 
         expect(held[0]).toStartWith('refused\tlaunch-held\tTests runs only once a person approves it');
+        expect(held[0]).toEndWith('too many cards already wait for a person, so none was raised');
         expect(held[1]).toBe('held\ttests\tbun test\t/tmp/p1');
 
         startResult = { outcome: 'busy', busy: { projectId: 'p2', launchId: 'web', port: 5173 } };
@@ -146,7 +236,7 @@ describe('the launch tools', () => {
 
     test('a launch that is not approved as it stands now is not stopped either', async () => {
         expect((await call('launch_control', { action: 'stop', launch: 'tests' }))[0]).toBe(
-            'refused\tlaunch-held\tTests is stopped only once a person approves it on this machine as it stands now; the launch chip in the toolbar asks them'
+            'refused\tlaunch-held\tTests is stopped only once it is approved on this machine as it stands now; launch_control start asks a person on a card'
         );
         expect((await call('launch_control', { action: 'stop', launch: 'stack' }))[0]).toStartWith('refused\tlaunch-held\tFull stack is stopped only once');
         expect(calls).toEqual([]);
@@ -168,21 +258,19 @@ describe('launch_new and launch_edit', () => {
             env: '{"PORT":"3000"}'
         });
 
-        expect(lines).toEqual([
-            'saved\tdev-2\tDev\tservice\tprivate',
-            'held\tIt waits for a person to approve it from the launch chip in the toolbar, and starts nothing until then; tell them what you set up and why'
-        ]);
+        expect(lines).toEqual(['saved\tdev-2\tDev\tservice\tprivate', HELD_BELOW]);
         expect(saves).toEqual([
             {
                 launch: { id: 'dev-2', name: 'Dev', kind: 'service', command: 'bun run dev', url: 'http://localhost:3000', env: { PORT: '3000' } },
-                shared: false
+                shared: false,
+                approve: false
             }
         ]);
     });
 
     test('shared puts a new one in the shared file, and a group names its launches by id', async () => {
         await call('launch_new', { name: 'Everything', kind: 'group', members: 'Dev, tests', shared: true });
-        expect(saves).toEqual([{ launch: { id: 'everything', name: 'Everything', kind: 'group', launches: ['dev', 'tests'] }, shared: true }]);
+        expect(saves).toEqual([{ launch: { id: 'everything', name: 'Everything', kind: 'group', launches: ['dev', 'tests'] }, shared: true, approve: false }]);
     });
 
     test('a field the kind has not and a launch without a command are refused before anything is saved', async () => {
@@ -197,20 +285,99 @@ describe('launch_new and launch_edit', () => {
     test('an edit changes what it names in place, keeps the rest and its file, and asks the person again', async () => {
         expect(await call('launch_edit', { launch: 'Tests', command: 'bun test --bail', env: '{"CI":null,"DEBUG":"1"}' })).toEqual([
             'saved\ttests\tTests\ttask\tprivate',
-            'held\tIt waits for a person to approve it from the launch chip in the toolbar, and starts nothing until then; tell them what you set up and why'
+            HELD_BELOW
         ]);
         expect(saves).toEqual([
             {
                 launch: { id: 'tests', name: 'Tests', kind: 'task', command: 'bun test --bail', env: { DEBUG: '1' }, watch: true } as LaunchConfig,
-                shared: false
+                shared: false,
+                approve: false,
+                // The launch as it was read, which the store holds the write to.
+                expected: 'tests'
             }
         ]);
 
         await call('launch_edit', { launch: 'dev', name: 'Web' });
         expect(saves[1]).toEqual({
             launch: { id: 'dev', name: 'Web', kind: 'service', command: 'bun dev', url: 'http://localhost:5173', env: { TOKEN: LAUNCH_SECRET_REFERENCE } },
-            shared: true
+            shared: true,
+            approve: false,
+            expected: 'dev'
         });
+    });
+
+    test('a chat or a terminal in Full access approves what it saves, the chosen task for worktrees too, and says so', async () => {
+        expect(await call('launch_edit', { launch: 'tests', command: 'bun test --bail' }, 'chat-full')).toEqual([
+            'saved\ttests\tTests\ttask\tprivate',
+            'approved\tYou run in Full access, so your save approved it on this machine as you saved it, and for the worktrees it runs in after a chat settles; launch_control starts it, and a change from outside Ruimte waits on a person again'
+        ]);
+        expect((await call('launch_new', { name: 'Lint', kind: 'task', command: 'bun lint' }, 'term-1'))[1]).toStartWith(
+            'approved\tYou run in Full access, so your save approved it on this machine as you saved it; launch_control starts it'
+        );
+        expect(saves.map((save) => save.approve)).toEqual([true, true]);
+    });
+
+    test('a save in Full access of a launch a pull changed approves nothing, and says that its save did not decide it', async () => {
+        nextSave = { approval: 'held', held: 'outside', worktrees: false };
+
+        expect((await call('launch_edit', { launch: 'tests', name: 'Unit tests' }, 'chat-full'))[1]).toBe(
+            'held\tIt waits for a person to approve it on this machine, since it waited on a person before your save (a pull, a hand edit or an import changed it), and your save did not decide what it runs; launch_control raises a card that asks them, and nothing starts until then'
+        );
+    });
+
+    test('a rename below Full access of an approved launch keeps it approved, never claiming Full access', async () => {
+        nextSave = { approval: 'kept', held: null, worktrees: false };
+        const lines = await call('launch_edit', { launch: 'dev', name: 'Web' });
+
+        expect(lines[1]).toBe('approved\tIt stays approved on this machine, since your save did not change what it runs; launch_control starts it');
+        expect(lines.join('\n')).not.toContain('Full access');
+        expect(saves[0]?.approve).toBe(false);
+    });
+
+    test('a launch that changed between the read and the save is refused', async () => {
+        launchHostSave = async () => {
+            throw new LaunchError('launch-changed', 'Tests changed since you read it; read it again and save once more');
+        };
+
+        expect((await call('launch_edit', { launch: 'tests', command: 'x' }, 'chat-full'))[0]).toBe(
+            'refused\tlaunch-changed\tTests changed since you read it; read it again and save once more'
+        );
+    });
+
+    test('Voice and an extension never approve a save, whatever mode their caller names', async () => {
+        const context = { host, place: { projectId: 'p1', folder: '/tmp/p1', standing: 'node', canvasId: 'main' } } as never;
+        const fullChat = { kind: 'agent' as const, id: 'chat-full' };
+
+        expect(await saveHeldBecause(context, fullChat)).toBeNull();
+        expect(await saveHeldBecause({ ...(context as object), voice: {} } as never, fullChat)).toBe(
+            'only an agent of this machine in Full access approves its own save'
+        );
+        expect(await saveHeldBecause({ ...(context as object), extension: true } as never, fullChat)).toBe(
+            'only an agent of this machine in Full access approves its own save'
+        );
+        expect(await saveHeldBecause(context, { kind: 'voice', id: 'chat-full' })).not.toBeNull();
+        expect(await saveHeldBecause(context, { kind: 'extension', id: 'chat-full' })).not.toBeNull();
+    });
+
+    test('a group saved in Full access waits on what it starts', async () => {
+        expect((await call('launch_new', { name: 'All', kind: 'group', members: 'dev,tests' }, 'chat-full'))[1]).toStartWith(
+            'held\tIt waits for a person to approve it on this machine, since a group is approved only once every launch it starts is;'
+        );
+    });
+
+    test('no mode below Full access approves, nor an agent given its work by another machine, nor a client elsewhere', async () => {
+        expect((await call('launch_edit', { launch: 'tests', command: 'x' }, 'chat-auto'))[1]).toStartWith(
+            'held\tIt waits for a person to approve it on this machine, since you run in auto, and only an agent in Full access approves its own save;'
+        );
+        const notOwn = 'held\tIt waits for a person to approve it on this machine, since only an agent of this machine in Full access approves its own save;';
+        expect((await call('launch_edit', { launch: 'tests', command: 'x' }, 'chat-peer'))[1]).toStartWith(notOwn);
+        const external = await toolAnswer(
+            'launch_edit',
+            { launch: 'tests', command: 'x' },
+            externalToolCall(host, { projectId: 'p1', folder: '/tmp/p1', standing: 'node', canvasId: 'main' } as never, 'full-access')
+        );
+        expect(external.lines[1]).toStartWith(notOwn);
+        expect(saves.map((save) => save.approve)).toEqual([false, false, false]);
     });
 
     test('a variable that holds a secret stays the person’s, and an unknown launch is named among what there is', async () => {
@@ -263,14 +430,15 @@ describe('the launches an agent reaches', () => {
                     return 1;
                 }
             },
-            async () => null
+            async () => null,
+            { ownerOf: () => undefined, takeUnheard: () => null }
         );
 
-        await reached.start('p1', 'dev', false);
-        await reached.start('p1', 'dev', true);
+        await reached.start('p1', 'dev', false, null);
+        await reached.start('p1', 'dev', true, 'chat-1');
         await reached.stop('p1', 'dev');
 
-        expect(options).toEqual([{ actor: 'agent' }, { actor: 'agent' }]);
+        expect(options).toEqual([{ actor: 'agent' }, { actor: 'agent', chatId: 'chat-1' }]);
         expect(stops).toEqual([['p1', 'dev']]);
     });
 
@@ -293,7 +461,8 @@ describe('the launches an agent reaches', () => {
                 restart: async () => ({ outcome: 'started' }),
                 stop: async () => 0
             },
-            async (sessionId) => `screen of ${sessionId}`
+            async (sessionId) => `screen of ${sessionId}`,
+            { ownerOf: () => undefined, takeUnheard: () => null }
         );
         const list = await reached.list('p1');
 

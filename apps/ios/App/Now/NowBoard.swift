@@ -181,6 +181,19 @@ struct NowBoard: Equatable {
         return board
     }
 
+    /// What the app icon's badge counts, as push ledger keys. A finished turn counts only on a node a project lists: a
+    /// hidden agent reports its status too, and nobody can open it to take the mark off. A wait counts wherever it is,
+    /// since it ends with its answer and a routine's chat stands in no project.
+    static func attentionKeys(_ machines: [NowMachineInput], entries: [ProjectViewEntry]) -> Set<String> {
+        let finished = entries.filter(\.unseen).map { ($0.target.machineID, $0.target.itemID) }
+        let waiting = machines.flatMap { machine in
+            machine.attention.statuses
+                .filter { $0.value == .needsYou && machine.snoozes[$0.key] == nil }
+                .map { (machine.machineID, $0.key) }
+        }
+        return Set((finished + waiting).compactMap { try? PushReplayLedger.nodeKey(machineID: $0.0, nodeID: $0.1) })
+    }
+
     /// Every view and session node of every open project, the project opened last first and each in its list order.
     static func entries(_ machines: [NowMachineInput]) -> [ProjectViewEntry] {
         let projects = machines.flatMap { machine in machine.projects.map { (machine, $0) } }

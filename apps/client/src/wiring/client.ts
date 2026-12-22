@@ -14,6 +14,7 @@ import { startRemoteStatusWatch } from '@/controllers/remote-status';
 import { connectPlatform, connectWindowControls, desktop } from '@/desktop/bridge';
 import { startDeviceOperatedWatch } from '@/devices/operated';
 import { connectFormat } from '@/format/source';
+import { startLaunchApprovalWatch } from '@/launches/approval-watch';
 import { onboardingDialog } from '@/onboarding/dialog';
 import { startOnboarding } from '@/onboarding/open';
 import { startPlanPanelWatch } from '@/plan/plan-panel-watch';
@@ -167,6 +168,7 @@ export const STEPS: readonly Step[] = [
     { name: 'proposals', start: startProposalWatch },
     { name: 'tunnelProposals', start: startTunnelProposalWatch },
     { name: 'mergeProposals', start: startMergeProposalWatch },
+    { name: 'launchApprovals', start: startLaunchApprovalWatch },
     { name: 'consent', start: () => startConsentWatch() },
     { name: 'deviceOperated', start: startDeviceOperatedWatch },
     { name: 'planPanel', start: startPlanPanelWatch },

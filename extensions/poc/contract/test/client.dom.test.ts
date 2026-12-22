@@ -171,6 +171,7 @@ clientContract(async (permissions, seed = {}) => {
         // An extension under test is never one Ruimte ships, which alone gets a section of its own.
         settingsSections: () => [],
         saved: () => host.saved.map(({ path, bytes }) => ({ path, bytes })),
+        toasts: () => host.toasts.map(({ title, state, text, reveal }) => ({ title, state, text, reveal })),
         copied: async () => [...host.clipboard]
     };
 });

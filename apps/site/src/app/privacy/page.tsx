@@ -24,6 +24,11 @@ export default function Privacy() {
                 <ul className="flex list-disc flex-col gap-2 pl-5">
                     <li>The place in Ruimte&apos;s code where the error happened, and the first line of its message.</li>
                     <li>The Ruimte version, the operating system and its version, and the processor type.</li>
+                    <li>When the graphics process of the desktop app crashes, the model of your graphics card and the version of its driver.</li>
+                    <li>
+                        When the machine stops responding, how much memory it uses, how many terminals, chats and repositories it has open, and how long ago
+                        your computer woke from sleep.
+                    </li>
                     <li>
                         For a connection problem, whether it was this computer or another one, how they were connected, and the type of request. Never what the
                         request carried.

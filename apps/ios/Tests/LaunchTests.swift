@@ -161,7 +161,8 @@ final class LaunchEditingTests: XCTestCase {
 
     func testAFolderSplitsIntoItsCheckoutAndThePathBelow() {
         let roots = LaunchEditing.folderRoots([
-            GitRepo(path: "/p", label: "p", kind: .root), GitRepo(path: "/p/apps/site", label: "apps/site", kind: .nested),
+            GitRepo(path: "/p", label: "p", kind: .root),
+            GitRepo(path: "/p/apps/site", label: "apps/site", kind: .nested),
             GitRepo(path: "/elsewhere", label: "../elsewhere", kind: .nested),
         ])
         XCTAssertEqual(roots, ["", "apps/site"])
@@ -286,6 +287,86 @@ final class LaunchEditingTests: XCTestCase {
         XCTAssertEqual(machine.last(.launchStop)?["force"], .bool(true))
     }
 
+    private func card(
+        _ id: String, chat: String? = nil, project: String = "p1", restart: Bool = false, changed: Bool = false
+    ) -> JSONValue {
+        var card: [String: JSONValue] = [
+            "requestId": .string(id), "projectId": .string(project), "launchId": .string("api"),
+            "name": .string("api"),
+            "held": .array([
+                .object(["launchId": .string("api"), "command": .string("bun api"), "cwd": .string("/p")])
+            ]),
+            "restart": .bool(restart), "changed": .bool(changed), "createdAt": .number(1), "expiresAt": .number(2),
+        ]
+        if let chat { card["chatId"] = .string(chat) }
+        return .object(card)
+    }
+
+    private func cardMachine(_ cards: [JSONValue]) -> LaunchMachine {
+        let machine = LaunchMachine()
+        machine.features = [.launchApprovals, .launchApprove, .launchDecline]
+        machine.replies[.launchApprovals] = .object(["approvals": .array(cards)])
+        machine.outcome = .object([
+            "outcome": .string("held"), "held": .array([]), "requestId": .string("r1"),
+        ])
+        return machine
+    }
+
+    func testAHeldStartOpensItsCardAndTheAnswerGoesToTheCard() async throws {
+        let machine = cardMachine([card("r1", restart: true)])
+        let store = ProjectLaunches(client: machine, projectID: "p1", folder: "/p")
+        await store.load()
+        await store.press(store.document!.launch("api")!)
+        guard case .card(let shown) = store.ask else { return XCTFail("No card") }
+        XCTAssertEqual(shown.requestId, "r1")
+
+        machine.replies[.launchApprove] = .object([
+            "accepted": .bool(true),
+            "start": .object([
+                "outcome": .string("busy"),
+                "busy": .object(["projectId": .string("p1"), "launchId": .string("web"), "port": .number(3000)]),
+            ]),
+        ])
+        await store.approve(shown)
+        XCTAssertEqual(machine.last(.launchApprove), .object(["requestId": .string("r1")]))
+        XCTAssertEqual(store.ask, .busy(launchID: "api", restart: true, holder: "web", port: 3000, approve: false))
+
+        machine.replies[.launchApprove] = .object(["accepted": .bool(true), "failed": .string("no such folder")])
+        await store.approve(shown)
+        XCTAssertEqual(store.problem, "Could not launch api: no such folder")
+        machine.replies[.launchApprove] = .object(["accepted": .bool(false)])
+        await store.approve(shown)
+        XCTAssertEqual(store.problem, "Already answered or expired")
+        machine.replies[.launchDecline] = .object(["accepted": .bool(true)])
+        await store.decline(shown)
+        XCTAssertNil(store.problem)
+        XCTAssertFalse(machine.sent.contains { $0.1["approve"] != nil }, "a machine with cards never gets a bare yes")
+    }
+
+    func testAMachineThatCouldRaiseNoCardApprovesNothing() async {
+        let machine = cardMachine([])
+        machine.outcome = .object(["outcome": .string("held"), "held": .array([])])
+        let store = ProjectLaunches(client: machine, projectID: "p1", folder: "/p")
+        await store.load()
+        await store.press(store.document!.launch("api")!)
+        XCTAssertNil(store.ask)
+        XCTAssertEqual(store.problem?.hasPrefix("Could not ask to launch api."), true)
+    }
+
+    func testThePageListsOnlyTheCardsOfItsProjectAndFollowsThem() async throws {
+        let machine = cardMachine([card("r1"), card("r2", chat: "chat"), card("r3", project: "p2")])
+        let store = ProjectLaunches(client: machine, projectID: "p1", folder: "/p")
+        await store.load()
+        XCTAssertEqual(store.projectCards.map(\.requestId), ["r1"])
+        let shown = try XCTUnwrap(store.projectCards.first)
+        store.start()
+        defer { store.stop() }
+        machine.emit(.launchApprovals, .object(["approvals": .array([card("r1", changed: true), .string("new")])]))
+        XCTAssertEqual(store.current(shown)?.changed, true)
+        machine.emit(.launchApprovals, .object(["approvals": .array([])]))
+        XCTAssertNil(store.current(shown))
+    }
+
     func testARefusedReadShowsTheMachinesMessage() async {
         let machine = LaunchMachine()
         machine.refusal = "forbidden"
@@ -336,7 +417,10 @@ final class LaunchEditingTests: XCTestCase {
     }
 }
 
-@MainActor private final class LaunchMachine: MachineRequesting {
+@MainActor private final class LaunchMachine: MachineRequesting, MachineFeatures {
+    /// Empty is a machine from before the approval cards.
+    var features: Set<WireRequest> = []
+    var replies: [WireRequest: JSONValue] = [:]
     var sent: [(WireRequest, JSONValue)] = []
     var refusal: String?
     var outcome: JSONValue = .object(["outcome": .string("started")])
@@ -346,6 +430,7 @@ final class LaunchEditingTests: XCTestCase {
     func request(_ type: WireRequest, payload: JSONValue) async throws -> JSONValue {
         sent.append((type, payload))
         if let refusal { throw MachineClientError.server(code: refusal, message: refusal) }
+        if let reply = replies[type] { return reply }
         switch type {
         case .launchesRead:
             return read
@@ -364,6 +449,8 @@ final class LaunchEditingTests: XCTestCase {
             return .object([:])
         }
     }
+
+    func answers(_ type: WireRequest) -> Bool { features.contains(type) }
 
     func last(_ type: WireRequest) -> JSONValue? { sent.last { $0.0 == type }?.1 }
 

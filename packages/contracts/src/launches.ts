@@ -157,7 +157,9 @@ export const LaunchHeldSchema = z.object({
     // Absolute, where it would run.
     cwd: z.string(),
     // The variables it would run with, which the approval covers as well; absent when it sets none.
-    env: LaunchConfigEnvSchema.optional()
+    env: LaunchConfigEnvSchema.optional(),
+    // The launch's name; absent from a daemon before the approval cards.
+    name: z.string().optional()
 });
 export type LaunchHeld = z.infer<typeof LaunchHeldSchema>;
 
@@ -172,9 +174,52 @@ export const LaunchStartResultSchema = z.object({
     // `held`: nothing started, `held` says what needs approval. `busy`: nothing started, another launch has the port.
     outcome: z.enum(['started', 'held', 'busy']),
     held: z.array(LaunchHeldSchema).optional(),
-    busy: LaunchBusySchema.optional()
+    busy: LaunchBusySchema.optional(),
+    // With `held`: the card that asks a person to approve it (`launch.approvals`). Absent from a daemon before the cards, and when no card could be raised.
+    requestId: z.string().optional()
 });
 export type LaunchStartResult = z.infer<typeof LaunchStartResultSchema>;
+
+/*
+ * A start held for a person's approval, as the card in the canvas prompt stack shows it. A chat's card stands under that
+ * chat and its answer wakes it; every other card (a person's start, the project opening, an agent with no chat of its
+ * own) belongs to the project and shows on its canvases. One card per launch of a project: another held start of it joins this one.
+ */
+export const LaunchApprovalSchema = z.object({
+    requestId: z.string().min(1).max(64),
+    projectId: ProjectIdSchema,
+    // The launch that was started; a group's own id for a group.
+    launchId: z.string(),
+    name: z.string(),
+    // The AI chat that asked, by the id of its node or view; absent for a card of the project.
+    chatId: z.string().min(1).optional(),
+    // Every launch the approval covers, a group's unapproved members each.
+    held: z.array(LaunchHeldSchema),
+    // A yes starts it again where it runs, as the start that was held asked.
+    restart: z.boolean(),
+    // What it runs changed since the card was raised, so a yes approves nothing; the card can only be declined.
+    changed: z.boolean(),
+    createdAt: z.number(),
+    // When the card goes if nobody answers.
+    expiresAt: z.number()
+});
+export type LaunchApproval = z.infer<typeof LaunchApprovalSchema>;
+
+// Every card of the projects this client has open, the whole list each time, so a client that missed one catches up.
+export const LaunchApprovalsSchema = z.object({ approvals: z.array(LaunchApprovalSchema).max(100) });
+
+export const LaunchApprovalAnswerPayloadSchema = z.object({ requestId: LaunchApprovalSchema.shape.requestId });
+
+export const LaunchApproveResultSchema = z.object({
+    // False when the card was gone already: another client was first, the chat stopped or it expired.
+    accepted: z.boolean(),
+    // What the start after the yes came to, as a person's own start answers it.
+    start: LaunchStartResultSchema.optional(),
+    // Why that start failed; the approval stands.
+    failed: z.string().optional()
+});
+
+export const LaunchDeclineResultSchema = z.object({ accepted: z.boolean() });
 
 export const LaunchStopPayloadSchema = z.object({
     projectId: ProjectIdSchema,
@@ -265,10 +310,16 @@ export const LAUNCHES_REQUEST_SCHEMAS = {
     'launch.start': { payload: LaunchStartPayloadSchema, result: LaunchStartResultSchema },
     'launch.restart': { payload: LaunchStartPayloadSchema, result: LaunchStartResultSchema },
     'launch.stop': { payload: LaunchStopPayloadSchema, result: EmptySchema },
-    'launch.list': { payload: EmptySchema, result: LaunchListResultSchema }
+    'launch.list': { payload: EmptySchema, result: LaunchListResultSchema },
+    'launch.approvals': { payload: EmptySchema, result: LaunchApprovalsSchema },
+    // A person's yes on a card: approves what the card shows, unless it changed since, and starts it as the held start asked.
+    'launch.approve': { payload: LaunchApprovalAnswerPayloadSchema, result: LaunchApproveResultSchema },
+    // A person's Not now: the card goes and nothing starts; the next held start raises a new one.
+    'launch.decline': { payload: LaunchApprovalAnswerPayloadSchema, result: LaunchDeclineResultSchema }
 } as const;
 
 export const LAUNCHES_EVENT_SCHEMAS = {
     'launch.status': LaunchStatusSchema,
-    'launches.changed': LaunchesChangedEventSchema
+    'launches.changed': LaunchesChangedEventSchema,
+    'launch.approvals': LaunchApprovalsSchema
 } as const;
