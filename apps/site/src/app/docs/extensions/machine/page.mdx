@@ -111,9 +111,75 @@ if (note.ok) {
 
 `canvas.nodes` reads every node of the project with `context.read`, or those of one `view`. `canvas.ownNodes` reads the nodes of your own types with their data, and needs no permission.
 
+`canvas.createText` puts text on the canvas itself, in no node. `canvas.setColor` takes one of Ruimte's accents or `null`, and `canvas.duplicate` makes a copy beside the first. A chat and a terminal have no copy, since what runs in them belongs to that one node, so both answer `refused`. So does a node of an extension; make a new one with `canvas.createNode`.
+
+`canvas.moveToView` moves nodes and texts to another canvas and keeps what runs in them. A line to a node that stays behind is cut. The call answers `refused` until you say that is fine:
+
+```ts
+const archive = unwrap(
+    await views.create({ kind: 'canvas', name: 'Archive' })
+);
+
+unwrap(await canvas.moveToView(selection, archive, { dropLines: true }));
+```
+
+A move that changes who sees the nodes is the person's to make, so that one answers `refused` too.
+
+A canvas holds at most 500 nodes, and a note or a text at most 256 KB. More answers `limit`.
+
 `canvas.remove` asks the person first and answers `false` when they keep the nodes. `select` and `reveal` need no permission.
 
-With `views.write`, `views.createCanvas` and `views.rename` change views; `views.open` needs nothing. Neither does `views.focus`, which hands the keyboard to a chat or terminal on screen: a chat's open question, or else the field to write in.
+## Views
+
+With `views.write`, `views.create` makes a canvas, a drawing, a diagram, a file, a page, a database table, or a separator or a heading in the sidebar:
+
+```ts
+const plan = await views.create({ kind: 'canvas', name: 'Plan' });
+const readme = await views.create({ kind: 'file', path: 'README.md' });
+```
+
+In the client a new canvas, drawing or diagram opens. The others wait in the sidebar until you call `views.open`. A terminal and a chat have calls of their own, `terminals.open` and `agents.start`. A project holds at most 100 views, and one more answers `limit`.
+
+`views.rename` and `views.setIcon` change a view. `views.duplicate` copies a canvas, a drawing or a diagram with what it holds. A command in a terminal of the copy waits for the person's approval, as a new one does. In the client, `views.remove` asks the person first and answers `false` when they keep the view.
+
+`views.list` reads the views in the order of the sidebar, with `context.read`. In a surface, `useViews` does without a permission.
+
+`views.open` needs nothing. Neither does `views.focus`, which hands the keyboard to a chat or terminal on screen: a chat's open question, or else the field to write in.
+
+## Drawings and diagrams
+
+A drawing and a diagram are each a view, and you name them by it. Read one with `context.read` and change it with `canvas.write`. Every read answers a `rev`, and a write takes the `rev` it builds on.
+
+`drawings.edit` adds, changes and removes elements in one step:
+
+```ts
+const sketch = unwrap(await drawings.read(view));
+const { added } = unwrap(
+    await drawings.edit(view, {
+        rev: sketch.rev,
+        add: [
+            { kind: 'rect', x: 0, y: 0, w: 200, h: 80, fill: 'hachure' },
+            { kind: 'text', x: 24, y: 28, w: 150, h: 24, text: 'Machine' }
+        ]
+    })
+);
+```
+
+What the person draws meanwhile stays. The edit answers `conflict` only when an element it changes or removes changed after `rev`, and then nothing of it lands. An element the person locked answers `refused`. [The reference](/docs/extensions/reference/client) has the fields of each kind.
+
+A diagram says what is connected to what, and Ruimte lays it out. `diagrams.write` replaces all of it, and answers `conflict` when it moved on after `rev`:
+
+```ts
+const flow = unwrap(await diagrams.read(view));
+
+await diagrams.write(view, {
+    ...flow,
+    nodes: [...flow.nodes, { id: 'queue', label: 'Queue' }],
+    edges: [...flow.edges, { from: 'client', to: 'queue' }]
+});
+```
+
+Pass on the `pos` of the nodes you read, which is where the person dragged them. A person undoes your write as they undo their own.
 
 ## Files and git
 

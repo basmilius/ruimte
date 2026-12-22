@@ -126,8 +126,8 @@ Reading what is on screen needs no permission. Everything else does, and the API
 
 | Permission | What it allows |
 | --- | --- |
-| `canvas.write` | Create, change, link and arrange nodes. |
-| `views.write` | Create and rename views. |
+| `canvas.write` | Create, change, copy, move, link and arrange nodes, put text on a canvas, and change drawings and diagrams. |
+| `views.write` | Create, rename, copy and remove views, and give them an icon. |
 | `files.read` | Read, list, find and follow files in the project folder, as text or as bytes, and search their text. |
 | `files.write` | Write files in the project folder, as text or as bytes, make folders, and move files and folders or put them in the trash. |
 | `editor.read` | Read what a person selected in the editor, in a file of the project. |
@@ -136,7 +136,7 @@ Reading what is on screen needs no permission. Everything else does, and the API
 | `worktrees.read` | List the worktrees of the project and read what each changed. |
 | `worktrees.write` | Make a worktree. |
 | `database.read` | Run one read-only `SELECT` or `WITH` statement on a project's database. |
-| `context.read` | Read what an agent would read of nodes and views, list every node of the project, and hear in the server part when a node or a view comes, changes or goes. |
+| `context.read` | Read what an agent would read of nodes and views, list every node and view of the project, read its drawings and diagrams, and hear in the server part when a node or a view comes, changes or goes. |
 | `chats.read` | List chats, read their threads and see what each runs on and whether it waits, also with `useChat` and the events `chat.turnFinished` and `chat.event`. |
 | `chats.send` | Send a message to a chat, which wakes it. |
 | `agents.run` | Run a hidden prompt on one of the person's CLIs. |

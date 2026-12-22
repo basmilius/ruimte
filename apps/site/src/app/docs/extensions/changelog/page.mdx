@@ -16,7 +16,7 @@ This is the shape API 1 is meant to keep. An extension from an earlier preview h
 
 ### One set of calls for a project
 
-- What an extension does in a project is the same on both sides: `files`, `git`, `worktrees`, `canvas`, `views`, `chats`, `agents`, `launches`, `routines`, `artifacts`, `terminals`, `browser`, `devices`, `database` and `context`, with the same arguments, answers and permissions. In the client each is an import for the project in front. In the server part, `inProject(project)` answers them. See [The project and the machine](/docs/extensions/machine).
+- What an extension does in a project is the same on both sides: `files`, `git`, `worktrees`, `canvas`, `views`, `drawings`, `diagrams`, `chats`, `agents`, `launches`, `routines`, `artifacts`, `terminals`, `browser`, `devices`, `database` and `context`, with the same arguments, answers and permissions. In the client each is an import for the project in front. In the server part, `inProject(project)` answers them. See [The project and the machine](/docs/extensions/machine).
 - That gives the server part `git`, `database`, `context`, `views` and every node on a canvas, also with no window open.
 - `inProject(project)` takes the place of `machine.run` and of the project as an argument: `machine.run(project, 'launch.start', { launch })` is `inProject(project).launches.start(launch)`, and `files.readText(project, path)` is `inProject(project).files.readText(path)`. `problems` and `projectSettings` moved there too.
 - `projects.list()` in the server part answers the open projects, with `projects.read`.
@@ -64,6 +64,14 @@ This is the shape API 1 is meant to keep. An extension from an earlier preview h
 - A path may step up with `..` as long as it stays in the project, so a document in `docs` that shows `../assets/logo.png` renders with its picture.
 - `readText` answers `limit` for more than 2 MB of text, where it answered `refused`.
 
+### Canvases, views, drawings and diagrams
+
+- `views.create({ kind: 'canvas', name })` takes the place of `views.createCanvas(name)`. It also makes a drawing, a diagram, a file, a page, a database table, a separator and a heading. See [Views](/docs/extensions/machine#views).
+- `views.duplicate`, `views.setIcon` and `views.remove` are new with `views.write`, and `views.list` with `context.read`. `views.remove` is in the client alone, where it asks the person first.
+- `canvas.createText`, `canvas.setColor`, `canvas.duplicate` and `canvas.moveToView` are new with `canvas.write`. See [The canvas](/docs/extensions/machine#the-canvas).
+- `drawings.read` and `diagrams.read` need `context.read`, `drawings.edit` and `diagrams.write` need `canvas.write`. See [Drawings and diagrams](/docs/extensions/machine#drawings-and-diagrams).
+- A canvas takes at most 500 nodes from an extension, a project 100 views, and a note 256 KB. More answers `limit`.
+
 ### Git, worktrees and the editor
 
 - `git.refs`, `git.blob` and `git.compare` read branches, a file as a commit holds it, and what differs between two branches, with `git.read`.
@@ -105,10 +113,11 @@ This is the shape API 1 is meant to keep. An extension from an earlier preview h
 ### What to change
 
 1. Set `"api": "1.0"` and rename the permissions the refusal names. Add `agents.status`, `chats.read`, `browser.read` or `devices.read` where you read those.
-2. Build against the new types and follow the errors: a ref where you handed an id, `.value` or `unwrap` where you read an answer, a scope for `storage` and `useStorage`, and `await` for every write of `canvas`, `views.createCanvas`, `views.rename`, `files.watch` and `files.open`.
-3. In `defineAgentTool`, read `caller.id` where you read `caller`.
-4. In the server part, put `inProject(project)` before each call that named its project, and follow `agent.status` where you followed `chat.status` or `session.status`. A module that followed `view.changed` for the view in front follows `view.opened`.
-5. Read the `value` of `canvas.remove` and `host.print` where you read the code `refused`.
+2. Build against the new types and follow the errors: a ref where you handed an id, `.value` or `unwrap` where you read an answer, a scope for `storage` and `useStorage`, and `await` for every write of `canvas`, `views.create`, `views.rename`, `files.watch` and `files.open`.
+3. Replace `views.createCanvas(name)` with `views.create({ kind: 'canvas', name })`.
+4. In `defineAgentTool`, read `caller.id` where you read `caller`.
+5. In the server part, put `inProject(project)` before each call that named its project, and follow `agent.status` where you followed `chat.status` or `session.status`. A module that followed `view.changed` for the view in front follows `view.opened`.
+6. Read the `value` of `canvas.remove` and `host.print` where you read the code `refused`.
 
 ## 1.0, preview, an export menu, a progress toast and a saved file shown (December 2026)
 
