@@ -577,6 +577,25 @@ test('marks only the nodes a person can open, in the ledger a client asks for an
     expect(heard).toEqual(['node']);
 });
 
+test('a client learns when a turn ended, and a later wait does not move that time', async () => {
+    let now = NOW;
+    const timed = new PushService({
+        auth,
+        identity: { id: 'machine', sign: (text) => signMessage(machine.privateKey, text) },
+        now: () => now,
+        send: async () => 204
+    });
+    status('running', 'node', timed);
+    now = NOW + 1000;
+    status('idle', 'node', timed);
+    expect(timed.marks()).toMatchObject([{ nodeId: 'node', finishedAt: NOW + 1000 }]);
+    now = NOW + 2000;
+    status('needs-you', 'node', timed);
+    await timed.settled();
+
+    expect(timed.marks()).toMatchObject([{ nodeId: 'node', issuedAt: NOW + 2000, finishedAt: NOW + 1000 }]);
+});
+
 test('an attention request seen before delivery does not leave an obsolete alert', async () => {
     await auth.setPush(sessionId, { ...subscription, readSync: true });
     status('running');

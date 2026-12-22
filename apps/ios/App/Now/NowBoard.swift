@@ -154,18 +154,25 @@ struct NowComingUp: Identifiable, Equatable {
     }
 }
 
-/// The sections of Now, in the order the design fixes: what waits on a person, what works, what ended unseen, and what
-/// waits but was put aside.
+/// The sections of Now, in the order the design fixes: what waits on a person, what works, what ended, and what waits
+/// but was put aside.
 struct NowBoard: Equatable {
     var needsYou: [ProjectViewEntry] = []
     var working: [ProjectViewEntry] = []
+    /// What ended unseen, which a project in the list of projects shows under it.
     var finished: [ProjectViewEntry] = []
+    /// The sessions that stopped last, read or not, the latest first.
+    var recentlyFinished: [ProjectViewEntry] = []
     /// Waiting nodes snoozed until a moment, the first to wake first.
     var snoozed: [ProjectViewEntry] = []
     /// Rows name their machine only once the work spans more than one.
     var namesMachines = false
 
-    var isEmpty: Bool { needsYou.isEmpty && working.isEmpty && finished.isEmpty && snoozed.isEmpty }
+    var isEmpty: Bool {
+        needsYou.isEmpty && working.isEmpty && finished.isEmpty && recentlyFinished.isEmpty && snoozed.isEmpty
+    }
+
+    static let recentLimit = 10
 
     static func build(_ machines: [NowMachineInput]) -> NowBoard {
         var board = NowBoard()
@@ -180,12 +187,15 @@ struct NowBoard: Equatable {
                 }
             } else if entry.status == .running || entry.delegating {
                 board.working.append(entry)
-            } else if entry.unseen {
-                board.finished.append(entry)
+            } else {
+                if entry.unseen { board.finished.append(entry) }
+                if entry.finishedAt != nil { board.recentlyFinished.append(entry) }
             }
         }
+        board.recentlyFinished = Array(
+            board.recentlyFinished.sorted { ($0.finishedAt ?? 0) > ($1.finishedAt ?? 0) }.prefix(recentLimit))
         board.snoozed.sort { ($0.snoozedUntil ?? .distantPast) < ($1.snoozedUntil ?? .distantPast) }
-        let listed = board.needsYou + board.working + board.finished + board.snoozed
+        let listed = board.needsYou + board.working + board.finished + board.recentlyFinished + board.snoozed
         board.namesMachines = Set(listed.map(\.target.machineID)).count > 1
         return board
     }

@@ -25,6 +25,36 @@ final class AttentionStoreTests: XCTestCase {
         XCTAssertTrue(store.unseen.isEmpty)
     }
 
+    @MainActor func testAMachineThatKeepsFinishedTurnsSaysWhenEachEnded() async {
+        let machine = AttentionMachine(
+            snapshot: .object([
+                "marksFrom": .number(100), "turns": .bool(true),
+                "entries": .array([
+                    entry("read-turn", issued: 300, read: 300, finished: 200),
+                    entry("older-machine", issued: 400, read: 400),
+                ]),
+            ]))
+        let store = AttentionStore(client: machine)
+        let refresh = NativeTaskDrain { store.start() }
+        defer { store.stop() }
+        await refresh.finish()
+        XCTAssertEqual(store.finishedAt, ["read-turn": 200, "older-machine": 400])
+        XCTAssertTrue(store.unseen.isEmpty)
+
+        store.update("read-turn", status: .running)
+        store.update("read-turn", status: .idle)
+        XCTAssertEqual(store.finishedAt["read-turn"], 200)
+        XCTAssertTrue(store.unseen.isEmpty)
+
+        machine.push?(entry("read-turn", issued: 500, read: 300, finished: 500))
+        XCTAssertEqual(store.finishedAt["read-turn"], 500)
+        XCTAssertEqual(store.unseen, ["read-turn"])
+
+        store.update("read-turn", status: .running)
+        store.update("read-turn", status: .needsYou)
+        XCTAssertGreaterThan(store.finishedAt["read-turn"] ?? 0, 500, "A wait is timed from when it began")
+    }
+
     @MainActor func testAMachineThatNeverSaysWhenMarksStartLeavesEntriesUnmarked() async {
         let machine = AttentionMachine(snapshot: .object(["entries": .array([entry("old", issued: 150, read: 0)])]))
         let store = AttentionStore(client: machine)
@@ -42,11 +72,17 @@ final class AttentionStoreTests: XCTestCase {
         await refresh.finish()
         machine.emit(
             .chatStatus,
-            .object(["chatId": .string("chat-1"), "info": ChatWire.info(["chatId": .string("chat-1"), "status": .string("running")])]))
+            .object([
+                "chatId": .string("chat-1"),
+                "info": ChatWire.info(["chatId": .string("chat-1"), "status": .string("running")]),
+            ]))
         XCTAssertEqual(store.statuses["chat-1"], .running)
         machine.emit(
             .chatStatus,
-            .object(["chatId": .string("chat-1"), "info": ChatWire.info(["chatId": .string("chat-1"), "status": .string("idle")])]))
+            .object([
+                "chatId": .string("chat-1"),
+                "info": ChatWire.info(["chatId": .string("chat-1"), "status": .string("idle")]),
+            ]))
         XCTAssertEqual(store.statuses["chat-1"], .idle)
         XCTAssertTrue(store.unseen.contains("chat-1"))
         XCTAssertEqual(machine.chatLists, 1)
@@ -56,15 +92,23 @@ final class AttentionStoreTests: XCTestCase {
         let store = AttentionStore(client: AttentionMachine(snapshot: .object([:])))
         store.update("chat-1", status: .running)
         let told = InvalidationFlag()
-        withObservationTracking { _ = store.statuses } onChange: { told.raised = true }
+        withObservationTracking {
+            _ = store.statuses
+        } onChange: {
+            told.raised = true
+        }
         store.update("chat-1", status: .running)
         XCTAssertFalse(told.raised)
         store.update("chat-1", status: .idle)
         XCTAssertTrue(told.raised)
     }
 
-    private func entry(_ id: String, issued: Double, read: Double) -> JSONValue {
-        .object(["nodeId": .string(id), "issuedAt": .number(issued), "readThrough": .number(read)])
+    private func entry(_ id: String, issued: Double, read: Double, finished: Double? = nil) -> JSONValue {
+        var fields: [String: JSONValue] = [
+            "nodeId": .string(id), "issuedAt": .number(issued), "readThrough": .number(read),
+        ]
+        if let finished { fields["finishedAt"] = .number(finished) }
+        return .object(fields)
     }
 }
 

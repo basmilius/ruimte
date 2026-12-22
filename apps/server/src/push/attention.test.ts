@@ -44,6 +44,27 @@ test('marks start the first time a ledger runs on this version, and entries from
     }
 });
 
+test('the end of a turn is stamped, and later alerts and reads leave it', () => {
+    const folder = mkdtempSync(join(tmpdir(), 'ruimte-push-finished-'));
+    try {
+        const path = join(folder, 'attention.json');
+        let now = 1000;
+        const ledger = new PushAttention(path, () => now);
+        expect(ledger.notify('agent').finishedAt).toBeUndefined();
+        expect(ledger.finish('unknown')).toBeNull();
+        now = 2000;
+        expect(ledger.notify('agent', true).finishedAt).toBe(2000);
+        now = 3000;
+        expect(ledger.notify('agent')).toMatchObject({ issuedAt: 3000, finishedAt: 2000 });
+        expect(ledger.read('agent', 3000)!.finishedAt).toBe(2000);
+        expect(new PushAttention(path, () => now).snapshot()[0]!.finishedAt).toBe(2000);
+        now = 4000;
+        expect(ledger.finish('agent')).toMatchObject({ issuedAt: 3000, readThrough: 3000, finishedAt: 4000 });
+    } finally {
+        rmSync(folder, { recursive: true });
+    }
+});
+
 test('a ledger that will not read starts empty instead of keeping the daemon from starting', () => {
     const folder = mkdtempSync(join(tmpdir(), 'ruimte-push-broken-'));
     try {
