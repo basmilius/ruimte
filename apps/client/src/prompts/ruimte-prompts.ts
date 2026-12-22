@@ -4,6 +4,8 @@ import {
     type AgentRequest,
     type ComputerApproval,
     type ComputerApprovalChoice,
+    type LaunchApproval,
+    type LaunchSourceRef,
     type MergeProposal,
     type ProjectProposal,
     type SecretRequest,
@@ -12,12 +14,13 @@ import {
 import i18next from 'i18next';
 import type { ProposalAnswers, TunnelProposalAnswers } from '@/proposals/answer';
 import type { SecretAnswers, SecretValues } from '@/secrets/answer';
+import { launchApprovalPromptId, oneSourceOf } from '@/state/launch-approvals';
 
 /*
  * What Ruimte asks beside a chat's own prompts. The machine asks, and not the CLI, for an agent to
  * operate an app, for a secret, about an agent's suggestion to make its chat a project or to change
- * a hostname of the machine's tunnel, and before an agent's merge runs the repository's hooks. A
- * terminal whose TUI waits is answered only in that TUI.
+ * a hostname of the machine's tunnel, before an agent's merge runs the repository's hooks, and before a
+ * held launch runs a command of the project. A terminal whose TUI waits is answered only in that TUI.
  */
 type RuimtePromptData =
     | { kind: 'computer-approval'; request: ComputerApproval }
@@ -25,7 +28,30 @@ type RuimtePromptData =
     | { kind: 'project-proposal'; endpointId: string; proposal: ProjectProposal }
     | { kind: 'tunnel-proposal'; endpointId: string; proposal: TunnelProposal }
     | { kind: 'merge-proposal'; endpointId: string; proposal: MergeProposal }
+    | { kind: 'launch-approval'; endpointId: string; approval: LaunchApproval }
     | { kind: 'terminal-waiting'; since: number; request?: AgentRequest };
+
+/* A person's answer to a card that asks to approve a launch. A yes resolves once the machine approved it and tried to start it. */
+export interface LaunchApprovalAnswers {
+    /* With `source`, everything that source of an extension lists in the project is approved along with the card. */
+    approve(endpointId: string, approval: LaunchApproval, source?: LaunchSourceRef): Promise<boolean>;
+    decline(endpointId: string, requestId: string): Promise<boolean>;
+}
+
+let launchAnswers: LaunchApprovalAnswers | undefined;
+
+/*
+ * The launches answer their own cards, and sit above the chat that draws one, so the workspace's wiring hands the
+ * answers in. Returns how to put back what stood before, for a test.
+ */
+export function provideLaunchApprovalAnswers(answers: LaunchApprovalAnswers): () => void {
+    const before = launchAnswers;
+    launchAnswers = answers;
+
+    return () => {
+        launchAnswers = before;
+    };
+}
 
 /* The field of a secret card's answer; the value travels in it only from the card to the machine. */
 export const SECRET_ANSWER_FIELD = 'value';
@@ -57,6 +83,9 @@ export const SECRET_DECLINE = 'decline';
 
 /* The yes of a tunnel or merge card, which the machine runs. */
 export const PROPOSAL_CONFIRM = 'confirm';
+
+/* The yes of a launch card that also approves everything else its source lists. */
+export const LAUNCH_APPROVE_SOURCE = 'approve-source';
 
 export interface RuimtePrompt extends HostPrompt {
     data: RuimtePromptData;
@@ -132,6 +161,21 @@ export function mergeProposalHeading(proposal: MergeProposal): string {
     return i18next.t(`prompts:mergeProposal.${proposal.strategy}`, { branch: proposal.branch, into: proposal.into });
 }
 
+/* Keyed on the card alone, so the stack finds it whether it stands under the chat that asked or under the project. */
+export function launchApprovalPrompt(endpointId: string, approval: LaunchApproval): RuimtePrompt {
+    return {
+        id: launchApprovalPromptId(approval.requestId),
+        createdAt: approval.createdAt,
+        blocking: true,
+        asks: 'approval',
+        data: { kind: 'launch-approval', endpointId, approval }
+    };
+}
+
+export function launchApprovalHeading(approval: Pick<LaunchApproval, 'name'>): string {
+    return i18next.t('prompts:launchApproval.heading', { name: approval.name });
+}
+
 export function waitingPrompt(nodeId: string, since: number, request?: AgentRequest): RuimtePrompt {
     return {
         id: `waiting:${nodeId}${request ? `:${request.id}` : ''}`,
@@ -148,6 +192,7 @@ const RUIMTE_KINDS: ReadonlySet<unknown> = new Set<RuimtePromptData['kind']>([
     'project-proposal',
     'tunnel-proposal',
     'merge-proposal',
+    'launch-approval',
     'terminal-waiting'
 ]);
 
@@ -169,6 +214,9 @@ export function ruimtePayloadOf(subject: PromptSubject): unknown {
     }
     if (data.kind === 'project-proposal' || data.kind === 'tunnel-proposal' || data.kind === 'merge-proposal') {
         return data.proposal;
+    }
+    if (data.kind === 'launch-approval') {
+        return data.approval;
     }
     return data.request ? JSON.stringify(data.request) : data.since;
 }
@@ -193,7 +241,8 @@ export async function answerRuimtePrompt(
     secrets: SecretAnswers,
     proposals?: ProposalAnswers,
     tunnels?: TunnelProposalAnswers,
-    merges?: TunnelProposalAnswers
+    merges?: TunnelProposalAnswers,
+    launches: LaunchApprovalAnswers | undefined = launchAnswers
 ): Promise<void> {
     if (!isRuimtePrompt(prompt) || prompt.data.kind === 'terminal-waiting') {
         throw new Error(i18next.t('prompts:error.terminalOnly'));
@@ -210,6 +259,16 @@ export async function answerRuimtePrompt(
         } else if (answers !== undefined && confirmed) {
             // A refusal of the machine, Cloudflare or git throws its own sentence, which the card shows.
             accepted = await answers.confirm(endpointId, proposal.proposalId);
+        }
+    } else if (data.kind === 'launch-approval') {
+        const { endpointId, approval } = data;
+        if (launches !== undefined && declined) {
+            accepted = await launches.decline(endpointId, approval.requestId);
+        } else if (launches !== undefined && confirmed) {
+            // A launch that changed since the card asked throws the machine's sentence, which the card shows.
+            accepted = await launches.approve(endpointId, approval);
+        } else if (launches !== undefined && action.kind === 'choose' && action.choiceId === LAUNCH_APPROVE_SOURCE) {
+            accepted = await launches.approve(endpointId, approval, oneSourceOf(approval.held) ?? undefined);
         }
     } else if (data.kind === 'project-proposal') {
         // Review opens the dialog from the card itself; only a no reaches the machine from here.

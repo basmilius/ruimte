@@ -44,6 +44,7 @@ import { formatNodeSize, makeDefaultSize } from '@/canvas/default-size';
 import { deleteSelectionAsking } from '@/canvas/delete-selection';
 import { MoveToSubmenu } from '@/canvas/MoveToSubmenu';
 import { useUnstartedTask } from '@/canvas/remote-wait';
+import { CaptureMenuItems } from '@/capture/CaptureMenuItems';
 import { useShownChatOfNode } from '@/chat/focused-chat';
 import { ForkMenuItem } from '@/chat/ForkMenuItem';
 import { useOffersFork } from '@/chat/use-offers-fork';
@@ -404,6 +405,8 @@ function NodeMenuContent({ id, viewId: targetViewId, node, onRename, snooze, cre
                     )}
                 </ContextMenu.Popup>
             </ContextMenu.SubmenuRoot>
+            {/* A group is a frame under nodes that are not in it, and a folded node only a header. */}
+            {viewId !== null && node.kind !== 'group' && node.collapsed !== true && <CaptureMenuItems aim={{ kind: 'node', viewId, nodeId: id }} />}
             {movable === true && <MoveToSubmenu clickedId={id} />}
             {(node.kind === 'terminal' || node.kind === 'chat') && <BringBackItem node={node} />}
             {waitingTask !== null && (

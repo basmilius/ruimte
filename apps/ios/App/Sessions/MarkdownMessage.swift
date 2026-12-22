@@ -4,12 +4,33 @@ import Observation
 import SwiftUI
 import UIKit
 
+/// The blocks of finished messages parsed so far. A row scrolled out of view and back is built anew; with these it
+/// lays out at its final height in one pass, instead of growing from the plain text once a new parse is done.
+@MainActor private enum MarkdownParsedMessages {
+    private static var blocks: [String: [MarkdownBlock]] = [:]
+    private static var order: [String] = []
+
+    static func blocks(for text: String) -> [MarkdownBlock]? { blocks[text] }
+
+    static func remember(_ parsed: [MarkdownBlock], for text: String) {
+        guard blocks.updateValue(parsed, forKey: text) == nil else { return }
+        order.append(text)
+        while order.count > 200 { blocks.removeValue(forKey: order.removeFirst()) }
+    }
+}
+
 struct MarkdownMessage: View {
     let text: String
     var streaming = false
-    @State private var blocks: [MarkdownBlock] = []
+    @State private var blocks: [MarkdownBlock]
     @State private var parser = MarkdownBlockCache()
     @Environment(\.markdownReferences) private var inheritedReferences
+
+    init(text: String, streaming: Bool = false) {
+        self.text = text
+        self.streaming = streaming
+        _blocks = State(initialValue: MarkdownParsedMessages.blocks(for: text) ?? [])
+    }
 
     var body: some View {
         let references = MarkdownInline.references(text)
@@ -20,9 +41,14 @@ struct MarkdownMessage: View {
         .lineSpacing(4).textSelection(.enabled)
         .environment(\.markdownReferences, references.isEmpty ? inheritedReferences : references)
         .task(id: text) {
+            if let known = MarkdownParsedMessages.blocks(for: text) {
+                if blocks != known { blocks = known }
+                return
+            }
             let parsed = await parser.parse(text)
             guard !Task.isCancelled else { return }
             blocks = parsed
+            if !streaming { MarkdownParsedMessages.remember(parsed, for: text) }
         }
     }
 }
@@ -76,6 +102,7 @@ private struct MarkdownBlockView: View {
             VStack(alignment: .leading, spacing: 8) { MarkdownBlocksView(blocks: block.children, streaming: streaming) }
                 .environment(\.markdownTableBleed, 0)
                 .environment(\.chatReplySource, nil)
+                .environment(\.chatAttachmentLabels, nil)
                 .foregroundStyle(MobileStyle.muted).padding(.leading, 14)
                 .overlay(alignment: .leading) { Rectangle().fill(MobileStyle.border).frame(width: 3) }
         case .list:

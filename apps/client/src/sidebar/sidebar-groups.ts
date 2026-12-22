@@ -1,8 +1,9 @@
 import { useChats } from '@adecore/agents-react/state';
-import type { AgentStatus } from '@ruimte/contracts';
+import type { AgentStatus, ProjectSidebarView } from '@ruimte/contracts';
 import { useEffect, useMemo } from 'react';
 import { useCardWaits } from '@/attention/card-waits';
-import { sidebarWaitingCount, useWaitingCount } from '@/state/attention';
+import { isUnseen, sidebarWaitingCount, useAttention, useWaitingCount } from '@/state/attention';
+import { childWaitOf } from '@/state/delegation';
 import { useEndpoints } from '@/state/endpoints';
 import { listedEndpoints } from '@/state/local-machine';
 import { activityOf, useNodeActivity } from '@/state/node-activity';
@@ -10,11 +11,14 @@ import { useProject } from '@/state/project';
 import { useProjectList } from '@/state/project-list';
 import { useSessions } from '@/state/sessions';
 import { snoozeOf, useSnoozes } from '@/state/snooze';
+import { useTasks } from '@/state/tasks';
 import { useWaitingSince, waitDetailsOf } from '@/state/waiting';
 import { machineTransport } from '@/transport/index';
 import { placeSeparators, sidebarProjectKey, useSidebarMachines, useSidebarProjects, type SeparatorPlaces } from '../project/sidebar-projects';
-import { heaviestStatus, type SidebarGroup, type SidebarNode, type SidebarProject } from '../surface/sidebar-rows';
+import { withChats, type SidebarGroup, type SidebarNode, type SidebarProject } from '../surface/sidebar-rows';
 import { sidebarSelection } from './sidebar-selection';
+
+type ListedNode = ProjectSidebarView['nodes'][number];
 
 export function useSidebarGroups(enabled: boolean, active: SidebarProject, expandedIds: ReadonlySet<string>) {
     const endpoints = useEndpoints((state) => state.endpoints);
@@ -35,8 +39,10 @@ export function useSidebarGroups(enabled: boolean, active: SidebarProject, expan
     const activities = useNodeActivity((state) => state.byKey);
     const activeWaiting = useWaitingCount();
     const sessions = useSessions((state) => state.byKey);
-    const chats = useChats((state) => state.statusByKey);
+    const chats = useChats((state) => state.activityByKey);
+    const tasks = useTasks((state) => state.byEndpoint);
     const waitingSince = useWaitingSince((state) => state.byKey);
+    const unseen = useAttention((state) => state.unseen);
     const cardWaits = useCardWaits();
     // Kept by hand: an effect depends on it.
     const result = useMemo(() => {
@@ -71,18 +77,38 @@ export function useSidebarGroups(enabled: boolean, active: SidebarProject, expan
                         : (snapshot?.state ?? 'loading');
                 const statusOf = (kind: string, id: string, stored: AgentStatus | null | undefined): AgentStatus | null =>
                     state === 'ready' ? (snapshot?.statuses[`${kind}:${id}`] ?? stored ?? null) : null;
-                const node = ({ chats: later, ...value }: NonNullable<typeof views>[number]['nodes'][number]): SidebarNode => ({
-                    ...value,
-                    draft: false,
-                    // The wire names no later chat of a design, so its one row speaks for all of them.
-                    status: heaviestStatus([
-                        { status: statusOf(value.kind, value.id, value.status) },
-                        ...(later ?? []).map((id) => ({ status: statusOf(value.kind, id, null) }))
-                    ]),
-                    snoozedUntil: snoozeOf(snoozes, endpoint.id, value.id),
-                    activity: activityOf(activities, endpoint.id, value.id),
-                    wait: waitDetailsOf(value, sessions, chats, waitingSince, endpoint.id, cardWaits)
-                });
+                // What a machine holds unread may be a wait, and the row says that itself.
+                const endedUnseen = (id: string, status: AgentStatus | null): boolean =>
+                    status !== 'running' && status !== 'needs-you' && isUnseen(unseen, endpoint.id, id);
+                const asRow = (value: Omit<ListedNode, 'chats'>): SidebarNode => {
+                    const status = statusOf(value.kind, value.id, value.status);
+
+                    return {
+                        ...value,
+                        draft: false,
+                        status,
+                        finished: endedUnseen(value.id, status),
+                        snoozedUntil: snoozeOf(snoozes, endpoint.id, value.id),
+                        activity: activityOf(activities, endpoint.id, value.id),
+                        wait: waitDetailsOf(value, sessions, chats, waitingSince, endpoint.id, cardWaits),
+                        childWait: state === 'ready' ? childWaitOf(value.id, tasks[endpoint.id], sessions, chats, endpoint.id) : null
+                    };
+                };
+
+                const node = ({ chats: later = [], ...value }: ListedNode): SidebarNode => {
+                    const own = asRow(value);
+
+                    if (later.length === 0) {
+                        return own;
+                    }
+
+                    return withChats(own, [
+                        { ...own, chatOf: value.id },
+                        // The wire sends only the ids of later chats, so each goes by the title of its design.
+                        ...later.map((id) => ({ ...asRow({ id, title: value.title, kind: value.kind, provider: null }), chatOf: value.id }))
+                    ]);
+                };
+
                 if (state === 'error' && snapshot?.state === 'ready') {
                     incomplete.push({ label: `${summary.name} · ${endpoint.label}`, state });
                 }
@@ -104,7 +130,7 @@ export function useSidebarGroups(enabled: boolean, active: SidebarProject, expan
                             ? 0
                             : isActive
                               ? activeWaiting
-                              : sidebarWaitingCount([...(views ?? []), ...drawn], snapshot?.statuses ?? {}, endpoint.id, snoozes),
+                              : sidebarWaitingCount([...(views ?? []), ...drawn], snapshot?.statuses ?? {}, { tasks, sessions, chats }, endpoint.id, snoozes),
                     expandedIds: isActive ? expandedIds : new Set(expandedViews[key] ?? []),
                     project: isActive
                         ? {
@@ -165,7 +191,9 @@ export function useSidebarGroups(enabled: boolean, active: SidebarProject, expan
         activities,
         sessions,
         chats,
+        tasks,
         waitingSince,
+        unseen,
         cardWaits
     ]);
     useEffect(() => {

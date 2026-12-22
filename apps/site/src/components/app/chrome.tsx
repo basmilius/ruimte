@@ -20,6 +20,7 @@ import {
     Search,
     Settings,
     TabletSmartphone,
+    Video,
     Laptop,
     X,
     type LucideIcon
@@ -215,15 +216,19 @@ function RailSeparator() {
 }
 
 /**
- * `shell/ShellRail.tsx`: search, the launches, the panels and Routines, and at the foot Usage and Settings.
- * An extension's panel gets a toggle in a group of its own, after Routines (`PanelControls.tsx`).
+ * `shell/ShellRail.tsx`: search, the launches, the panels and Routines, and at the foot the capture button,
+ * Usage and Settings. An extension's panel gets a toggle in a group of its own, after Routines
+ * (`PanelControls.tsx`). `capture` is the capture button while its picker is open (`open`) or while a view
+ * or node is recorded (the time, under a red dot, `capture/CaptureButton.tsx`).
  */
 export function Rail({
     panel,
-    extension
+    extension,
+    capture
 }: {
     readonly panel?: RailPanel;
     readonly extension?: { readonly icon: LucideIcon; readonly open: boolean; readonly badge?: string };
+    readonly capture?: 'open' | { readonly time: string };
 }) {
     // `.ade-workspace[data-side-panel] > .ade-workspace-rail`: an open panel gets a line between it and the rail.
     const panelOpen = panel !== undefined || extension?.open === true;
@@ -258,6 +263,15 @@ export function Rail({
                 </>
             )}
             <span className="grow" />
+            {typeof capture === 'object' ? (
+                <span className="flex w-10 shrink-0 flex-col items-center gap-0.5 rounded-md py-1 text-xs text-text">
+                    <span className="size-2 rounded-full bg-status-error" />
+                    <span className="tabular-nums">{capture.time}</span>
+                </span>
+            ) : (
+                <IconButton icon={Video} active={capture === 'open'} />
+            )}
+            <RailSeparator />
             <IconButton icon={ChartNoAxesColumn} />
             <IconButton icon={Settings} />
         </nav>
@@ -266,6 +280,18 @@ export function Rail({
 
 /** A surface that floats over a view: the dock, a toast. */
 export const FLOAT = 'border border-border bg-[color-mix(in_srgb,var(--surface-raised)_88%,transparent)] shadow-float backdrop-blur-[14px]';
+
+/** Zoom out, the zoom level, zoom in and fit, as the dock and a drawing view's toolbar show them. */
+export function ZoomControls() {
+    return (
+        <span className="inline-flex items-center gap-px">
+            <IconButton icon={Minus} />
+            <span className="flex h-8 min-w-14 items-center justify-center rounded-lg px-1 text-[13px] text-text-muted tabular-nums">100%</span>
+            <IconButton icon={Plus} />
+            <IconButton icon={Maximize} />
+        </span>
+    );
+}
 
 /** The dock of a canvas view: what waits and works, add, zoom and lock. */
 export function Dock({ waiting = 0, working = 0, finished = 0 }: { readonly waiting?: number; readonly working?: number; readonly finished?: number }) {
@@ -299,12 +325,7 @@ export function Dock({ waiting = 0, working = 0, finished = 0 }: { readonly wait
             )}
             <IconButton icon={Plus} />
             <Separator />
-            <span className="inline-flex items-center gap-px">
-                <IconButton icon={Minus} />
-                <span className="flex h-8 min-w-14 items-center justify-center rounded-lg px-1 text-[13px] text-text-muted tabular-nums">100%</span>
-                <IconButton icon={Plus} />
-                <IconButton icon={Maximize} />
-            </span>
+            <ZoomControls />
             <Separator />
             <span className="inline-flex items-center gap-px">
                 <IconButton icon={LockOpen} />

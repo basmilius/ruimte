@@ -80,6 +80,7 @@ var EXTENSION_SLOT_NAMES = [
   "lineMenu",
   "viewToolbar",
   "viewMenu",
+  "exportMenu",
   "panelHeader",
   "commandPalette",
   "projectMenu",
@@ -130,13 +131,13 @@ var EXTENSION_UI_NAMES = [
   "Spinner",
   "Switch",
   "TextArea",
+  "ThemeScope",
   "Tooltip",
   "SettingsRow",
   "SettingsSection"
 ];
 
 // packages/contracts/src/extension-client.ts
-var EXTENSION_FILE_MAX_BYTES = 8 * 1024 * 1024;
 var EXTENSION_NODE_DATA_MAX_BYTES = 256 * 1024;
 function nodeDataProblem(data) {
   const json = JSON.stringify(data) ?? "";
@@ -159,23 +160,9 @@ function extensionActionCall(action) {
   const dot = action.indexOf(".");
   return `${MACHINE_AREAS[action.slice(0, dot)] ?? action.slice(0, dot)}${action.slice(dot)}`;
 }
-var EXTENSION_PICK_MAX_BYTES = 32 * 1024 * 1024;
 function fileExtensionsProblem(call, extensions) {
   const named = (each) => typeof each === "string" && each !== "" && !each.startsWith(".") && !/[\\/]/.test(each);
   return Array.isArray(extensions) && extensions.every(named) ? null : `${call} takes extensions without the dot, such as ts or md`;
-}
-function isCopyContent(content) {
-  if (typeof content !== "object" || content === null) {
-    return false;
-  }
-  const { text, html, png } = content;
-  if (text !== undefined && typeof text !== "string" || html !== undefined && typeof html !== "string") {
-    return false;
-  }
-  if (png !== undefined && !(png instanceof Uint8Array)) {
-    return false;
-  }
-  return text !== undefined || html !== undefined || png !== undefined;
 }
 var ID_ON_THE_WIRE = ["launch", "routine", "artifact"];
 function idFieldsOf(action) {
@@ -238,7 +225,7 @@ function extensionActionOutputToWire(action, output) {
     return output;
   }
   if (action === "launch.list") {
-    return withEachLaunch(output, (launch) => withMembers(launch, (each) => typeof each === "object" && each !== null && ("id" in each) ? each.id : each));
+    return withEachLaunch(output, (launch) => withMembers(launch, (each) => typeof each === "object" && each !== null && "id" in each ? each.id : each));
   }
   if (!("png" in output) || !(output.png instanceof Uint8Array)) {
     return output;
@@ -252,7 +239,6 @@ function extensionActionOutputToWire(action, output) {
 var EXTENSION_CLIENT_PERMISSIONS = {
   "files.readText": "files.read",
   "files.readBytes": "files.read",
-  "render.file": "files.read",
   "files.write": "files.write",
   "files.writeBytes": "files.write",
   "files.list": "files.read",
@@ -292,6 +278,7 @@ var EXTENSION_CLIENT_PERMISSIONS = {
   useChat: "chats.read",
   useUsageLimits: "usage.read",
   Chat: "agents.start",
+  FileDocument: "files.read",
   ...Object.fromEntries(Object.entries(EXTENSION_ACTIONS).map(([action, permission]) => [extensionActionCall(action), permission]))
 };
 var EXTENSION_CLIENT_EVENT_PERMISSIONS = {
@@ -305,6 +292,10 @@ var EXTENSION_CALLS_WITHOUT_PERMISSION = [
   "host.busy",
   "host.notify",
   "host.pickFolder",
+  "host.saveFile",
+  "host.pickFile",
+  "host.render",
+  "host.print",
   "host.openSettings",
   "host.confirm",
   "host.prompt",
@@ -313,7 +304,6 @@ var EXTENSION_CALLS_WITHOUT_PERMISSION = [
   "host.copy",
   "host.saveFile",
   "host.pickFile",
-  "render.component",
   "files.open",
   "views.open",
   "views.focus",
@@ -361,6 +351,25 @@ function unwrapExtensionResult(result) {
   }
   throw Object.assign(new Error(result.error.message), { code: result.error.code });
 }
+function isUint8Array(value) {
+  return Object.prototype.toString.call(value) === "[object Uint8Array]";
+}
+function writeBytesProblem(bytes, options) {
+  if (!isUint8Array(bytes)) {
+    return "files.writeBytes: bytes must be a Uint8Array";
+  }
+  if (options === undefined) {
+    return null;
+  }
+  if (typeof options !== "object" || options === null) {
+    return "files.writeBytes: options must be an object";
+  }
+  const { replace, version } = options;
+  if (replace !== undefined && typeof replace !== "boolean") {
+    return "files.writeBytes: replace must be a boolean";
+  }
+  return version === undefined || typeof version === "string" && version !== "" ? null : "files.writeBytes: version is one a read answered";
+}
 function missingPermissionMessage(extension, permission) {
   return `${extension} did not ask for the permission ${permission} in its manifest`;
 }
@@ -384,6 +393,17 @@ function splitPath(path, separator) {
     parts: path.slice(drive === undefined ? 0 : 2).split(/[\\/]/).filter((part) => part !== "" && part !== ".")
   };
 }
+function withoutParents({ root, parts }) {
+  const kept = [];
+  for (const part of parts) {
+    if (part === "..") {
+      kept.pop();
+    } else {
+      kept.push(part);
+    }
+  }
+  return { root, parts: kept };
+}
 function joinedPath({ root, parts }, separator) {
   return `${root}${parts.join(separator)}`;
 }
@@ -392,15 +412,293 @@ function extensionProjectPath(folder, path) {
   const separator = windows ? "\\" : "/";
   const absolute = path.startsWith("/") || path.startsWith("\\") || WINDOWS_ABSOLUTE.test(path);
   const inFolder = splitPath(folder, separator);
-  const named = absolute ? splitPath(path, separator) : { root: inFolder.root, parts: [...inFolder.parts, ...splitPath(path, separator).parts] };
+  const named = withoutParents(absolute ? splitPath(path, separator) : { root: inFolder.root, parts: [...inFolder.parts, ...splitPath(path, separator).parts] });
   const root = joinedPath(inFolder, separator);
   const joined = joinedPath(named, separator);
   const same = (text) => windows ? text.toLowerCase() : text;
   const within = same(root.endsWith(separator) ? root : `${root}${separator}`);
-  if (named.parts.includes("..") || same(joined) !== same(root) && !same(joined).startsWith(within)) {
+  if (same(joined) !== same(root) && !same(joined).startsWith(within)) {
     return null;
   }
   return joined;
+}
+var EXTENSION_FILE_MAX_BYTES = 32 * 1024 * 1024;
+var EXTENSION_TEXT_MAX_BYTES = 2 * 1024 * 1024;
+var SAVE_FILE_NAME_MAX_BYTES = 200;
+function fileTooLargeMessage(name) {
+  return `${name} is larger than ${EXTENSION_FILE_MAX_BYTES / 1024 / 1024} MiB`;
+}
+function assertShape(problem) {
+  if (problem !== null) {
+    throw new TypeError(problem);
+  }
+}
+var FILE_NAME_BYTES = new TextEncoder;
+var PICK_EXTENSIONS_MAX = 16;
+var PICK_EXTENSION = /^[a-z0-9]{1,10}$/i;
+var MIME = /^[a-z0-9][a-z0-9!#$&^_.+-]*\/[a-z0-9][a-z0-9!#$&^_.+-]*$/i;
+function saveFileProblem(file, isOwnToast = () => false) {
+  const { name, bytes, mime, announce } = typeof file === "object" && file !== null ? file : {};
+  if (typeof name !== "string" || name.trim() === "" || name === "." || name === ".." || /[/\\\0]/.test(name)) {
+    return "saveFile: name is a file name, not a path";
+  }
+  if (FILE_NAME_BYTES.encode(name).length > SAVE_FILE_NAME_MAX_BYTES) {
+    return `saveFile: name is at most ${SAVE_FILE_NAME_MAX_BYTES} bytes in UTF-8`;
+  }
+  if (!(bytes instanceof Uint8Array)) {
+    return "saveFile: bytes is a Uint8Array";
+  }
+  if (typeof mime !== "string" || !MIME.test(mime)) {
+    return "saveFile: mime is a MIME type, such as application/pdf";
+  }
+  if (announce !== undefined && !isOwnToast(announce)) {
+    return "saveFile: announce is the toast host.busy gave this extension";
+  }
+  return null;
+}
+function pickFileProblem(options) {
+  if (options === undefined) {
+    return null;
+  }
+  const extensions = typeof options === "object" && options !== null ? options.extensions : null;
+  if (extensions === undefined) {
+    return null;
+  }
+  const problem = fileExtensionsProblem("host.pickFile", extensions);
+  if (problem !== null) {
+    return problem;
+  }
+  return extensions.length <= PICK_EXTENSIONS_MAX && extensions.every((extension) => PICK_EXTENSION.test(extension)) ? null : `host.pickFile takes at most ${PICK_EXTENSIONS_MAX} extensions of a few letters or digits, such as md`;
+}
+var EXTENSION_COPY_FORMATS = ["text", "html", "png"];
+var EXTENSION_IMAGE_MAX_PIXELS = 32 * 1000 * 1000;
+var PNG_SIGNATURE = [137, 80, 78, 71, 13, 10, 26, 10];
+function pngSize(bytes) {
+  if (bytes.length < 33 || PNG_SIGNATURE.some((byte, index) => bytes[index] !== byte)) {
+    return null;
+  }
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const type = String.fromCharCode(bytes[12], bytes[13], bytes[14], bytes[15]);
+  if (view.getUint32(8) !== 13 || type !== "IHDR") {
+    return null;
+  }
+  const width = view.getUint32(16);
+  const height = view.getUint32(20);
+  return width > 0 && height > 0 ? { width, height } : null;
+}
+function copyContentProblem(content) {
+  if (typeof content !== "object" || content === null || Array.isArray(content)) {
+    return "copy: content is a string or an object with text, html or png";
+  }
+  const { text, html, png } = content;
+  if (Object.values(content).every((value) => value === undefined)) {
+    return "copy: content has text, html or png";
+  }
+  if (text !== undefined && typeof text !== "string") {
+    return "copy: text must be a string";
+  }
+  if (html !== undefined && typeof html !== "string") {
+    return "copy: html must be a string";
+  }
+  if (png !== undefined && (!isUint8Array(png) || pngSize(png) === null)) {
+    return "copy: png must be the bytes of a PNG image as a Uint8Array";
+  }
+  return null;
+}
+function copyContentRefusal(content) {
+  const unknown = Object.keys(content).filter((key) => !EXTENSION_COPY_FORMATS.includes(key) && content[key] !== undefined);
+  if (unknown.length > 0) {
+    return { code: "unavailable", message: `This Ruimte cannot copy ${unknown.join(", ")}` };
+  }
+  const { text, html, png } = content;
+  const encoder = new TextEncoder;
+  for (const [format, value] of [
+    ["text", text],
+    ["html", html]
+  ]) {
+    if (value !== undefined && value.length * 3 > EXTENSION_FILE_MAX_BYTES && encoder.encode(value).byteLength > EXTENSION_FILE_MAX_BYTES) {
+      return { code: "limit", message: `The ${format} to copy is larger than ${EXTENSION_FILE_MAX_BYTES / 1024 / 1024} MiB` };
+    }
+  }
+  if (png !== undefined) {
+    if (png.length > EXTENSION_FILE_MAX_BYTES) {
+      return { code: "limit", message: `The png to copy is larger than ${EXTENSION_FILE_MAX_BYTES / 1024 / 1024} MiB` };
+    }
+    const size = pngSize(png);
+    if (size !== null && size.width * size.height > EXTENSION_IMAGE_MAX_PIXELS) {
+      return { code: "limit", message: `The png to copy is ${size.width} by ${size.height}, more than ${EXTENSION_IMAGE_MAX_PIXELS} pixels` };
+    }
+  }
+  return null;
+}
+var RENDER_PAPER_SIZES = ["A4", "A3", "Letter", "Legal"];
+var RENDER_ORIENTATIONS = ["portrait", "landscape"];
+var RENDER_MARGINS = ["default", "none"];
+var RENDER_FORMATS = ["pdf", "png", "svg", "html"];
+var RENDER_THEMES = ["light", "dark"];
+var RENDER_TARGET_KEYS = ["file", "component", "html", "node", "nodes", "view"];
+var RENDER_MAX_NODES = 500;
+var RENDER_PNG_MAX_WIDTH = 8192;
+var RENDER_PNG_MIN_SCALE = 0.5;
+var RENDER_PNG_MAX_SCALE = 4;
+var RENDER_KINDS = {
+  file: { formats: ["pdf", "png", "html"], permissions: ["files.read"] },
+  note: { formats: ["pdf", "png", "html"], permissions: ["files.read"] },
+  drawing: { formats: ["png", "svg"], permissions: [] },
+  diagram: { formats: ["png", "svg"], permissions: [] },
+  chat: { formats: ["pdf", "png", "html"], permissions: ["chats.read", "files.read"] },
+  canvas: { formats: ["png", "svg"], permissions: [] }
+};
+var RENDER_VECTOR_KINDS = ["drawing", "diagram", "group"];
+var DIRECT_RENDER_FORMATS = ["pdf", "png", "html"];
+function renderKindOf(kind) {
+  return Object.hasOwn(RENDER_KINDS, kind) ? RENDER_KINDS[kind] ?? null : null;
+}
+function isRenderFormat(format) {
+  return RENDER_FORMATS.includes(format);
+}
+function oneOf(value, allowed) {
+  return value === undefined || allowed.includes(value);
+}
+function renderProblem(target, options) {
+  const wrong = renderTargetProblem(target, "render");
+  if (wrong !== null) {
+    return wrong;
+  }
+  if (typeof options !== "object" || options === null) {
+    return `render: options name a format, one of ${RENDER_FORMATS.join(", ")}`;
+  }
+  const { format, page, width, scale, signal } = options;
+  if (typeof format !== "string" || format === "") {
+    return `render: format is one of ${RENDER_FORMATS.join(", ")}`;
+  }
+  if (signal !== undefined && !(signal instanceof AbortSignal)) {
+    return "render: signal is an AbortSignal";
+  }
+  const known = isRenderFormat(format);
+  if (known && page !== undefined && format !== "pdf" && format !== "html") {
+    return "render: page is for a pdf or html";
+  }
+  if (known && (width !== undefined || scale !== undefined) && format !== "png") {
+    return "render: width and scale are for a png";
+  }
+  if (width !== undefined && (typeof width !== "number" || !Number.isInteger(width) || width < 1 || width > RENDER_PNG_MAX_WIDTH)) {
+    return `render: width is a whole number of pixels from 1 to ${RENDER_PNG_MAX_WIDTH}`;
+  }
+  if (scale !== undefined && (typeof scale !== "number" || !(scale >= RENDER_PNG_MIN_SCALE && scale <= RENDER_PNG_MAX_SCALE))) {
+    return `render: scale is a number from ${RENDER_PNG_MIN_SCALE} to ${RENDER_PNG_MAX_SCALE}`;
+  }
+  return renderLayoutProblem(options, "render");
+}
+function printProblem(target, options) {
+  const wrong = renderTargetProblem(target, "print");
+  if (wrong !== null) {
+    return wrong;
+  }
+  if (options === undefined) {
+    return null;
+  }
+  if (typeof options !== "object" || options === null) {
+    return "print: options must be an object";
+  }
+  return renderLayoutProblem(options, "print");
+}
+function renderTargetProblem(target, call) {
+  const named = typeof target === "object" && target !== null ? RENDER_TARGET_KEYS.filter((key) => key in target) : [];
+  if (named.length !== 1) {
+    return `${call}: target is one of { file }, { component }, { html }, { node }, { nodes } or { view }`;
+  }
+  const { file, component, props, html, node, view } = target;
+  if (named[0] === "file" && (typeof file !== "string" || file === "")) {
+    return `${call}: file is the path of a file of the project`;
+  }
+  if (named[0] === "component") {
+    const lazy = lazyComponentProblem({ component }, call);
+    if (lazy !== null) {
+      return lazy;
+    }
+    if (props !== undefined && (typeof props !== "object" || props === null)) {
+      return `${call}: props must be an object`;
+    }
+  }
+  if (named[0] === "html" && typeof html !== "string") {
+    return `${call}: html must be a string`;
+  }
+  if (named[0] === "nodes") {
+    const refs = target.nodes;
+    if (!Array.isArray(refs) || refs.length === 0 || refs.length > RENDER_MAX_NODES || refs.some((ref) => typeof ref !== "object" || ref === null || typeof ref.id !== "string" || ref.id === "")) {
+      return `${call}: nodes is a list of 1 to ${RENDER_MAX_NODES} NodeRefs, { id }`;
+    }
+    if (new Set(refs.map((ref) => ref.id)).size !== refs.length) {
+      return `${call}: nodes names each node once`;
+    }
+  }
+  for (const [key, ref] of [
+    ["node", node],
+    ["view", view]
+  ]) {
+    if (named[0] === key && (typeof ref !== "object" || ref === null || typeof ref.id !== "string" || ref.id === "")) {
+      return `${call}: ${key} is a ${key === "node" ? "NodeRef" : "ViewRef"}, { id }`;
+    }
+  }
+  return null;
+}
+function renderLayoutProblem(options, call) {
+  const { theme, page, css, title } = options;
+  if (!oneOf(theme, RENDER_THEMES)) {
+    return `${call}: theme is light or dark`;
+  }
+  if (page !== undefined) {
+    if (typeof page !== "object" || page === null) {
+      return `${call}: page must be an object`;
+    }
+    const { size, orientation, margins } = page;
+    if (!oneOf(size, RENDER_PAPER_SIZES)) {
+      return `${call}: page.size is one of ${RENDER_PAPER_SIZES.join(", ")}`;
+    }
+    if (!oneOf(orientation, RENDER_ORIENTATIONS)) {
+      return `${call}: page.orientation is one of ${RENDER_ORIENTATIONS.join(", ")}`;
+    }
+    if (!oneOf(margins, RENDER_MARGINS)) {
+      return `${call}: page.margins is one of ${RENDER_MARGINS.join(", ")}`;
+    }
+  }
+  if (css !== undefined && typeof css !== "string") {
+    return `${call}: css must be a string`;
+  }
+  if (title !== undefined && typeof title !== "string") {
+    return `${call}: title must be a string`;
+  }
+  return null;
+}
+function renderPermissions(target) {
+  if ("file" in target) {
+    return ["files.read"];
+  }
+  return "node" in target || "nodes" in target || "view" in target ? ["context.read"] : [];
+}
+function renderMemberPermissions(kinds) {
+  return [...new Set(kinds.flatMap((kind) => kind === "canvas" ? [] : renderKindOf(kind)?.permissions ?? []))];
+}
+function renderVectorProblem(kinds) {
+  const other = kinds.find((kind) => !RENDER_VECTOR_KINDS.includes(kind));
+  return other === undefined ? null : `A canvas renders to svg only while every node on it is a drawing, a diagram or a group, and this one holds a ${other}`;
+}
+function renderKindPermissions(kind) {
+  return renderKindOf(kind)?.permissions ?? null;
+}
+function renderUnavailable(kind, format) {
+  if (!isRenderFormat(format)) {
+    return `This Ruimte cannot render to ${format}`;
+  }
+  if (kind === null) {
+    return DIRECT_RENDER_FORMATS.includes(format) ? null : `Only a drawing or a diagram renders to ${format}`;
+  }
+  const renders = renderKindOf(kind);
+  if (renders === null) {
+    return `A ${kind} cannot be rendered`;
+  }
+  return renders.formats.includes(format) ? null : `A ${kind} cannot be rendered to ${format}`;
 }
 function wordsOver(english, own) {
   const merged = { ...english };
@@ -689,8 +987,8 @@ function findIn(container, text, preferred) {
 }
 function fieldIn(container, name) {
   const fields = [...container.querySelectorAll("input, textarea")];
-  const labelled = fields.find((field) => field.placeholder === name || field.name === name || field.getAttribute("aria-label") === name || field.id !== "" && textOf(container.querySelector(`label[for="${field.id}"]`) ?? document.createElement("i")) === name || field.closest("label") !== null && textOf(field.closest("label")).includes(name));
-  return labelled ?? null;
+  const labeled = fields.find((field) => field.placeholder === name || field.name === name || field.getAttribute("aria-label") === name || field.id !== "" && textOf(container.querySelector(`label[for="${field.id}"]`) ?? document.createElement("i")) === name || field.closest("label") !== null && textOf(field.closest("label")).includes(name));
+  return labeled ?? null;
 }
 async function settle(module, check, failure) {
   let last = null;
@@ -1022,7 +1320,7 @@ var NUMBER_FORMAT_RANGES = /* @__PURE__ */ (() => ({
   safeint: [Number.MIN_SAFE_INTEGER, Number.MAX_SAFE_INTEGER],
   int32: [-2147483648, 2147483647],
   uint32: [0, 4294967295],
-  float32: [-340282346638528860000000000000000000000, 340282346638528860000000000000000000000],
+  float32: [-3.4028234663852886e38, 3.4028234663852886e38],
   float64: [-Number.MAX_VALUE, Number.MAX_VALUE]
 }))();
 var BIGINT_FORMAT_RANGES = {
@@ -1272,6 +1570,7 @@ function own(inst, key, value, enumerable = true) {
 function hide(inst, key, value) {
   return own(inst, key, value, false);
 }
+// @__NO_SIDE_EFFECTS__
 function derived(computes, table) {
   for (const key in computes) {
     const compute = computes[key];
@@ -1393,6 +1692,7 @@ function newError(Definition) {
   }
   return new Definition;
 }
+// @__NO_SIDE_EFFECTS__
 function $constructor(name, initializer, proto, params) {
   const zodProto = {};
   function Internals(def) {
@@ -4375,9 +4675,11 @@ function snapshotChecks(def) {
     def.checks = [...def.checks];
   return def;
 }
+// @__NO_SIDE_EFFECTS__
 function _string(Class, params) {
   return new Class(snapshotChecks({ type: "string", ...normalizeParams(params) }));
 }
+// @__NO_SIDE_EFFECTS__
 function _email(Class, params) {
   return new Class({
     type: "string",
@@ -4387,6 +4689,7 @@ function _email(Class, params) {
     ...normalizeParams(params)
   });
 }
+// @__NO_SIDE_EFFECTS__
 function _guid(Class, params) {
   return new Class({
     type: "string",
@@ -4396,6 +4699,7 @@ function _guid(Class, params) {
     ...normalizeParams(params)
   });
 }
+// @__NO_SIDE_EFFECTS__
 function _uuid(Class, params) {
   return new Class({
     type: "string",
@@ -4405,6 +4709,7 @@ function _uuid(Class, params) {
     ...normalizeParams(params)
   });
 }
+// @__NO_SIDE_EFFECTS__
 function _uuidv4(Class, params) {
   return new Class({
     type: "string",
@@ -4415,6 +4720,7 @@ function _uuidv4(Class, params) {
     ...normalizeParams(params)
   });
 }
+// @__NO_SIDE_EFFECTS__
 function _uuidv6(Class, params) {
   return new Class({
     type: "string",
@@ -4425,6 +4731,7 @@ function _uuidv6(Class, params) {
     ...normalizeParams(params)
   });
 }
+// @__NO_SIDE_EFFECTS__
 function _uuidv7(Class, params) {
   return new Class({
     type: "string",
@@ -4435,6 +4742,7 @@ function _uuidv7(Class, params) {
     ...normalizeParams(params)
   });
 }
+// @__NO_SIDE_EFFECTS__
 function _url(Class, params) {
   return new Class({
     type: "string",
@@ -4444,6 +4752,7 @@ function _url(Class, params) {
     ...normalizeParams(params)
   });
 }
+// @__NO_SIDE_EFFECTS__
 function _emoji2(Class, params) {
   return new Class({
     type: "string",
@@ -4453,6 +4762,7 @@ function _emoji2(Class, params) {
     ...normalizeParams(params)
   });
 }
+// @__NO_SIDE_EFFECTS__
 function _nanoid(Class, params) {
   return new Class({
     type: "string",
@@ -4462,6 +4772,7 @@ function _nanoid(Class, params) {
     ...normalizeParams(params)
   });
 }
+// @__NO_SIDE_EFFECTS__
 function _cuid(Class, params) {
   return new Class({
     type: "string",
@@ -4471,6 +4782,7 @@ function _cuid(Class, params) {
     ...normalizeParams(params)
   });
 }
+// @__NO_SIDE_EFFECTS__
 function _cuid2(Class, params) {
   return new Class({
     type: "string",
@@ -4480,6 +4792,7 @@ function _cuid2(Class, params) {
     ...normalizeParams(params)
   });
 }
+// @__NO_SIDE_EFFECTS__
 function _ulid(Class, params) {
   return new Class({
     type: "string",
@@ -4489,6 +4802,7 @@ function _ulid(Class, params) {
     ...normalizeParams(params)
   });
 }
+// @__NO_SIDE_EFFECTS__
 function _xid(Class, params) {
   return new Class({
     type: "string",
@@ -4498,6 +4812,7 @@ function _xid(Class, params) {
     ...normalizeParams(params)
   });
 }
+// @__NO_SIDE_EFFECTS__
 function _ksuid(Class, params) {
   return new Class({
     type: "string",
@@ -4507,6 +4822,7 @@ function _ksuid(Class, params) {
     ...normalizeParams(params)
   });
 }
+// @__NO_SIDE_EFFECTS__
 function _ipv4(Class, params) {
   return new Class({
     type: "string",
@@ -4516,6 +4832,7 @@ function _ipv4(Class, params) {
     ...normalizeParams(params)
   });
 }
+// @__NO_SIDE_EFFECTS__
 function _ipv6(Class, params) {
   return new Class({
     type: "string",
@@ -4525,6 +4842,7 @@ function _ipv6(Class, params) {
     ...normalizeParams(params)
   });
 }
+// @__NO_SIDE_EFFECTS__
 function _cidrv4(Class, params) {
   return new Class({
     type: "string",
@@ -4534,6 +4852,7 @@ function _cidrv4(Class, params) {
     ...normalizeParams(params)
   });
 }
+// @__NO_SIDE_EFFECTS__
 function _cidrv6(Class, params) {
   return new Class({
     type: "string",
@@ -4543,6 +4862,7 @@ function _cidrv6(Class, params) {
     ...normalizeParams(params)
   });
 }
+// @__NO_SIDE_EFFECTS__
 function _base64(Class, params) {
   return new Class({
     type: "string",
@@ -4552,6 +4872,7 @@ function _base64(Class, params) {
     ...normalizeParams(params)
   });
 }
+// @__NO_SIDE_EFFECTS__
 function _base64url(Class, params) {
   return new Class({
     type: "string",
@@ -4561,6 +4882,7 @@ function _base64url(Class, params) {
     ...normalizeParams(params)
   });
 }
+// @__NO_SIDE_EFFECTS__
 function _e164(Class, params) {
   return new Class({
     type: "string",
@@ -4570,6 +4892,7 @@ function _e164(Class, params) {
     ...normalizeParams(params)
   });
 }
+// @__NO_SIDE_EFFECTS__
 function _jwt(Class, params) {
   return new Class({
     type: "string",
@@ -4579,6 +4902,7 @@ function _jwt(Class, params) {
     ...normalizeParams(params)
   });
 }
+// @__NO_SIDE_EFFECTS__
 function _isoDateTime(Class, params) {
   return new Class({
     type: "string",
@@ -4590,6 +4914,7 @@ function _isoDateTime(Class, params) {
     ...normalizeParams(params)
   });
 }
+// @__NO_SIDE_EFFECTS__
 function _isoDate(Class, params) {
   return new Class({
     type: "string",
@@ -4598,6 +4923,7 @@ function _isoDate(Class, params) {
     ...normalizeParams(params)
   });
 }
+// @__NO_SIDE_EFFECTS__
 function _isoTime(Class, params) {
   return new Class({
     type: "string",
@@ -4607,6 +4933,7 @@ function _isoTime(Class, params) {
     ...normalizeParams(params)
   });
 }
+// @__NO_SIDE_EFFECTS__
 function _isoDuration(Class, params) {
   return new Class({
     type: "string",
@@ -4615,9 +4942,11 @@ function _isoDuration(Class, params) {
     ...normalizeParams(params)
   });
 }
+// @__NO_SIDE_EFFECTS__
 function _number(Class, params) {
   return new Class(snapshotChecks({ type: "number", checks: [], ...normalizeParams(params) }));
 }
+// @__NO_SIDE_EFFECTS__
 function _int(Class, params) {
   return new Class({
     type: "number",
@@ -4627,23 +4956,27 @@ function _int(Class, params) {
     ...normalizeParams(params)
   });
 }
+// @__NO_SIDE_EFFECTS__
 function _boolean(Class, params) {
   return new Class({
     type: "boolean",
     ...normalizeParams(params)
   });
 }
+// @__NO_SIDE_EFFECTS__
 function _unknown(Class) {
   return new Class({
     type: "unknown"
   });
 }
+// @__NO_SIDE_EFFECTS__
 function _never(Class, params) {
   return new Class({
     type: "never",
     ...normalizeParams(params)
   });
 }
+// @__NO_SIDE_EFFECTS__
 function _lt(value, params) {
   return new $ZodCheckLessThan({
     check: "less_than",
@@ -4652,6 +4985,7 @@ function _lt(value, params) {
     inclusive: false
   });
 }
+// @__NO_SIDE_EFFECTS__
 function _lte(value, params) {
   return new $ZodCheckLessThan({
     check: "less_than",
@@ -4660,6 +4994,7 @@ function _lte(value, params) {
     inclusive: true
   });
 }
+// @__NO_SIDE_EFFECTS__
 function _gt(value, params) {
   return new $ZodCheckGreaterThan({
     check: "greater_than",
@@ -4668,6 +5003,7 @@ function _gt(value, params) {
     inclusive: false
   });
 }
+// @__NO_SIDE_EFFECTS__
 function _gte(value, params) {
   return new $ZodCheckGreaterThan({
     check: "greater_than",
@@ -4676,6 +5012,7 @@ function _gte(value, params) {
     inclusive: true
   });
 }
+// @__NO_SIDE_EFFECTS__
 function _multipleOf(value, params) {
   return new $ZodCheckMultipleOf({
     check: "multiple_of",
@@ -4683,6 +5020,7 @@ function _multipleOf(value, params) {
     value
   });
 }
+// @__NO_SIDE_EFFECTS__
 function _maxLength(maximum, params) {
   const ch = new $ZodCheckMaxLength({
     check: "max_length",
@@ -4691,6 +5029,7 @@ function _maxLength(maximum, params) {
   });
   return ch;
 }
+// @__NO_SIDE_EFFECTS__
 function _minLength(minimum, params) {
   return new $ZodCheckMinLength({
     check: "min_length",
@@ -4698,6 +5037,7 @@ function _minLength(minimum, params) {
     minimum
   });
 }
+// @__NO_SIDE_EFFECTS__
 function _length(length, params) {
   return new $ZodCheckLengthEquals({
     check: "length_equals",
@@ -4705,6 +5045,7 @@ function _length(length, params) {
     length
   });
 }
+// @__NO_SIDE_EFFECTS__
 function _regex(pattern, params) {
   return new $ZodCheckRegex({
     check: "string_format",
@@ -4713,6 +5054,7 @@ function _regex(pattern, params) {
     pattern
   });
 }
+// @__NO_SIDE_EFFECTS__
 function _lowercase(params) {
   return new $ZodCheckLowerCase({
     check: "string_format",
@@ -4720,6 +5062,7 @@ function _lowercase(params) {
     ...normalizeParams(params)
   });
 }
+// @__NO_SIDE_EFFECTS__
 function _uppercase(params) {
   return new $ZodCheckUpperCase({
     check: "string_format",
@@ -4727,6 +5070,7 @@ function _uppercase(params) {
     ...normalizeParams(params)
   });
 }
+// @__NO_SIDE_EFFECTS__
 function _includes(includes, params) {
   return new $ZodCheckIncludes({
     check: "string_format",
@@ -4735,6 +5079,7 @@ function _includes(includes, params) {
     includes
   });
 }
+// @__NO_SIDE_EFFECTS__
 function _startsWith(prefix, params) {
   return new $ZodCheckStartsWith({
     check: "string_format",
@@ -4743,6 +5088,7 @@ function _startsWith(prefix, params) {
     prefix
   });
 }
+// @__NO_SIDE_EFFECTS__
 function _endsWith(suffix, params) {
   return new $ZodCheckEndsWith({
     check: "string_format",
@@ -4751,27 +5097,34 @@ function _endsWith(suffix, params) {
     suffix
   });
 }
+// @__NO_SIDE_EFFECTS__
 function _overwrite(tx) {
   return new $ZodCheckOverwrite({
     check: "overwrite",
     tx
   });
 }
+// @__NO_SIDE_EFFECTS__
 function _normalize(form) {
   return _overwrite((input) => input.normalize(form));
 }
+// @__NO_SIDE_EFFECTS__
 function _trim() {
   return _overwrite((input) => input.trim());
 }
+// @__NO_SIDE_EFFECTS__
 function _toLowerCase() {
   return _overwrite((input) => input.toLowerCase());
 }
+// @__NO_SIDE_EFFECTS__
 function _toUpperCase() {
   return _overwrite((input) => input.toUpperCase());
 }
+// @__NO_SIDE_EFFECTS__
 function _slugify() {
   return _overwrite((input) => slugify(input));
 }
+// @__NO_SIDE_EFFECTS__
 function _array(Class, element, params) {
   return new Class({
     type: "array",
@@ -4779,6 +5132,7 @@ function _array(Class, element, params) {
     ...normalizeParams(params)
   });
 }
+// @__NO_SIDE_EFFECTS__
 function _refine(Class, fn, _params) {
   const schema = new Class({
     type: "custom",
@@ -4788,6 +5142,7 @@ function _refine(Class, fn, _params) {
   });
   return schema;
 }
+// @__NO_SIDE_EFFECTS__
 function _superRefine(fn, params) {
   const ch = _check((payload) => {
     payload.addIssue = (issue2) => {
@@ -4809,6 +5164,7 @@ function _superRefine(fn, params) {
   }, params);
   return ch;
 }
+// @__NO_SIDE_EFFECTS__
 function _check(fn, params) {
   const ch = new $ZodCheck({
     check: "custom",
@@ -5665,7 +6021,7 @@ var intersectionProcessor = (schema, ctx, json, params) => {
     ...params,
     path: [...params.path, "allOf", 1]
   });
-  const isSimpleIntersection = (val) => ("allOf" in val) && Object.keys(val).length === 1;
+  const isSimpleIntersection = (val) => "allOf" in val && Object.keys(val).length === 1;
   const allOf = [
     ...isSimpleIntersection(a) ? a.allOf : [a],
     ...isSimpleIntersection(b) ? b.allOf : [b]
@@ -5860,7 +6216,7 @@ var nonoptionalProcessor = (schema, ctx, _json, params) => {
   const seen = ctx.seen.get(schema);
   seen.ref = def.innerType;
 };
-var UNREPRESENTABLE_DEFAULT = Symbol();
+var UNREPRESENTABLE_DEFAULT = /* @__PURE__ */ Symbol();
 function serializeDefaultValue(value, schema, ctx, json, params) {
   let unrepresentable = false;
   const serialized = JSON.stringify(value, (_, val) => {
@@ -7076,6 +7432,14 @@ var ArtifactRemoveResultSchema = object({
   removed: number2().int().nonnegative(),
   freedBytes: number2().int().nonnegative()
 });
+var ArtifactRemoveManyPayloadSchema = object({
+  artifactIds: array(ArtifactIdSchema).min(1).max(1e4)
+});
+var ArtifactRemoveManyResultSchema = object({
+  artifacts: number2().int().nonnegative(),
+  removed: number2().int().nonnegative(),
+  freedBytes: number2().int().nonnegative()
+});
 var ArtifactCleanupResultSchema = object({
   proposals: array(ArtifactCleanupProposalSchema).optional(),
   removed: number2().int().nonnegative().optional(),
@@ -7375,10 +7739,7 @@ function createServerApi(options) {
   let nextFileWatch = 1;
   const disposers = [];
   const typed = (method, args, signal) => ask(method, args, signal);
-  const writeFile = async (method, project, path, content, options) => {
-    const version = options?.version === undefined ? {} : { version: options.version };
-    return mapResult(await typed(method, [{ projectId: project.id, path, content, ...version }]), (written) => written.version);
-  };
+  const writeFile = async (method, project, path, contents) => mapResult(await typed(method, [{ projectId: project.id, path, ...contents }]), (written) => written.version);
   const mayDefine = (define, id) => {
     const permission = extensionPointOf("server", define)?.point.permission;
     if (permission !== undefined && !permissions.has(permission)) {
@@ -7525,10 +7886,11 @@ function createServerApi(options) {
         const bytes = new Uint8Array(Buffer.from(data, "base64"));
         return options?.version === true ? { bytes, version } : bytes;
       }),
-      write: (project, path, text, options) => writeFile("files.write", project, path, { kind: "text", text }, options),
+      write: (project, path, text, options) => writeFile("files.write", project, path, { text, version: options?.version }),
       writeBytes: (project, path, bytes, options) => {
-        if (!(bytes instanceof Uint8Array)) {
-          throw new TypeError("files.writeBytes takes a Uint8Array");
+        const problem = writeBytesProblem(bytes, options);
+        if (problem !== null) {
+          throw new TypeError(problem);
         }
         if (bytes.byteLength > EXTENSION_FILE_MAX_BYTES) {
           const refused = askRefusal(provides.id, "files.writeBytes", [], permissions) ?? {
@@ -7538,7 +7900,7 @@ function createServerApi(options) {
           return Promise.resolve({ ok: false, error: refused });
         }
         const data = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength).toString("base64");
-        return writeFile("files.writeBytes", project, path, { kind: "bytes", data }, options);
+        return writeFile("files.writeBytes", project, path, { data, replace: options?.replace, version: options?.version });
       },
       list: (project, folder) => typed("files.list", [project.id, folder]),
       find: async (project, { folder, globs, extensions, limit } = {}) => {
@@ -8252,12 +8614,12 @@ class TestMachine {
       this.core.deliver(name, wire(payload));
     }
   }
-  async runTool(id, input, caller) {
+  async runTool(id, input, context) {
     if (this.tools.get(id) !== true) {
       const missing = `No tool ${this.id}/${id}. tool_list says what there is`;
       throw new Error(this.tools.has(id) ? `${missing}. defineAgentTool needs the permission tools.provide in manifest.json` : missing);
     }
-    const answer = await this.core.runTool(id, wire(input), { caller });
+    const answer = await this.core.runTool(id, wire(input), wire(context));
     return typeof answer === "string" ? answer : JSON.stringify(answer);
   }
   said(message) {
@@ -8393,10 +8755,11 @@ class TestMachine {
       value: [...names].sort(([left, leftKind], [right, rightKind]) => leftKind === rightKind ? left.localeCompare(right) : leftKind === "directory" ? -1 : 1).map(([name, kind]) => ({ path: `${this.project.folder}/${under}${name}`, name, kind }))
     };
   }
-  writeOwnFile(method, { projectId, path, content, version }) {
-    const contents = content.kind === "text" ? content.text : new Uint8Array(Buffer.from(content.data, "base64"));
-    if ((typeof contents === "string" ? Buffer.byteLength(contents) : contents.byteLength) > EXTENSION_FILE_MAX_BYTES) {
-      return this.refused(method, { code: "limit", message: `One write carries at most ${EXTENSION_FILE_MAX_BYTES} bytes` });
+  writeOwnFile(method, { projectId, path, text, data = "", replace, version }) {
+    const contents = text ?? new Uint8Array(Buffer.from(data, "base64"));
+    const limit = typeof contents === "string" ? EXTENSION_TEXT_MAX_BYTES : EXTENSION_FILE_MAX_BYTES;
+    if (Buffer.byteLength(contents) > limit) {
+      return this.refused(method, { code: "limit", message: `One write carries at most ${limit} bytes` });
     }
     const at = this.fileKey(method, projectId, path);
     if (!("key" in at)) {
@@ -8406,7 +8769,10 @@ class TestMachine {
       return this.refused(method, { code: "refused", message: `${path} is the state of a repository or of Ruimte, which no extension writes` });
     }
     if (version !== undefined && (!Object.hasOwn(this.files, at.key) || this.versionOf(at.key) !== version)) {
-      return this.refused(method, { code: "changed", message: "That file changed since it was read" });
+      return this.refused(method, { code: "conflict", message: "That file changed since it was read" });
+    }
+    if (text === undefined && replace !== true && version === undefined && Object.hasOwn(this.files, at.key)) {
+      return this.refused(method, { code: "exists", message: `${path} is already there` });
     }
     this.writeFile(at.key, contents);
     return { ok: true, value: { version: this.versionOf(at.key) } };
@@ -8838,7 +9204,9 @@ async function createTestServer(options = {}) {
         listener();
       }
     },
-    tool: (id) => ({ run: (input = {}, context = {}) => machine.runTool(id, input, context.caller ?? "test") }),
+    tool: (id) => ({
+      run: (input = {}, context = {}) => machine.runTool(id, input, { caller: context.caller ?? { id: "agent-1" }, project: { ...machine.project, ...context.project } })
+    }),
     nodeContext: async (nodeType, data) => wire(await machine.core.readNodeContext(nodeType, wire(data)))
   };
   machineStorageOf.set(server, {
@@ -8930,10 +9298,13 @@ class TestHost {
   entries = [];
   entryOf = new WeakMap;
   notifications = [];
+  toasts = [];
+  toastOf = new WeakMap;
   dialogs = [];
   opened = [];
   panels = {};
   copied = [];
+  clipboard = [];
   saved = [];
   calls = [];
   terminals = [];
@@ -9562,6 +9933,85 @@ function assertFileExtensions(call, extensions) {
     throw new TypeError(problem);
   }
 }
+function settleToast(host, handle, end) {
+  const toast = host.toastOf.get(handle);
+  if (toast?.state === "busy") {
+    Object.assign(toast, end);
+  }
+}
+function busyToast(host, title) {
+  const toast = { title, state: "busy", text: null, announced: false, reveal: false };
+  const handle = {
+    done: (text) => settleToast(host, handle, { state: "done", text }),
+    fail: (text) => settleToast(host, handle, { state: "failed", text })
+  };
+  host.toasts.push(toast);
+  host.toastOf.set(handle, toast);
+  return handle;
+}
+function holdRender(host, target, format, call) {
+  for (const permission of renderPermissions(target)) {
+    host.permit(permission);
+  }
+  const kind = renderedKind(host, target);
+  for (const permission of (kind === null ? null : renderKindPermissions(kind)) ?? []) {
+    host.permit(permission);
+  }
+  for (const permission of kind === "canvas" ? renderMemberPermissions(renderedMemberKinds(host, target)) : []) {
+    host.permit(permission);
+  }
+  const unavailable = renderUnavailable(kind, format);
+  if (unavailable !== null) {
+    throw new Refused("unavailable", call === "print" && kind !== null ? `A ${kind} cannot be printed` : unavailable);
+  }
+  const vectors = kind === "canvas" && format === "svg" ? renderVectorProblem(renderedMemberKinds(host, target)) : null;
+  if (vectors !== null) {
+    throw new Refused("unavailable", vectors);
+  }
+}
+function renderedKind(host, target) {
+  if ("nodes" in target) {
+    const views = new Set;
+    for (const { id } of target.nodes) {
+      const node = host.nodes.get(id);
+      if (node === undefined) {
+        throw new Refused("not-found", `There is no node ${id} in this project`);
+      }
+      views.add(node.viewId);
+    }
+    if (views.size !== 1) {
+      throw new Refused("unavailable", "The nodes are not all on one canvas");
+    }
+    return "canvas";
+  }
+  if ("node" in target) {
+    const { id } = target.node;
+    const node = host.nodes.get(id);
+    if (node === undefined) {
+      throw new Refused("not-found", `There is no node ${id} in this project`);
+    }
+    return node.kind;
+  }
+  if ("view" in target) {
+    const { id } = target.view;
+    const view = host.views.find((candidate) => candidate.id === id);
+    if (view === undefined) {
+      throw new Refused("not-found", `There is no view ${id} in this project`);
+    }
+    return view.kind;
+  }
+  return null;
+}
+function renderedMemberKinds(host, target) {
+  if ("nodes" in target) {
+    return target.nodes.flatMap(({ id }) => host.nodes.get(id)?.kind ?? []);
+  }
+  if ("view" in target) {
+    const { id } = target.view;
+    return [...host.nodes.values()].filter((node) => node.viewId === id && !node.hidden).map((node) => node.kind);
+  }
+  return [];
+}
 function useHost(host) {
   react().useSyncExternalStore((listener) => host.subscribe(listener), () => host.snapshot());
 }
@@ -9644,7 +10094,7 @@ function machineCalls(host, area, names) {
         const output = wire2(extensionActionOutputToWire(action, await run(parsed.input, { id: project })));
         const gap = extensionActionOutputGap(action, output);
         if (gap !== null) {
-          throw new Refused("unsupported", gap);
+          throw new Refused("unavailable", gap);
         }
         return extensionActionOutputOf(action, output);
       })
@@ -9686,6 +10136,22 @@ function ask(answer, options, fallback) {
 function cancelledRun() {
   return { ok: false, error: { code: "cancelled", message: RUN_STOPPED } };
 }
+async function untilAborted(signal, answer) {
+  if (signal === undefined) {
+    return answer();
+  }
+  if (signal.aborted) {
+    throw new Refused("cancelled", RUN_STOPPED);
+  }
+  const { promise, reject } = Promise.withResolvers();
+  const stop = () => reject(new Refused("cancelled", RUN_STOPPED));
+  signal.addEventListener("abort", stop, { once: true });
+  try {
+    return await Promise.race([answer(), promise]);
+  } finally {
+    signal.removeEventListener("abort", stop);
+  }
+}
 function iteratorOf(pieces) {
   return Symbol.asyncIterator in pieces ? pieces[Symbol.asyncIterator]() : pieces[Symbol.iterator]();
 }
@@ -9695,48 +10161,14 @@ function clientApi(host) {
     host.inProject(path);
     return host.scripted(what, args);
   });
-  const readBytes = async (path) => {
-    const answer = host.answers["files.readBytes"];
-    if (answer === undefined) {
-      throw new Refused("unavailable", "Nothing answers files.readBytes in this test. Give it under answers");
-    }
-    return new Uint8Array(await answer(path));
-  };
-  const rendered = async (what, args, signal) => {
-    const answer = host.answers[what];
-    const stop = () => {
-      throw new Refused("cancelled", "The render was stopped");
-    };
-    if (signal?.aborted === true) {
-      stop();
-    }
-    if (answer === undefined) {
-      throw new Refused("unsupported", `Nothing answers ${what} in this test, as in a browser. Give it under answers`);
-    }
-    const bytes = new Uint8Array(await answer(...wire2(args)));
-    if (signal?.aborted === true) {
-      stop();
-    }
-    return { data: bytes, mime: "application/pdf" };
-  };
   const written = async (what, path, contents, options) => {
-    host.inProject(path);
+    host.readableInProject(path);
     const answer = host.answers[what];
     if (answer === undefined) {
       throw new Refused("unavailable", `Nothing answers ${what} in this test. Give it under answers`);
     }
-    const version = await answer(path, typeof contents === "string" ? contents : new Uint8Array(contents), ...options === undefined ? [] : [wire2(options)]);
+    const version = await answer(path, contents, ...options === undefined ? [] : [wire2(options)]);
     return typeof version === "string" ? version : "2";
-  };
-  const renderOptions = (what, options) => {
-    if (options?.format !== "pdf") {
-      throw new TypeError(`${what} renders only format 'pdf'`);
-    }
-    if (options.signal !== undefined && !(options.signal instanceof AbortSignal)) {
-      throw new TypeError(`${what} takes signal as an AbortSignal`);
-    }
-    const { signal: _signal, ...rest } = options;
-    return rest;
   };
   const entry = (definition, details) => {
     const slots = details.slots ?? {};
@@ -10028,11 +10460,11 @@ function clientApi(host) {
     },
     useProject: () => {
       useHost(host);
-      return { id: host.project?.id ?? "", name: host.project?.name ?? "" };
+      return { id: host.project?.id ?? "", name: host.project?.name ?? "", folder: host.project?.folder ?? null };
     },
     useActiveView: () => {
       useHost(host);
-      return { id: host.activeViewId ?? "" };
+      return host.activeViewId === null ? null : { id: host.activeViewId };
     },
     useViews: () => {
       useHost(host);
@@ -10053,9 +10485,6 @@ function clientApi(host) {
     },
     useMachine: () => ({ id: host.machineId }),
     useTheme: () => ({ side: host.theme }),
-    useRenderReady: () => () => {
-      return;
-    },
     useChat({ id: chatId }) {
       host.hookPermission("useChat");
       useHost(host);
@@ -10078,6 +10507,23 @@ function clientApi(host) {
       useHost(host);
       const chat = host.chats.get(id);
       return react().createElement("section", { "aria-label": chat?.title ?? id }, chat === undefined ? `No chat ${id}` : chat.text);
+    },
+    FileDocument({ path }) {
+      host.hookPermission("FileDocument");
+      const module = react();
+      const [read, setRead] = module.useState(null);
+      module.useEffect(() => {
+        let live = true;
+        const settle = (text) => live && setRead({ text });
+        Promise.resolve().then(() => {
+          host.inProject(path);
+          return host.scripted("files.readText", [path]);
+        }).then(settle, (e) => settle(e instanceof Error ? e.message : String(e)));
+        return () => {
+          live = false;
+        };
+      }, [path]);
+      return module.createElement("article", { "aria-label": path, ...read === null ? { "data-render-pending": `the file ${path}` } : {} }, read?.text ?? "");
     },
     useNode: ({ id }) => {
       useHost(host);
@@ -10148,11 +10594,16 @@ function clientApi(host) {
     host: {
       async busy(work, run) {
         const tracked = { actionId: null, nodeIds: (work.nodes ?? []).map((node) => node.id) };
+        const toast = work.toast === true ? busyToast(host, work.title) : null;
         host.runs.push(tracked);
         host.changed();
         try {
-          return await run(new AbortController().signal);
+          const { signal } = new AbortController;
+          return await (toast === null ? run(signal) : run(signal, toast));
         } finally {
+          if (toast !== null) {
+            settleToast(host, toast, { state: "closed" });
+          }
           host.runs.splice(host.runs.indexOf(tracked), 1);
           host.changed();
         }
@@ -10160,7 +10611,88 @@ function clientApi(host) {
       notify(text, options) {
         host.notifications.push({ text, tone: options?.tone ?? "neutral", ...options?.action === undefined ? {} : { action: options.action.title } });
       },
-      pickFolder: (initial) => host.settle("host.pickFolder", [initial], () => host.ask("folder", initial ?? "", host.answers.pickFolder ?? null)),
+      pickFolder: (initial) => host.settle("host.pickFolder", [initial], () => {
+        if (host.answers.pickFolder === undefined) {
+          throw new Refused("unavailable", "Picking a folder needs the desktop app");
+        }
+        return host.ask("folder", initial ?? "", host.answers.pickFolder);
+      }),
+      saveFile: (file) => {
+        assertShape(saveFileProblem(file, (toast) => host.toastOf.has(toast)));
+        return host.settle("host.saveFile", [file], () => {
+          if (file.bytes.length > EXTENSION_FILE_MAX_BYTES) {
+            throw new Refused("limit", fileTooLargeMessage(file.name));
+          }
+          const answer = host.answers.saveFile;
+          if (answer === undefined) {
+            throw new Refused("unavailable", "Saving a file needs the desktop app");
+          }
+          const bytes = file.bytes.slice();
+          const path = host.ask("save", file.name, typeof answer === "function" ? answer({ name: file.name, mime: file.mime, size: bytes.length }) : answer);
+          if (path !== null) {
+            host.saved.push({ name: file.name, mime: file.mime, bytes, path });
+            if (file.announce !== undefined) {
+              const name = path.slice(Math.max(path.lastIndexOf("/"), path.lastIndexOf("\\")) + 1);
+              settleToast(host, file.announce, { state: "done", text: `Saved ${name}`, announced: true, reveal: true });
+            }
+          }
+          return path;
+        });
+      },
+      pickFile: (options) => {
+        assertShape(pickFileProblem(options));
+        const extensions = [...options?.extensions ?? []];
+        return host.settle("host.pickFile", options === undefined ? [] : [options], () => {
+          const answer = host.answers.pickFile;
+          if (answer === undefined) {
+            throw new Refused("unavailable", "Picking a file needs the desktop app");
+          }
+          const picked = typeof answer === "function" ? answer({ extensions }) : answer;
+          host.ask("file", extensions.join(", "), picked === null ? null : picked.name);
+          if (picked === null) {
+            return null;
+          }
+          if (picked.bytes.length > EXTENSION_FILE_MAX_BYTES) {
+            throw new Refused("limit", fileTooLargeMessage(picked.name));
+          }
+          return { name: picked.name, bytes: picked.bytes.slice(), ...picked.path === undefined ? {} : { path: picked.path } };
+        });
+      },
+      render(target, options) {
+        assertShape(renderProblem(target, options));
+        return host.settle("host.render", [target, options], async () => {
+          holdRender(host, target, options.format, "render");
+          const answer = host.answers.render;
+          if (answer === undefined) {
+            throw options.format === "html" ? new Refused("unavailable", "The test host draws no HTML document: answer render under answers") : new Refused("unavailable", `Rendering to ${options.format.toUpperCase()} needs the desktop app`);
+          }
+          if ("file" in target) {
+            host.inProject(target.file);
+          }
+          const bytes = await untilAborted(options.signal, async () => answer(target, options));
+          if (!isUint8Array(bytes)) {
+            throw new Refused("failed", "render under answers has to give a Uint8Array");
+          }
+          if (bytes.byteLength > EXTENSION_FILE_MAX_BYTES) {
+            throw new Refused("limit", fileTooLargeMessage("The document"));
+          }
+          return new Uint8Array(bytes);
+        });
+      },
+      print(target, options) {
+        assertShape(printProblem(target, options));
+        return host.settle("host.print", options === undefined ? [target] : [target, options], async () => {
+          holdRender(host, target, "pdf", "print");
+          const answer = host.answers.print;
+          if (answer === undefined) {
+            throw new Refused("unavailable", "Printing needs the desktop app");
+          }
+          if ("file" in target) {
+            host.inProject(target.file);
+          }
+          await answer(target, options ?? {});
+        });
+      },
       openSettings() {
         host.opened.push({ kind: "settings" });
       },
@@ -10174,57 +10706,29 @@ function clientApi(host) {
       openUrl(url) {
         host.opened.push({ kind: "url", id: url });
       },
-      copy: (content) => host.settle("host.copy", [content], async () => {
-        if (typeof content !== "string" && !isCopyContent(content)) {
-          throw new TypeError("host.copy takes a string, or text, html or png");
+      copy: (given) => {
+        if (typeof given !== "string") {
+          assertShape(copyContentProblem(given));
         }
-        host.copied.push(content);
-      }),
-      saveFile: (options) => host.settle("host.saveFile", [options], async () => {
-        if (typeof options?.name !== "string" || options.name === "" || typeof options.mime !== "string") {
-          throw new TypeError("host.saveFile takes a name and a mime");
-        }
-        if (typeof options.data !== "string" && !(options.data instanceof Uint8Array)) {
-          throw new TypeError("host.saveFile takes data as a string or a Uint8Array");
-        }
-        const name = host.ask("save", options.name, host.answers.saveFile ?? null);
-        if (name === null) {
-          return null;
-        }
-        host.saved.push({ name, mime: options.mime, data: options.data });
-        return { name, finished: true };
-      }),
-      pickFile: (options) => host.settle("host.pickFile", [options], async () => {
-        const maxBytes = options?.maxBytes ?? EXTENSION_PICK_MAX_BYTES;
-        if (!Number.isSafeInteger(maxBytes) || maxBytes <= 0) {
-          throw new TypeError("host.pickFile takes maxBytes as a whole number above 0");
-        }
-        if (options?.extensions !== undefined) {
-          assertFileExtensions("host.pickFile", options.extensions);
-        }
-        const picked = host.ask("file", (options?.extensions ?? []).join(", "), host.answers.pickFile ?? null);
-        if (picked !== null && picked.bytes.length > maxBytes) {
-          throw new Refused("limit", `${picked.name} has ${picked.bytes.length} bytes, over the ${maxBytes} this call takes`);
-        }
-        return picked;
-      })
-    },
-    render: {
-      file: (path, options) => host.settle("render.file", [path, options], async () => {
-        const plain = renderOptions("render.file", options);
-        host.inProject(path);
-        if (!/\.(md|markdown|mdx)$/i.test(path)) {
-          throw new Refused("unsupported", `${path} has no document view to render, only a markdown file has one`);
-        }
-        return rendered("render.file", [path, plain], options.signal);
-      }),
-      component: (component, options) => host.settle("render.component", [options], async () => {
-        const plain = renderOptions("render.component", options);
-        if (typeof component !== "function") {
-          throw new TypeError("render.component takes a function that imports a component");
-        }
-        return rendered("render.component", [plain], options.signal);
-      })
+        return host.settle("host.copy", [given], async () => {
+          if (typeof given === "string") {
+            await host.answers.copy?.(given);
+            host.copied.push(given);
+            return;
+          }
+          const refusal = copyContentRefusal(given);
+          if (refusal !== null) {
+            throw new Refused(refusal.code, refusal.message);
+          }
+          const entry = {
+            ...given.text === undefined ? {} : { text: given.text },
+            ...given.html === undefined ? {} : { html: given.html },
+            ...given.png === undefined ? {} : { png: given.png.slice() }
+          };
+          await host.answers.copy?.({ ...entry, ...entry.png === undefined ? {} : { png: entry.png.slice() } });
+          host.clipboard.push(entry);
+        });
+      }
     },
     files: {
       readText: (path, options) => host.settle("files.readText", [path], async () => {
@@ -10235,19 +10739,32 @@ function clientApi(host) {
       }),
       readBytes: (path, options) => host.settle("files.readBytes", [path], async () => {
         host.readableInProject(path);
-        const bytes = await readBytes(path);
-        return options?.version === true ? { bytes, version: "1" } : bytes;
-      }),
-      write: (path, text, options) => host.settle("files.write", [path, text], () => written("files.write", path, text, options)),
-      writeBytes: (path, bytes, options) => host.settle("files.writeBytes", [path], () => {
-        if (!(bytes instanceof Uint8Array)) {
-          throw new TypeError("files.writeBytes takes a Uint8Array");
+        const answer = host.answers["files.readBytes"];
+        if (answer === undefined) {
+          throw new Refused("unavailable", "Nothing answers files.readBytes in this test. Give it under answers");
+        }
+        const read = await answer(path, ...options === undefined ? [] : [options]);
+        const { bytes, version } = isUint8Array(read) ? { bytes: read, version: "1" } : read;
+        if (!isUint8Array(bytes)) {
+          throw new Refused("failed", "files.readBytes under answers has to give a Uint8Array, or one with its version");
         }
         if (bytes.byteLength > EXTENSION_FILE_MAX_BYTES) {
-          throw new Refused("limit", `One write carries at most ${EXTENSION_FILE_MAX_BYTES} bytes`);
+          throw new Refused("limit", fileTooLargeMessage(path));
         }
-        return written("files.writeBytes", path, bytes, options);
+        return options?.version === true ? { bytes: new Uint8Array(bytes), version } : new Uint8Array(bytes);
       }),
+      write: (path, text, options) => host.settle("files.write", [path, text], () => written("files.write", path, text, options)),
+      writeBytes: (path, bytes, options) => {
+        assertShape(writeBytesProblem(bytes, options));
+        const held = bytes.byteLength > EXTENSION_FILE_MAX_BYTES ? null : bytes.slice();
+        return host.settle("files.writeBytes", [path, held ?? bytes, ...options === undefined ? [] : [options]], () => {
+          host.inProject(path);
+          if (held === null) {
+            throw new Refused("limit", fileTooLargeMessage(path));
+          }
+          return written("files.writeBytes", path, held.slice(), options);
+        });
+      },
       list: (folder) => host.settle("files.list", [folder], () => {
         host.readableInProject(folder);
         return host.scripted("files.list", [folder]);
@@ -10797,10 +11314,12 @@ function publicHost(host, api) {
     },
     views: () => host.views.map((view) => ({ ...view, active: view.id === host.activeViewId })),
     notifications: host.notifications,
+    toasts: host.toasts,
     dialogs: host.dialogs,
     opened: host.opened,
     panels: host.panels,
     copied: host.copied,
+    clipboard: host.clipboard,
     saved: host.saved,
     server: {
       get calls() {
@@ -10841,6 +11360,9 @@ var ANSWERS = Object.keys({
   pickFolder: true,
   saveFile: true,
   pickFile: true,
+  render: true,
+  copy: true,
+  print: true,
   overlays: true,
   server: true,
   "agents.run": true,
@@ -10850,8 +11372,6 @@ var ANSWERS = Object.keys({
   "chats.send": true,
   "files.readText": true,
   "files.readBytes": true,
-  "render.file": true,
-  "render.component": true,
   "files.write": true,
   "files.writeBytes": true,
   "files.list": true,

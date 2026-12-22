@@ -78,7 +78,10 @@ export const agentActions: ActionHandlers<ServerActionContext> = {
            its own, with no line: the one step a message wakes and no further, decided in `deliverNotice`,
            is what keeps two agents from waking each other on and on. */
         const content = await host.projects.read(place.projectId);
-        const target = messageTarget(content.views, nodeId);
+        const agent = host.hiddenAgents?.get(nodeId);
+        // A hidden agent has no node to find it by, so only the one that opened it, which was told its id, reaches it.
+        const hidden = agent?.projectId === place.projectId && host.lineage.madeBy(nodeId) === caller ? agent : undefined;
+        const target = hidden === undefined ? messageTarget(content.views, nodeId) : 'agent';
         if (target === null) {
             throw new ToolRefusal('unknown-node', `${nodeId} is no terminal or chat of this project`, [
                 'see\tnode_list\tlists the nodes of a canvas with their ids',
@@ -96,7 +99,7 @@ export const agentActions: ActionHandlers<ServerActionContext> = {
             context.external !== undefined
                 ? externalActorTitle(context.external)
                 : own === null
-                  ? titleOf(content.views, caller)
+                  ? (host.hiddenAgents?.get(caller)?.node.title ?? titleOf(content.views, caller))
                   : `${titleOf(own.views, caller)} in ${own.name}`;
 
         const delivery = await host.messages.notify({
@@ -107,7 +110,7 @@ export const agentActions: ActionHandlers<ServerActionContext> = {
             text
         });
 
-        const title = titleOf(content.views, nodeId).replace(/\s+/g, ' ').trim();
+        const title = (hidden?.node.title ?? titleOf(content.views, nodeId)).replace(/\s+/g, ' ').trim();
 
         return { output: { nodeId, at: delivery.at, detail: delivery.detail, ...(title === '' ? {} : { title }) } };
     }

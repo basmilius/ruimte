@@ -90,9 +90,12 @@ final class AttentionStore {
     private(set) var delegating = Set<String>()
     private(set) var agents: [String: ChatAgentIdentity] = [:]
     private(set) var activity: [String: ChatActivity] = [:]
-    /// When a session last stopped running, in epoch milliseconds: the moment this client saw it stop, or when the
-    /// machine says its turn ended while nobody looked.
-    private(set) var finishedAt: [String: Double] = [:]
+    /// When this client saw a session stop, or when the machine raised its mark, in epoch milliseconds.
+    private var stoppedAt: [String: Double] = [:]
+    /// When the machine says a session's last turn ended, in epoch milliseconds.
+    private var endedAt: [String: Double] = [:]
+    /// The machine keeps every turn that ended, so nothing is marked from statuses seen here.
+    private var marksTurns = false
     private var pushEntries: [String: PushAttentionEntry] = [:]
     private var readings: [String: SessionReading] = [:]
     /// When the machine began keeping entries a client may mark nodes from; nil for a machine that never says, whose
@@ -143,6 +146,12 @@ final class AttentionStore {
     func blur(_ id: String) { focused[id] = max(0, focused[id, default: 0] - 1) }
     func needsYou(_ id: String) -> Bool { statuses[id] == .needsYou }
 
+    /// When a session last stopped running, in epoch milliseconds. The machine's end of a turn outranks what was seen
+    /// here, except while the session waits: that stop is later than the last turn.
+    var finishedAt: [String: Double] {
+        stoppedAt.merging(endedAt.filter { statuses[$0.key] != .needsYou }) { _, ended in ended }
+    }
+
     /// The sessions the machine lists whose shell has not ended.
     var runningShells: Set<String> { Set(readings.filter { !$0.value.shellExited }.keys) }
     /// Every shell the machine listed, the ended ones too, whose screen it still holds.
@@ -161,10 +170,12 @@ final class AttentionStore {
     func update(_ id: String, status: AgentStatus) {
         guard !id.isEmpty else { return }
         let previous = statuses[id]
+        // An `@Observable` write tells every reader even when the value is equal, and every status event lands here.
+        guard previous != status else { return }
         statuses[id] = status
         if previous == .running, status != .running {
-            finishedAt[id] = Date.now.timeIntervalSince1970 * 1000
-            if focused[id, default: 0] == 0 { unseen.insert(id) }
+            if !marksTurns || status == .needsYou { stoppedAt[id] = Date.now.timeIntervalSince1970 * 1000 }
+            if !marksTurns, focused[id, default: 0] == 0 { unseen.insert(id) }
         }
     }
 
@@ -216,7 +227,9 @@ final class AttentionStore {
         let previous = pushEntries[id]
         let issued = max(entry.issuedAt, previous?.issuedAt ?? 0)
         let read = max(entry.readThrough, previous?.readThrough ?? 0)
-        pushEntries[id] = PushAttentionEntry(nodeId: id, issuedAt: issued, readThrough: read)
+        let ended = [entry.finishedAt, previous?.finishedAt].compactMap { $0 }.max()
+        pushEntries[id] = PushAttentionEntry(nodeId: id, issuedAt: issued, readThrough: read, finishedAt: ended)
+        if let ended { endedAt[id] = Double(ended) }
         if read > 0 {
             if read >= issued { unseen.remove(id) }
             if read > (previous?.readThrough ?? 0) {
@@ -224,9 +237,9 @@ final class AttentionStore {
             }
         }
         // A turn that ended, a task that failed or a wake the machine gave up on while nobody was connected.
-        if let marksFrom, Double(issued) >= marksFrom, read < issued, focused[id, default: 0] == 0 {
-            unseen.insert(id)
-            finishedAt[id] = max(finishedAt[id] ?? 0, Double(issued))
+        if let marksFrom, Double(issued) >= marksFrom {
+            stoppedAt[id] = max(stoppedAt[id] ?? 0, Double(issued))
+            if read < issued, focused[id, default: 0] == 0 { unseen.insert(id) }
         }
         if focused[id, default: 0] > 0 { markSeen(id) }
     }
@@ -244,6 +257,7 @@ final class AttentionStore {
         {
             guard !Task.isCancelled else { return }
             marksFrom = snapshot.marksFrom.map(Double.init)
+            marksTurns = snapshot.turns == true
             for entry in snapshot.entries { receivePush(entry) }
             let unread = pushEntries.values.filter { $0.readThrough < $0.issuedAt }.map(\.nodeId)
             await onUnread?(Set(unread))
@@ -264,14 +278,24 @@ final class AttentionStore {
             for chat in chats.chats {
                 receive(chat: chat.chatId, info: chat)
             }
-            statuses = statuses.filter { ids.contains($0.key) }
-            waits = waits.filter { ids.contains($0.key) }
-            delegating.formIntersection(ids)
-            agents = agents.filter { ids.contains($0.key) }
-            activity = activity.filter { ids.contains($0.key) }
-            finishedAt = finishedAt.filter { ids.contains($0.key) }
-            readings = readings.filter { ids.contains($0.key) }
-            unseen.formIntersection(ids.union(unreadPushIDs))
+            // Written back only when an entry went, since every write tells every reader.
+            if let kept = Self.pruned(statuses, to: ids) { statuses = kept }
+            if let kept = Self.pruned(waits, to: ids) { waits = kept }
+            if !delegating.isSubset(of: ids) { delegating.formIntersection(ids) }
+            if let kept = Self.pruned(agents, to: ids) { agents = kept }
+            if let kept = Self.pruned(activity, to: ids) { activity = kept }
+            let timed = ids.union(pushEntries.keys)
+            if let kept = Self.pruned(stoppedAt, to: timed) { stoppedAt = kept }
+            if let kept = Self.pruned(endedAt, to: timed) { endedAt = kept }
+            if let kept = Self.pruned(readings, to: ids) { readings = kept }
+            let marked = ids.union(unreadPushIDs)
+            if !unseen.isSubset(of: marked) { unseen.formIntersection(marked) }
         } catch {}
+    }
+
+    /// The entries under `ids`, or nil when that is every entry.
+    private static func pruned<Value>(_ entries: [String: Value], to ids: Set<String>) -> [String: Value]? {
+        let kept = entries.filter { ids.contains($0.key) }
+        return kept.count == entries.count ? nil : kept
     }
 }

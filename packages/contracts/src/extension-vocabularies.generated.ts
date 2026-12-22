@@ -7,12 +7,12 @@ export const EXTENSION_ERROR_CODES = [
     'no-canvas',
     'not-found',
     'outside-project',
+    'exists',
+    'conflict',
     'refused',
-    'changed',
     'limit',
     'timeout',
     'unavailable',
-    'unsupported',
     'cancelled',
     'failed'
 ] as const;
@@ -26,6 +26,7 @@ export const EXTENSION_SLOT_NAMES = [
     'lineMenu',
     'viewToolbar',
     'viewMenu',
+    'exportMenu',
     'panelHeader',
     'commandPalette',
     'projectMenu',
@@ -78,6 +79,7 @@ export const EXTENSION_UI_NAMES = [
     'Spinner',
     'Switch',
     'TextArea',
+    'ThemeScope',
     'Tooltip',
     'SettingsRow',
     'SettingsSection'

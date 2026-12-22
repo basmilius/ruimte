@@ -11,7 +11,16 @@ import {
 } from '@adecore/agents-react/prompts';
 import { type ChatState, useProviders } from '@adecore/agents-react/state';
 import { Button, ButtonGroup, ErrorBoundary, IconButton, PreviewCard } from '@adecore/ui';
-import type { ChatAttachResult, ComputerApproval, FromMachine, MergeProposal, ProjectProposal, SecretRequest, TunnelProposal } from '@ruimte/contracts';
+import type {
+    ChatAttachResult,
+    ComputerApproval,
+    FromMachine,
+    LaunchApproval,
+    MergeProposal,
+    ProjectProposal,
+    SecretRequest,
+    TunnelProposal
+} from '@ruimte/contracts';
 import { ChevronLeft, ChevronRight, ExternalLink } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -23,7 +32,8 @@ import { useComputer } from '@/computer/computer';
 import { useProposals } from '@/proposals/proposals';
 import { useSecrets } from '@/secrets/secrets';
 import { useEndpointId } from '@/state/current-endpoint';
-import { endpointKey } from '@/state/keys';
+import { endpointKey, endpointOfNode } from '@/state/keys';
+import { useLaunchApprovals } from '@/state/launch-approvals';
 import { useMergeProposals } from '@/state/merge-proposals';
 import { useSessions } from '@/state/sessions';
 import { useTunnelProposals } from '@/state/tunnel-proposals';
@@ -41,6 +51,7 @@ const NO_SECRETS: readonly SecretRequest[] = [];
 const NO_PROPOSALS: readonly ProjectProposal[] = [];
 const NO_TUNNEL_PROPOSALS: readonly TunnelProposal[] = [];
 const NO_MERGE_PROPOSALS: readonly MergeProposal[] = [];
+const NO_LAUNCH_APPROVALS: readonly LaunchApproval[] = [];
 
 function idOf(prompt: CanvasPrompt): string {
     return prompt.id;
@@ -145,6 +156,7 @@ function useWaitingPrompts(endpointId: string, node: SidebarNode): WaitingPrompt
     const proposals = useProposals((state) => (local ? (state.proposals[endpointId] ?? NO_PROPOSALS) : NO_PROPOSALS));
     const tunnelProposals = useTunnelProposals((state) => state.proposals[endpointId] ?? NO_TUNNEL_PROPOSALS);
     const mergeProposals = useMergeProposals((state) => state.proposals[endpointId] ?? NO_MERGE_PROPOSALS);
+    const launchApprovals = useLaunchApprovals((state) => state.approvals[endpointId] ?? NO_LAUNCH_APPROVALS);
     const [read, setRead] = useState<{ chat: ChatState | null; failed: boolean } | null>(null);
     const [revision, setRevision] = useState(0);
 
@@ -199,6 +211,7 @@ function useWaitingPrompts(endpointId: string, node: SidebarNode): WaitingPrompt
             proposals,
             tunnelProposals,
             mergeProposals,
+            launchApprovals,
             waitingSince: new Map(since === undefined ? [] : [[key, since]])
         }).prompts;
     }, [
@@ -212,6 +225,7 @@ function useWaitingPrompts(endpointId: string, node: SidebarNode): WaitingPrompt
         proposals,
         tunnelProposals,
         mergeProposals,
+        launchApprovals,
         endpointId,
         key,
         node.id,
@@ -377,12 +391,34 @@ export function WaitingPrompt({
 }
 
 /*
+ * The node whose prompts a row shows. A row that waits through a hidden sub-agent asks nothing itself,
+ * so its card shows what that sub-agent asks, on the machine the sub-agent runs on.
+ */
+function useAskingNode(endpointId: string, node: SidebarNode): { endpointId: string; node: SidebarNode } {
+    const wait = node.status === 'needs-you' || node.childWait?.kind !== 'needs-you' ? null : node.childWait;
+    const childEndpointId = wait === null ? endpointId : endpointOfNode(wait.task, endpointId);
+    const terminal = useSessions((state) => wait !== null && state.byKey[endpointKey(childEndpointId, wait.task.childId)] !== undefined);
+
+    if (wait === null) {
+        return { endpointId, node };
+    }
+
+    return {
+        endpointId: childEndpointId,
+        node: { id: wait.task.childId, title: node.title, kind: terminal ? 'terminal' : 'chat', provider: null, status: 'needs-you', draft: false }
+    };
+}
+
+/*
  * A "Needs you" row that shows what it asks while the pointer rests on it, so a question or an
  * approval is answered from the sidebar without opening the view it lives in.
  */
 export function NeedsYouCard({ endpointId, node, onOpen, children }: { endpointId: string; node: SidebarNode; onOpen(): void; children: ReactNode }) {
-    const local = useEndpointId() === endpointId;
-    const asksForApp = useComputer((state) => local && (state.approvals[endpointId] ?? NO_APPROVALS).some((approval) => approval.nodeId === node.id));
+    const asking = useAskingNode(endpointId, node);
+    const local = useEndpointId() === asking.endpointId;
+    const asksForApp = useComputer(
+        (state) => local && (state.approvals[asking.endpointId] ?? NO_APPROVALS).some((approval) => approval.nodeId === asking.node.id)
+    );
     const [open, setOpen] = useState(false);
     const close = () => setOpen(false);
     return (
@@ -391,8 +427,8 @@ export function NeedsYouCard({ endpointId, node, onOpen, children }: { endpointI
                 {children}
             </PreviewCard.Trigger>
             <PreviewCard.Popup variant="plain" side="right" align="start" sideOffset={12} className={`${PROMPT_SURFACE} w-96`}>
-                <ChatScopeContext.Provider value={chatScopeOf(endpointId)}>
-                    <WaitingPrompt endpointId={endpointId} node={node} onOpen={onOpen} onEmpty={close} preferredKind={node.wait?.kind} />
+                <ChatScopeContext.Provider value={chatScopeOf(asking.endpointId)}>
+                    <WaitingPrompt endpointId={asking.endpointId} node={asking.node} onOpen={onOpen} onEmpty={close} preferredKind={asking.node.wait?.kind} />
                 </ChatScopeContext.Provider>
             </PreviewCard.Popup>
         </PreviewCard.Root>

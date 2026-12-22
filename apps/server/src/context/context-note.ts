@@ -40,8 +40,8 @@ const CANVAS_NODE_NOTE = `You work in a node on a canvas. \`context_list\` lists
 /* The brake below reads as "use your own means" exactly when the person asked for a second agent. */
 const NOT_A_SUBAGENT = 'An agent the person asks for is one of these, never a subagent of your own.';
 
-/* Without it an agent opens a fresh agent for a follow-up, which has none of the first one's context. */
-const FOLLOW_UP_NOTE = "For a follow-up, `task_new` on that agent's node keeps its chat and context.";
+/* Without it an agent opens a fresh agent for a correction or a follow-up, which has none of the first one's context. */
+const FOLLOW_UP_NOTE = '`notify` corrects its running task; for a follow-up, `task_new` keeps its context.';
 
 const AGENT_PERMISSION_NOTE =
     'Leave `mode` out unless the person asks for another permission mode; a read-only or review assignment does not imply `supervised`.';
@@ -166,6 +166,9 @@ export const PUBLISHED_INLINE_NOTE =
 const REACH_NOTE =
     'This machine lets you reach its other open projects: `project_list` lists them, and the tools that take `project` work there. Use that only for what the person asks of another project.';
 
+// Two chats may carry one name, so the link says which one is meant and follows a rename. A terminal would print it as it is.
+const CHAT_NAMES_NOTE = 'Ids are for tool calls; to the person, link a view, node or chat as `[title](#id)` and name the rest by title, never by id.';
+
 export function toolsNote({
     depth,
     standalone = false,
@@ -203,7 +206,7 @@ export function toolsNote({
         ...(device ? [DEVICE_NOTE] : []),
         OUTPUT_NOTE,
         BACKGROUND_WATCH_NOTE,
-        'Ids are for tool calls; to the person, name things by their title, never by id.'
+        ui && !terminal ? CHAT_NAMES_NOTE : 'Ids are for tool calls; to the person, name things by their title, never by id.'
     ];
 
     if (standalone && !terminal) {
@@ -232,7 +235,7 @@ export function toolsNote({
         standalone ? TERMINAL_VIEW_NOTE : CANVAS_NODE_NOTE,
         ...(opens === null ? [] : [opens, AGENT_PERMISSION_NOTE, ...(terminal ? [] : [TAG_NOTE])]),
         ...(depth < MAX_AGENT_DEPTH && !standalone
-            ? ['With a `task`, the result comes back as your next message, so end your turn instead of polling.', FOLLOW_UP_NOTE]
+            ? ['With a `task`, your next message says how to read its result; end your turn, do not poll.', FOLLOW_UP_NOTE]
             : []),
         ...closing
     ].join(' ');

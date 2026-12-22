@@ -59,6 +59,7 @@ function hostWith(backends: RecordingBackend[]): AgentHost {
             machineOfNode: (nodeId: string) => (bound.has(nodeId) ? 'machine-b' : null)
         },
         checkouts: { paths: async () => [] },
+        untrusted: { node: () => false, inFolder: () => false, fromPeer: () => false },
         devices: driverWith(backends)
     } as unknown as AgentHost;
 }

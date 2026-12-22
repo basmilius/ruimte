@@ -58,6 +58,26 @@ describe('diffFile with the whole texts', () => {
         expect(unstaged.diff).not.toContain('+TWO');
     });
 
+    test('a staged rename shows only the lines that changed since the old path', async () => {
+        const changed = ORIGINAL.replace('two', 'TWO');
+        await gitIn(repo, ['mv', 'tracked.txt', 'moved.txt']);
+        await write('moved.txt', changed);
+        await gitIn(repo, ['add', 'moved.txt']);
+
+        const diff = await diffFile(repo, 'moved.txt', worktree(true), null);
+
+        expect(diff).toMatchObject({ path: 'moved.txt', oldPath: 'tracked.txt', added: 1, deleted: 1, oldText: ORIGINAL, newText: changed });
+        expect(diff.diff).toContain('-two\n+TWO\n');
+    });
+
+    test('a staged file that only moved carries its text on both sides', async () => {
+        await gitIn(repo, ['mv', 'tracked.txt', 'moved.txt']);
+
+        const diff = await diffFile(repo, 'moved.txt', worktree(true), null);
+
+        expect(diff).toMatchObject({ oldPath: 'tracked.txt', added: 0, deleted: 0, oldText: ORIGINAL, newText: ORIGINAL });
+    });
+
     test('an untracked file has nothing on its old side', async () => {
         await write('fresh.txt', 'a\nb\n');
         const diff = await diffFile(repo, 'fresh.txt', worktree(), null);

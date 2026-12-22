@@ -76,6 +76,10 @@ export class ComputerPresence {
         return this.holderId;
     }
 
+    get hasActionInFlight(): boolean {
+        return this.atHelper.size > 0;
+    }
+
     /* The agents waiting for the Mac, first in line first. */
     get waiting(): string[] {
         return this.line.map((waiter) => waiter.nodeId);

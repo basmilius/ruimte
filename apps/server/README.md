@@ -73,9 +73,9 @@ A release build always reports crashes and errors, and nothing else (`src/teleme
 
 - an uncaught exception or rejection, before the process exits (two seconds at most)
 - a helper that ends while the daemon still needs it (the database helper or a language server Ruimte ships), with its exit code or signal and last stderr lines; not after SIGTERM, SIGINT or SIGHUP, and nothing once shutdown began
-- an event loop stuck for five seconds, seen from a worker thread, without a stack. A worker that missed its own ticks was suspended with the process (machine sleep) and does not report. Stall and recovery also write a log line, release build or not.
+- an event loop stuck for five seconds, seen from a worker thread, without a stack. The report has the last requests and tools by type, the memory, how long ago the machine woke, and how many sessions, chats and watched repositories were open. Those counts are at most a minute old. A worker that missed its own ticks was suspended with the process (machine sleep) and does not report. Stall and recovery also write a log line, release build or not.
 
-Under the same stamp and scrubber (`src/telemetry/reporter.ts`) go a session per run without a user, every `console.warn` line (first line only), up to 30 breadcrumbs of fixed words (`DAEMON_MOMENTS`), and four metrics: `daemon.request.duration` by request area, `daemon.loop.lag`, `daemon.memory` (resident MB) and `daemon.clients` by kind. Metrics gather in a quarter-hour window (`startQuarterMeter` in `@ruimte/telemetry`), sent every 15 minutes and on shutdown.
+Under the same stamp and scrubber (`src/telemetry/reporter.ts`) go a session per run without a user, every `console.warn` line (first line only), up to 30 breadcrumbs of fixed words (`DAEMON_MOMENTS`), and four metrics: `daemon.request.duration` by request area, `daemon.loop.lag` by launcher, `daemon.memory` (resident MB) and `daemon.clients` by kind. The lag is the worst of each one-second heartbeat, and the watchdog leaves out a heartbeat with a sleep in it. Metrics gather in a quarter-hour window (`startQuarterMeter` in `@ruimte/telemetry`), sent every 15 minutes and on shutdown.
 
 Each report carries the version, platform, architecture and launcher (`service`, `desktop` or `standalone`). The binary ships without a source map: its frames point into the bundle, and Observatory maps them back with the map `scripts/compile.ts` keeps in `dist/<os>-<arch>.symbols` under the build's debug id (`src/telemetry/debug-id.ts`), which a release uploads (`scripts/upload-source-map.ts`). The same error goes out at most once a day (`telemetry/sent.json`).
 
@@ -224,7 +224,7 @@ $RUIMTE_HOME/
   tunnels/tunnels.json             0700 folder: the tunnel (id, name, account), the rows with the zone and DNS record of each, and whether the external MCP is on
   tunnels/cloudflare-token         0600, the Cloudflare API token a person typed (see "Tunnels"); tunnels/bin/ holds a downloaded `cloudflared`
   tunnels/credentials.json         0600, hashes of the credentials of external MCP clients and nothing else (see "External MCP")
-  voice/preferences.json           the language and voice Voice speaks on this machine (`voice.setPreferences`)
+  voice/preferences.json           the language, voice and speech eagerness of Voice on this machine (`voice.setPreferences`)
   database-snapshots/<projectId>/<connectionId>/<database>.json
                                    schema snapshots the SQL language servers read, gone with their connection or project
   chats/                           0700
@@ -460,7 +460,8 @@ The key is a 0600 file in `$RUIMTE_HOME/nanogpt`, which no client reads; only th
 `src/voice`, `src/wiring/voice.ts` and `src/handlers/voice.ts`; `src/voice/CLAUDE.md` has the invariants. A phone opens its own WebRTC peer to OpenAI for audio. The daemon mints the GPT-Live session with the key it holds, attaches to its sideband (`wss://api.openai.com/v1/live/sessions/<id>/attach`) and runs every tool call. A phone offers Voice only when `voice.keyStatus` says a key is set.
 
 - `voice.start` answers once the sideband is attached, within 20 seconds. `voice.stop` by `startId` cancels a pending start for good. A reused start id with other fields is `voice-start-conflict`. One session per scene, four per machine.
-- Preferences `{ language, voice }` live in `voice/preferences.json`, read with `voice.preferences` and set with `voice.setPreferences` by any client but another machine. Default is English with marin.
+- Preferences `{ language, voice, speechEagerness }` live in `voice/preferences.json`, read with `voice.preferences` and set with `voice.setPreferences` by any client but another machine. Default is English with marin and `medium`.
+- Ruimte sets `session.speech_eagerness` when a conversation starts. With `low`, Voice waits longer during a pause. With `high`, it replies sooner. Older clients omit `speechEagerness` when saving preferences, so the daemon keeps the stored value. The `voice.preferences` reply includes `supportsSpeechEagerness` so a phone can offer the setting even before anyone saves a preference.
 - `projectId` in `voice.start` is only where a session starts; `project.switch` moves it within this machine. `voice.status` names the current project.
 - The model hears the projects and phone time at start, the time every minute, and a new context 250 ms after a project change.
 - A client event on the sideband the daemon never sent ends the session (`voice-foreign-client`).
@@ -551,7 +552,7 @@ One server runs per project per kind, from the first document that needs it unti
 
 `src/editor-assist` runs one-shot generations through an installed Claude, Codex, Grok or Antigravity CLI for explanations, rename suggestions and ghost text (wire: `packages/contracts/src/editor-assist.ts`). Settings > Editor > AI lets a person choose a model and account. Automatic uses the cheapest current model of the first available provider in that order, skipping disabled or signed-out accounts. Known prices come from ADE CORE's bundled price snapshot; without a price, Grok's Build Fast and Gemini's Flash variants take precedence. A chosen provider or model that is unavailable reports why rather than silently switching.
 
-The CLI runs in an empty folder under `$RUIMTE_HOME/editor-assist`, outside the project, with its account's environment and no Ruimte agent token. Claude and Grok have no built-in tools; Codex uses its read-only one-shot mode. The selected provider receives the supplied code. Instructions per purpose live in `packages/contracts/src/editor-assist-*.ts`, beside the request the client writes and the parser of its reply. Requests stream and can be cancelled, stop after 50 seconds (`ANSWER_TIMEOUT_MS`), and accept at most four concurrent generations.
+The CLI runs in an empty folder under `$RUIMTE_HOME/editor-assist`, outside the project, with its account's environment and no Ruimte agent token. Claude and Grok have no built-in tools; Codex uses its read-only one-shot mode. The selected provider receives the supplied code. Instructions per purpose live in `packages/contracts/src/editor-assist-*.ts`, beside the request the client writes and the parser of its reply. Requests stream and can be canceled, stop after 50 seconds (`ANSWER_TIMEOUT_MS`), and accept at most four concurrent generations.
 
 ## Files
 
@@ -608,7 +609,7 @@ A device can set quiet hours with an optional `quietHours` on `push.subscribe` (
 - A finished turn and a process warning are dropped.
 - One timer, on the clock the outbox uses, waits for the soonest end while anything is held, and a `push.subscribe` that changes the hours looks again. At the end each held alert is checked as a held one is (snoozed, answered, limit lifted), gets a fresh expiry, goes to that device only, and the machine's counts are sent again. A restart forgets what was held.
 
-Read state lives in `push-attention.json`; a client acknowledges what a focused window shows with `push.read`.
+Read state lives in `push-attention.json`, one entry per node a person can open: an alert or a turn that ended, until the node runs again. `finishedAt` is when the node's last turn ended, which later alerts and reads leave alone, and clients order finished sessions by it. A client acknowledges what a focused window shows with `push.read`, and the `push.attention` event takes the mark off on every other one. `push.attention` answers `turns: true` from a machine that keeps finished turns; for one without it the desktop marks the turns it sees end itself.
 
 ### One account per machine
 

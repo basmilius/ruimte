@@ -69,7 +69,7 @@ export function projectLinks(links: Partial<ProjectLinks> = {}): ProjectLinks {
         tracked: async () => false,
         endSession: async () => undefined,
         personSaved: async () => undefined,
-        launches: { opened: () => undefined, running: () => 0, end: async () => 0 },
+        launches: { opened: () => undefined, holdsChanged: () => undefined, running: () => 0, end: async () => 0 },
         language: { end: async () => undefined },
         provenance: { forget: async () => undefined },
         databases: { closeProject: () => undefined, forgetProject: async () => undefined },

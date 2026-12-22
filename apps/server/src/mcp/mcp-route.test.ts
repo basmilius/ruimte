@@ -134,6 +134,7 @@ describe('visibility', () => {
         const names = (await visibleTools('chat-1', host(), catalog())).map((tool) => tool.name);
 
         expect(names).toContain('computer_act');
+        expect(names).not.toContain('computer_sequence');
         expect(names).toContain('database_query');
     });
 

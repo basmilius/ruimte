@@ -15,10 +15,10 @@ export type {
 /**
  * Why a call came back without its answer. `permission-denied`: the manifest does not ask for the permission. `no-project`: no
  * project with a folder is open. `no-canvas`: no canvas is in front. `not-found`: what it names is not there. `outside-project`: a
- * path leaves the project folder. `refused`: the machine or the person said no. `changed`: a file is no longer the version a write
- * named. `limit`: too many calls in a while, or more than one call takes. `timeout`: no answer in time. `unavailable`: the machine,
- * or `server/`, cannot answer now. `unsupported`: this host cannot do it at all, such as a render in a browser. `cancelled`: the
- * call's `signal` stopped it. `failed`: anything else, with its message.
+ * path leaves the project folder. `refused`: the machine or the person said no. `exists`: the name is taken. `conflict`: a file
+ * changed while the call ran, or is no longer the version a write named. `limit`: too many calls in a while, or more than one call
+ * takes. `timeout`: no answer in time. `unavailable`: this window, the machine or `server/` cannot do it, now or at all, such as a
+ * print in a browser. `cancelled`: the call's `signal` stopped it. `failed`: anything else, with its message.
  */
 export type ExtensionErrorCode =
     | 'permission-denied'
@@ -26,12 +26,12 @@ export type ExtensionErrorCode =
     | 'no-canvas'
     | 'not-found'
     | 'outside-project'
+    | 'exists'
+    | 'conflict'
     | 'refused'
-    | 'changed'
     | 'limit'
     | 'timeout'
     | 'unavailable'
-    | 'unsupported'
     | 'cancelled'
     | 'failed';
 
@@ -178,6 +178,14 @@ export const canvas: {
     update<Data = Json>(project: ProjectRef, node: NodeRef, patch: { title?: string; data?: Data; dataVersion?: number }): Promise<Result<void>>;
 };
 
+/** Who calls a tool of `defineAgentTool`, and where. */
+export interface AgentToolContext {
+    /** The chat or terminal whose agent called it. */
+    caller: NodeRef;
+    /** The project the agent works in, or the open project it named for this call. */
+    project: ProjectInfo;
+}
+
 /**
  * Needs `tools.provide`. Any agent Ruimte starts on this machine can then find it with `tool_list` and call it with `tool_run`.
  * Having it starts `server/` with the machine, since an agent can only find what is running. It answers in text. Type `Input`
@@ -187,7 +195,7 @@ export function defineAgentTool<Input extends object = { [key: string]: Json | u
     id: string;
     description: string;
     parameters?: object;
-    run(input: Input, context: { caller: string }): string | Promise<string>;
+    run(input: Input, context: AgentToolContext): string | Promise<string>;
 }): void;
 
 /** Needs the permission `clock`. Runs on this process's own clock: `every` is like 30s, 5m or 1h, of at least 10 seconds and at most 596 hours. */
@@ -509,8 +517,13 @@ export interface VersionedBytes {
 }
 
 export interface WriteOptions {
-    /** The version a read answered. The write answers `changed` once the file is another, or gone, and changes nothing. */
+    /** The version a read answered. The write answers `conflict` once the file is another, or gone, and changes nothing. */
     version?: string;
+}
+
+export interface WriteBytesOptions extends WriteOptions {
+    /** Swaps a file that is there, whatever its version. */
+    replace?: boolean;
 }
 
 export interface FindFiles {
@@ -540,16 +553,20 @@ export interface FileChange {
  * The folder of a project only, so a path outside it answers `outside-project`, also through a symlink that leads out.
  * Needs `files.read`, and `files.write` to write. Nothing in `.git` or `.ruimte` is read, listed, followed or written, also
  * through a symlink that leads there, which answers `refused`. A write makes a file that is not there with its folders.
- * One read or write carries at most 8 MB, past which it answers `limit`; `readText` reads text of at most 2 MB.
+ * One read or write carries at most 32 MiB of bytes or 2 MiB of text, past which it answers `limit`.
  */
 export const files: {
     readText(project: ProjectRef, path: string): Promise<Result<string>>;
     readText(project: ProjectRef, path: string, options: { version: true }): Promise<Result<VersionedText>>;
     readBytes(project: ProjectRef, path: string): Promise<Result<Uint8Array>>;
     readBytes(project: ProjectRef, path: string, options: { version: true }): Promise<Result<VersionedBytes>>;
-    /** Answers the version it wrote, for the next write. */
+    /** Makes the file or writes over the one there. Answers the version it wrote, for the next write. */
     write(project: ProjectRef, path: string, text: string, options?: WriteOptions): Promise<Result<string>>;
-    writeBytes(project: ProjectRef, path: string, bytes: Uint8Array, options?: WriteOptions): Promise<Result<string>>;
+    /**
+     * Makes a new file of `bytes` and answers the version it wrote. A file that is there answers `exists`, unless `replace`
+     * swaps it or `version` names the one it swaps.
+     */
+    writeBytes(project: ProjectRef, path: string, bytes: Uint8Array, options?: WriteBytesOptions): Promise<Result<string>>;
     list(project: ProjectRef, folder: string): Promise<Result<FileEntry[]>>;
     /** The files of the project a person keeps: what git does not ignore, or outside a repository what a walk finds. */
     find(project: ProjectRef, options?: FindFiles): Promise<Result<FoundFiles>>;
@@ -582,7 +599,7 @@ export const terminals: {
 /**
  * What an extension keeps, named by where it lives. `machine` is this machine's, the keys a client reads and writes with the
  * `machine` scope of `useStorage`. A key of the `computer` scope stays on that computer, out of reach of `server/`. `get`
- * answers undefined for a key never written.
+ * answers undefined for a key never written or deleted. A value is kept as JSON.
  */
 export const storage: {
     machine: {

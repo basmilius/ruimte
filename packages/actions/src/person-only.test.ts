@@ -22,6 +22,7 @@ const HELD = [
     'computer.answerApproval',
     'computer.apps',
     'computer.state',
+    'computer.sequence',
     'computer.read',
     'computer.wait',
     'computer.click',

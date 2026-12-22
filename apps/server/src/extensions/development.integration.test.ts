@@ -26,7 +26,7 @@ const hosts: ExtensionHost[] = [];
 
 function hostIn(name: string): { host: ExtensionHost; home: string } {
     const home = join(root, name);
-    const host = new ExtensionHost({ store: new ExtensionStore(home) });
+    const host = new ExtensionHost({ store: new ExtensionStore(home), projectOf: async (id) => ({ id, name: 'Project', folder: home }) });
 
     hosts.push(host);
 
@@ -127,8 +127,10 @@ describe('the development extensions', () => {
         await host.call(TRACKLINE, 'connect', [KEY]);
 
         expect(host.agentTools().map((tool) => tool.id)).toEqual([`${TRACKLINE}/issue`]);
-        expect(await host.runAgentTool(`${TRACKLINE}/issue`, { key: 'TRK-102' }, { caller: 'chat-1' })).toContain('Export a report as a spreadsheet');
-        await expect(host.runAgentTool(`${TRACKLINE}/none`, {}, { caller: 'chat-1' })).rejects.toThrow('No tool');
+        expect(await host.runAgentTool(`${TRACKLINE}/issue`, { key: 'TRK-102' }, { caller: 'chat-1', projectId: 'project-1' })).toContain(
+            'Export a report as a spreadsheet'
+        );
+        await expect(host.runAgentTool(`${TRACKLINE}/none`, {}, { caller: 'chat-1', projectId: 'project-1' })).rejects.toThrow('No tool');
 
         await host.setEnabled(TRACKLINE, false);
 

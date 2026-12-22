@@ -1,15 +1,15 @@
 import { BUILT_IN_LIVE_TEMPLATES, BUILT_IN_POSTFIX_TEMPLATES } from '@adecore/editor-react';
-import { Button, Icon, IconButton, Input, Pill, PromptDialog, Spinner, Switch, messageOf } from '@adecore/ui';
+import { Button, Icon, Pill, PromptDialog, Spinner, Switch, messageOf } from '@adecore/ui';
 import { SettingsRow } from '@adecore/ui/settings';
 import type { LiveTemplate as StoredLiveTemplate, PostfixTemplate as StoredPostfixTemplate, TemplateKind, TemplateScope } from '@ruimte/contracts';
-import { Plus, Search, X } from 'lucide-react';
+import { Plus } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { copyOf, draftOfLive, draftOfPostfix, emptyDraft, type TemplateDraft } from '@/language/template-draft';
 import { TemplateDialog } from '@/language/TemplateDialog';
 import { useTemplates, type TemplatesTracker } from '@/language/templates';
 import { useWindowProject } from '@/language/window-project';
-import { SettingsSection } from '@/machines/SettingsSection';
+import { SettingsSearchField, SettingsSection } from '@/machines/SettingsSection';
 import { useToasts } from '@/state/toasts';
 import { machineAnswers } from '@/transport/features';
 import { useEndpointConnection } from '@/transport/status';
@@ -213,35 +213,7 @@ function Templates({ tracker }: { tracker: TemplatesTracker }) {
 
     return (
         <>
-            <div className="relative shrink-0">
-                <Icon icon={Search} size={14} className="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-text-faint" aria-hidden />
-                <Input
-                    className="px-8 text-xs"
-                    placeholder={t('editor.templates.search')}
-                    aria-label={t('editor.templates.search')}
-                    value={query}
-                    spellCheck={false}
-                    autoComplete="off"
-                    onChange={(e) => setQuery(e.target.value)}
-                    onKeyDown={(e) => {
-                        // Escape clears the search first; the dialog only closes on an empty field.
-                        if (e.key === 'Escape' && query) {
-                            e.stopPropagation();
-                            setQuery('');
-                        }
-                    }}
-                />
-                {query && (
-                    <IconButton
-                        icon={X}
-                        size="sm"
-                        label={t('editor.templates.clearSearch')}
-                        tooltip={false}
-                        className="absolute top-1/2 right-1 -translate-y-1/2"
-                        onClick={() => setQuery('')}
-                    />
-                )}
-            </div>
+            <SettingsSearchField value={query} onChange={setQuery} label={t('editor.templates.search')} clearLabel={t('editor.templates.clearSearch')} />
             <SettingsSection
                 title={t('editor.templates.sections.live.title')}
                 description={t('editor.templates.sections.live.description')}

@@ -13,7 +13,10 @@ let root: string;
 let folder: string;
 let reads: string[];
 let hosts: UiSourceHosts;
-const info = (): ChatInfo => ({ chatId: 'writer', cwd: folder }) as ChatInfo;
+
+function info(): ChatInfo {
+    return { chatId: 'writer', cwd: folder } as ChatInfo;
+}
 
 function statusOf(overrides: Partial<GitStatus> = {}): GitStatus {
     return {

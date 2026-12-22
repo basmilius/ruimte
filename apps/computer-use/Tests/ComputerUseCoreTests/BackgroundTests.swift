@@ -40,13 +40,24 @@ struct WindowStackTests {
         #expect(!WindowStack.isCovered(frame, by: [CGRect(x: 0, y: 0, width: 100, height: 90)]))
     }
 
-    @Test func anAppShowsOnThisSpaceOnlyWithANormalWindowOnScreen() {
+    @Test func cursorNeedsANormalWindowWithTheRightOwnerAndBounds() {
         let panel = StackedWindow(id: 1, pid: 20, layer: 25, frame: CGRect(x: 0, y: 0, width: 100, height: 100))
         let clear = StackedWindow(id: 2, pid: 20, layer: 0, frame: CGRect(x: 0, y: 0, width: 100, height: 100), alpha: 0)
         let other = StackedWindow(id: 3, pid: 30, layer: 0, frame: CGRect(x: 0, y: 0, width: 100, height: 100))
         let normal = StackedWindow(id: 4, pid: 20, layer: 0, frame: CGRect(x: 0, y: 0, width: 100, height: 100))
-        #expect(!WindowStack.showsApp(20, in: [panel, clear, other]))
-        #expect(WindowStack.showsApp(20, in: [other, normal]))
+        let sibling = StackedWindow(id: 5, pid: 20, layer: 0, frame: normal.frame.offsetBy(dx: 20, dy: 0))
+        let windows = [panel, clear, other, sibling]
+        #expect(WindowStack.cursorTarget(pid: 20, frame: normal.frame, in: windows) == nil)
+        #expect(WindowStack.cursorTarget(pid: 20, frame: normal.frame.offsetBy(dx: 0.5, dy: -0.5), in: windows + [normal]) == normal)
+        #expect(WindowStack.cursorTarget(pid: 20, frame: .zero, in: windows) == nil)
+    }
+
+    @Test func cursorDoesNotChooseBetweenIdenticalWindowsOnDifferentSpaces() {
+        let frame = CGRect(x: -200, y: 120, width: 200, height: 100)
+        let target = StackedWindow(id: 1, pid: 20, layer: 0, frame: frame, onScreen: false)
+        let sibling = StackedWindow(id: 2, pid: 20, layer: 0, frame: frame)
+        #expect(WindowStack.cursorTarget(pid: 20, frame: frame, in: [target])?.onScreen == false)
+        #expect(WindowStack.cursorTarget(pid: 20, frame: frame, in: [sibling, target]) == nil)
     }
 }
 

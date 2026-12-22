@@ -73,6 +73,7 @@ function context(patch: Partial<MenuContext> = {}): MenuContext {
         launches: [],
         chosenLaunch: null,
         afterSettle: { tasks: [], chosen: null },
+        capture: { screenshot: false, video: false, recording: false },
         releaseNotes: true,
         safeModeRestart: false,
         fullscreen: false,
@@ -299,7 +300,7 @@ describe('the menus', () => {
             expect(rowsOf(chatMenu({ moveProjects: [] }))).toEqual(['chat-move-to-project:Other Project…']);
         });
 
-        test('greys both rows while the chat works', () => {
+        test('grays both rows while the chat works', () => {
             const items = chatMenu({ chatWorking: true });
             expect(items.find((node) => node.kind === 'command' && node.id === 'chat-make-project')).toMatchObject({ enabled: false });
             expect(items.find((node) => node.kind === 'submenu' && node.id === 'chat-move')).toMatchObject({ enabled: false });
@@ -407,6 +408,14 @@ describe('the menus', () => {
         expect(empty.some((node) => node.kind === 'role' && node.role === 'close')).toBe(true);
     });
 
+    test('only macOS offers the minimize role, since Electron binds Ctrl+M to it elsewhere', () => {
+        const hasMinimize = (apple: boolean) =>
+            flatten(menu(menuModel(context({ apple })), 'Window')).some((node) => node.kind === 'role' && node.role === 'minimize');
+
+        expect(hasMinimize(true)).toBe(true);
+        expect(hasMinimize(false)).toBe(false);
+    });
+
     test('a single-tab host offers closing its tab and its cell', () => {
         const spec = menuModel(context({ cells: 1, tabs: { hosted: true, count: 1, index: 0, splitOff: false } }));
         expect(offered(spec, 'tab-close').accelerator).toBe('CommandOrControl+W');
@@ -414,7 +423,7 @@ describe('the menus', () => {
         expect(offered(spec, 'close-cell').accelerator).toBeUndefined();
     });
 
-    test('what waits on a selection or a split is greyed rather than gone', () => {
+    test('what waits on a selection or a split is grayed rather than gone', () => {
         const spec = menuModel(context({ selection: 0, split: { right: false, down: true }, cells: 2 }));
         expect(offered(spec, 'group-selection').enabled).toBe(false);
         expect(offered(spec, 'view-promote').enabled).toBe(false);

@@ -22,6 +22,7 @@ export {
     Spinner,
     Switch,
     TextArea,
+    ThemeScope,
     Tooltip
 } from '@adecore/ui';
 export { SettingsRow, SettingsSection } from '@adecore/ui/settings';

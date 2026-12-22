@@ -3,12 +3,14 @@ import { mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from 'node
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { FakeWatch } from '@adecore/agents/testing';
-import { EXTENSION_FILE_MAX_BYTES } from '@ruimte/contracts';
+import { EXTENSION_FILE_MAX_BYTES, EXTENSION_TEXT_MAX_BYTES } from '@ruimte/contracts';
 import { MachineHome } from '../disk/machine-home.ts';
 import { SharedWatch } from '../disk/shared-watch.ts';
 import { FolderWatcher } from '../fs/watch.ts';
 import type { ExtensionFilesPort } from './extension-host.ts';
 import { extensionProjectFiles } from './project-files.ts';
+
+const REPLACE = { replace: true };
 
 let root: string;
 let folder: string;
@@ -175,8 +177,8 @@ describe('the files of a project as an extension reads them', () => {
 
 describe('the files of a project as an extension writes them', () => {
     test('are text or bytes, over a file or as a new one with its folders, each answering the version it wrote', async () => {
-        const over = await files.write('p1', 'harbor.yaml', new TextEncoder().encode('services: {}\n'));
-        const made = await files.write('p1', 'assets/icons/logo.png', new Uint8Array([0x89, 0x50, 0, 0xff]));
+        const over = await files.writeText('p1', 'harbor.yaml', 'services: {}\n');
+        const made = await files.writeBytes('p1', 'assets/icons/logo.png', new Uint8Array([0x89, 0x50, 0, 0xff]), {});
 
         expect(await readFile(join(folder, 'harbor.yaml'), 'utf8')).toBe('services: {}\n');
         expect([...(await readFile(join(folder, 'assets', 'icons', 'logo.png')))]).toEqual([0x89, 0x50, 0, 0xff]);
@@ -186,25 +188,25 @@ describe('the files of a project as an extension writes them', () => {
 
     test('change only the version a read named, and refuse it once the file changed, was swapped or is gone', async () => {
         const { version } = await files.readText('p1', 'harbor.yaml');
-        const next = await files.write('p1', 'harbor.yaml', new TextEncoder().encode('one\n'), version);
+        const next = await files.writeText('p1', 'harbor.yaml', 'one\n', version);
 
         expect(next).not.toBe(version);
-        await expect(files.write('p1', 'harbor.yaml', new TextEncoder().encode('two\n'), version)).rejects.toMatchObject({ code: 'stale' });
+        await expect(files.writeText('p1', 'harbor.yaml', 'two\n', version)).rejects.toMatchObject({ code: 'stale' });
 
         await rm(join(folder, 'harbor.yaml'));
 
-        await expect(files.write('p1', 'harbor.yaml', new TextEncoder().encode('three\n'), next)).rejects.toMatchObject({ code: 'stale' });
+        await expect(files.writeText('p1', 'harbor.yaml', 'three\n', next)).rejects.toMatchObject({ code: 'stale' });
         expect(await readFile(join(folder, 'src', 'app.ts'), 'utf8')).toBe('export {};\n');
     });
 
     test('never leave the project, follow a link or touch the state of a repository or of Ruimte', async () => {
         const bytes = new Uint8Array([1]);
 
-        await expect(files.write('p1', '../secret.txt', bytes)).rejects.toMatchObject({ code: 'outside-project' });
-        await expect(files.write('p1', 'linked.txt', bytes)).rejects.toMatchObject({ code: 'outside-project' });
-        await expect(files.write('p1', 'machine/local.key', bytes)).rejects.toThrow();
-        await expect(files.write('p1', '.git/config', bytes)).rejects.toMatchObject({ code: 'refused' });
-        await expect(files.write('p1', '.ruimte/designs/a.json', bytes)).rejects.toMatchObject({ code: 'refused' });
+        await expect(files.writeBytes('p1', '../secret.txt', bytes, REPLACE)).rejects.toMatchObject({ code: 'outside-project' });
+        await expect(files.writeBytes('p1', 'linked.txt', bytes, REPLACE)).rejects.toMatchObject({ code: 'outside-project' });
+        await expect(files.writeBytes('p1', 'machine/local.key', bytes, REPLACE)).rejects.toThrow();
+        await expect(files.writeBytes('p1', '.git/config', bytes, REPLACE)).rejects.toMatchObject({ code: 'refused' });
+        await expect(files.writeBytes('p1', '.ruimte/designs/a.json', bytes, REPLACE)).rejects.toMatchObject({ code: 'refused' });
         await expect(files.readBytes('p1', 'linked.txt')).rejects.toMatchObject({ code: 'outside-project' });
         expect(await readFile(join(root, 'secret.txt'), 'utf8')).toBe('Not of the project');
     });
@@ -214,14 +216,31 @@ describe('the files of a project as an extension writes them', () => {
         await writeFile(join(folder, '.ruimte', 'designs', 'a.json'), '{}');
         await symlink(join(folder, '.ruimte', 'designs'), join(folder, 'designs'));
 
-        await expect(files.write('p1', 'designs/a.json', new TextEncoder().encode('[]'))).rejects.toMatchObject({ code: 'ruimte-state' });
-        await expect(files.write('p1', 'designs/b.json', new TextEncoder().encode('[]'))).rejects.toMatchObject({ code: 'ruimte-state' });
+        for (const path of ['designs/a.json', 'designs/b.json']) {
+            await expect(files.writeText('p1', path, '[]')).rejects.toMatchObject({ code: 'ruimte-state' });
+            await expect(files.writeBytes('p1', path, new Uint8Array([91, 93]), REPLACE)).rejects.toMatchObject({ code: 'ruimte-state' });
+        }
+
         expect(await readFile(join(folder, '.ruimte', 'designs', 'a.json'), 'utf8')).toBe('{}');
         expect(await readFile(join(folder, '.ruimte', 'designs', 'b.json'), 'utf8').catch(() => null)).toBeNull();
     });
 
-    test('carry at most 8 MB in one read or write', async () => {
-        await expect(files.write('p1', 'big.bin', new Uint8Array(EXTENSION_FILE_MAX_BYTES + 1))).rejects.toMatchObject({ code: 'limit' });
+    test('swap bytes that are there only when asked to, or by the version a read named', async () => {
+        const { version } = await files.readBytes('p1', 'harbor.yaml');
+
+        await expect(files.writeBytes('p1', 'harbor.yaml', new Uint8Array([1]), {})).rejects.toMatchObject({ code: 'exists' });
+        await expect(files.writeBytes('p1', 'harbor.yaml', new Uint8Array([1]), { version: '0' })).rejects.toMatchObject({ code: 'conflict' });
+
+        const next = await files.writeBytes('p1', 'harbor.yaml', new Uint8Array([1]), { version });
+
+        await files.writeBytes('p1', 'harbor.yaml', new Uint8Array([2]), { replace: true });
+        await expect(files.writeBytes('p1', 'harbor.yaml', new Uint8Array([3]), { version: next })).rejects.toMatchObject({ code: 'conflict' });
+        expect(await files.readBytes('p1', 'harbor.yaml')).toMatchObject({ bytes: new Uint8Array([2]) });
+    });
+
+    test('carry at most what the machine reads of one file, as bytes and as text', async () => {
+        await expect(files.writeBytes('p1', 'big.bin', new Uint8Array(EXTENSION_FILE_MAX_BYTES + 1), {})).rejects.toMatchObject({ code: 'limit' });
+        await expect(files.writeText('p1', 'big.txt', 'x'.repeat(EXTENSION_TEXT_MAX_BYTES + 1))).rejects.toMatchObject({ code: 'limit' });
     });
 });
 

@@ -33,6 +33,9 @@ struct ChatComposerPills: View {
                     modelMenu
                     if let effort { effortMenu(effort) }
                     permissionsMenu
+                    if let accounts = model.accounts, accounts.hasChoice(model.provider), model.accountSwitchable {
+                        accountMenu(accounts)
+                    }
                 }
                 .disabled(!model.canConfigure)
             }
@@ -202,6 +205,43 @@ struct ChatComposerPills: View {
         .buttonStyle(MobileGlassButtonStyle(shape: .capsule))
         .accessibilityLabel("Permissions")
         .accessibilityValue(ChatRuntimeMode.label(mode))
+    }
+
+    /// The account the chat starts under, shown only while it is still empty.
+    private func accountMenu(_ accounts: ProviderAccountList) -> some View {
+        let kind = model.provider
+        let current = model.accountID
+        let provider = usageProviderName(kind)
+        let name = model.accountChoice?.name(provider: provider) ?? current
+        return Menu {
+            Picker(
+                "Account",
+                selection: Binding(get: { current }, set: { if $0 != current { model.chooseAccount($0) } })
+            ) {
+                ForEach(accounts.offered(kind, current: current)) { account in
+                    Label {
+                        Text(account.name(provider: provider))
+                        if let window = ProviderAccountList.sessionWindow(model.limits, account: account.id) {
+                            Text(ChatLimits.sessionLine(window))
+                        }
+                    } icon: {
+                        EmptyView()
+                    }
+                    .tag(account.id)
+                }
+            }
+            .pickerStyle(.inline)
+        } label: {
+            HStack(spacing: 6) {
+                AccountDot(color: model.accountChoice?.color, size: 8)
+                Text(name).lineLimit(1)
+            }
+            .modifier(ChatComposerPill())
+        }
+        .buttonStyle(MobileGlassButtonStyle(shape: .capsule))
+        .accessibilityLabel("Account")
+        .accessibilityValue(name)
+        .task(id: model.connected) { await model.readLimits() }
     }
 
     /// Lets the keyboard go before a picker comes up, so the two do not animate over each other.

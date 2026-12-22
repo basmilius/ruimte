@@ -274,7 +274,7 @@ describe('Harbor, a launch source in a process of its own', () => {
     });
 
     test('starts a launch only after a person approved it, and then for an agent too, as the program Harbor described', async () => {
-        expect((await tool('launch_control', { action: 'start', launch: WEB }))[0]).toStartWith('refused\tlaunch-held\t');
+        expect((await tool('launch_control', { action: 'start', launch: WEB }))[0]).toStartWith('waiting\t');
         expect(await daemon.request('launch.start', { projectId, launchId: WEB })).toMatchObject({
             ok: true,
             result: {
@@ -304,7 +304,7 @@ describe('Harbor, a launch source in a process of its own', () => {
         writeFileSync(join(folder, 'harbor.yaml'), `# Reviewed\n${COMPOSE}`);
 
         // The command did not change. The file a person approved did, which a start reads before it runs anything.
-        expect((await tool('launch_control', { action: 'start', launch: MIGRATE }))[0]).toStartWith('refused\tlaunch-held\t');
+        expect((await tool('launch_control', { action: 'start', launch: MIGRATE }))[0]).toStartWith('waiting\t');
         expect((await launches()).approved).toEqual([]);
         expect(daemon.sessions.get(launchSessionIdOf(projectId, MIGRATE))).toBeUndefined();
     });

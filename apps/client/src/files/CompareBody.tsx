@@ -1,14 +1,14 @@
-import { Button, ButtonGroup, EmptyState, ErrorBoundary, LazyBoundary, Menu, ScrollArea, Segmented, Select, lazyNamed, messageOf } from '@adecore/ui';
+import { Button, EmptyState, ErrorBoundary, LazyBoundary, Menu, ScrollArea, Segmented, Select, lazyNamed, messageOf } from '@adecore/ui';
 import { formatNumber } from '@adecore/ui/format';
 import type { GitBlobResult, GitComparePage, GitCompareMode, GitCompareResult, GitDiffFile } from '@ruimte/contracts';
-import { Columns2, FileWarning, RefreshCw, Rows2 } from 'lucide-react';
+import { FileWarning, RefreshCw } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { perform } from '@/action-port/perform';
 import { openSnapshot, showBranchCompare } from '@/files/branch-compare';
 import { pickedFile } from '@/files/commit-tree';
 import { CommitFileTree } from '@/files/CommitFileTree';
-import { FileToolbarToggle } from '@/files/FileToolbar';
+import { DiffLayoutToggle, FileToolbarToggle } from '@/files/FileToolbar';
 import { COMMIT_TREE_MIN_WIDTH, TreeSplit } from '@/files/TreeSplit';
 import { useEndpointId } from '@/state/current-endpoint';
 import { compareTabOf, useFiles, type CompareTab } from '@/state/files';
@@ -36,7 +36,6 @@ function textOf(blob: GitBlobResult): string | undefined {
 export function CompareBody({ tab }: { tab: CompareTab }) {
     const { t } = useTranslation('panels');
     const endpointId = useEndpointId();
-    const layout = useSettings((state) => state.diffLayout);
     const treeWidth = useGit((state) => state.commitTreeWidth);
     const [retries, setRetries] = useState(0);
     const [held, setHeld] = useState<Reading | null>(null);
@@ -103,20 +102,7 @@ export function CompareBody({ tab }: { tab: CompareTab }) {
                 <Button size="sm" onClick={() => showBranchCompare({ cwd: tab.cwd, from: tab.from, to: tab.to, mode: tab.mode })}>
                     {t('git.compare.choose')}
                 </Button>
-                <ButtonGroup render={<span />}>
-                    <FileToolbarToggle
-                        icon={Rows2}
-                        label={t('diff.layout.stacked')}
-                        active={layout === 'stacked'}
-                        onClick={() => useSettings.getState().update({ diffLayout: 'stacked' })}
-                    />
-                    <FileToolbarToggle
-                        icon={Columns2}
-                        label={t('diff.layout.split')}
-                        active={layout === 'split'}
-                        onClick={() => useSettings.getState().update({ diffLayout: 'split' })}
-                    />
-                </ButtonGroup>
+                <DiffLayoutToggle />
             </div>
             {reading === null && (
                 <EmptyState busy className="grow">

@@ -128,7 +128,7 @@ struct ChatRunSettings: View {
                 if let error = model.settingsProblem {
                     Section { Text(error).foregroundStyle(MobileStyle.statusError) }
                 }
-                if let accounts = model.accounts, accounts.hasChoice(model.provider) {
+                if let accounts = model.accounts, accounts.hasChoice(model.provider), model.accountSwitchable {
                     accountSection(accounts)
                 }
                 if let usage = model.info.map({ ChatContextUsage($0.usage) }) {
@@ -173,29 +173,21 @@ struct ChatRunSettings: View {
             .navigationTitle("Run settings")
             .navigationSubtitle("This chat")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button(role: .close) { dismiss() } } }
+            .toolbar { ToolbarItem(placement: .topBarTrailing) { CloseButton { dismiss() } } }
         }
     }
 
     private func accountSection(_ accounts: ProviderAccountList) -> some View {
         let kind = model.provider
         let current = model.accountID
-        let started = model.info.map(ProviderAccountList.chatStarted) ?? false
         return Section {
             ForEach(accounts.offered(kind, current: current)) { account in
-                let locked = started && !accounts.canContinue(kind, from: current, to: account.id)
                 Button {
                     model.chooseAccount(account.id)
                 } label: {
                     HStack(spacing: 10) {
                         AccountDot(color: account.color, size: 8)
-                        VStack(alignment: .leading, spacing: 3) {
-                            Text(account.name(provider: usageProviderName(kind))).foregroundStyle(MobileStyle.text)
-                            if locked {
-                                Text("Fork the conversation to use this account.").font(.caption)
-                                    .foregroundStyle(MobileStyle.muted)
-                            }
-                        }
+                        Text(account.name(provider: usageProviderName(kind))).foregroundStyle(MobileStyle.text)
                         Spacer()
                         if let window = ProviderAccountList.sessionWindow(model.limits, account: account.id) {
                             Text(ChatLimits.sessionLine(window))
@@ -205,7 +197,7 @@ struct ChatRunSettings: View {
                         if account.id == current { Image(lucide: "check", size: 16) }
                     }
                 }
-                .disabled(locked || account.id == current)
+                .disabled(account.id == current)
             }
         } header: {
             MobileSectionTitle("Account")

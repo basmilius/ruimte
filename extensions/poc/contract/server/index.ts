@@ -50,7 +50,7 @@ defineAgentTool<{ text: string }>({
     id: 'echo',
     description: 'Says the text back',
     parameters: { type: 'object', properties: { text: { type: 'string' } } },
-    run: ({ text }, { caller }) => `${text}, for ${caller}`
+    run: ({ text }, { caller, project }) => `${text}, for ${caller.id} in ${project.id}`
 });
 
 const api = defineServer({

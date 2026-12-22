@@ -3,7 +3,7 @@
   "private": true,
   "version": "0.0.0",
   "type": "module",
-  "packageManager": "bun@1.4.4",
+  "packageManager": "bun@1.5.0",
   "workspaces": {
     "packages": [
       "apps/*",
@@ -13,24 +13,24 @@
       "extensions/dev/*"
     ],
     "catalog": {
-      "@adecore/agent-contracts": "0.80.0",
-      "@adecore/agents": "0.80.0",
-      "@adecore/agents-react": "0.80.0",
-      "@adecore/charts": "0.80.0",
-      "@adecore/database": "0.80.0",
-      "@adecore/diagram": "0.80.0",
-      "@adecore/drawing": "0.80.0",
-      "@adecore/editor": "0.80.0",
-      "@adecore/editor-react": "0.80.0",
-      "@adecore/intelligent-ui": "0.80.0",
-      "@adecore/lsp": "0.80.0",
-      "@adecore/merge": "0.80.0",
-      "@adecore/plan": "0.80.0",
-      "@adecore/service": "0.80.0",
-      "@adecore/shell": "0.80.0",
-      "@adecore/terminal": "0.80.0",
-      "@adecore/ui": "0.80.0",
-      "@adecore/utils": "0.80.0"
+      "@adecore/agent-contracts": "0.87.4",
+      "@adecore/agents": "0.87.4",
+      "@adecore/agents-react": "0.87.4",
+      "@adecore/charts": "0.87.4",
+      "@adecore/database": "0.87.4",
+      "@adecore/diagram": "0.87.4",
+      "@adecore/drawing": "0.87.4",
+      "@adecore/editor": "0.87.4",
+      "@adecore/editor-react": "0.87.4",
+      "@adecore/intelligent-ui": "0.87.4",
+      "@adecore/lsp": "0.87.4",
+      "@adecore/merge": "0.87.4",
+      "@adecore/plan": "0.87.4",
+      "@adecore/service": "0.87.4",
+      "@adecore/shell": "0.87.4",
+      "@adecore/terminal": "0.87.4",
+      "@adecore/ui": "0.87.4",
+      "@adecore/utils": "0.87.4"
     }
   },
   "scripts": {
@@ -49,7 +49,7 @@
     "check:types": "bun check --no-script -p tsconfig.scripts.json && bun run --filter '*' typecheck",
     "check:generated": "bun run --cwd packages/contracts check:swift && bun packages/contracts/scripts/generate-extension-vocabularies.ts --check && bun packages/contracts/scripts/generate-extension-inventory.ts --check && bun apps/server/scripts/generate-extension-runtimes.ts --check",
     "generate:extension-runtimes": "bun apps/server/scripts/generate-extension-runtimes.ts",
-    "lint": "oxlint --deny-warnings && oxlint --type-aware --deny-warnings -c apps/server/oxlint.promises.json apps/server/src && bun scripts/check-client-conventions.ts && bun scripts/check-test-clock.ts && bun scripts/check-built-ins.ts && bun scripts/check-module-cycles.ts && bun scripts/adecore.ts check",
+    "lint": "bun lint --no-script --max-warnings=0 && bun lint --no-script --type-aware --max-warnings=0 -c apps/server/oxlint.promises.json apps/server/src && bun scripts/check-client-conventions.ts && bun scripts/check-test-clock.ts && bun scripts/check-built-ins.ts && bun scripts/check-module-cycles.ts && bun scripts/adecore.ts check",
     "symbolicate:electron": "bun scripts/symbolicate-electron.ts",
     "test": "bun test --conditions=source --parallel --no-isolate --only-failures --timings=test-timings.json",
     "test:windows": "bun test --conditions=source --parallel=8 --no-isolate --only-failures",
@@ -60,8 +60,9 @@
     "test:devices": "bun scripts/test-integration.ts --suite devices",
     "ui-check": "bun scripts/ui-check.ts",
     "test:terminal": "bun --config=integration.bunfig.toml test --conditions=source apps/server/src/sessions/terminal-stream.integration.test.ts",
-    "format": "oxfmt --write \"apps/*/{src,testing,scripts,Scripts,build}/**/*.{ts,tsx,mjs,cjs}\" \"apps/*/*.{ts,tsx,mjs}\" \"extensions/**/*.{ts,tsx,js}\" \"packages/*/{src,scripts}/**/*.{ts,tsx}\" \"packages/extension/*.d.ts\" \"scripts/**/*.ts\"",
-    "format:check": "oxfmt --check \"apps/*/{src,testing,scripts,Scripts,build}/**/*.{ts,tsx,mjs,cjs}\" \"apps/*/*.{ts,tsx,mjs}\" \"extensions/**/*.{ts,tsx,js}\" \"packages/*/{src,scripts}/**/*.{ts,tsx}\" \"packages/extension/*.d.ts\" \"scripts/**/*.ts\"",
+    "fmt": "bun fmt --no-script \"apps/*/{src,testing,scripts,Scripts,build}/**/*.{ts,tsx,mjs,cjs}\" \"apps/*/*.{ts,tsx,mjs}\" \"extensions/**/*.{ts,tsx,js}\" \"packages/*/{src,scripts}/**/*.{ts,tsx}\" \"packages/extension/*.d.ts\" \"scripts/**/*.ts\"",
+    "format": "bun fmt",
+    "format:check": "bun fmt --check",
     "dev:desktop": "bun run --cwd apps/desktop dev",
     "dev:desktop:built": "RUIMTE_DEV_WAIT_FOR_DAEMON=1 bun run dev:desktop",
     "dist": "bun run --cwd apps/client build && bun run --cwd apps/server compile && bun run --cwd apps/desktop pack"
@@ -71,16 +72,13 @@
     "@adecore/drawing": "catalog:",
     "@adecore/ui": "catalog:",
     "@types/bun": "^1.4.5",
-    "oxfmt": "^0.80.0",
-    "oxlint": "^1.95.0",
-    "oxlint-tsgolint": "^7.0.2008",
-    "typescript": "^7.0.2",
-    "oxc-parser": "^0.160.0"
+    "typescript": "^7.1.2",
+    "oxc-parser": "^0.163.0"
   },
   "trustedDependencies": [
     "electron"
   ],
   "patchedDependencies": {
-    "werift@0.25.2": "patches/werift@0.25.2.patch"
+    "werift@0.27.0": "patches/werift@0.27.0.patch"
   }
 }

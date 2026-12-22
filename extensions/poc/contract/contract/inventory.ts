@@ -43,7 +43,14 @@ const UNWRAPS = 'unwraps an answer to its value, and a refusal to a throw that k
 const OWN_TERMINAL = 'opens a terminal on the canvas in front, and types only into a terminal it opened itself';
 const PROFILE = 'opens a terminal with its profile, and types only into a terminal it opened itself';
 const EACH_TERMINAL = 'opens, types into and reads a terminal each only with its permission';
-const RENDERS = 'answers unsupported for a PDF where no desktop app prints it, and cancelled once its signal stopped it';
+const RENDERS = 'prints HTML and a component of its own to PDF, in the theme and on the page asked for';
+const DRAWS_FILE = 'draws a file of the project in a component of its own, in one side of the theme, and renders that to PDF';
+const PRINTS = 'prints through the system dialog and answers once, as printed or as refused for a dialog the person closed';
+const COPIES = 'copies text, and every format of a rich copy as one entry';
+const SAVES = 'saves bytes where the person points the dialog, and picks a file back as it was';
+const NO_FILE_RENDER = 'asks files.read to render a file, before anything else, and keeps the file inside the project';
+const NO_RENDER = 'asks context.read for a node or a view, and answers which kinds and formats it renders';
+const BUSY = 'keeps one toast from the start of busy work to its first outcome';
 const DEFINES = 'defines a terminal profile only when its manifest asks for it, names it as proposed and lists it';
 const SAVES_LAUNCH = 'adds a launch and changes one through the machine, which is handed what the call gave';
 const LISTS_LAUNCHES = 'lists its launches for the machine to start, and tells when they change until it is asked to stop';
@@ -103,10 +110,7 @@ const GENERATED: Readonly<Partial<Record<ExtensionApiRow, ExtensionApiCoverage>>
     ),
     ...Object.fromEntries(['agents.run', 'chats.list', 'chats.send'].map((call) => [`client/call/${call}`, { scenario: THROUGH_MACHINE, refusal: REFUSES }])),
     ...Object.fromEntries(
-        ['useEvent', 'useLocale', 'useMachine', 'useNodes', 'useRenderReady', 'useServerEvent', 'useTheme'].map((hook) => [
-            `client/hook/${hook}`,
-            { scenario: SURFACE }
-        ])
+        ['useEvent', 'useLocale', 'useMachine', 'useNodes', 'useServerEvent', 'useTheme'].map((hook) => [`client/hook/${hook}`, { scenario: SURFACE }])
     ),
     ...Object.fromEntries(['node.added', 'node.changed', 'node.removed'].map((event) => [`client/event/${event}`, { scenario: CANVAS_WRITES }])),
     ...Object.fromEntries(['confirm', 'prompt', 'pick', 'notify'].map((call) => [`client/call/host.${call}`, { scenario: ASKS_PERSON }]))
@@ -152,7 +156,13 @@ export const EXTENSION_API_SCENARIOS: Readonly<Partial<Record<ExtensionApiRow, E
     'client/call/onEvent': { scenario: EVENT, cleanup: EVENT },
     'client/call/onServerEvent': { scenario: SERVER_EVENT, cleanup: SERVER_EVENT },
     'client/call/agents.onShow': { scenario: SHOWN, cleanup: SHOWN },
-    'client/call/render.component': { scenario: RENDERS },
+    'client/call/FileDocument': { scenario: DRAWS_FILE, refusal: NO_FILE_RENDER },
+    'client/call/host.busy': { scenario: BUSY },
+    'client/call/host.copy': { scenario: COPIES },
+    'client/call/host.pickFile': { scenario: SAVES },
+    'client/call/host.print': { scenario: PRINTS },
+    'client/call/host.render': { scenario: RENDERS, refusal: NO_RENDER },
+    'client/call/host.saveFile': { scenario: SAVES },
     'client/call/storage.computer.delete': { scenario: COMPUTER },
     'client/call/storage.computer.get': { scenario: COMPUTER },
     'client/call/storage.computer.set': { scenario: COMPUTER },
@@ -306,7 +316,6 @@ export const EXTENSION_API_KNOWN_GAPS: Readonly<Partial<Record<ExtensionApiRow, 
         'client/call/files.readText',
         'client/call/files.write',
         'client/call/files.writeBytes',
-        'client/call/render.file',
         'client/call/git.diff',
         'client/call/git.log',
         'client/call/git.status',
@@ -314,14 +323,10 @@ export const EXTENSION_API_KNOWN_GAPS: Readonly<Partial<Record<ExtensionApiRow, 
         'client/call/database.query'
     ]),
     ...gaps('Leaves the page or reaches what a desktop app has, which the worlds of the suite, a page alone, do not.', [
-        'client/call/host.copy',
         'client/call/host.openSettings',
         'client/call/host.openUrl',
-        'client/call/host.pickFile',
-        'client/call/host.pickFolder',
-        'client/call/host.saveFile'
+        'client/call/host.pickFolder'
     ]),
-    ...gaps('Shows a spinner on nodes while work runs, and a world of the suite reads back no spinner yet.', ['client/call/host.busy']),
     ...gaps('Moves the camera without an answer, and a world of the suite reads it back for no call yet.', ['client/call/canvas.reveal']),
     ...gaps(`Draws Ruimte's own chat on a chat core no world of the suite runs. Its refusal is held: ${HOOK_REFUSED}.`, ['client/call/Chat']),
     ...gaps('No world of the suite makes this happen yet: it needs a project to open in front.', ['client/event/project.opened']),

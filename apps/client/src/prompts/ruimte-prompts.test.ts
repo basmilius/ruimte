@@ -1,7 +1,19 @@
 import { describe, expect, test } from 'bun:test';
 import { isBlockingSubject, promptCreatedAt, promptIdOf, type PromptSubject } from '@adecore/agents-react/prompts';
-import type { ComputerApprovalChoice, ProjectProposal, SecretRequest } from '@ruimte/contracts';
-import { answerRuimtePrompt, computerPrompt, proposalPrompt, ruimtePayloadOf, secretPrompt, waitingPrompt } from '@/prompts/ruimte-prompts';
+import type { ComputerApprovalChoice, LaunchApproval, ProjectProposal, SecretRequest } from '@ruimte/contracts';
+import {
+    answerRuimtePrompt,
+    computerPrompt,
+    launchApprovalPrompt,
+    PROPOSAL_CONFIRM,
+    proposalPrompt,
+    provideLaunchApprovalAnswers,
+    ruimtePayloadOf,
+    SECRET_DECLINE,
+    secretPrompt,
+    waitingPrompt,
+    type LaunchApprovalAnswers
+} from '@/prompts/ruimte-prompts';
 import type { ProposalAnswers } from '@/proposals/answer';
 import type { SecretAnswers } from '@/secrets/answer';
 
@@ -201,5 +213,89 @@ describe('a project suggestion card', () => {
         expect(promptCreatedAt(card)).toBe(11);
         expect(promptIdOf(card)).toBe('project-proposal:chat-1:proposal-1');
         expect(ruimtePayloadOf(card)).toBe(proposal);
+    });
+});
+
+describe("a launch's approval card", () => {
+    const approval: LaunchApproval = {
+        requestId: 'card-1',
+        projectId: 'p1',
+        launchId: 'dev',
+        name: 'Dev',
+        chatId: 'chat-1',
+        held: [{ launchId: 'dev', command: 'bun dev', cwd: '/work/p1' }],
+        restart: false,
+        changed: false,
+        createdAt: 12,
+        expiresAt: 3_600_012
+    };
+
+    function launchMachine(accepted = true) {
+        const calls: unknown[][] = [];
+        const answers: LaunchApprovalAnswers = {
+            approve: async (endpointId, card) => {
+                calls.push(['approve', endpointId, card.requestId]);
+                return accepted;
+            },
+            decline: async (endpointId, requestId) => {
+                calls.push(['decline', endpointId, requestId]);
+                return accepted;
+            }
+        };
+        return { calls, answers };
+    }
+
+    test('a yes approves at the machine that holds the card, Not now declines there, and a card that is gone is an error', async () => {
+        const { calls, answers } = launchMachine();
+        const prompt = launchApprovalPrompt('remote', approval);
+
+        await answerRuimtePrompt(
+            prompt,
+            { kind: 'choose', choiceId: PROPOSAL_CONFIRM },
+            machine().answer,
+            NO_SECRETS,
+            undefined,
+            undefined,
+            undefined,
+            answers
+        );
+        await answerRuimtePrompt(prompt, { kind: 'choose', choiceId: SECRET_DECLINE }, machine().answer, NO_SECRETS, undefined, undefined, undefined, answers);
+        expect(calls).toEqual([
+            ['approve', 'remote', 'card-1'],
+            ['decline', 'remote', 'card-1']
+        ]);
+        await expect(
+            answerRuimtePrompt(
+                prompt,
+                { kind: 'choose', choiceId: PROPOSAL_CONFIRM },
+                machine().answer,
+                NO_SECRETS,
+                undefined,
+                undefined,
+                undefined,
+                launchMachine(false).answers
+            )
+        ).rejects.toThrow('Already answered');
+    });
+
+    test('answers through what the workspace handed in when no answers are given', async () => {
+        const { calls, answers } = launchMachine();
+        const putBack = provideLaunchApprovalAnswers(answers);
+
+        try {
+            await answerRuimtePrompt(launchApprovalPrompt('local', approval), { kind: 'choose', choiceId: PROPOSAL_CONFIRM }, machine().answer, NO_SECRETS);
+        } finally {
+            putBack();
+        }
+        expect(calls).toEqual([['approve', 'local', 'card-1']]);
+    });
+
+    test('blocks, is dated by the held start, and stands for its card, so a card read again is the same card', () => {
+        const subject: PromptSubject = { kind: 'host', nodeId: 'launches:p1', prompt: launchApprovalPrompt('local', approval) };
+
+        expect(isBlockingSubject(subject)).toBe(true);
+        expect(promptCreatedAt(subject)).toBe(12);
+        expect(promptIdOf(subject)).toBe('launch-approval:card-1');
+        expect(ruimtePayloadOf(subject)).toBe(approval);
     });
 });

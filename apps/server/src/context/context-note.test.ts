@@ -13,9 +13,10 @@ const TERMINAL_NOTE = toolsNote({ depth: 0, terminal: true });
 const VISUAL_NOTE = toolsNote({ depth: 0, standalone: true, visuals: true, databases: true, uiFence: RUIMTE_UI_FENCE });
 
 // Only the argument schemas are read; a source that ran would be a bug in the test.
-const unused = (): never => {
+function unused(): never {
     throw new Error('unused');
-};
+}
+
 const SOURCE_HOSTS: UiSourceHosts = {
     place: unused,
     node: unused,
@@ -50,9 +51,12 @@ describe('contextHint', () => {
 });
 
 describe('toolsNote', () => {
-    test('tells an agent that can open agents to give a follow-up with task_new on the same node', () => {
-        expect(TOOLS_NOTE).toContain("`task_new` on that agent's node");
-        expect(toolsNote({ depth: 0, standalone: true })).toContain("`task_new` on that agent's node");
+    test('tells an agent that can open agents to correct a running task with notify and to follow up with task_new', () => {
+        for (const note of [TOOLS_NOTE, toolsNote({ depth: 0, standalone: true })]) {
+            expect(note).toContain('`notify` corrects its running task');
+            expect(note).toContain('for a follow-up, `task_new`');
+        }
+
         expect(toolsNote({ depth: 2 })).not.toContain('task_new');
     });
 
@@ -128,8 +132,8 @@ describe('toolsNote', () => {
 
     test('the note without UI blocks stays within its budget, since it rides along with every agent Ruimte starts', () => {
         const everything = { computer: true, device: true, databases: true, reach: true };
-        expect(toolsNote({ depth: 0, ...everything }).length).toBeLessThanOrEqual(2600);
-        expect(toolsNote({ depth: 0, standalone: true, ...everything }).length).toBeLessThanOrEqual(2725);
+        expect(toolsNote({ depth: 0, ...everything }).length).toBeLessThanOrEqual(2650);
+        expect(toolsNote({ depth: 0, standalone: true, ...everything }).length).toBeLessThanOrEqual(2775);
     });
 
     test('sends a question the turn waits on to the question tool, never to Choices, and names no tool', () => {
@@ -237,6 +241,15 @@ describe('toolsNote', () => {
             expect(note).toEndWith('never by id.');
             expect(note).not.toContain('  ');
         }
+    });
+});
+
+describe('how an agent names a view to the person', () => {
+    test('only a chat a person reads writes links to ids', () => {
+        expect(toolsNote({ depth: 0, standalone: true })).toContain('`[title](#id)`');
+        expect(toolsNote({ depth: 0 })).toContain('`[title](#id)`');
+        expect(toolsNote({ depth: 0, terminal: true })).not.toContain('(#id)');
+        expect(toolsNote({ depth: 1 })).not.toContain('(#id)');
     });
 });
 

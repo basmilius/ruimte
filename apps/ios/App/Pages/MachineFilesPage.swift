@@ -8,6 +8,44 @@ import SwiftUI
 import UniformTypeIdentifiers
 import WebKit
 
+/// The sorted listing and the git marks of a files page, built again only when what they come from changed: at a
+/// couple of thousand entries and changes, building them on every keystroke or git event took tens of milliseconds.
+@MainActor final class MachineFilesCache {
+    private var sortedSource: [FsEntry]?
+    private var sorted: [FsEntry] = []
+    private var filteredSearch: String?
+    private var filtered: [FsEntry] = []
+    private var marksSource: [GitCheckout]?
+    private var fileMarks = GitFileMarks()
+
+    /// The entries whose name holds `search`, folders above files, each group by name, as the desktop's panel orders
+    /// a folder.
+    func ordered(_ entries: [FsEntry], search: String) -> [FsEntry] {
+        if entries != sortedSource {
+            sortedSource = entries
+            sorted = entries.sorted { left, right in
+                let leftFolder = left.kind == .directory
+                if leftFolder != (right.kind == .directory) { return leftFolder }
+                return left.name.localizedStandardCompare(right.name) == .orderedAscending
+            }
+            filteredSearch = nil
+        }
+        if filteredSearch != search {
+            filteredSearch = search
+            filtered = search.isEmpty ? sorted : sorted.filter { $0.name.localizedCaseInsensitiveContains(search) }
+        }
+        return filtered
+    }
+
+    func marks(_ checkouts: [GitCheckout]) -> GitFileMarks {
+        if checkouts != marksSource {
+            marksSource = checkouts
+            fileMarks = GitFileMarks(checkouts)
+        }
+        return fileMarks
+    }
+}
+
 struct MachineFilesPage: View {
     let client: any MachineRequesting
     let path: String
@@ -30,19 +68,7 @@ struct MachineFilesPage: View {
         let path: String
         let directory: Bool
     }
-    private var entries: [FsEntry] {
-        listing?.entries.filter {
-            search.isEmpty || $0.name.localizedCaseInsensitiveContains(search)
-        } ?? []
-    }
-    /// Folders above files, each group by name, as the desktop's panel orders a folder.
-    private var ordered: [FsEntry] {
-        entries.sorted { left, right in
-            let leftFolder = left.kind == .directory
-            if leftFolder != (right.kind == .directory) { return leftFolder }
-            return left.name.localizedStandardCompare(right.name) == .orderedAscending
-        }
-    }
+    @State private var cache = MachineFilesCache()
 
     /// The folders from the top of the project, or of the machine, down to this one.
     private var steps: [String] {
@@ -72,7 +98,7 @@ struct MachineFilesPage: View {
     }
 
     var body: some View {
-        let fileMarks = GitFileMarks(marks?.checkouts ?? [])
+        let fileMarks = cache.marks(marks?.checkouts ?? [])
         let steps = steps
         PageList {
             PageCrumbs(steps: steps.map { MachinePath(inferring: $0).name($0) }) { index in
@@ -206,6 +232,7 @@ struct MachineFilesPage: View {
     }
 
     @ViewBuilder private func folderRows(_ fileMarks: GitFileMarks) -> some View {
+        let ordered = cache.ordered(listing?.entries ?? [], search: search)
         ForEach(ordered, id: \.path) { entry in
             let directory = entry.kind == .directory
             let mark = fileMarks.mark(path: entry.path, directory: directory)
@@ -224,7 +251,7 @@ struct MachineFilesPage: View {
             }
             .contextMenu { if let project { entryMenu(entry, directory: directory, project: project) } }
         }
-        if listing != nil && entries.isEmpty {
+        if listing != nil && ordered.isEmpty {
             PageNote(
                 text: search.isEmpty ? String(localized: "Empty folder") : String(localized: "No matching files"))
         }
@@ -271,7 +298,7 @@ struct MachineFilesPage: View {
     /// The diff of a changed file against what its repository last committed; nil for a file git sees no change in.
     private func changeTarget(_ path: String) -> GitDiffTarget? {
         guard let checkout = marks?.checkouts.first(where: { path.hasPrefix(($0.status?.root ?? $0.path) + "/") }),
-            GitFileMarks(marks?.checkouts ?? []).mark(path: path, directory: false) != nil
+            cache.marks(marks?.checkouts ?? []).mark(path: path, directory: false) != nil
         else { return nil }
         let root = checkout.status?.root ?? checkout.path
         return GitDiffTarget(cwd: root, path: String(path.dropFirst(root.count + 1)), staged: false, commit: nil)
@@ -335,19 +362,20 @@ struct FileContentPage: View {
     @State private var mediaProblem: String?
     @State private var fullScreen = false
     @State private var showSource = false
+    /// Whether the HTML page on screen is light or dark, which the bars over it follow.
+    @State private var htmlTone: ColorScheme?
     var body: some View {
         ScrollViewReader { reader in
             Group {
                 if edit.editing {
                     editor
-                } else if isHTML, !showSource, initialLine == nil, let value = file,
-                    value.isText
-                {
+                } else if showsHTML, let value = file {
                     underStatus {
                         MobileScrollViewport { insets in
-                            HTMLFilePreview(html: value.text, viewportInsets: insets)
+                            HTMLFilePreview(html: value.text, viewportInsets: insets, tone: $htmlTone)
                         }
                     }
+                    .webPageChrome(tone: htmlTone)
                 } else if let value = file, isMedia(value) {
                     underStatus { mediaContents(value) }
                         .task(id: versionKey(value)) {
@@ -414,7 +442,12 @@ struct FileContentPage: View {
                     ToolbarItem(placement: .topBarTrailing) { fileMenu(project) }
                 }
             }
-            .modifier(FileBar(show: project != nil && file != nil, note: note) { actionBar })
+            .modifier(
+                FileBar(
+                    show: project != nil && file != nil, note: note, web: showsHTML,
+                    tone: showsHTML ? htmlTone : nil
+                ) { actionBar }
+            )
             .navigationDestination(item: $diff) { target in
                 GitDiffPage(client: client, target: target, project: project)
             }
@@ -441,6 +474,10 @@ struct FileContentPage: View {
     private var name: String { MachinePath(inferring: path).name(path) }
     private var fileExtension: String { MachinePath(inferring: path).fileExtension(path) }
     private var isHTML: Bool { ["html", "htm"].contains(fileExtension) }
+    /// The HTML file as the page it draws, rather than as its text.
+    private var showsHTML: Bool {
+        isHTML && !showSource && initialLine == nil && file?.isText == true && !edit.editing
+    }
     private var isMarkdown: Bool { ["md", "markdown"].contains(fileExtension) }
 
     private func underStatus(@ViewBuilder _ content: () -> some View) -> some View {
@@ -803,6 +840,9 @@ private let largeTextMaxBytes: Double = 8 * 1024 * 1024
 private struct FileBar<Bar: View>: ViewModifier {
     let show: Bool
     var note: String?
+    /// Over a web page, which takes no fade of the app's ground.
+    var web = false
+    var tone: ColorScheme?
     @ViewBuilder var bar: Bar
 
     func body(content: Content) -> some View {
@@ -810,13 +850,24 @@ private struct FileBar<Bar: View>: ViewModifier {
             content
                 .safeAreaInset(edge: .bottom, spacing: 0) {
                     if let note {
-                        Text(note).font(.caption).foregroundStyle(MobileStyle.muted)
-                            .frame(maxWidth: .infinity)
-                            .padding(.horizontal, PageMetrics.margin)
-                            .padding(.bottom, MobileSpacing.xSmall)
+                        if web {
+                            // Without the fade, the page itself stands behind the note, so it gets the glass the
+                            // tools stand in.
+                            Text(note).font(.caption).multilineTextAlignment(.center)
+                                .padding(.horizontal, 12).padding(.vertical, 6)
+                                .glassEffect(.regular, in: .capsule)
+                                .modifier(OptionalColorScheme(scheme: tone))
+                                .padding(.horizontal, PageMetrics.margin)
+                                .padding(.bottom, MobileSpacing.xSmall)
+                        } else {
+                            Text(note).font(.caption).foregroundStyle(MobileStyle.muted)
+                                .frame(maxWidth: .infinity)
+                                .padding(.horizontal, PageMetrics.margin)
+                                .padding(.bottom, MobileSpacing.xSmall)
+                        }
                     }
                 }
-                .pageBottomBar { bar }
+                .pageBottomBar(fade: !web, tone: tone) { bar }
         } else {
             content
         }
@@ -895,8 +946,9 @@ private struct FilePlayerView: UIViewControllerRepresentable {
 private struct HTMLFilePreview: UIViewRepresentable {
     let html: String
     let viewportInsets: UIEdgeInsets
+    @Binding var tone: ColorScheme?
 
-    func makeCoordinator() -> Coordinator { Coordinator() }
+    func makeCoordinator() -> Coordinator { Coordinator(tone: $tone) }
 
     func makeUIView(context: Context) -> WKWebView {
         let configuration = WKWebViewConfiguration()
@@ -904,10 +956,14 @@ private struct HTMLFilePreview: UIViewRepresentable {
         configuration.websiteDataStore = .nonPersistent()
         let view = WKWebView(frame: .zero, configuration: configuration)
         view.scrollView.contentInsetAdjustmentBehavior = .never
+        view.navigationDelegate = context.coordinator
+        let coordinator = context.coordinator
+        coordinator.toneWatch = WebPageTone.watch(view) { tone in coordinator.tone.wrappedValue = tone }
         return view
     }
 
     func updateUIView(_ view: WKWebView, context: Context) {
+        context.coordinator.tone = $tone
         view.scrollView.contentInset = viewportInsets
         view.scrollView.scrollIndicatorInsets = viewportInsets
         guard context.coordinator.loadedHTML != html else { return }
@@ -917,10 +973,20 @@ private struct HTMLFilePreview: UIViewRepresentable {
 
     static func dismantleUIView(_ view: WKWebView, coordinator: Coordinator) {
         view.stopLoading()
+        view.navigationDelegate = nil
+        coordinator.toneWatch = nil
     }
 
-    final class Coordinator {
+    @MainActor final class Coordinator: NSObject, WKNavigationDelegate {
         var loadedHTML: String?
+        var tone: Binding<ColorScheme?>
+        var toneWatch: NSKeyValueObservation?
+
+        init(tone: Binding<ColorScheme?>) { self.tone = tone }
+
+        func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+            tone.wrappedValue = WebPageTone.of(webView)
+        }
     }
 }
 

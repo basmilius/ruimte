@@ -53,7 +53,12 @@ function contextRead(reads: string[] = []): (of: { nodeIds?: string[]; viewId?: 
         }
     } as unknown as ExtensionHandlerDeps;
 
-    extensionsArea({ host: {} as ExtensionHost, ...deps, readChat: async () => ({ text: '', seq: 0, whole: true }) }).handlers?.(dispatcher);
+    extensionsArea({
+        host: {} as ExtensionHost,
+        ...deps,
+        readChat: async () => ({ text: '', seq: 0, whole: true }),
+        chatDocument: async () => null
+    }).handlers?.(dispatcher);
 
     return async (of) => {
         const { sources } = (await (handlers.get('extension.contextRead') as Handler)({ projectId: 'project-1', ...of }, {})) as { sources: { id: string }[] };
@@ -122,7 +127,7 @@ describe('the permission of the extension a client asks for', () => {
             return { text: '', seq: 0, whole: true };
         };
 
-        extensionsArea({ host, ...deps, readChat }).handlers?.(dispatcher);
+        extensionsArea({ host, ...deps, readChat, chatDocument: async () => null }).handlers?.(dispatcher);
 
         return (type: string, payload: object) => (handlers.get(type) as Handler)(payload, { id: 'client-1' });
     }
@@ -159,6 +164,37 @@ describe('the permission of the extension a client asks for', () => {
     });
 });
 
+describe('extension.chatDocument', () => {
+    test('answers a chat for an export, with the tail asked, and not-found for a chat this machine does not keep', async () => {
+        const handlers = new Map<string, Handler>();
+        const dispatcher = { register: (type: string, handler: Handler) => void handlers.set(type, handler) } as unknown as Dispatcher;
+        const asked: [string, number | null][] = [];
+        const chatDocument = async (chatId: string, tail: number | null) => {
+            asked.push([chatId, tail]);
+
+            return chatId === 'talk' ? { plans: [], items: [] } : null;
+        };
+
+        extensionsArea({
+            host: {} as ExtensionHost,
+            ...({} as ExtensionHandlerDeps),
+            readChat: async () => ({ text: '', seq: 0, whole: true }),
+            chatDocument
+        }).handlers?.(dispatcher);
+
+        const read = handlers.get('extension.chatDocument') as Handler;
+
+        expect(await read({ chatId: 'talk' }, {})).toEqual({ plans: [], items: [] });
+        expect(await read({ chatId: 'talk', tail: 40 }, {})).toEqual({ plans: [], items: [] });
+        await expect(read({ chatId: 'gone' }, {})).rejects.toMatchObject({ code: 'not-found' });
+        expect(asked).toEqual([
+            ['talk', null],
+            ['talk', 40],
+            ['gone', null]
+        ]);
+    });
+});
+
 describe('extension.agentStream', () => {
     test('starts no CLI for a run stopped while its provider was looked up', async () => {
         const handlers = new Map<string, Handler>();
@@ -167,7 +203,12 @@ describe('extension.agentStream', () => {
         const provider = { kind: 'claude', name: 'Probe', command: ['ruimte-no-such-cli'], oneShotArgs: (prompt: string) => [prompt] };
         const deps = { providers: { oneShotProvider: () => looked }, folderOf: () => null } as unknown as ExtensionHandlerDeps;
 
-        extensionsArea({ host: {} as ExtensionHost, ...deps, readChat: async () => ({ text: '', seq: 0, whole: true }) }).handlers?.(dispatcher);
+        extensionsArea({
+            host: {} as ExtensionHost,
+            ...deps,
+            readChat: async () => ({ text: '', seq: 0, whole: true }),
+            chatDocument: async () => null
+        }).handlers?.(dispatcher);
 
         const stream = (handlers.get('extension.agentStream') as Handler)({ runId: 'run-1', prompt: 'Hi', projectId: 'project-1' }, {});
 

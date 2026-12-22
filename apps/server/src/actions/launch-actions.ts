@@ -1,10 +1,11 @@
 import { ToolRefusal } from '@adecore/agents/context';
-import type { ActionHandlers, ActionInput } from '@ruimte/actions';
-import { freeSlug, isSecretReference, type LaunchConfig, type LaunchConfigKind, type LaunchConfigOverlay } from '@ruimte/contracts';
+import type { ActionActor, ActionHandlers, ActionInput } from '@ruimte/actions';
+import { freeSlug, isSecretReference, type LaunchConfig, type LaunchConfigEntry, type LaunchConfigKind, type LaunchConfigOverlay } from '@ruimte/contracts';
 import { field, orNote } from '../agent-calls/host.ts';
 import { MAX_SCREEN_LINES } from '../context/context-store.ts';
 import type { LaunchHost, LaunchReading } from '../launches/agent-host.ts';
-import { hostService, type ServerActionContext } from './context.ts';
+import { unheardNote } from '../launches/approval-requests.ts';
+import { callerNodeKind, hostService, type ServerActionContext } from './context.ts';
 
 export function launchHostOf(context: ServerActionContext): LaunchHost {
     return hostService(context, 'launches', 'no-launches', 'This machine runs no launches');
@@ -13,7 +14,7 @@ export function launchHostOf(context: ServerActionContext): LaunchHost {
 export function launchLines(launches: readonly LaunchReading[]): string[] {
     return orNote(
         launches.map((launch) => `launch\t${field(launch.launchId)}\t${field(launch.name)}`),
-        'This project has no launches; a person adds them from the launch chip in the toolbar, and launch_new adds one they approve'
+        'This project has no launches; a person adds them from the launch chip in the toolbar, and launch_new adds one'
     );
 }
 
@@ -37,16 +38,62 @@ function lastLines(text: string, count: number): string {
     return text.split('\n').slice(-count).join('\n');
 }
 
-async function started(context: ServerActionContext, wanted: string, restart: boolean) {
+/* An agent of this machine whose node the daemon knows: a chat or a terminal, run here and given no work by another machine. */
+async function nodeAgentKind(context: ServerActionContext, actor: ActionActor): Promise<'chat' | 'terminal' | null> {
+    if (actor.kind !== 'agent' || context.external !== undefined || context.voice !== undefined || context.extension === true) {
+        return null;
+    }
+
+    if (context.host.untrusted.node(actor.id)) {
+        return null;
+    }
+
+    const kind = await callerNodeKind(context, actor.id);
+
+    return kind === 'chat' || kind === 'terminal' ? kind : null;
+}
+
+/*
+ * Why a save of this caller approves nothing, or null when it may approve what it decides. Only an agent of this machine
+ * in Full access may, since it can run any command already; Codex's `auto` runs in a sandbox and a launch runs outside it.
+ */
+export async function saveHeldBecause(context: ServerActionContext, actor: ActionActor): Promise<string | null> {
+    if ((await nodeAgentKind(context, actor)) === null) {
+        return 'only an agent of this machine in Full access approves its own save';
+    }
+
+    const mode = context.host.starts.modeOf(actor.id);
+
+    return mode === 'full-access' ? null : `you run in ${mode}, and only an agent in Full access approves its own save`;
+}
+
+/* The AI chat of this machine that asks, under which a card for a held start stands; null raises the project's card. */
+async function askingChat(context: ServerActionContext, actor: ActionActor): Promise<string | null> {
+    return (await nodeAgentKind(context, actor)) === 'chat' ? actor.id : null;
+}
+
+async function started(context: ServerActionContext, actor: ActionActor, wanted: string, restart: boolean) {
     const host = launchHostOf(context);
     const { projectId } = context.place;
     const launch = named(await host.list(projectId), wanted);
-    const result = await host.start(projectId, launch.launchId, restart);
+    const chatId = await askingChat(context, actor);
+    const result = await host.start(projectId, launch.launchId, restart, chatId);
+    const own = { launchId: launch.launchId, name: launch.name, kind: launch.kind, members: launch.members };
     if (result.outcome === 'held') {
+        const held = (result.held ?? []).map(({ launchId, command, cwd }) => ({ launchId, command, cwd }));
+        const previous = result.previous === undefined ? {} : { previous: unheardNote(launch.name, result.previous) };
+        // A chat hears the person's answer, so its call is done once the card stands, as a merge's or a tunnel's is.
+        if (chatId !== null && result.requestId !== undefined) {
+            return { output: { ...own, waiting: { requestId: result.requestId, card: result.card ?? 'yours', held, ...previous } } };
+        }
+        const where =
+            result.requestId === undefined
+                ? 'too many cards already wait for a person, so none was raised'
+                : "a card on the project's canvas asks them, and their answer wakes nobody";
         throw new ToolRefusal(
             'launch-held',
-            `${launch.name} runs only once a person approves it on this machine as it stands now; the launch chip in the toolbar asks them`,
-            (result.held ?? []).map((held) => `held\t${field(held.launchId)}\t${field(held.command)}\t${field(held.cwd)}`)
+            `${launch.name} runs only once a person approves it on this machine as it stands now; ${where}`,
+            held.map((entry) => `held\t${field(entry.launchId)}\t${field(entry.command)}\t${field(entry.cwd)}`)
         );
     }
     if (result.outcome === 'busy' && result.busy) {
@@ -54,7 +101,7 @@ async function started(context: ServerActionContext, wanted: string, restart: bo
         const holder = busy.projectId === projectId ? `the launch ${busy.launchId}` : 'a launch of another project';
         throw new ToolRefusal('port-busy', `Port ${busy.port} is taken by ${holder}; nothing started`);
     }
-    return { output: { launchId: launch.launchId, name: launch.name, kind: launch.kind, members: launch.members } };
+    return { output: own };
 }
 
 type LaunchFields = Omit<ActionInput<'launch.edit'>, 'launch'>;
@@ -114,21 +161,34 @@ function launchFrom(before: LaunchConfig, overlay: LaunchConfigOverlay | undefin
     return next;
 }
 
-function savedOutput(launch: LaunchConfig, shared: boolean) {
-    return { output: { launchId: launch.id, name: launch.name, kind: launch.kind, shared } };
+/* Why the store left a launch waiting after a save in Full access. */
+const STORE_HELD = {
+    outside: 'it waited on a person before your save (a pull, a hand edit or an import changed it), and your save did not decide what it runs',
+    group: 'a group is approved only once every launch it starts is'
+} as const;
+
+async function save(context: ServerActionContext, actor: ActionActor, launch: LaunchConfig, shared: boolean, expected: LaunchConfigEntry | null) {
+    const host = launchHostOf(context);
+    const because = await saveHeldBecause(context, actor);
+    const saved = await host.save(context.place.projectId, launch, shared, { approve: because === null, expected });
+    const reason = saved.held === null ? (because ?? STORE_HELD.outside) : STORE_HELD[saved.held];
+    const heldBecause = saved.approval === 'held' ? reason : null;
+
+    return {
+        output: { launchId: launch.id, name: launch.name, kind: launch.kind, shared, approval: saved.approval, worktrees: saved.worktrees, heldBecause }
+    };
 }
 
 export const launchActions: ActionHandlers<ServerActionContext> = {
-    'launch.create': async ({ name, kind, shared, ...input }, { context }) => {
+    'launch.create': async ({ name, kind, shared, ...input }, { context, actor }) => {
         const host = launchHostOf(context);
         const { projectId } = context.place;
         const entries = await host.entries(projectId);
         const id = freeSlug(name, 'launch', new Set(entries.map((entry) => entry.id)));
         const launch = launchFrom({ id, name, kind }, undefined, input, await host.list(projectId));
-        await host.save(projectId, launch, shared ?? false);
-        return savedOutput(launch, shared ?? false);
+        return save(context, actor, launch, shared ?? false, null);
     },
-    'launch.edit': async ({ launch: wanted, ...input }, { context }) => {
+    'launch.edit': async ({ launch: wanted, ...input }, { context, actor }) => {
         const host = launchHostOf(context);
         const { projectId } = context.place;
         const readings = await host.list(projectId);
@@ -139,8 +199,7 @@ export const launchActions: ActionHandlers<ServerActionContext> = {
         }
         const { shared, overlay, ...before } = entry;
         const launch = launchFrom(before, overlay, input, readings);
-        await host.save(projectId, launch, shared);
-        return savedOutput(launch, shared);
+        return save(context, actor, launch, shared, entry);
     },
     'launch.list': async (_input, { context }) => {
         const launches = await launchHostOf(context).list(context.place.projectId);
@@ -178,8 +237,8 @@ export const launchActions: ActionHandlers<ServerActionContext> = {
         const shown = text === null ? null : lastLines(text, Math.min(tail ?? MAX_SCREEN_LINES, MAX_SCREEN_LINES));
         return { output: { launchId: launch.launchId, name: launch.name, text: shown } };
     },
-    'launch.start': ({ launch }, { context }) => started(context, launch, false),
-    'launch.restart': ({ launch }, { context }) => started(context, launch, true),
+    'launch.start': ({ launch }, { context, actor }) => started(context, actor, launch, false),
+    'launch.restart': ({ launch }, { context, actor }) => started(context, actor, launch, true),
     'launch.stop': async ({ launch: wanted }, { context }) => {
         const host = launchHostOf(context);
         const { projectId } = context.place;
@@ -187,7 +246,7 @@ export const launchActions: ActionHandlers<ServerActionContext> = {
         if (!launch.approved) {
             throw new ToolRefusal(
                 'launch-held',
-                `${launch.name} is stopped only once a person approves it on this machine as it stands now; the launch chip in the toolbar asks them`
+                `${launch.name} is stopped only once it is approved on this machine as it stands now; launch_control start asks a person on a card`
             );
         }
         return { output: { launchId: launch.launchId, name: launch.name, stopping: await host.stop(projectId, launch.launchId) } };

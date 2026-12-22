@@ -595,7 +595,7 @@ export const DEVELOPER_ACTIONS = {
         description: 'Saves every launch of a project at once, against the revision it was read at; the save approves on this machine what it adds or changes.',
         effect: 'shared',
         domain: 'developer',
-        // Saving approves, which is a person's alone; an agent adds and edits through launch.create and launch.edit, which approve nothing.
+        // Saving the whole list approves what it sets, which is a person's alone; an agent adds and edits through launch.create and launch.edit.
         actors: PERSON,
         input: z.object({
             projectId: z.string().min(1),
@@ -649,10 +649,10 @@ export const DEVELOPER_ACTIONS = {
     'launch.create': {
         title: 'Add a launch',
         description:
-            'Adds a launch to the project: a service, a task or a group of launches. It never starts until a person approves it on this machine as it stands.',
+            'Adds a launch to the project: a service, a task or a group of launches. It starts only once approved on this machine as it stands. An agent in Full access approves its own save.',
         effect: 'shared',
         domain: 'developer',
-        // A launch an agent or an extension adds is never approved by its save; a person approves it from the launch chip.
+        // Only an agent of this machine in Full access approves what it saves; anyone else's launch waits on a person's card.
         actors: PERSON_AGENT_AND_EXTENSION,
         input: z.object({
             name: launchFieldName,
@@ -667,7 +667,8 @@ export const DEVELOPER_ACTIONS = {
     },
     'launch.edit': {
         title: 'Change a launch',
-        description: 'Changes fields of a launch of the project; a change to what it runs waits on a person to approve it again before it starts.',
+        description:
+            'Changes fields of a launch of the project. A change to what it runs waits on a person to approve it again, unless an agent in Full access saved it.',
         effect: 'shared',
         domain: 'developer',
         actors: PERSON_AGENT_AND_EXTENSION,
@@ -676,7 +677,8 @@ export const DEVELOPER_ACTIONS = {
     },
     'launch.start': {
         title: 'Start a launch',
-        description: 'Starts a launch a person approved on this machine as it stands now; one that already runs is left running.',
+        description:
+            'Starts a launch approved on this machine as it stands now. One that already runs is left running, and one held for approval raises a card that asks a person.',
         effect: 'external',
         domain: 'developer',
         actors: PERSON_AGENT_AND_EXTENSION,
@@ -685,7 +687,8 @@ export const DEVELOPER_ACTIONS = {
     },
     'launch.restart': {
         title: 'Restart a launch',
-        description: 'Stops a launch a person approved on this machine and starts it again, or starts it when it did not run.',
+        description:
+            'Stops a launch approved on this machine and starts it again, or starts it when it did not run. One held for approval raises a card that asks a person.',
         effect: 'external',
         domain: 'developer',
         actors: PERSON_AGENT_AND_EXTENSION,

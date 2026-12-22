@@ -1,17 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import type { GitRepo, LaunchConfigEntry, LaunchesDocument, LaunchStatus } from '@ruimte/contracts';
-import {
-    chosenLaunch,
-    headlineOf,
-    launchSections,
-    launchSourceOf,
-    launchViews,
-    oneSourceOf,
-    othersOf,
-    outputOf,
-    shownLaunches,
-    sourceSections
-} from './model.ts';
+import { oneSourceOf } from '@/state/launch-approvals';
+import { chosenLaunch, headlineOf, launchSections, launchSourceOf, launchViews, othersOf, outputOf, shownLaunches, sourceSections } from './model.ts';
 
 function launch(id: string, overrides: Partial<LaunchConfigEntry> = {}): LaunchConfigEntry {
     return {

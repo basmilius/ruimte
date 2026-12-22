@@ -3,11 +3,11 @@ import { isApplePlatform, matchesShortcut, shortcut, shortcutText, type KeyLike,
 import { useSyncExternalStore } from 'react';
 import { z } from 'zod';
 import { browserStorage, storedJson, type KeyValueStorage } from '@/state/stored-json';
-import { DEFAULT_KEYS, hasDefaultKey, type DefaultKeyId } from '@/surface/default-keys';
+import { DEFAULT_KEYS, hasDefaultKey, isUnboundKeyRow, type DefaultKeyId, type UnboundKeyId } from '@/surface/default-keys';
 import { RUIMTE_KEYMAP_OVERRIDES, shortcutFor } from '@/surface/editor-keymap';
 
 /* The row ids a person can give a key of their own: command ids, and the keys of the editor's keymap. */
-export type RowId = DefaultKeyId | KeymapId;
+export type RowId = DefaultKeyId | UnboundKeyId | KeymapId;
 
 export const SHORTCUT_OVERRIDES_KEY = 'ruimte.shortcuts';
 
@@ -140,17 +140,21 @@ export function removeOverrideOf(ids: readonly RowId[]): void {
     overrides.removeMany(ids);
 }
 
-/* The key a row has out of the box, undefined for a key the platform leaves unbound. */
+/* The key a row has out of the box, undefined for a row or a platform that leaves it unbound. */
 export function defaultKeyOf(id: DefaultKeyId): Shortcut;
-export function defaultKeyOf(id: KeymapId): Shortcut | undefined;
+export function defaultKeyOf(id: KeymapId | UnboundKeyId): Shortcut | undefined;
 export function defaultKeyOf(id: RowId): Shortcut | undefined;
 export function defaultKeyOf(id: RowId): Shortcut | undefined {
+    if (isUnboundKeyRow(id)) {
+        return undefined;
+    }
+
     return hasDefaultKey(id) ? DEFAULT_KEYS[id] : shortcutFor(id, isApplePlatform());
 }
 
 /* A pure read of one snapshot, so a component that read the snapshot from the store redraws with it. */
 export function keyIn(snapshot: OverrideSnapshot, id: DefaultKeyId): Shortcut;
-export function keyIn(snapshot: OverrideSnapshot, id: KeymapId): Shortcut | undefined;
+export function keyIn(snapshot: OverrideSnapshot, id: KeymapId | UnboundKeyId): Shortcut | undefined;
 export function keyIn(snapshot: OverrideSnapshot, id: RowId): Shortcut | undefined {
     return snapshot.keys.get(id) ?? defaultKeyOf(id as DefaultKeyId);
 }

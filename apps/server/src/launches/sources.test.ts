@@ -149,6 +149,7 @@ describe('the launches a source of an extension lists', () => {
             held: [
                 {
                     launchId: WEB,
+                    name: 'web',
                     command: "sh -c 'harbor up web'",
                     cwd: folder,
                     env: { HARBOR_SERVICE: 'web' },
@@ -240,17 +241,17 @@ describe('the launches a source of an extension lists', () => {
     });
 
     test('read to an agent as launches with their source, held until a person approved them', async () => {
-        const host = agentLaunches(store, runner, async () => null);
+        const host = agentLaunches(store, runner, async () => null, { ownerOf: () => null, takeUnheard: () => null });
 
         expect((await host.list('p1')).map((launch) => [launch.launchId, launch.source, launch.approved, launch.port])).toEqual([
             [WEB, 'Harbor', false, 8080],
             [API, 'Harbor', false, 8081]
         ]);
-        expect(await host.start('p1', WEB, false)).toMatchObject({ outcome: 'held' });
+        expect(await host.start('p1', WEB, false, null)).toMatchObject({ outcome: 'held' });
 
         await store.approveSource('p1', 'dev.harbor', 'compose');
 
-        expect(await host.start('p1', WEB, false)).toEqual({ outcome: 'started' });
+        expect(await host.start('p1', WEB, false, null)).toEqual({ outcome: 'started' });
         expect(await host.entries('p1')).toEqual([]);
     });
 

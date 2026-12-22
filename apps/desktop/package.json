@@ -10,7 +10,7 @@
     "main": "dist/main.cjs",
     "desktopName": "ruimte.desktop",
     "scripts": {
-        "build:main": "bun build --conditions=source src/entry.ts --target=node --format=cjs --external electron --define \"process.env.RUIMTE_TELEMETRY=\\\"$RUIMTE_TELEMETRY\\\"\" --outfile dist/main.cjs && bun build --conditions=source src/preload.ts --target=node --format=cjs --external electron --outfile dist/preload.cjs && bun build --conditions=source src/guest.ts --target=node --format=cjs --external electron --outfile dist/guest.cjs",
+        "build:main": "bun build --conditions=source src/entry.ts --target=node --format=cjs --external electron --define \"process.env.RUIMTE_TELEMETRY=\\\"$RUIMTE_TELEMETRY\\\"\" --outfile dist/main.cjs && bun build --conditions=source src/preload.ts --target=node --format=cjs --external electron --outfile dist/preload.cjs && bun build --conditions=source src/guest.ts --target=node --format=cjs --external electron --outfile dist/guest.cjs && bun build --conditions=source src/capture-controls-preload.ts --target=node --format=cjs --external electron --outfile dist/capture-controls.cjs",
         "dev": "bun run build:speech && bun run build:main && RUIMTE_DEV_URL=http://localhost:4212 bun scripts/launch.ts",
         "smoke": "bun run build:main && RUIMTE_DEV_URL=http://localhost:4212 RUIMTE_SMOKE=1 bun scripts/launch.ts",
         "build": "bun run build:main",
@@ -37,12 +37,12 @@
         "zod": "^4.6.7"
     },
     "devDependencies": {
-        "@sentry/electron": "8.4.0",
+        "@sentry/electron": "8.5.0",
         "@types/bun": "^1.4.5",
-        "@types/node": "^26.6.11",
-        "electron": "^45.5.0",
+        "@types/node": "^26.6.12",
+        "electron": "^45.8.2",
         "electron-builder": "^26.18.0",
         "electron-updater": "^6.8.11",
-        "typescript": "^7.0.2"
+        "typescript": "^7.1.2"
     }
 }

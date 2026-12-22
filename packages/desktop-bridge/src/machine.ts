@@ -22,6 +22,8 @@ export interface MachineModeBridge {
     mode: MachineMode;
     /* What a switch to `none` ends. In `none` and `ask` there is no work and nothing to say. */
     stopPreview(): Promise<MachineStopPreview>;
+    /* Asks about a recording that would hold the restart, for a page that changes something before it calls `choose`; false when the person keeps it. */
+    settleCaptures?(): Promise<boolean>;
     /* Writes the choice and restarts the app. From `local` to `none` the service the app owns stops and goes, as "Stop Machine and Quit" does. Rejects when the choice could not be written, and then nothing stopped. */
     choose(mode: 'local' | 'none'): Promise<void>;
 }

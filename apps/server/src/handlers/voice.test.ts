@@ -178,7 +178,10 @@ describe('the preferences of Voice', () => {
         const dispatcher = voiceDispatcher();
         const phone = connection('phone', PHONE);
         const peer = connection('peer', PEER);
-        expect(await ask(dispatcher, phone, 'voice.preferences', {})).toMatchObject({ ok: true, result: { preferences: null } });
+        expect(await ask(dispatcher, phone, 'voice.preferences', {})).toMatchObject({
+            ok: true,
+            result: { preferences: null, supportsSpeechEagerness: true }
+        });
         expect(await ask(dispatcher, phone, 'voice.setPreferences', { language: 'nl', voice: 'cedar' })).toMatchObject({
             ok: true,
             result: { preferences: { language: 'nl', voice: 'cedar' } }
@@ -190,7 +193,7 @@ describe('the preferences of Voice', () => {
             expect(await ask(dispatcher, peer, type, payload)).toMatchObject({ ok: false, error: { code: 'forbidden' } });
         }
         expect(await ask(dispatcher, phone, 'voice.preferences', {})).toMatchObject({ result: { preferences: { language: 'nl', voice: 'cedar' } } });
-        expect(new VoicePreferencesStore(root).get()).toEqual({ language: 'nl', voice: 'cedar' });
+        expect(new VoicePreferencesStore(root).get()).toEqual({ language: 'nl', voice: 'cedar', speechEagerness: 'medium' });
     });
 
     test('a change goes to every client of the machine, and to no other machine', async () => {
@@ -202,11 +205,11 @@ describe('the preferences of Voice', () => {
         const asking = open(phone, PHONE);
         open(desktop, OWNER);
         open(peer, PEER);
-        asking.receive(JSON.stringify({ id: 'set', type: 'voice.setPreferences', payload: { language: 'ja', voice: 'marin' } }));
+        asking.receive(JSON.stringify({ id: 'set', type: 'voice.setPreferences', payload: { language: 'ja', voice: 'marin', speechEagerness: 'high' } }));
         for (let i = 0; i < 100 && !phone.frames.some((frame) => 'id' in frame && frame.id === 'set'); i++) {
             await Promise.resolve();
         }
-        const change = { preferences: { language: 'ja', voice: 'marin' } };
+        const change = { preferences: { language: 'ja', voice: 'marin', speechEagerness: 'high' } };
         expect(heard(phone.frames, 'voice.preferences')).toEqual([change]);
         expect(heard(desktop.frames, 'voice.preferences')).toEqual([change]);
         expect(heard(peer.frames, 'voice.preferences')).toEqual([]);

@@ -1,9 +1,14 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
-import type { ProjectView } from '@ruimte/contracts';
+import { projectSidebarViews, type ProjectView } from '@ruimte/contracts';
+import { act } from 'react';
+import { useDesignChat } from '@/state/design-chat';
+import { useProject } from '@/state/project';
+import { useSettings } from '@/state/settings';
 import { chatInfoOf } from '../../testing/chat-info';
-import { mount, until, type Mounted } from '../../testing/dom';
+import { layOutChat, mount, until, type Mounted } from '../../testing/dom';
 import { FakeMachine } from '../../testing/fake-machine';
 import { openFakeWorkspace, type FakeWorkspace } from '../../testing/fake-workspace';
+import { emptyCanvas, projectSummary } from '../../testing/project-fixtures';
 
 const DESIGN: ProjectView = {
     kind: 'design',
@@ -45,5 +50,51 @@ describe('A design with several chats in the sidebar', () => {
         expect(row('node:design:review')).toBeNull();
         expect(row('needs:review')!.textContent).toContain('Codex 2');
         expect(row('needs:review')!.textContent).toContain('Landing page');
+    });
+});
+
+describe('A design with several chats in another open project', () => {
+    const THERE = projectSummary('project-design', 'Borealis', '/work/borealis');
+    const MAIN = emptyCanvas();
+    const BOARD: ProjectView = { ...DESIGN, chats: [...DESIGN.chats!, { id: 'newest', name: 'Codex 3', node: {} }] };
+    const previousScope = useSettings.getState().sidebarScope;
+    let restoreLayout: () => void;
+
+    function waiting(id: string): HTMLElement | null {
+        return page.host.querySelector<HTMLElement>(`[data-sidebar-row$="needs:${id}"]`);
+    }
+
+    beforeEach(async () => {
+        workspace.close();
+        useDesignChat.setState({ picked: {}, pages: {} });
+        restoreLayout = layOutChat();
+        useSettings.setState({ sidebarScope: 'all-open' });
+        workspace = await openFakeWorkspace(machine, { views: [MAIN] }, { activeViewId: MAIN.id, views: {} });
+        machine.answer('project.sidebar', () => ({ projects: [{ summary: THERE, views: projectSidebarViews([BOARD], []) }] }));
+        machine.answer('project.open', () => ({
+            summary: THERE,
+            document: { version: 3 as const, rev: 1, name: THERE.name, color: THERE.color, views: [BOARD] },
+            local: { activeViewId: BOARD.id, views: {} }
+        }));
+        machine.emit('project.summary', { summary: THERE });
+    });
+
+    afterEach(() => {
+        restoreLayout();
+        useSettings.setState({ sidebarScope: previousScope });
+        useDesignChat.setState({ picked: {}, pages: {} });
+    });
+
+    test('opens on the chat that waits, not on its first or its newest', async () => {
+        await page.renderApp();
+        await until(() => waiting('review') !== null);
+
+        expect(waiting('design')).toBeNull();
+        expect(waiting('newest')).toBeNull();
+        expect(waiting('review')!.textContent).toContain('Landing page');
+
+        await act(async () => waiting('review')!.click());
+        await until(() => useProject.getState().current?.projectId === THERE.projectId);
+        await until(() => page.host.querySelector('[aria-label="Chat: Codex 2"]') !== null);
     });
 });

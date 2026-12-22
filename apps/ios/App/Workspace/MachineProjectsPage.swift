@@ -170,13 +170,14 @@ struct OpenFolderSheet: View {
                     prompt: Text(verbatim: MachinePath(platform: session.endpoint.platform).example)
                 )
                 .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
+                .autocorrectionDisabled()
                 Toggle("Create folder if missing", isOn: $createFolder)
                 if let problem = work.problem { Text(problem).foregroundStyle(MobileStyle.statusError) }
             }
             .navigationTitle("Open project")
+            .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button(role: .close) { dismiss() } }
+                ToolbarItem(placement: .cancellationAction) { CloseButton { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
                     Button(role: .confirm) { Task { await open() } }
                         .disabled(work.busy || folder.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)

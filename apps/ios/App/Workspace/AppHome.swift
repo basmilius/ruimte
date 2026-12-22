@@ -88,7 +88,7 @@ struct AppHome: View {
                     entries.map { ($0.target.machineID, $0.target.itemID, $0.target.projectID) })
             }
         }
-        .task(id: runtime.attentionKeys) { await runtime.notifications.syncBadge(liveKeys: runtime.attentionKeys) }
+        .task(id: now.attentionKeys) { await runtime.notifications.syncBadge(liveKeys: now.attentionKeys) }
         .onOpenURL { url in
             if url == VoiceLiveAttributes.url {
                 voiceScene.showPanel()
@@ -120,7 +120,7 @@ struct AppHome: View {
         }
         .onChange(of: phase, initial: true) { _, current in
             runtime.connections.setScene(sceneID, foreground: current != .background)
-            if current == .active { Task { await runtime.notifications.syncBadge(liveKeys: runtime.attentionKeys) } }
+            if current == .active { Task { await runtime.notifications.syncBadge(liveKeys: now.attentionKeys) } }
             if current == .background, !runtime.machines.isEmpty { UsageWidgetRefresh.schedule() }
         }
         .onDisappear {

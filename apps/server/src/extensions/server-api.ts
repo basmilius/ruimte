@@ -8,7 +8,8 @@ import {
     extensionActionOutputOf,
     fileExtensionsProblem,
     missingPermissionMessage,
-    unwrapExtensionResult
+    unwrapExtensionResult,
+    writeBytesProblem
 } from '@ruimte/contracts/extension-client';
 import { extensionAgentKind, extensionPointOf, extensionPointRefusal, projectSettingKey } from '@ruimte/contracts/extension-providers';
 import type * as PublicServer from '../../../../packages/extension/server';
@@ -76,7 +77,7 @@ export interface ServerCore {
     server: typeof PublicServer;
     /* Settles once every agent provider the module defined said what it is, which one that lists its models does a moment later. */
     agentsDescribed(): Promise<void>;
-    runTool(name: string, input: unknown, context: { caller: string }): unknown;
+    runTool(name: string, input: unknown, context: PublicServer.AgentToolContext): unknown;
     readNodeContext(nodeType: string, data: unknown): unknown;
     /* Asks a terminal profile where it shows, or what it starts. */
     askProfile(id: string, method: 'available' | 'spawn', input: unknown): unknown;
@@ -168,7 +169,7 @@ export function callHandler(handlers: Readonly<Record<string, unknown>>, method:
 export function createServerApi(options: ServerApiOptions): ServerCore {
     const { ask, send, permissions, provides } = options;
     const listeners = new Map<string, Set<Listener>>();
-    const tools = new Map<string, { run(input: unknown, context: { caller: string }): unknown }>();
+    const tools = new Map<string, { run(input: unknown, context: PublicServer.AgentToolContext): unknown }>();
     const nodeContexts = new Map<string, (node: { data: unknown }) => unknown>();
     const profiles = new Map<string, TerminalProfile>();
     const launchSources = new Map<string, LaunchSource>();
@@ -187,17 +188,8 @@ export function createServerApi(options: ServerApiOptions): ServerCore {
     let nextFileWatch = 1;
     const disposers: (() => unknown)[] = [];
     const typed = <Value>(method: string, args: unknown[], signal?: AbortSignal) => ask(method, args, signal) as Promise<Result<Value>>;
-    const writeFile = async (
-        method: 'files.write' | 'files.writeBytes',
-        project: Ref,
-        path: string,
-        content: { kind: 'text'; text: string } | { kind: 'bytes'; data: string },
-        options: PublicServer.WriteOptions | undefined
-    ): Promise<Result<string>> => {
-        const version = options?.version === undefined ? {} : { version: options.version };
-
-        return mapResult(await typed<{ version: string }>(method, [{ projectId: project.id, path, content, ...version }]), (written) => written.version);
-    };
+    const writeFile = async (method: 'files.write' | 'files.writeBytes', project: Ref, path: string, contents: object): Promise<Result<string>> =>
+        mapResult(await typed<{ version: string }>(method, [{ projectId: project.id, path, ...contents }]), (written) => written.version);
 
     /* A provider registers at the top of the module, where a Result has nobody to read it, so one it may not register throws. */
     const mayDefine = (define: string, id: string): void => {
@@ -374,10 +366,12 @@ export function createServerApi(options: ServerApiOptions): ServerCore {
                     return options?.version === true ? { bytes, version } : bytes;
                 })) as typeof PublicServer.files.readBytes,
             write: (project: Ref, path: string, text: string, options?: PublicServer.WriteOptions) =>
-                writeFile('files.write', project, path, { kind: 'text', text }, options),
-            writeBytes: (project: Ref, path: string, bytes: Uint8Array, options?: PublicServer.WriteOptions) => {
-                if (!(bytes instanceof Uint8Array)) {
-                    throw new TypeError('files.writeBytes takes a Uint8Array');
+                writeFile('files.write', project, path, { text, version: options?.version }),
+            writeBytes: (project: Ref, path: string, bytes: Uint8Array, options?: PublicServer.WriteBytesOptions) => {
+                const problem = writeBytesProblem(bytes, options);
+
+                if (problem !== null) {
+                    throw new TypeError(problem);
                 }
 
                 // Encoded, it would pass the wire's own bound and fail as a wrong argument, where the client answers `limit`.
@@ -392,7 +386,7 @@ export function createServerApi(options: ServerApiOptions): ServerCore {
 
                 const data = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength).toString('base64');
 
-                return writeFile('files.writeBytes', project, path, { kind: 'bytes', data }, options);
+                return writeFile('files.writeBytes', project, path, { data, replace: options?.replace, version: options?.version });
             },
             list: (project: Ref, folder: string) => typed<PublicServer.FileEntry[]>('files.list', [project.id, folder]),
             find: async (project: Ref, { folder, globs, extensions, limit }: PublicServer.FindFiles = {}) => {
@@ -455,8 +449,13 @@ export function createServerApi(options: ServerApiOptions): ServerCore {
             },
             write: async (terminal: Ref, text: string) => mapResult(await ask('terminals.write', [terminal.id, text]), () => undefined)
         },
-        defineAgentTool(tool: { id: string; description: string; parameters?: unknown; run(input: never, context: { caller: string }): unknown }): void {
-            tools.set(tool.id, tool as { run(input: unknown, context: { caller: string }): unknown });
+        defineAgentTool(tool: {
+            id: string;
+            description: string;
+            parameters?: unknown;
+            run(input: never, context: PublicServer.AgentToolContext): unknown;
+        }): void {
+            tools.set(tool.id, tool as { run(input: unknown, context: PublicServer.AgentToolContext): unknown });
             send({ type: 'tool', name: tool.id, description: tool.description, parameters: tool.parameters ?? { type: 'object', properties: {} } });
         },
         schedule(task: { id: string; every: string; run(): unknown }): void {

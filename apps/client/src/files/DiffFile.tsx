@@ -1,10 +1,10 @@
 import type { DiffContents } from '@adecore/agents-react/chat/ui';
-import { ButtonGroup, EmptyState, ErrorBoundary, LazyBoundary, Menu, ScrollArea, Separator, lazyNamed, messageOf, useNow } from '@adecore/ui';
+import { EmptyState, ErrorBoundary, LazyBoundary, Menu, ScrollArea, Separator, lazyNamed, messageOf, useNow } from '@adecore/ui';
 import { formatAge } from '@adecore/ui/format';
 import type { ActionInput } from '@ruimte/actions';
 import { splitChanges, type GitDiffFile, type GitDiffResult, type GitDiffScope, absoluteOf, relativeTo } from '@ruimte/contracts';
 import i18next from 'i18next';
-import { Columns2, FileWarning, GitCompare, RefreshCw, Rows2 } from 'lucide-react';
+import { FileWarning, GitCompare, RefreshCw } from 'lucide-react';
 import { useEffect, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { perform } from '@/action-port/perform';
@@ -16,7 +16,7 @@ import { useDiffCaret, useDiffCarets } from '@/files/diff-caret';
 import { FileActionsContext, FileMenuRowsContext } from '@/files/file-actions';
 import { FileActionItems } from '@/files/FileActionItems';
 import { FileMenuItems } from '@/files/FileMenuItems';
-import { FileTextMenu, FileToolbar, FileToolbarToggle } from '@/files/FileToolbar';
+import { DiffLayoutToggle, FileTextMenu, FileToolbar, FileToolbarToggle } from '@/files/FileToolbar';
 import { COMMIT_TREE_MIN_WIDTH, TreeSplit } from '@/files/TreeSplit';
 import { isCheckoutDiff, useFiles, type FileTabView } from '@/state/files';
 import { useGit } from '@/state/git';
@@ -191,6 +191,13 @@ function DiffBody({
             </DiffMessage>
         );
     }
+    if (state.diff.oldPath !== undefined && state.diff.added === 0 && state.diff.deleted === 0) {
+        return (
+            <DiffMessage>
+                <EmptyState icon={GitCompare}>{t('diff.onlyMoved', { path: state.diff.oldPath })}</EmptyState>
+            </DiffMessage>
+        );
+    }
     return (
         <ScrollArea axis="both" viewportRef={surface} className="grow" viewportClassName="file-diff flex flex-col">
             <LazyBoundary fallback={<div className="px-3 py-2 text-xs text-text-faint">{t('diff.loading')}</div>}>
@@ -277,20 +284,7 @@ function CommitDiff({ tabKey, cwd, commit, base }: { tabKey: string; cwd: string
                         <Separator />
                     </>
                 )}
-                <ButtonGroup render={<span />}>
-                    <FileToolbarToggle
-                        icon={Rows2}
-                        label={t('diff.layout.stacked')}
-                        active={layout === 'stacked'}
-                        onClick={() => useSettings.getState().update({ diffLayout: 'stacked' })}
-                    />
-                    <FileToolbarToggle
-                        icon={Columns2}
-                        label={t('diff.layout.split')}
-                        active={layout === 'split'}
-                        onClick={() => useSettings.getState().update({ diffLayout: 'split' })}
-                    />
-                </ButtonGroup>
+                <DiffLayoutToggle />
             </div>
             {state.status === 'loading' && (
                 <DiffMessage>

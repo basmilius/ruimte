@@ -1,5 +1,5 @@
 import { useChats } from '@adecore/agents-react/state';
-import { PromptDialog, messageOf } from '@adecore/ui';
+import { PromptDialog } from '@adecore/ui';
 import { ActionRefusal } from '@ruimte/actions';
 import type { Worktree } from '@ruimte/contracts';
 import { useEffect, useState } from 'react';
@@ -14,7 +14,9 @@ import { useToasts } from '@/state/toasts';
 import { useTransport } from '@/workspace/context';
 import { nodesInWorktree, removeAllQuestion, removedToast, worktreeSessionsOf } from '@/worktree-rules/worktree-rows';
 import { worktreeMergeDialog, worktreeRemovalDialog } from '@/worktrees/dialogs';
-import { inspectWorktrees, nodeNames } from '@/worktrees/worktree-inspection';
+import { showRemoveFailure } from '@/worktrees/merge-toasts';
+import { inspectWorktrees } from '@/worktrees/worktree-inspection';
+import { StoppingNote } from '@/worktrees/WorktreeDialogParts';
 
 type Reading = { key: string; worktrees: Worktree[]; error: { message: string | null } | null };
 
@@ -114,8 +116,7 @@ export function RemoveWorktreeDialog() {
                 return;
             }
             close();
-            const message = messageOf(error, t('removeWorktree.didNotWork'));
-            useToasts.getState().show({ title: t('removeWorktree.failed'), description: message, kind: 'error', output: message });
+            showRemoveFailure(error);
         } finally {
             setBusy(false);
             worktreeLists.reload(endpointId, removal.folder);
@@ -135,13 +136,7 @@ export function RemoveWorktreeDialog() {
                     <>
                         {question?.description}
                         {question?.note !== undefined && <span className="mt-1 block">{question.note}</span>}
-                        {stopping && (
-                            <span className="mt-2 block text-sm text-status-needs-you">
-                                {working.length > 0
-                                    ? t('removeWorktree.working', { count: working.length, names: nodeNames(working) })
-                                    : t('removeWorktree.agentWorking')}
-                            </span>
-                        )}
+                        {stopping && <StoppingNote working={working} />}
                     </>
                 )
             }

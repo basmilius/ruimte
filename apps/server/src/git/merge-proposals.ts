@@ -3,14 +3,12 @@ import { CodedError } from '@adecore/agents';
 import type { MergeHook, MergeProposal, MergeProposalStrategy } from '@ruimte/contracts';
 import { ClientSinks } from '../client-sinks.ts';
 import { errorText } from '../error-text.ts';
+import { cardLimitReached, findCard, idleCardsOf, MAX_CARDS_PER_CHAT, type ProposalChats, type ProposalWake } from '../proposal-cards.ts';
 import { realTimers, type Timers } from '../timers.ts';
-import type { SessionEvent, SessionSink } from '../wire.ts';
+import { exitedChatOf, type SessionEvent, type SessionSink } from '../wire.ts';
 
 /* A card about code the repository would run is decided on now; an agent that still wants the merge asks again. */
 export const MERGE_PROPOSAL_CARD_MS = 60 * 60_000;
-
-const MAX_CARDS_PER_CHAT = 10;
-const MAX_CARDS = 100;
 
 export interface MergeProposalAsk {
     chatId: string;
@@ -33,16 +31,10 @@ export interface MergeProposalAnswer {
     outcome: 'waiting';
 }
 
-/* Holds the asking chat at `needs-you` while its card stands, the way a question of its CLI does. */
-interface ProposalChats {
-    hold(chatId: string, key: string): void;
-    release(chatId: string, key: string): void;
-}
-
 interface MergeProposalsOptions {
     chats: ProposalChats;
-    /* Owes the chat a turn with the outcome of a person's answer (`deliver-answer`); absent in a test that only reads the cards. */
-    answered?(chatId: string, wake: { text: string; label: string }): void;
+    /* Absent in a test that only reads the cards. */
+    answered?(chatId: string, wake: ProposalWake): void;
     now?: () => number;
     timers?: Timers;
     cardMs?: number;
@@ -110,7 +102,7 @@ function staleError(proposal: MergeProposal): CodedError<string> {
  */
 export class MergeProposals {
     private readonly chats: ProposalChats;
-    private readonly answered: (chatId: string, wake: { text: string; label: string }) => void;
+    private readonly answered: (chatId: string, wake: ProposalWake) => void;
     private readonly now: () => number;
     private readonly timers: Timers;
     private readonly cardMs: number;
@@ -138,10 +130,7 @@ export class MergeProposals {
             throw new CodedError('proposal-busy', `A person just confirmed the merge of ${ask.branch}; wait for its outcome`);
         }
 
-        const ofChat = [...this.pending.values()].filter((pending) => pending.proposal.chatId === ask.chatId && pending !== standing).length;
-        const others = this.pending.size - (standing === undefined ? 0 : 1);
-
-        if (ofChat >= MAX_CARDS_PER_CHAT || others >= MAX_CARDS) {
+        if (cardLimitReached(this.pending, ask.chatId, standing)) {
             throw new CodedError('too-many-proposals', `At most ${MAX_CARDS_PER_CHAT} merges of a chat wait for a person at once`);
         }
 
@@ -254,7 +243,7 @@ export class MergeProposals {
 
     /* The chat stopped running or is gone: nobody is left to hear an answer. */
     forget(chatId: string): void {
-        const own = [...this.pending.values()].filter((pending) => pending.proposal.chatId === chatId && !pending.confirming);
+        const own = idleCardsOf(this.pending, chatId);
 
         for (const pending of own) {
             this.close(pending);
@@ -266,19 +255,15 @@ export class MergeProposals {
     }
 
     observe(event: SessionEvent): void {
-        if (event.event !== 'chat.event') {
-            return;
-        }
+        const chatId = exitedChatOf(event);
 
-        const { chatId, event: chat } = event.payload;
-
-        if ((chat.type === 'info' || chat.type === 'reset') && chat.info.status === 'exited') {
+        if (chatId !== null) {
             this.forget(chatId);
         }
     }
 
     private find(proposalId: string): Pending | undefined {
-        return [...this.pending.values()].find((pending) => pending.proposal.proposalId === proposalId);
+        return findCard(this.pending, proposalId);
     }
 
     private close(pending: Pending): void {

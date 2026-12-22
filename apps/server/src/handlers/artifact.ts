@@ -49,4 +49,6 @@ function registerRequests(dispatcher: Dispatcher, { artifacts, importer }: Artif
     });
 
     dispatcher.register('artifact.remove', (payload) => artifacts.remove(payload));
+
+    dispatcher.register('artifact.removeMany', (payload) => artifacts.removeMany(payload));
 }

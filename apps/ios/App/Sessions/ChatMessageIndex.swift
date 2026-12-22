@@ -64,7 +64,7 @@ struct ChatMessageIndex: View {
             .navigationTitle("Messages")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .confirmationAction) { Button(role: .close) { dismiss() } }
+                ToolbarItem(placement: .topBarTrailing) { CloseButton { dismiss() } }
             }
         }
         .frame(idealWidth: 400, idealHeight: 560)

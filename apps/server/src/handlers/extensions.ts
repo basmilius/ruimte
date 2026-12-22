@@ -11,6 +11,7 @@ import {
 } from '@ruimte/contracts';
 import { contextSelection } from '@ruimte/contracts/extension-context';
 import type { Area } from '../area.ts';
+import type { ChatDocument } from '../context/context-store.ts';
 import { type Dispatcher } from '../dispatcher.ts';
 import { errorText } from '../error-text.ts';
 import type { ExtensionChatThread } from '../extensions/chat-changes.ts';
@@ -39,6 +40,8 @@ export interface ExtensionHandlerDeps {
 interface ExtensionsDeps extends ExtensionHandlerDeps {
     host: ExtensionHost;
     readChat(chatId: string, since?: number): Promise<ExtensionChatThread>;
+    /* A chat for an export, or null when there is none. */
+    chatDocument(chatId: string, tail: number | null): Promise<ChatDocument | null>;
 }
 
 function nodesIn(views: readonly ProjectView[], of: { nodeIds?: readonly string[] | undefined; viewId?: string | undefined }): ProjectNode[] {
@@ -189,6 +192,16 @@ export function extensionsArea(deps: ExtensionsDeps): Area {
                 },
                 { owner: true }
             );
+            // The same chat for a render, which the client draws as its thread does.
+            dispatcher.register('extension.chatDocument', async ({ chatId, tail }) => {
+                const document = await deps.chatDocument(chatId, tail ?? null);
+
+                if (document === null) {
+                    throw new ExtensionRefusal('not-found', `No chat ${chatId} on this machine`);
+                }
+
+                return document;
+            });
         },
         stop: [{ phase: 'drain', label: 'Stopping extensions', run: () => host.stopAll() }]
     };
@@ -404,7 +417,7 @@ function registerExtensionCalls(dispatcher: Pick<Dispatcher, 'register'>, host: 
 
     dispatcher.register('extension.call', async (payload) => ({ result: await host.call(payload.id, payload.method, payload.args) }));
 
-    dispatcher.register('extension.fileRead', ({ id, projectId, path, as }) => host.readFile(id, projectId, path, as));
+    dispatcher.register('extension.fileRead', ({ id, projectId, path }) => host.readFile(id, projectId, path));
     dispatcher.register('extension.fileWrite', ({ id, ...write }) => host.writeFile(id, write));
     dispatcher.register('extension.fileFind', ({ id, projectId, ...options }) => host.findFiles(id, projectId, options));
     dispatcher.register('extension.fileCheck', ({ id, projectId, path }) => host.checkFile(id, projectId, path));

@@ -10,7 +10,9 @@ const FILES: Record<string, string> = {
         '#!/bin/sh\nexec node "/Users/me/Library/pnpm/global/5/.pnpm/@openai+codex@0.163.0/node_modules/@openai/codex/bin/codex.js" "$@"\n'
 };
 
-const readText = (path: string): string | null => FILES[path] ?? null;
+function readText(path: string): string | null {
+    return FILES[path] ?? null;
+}
 
 describe('classifyInstall', () => {
     test('a Homebrew formula, by its Cellar path, with the revision apart from the version', () => {

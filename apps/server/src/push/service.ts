@@ -192,6 +192,8 @@ export class PushService {
     private readonly agentTurns = new Set<string>();
     /* The turn a wake of the daemon opened last, by chat, which keeps `origin: 'agent'` once its prompt is acknowledged. */
     private readonly wakeTurns = new Map<string, string>();
+    /* The nodes unread for a finished turn alone. No alert of theirs is on a phone, so a read of one sends no push to take it back. */
+    private readonly turnMarks = new Set<string>();
     /* The chats whose turn the CLI opened while a Monitor ran, which is a line of that Monitor rather than a finished turn. */
     private readonly monitorTurns = new Set<string>();
     /* The finished turns that wait out `MONITOR_GRACE_MS`, by chat, each with the timer that pushes it. */
@@ -269,6 +271,15 @@ export class PushService {
             return;
         }
         this.tell(entry);
+
+        if (this.turnMarks.has(nodeId)) {
+            if (entry.readThrough >= entry.issuedAt) {
+                this.turnMarks.delete(nodeId);
+            }
+
+            return;
+        }
+
         // Keep a read behind any alert already in flight to APNs.
         this.queueAlert(async () => {
             for (const { sessionId, subscription } of await this.options.auth.pushSubscriptions()) {
@@ -419,16 +430,20 @@ export class PushService {
         if (status === 'needs-you' && !this.snoozed(nodeId)) {
             this.waitAlert(target, nodeId, title);
         }
-        const stopped = previous?.status === 'running' && (status === 'idle' || status === 'error') && !this.snoozed(nodeId);
+        const ended = previous?.status === 'running' && (status === 'idle' || status === 'error');
+        const stopped = ended && !this.snoozed(nodeId);
 
         if (stopped && limit?.limit.kind === 'usage') {
             this.limitAlert(target, nodeId, title, limit);
+            this.stampFinished(nodeId);
         } else if (stopped && status === 'idle' && this.monitorTurns.has(nodeId)) {
             if (!monitor) {
                 this.awaitMonitorEnd(target, nodeId);
             }
         } else if (stopped) {
-            this.broadcast(this.finishedTurn(target, nodeId, title, status), 'turn');
+            this.turnEnded(this.finishedTurn(target, nodeId, title, status));
+        } else if (ended && !stopped) {
+            this.stampFinished(nodeId);
         }
         if (status === 'running' || status === 'needs-you' || status === 'idle' || status === 'error' || status === 'exited') {
             // A snoozed wait is as quiet on the node's own activity as in the machine counts.
@@ -477,7 +492,7 @@ export class PushService {
                 const node = this.nodes.get(nodeId);
 
                 if (node?.status === 'idle' && !this.snoozed(nodeId)) {
-                    this.broadcast(this.finishedTurn(target, nodeId, node.title, 'idle'), 'turn');
+                    this.turnEnded(this.finishedTurn(target, nodeId, node.title, 'idle'));
                 }
             }, MONITOR_GRACE_MS)
         );
@@ -576,6 +591,7 @@ export class PushService {
             return this.now();
         }
 
+        this.turnMarks.delete(alert.content.nodeId);
         const entry = this.attention.notify(alert.content.nodeId);
 
         this.tell(entry);
@@ -643,6 +659,8 @@ export class PushService {
         const key = limitKey(provider, account, limit.resetsAt);
 
         if (this.limitAlerts.has(key)) {
+            this.markUnread(nodeId);
+
             return;
         }
 
@@ -650,6 +668,7 @@ export class PushService {
 
         if (standby) {
             standby.set(nodeId, now);
+            this.markUnread(nodeId);
 
             return;
         }
@@ -835,6 +854,7 @@ export class PushService {
     }
 
     private enqueue(content: PushAlertContent, immediate = false, wait = false, limit?: LimitReservation): void {
+        this.turnMarks.delete(content.nodeId);
         const entry = this.attention.notify(content.nodeId);
         this.tell(entry);
         if (immediate) {
@@ -844,9 +864,36 @@ export class PushService {
         }
     }
 
+    /* Every client marks the node, while the push reaches only the devices that asked for finished turns. */
+    private turnEnded(content: PushAlertContent): void {
+        this.markUnread(content.nodeId, true);
+        this.broadcast(content, 'turn');
+    }
+
+    /* A hidden agent stays out, since nobody opens it to take the mark off and its entries would push out those of others. */
+    private markUnread(nodeId: string, turnEnded = false): void {
+        if (!this.shows(nodeId)) {
+            return;
+        }
+
+        if (!this.attention.isUnread(nodeId)) {
+            this.turnMarks.add(nodeId);
+        }
+
+        this.tell(this.attention.notify(nodeId, turnEnded));
+    }
+
+    private stampFinished(nodeId: string): void {
+        const entry = this.attention.finish(nodeId);
+
+        if (entry) {
+            this.tell(entry);
+        }
+    }
+
     /*
-     * A push outside the attention ledger: the ledger marks a node unread on every client, and a finished
-     * turn or a process warning only reaches the devices that asked for it.
+     * A push whose delivery does not follow the attention ledger: a finished turn or a process warning only
+     * reaches the devices that asked for it.
      */
     private broadcast(content: PushAlertContent, preference: PushNotifyKind): void {
         this.dispatch({ content, issuedAt: this.now(), preference, ledger: false });

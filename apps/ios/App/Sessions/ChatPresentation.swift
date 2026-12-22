@@ -257,8 +257,14 @@ final class ChatPresentation {
     /// The forks this device knows of per turn, for the line under the turn.
     private(set) var forks: [String: [String]] = [:]
     var places: ChatPlaces?
-    /// What a person pointed at with `#` in this thread, which a reply's `#Name` wins over another of the same name.
-    private(set) var referenced: [String] = []
+    /// What a person pointed at with `#` in this thread, oldest first. Among several of one name a reply means the last.
+    private(set) var referenced: [ChatThreadReference] = []
+    /// The thread's turns in order, kept with the rows rather than read from the items, so the chat screen that asks
+    /// on every render does not observe every streamed word.
+    private(set) var turnIDs: [String] = []
+    /// The last turn that ended, which is where a fork from the conversation menu goes on after; kept for the same
+    /// reason.
+    private(set) var lastSettledTurnID: String?
     @ObservationIgnored var agentSources: ChatAgentSources?
     /// The catalog of the chat's own CLI, which names the models and efforts a selection switch moved between.
     @ObservationIgnored var chatModels: () -> [ProviderModel] = { [] }
@@ -293,6 +299,20 @@ final class ChatPresentation {
     /// The items that show the chat as waiting on a person, by item id; each needs a card in the composer.
     private(set) var holdingTurn: Set<String> = []
     @ObservationIgnored private var activeID: String?
+    /// Set while `batch` runs; a rebuild asked for meanwhile happens once at its end.
+    @ObservationIgnored private var batching = false
+    @ObservationIgnored private var rebuildOwed = false
+
+    /// Applies many changes with one rebuild. A reattach replays every event since the last one, and a rebuild per
+    /// event held the main thread for seconds on a long chat.
+    func batch(_ changes: () -> Void) {
+        batching = true
+        changes()
+        batching = false
+        guard rebuildOwed else { return }
+        rebuildOwed = false
+        rebuild()
+    }
 
     func replace(_ values: [ChatItem], info: ChatInfo?) {
         records = [:]
@@ -377,18 +397,15 @@ final class ChatPresentation {
         isAnimating = connected && !blocked && nextID != nil
     }
 
+    /// What the CLI estimates the thinking under way took so far, for the turn that is doing it.
+    func thinkingTokens(turn: String?) -> Double? {
+        guard isAnimating, let info, let turn, info.activeTurnId == turn else { return nil }
+        return info.thinking.map { Double($0.tokens) }
+    }
+
     func item(_ id: String) -> ChatItem? { records[id]?.item }
 
     var values: [ChatItem] { order.compactMap { records[$0]?.item } }
-
-    /// The last turn that ended, which is where a fork from the conversation menu goes on after. Read from the end,
-    /// since the screen asks on every render.
-    var lastSettledTurnID: String? {
-        for id in order.reversed() {
-            if let turn = records[id].flatMap(Self.turn), turn.state != .running { return turn.id }
-        }
-        return nil
-    }
 
     func setForks(_ forks: [String: [String]]) {
         guard forks != self.forks else { return }
@@ -490,9 +507,18 @@ final class ChatPresentation {
     }
 
     private func rebuild() {
+        if batching {
+            rebuildOwed = true
+            return
+        }
         let all = order.compactMap { records[$0] }
         let pointed = ChatReferables.referenced(all.map(\.item))
         if pointed != referenced { referenced = pointed }
+        let turns = all.compactMap(Self.turn)
+        let ids = turns.map(\.id)
+        if ids != turnIDs { turnIDs = ids }
+        let settled = turns.last { $0.state != .running }?.id
+        if settled != lastSettledTurnID { lastSettledTurnID = settled }
         let children = Dictionary(grouping: all.filter { $0.item.parentToolUseID != nil }) {
             $0.item.parentToolUseID!
         }
@@ -545,8 +571,16 @@ final class ChatPresentation {
                 if active { rows.append(Self.workingRow(turnID: turnID, turn: turn, conversation: conversation)) }
                 continue
             }
-            // Steering splits the conversation inside a turn. Earlier responses keep their place above it.
-            let split = (conversation.lastIndex { if case .user = $0.item { true } else { false } } ?? -1) + 1
+            // Steering, by a person or a message of another node, splits the conversation inside a turn. Earlier
+            // responses keep their place above it.
+            let lastInput = conversation.lastIndex {
+                switch $0.item {
+                case .user: true
+                case .note(let note): note.message != nil
+                default: false
+                }
+            }
+            let split = (lastInput ?? -1) + 1
             rows += shown(rowsFor(Array(conversation[..<split]), children: children))
             let work = Array(conversation[split...])
             let workRows = rowsFor(work, children: children)
@@ -647,7 +681,9 @@ final class ChatPresentation {
         }
         guard let call else { return rows }
         if let shown = rows.firstIndex(where: { $0.id == items[at].id }), shown < call,
-            !rows[(shown + 1)..<call].contains(where: { $0.kind == .tools || image($0).map { $0.state != .running } == true })
+            !rows[(shown + 1)..<call].contains(where: {
+                $0.kind == .tools || image($0).map { $0.state != .running } == true
+            })
         {
             return rows
         }
@@ -818,7 +854,8 @@ final class ChatPresentation {
         // The machine names the sub-agent row a wake is about; the CLI also wakes the agent for a command, a monitor or a
         // workflow it ran in the background, which has no such row.
         return turn.taskToolUseId == nil
-            ? String(localized: "Background task finished: \(label)") : String(localized: "Sub-agent finished: \(label)")
+            ? String(localized: "Background task finished: \(label)")
+            : String(localized: "Sub-agent finished: \(label)")
     }
 }
 
@@ -895,9 +932,9 @@ enum ChatToolPresentation {
     private static let summaryKeys: [String: [String]] = [
         "Read": ["file_path"], "NotebookRead": ["file_path", "notebook_path"], "Edit": ["file_path"],
         "Write": ["file_path"], "MultiEdit": ["file_path"], "NotebookEdit": ["file_path", "notebook_path"],
-        "ApplyPatch": ["summary"], "Bash": ["description", "command"], "Grep": ["pattern"], "Glob": ["pattern"],
-        "WebFetch": ["url", "query"], "WebSearch": ["url", "query"], "Task": ["description"],
-        "Agent": ["description"], "Skill": ["skill"], "TodoWrite": [], "Workflow": [],
+        "ApplyPatch": ["summary"], "Bash": ["description", "command"], "PowerShell": ["description", "command"],
+        "Grep": ["pattern"], "Glob": ["pattern"], "WebFetch": ["url", "query"], "WebSearch": ["url", "query"],
+        "Task": ["description"], "Agent": ["description"], "Skill": ["skill"], "TodoWrite": [], "Workflow": [],
     ]
 
     /// Whether the summary of a call is the path of a file, which a row cuts in the middle so the name stays.
@@ -922,7 +959,7 @@ enum ChatToolPresentation {
         switch name {
         case "Read", "NotebookRead": "eye"
         case "Edit", "MultiEdit", "Write", "NotebookEdit", "ApplyPatch": "square-pen"
-        case "Bash": "terminal"
+        case "Bash", "PowerShell": "terminal"
         case "Grep": "search"
         case "Glob": "folder-search"
         case "WebFetch", "WebSearch": "globe"
@@ -980,7 +1017,7 @@ enum ChatToolPresentation {
                 edited.insert(tool.input["file_path"]?.stringValue ?? tool.id)
                 key = "edited"
             } else if sentenceNames.contains(name) {
-                key = name
+                key = sentenceName(name)
             } else {
                 other += 1
                 continue
@@ -1025,8 +1062,15 @@ enum ChatToolPresentation {
     }
 
     private static let sentenceNames: Set<String> = [
-        "Read", "NotebookEdit", "Bash", "Grep", "Glob", "WebFetch", "WebSearch", "Task", "Agent", "Skill", "TodoWrite",
+        "Read", "NotebookEdit", "Bash", "PowerShell", "Grep", "Glob", "WebFetch", "WebSearch", "Task", "Agent", "Skill",
+        "TodoWrite",
     ]
+
+    /// Claude Code's two shells, which `TOOL_CATALOG` in ADE CORE marks `shell`.
+    static func isShell(_ name: String) -> Bool { name == "Bash" || name == "PowerShell" }
+
+    /// The name whose sentence a call shares, so a run of Bash and PowerShell calls in a turn counts as one.
+    private static func sentenceName(_ name: String) -> String { isShell(name) ? "Bash" : name }
 
     // The sentences of `chat:group.tools` in the client's English locale.
     private static func sentence(_ name: String, count: Int) -> String {
@@ -1061,7 +1105,7 @@ enum ChatToolPresentation {
         let only = names.count == 1 ? names.first : nil
         let failed = tools.filter(failedFileChange).count
         if let only, sentenceNames.contains(only) || only == "Write", failed == 0 {
-            return ChatToolSentence(text: sentence(only, count: count))
+            return ChatToolSentence(text: sentence(sentenceName(only), count: count))
         }
         if tools.allSatisfy({ fileChanges.contains($0.name) }), failed < count {
             let paths = Set(tools.filter { !failedFileChange($0) }.map { $0.input["file_path"]?.stringValue ?? $0.id })

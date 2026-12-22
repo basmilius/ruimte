@@ -117,6 +117,28 @@ final class ChatPresentationTests: XCTestCase {
         XCTAssertEqual(record.item.assistantItem?.text, "Hello 🌍")
     }
 
+    @MainActor func testABatchOfChangesRebuildsOnceIntoTheSameRows() {
+        let changes = [
+            item("first", "tool").setting("state", .string("running")),
+            item("second", "tool").setting("state", .string("running")),
+            item("first", "tool").setting("state", .string("done")),
+            item("reply", "assistant"),
+        ]
+        let oneByOne = ChatPresentation()
+        oneByOne.replace([], info: nil)
+        for change in changes { oneByOne.upsert(change.chatItem) }
+        let batched = ChatPresentation()
+        batched.replace([], info: nil)
+        let revision = batched.revision
+        batched.batch {
+            for change in changes { batched.upsert(change.chatItem) }
+            XCTAssertTrue(batched.entries.isEmpty)
+        }
+        XCTAssertEqual(batched.revision, revision + 1)
+        XCTAssertEqual(batched.entries.map(\.id), oneByOne.entries.map(\.id))
+        XCTAssertEqual(batched.entries.flatMap(\.items).map(\.id), oneByOne.entries.flatMap(\.items).map(\.id))
+    }
+
     @MainActor func testToolGroupKeepsItsIdentityAndOrderAsCallsStartAndFinish() {
         let presentation = ChatPresentation()
         let first = item("first", "tool").setting("state", .string("running"))
@@ -147,6 +169,22 @@ final class ChatPresentationTests: XCTestCase {
         XCTAssertEqual(presentation.entries.count, 1)
         presentation.setConnected(false)
         XCTAssertEqual(presentation.activityLabel, "Connection lost")
+    }
+
+    @MainActor func testOnlyTheTurnThatThinksSaysHowFarItGot() {
+        let presentation = ChatPresentation()
+        let thinking = ChatWire.info([
+            "activeTurnId": .string("turn"), "thinking": .object(["tokens": .number(3_400)]),
+        ]).chatInfo
+        presentation.setConnected(true)
+        presentation.replace([], info: thinking)
+        XCTAssertEqual(presentation.thinkingTokens(turn: "turn"), 3_400)
+        XCTAssertNil(presentation.thinkingTokens(turn: "earlier"))
+        presentation.setConnected(false)
+        XCTAssertNil(presentation.thinkingTokens(turn: "turn"))
+        presentation.setConnected(true)
+        presentation.setInfo(ChatWire.info(["activeTurnId": .string("turn")]).chatInfo)
+        XCTAssertNil(presentation.thinkingTokens(turn: "turn"))
     }
 
     @MainActor func testSnapshotReplacesOldRecordsAndUsesTurnStart() {
@@ -475,12 +513,12 @@ final class ChatPresentationTests: XCTestCase {
         XCTAssertEqual(entries(thinking).map(\.id), ["u1", "fold-t1"])
     }
 
-    func testAMessageFromAnotherNodeAfterTheAnswerFoldsWhereAPlainNoteStaysInSight() {
+    func testAMessageFromAnotherNodeAfterTheAnswerSplitsTheTurnWhereAPlainNoteDoesNot() {
         let message = item("m1", "note").setting(
             "message", .object(["from": .string("chat-2"), "title": .string("Lexer"), "text": .string("Done here.")]))
         let values = [settled, item("u1", "user"), tool("r1"), reply("a1")]
         XCTAssertEqual(entries(values + [item("n1", "note")]).map(\.id), ["u1", "fold-t1", "a1", "n1"])
-        XCTAssertEqual(entries(values + [message]).map(\.id), ["u1", "fold-t1", "a1"])
+        XCTAssertEqual(entries(values + [message]).map(\.id), ["u1", "tools-r1", "a1", "m1"])
     }
 
     func testEachRunningTurnEndsOnAWorkingRowOfItsOwnUnderTheCallItRunsLast() {

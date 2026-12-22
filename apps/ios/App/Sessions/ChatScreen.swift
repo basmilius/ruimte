@@ -140,7 +140,6 @@ struct ChatScreen: View {
         }
         .ignoresSafeArea(edges: .bottom)
         .background(MobileStyle.surface.ignoresSafeArea())
-        .tint(MobileStyle.accent)
         .navigationTitle(title)
         .modifier(
             ChatForkTitle(subtitle: forkSubtitle, plain: subtitle) { Section(forkLine ?? "") { forkBackItems } }
@@ -424,7 +423,7 @@ struct ChatScreen: View {
     private var forkLine: String? {
         ChatForking.forkLine(
             forkOf: model.info?.forkOf,
-            turnIDs: model.presentation.values.compactMap(\.turnItem).map(\.id),
+            turnIDs: model.presentation.turnIDs,
             complete: model.history.cursor == nil, moment: { ChatLimits.moment($0) })
     }
 
@@ -707,9 +706,8 @@ struct ChatScreen: View {
         guard visible, model.connected, !model.loading else { return nil }
         let carded = Set(prompts.subjects.compactMap(\.chatID))
         let attention = machineSession?.attention
-        let rows = (model.history.subagents + model.items).compactMap(\.subagentItem)
         guard
-            let childID = rows.first(where: { row in
+            let childID = model.subagentRows.first(where: { row in
                 guard let id = row.childId, !carded.contains(id) else { return false }
                 return row.status == .running && ChatSubagents.childWaiting(row, attention: attention)
             })?.childId

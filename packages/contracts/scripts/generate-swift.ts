@@ -1,5 +1,4 @@
 import { createCipheriv, createPrivateKey, createPublicKey, diffieHellman, hkdfSync, sign } from 'node:crypto';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import * as chat from '@adecore/agent-contracts/chat';
 import * as envelope from '@adecore/agent-contracts/envelope';
@@ -24,6 +23,7 @@ import { PROTOCOL_VERSION } from '../src/protocol.ts';
 import * as server from '../src/server.ts';
 import * as task from '../src/task.ts';
 import { KNOWN_AGENT_KINDS } from '../src/tolerance.ts';
+import { writeGenerated } from './generated.ts';
 import { refinementsOf, UNNAMED_REFINEMENTS } from './refinements.ts';
 
 type Schema = Record<string, any>;
@@ -572,6 +572,10 @@ const typedRoots: [name: string, source: string, path: (string | number)[], keep
     ['LaunchStartResult', 'request.launch.start.result', []],
     ['LaunchHeld', 'request.launch.start.result', ['properties', 'held', 'items']],
     ['LaunchBusy', 'request.launch.start.result', ['properties', 'busy']],
+    // The cards are read one by one, so a card of a newer machine this app cannot read stays out alone.
+    ['LaunchApprovals', 'event.launch.approvals', [], ['approvals']],
+    ['LaunchApproval', 'event.launch.approvals', ['properties', 'approvals', 'items']],
+    ['LaunchApproveResult', 'request.launch.approve.result', []],
     ['LaunchesDetectResult', 'request.launches.detect.result', []],
     ['LaunchSuggestion', 'request.launches.detect.result', ['properties', 'suggestions', 'items']],
     ['LaunchConfig', 'request.launches.detect.result', ['properties', 'suggestions', 'items', 'properties', 'launch']],
@@ -1309,19 +1313,25 @@ const futureItems = [
     { ...chatItemsFixture[6], id: 'approval-3', decision: 'escalated' },
     { ...chatItemsFixture[7], id: 'question-2', state: 'delegated' }
 ];
-const marked = (value: object) => ({ ...value, [UNKNOWN_MARK]: true });
+
+function marked(value: object) {
+    return { ...value, [UNKNOWN_MARK]: true };
+}
+
 const attachBase = { info: chatInfoFixture, history: { start: 0, cursor: 'c1' }, pending: [], seq: 12 };
 const readableAttach = roots['request.chat.attach.result']!.parse({ ...attachBase, items: chatItemsFixture }) as { items: unknown[] };
 const futureEvent = { type: 'future-event', itemId: 'assistant-1' };
 const placeless = { createdAt: 1000, turnId: null, kind: 'future-kind' };
 const chatInfoWithoutCwd = Object.fromEntries(Object.entries(chatInfoFixture).filter(([key]) => key !== 'cwd'));
 const subagentBase = { history: { cursor: null }, source: 'claude-transcript', live: false, items: [] };
+
 // zod's answer for a known goal state, with the newer word the app keeps in its place.
-const withGoalStatus = (parsed: unknown) => {
+function withGoalStatus(parsed: unknown) {
     const event = parsed as { info: { goal: object } };
 
     return { ...event, info: { ...event.info, goal: { ...event.info.goal, status: 'future-status' } } };
-};
+}
+
 const readableSubagent = roots['request.chat.subagent.result']!.parse({ ...subagentBase, pending: [chatItemsFixture[6]] }) as { pending: unknown[] };
 const taskFixture = {
     id: 'task-1',
@@ -1336,31 +1346,50 @@ const taskFixture = {
     settledAt: null,
     wake: 'none'
 };
+
 // zod's answer for a known task state, with the newer word the app keeps in its place.
-const withTaskStatus = (parsed: unknown) => {
+function withTaskStatus(parsed: unknown) {
     const result = parsed as { tasks: object[] };
 
     return { tasks: [result.tasks[0], { ...result.tasks[1], status: 'future-status' }] };
-};
+}
+
 const toolFixture = chatItemsFixture[4]!;
 const subagentFixture = chatItemsFixture[5]!;
-const visualFixture = (id: string, layout: string) => ({ id, title: 'Chart', at: 1000, maxHeight: 400, layout, size: 10 });
+
+function visualFixture(id: string, layout: string) {
+    return { id, title: 'Chart', at: 1000, maxHeight: 400, layout, size: 10 };
+}
+
 const requestFixture = { id: 'r', source: 'hook', kind: 'approval', toolName: 'Bash', title: null, text: 'ls', createdAt: 1000 };
-const sessionFixture = (requests: object[]) => ({
-    sessionId: 'session-1',
-    cwd: '/work',
-    pid: 42,
-    cols: 80,
-    rows: 24,
-    createdAt: 1000,
-    attached: 0,
-    exited: false,
-    agent: { kind: 'codex', agentSessionId: 'agent-1', transcriptPath: null, status: 'needs-you', requests, live: true, updatedAt: 1000 }
-});
+
+function sessionFixture(requests: object[]) {
+    return {
+        sessionId: 'session-1',
+        cwd: '/work',
+        pid: 42,
+        cols: 80,
+        rows: 24,
+        createdAt: 1000,
+        attached: 0,
+        exited: false,
+        agent: { kind: 'codex', agentSessionId: 'agent-1', transcriptPath: null, status: 'needs-you', requests, live: true, updatedAt: 1000 }
+    };
+}
+
 // What each language gives up to read the input, in the order a reader meets it; an unknown member is named by its tag.
-const member = (path: (string | number)[], name: string, tag: string) => ({ kind: 'unknown-member', path, name, tag });
-const dropped = (path: (string | number)[]) => ({ kind: 'dropped-element', path });
-const word = (path: (string | number)[], name: string, value: string) => ({ kind: 'unknown-word', path, name, word: value });
+function member(path: (string | number)[], name: string, tag: string) {
+    return { kind: 'unknown-member', path, name, tag };
+}
+
+function dropped(path: (string | number)[]) {
+    return { kind: 'dropped-element', path };
+}
+
+function word(path: (string | number)[], name: string, value: string) {
+    return { kind: 'unknown-word', path, name, word: value };
+}
+
 const tolerated = [
     {
         schema: 'request.chat.attach.result',
@@ -1559,15 +1588,5 @@ outputs.set(
         2
     ) + '\n'
 );
-for (const [path, contents] of outputs) {
-    const destination = resolve(root, path);
-    if (process.argv.includes('--check')) {
-        if ((await readFile(destination, 'utf8').catch(() => '')) !== contents) {
-            throw new Error(`Stale generated file: ${destination}`);
-        }
-    } else {
-        await mkdir(resolve(destination, '..'), { recursive: true });
-        await writeFile(destination, contents);
-    }
-}
-console.log(`${process.argv.includes('--check') ? 'Checked' : 'Generated'} ${Object.keys(schemas).length} Swift wire models and TypeScript fixtures.`);
+const written = await writeGenerated(new Map([...outputs].map(([path, contents]) => [resolve(root, path), contents])));
+console.log(`${written} ${Object.keys(schemas).length} Swift wire models and TypeScript fixtures.`);

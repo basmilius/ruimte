@@ -1,35 +1,28 @@
-import { Button, Icon, IconButton, Menu, Popover, PromptDialog, useNow } from '@adecore/ui';
+import { Icon, IconButton, Menu, PromptDialog, useNow } from '@adecore/ui';
 import { formatAgo } from '@adecore/ui/format';
 import type { GitRepo, LaunchesDocument } from '@ruimte/contracts';
 import { GitBranch, Pencil, Play, Plus, Search, ShieldCheck, SquareTerminal } from 'lucide-react';
-import { useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useProjectRepos } from '@/controllers/git-repos';
 import type { Translate } from '@/i18n/translate';
-import {
-    afterSettleCandidates,
-    approveSourceAndStart,
-    chooseAfterSettle,
-    chooseLaunch,
-    launchActions,
-    showLaunchOutput,
-    startLaunch
-} from '@/launches/actions';
+import { afterSettleCandidates, chooseAfterSettle, chooseLaunch, launchActions, showLaunchOutput, startLaunch } from '@/launches/actions';
 import { foundText, newSuggestions } from '@/launches/editing';
-import { HeldCommand, LaunchDot, LaunchStatusIcon } from '@/launches/LaunchControls';
-import { headlineOf, launchSections, oneSourceOf, shownLaunches, sourceSections, type LaunchView } from '@/launches/model';
-import { useLaunches, useLaunchSuggestions, useProjectLaunches } from '@/launches/state';
+import { LaunchApprovalDialog } from '@/launches/LaunchApprovalDialog';
+import { LaunchDot, LaunchStatusIcon } from '@/launches/LaunchControls';
+import { headlineOf, launchSections, shownLaunches, sourceSections, type LaunchView } from '@/launches/model';
+import { useLaunches, useLaunchMenuOpen, useLaunchSuggestions, useProjectLaunches } from '@/launches/state';
 import { useUi } from '@/state/ui';
+import { HeldCommands } from '@/surface/HeldCommand';
 
 /* Launches belong to the project, so the button lives in the rail, and its menu opens beside it. */
 export function LaunchChip() {
     const { t } = useTranslation('launches');
-    const anchor = useRef<HTMLDivElement>(null);
     const { key, document, folder, views } = useProjectLaunches();
     const { repos } = useProjectRepos(folder);
     const pressed = useUi((s) => s.panel.open && s.panel.kind === 'launches');
     const ask = useLaunches((s) => s.ask);
     const view = headlineOf(views);
+    const menu = useLaunchMenuOpen();
 
     if (key === null) {
         return null;
@@ -39,12 +32,10 @@ export function LaunchChip() {
     const askedName = ask === null ? '' : (launches.find((launch) => launch.id === ask.launchId)?.name ?? '');
     const busyName = ask?.kind === 'busy' ? (launches.find((launch) => launch.id === ask.busy.launchId)?.name ?? '') : '';
     const busyPort = ask?.kind === 'busy' ? ask.busy.port : '';
-    // What waits comes from one extension's source when every launch of the ask does, which is then what the question names.
-    const heldSource = ask?.kind === 'held' ? oneSourceOf(ask.held) : null;
 
     return (
-        <div ref={anchor} className="flex shrink-0">
-            <Menu.Root>
+        <div className="flex shrink-0">
+            <Menu.Root {...menu}>
                 <IconButton
                     render={<Menu.Trigger />}
                     label={t('menu.open')}
@@ -64,53 +55,25 @@ export function LaunchChip() {
                 </Menu.Popup>
             </Menu.Root>
 
-            <Popover.Root
+            <LaunchApprovalDialog ask={ask?.kind === 'card' ? ask : null} />
+
+            {/* A machine from before the approval cards asks here, and its yes approves the launch as it runs now. */}
+            <PromptDialog
                 open={ask?.kind === 'held'}
-                onOpenChange={(open) => {
-                    if (!open) {
+                title={t('approve.title')}
+                description={t('approve.description')}
+                confirmLabel={t('approve.confirm')}
+                confirmIcon={Play}
+                onConfirm={() => {
+                    if (ask?.kind === 'held') {
                         useLaunches.getState().setAsk(null);
+                        void startLaunch(ask.launchId, { restart: ask.restart, approve: true, replace: ask.replace, owner: ask.owner });
                     }
                 }}
+                onOpenChange={() => useLaunches.getState().setAsk(null)}
             >
-                <Popover.Popup anchor={anchor} align="end" className="flex w-96 flex-col gap-2 p-3">
-                    <Popover.Title className="font-medium text-text">
-                        {heldSource === null ? t('approve.title') : t('source.approveTitle', { name: heldSource.title })}
-                    </Popover.Title>
-                    <Popover.Description className="text-text-muted">
-                        {heldSource === null ? t('approve.description') : t('source.approveDescription', { name: heldSource.title })}
-                    </Popover.Description>
-                    {ask?.kind === 'held' && ask.held.map((held) => <HeldCommand key={held.launchId} held={held} />)}
-                    <div className="flex justify-end gap-2 pt-1">
-                        <Popover.Close render={<Button variant="secondary" size="sm" />}>{t('approve.cancel')}</Popover.Close>
-                        {heldSource !== null && (
-                            <Button
-                                variant="secondary"
-                                size="sm"
-                                onClick={() => {
-                                    if (ask?.kind === 'held') {
-                                        useLaunches.getState().setAsk(null);
-                                        void approveSourceAndStart(heldSource, ask.launchId, { restart: ask.restart, replace: ask.replace, owner: ask.owner });
-                                    }
-                                }}
-                            >
-                                {t('source.approveAll', { name: heldSource.title })}
-                            </Button>
-                        )}
-                        <Button
-                            variant="primary"
-                            size="sm"
-                            onClick={() => {
-                                if (ask?.kind === 'held') {
-                                    useLaunches.getState().setAsk(null);
-                                    void startLaunch(ask.launchId, { restart: ask.restart, approve: true, replace: ask.replace, owner: ask.owner });
-                                }
-                            }}
-                        >
-                            {t('approve.confirm')}
-                        </Button>
-                    </div>
-                </Popover.Popup>
-            </Popover.Root>
+                {ask?.kind === 'held' && <HeldCommands held={ask.held} group={false} />}
+            </PromptDialog>
 
             <PromptDialog
                 open={ask?.kind === 'busy'}

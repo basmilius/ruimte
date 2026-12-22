@@ -2,9 +2,28 @@ import { linkLineBounds, type TerminalLinkBounds } from '@adecore/terminal';
 import type { ILink, Terminal } from '@xterm/xterm';
 import { parseFileRef, resolveFileRef, type FileRef } from '@/surface/panels/file-links';
 
-const SUFFIX = String.raw`(?::\d+(?::\d+)?(?:-\d+)?|#L\d+(?:C\d+)?(?:-L?\d+)?)`;
+const SUFFIX = String.raw`(?::\d+(?::\d+)?(?:-\d+)?|#L\d+(?:C\d+)?(?:-L?\d+(?:C\d+)?)?)`;
+// tsc and MSVC print `file.ts(12,5)`; only a file name may precede it, so `fn(2)` stays text.
+const PAREN_SUFFIX = String.raw`\.[A-Za-z\d]+\(\d+(?:,\d+)?\)`;
+// A traceback frame and a PHP message name the path before the line, so they come before the quoted and bare forms that would link the path alone.
+const PYTHON_FRAME = String.raw`File "[^"\r\n]+", line \d+`;
+const PHP_FRAME = String.raw`in (?:(?:[/\\]|[A-Za-z]:[\\/])[^\r\n"'<>\x60]*?\.[A-Za-z\d]+|[^\s"'<>\x60]+) on line \d+`;
+// The part before the suffix stops at a colon, so grep's `src/a.ts:const x = 1` cannot reach a suffix further along the line.
+const SEPARATED_PATH = String.raw`(?:\.?\.?[/\\]|[\w.-]+[/\\])[^\r\n"'<>\x60:]*?(?:${SUFFIX}|${PAREN_SUFFIX})`;
+// grep's `src/a.ts:const x = 1` links the path and leaves the matched text out of the link. A digit or `//` after the colon is a position or a URL.
+const GREP_PATH = String.raw`[^\s"'<>\x60:]*[/\\.][^\s"'<>\x60:]*(?=:(?!\d|//))`;
 const CANDIDATES = new RegExp(
-    String.raw`"[^"\r\n]+"${SUFFIX}?|'[^'\r\n]+'${SUFFIX}?|\x60[^\x60\r\n]+\x60${SUFFIX}?|<[^<>\r\n]+>${SUFFIX}?|(?:\.?\.?[/\\]|[\w.-]+[/\\])[^\r\n"'<>\x60]*?${SUFFIX}|[^\s"'<>\x60]+`,
+    [
+        PYTHON_FRAME,
+        PHP_FRAME,
+        String.raw`"[^"\r\n]+"${SUFFIX}?`,
+        String.raw`'[^'\r\n]+'${SUFFIX}?`,
+        String.raw`\x60[^\x60\r\n]+\x60${SUFFIX}?`,
+        String.raw`<[^<>\r\n]+>${SUFFIX}?`,
+        SEPARATED_PATH,
+        GREP_PATH,
+        String.raw`[^\s"'<>\x60]+`
+    ].join('|'),
     'g'
 );
 
@@ -22,49 +41,100 @@ function logicalLineStart(term: Terminal, row: number): number {
     return first;
 }
 
-function terminalFileLinks(term: Terminal, row: number, cwd: string | null, endpointId: string): Array<TerminalFileLink & Pick<ILink, 'range'>> {
+/*
+ * The text of a wrapped line with, for each UTF-16 unit, the one-based column and row of the cell it
+ * came from. Two arrays of numbers and one reused cell, since this runs for every row a pointer crosses
+ * and an object per cell was the cost.
+ */
+function bufferText(term: Terminal, first: number, last: number): { text: string; columns: number[]; rows: number[] } {
     const buffer = term.buffer.active;
-    const first = logicalLineStart(term, row);
-    let last = row - 1;
-    while (buffer.getLine(last + 1)?.isWrapped) {
-        last++;
-    }
+    const cell = buffer.getNullCell();
+    const columns: number[] = [];
+    const rows: number[] = [];
     let text = '';
-    const cells: Array<{ x: number; y: number }> = [];
+
     for (let y = first; y <= last; y++) {
         const line = buffer.getLine(y);
+
         if (!line) {
             continue;
         }
+
         for (let x = 0; x < term.cols; x++) {
-            const cell = line.getCell(x);
-            if (!cell || cell.getWidth() === 0) {
+            const current = line.getCell(x, cell);
+
+            if (!current || current.getWidth() === 0) {
                 continue;
             }
+
+            const chars = current.getChars();
+
             // xterm leaves an empty final cell when a wide glyph wraps; a typed space has chars.
-            const next = buffer.getLine(y + 1);
-            if (x === term.cols - 1 && cell.getChars() === '' && next?.isWrapped && next.getCell(0)?.getWidth() === 2) {
-                continue;
+            if (chars === '' && x === term.cols - 1) {
+                const next = buffer.getLine(y + 1);
+
+                if (next?.isWrapped && next.getCell(0, cell)?.getWidth() === 2) {
+                    continue;
+                }
             }
-            const chars = cell.getChars() || ' ';
-            for (let i = 0; i < chars.length; i++) {
-                cells.push({ x: x + 1, y: y + 1 });
+
+            const written = chars || ' ';
+
+            for (let i = 0; i < written.length; i++) {
+                columns.push(x + 1);
+                rows.push(y + 1);
             }
-            text += chars;
+
+            text += written;
         }
     }
+
+    return { text, columns, rows };
+}
+
+export function terminalFileLinks(term: Terminal, row: number, cwd: string | null, endpointId: string): Array<TerminalFileLink & Pick<ILink, 'range'>> {
+    const buffer = term.buffer.active;
+    const first = logicalLineStart(term, row);
+    let last = row - 1;
+
+    while (buffer.getLine(last + 1)?.isWrapped) {
+        last++;
+    }
+
+    const { text, columns, rows } = bufferText(term, first, last);
+
     return Array.from(text.matchAll(CANDIDATES)).flatMap((match) => {
-        const ref = parseFileRef(match[0], true);
+        let from = match.index;
+        let candidate = match[0];
+
+        // A Node stack frame wraps its location, `at fn (/x.js:10:5)`, and the link stays inside the parentheses.
+        if (candidate.length > 2 && candidate.startsWith('(') && candidate.endsWith(')')) {
+            from++;
+            candidate = candidate.slice(1, -1);
+        }
+
+        const ref = parseFileRef(candidate, true);
         const path = ref === null ? null : resolveFileRef(cwd, ref);
+
         if (ref === null || ref.directory || path === null) {
             return [];
         }
-        const start = cells[match.index];
-        const end = cells[match.index + match[0].length - 1];
-        if (!start || !end || row < start.y || row > end.y) {
+
+        const through = from + candidate.length - 1;
+        const startRow = rows[from];
+        const endRow = rows[through];
+
+        if (startRow === undefined || endRow === undefined || row < startRow || row > endRow) {
             return [];
         }
-        return [{ ref: { ...ref, path, endpointId }, text: match[0], range: { start, end } }];
+
+        return [
+            {
+                ref: { ...ref, path, endpointId },
+                text: candidate,
+                range: { start: { x: columns[from]!, y: startRow }, end: { x: columns[through]!, y: endRow } }
+            }
+        ];
     });
 }
 

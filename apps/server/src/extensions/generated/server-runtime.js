@@ -39,7 +39,6 @@ function extensionActionPermission(action) {
 }
 
 // packages/contracts/src/extension-client.ts
-var EXTENSION_FILE_MAX_BYTES = 8 * 1024 * 1024;
 var EXTENSION_NODE_DATA_MAX_BYTES = 256 * 1024;
 var MACHINE_AREAS = {
   launch: "launches",
@@ -53,7 +52,6 @@ function extensionActionCall(action) {
   const dot = action.indexOf(".");
   return `${MACHINE_AREAS[action.slice(0, dot)] ?? action.slice(0, dot)}${action.slice(dot)}`;
 }
-var EXTENSION_PICK_MAX_BYTES = 32 * 1024 * 1024;
 function fileExtensionsProblem(call, extensions) {
   const named = (each) => typeof each === "string" && each !== "" && !each.startsWith(".") && !/[\\/]/.test(each);
   return Array.isArray(extensions) && extensions.every(named) ? null : `${call} takes extensions without the dot, such as ts or md`;
@@ -90,7 +88,6 @@ function extensionActionOutputOf(action, output) {
 var EXTENSION_CLIENT_PERMISSIONS = {
   "files.readText": "files.read",
   "files.readBytes": "files.read",
-  "render.file": "files.read",
   "files.write": "files.write",
   "files.writeBytes": "files.write",
   "files.list": "files.read",
@@ -130,12 +127,17 @@ var EXTENSION_CLIENT_PERMISSIONS = {
   useChat: "chats.read",
   useUsageLimits: "usage.read",
   Chat: "agents.start",
+  FileDocument: "files.read",
   ...Object.fromEntries(Object.entries(EXTENSION_ACTIONS).map(([action, permission]) => [extensionActionCall(action), permission]))
 };
 var EXTENSION_CALLS_WITHOUT_PERMISSION = [
   "host.busy",
   "host.notify",
   "host.pickFolder",
+  "host.saveFile",
+  "host.pickFile",
+  "host.render",
+  "host.print",
   "host.openSettings",
   "host.confirm",
   "host.prompt",
@@ -144,7 +146,6 @@ var EXTENSION_CALLS_WITHOUT_PERMISSION = [
   "host.copy",
   "host.saveFile",
   "host.pickFile",
-  "render.component",
   "files.open",
   "views.open",
   "views.focus",
@@ -192,9 +193,32 @@ function unwrapExtensionResult(result) {
   }
   throw Object.assign(new Error(result.error.message), { code: result.error.code });
 }
+function isUint8Array(value) {
+  return Object.prototype.toString.call(value) === "[object Uint8Array]";
+}
+function writeBytesProblem(bytes, options) {
+  if (!isUint8Array(bytes)) {
+    return "files.writeBytes: bytes must be a Uint8Array";
+  }
+  if (options === undefined) {
+    return null;
+  }
+  if (typeof options !== "object" || options === null) {
+    return "files.writeBytes: options must be an object";
+  }
+  const { replace, version } = options;
+  if (replace !== undefined && typeof replace !== "boolean") {
+    return "files.writeBytes: replace must be a boolean";
+  }
+  return version === undefined || typeof version === "string" && version !== "" ? null : "files.writeBytes: version is one a read answered";
+}
 function missingPermissionMessage(extension, permission) {
   return `${extension} did not ask for the permission ${permission} in its manifest`;
 }
+var EXTENSION_FILE_MAX_BYTES = 32 * 1024 * 1024;
+var EXTENSION_TEXT_MAX_BYTES = 2 * 1024 * 1024;
+var FILE_NAME_BYTES = new TextEncoder;
+var EXTENSION_IMAGE_MAX_PIXELS = 32 * 1000 * 1000;
 
 // packages/contracts/src/extension-providers.ts
 var EXTENSION_POINTS = {
@@ -349,10 +373,7 @@ function createServerApi(options) {
   let nextFileWatch = 1;
   const disposers = [];
   const typed = (method, args, signal) => ask(method, args, signal);
-  const writeFile = async (method, project, path, content, options) => {
-    const version = options?.version === undefined ? {} : { version: options.version };
-    return mapResult(await typed(method, [{ projectId: project.id, path, content, ...version }]), (written) => written.version);
-  };
+  const writeFile = async (method, project, path, contents) => mapResult(await typed(method, [{ projectId: project.id, path, ...contents }]), (written) => written.version);
   const mayDefine = (define, id) => {
     const permission = extensionPointOf("server", define)?.point.permission;
     if (permission !== undefined && !permissions.has(permission)) {
@@ -499,10 +520,11 @@ function createServerApi(options) {
         const bytes = new Uint8Array(Buffer.from(data, "base64"));
         return options?.version === true ? { bytes, version } : bytes;
       }),
-      write: (project, path, text, options) => writeFile("files.write", project, path, { kind: "text", text }, options),
+      write: (project, path, text, options) => writeFile("files.write", project, path, { text, version: options?.version }),
       writeBytes: (project, path, bytes, options) => {
-        if (!(bytes instanceof Uint8Array)) {
-          throw new TypeError("files.writeBytes takes a Uint8Array");
+        const problem = writeBytesProblem(bytes, options);
+        if (problem !== null) {
+          throw new TypeError(problem);
         }
         if (bytes.byteLength > EXTENSION_FILE_MAX_BYTES) {
           const refused = askRefusal(provides.id, "files.writeBytes", [], permissions) ?? {
@@ -512,7 +534,7 @@ function createServerApi(options) {
           return Promise.resolve({ ok: false, error: refused });
         }
         const data = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength).toString("base64");
-        return writeFile("files.writeBytes", project, path, { kind: "bytes", data }, options);
+        return writeFile("files.writeBytes", project, path, { data, replace: options?.replace, version: options?.version });
       },
       list: (project, folder) => typed("files.list", [project.id, folder]),
       find: async (project, { folder, globs, extensions, limit } = {}) => {

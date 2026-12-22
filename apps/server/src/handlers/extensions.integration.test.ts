@@ -44,7 +44,12 @@ function handlersFor(script: string): { stream(client: Client, runId?: string): 
         folderOf: () => null
     } as unknown as ExtensionHandlerDeps;
 
-    extensionsArea({ host: {} as ExtensionHost, ...deps, readChat: async () => ({ text: '', seq: 0, whole: true }) }).handlers?.(dispatcher);
+    extensionsArea({
+        host: {} as ExtensionHost,
+        ...deps,
+        readChat: async () => ({ text: '', seq: 0, whole: true }),
+        chatDocument: async () => null
+    }).handlers?.(dispatcher);
 
     return {
         stream: (client, runId = 'run-1') => (handlers.get('extension.agentStream') as Handler)({ runId, prompt: 'Hi', projectId: 'project-1' }, client),

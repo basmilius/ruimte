@@ -1,3 +1,4 @@
+import { ToolRefusal } from '@adecore/agents/context';
 import { z } from 'zod';
 import { titleField } from '../agent-calls/host.ts';
 import { taskLine } from '../agent-calls/tasks.ts';
@@ -6,24 +7,39 @@ import { defineToolkit, PROJECT_INPUT } from './tool.ts';
 
 const NEEDS_TARGET = 'task_new needs id, the agent to give the task to';
 
+const FOLLOW_UP = 'To correct or add to a task while it runs, notify on that node; for more work later, task_new on it.';
+
 /*
  * The last line after tasks are given. An agent that is not told to end its turn polls `task_list`, links
  * back and reads every child, which costs a call each while the wake comes anyway.
  */
 export function nextLine(team: boolean): string {
     return team
-        ? 'next\tEnd your turn now: the results arrive as your next message once every task settled. Do not poll task_list, call link_new or read the agents for them. For more work later, task_new on the same node.'
-        : 'next\tEnd your turn once you gave every task you mean to give: the result arrives as your next message once this task settled. Do not poll task_list, call link_new or read the agent for it. For more work later, task_new on the same node.';
+        ? `next\tEnd your turn now: your next message says when every task settled and how to read the results. Do not poll task_list, call link_new or read the agents before then. ${FOLLOW_UP}`
+        : `next\tEnd your turn once you gave every task you mean to give: your next message says when this task settled and how to read the result. Do not poll task_list, call link_new or read the agent before then. ${FOLLOW_UP}`;
 }
 
 const taskList = defineActionTool('task', {
     name: 'task_list',
     action: 'task.list',
-    description: 'Lists the open tasks you gave and the one you were given.',
+    description: 'Lists the open tasks you gave and the one you were given, or reads one whole with its result.',
     annotations: { readOnly: true },
-    input: z.object({ all: z.boolean({ error: 'all is true or false' }).optional().describe('Also settled tasks') }),
+    input: z.object({
+        all: z.boolean({ error: 'all is true or false' }).optional().describe('Also settled tasks'),
+        id: z.string({ error: 'id is a task id' }).optional().describe('A task to read with its whole result')
+    }),
     async run(input, call) {
-        const { tasks, hidden } = await runAction(call, 'task.list', { all: input.all === true });
+        const { tasks, hidden } = await runAction(call, 'task.list', { all: input.all === true || input.id !== undefined });
+
+        if (input.id !== undefined) {
+            const task = tasks.find((candidate) => candidate.id === input.id);
+
+            if (!task) {
+                throw new ToolRefusal('task-not-found', `id ${input.id} is no task you gave or were given; task_list with all lists them`);
+            }
+
+            return [taskLine(task, call.caller), '', task.result?.text || '(no result text)'];
+        }
 
         if (tasks.length === 0 && hidden === 0) {
             return ['note\tYou have given no task and were given none; agent_start with task gives one'];

@@ -31,16 +31,19 @@ enum NewViewFactory {
         return "\(base) \(counter)"
     }
 
-    /// A new view of `kind`. A chat with `agent` runs that CLI and is named after it.
-    static func view(kind: String, agent: (kind: String, name: String)? = nil, existing: [JSONValue] = []) -> JSONValue
-    {
+    /// A new view of `kind`. A chat with `agent` runs that CLI and is named after it, on `account` where one is named.
+    static func view(
+        kind: String, agent: (kind: String, name: String)? = nil, account: String? = nil, existing: [JSONValue] = []
+    ) -> JSONValue {
         var item: [String: JSONValue] = ["id": .string(kind + "-" + UUID().uuidString), "kind": .string(kind)]
         switch kind {
         case "separator": break
         case "chat":
             item["name"] = .string(agent?.name ?? freeName(existing, base: base(kind)))
-            item["node"] = .object(
-                agent.map { ["provider": .string($0.kind), "providerFixed": .bool(true)] } ?? [:])
+            var node: [String: JSONValue] =
+                agent.map { ["provider": .string($0.kind), "providerFixed": .bool(true)] } ?? [:]
+            if agent != nil, let account { node["account"] = .string(account) }
+            item["node"] = .object(node)
         case "terminal":
             item["name"] = .string(freeName(existing, base: base(kind)))
             item["node"] = .object([:])
@@ -68,16 +71,27 @@ enum NewViewFactory {
 
 /// New view as tiles of its kinds, one name field and one button, which makes the view and opens it. A browser asks
 /// for its address once it is made, a subheader without a name for its words; a file view starts from a file picked
-/// in the project's files.
+/// in the project's files. A chat or design asks for the account first when its agent has more than one that can start.
 struct NewViewSheet: View {
     let workspace: MobileWorkspace
     let made: (NewViewResult) -> Void
     @Environment(\.dismiss) private var dismiss
-    @State private var agents: [(kind: String, name: String)]?
+    @State private var catalog: NewChatModel
     @State private var saving = false
     @State private var kind = "chat"
     @State private var name = ""
     @State private var agentKind: String?
+    @State private var choosingAccount = false
+
+    init(workspace: MobileWorkspace, made: @escaping (NewViewResult) -> Void) {
+        self.workspace = workspace
+        self.made = made
+        _catalog = State(initialValue: NewChatModel(client: workspace.client, machineID: workspace.session.machine.id))
+    }
+
+    private var agents: [(kind: String, name: String)]? {
+        catalog.providers.map { AgentCatalog.installedChats($0).map { ($0.kind, $0.name) } }
+    }
 
     /// A design keeps its pages in the project folder, and a machine before designs would not know its folder.
     private var designOffered: Bool {
@@ -121,7 +135,7 @@ struct NewViewSheet: View {
                         .buttonStyle(MobileCapsuleButtonStyle(prominent: true, size: .large))
                         .disabled(needsAgent && agent == nil)
                         .accessibilityIdentifier("newView.add")
-                    if let problem = workspace.problem {
+                    if let problem = catalog.problem ?? workspace.problem {
                         Text(problem).font(.footnote).foregroundStyle(MobileStyle.statusError)
                     }
                 }
@@ -132,16 +146,20 @@ struct NewViewSheet: View {
             .navigationTitle("New view")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .topBarTrailing) { Button(role: .close) { dismiss() } }
+                ToolbarItem(placement: .topBarTrailing) { CloseButton { dismiss() } }
             }
         }
         .presentationDetents([.medium, .large])
-        .task(id: workspace.session.generation) {
-            guard workspace.session.connected, let providers = try? await AgentCatalog.load(workspace.client) else {
-                if agents == nil && !workspace.session.connected { agents = [] }
-                return
+        .task {
+            await RemotePageLifecycle.run(client: workspace.client, events: [.accountsChanged], load: catalog.load)
+        }
+        .mobileSheet(isPresented: $choosingAccount) {
+            if let agent {
+                NewChatAccountSheet(
+                    model: catalog, provider: agent.kind, project: workspace.document,
+                    connected: workspace.session.connected, starting: saving,
+                    start: { start(agent) }, close: { choosingAccount = false })
             }
-            agents = AgentCatalog.installedChats(providers).map { ($0.kind, $0.name) }
         }
     }
 
@@ -202,60 +220,87 @@ struct NewViewSheet: View {
     private func add() {
         switch kind {
         case "file": pickFile()
-        case "design": if let agent { createDesign(agent) }
-        case "chat": if let agent { create("chat", agent: agent) }
+        case "design", "chat":
+            guard let agent else { return }
+            if catalog.needsAccountChoice(provider: agent.kind, project: workspace.document) {
+                choosingAccount = true
+            } else {
+                start(agent)
+            }
         default: create(kind)
         }
     }
 
-    private func create(_ kind: String, agent: (kind: String, name: String)? = nil) {
+    /// A chat or design on the account picked, else the one Automatic names; a known refusal leaves no view behind.
+    private func start(_ agent: (kind: String, name: String)) {
         saving = true
         Task {
             defer { saving = false }
-            let typed = name.trimmingCharacters(in: .whitespacesAndNewlines)
-            var item = NewViewFactory.view(kind: kind, agent: agent, existing: workspace.views)
-            if !typed.isEmpty {
-                item = item.setting("name", .string(typed)).setting("titleSource", .string("user"))
+            let account: String?
+            do {
+                account = try await catalog.prepare(provider: agent.kind, project: workspace.document)
+            } catch {
+                catalog.problem = error.localizedDescription
+                return
             }
-            await workspace.edit { $0.setting("views", .array($0.list("views") + [item])) }
-            guard workspace.problem == nil else { return }
-            if kind == "chat" { AppUsage.count(.chatStarted) }
-            // A subheader named here is done; one without words asks for them as before.
-            if let result = NewViewFactory.result(for: item), !(kind == "subheader" && !typed.isEmpty) {
-                made(result)
+            catalog.problem = nil
+            choosingAccount = false
+            if kind == "design" {
+                await createDesign(agent, account: account)
+            } else {
+                await create("chat", agent: agent, account: account)
             }
-            dismiss()
         }
+    }
+
+    private func create(_ kind: String) {
+        saving = true
+        Task {
+            defer { saving = false }
+            await create(kind, agent: nil, account: nil)
+        }
+    }
+
+    private func create(_ kind: String, agent: (kind: String, name: String)?, account: String?) async {
+        let typed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        var item = NewViewFactory.view(kind: kind, agent: agent, account: account, existing: workspace.views)
+        if !typed.isEmpty {
+            item = item.setting("name", .string(typed)).setting("titleSource", .string("user"))
+        }
+        await workspace.edit { $0.setting("views", .array($0.list("views") + [item])) }
+        guard workspace.problem == nil else { return }
+        if kind == "chat" { AppUsage.count(.chatStarted) }
+        // A subheader named here is done; one without words asks for them as before.
+        if let result = NewViewFactory.result(for: item), !(kind == "subheader" && !typed.isEmpty) {
+            made(result)
+        }
+        dismiss()
     }
 
     /// A design named "Design" until that is taken, keeping its pages in a folder no other design has, on disk or in
     /// the project, so a new design never opens on another's files.
-    private func createDesign(_ agent: (kind: String, name: String)) {
-        saving = true
-        Task {
-            defer { saving = false }
-            // Read before the document, since the list may change while the disk answers.
-            var onDisk: [String] = []
-            for folder in DesignFiles.folders {
-                let listed = try? await workspace.client.request(
-                    .fsList,
-                    payload: .object([
-                        "path": .string(workspace.folder + "/" + folder), "depth": .number(1), "hidden": .bool(true),
-                    ])
-                ).decoded(as: FsListResult.self)
-                onDisk += (listed?.entries ?? []).filter { $0.kind == .directory }.map(\.name)
-            }
-            let typed = name.trimmingCharacters(in: .whitespacesAndNewlines)
-            let title = typed.isEmpty ? DesignFiles.freeName(workspace.views) : typed
-            let item = DesignFiles.view(
-                agent: agent.kind, name: title,
-                path: DesignFiles.freeFolder(workspace.views, name: title, onDisk: onDisk))
-            await workspace.edit { $0.setting("views", .array($0.list("views") + [item])) }
-            guard workspace.problem == nil else { return }
-            AppUsage.count(.chatStarted)
-            made(.view(item.stableID))
-            dismiss()
+    private func createDesign(_ agent: (kind: String, name: String), account: String?) async {
+        // Read before the document, since the list may change while the disk answers.
+        var onDisk: [String] = []
+        for folder in DesignFiles.folders {
+            let listed = try? await workspace.client.request(
+                .fsList,
+                payload: .object([
+                    "path": .string(workspace.folder + "/" + folder), "depth": .number(1), "hidden": .bool(true),
+                ])
+            ).decoded(as: FsListResult.self)
+            onDisk += (listed?.entries ?? []).filter { $0.kind == .directory }.map(\.name)
         }
+        let typed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let title = typed.isEmpty ? DesignFiles.freeName(workspace.views) : typed
+        let item = DesignFiles.view(
+            agent: agent.kind, name: title,
+            path: DesignFiles.freeFolder(workspace.views, name: title, onDisk: onDisk), account: account)
+        await workspace.edit { $0.setting("views", .array($0.list("views") + [item])) }
+        guard workspace.problem == nil else { return }
+        AppUsage.count(.chatStarted)
+        made(.view(item.stableID))
+        dismiss()
     }
 
     private func pickFile() {

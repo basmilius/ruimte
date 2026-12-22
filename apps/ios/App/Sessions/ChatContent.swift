@@ -12,14 +12,20 @@ struct ChatContentContext {
     var workspace: MobileWorkspace? = nil
     var connected = false
     var scopeID: String? = nil
-    /// What a person pointed at with `#` in the thread.
-    var referenced: [String] = []
+    /// What a person pointed at with `#` in the thread, oldest first.
+    var referenced: [ChatThreadReference] = []
+}
+
+/// A `#` of a person in a thread, with the time of its message.
+struct ChatThreadReference: Equatable {
+    let id: String
+    let at: Double
 }
 
 /// What the views, nodes and chats of a thread stand for now, for the rows that draw them as chips.
 struct ChatReferenceLookup {
     var items: [ChatReferable] = []
-    var referenced: [String] = []
+    var referenced: [ChatThreadReference] = []
     /// False outside a project, where a reference cannot be told apart from one that left it.
     var known = false
 
@@ -61,6 +67,8 @@ extension EnvironmentValues {
     @Entry var chatUiModels: ChatUiModels?
     @Entry var chatMentions: [String] = []
     @Entry var chatSkills: [String] = []
+    /// Set by a user message that carries files, whose labels `[Image #N]` and `[File #N]` become pills.
+    @Entry var chatAttachmentLabels: ChatAttachmentLabels? = nil
     @Entry var markdownReferences = ""
     @Entry var chatReferenceLookup = ChatReferenceLookup()
     /// Set by a user message: the references it picked, under the names they have now.
@@ -102,7 +110,8 @@ struct ChatFileReference: Identifiable, Equatable {
         let ext = (name as NSString).pathExtension.lowercased()
         let extensions = [
             "swift", "ts", "tsx", "js", "jsx", "json", "md", "txt", "py", "rs", "go", "css", "html", "vue", "yml",
-            "yaml", "toml", "sh", "sql", "xml", "png", "jpg", "jpeg", "gif", "webp", "heic", "heif", "svg", "pdf", "c", "h", "cpp",
+            "yaml", "toml", "sh", "sql", "xml", "png", "jpg", "jpeg", "gif", "webp", "heic", "heif", "svg", "pdf", "c",
+            "h", "cpp",
             "kt", "java",
         ]
         guard
@@ -158,7 +167,7 @@ struct ChatLinkRouting: ViewModifier {
                         FileContentPage(client: context.client, path: target.path, initialLine: target.line)
                             .toolbar {
                                 ToolbarItem(placement: .cancellationAction) {
-                                    Button(role: .close) { self.target = nil }
+                                    CloseButton { self.target = nil }
                                 }
                             }
                     }
@@ -170,7 +179,7 @@ struct ChatLinkRouting: ViewModifier {
                         destination(uiTarget)
                             .toolbar {
                                 ToolbarItem(placement: .cancellationAction) {
-                                    Button(role: .close) { self.uiTarget = nil }
+                                    CloseButton { self.uiTarget = nil }
                                 }
                             }
                     }
@@ -234,6 +243,7 @@ struct ChatInlineText: View {
     @Environment(\.chatContent) private var context
     @Environment(\.chatMentions) private var mentions
     @Environment(\.chatSkills) private var skills
+    @Environment(\.chatAttachmentLabels) private var labels
     @Environment(\.markdownReferences) private var references
     @Environment(\.chatReferenceLookup) private var lookup
     @Environment(\.chatPickedReferences) private var picked
@@ -247,7 +257,53 @@ struct ChatInlineText: View {
             MarkdownInline.parse(text, references: references), font: font, mentions: mentions, skills: skills,
             cwd: context?.cwd,
             references: ChatInlineReferences(
-                picked: picked ?? [], named: picked == nil && namesReferences, lookup: lookup))
+                picked: picked ?? [], named: picked == nil && namesReferences, lookup: lookup),
+            labels: labels.map { ($0, text) })
+    }
+}
+
+/// How many pictures and other files a sent message carries. A label of its text names one of them, as the desktop
+/// reads it: `[Image #N]` the N-th picture and `[File #N]` the N-th attachment that is no picture.
+struct ChatAttachmentLabels: Equatable, Sendable {
+    let images: Int
+    let files: Int
+
+    init(images: Int, files: Int) {
+        self.images = images
+        self.files = files
+    }
+
+    init(_ attachments: [ChatUserItemAttachmentsItem]) {
+        let pictures = attachments.filter { Self.isPicture($0.mime) }.count
+        self.init(images: pictures, files: attachments.count - pictures)
+    }
+
+    /// Every `image/*` type, whatever its case, as `isChatImage` in ADE CORE counts it.
+    static func isPicture(_ mime: String) -> Bool {
+        mime.trimmingCharacters(in: .whitespaces).lowercased().hasPrefix("image/")
+    }
+
+    struct Label: Equatable {
+        let range: Range<Int>
+        let image: Bool
+        let n: Int
+    }
+
+    /// The labels of `plain`, as character offsets, that name one of these files. `source` is the Markdown `plain` was
+    /// drawn from: a label whose bracket a backslash escapes there was typed as text and stays text. Labels are paired
+    /// with the source in order, and when the two do not hold as many, none is a pill.
+    func labels(in plain: String, source: String) -> [Label] {
+        let shown = plain.matches(of: /\[(Image|File) #([1-9][0-9]{0,2})\]/)
+        // Link text loses its brackets in what is drawn, so a label right before `(` is not counted.
+        let written = source.matches(of: /(\\*)\[(?:Image|File) #[1-9][0-9]{0,2}\](\()?/).filter { $0.output.2 == nil }
+        guard !shown.isEmpty, shown.count == written.count else { return [] }
+        return zip(shown, written).compactMap { label, original in
+            guard original.output.1.count % 2 == 0, let n = Int(label.output.2) else { return nil }
+            let image = label.output.1 == "Image"
+            guard n <= (image ? images : files) else { return nil }
+            let lower = plain.distance(from: plain.startIndex, to: label.range.lowerBound)
+            return Label(range: lower..<(lower + plain[label.range].count), image: image, n: n)
+        }
     }
 }
 
@@ -263,6 +319,8 @@ struct ChatPill: Hashable, Sendable {
         case reference(String)
         /// A model or an account a message names, by `model` or `account`.
         case named(String)
+        /// A file the message carries, named at its place in the sentence: a picture or any other file, and its number.
+        case attachment(image: Bool, n: Int)
     }
 
     let kind: Kind
@@ -277,7 +335,14 @@ struct ChatPill: Hashable, Sendable {
         case .skill: "zap"
         case .reference(let mark): mark
         case .named(let kind): kind == "model" ? "bot" : "user-round"
+        case .attachment(let image, _): image ? "image" : "file"
         }
+    }
+
+    /// The words a pill reads in place of the characters it covers, such as "Image 2" for `[Image #2]`.
+    var word: String? {
+        guard case .attachment(let image, let n) = kind else { return nil }
+        return image ? String(localized: "Image \(n)") : String(localized: "File \(n)")
     }
 
     /// Whether a mark stands in place of the sigil.
@@ -285,7 +350,7 @@ struct ChatPill: Hashable, Sendable {
 
     var tint: Color {
         switch kind {
-        case .code, .reference, .named: MobileStyle.text
+        case .code, .reference, .named, .attachment: MobileStyle.text
         case .file: MobileStyle.accent
         case .skill, .ruimteSkill: MobileStyle.skill
         }
@@ -306,14 +371,25 @@ enum ChatInlineMarks {
     /// Pads a pill on both sides. It never breaks, so the padding stays on the line of the text it pads.
     static let padding: Character = "\u{202F}"
 
+    private typealias Mark = (range: Range<Int>, kind: ChatPill.Kind, font: Font, link: URL?, trail: String)
+
+    private static func reference(
+        _ id: String, at range: Range<Int>, font: Font, lookup: ChatReferenceLookup
+    ) -> Mark {
+        let item = lookup.item(id)
+        let trail = item?.trail.map { "\($0.name) › " }.joined() ?? ""
+        return (range, .reference(item?.mark ?? ChatReferables.icon("text")), font, ChatReferables.url(id), trail)
+    }
+
     /// `source` with its inline code and the picked files and skills marked as pills, each padded on both sides.
     /// Inline code overrules a pick: `@a.ts` between backticks is code.
     static func marked(
         _ source: AttributedString, font: Font?, mentions: [String], skills: [String], cwd: String?,
-        references: ChatInlineReferences = ChatInlineReferences()
+        references: ChatInlineReferences = ChatInlineReferences(),
+        labels: (files: ChatAttachmentLabels, markdown: String)? = nil
     ) -> AttributedString {
-        var value = source
-        var pills: [(range: Range<Int>, kind: ChatPill.Kind, font: Font, link: URL?, trail: String)] = []
+        var value = references.named ? linked(source, lookup: references.lookup) : source
+        var pills: [Mark] = []
         let codeFont = ChatInlineFonts.code(around: font)
         let codeRuns = value.runs[\.inlinePresentationIntent].filter { $0.0?.contains(.code) == true }.map(\.1)
         for range in codeRuns {
@@ -330,12 +406,19 @@ enum ChatInlineMarks {
         let links = value.runs[\.link].filter { $0.0 != nil }.map { offsets($0.1, in: value) }
         let chipFont = ChatInlineFonts.chip(around: font)
         let lookup = references.lookup
+        if references.named {
+            for (link, range) in value.runs[\.link] {
+                guard let id = link.flatMap(ChatReferables.id(from:)) else { continue }
+                pills.append(reference(id, at: offsets(range, in: value), font: chipFont, lookup: lookup))
+            }
+        }
         var tokens = ChatDraftSyntax.allTokens(
             in: plain,
             picked: ChatDraftSyntax.tokens(
                 in: plain, mentions: mentions, skills: skills, references: references.picked, skillsByName: true))
         if references.named {
-            tokens += ChatReferables.namedRanges(in: plain, items: lookup.items, referenced: lookup.referenced)
+            tokens += ChatReferables.namedRanges(
+                in: plain, items: lookup.items, referenced: lookup.referenced.map(\.id))
         }
         for token in tokens {
             guard let range = Range(token.range, in: plain) else { continue }
@@ -345,15 +428,19 @@ enum ChatInlineMarks {
             switch token.kind {
             case "#":
                 guard !references.named || !links.contains(where: { $0.overlaps(span) }) else { continue }
-                let mark = lookup.item(token.value)?.mark ?? ChatReferables.icon("text")
-                let trail = lookup.item(token.value)?.trail.map { "\($0.name) › " }.joined() ?? ""
-                pills.append((span, .reference(mark), chipFont, ChatReferables.url(token.value), trail))
+                pills.append(reference(token.value, at: span, font: chipFont, lookup: lookup))
             case "$":
                 let kind: ChatPill.Kind = RuimteSkillNames.title(of: token.value) == nil ? .skill : .ruimteSkill
                 pills.append((span, kind, chipFont, nil, ""))
             case "model", "account": pills.append((span, .named(token.kind), chipFont, nil, ""))
             default: pills.append((span, .file(token.value), chipFont, nil, ""))
             }
+        }
+        // A label in code or a link is text, as on the desktop; a quote hands its text no labels.
+        let taken = links + pills.map(\.range)
+        for label in labels.map({ $0.files.labels(in: plain, source: $0.markdown) }) ?? [] {
+            guard !taken.contains(where: { $0.overlaps(label.range) }) else { continue }
+            pills.append((label.range, .attachment(image: label.image, n: label.n), chipFont, nil, ""))
         }
         for (id, pill) in pills.sorted(by: { $0.range.lowerBound < $1.range.lowerBound }).enumerated().reversed() {
             let mark = ChatPill(kind: pill.kind, id: id)
@@ -364,6 +451,13 @@ enum ChatInlineMarks {
                 value.removeSubrange(
                     index(name, in: value)..<index(name + RuimteSkillNames.prefix.count, in: value))
                 upper -= RuimteSkillNames.prefix.count
+            }
+            if let word = mark.word {
+                // Read as words, as the desktop's pill reads.
+                let covered = index(pill.range.lowerBound, in: value)..<index(upper, in: value)
+                let attributes = value[covered].runs.first?.attributes ?? .init()
+                value.replaceSubrange(covered, with: AttributedString(word, attributes: attributes))
+                upper = pill.range.lowerBound + word.count
             }
             let range = index(pill.range.lowerBound, in: value)..<index(upper, in: value)
             value[range][ChatPillAttribute.self] = mark
@@ -376,7 +470,8 @@ enum ChatInlineMarks {
                 // Behind the sigil, which the mark of the kind replaces wherever the pill starts.
                 let attributes = value[range].runs.first?.attributes ?? .init()
                 value.insert(
-                    AttributedString(pill.trail, attributes: attributes), at: index(pill.range.lowerBound + 1, in: value))
+                    AttributedString(pill.trail, attributes: attributes),
+                    at: index(pill.range.lowerBound + 1, in: value))
             }
             // In the proportional font, since a monospaced space is as wide as a letter.
             var pad = AttributedString(String(padding))
@@ -384,7 +479,30 @@ enum ChatInlineMarks {
             pad.swiftUI.kern = mark.kind == .code ? 2.5 : 3
             pad[ChatPillAttribute.self] = mark
             value.insert(pad, at: index(upper, in: value))
+            if mark.word != nil { pad.swiftUI.kern = ChatInlineFonts.markKern(around: font) }
             value.insert(pad, at: index(pill.range.lowerBound, in: value))
+        }
+        return value
+    }
+
+    /// A reply with every `[Name](#id)` of a known id spelled `#Name`, under the name it has now, and linked to what it
+    /// opens. One whose id is not in the project keeps its words alone, since the link leads nowhere.
+    private static func linked(_ source: AttributedString, lookup: ChatReferenceLookup) -> AttributedString {
+        var value = source
+        for (link, sourceRange) in source.runs[\.link].reversed() {
+            guard let target = link?.absoluteString, target.hasPrefix("#"), target.count > 1 else { continue }
+            let id = target.dropFirst().removingPercentEncoding ?? String(target.dropFirst())
+            let span = offsets(sourceRange, in: source)
+            let range = index(span.lowerBound, in: value)..<index(span.upperBound, in: value)
+            var attributes = source[sourceRange].runs.first?.attributes ?? .init()
+            attributes.link = nil
+            guard let item = lookup.item(id), !item.name.isEmpty else {
+                value[range].link = nil
+                continue
+            }
+            attributes.link = ChatReferables.url(id)
+            attributes.inlinePresentationIntent = nil
+            value.replaceSubrange(range, with: AttributedString("#" + item.name, attributes: attributes))
         }
         return value
     }
@@ -434,6 +552,61 @@ enum ChatInlineFonts {
         guard let style = style(of: font) else { return (font ?? .body).weight(.medium) }
         return .system(smaller(style, ratio: 12 / 15), weight: .medium)
     }
+
+    /// The kern of the padding before the 12-point mark of an attached file, so the mark stands as far from the
+    /// pill's left edge as from its top and bottom, as on the desktop: half of what the pill's line and the 2 points
+    /// its ground adds on either side leave around the mark.
+    static func markKern(around font: Font?) -> CGFloat {
+        guard let style = style(of: font) else { return 3 }
+        let size = UIFont.preferredFont(forTextStyle: uiStyle(smaller(style, ratio: 12 / 15))).pointSize
+        let chip = UIFont.systemFont(ofSize: size, weight: .medium)
+        let inset = (chip.ascender - chip.descender + 4 - 12) / 2
+        let padding = (String(ChatInlineMarks.padding) as NSString).size(withAttributes: [.font: chip]).width
+        return max(0, inset - padding)
+    }
+
+    private static func uiStyle(_ style: Font.TextStyle) -> UIFont.TextStyle {
+        switch style {
+        case .largeTitle: .largeTitle
+        case .title: .title1
+        case .title2: .title2
+        case .title3: .title3
+        case .headline: .headline
+        case .subheadline: .subheadline
+        case .callout: .callout
+        case .footnote: .footnote
+        case .caption: .caption1
+        case .caption2: .caption2
+        default: .body
+        }
+    }
+}
+
+/// The thumbnails drawn so far. A row scrolled out of view and back is built anew, and without them it would
+/// show its loading row again and grow once the picture came, which moves the thread under the reader.
+@MainActor private enum ChatInlineThumbnails {
+    private static let cache: NSCache<NSString, UIImage> = {
+        let cache = NSCache<NSString, UIImage>()
+        cache.countLimit = 200
+        return cache
+    }()
+    private static let encoder: JSONEncoder = {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = .sortedKeys
+        return encoder
+    }()
+
+    static func image(for resource: JSONValue) -> UIImage? {
+        key(resource).flatMap { cache.object(forKey: $0) }
+    }
+
+    static func remember(_ image: UIImage, for resource: JSONValue) {
+        if let key = key(resource) { cache.setObject(image, forKey: key) }
+    }
+
+    private static func key(_ resource: JSONValue) -> NSString? {
+        (try? encoder.encode(resource)).map { String(decoding: $0, as: UTF8.self) as NSString }
+    }
 }
 
 struct ChatInlineImage: View {
@@ -445,6 +618,13 @@ struct ChatInlineImage: View {
     @Environment(\.chatImageGroup) private var group
     @State private var ownSources = ChatLightboxSources()
     @State private var image: UIImage?
+
+    init(resource: JSONValue, name: String, square: Bool = false) {
+        self.resource = resource
+        self.name = name
+        self.square = square
+        _image = State(initialValue: ChatInlineThumbnails.image(for: resource))
+    }
     @State private var failure = false
     @State private var lightbox: ChatLightboxStart?
 
@@ -483,6 +663,11 @@ struct ChatInlineImage: View {
             }
         }
         .task(id: resource) {
+            if let cached = ChatInlineThumbnails.image(for: resource) {
+                image = cached
+                failure = false
+                return
+            }
             guard let context else {
                 failure = true
                 return
@@ -495,6 +680,7 @@ struct ChatInlineImage: View {
                 }.value
                 try Task.checkCancellation()
                 image = thumbnail.map { UIImage(cgImage: $0) }
+                if let image { ChatInlineThumbnails.remember(image, for: resource) }
                 failure = image == nil
             } catch is CancellationError {} catch { failure = true }
         }

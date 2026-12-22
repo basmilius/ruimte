@@ -124,6 +124,29 @@ final class ChatContentTests: XCTestCase {
         XCTAssertNil(ChatPill(kind: .code, id: 0).icon)
     }
 
+    func testTheLabelsOfAttachedFilesReadAsPillsOutsideCodeAndLinks() {
+        let markdown = "See [Image #2] by [File #1], not `[Image #1]`, \\[Image #1], [Image #3] or [x [File #1]](y)."
+        let marked = ChatInlineMarks.marked(
+            MarkdownInline.parse(markdown, references: ""), font: nil, mentions: [], skills: [], cwd: nil,
+            labels: (ChatAttachmentLabels(images: 2, files: 1), markdown))
+        let pills = marked.runs[ChatPillAttribute.self].compactMap { pill, range in
+            pill.map { ($0.kind, String(marked[range].characters)) }
+        }
+        let pad = String(ChatInlineMarks.padding)
+        XCTAssertEqual(pills.map(\.0), [.attachment(image: true, n: 2), .attachment(image: false, n: 1), .code])
+        XCTAssertEqual(pills.map(\.1), [pad + "Image 2" + pad, pad + "File 1" + pad, pad + "[Image #1]" + pad])
+        XCTAssertTrue(String(marked.characters).contains(", [Image #1], [Image #3] or "))
+        XCTAssertEqual(ChatPill(kind: .attachment(image: true, n: 2), id: 0).icon, "image")
+        XCTAssertEqual(ChatPill(kind: .attachment(image: false, n: 1), id: 0).icon, "file")
+    }
+
+    func testAMessageCountsItsPicturesApartFromItsOtherFiles() {
+        let labels = ChatAttachmentLabels(images: 1, files: 2)
+        XCTAssertEqual(labels.labels(in: "[File #2] [Image #2]", source: "[File #2] [Image #2]").map(\.n), [2])
+        XCTAssertTrue(ChatAttachmentLabels.isPicture(" IMAGE/HEIC"))
+        XCTAssertFalse(ChatAttachmentLabels.isPicture("application/pdf"))
+    }
+
     func testListItemsStayTogetherAsOneGroup() {
         let groups = MarkdownBlock.grouped(MarkdownBlock.parse("Intro\n\n- One\n- Two\n\n1. Three\n\nOutro"))
         XCTAssertEqual(groups.map(\.count), [1, 3, 1])
@@ -165,5 +188,42 @@ final class ChatContentTests: XCTestCase {
         XCTAssertEqual(found, ["q3", "research"])
         XCTAssertEqual(
             ChatReferables.namedRanges(in: "#Twin", items: items, referenced: ["twin-b"]).map(\.value), ["twin-b"])
+        XCTAssertEqual(
+            ChatReferables.namedRanges(in: "#Twin", items: items, referenced: ["twin-b", "twin-a"]).map(\.value),
+            ["twin-a"])
+    }
+
+    func testAReplyLinksToAnIdUnderItsCurrentNameAndAnUnknownIdKeepsOnlyItsWords() {
+        let lookup = ChatReferenceLookup(
+            items: [
+                ChatReferable(id: "chat-a", name: "General", kind: "chat", group: .views),
+                ChatReferable(id: "chat-b", name: "General", kind: "chat", group: .views),
+                ChatReferable(id: "chat-c", name: "New name", kind: "chat", group: .views),
+            ], referenced: [ChatThreadReference(id: "chat-a", at: 1)], known: true)
+        let source = MarkdownInline.parse(
+            "[General](#chat-b), [Old](#chat-c), [Gone](#chat-d) and `[General](#chat-b)`", references: "")
+        let marked = ChatInlineMarks.marked(
+            source, font: nil, mentions: [], skills: [], cwd: nil,
+            references: ChatInlineReferences(named: true, lookup: lookup))
+        XCTAssertEqual(
+            marked.runs[\.link].compactMap(\.0),
+            [ChatReferables.url("chat-b"), ChatReferables.url("chat-c")].compactMap { $0 })
+        let plain = String(marked.characters)
+        XCTAssertTrue(plain.contains("#New name"))
+        XCTAssertFalse(plain.contains("Old"))
+        XCTAssertTrue(plain.contains("Gone"))
+        XCTAssertEqual(
+            Set(marked.runs[ChatPillAttribute.self].compactMap { $0.0?.id }).count, 3,
+            "two references and the code span")
+    }
+
+    func testASentMessageReadsItsReferencesUnderTheirCurrentNames() {
+        let current = [
+            ChatDraftReference(id: "plan", title: "Roadmap"), ChatDraftReference(id: "long", title: "Plan B"),
+        ]
+        XCTAssertEqual(
+            ChatDraftSyntax.renaming(
+                "Read #Plan and #Plan B, not `#Plan`", from: ["plan": "Plan", "long": "Plan B"], to: current),
+            "Read #Roadmap and #Plan B, not `#Plan`")
     }
 }

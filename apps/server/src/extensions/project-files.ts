@@ -2,15 +2,17 @@ import { constants } from 'node:fs';
 import { open, realpath, stat, type FileHandle } from 'node:fs/promises';
 import { dirname, relative, sep } from 'node:path';
 import { isWithin } from '@adecore/utils/path';
-import { EXTENSION_FILE_MAX_BYTES, EXTENSION_FIND_DEFAULT_LIMIT, FS_READ_MAX_TEXT_BYTES, extensionProjectPath } from '@ruimte/contracts';
+import { EXTENSION_FILE_MAX_BYTES, EXTENSION_FIND_DEFAULT_LIMIT, EXTENSION_TEXT_MAX_BYTES, extensionProjectPath } from '@ruimte/contracts';
 import type { MachineHome } from '../disk/machine-home.ts';
 import { realOfNearest, realOrNull, realOrSelf } from '../disk/real-path.ts';
+import { planByteWrite, publishBytes } from '../fs/byte-uploads.ts';
 import { listDirectory } from '../fs/list.ts';
 import { SNIFF_BYTES, headReadsAsText, textOfBytes, versionOfStats } from '../fs/read.ts';
 import { saveFile } from '../fs/save.ts';
 import { isOpenPath, searchRoot } from '../fs/searchable.ts';
 import type { FolderWatcher } from '../fs/watch.ts';
 import { refuseOutside } from '../fs/within.ts';
+import type { WriteBoundary } from '../fs/write.ts';
 import type { ExtensionFilesPort } from './extension-host.ts';
 import { findsFile, isClosedToExtensions } from './file-rules.ts';
 import { ExtensionRefusal } from './refusal.ts';
@@ -138,7 +140,7 @@ export function extensionProjectFiles({ folderOf, machineHome, watcher, listFile
             const there = real === null ? null : await stat(real).catch(() => null);
 
             if (real === null || there?.dev !== stats.dev || there.ino !== stats.ino) {
-                throw new ExtensionRefusal('changed', `${path} changed while it was read`);
+                throw new ExtensionRefusal('conflict', `${path} changed while it was read`);
             }
 
             await judgeReal(projectId, real, path);
@@ -167,6 +169,16 @@ export function extensionProjectFiles({ folderOf, machineHome, watcher, listFile
         return (await stat(real)).isDirectory() ? 'directory' : 'file';
     };
 
+    const writable = async (projectId: string, path: string): Promise<{ full: string; folder: string; boundary: WriteBoundary }> => {
+        const full = await placed(projectId, path);
+        const folder = projectFolder(projectId);
+
+        refuseClosed(inProjectPath(folder, full), path);
+
+        // `closed` holds the rule on the real destination too, so a folder alias inside the project into `.ruimte` writes nothing there.
+        return { full, folder, boundary: { folders: [folder], worktreesOf: async () => [], worktreesRoot: folder, closed: isClosedToExtensions } };
+    };
+
     const unwatch = (clientId: string): void => {
         stops.get(clientId)?.();
         stops.delete(clientId);
@@ -177,7 +189,7 @@ export function extensionProjectFiles({ folderOf, machineHome, watcher, listFile
             const { handle, size, version } = await opened(projectId, path);
 
             try {
-                const bytes = await readHandle(handle, size, FS_READ_MAX_TEXT_BYTES);
+                const bytes = await readHandle(handle, size, EXTENSION_TEXT_MAX_BYTES);
 
                 if (bytes === null) {
                     const head = Buffer.alloc(SNIFF_BYTES);
@@ -217,20 +229,26 @@ export function extensionProjectFiles({ folderOf, machineHome, watcher, listFile
             }
         },
         check,
-        async write(projectId, path, contents, version) {
-            if (contents.byteLength > EXTENSION_FILE_MAX_BYTES) {
+        async writeText(projectId, path, text, version) {
+            const contents = new TextEncoder().encode(text);
+
+            if (contents.byteLength > EXTENSION_TEXT_MAX_BYTES) {
+                throw new ExtensionRefusal('limit', `One write carries at most ${EXTENSION_TEXT_MAX_BYTES} bytes of text`);
+            }
+
+            const { full, boundary } = await writable(projectId, path);
+
+            return saveFile(full, contents, boundary, version);
+        },
+        async writeBytes(projectId, path, bytes, { replace, version }) {
+            if (bytes.byteLength > EXTENSION_FILE_MAX_BYTES) {
                 throw new ExtensionRefusal('limit', `One write carries at most ${EXTENSION_FILE_MAX_BYTES} bytes`);
             }
 
-            const full = await placed(projectId, path);
-            const folder = projectFolder(projectId);
+            const { full, folder, boundary } = await writable(projectId, path);
+            const planned = await planByteWrite({ path: full, within: folder, replace, expectedVersion: version }, boundary);
 
-            refuseClosed(inProjectPath(folder, full), path);
-
-            // `closed` holds the rule on the real destination too, so a folder alias inside the project into `.ruimte` writes nothing there.
-            const boundary = { folders: [folder], worktreesOf: async () => [], worktreesRoot: folder, closed: isClosedToExtensions };
-
-            return saveFile(full, contents, boundary, version);
+            return (await publishBytes(planned, bytes, boundary)).version;
         },
         async list(projectId, folder) {
             // Judged as a read is, so no folder of `.git` or `.ruimte` is listed, also through a link that leads there.

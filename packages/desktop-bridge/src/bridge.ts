@@ -8,8 +8,9 @@ import type { MachinePortsOpened, MachinePortsRequest, MachinePortsToPage, Machi
 import type { MachineModeBridge } from './machine.ts';
 import type { MenuSpec } from './menu.ts';
 import type { MicrophoneBridge } from './microphone.ts';
+import type { OpenedFile, OpenFileRequest } from './open-file.ts';
 import type { KeepAwakeRequest, SystemIdleState } from './power.ts';
-import type { PrintToPdfOptions } from './print.ts';
+import type { PrintDocumentRequest, PrintDocumentResult, RenderDocumentRequest, RenderDocumentResult } from './render.ts';
 import type { BackgroundServiceState } from './service.ts';
 import type { SpeechBridge } from './speech.ts';
 import type { AgentActivity, ReleaseNotesState, UpdateState, UpdateTrack } from './update.ts';
@@ -76,12 +77,92 @@ export type EditMenuAction =
  * save that is not ended leaves nothing under the chosen name, also when the window goes.
  */
 export interface SaveFileStreamBridge {
-    /* Asks where it goes; null when the person cancelled. */
+    /* Asks where it goes; null when the person canceled. */
     begin(suggestedName: string, mime: string): Promise<string | null>;
     /* At most 1 MiB per piece; a larger one ends the save. */
     write(id: string, bytes: Uint8Array): Promise<void>;
     end(id: string): Promise<string>;
     abort(id: string): Promise<void>;
+    /* Shows a file `end` answered this page, selected in the file manager; false for any other path or once the file is gone.
+       An older shell has none. */
+    reveal?(path: string): Promise<boolean>;
+}
+
+/* A rectangle of a window in CSS pixels, from its top left. */
+export interface CaptureRect {
+    x: number;
+    y: number;
+    width: number;
+    height: number;
+}
+
+/* What a recording of a window may show: the window itself, or one browser guest it hosts. */
+export type CaptureTarget = { kind: 'window' } | { kind: 'guest'; webContentsId: number };
+
+/*
+ * How the window takes the stream it was allowed: its next `getDisplayMedia()` is answered with the
+ * target, once, within `expiresInMs`. A tab source id for `getUserMedia` is no route, since Chromium
+ * asks the camera permission for it, which stays closed.
+ */
+export type CaptureGrant = { route: 'display-media'; id: number; expiresInMs: number };
+
+/* What a window that refuses to close has: a recording from its start until it is saved, or one that could not be saved. */
+export type CaptureHold = 'recording' | 'unsaved';
+
+/* What a person chose for the recordings a quit found. */
+export type CaptureHoldAnswer = 'save' | 'discard';
+
+/* The mouse over a guest being recorded, in CSS pixels of the guest's page, with Chromium's cursor type. */
+export interface CapturePointerSample {
+    webContentsId: number;
+    x: number;
+    y: number;
+    cursor: string;
+    pressed: boolean;
+    inside: boolean;
+}
+
+/*
+ * A recording or a screenshot written into its folder piece by piece, without asking where. The final name
+ * is the suggested one, or the first free one with a number after it, and an existing file is never
+ * replaced. A write that is not ended leaves nothing under that name.
+ */
+export interface CaptureFilesBridge {
+    /* Only a bare file name ending in `.mp4` or `.png`; the id answers only this window. */
+    begin(suggestedName: string, mime: string): Promise<string>;
+
+    /* At most 1 MiB per piece; a larger one ends the write. */
+    write(id: string, bytes: Uint8Array): Promise<void>;
+
+    /* The path the file was published under. */
+    end(id: string): Promise<string>;
+
+    abort(id: string): Promise<void>;
+
+    /* Shows a file this window wrote in this session in the file manager; false for any other path. */
+    reveal(path: string): Promise<boolean>;
+
+    folder(): Promise<CaptureFolder>;
+
+    /* Asks in a folder dialog of the shell's own; null when the person cancels. */
+    chooseFolder(): Promise<CaptureFolder | null>;
+
+    /* Back to Downloads. */
+    resetFolder(): Promise<CaptureFolder>;
+}
+
+/* Where recordings and screenshots go now; `chosen` is false for Downloads. */
+export interface CaptureFolder {
+    path: string;
+    chosen: boolean;
+}
+
+export interface CaptureControlsState {
+    /* When the first usable frame came, in epoch milliseconds, so the timer counts from there. */
+    startedAt: number;
+
+    /* What is being recorded, as the picker named it. */
+    label: string;
 }
 
 /*
@@ -164,9 +245,38 @@ export interface DesktopBridge {
     openExternal(url: string): Promise<void>;
     /* Opens a pane of System Settings on macOS, only the ones the shell allows (`isSystemSettingsPane`). */
     openSystemSettings?(url: string): Promise<void>;
+    revealComputerUse?(): Promise<boolean>;
     openGuestDevTools(webContentsId: number): void;
     /* A png of a guest page, which is how an agent gets a picture of the page it drives. */
     capturePage?(webContentsId: number): Promise<Uint8Array | null>;
+    /* A png of this window as it is drawn, or of one rectangle of it in CSS pixels: a screenshot a person
+       takes of the window, a view or a node. */
+    captureWindow?(rect?: CaptureRect): Promise<Uint8Array | null>;
+
+    /* Lets this window record a target once (`apps/desktop/src/page-capture.ts`): only this window itself
+       or a browser guest it hosts, never another window, the screen or a camera. Null when refused. */
+    armCapture?(target: CaptureTarget): Promise<CaptureGrant | null>;
+
+    /* Ends the grant with this id and the pointer samples of its target, also one that was never used. */
+    endCapture?(grantId: number): void;
+
+    /* Where the mouse is over a guest that is being recorded, read in the shell so a frame inside the
+       page reports too. Only while a grant of that guest is in use. */
+    onCapturePointer?(listener: (sample: CapturePointerSample) => void): () => void;
+
+    /* Writes a recording or a screenshot into its folder without a dialog, never over an existing file. */
+    captureFiles?: CaptureFilesBridge;
+
+    /* The small window over everything that shows a running recording and stops it. It is a window of
+       its own, so a recording of this window never shows it. Null hides it. */
+    showCaptureControls?(state: CaptureControlsState | null): void;
+
+    onCaptureControlsStop?(listener: () => void): () => void;
+    /* Tells the shell this window holds a recording, so a quit asks before it stops the machine. Null lets go. */
+    setCaptureHold?(hold: CaptureHold | null): void;
+
+    /* The person quits and chose what happens to the recording of this window. */
+    onCaptureHoldAnswer?(listener: (answer: CaptureHoldAnswer) => void): () => void;
     /* A right-click inside a page. The shell says what the click landed on, the client draws the menu. */
     onBrowserContextMenu?(listener: (params: BrowserContextParams) => void): () => void;
     browserContextAction?(action: BrowserContextAction): void;
@@ -259,14 +369,24 @@ export interface DesktopBridge {
     /* The same dialog for a file too large to hold in the page, written as it arrives. Without it the
        client saves only what fits in memory. */
     saveFileStream?: SaveFileStreamBridge;
-    /* Prints the window that asks to a PDF, as its print styles show it. Without it the client renders no PDF. */
-    printToPdf?(options: PrintToPdfOptions): Promise<Uint8Array>;
+    /* Prints a whole static html document the page made to a PDF or a PNG, in a hidden window without
+       scripts, and answers the bytes, or why not. Without it a page has no PDF or PNG of its own content. */
+    renderDocument?(request: RenderDocumentRequest): Promise<RenderDocumentResult>;
+    /* The formats `renderDocument` makes. A shell from before PNGs names none and prints only a `pdf`; it would answer
+       a `png` request with `failed`, so the page asks it nothing it does not name. */
+    renderFormats?: readonly RenderDocumentRequest['format'][];
+    /* Hands such a document to the system's print dialog from the same hidden window, and answers once the person
+       printed or canceled. Without it a page cannot print its own content. */
+    printDocument?(request: PrintDocumentRequest): Promise<PrintDocumentResult>;
     /* Opens a temporary image copy in the system viewer; older shells fall back to a download. */
     openImage?(suggestedName: string, bytes: Uint8Array, mime: string): Promise<void>;
     /* A native save dialog that writes nothing itself. Without it a database offers no export. */
     chooseSavePath?(request: SavePathRequest): Promise<string | null>;
     /* A native open dialog that reads nothing. Without it a database offers no import and no browse button. */
     chooseOpenPath?(request: OpenPathRequest): Promise<string | null>;
+    /* A native open dialog whose file the shell reads for the page, and only that file, once. Null when the person
+       canceled. Without it an extension's `host.pickFile` answers unavailable. */
+    openFile?(request: OpenFileRequest): Promise<OpenedFile | null>;
     /* Puts files on the clipboard the way the file manager pastes them, with the paths as text beside
        them. False when a path is not absolute or no longer exists. Absent on a platform the shell has
        no format for. */

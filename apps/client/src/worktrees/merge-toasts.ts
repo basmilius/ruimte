@@ -1,3 +1,4 @@
+import { messageOf } from '@adecore/ui';
 import type { Worktree, WorktreeMergeResult } from '@ruimte/contracts';
 import i18next from 'i18next';
 import { perform } from '@/action-port/perform';
@@ -183,4 +184,11 @@ async function mergeAsPerson({ worktree, payload }: MergeRun, actionId: string):
         ...(branchDeleted === undefined ? {} : { branchDeleted }),
         ...(kept === undefined ? {} : { kept })
     };
+}
+
+/* The toast of a removal that failed, for one worktree and for a set of them. */
+export function showRemoveFailure(error: unknown): void {
+    const message = messageOf(error, i18next.t('shell:removeWorktree.didNotWork'));
+
+    useToasts.getState().show({ title: i18next.t('shell:removeWorktree.failed'), description: message, kind: 'error', output: message });
 }

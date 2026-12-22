@@ -1,10 +1,9 @@
-import { readFile } from 'node:fs/promises';
 import { basename } from 'node:path';
 import { ToolRefusal } from '@adecore/agents/context';
 import { fileUriToPath, lspLanguageId, type Diagnostic, type Range } from '@adecore/lsp';
 import { storedPathOf, type LanguageMethod, type SqlChoice } from '@ruimte/contracts';
 import { languageOf } from '../disk/language-of.ts';
-import type { AgentDocument, LanguageHost } from './host.ts';
+import { readTextOrNull, type AgentDocument, type LanguageHost } from './host.ts';
 import { KIND_PROFILES } from './profiles.ts';
 import type { SqlFileContext } from './sql-file-context.ts';
 import { BUILD_HELD_MESSAGE } from './worktree-build.ts';
@@ -668,8 +667,4 @@ function positionIn(text: string, at: AgentPosition): { line: number; character:
         throw new ToolRefusal('bad-position', `The file has ${lines.length} lines, not ${at.line}`);
     }
     return { line: at.line - 1, character: utf16Column(lines[at.line - 1] ?? '', at.column) };
-}
-
-async function readTextOrNull(path: string): Promise<string | null> {
-    return readFile(path, 'utf8').catch(() => null);
 }

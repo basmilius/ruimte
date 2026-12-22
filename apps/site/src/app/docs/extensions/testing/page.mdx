@@ -49,7 +49,7 @@ test('summarize writes a note linked to each node', async () => {
 - `slot(definition, place, extra)` answers how a definition shows at a place, or null where it does not. It fills in the project, view, machine and theme, and the selection where the place tells it. A `{ id }` of a node you seeded becomes its full `NodeInfo`, and a place that does not exist throws.
 - `menuItems(menu, place, extra)` answers the rows of a menu, each with its own `run`.
 - `fire(name, payload)` hands a client event to `useEvent` and `onEvent`, and `select(ids)` selects as a person does.
-- `host.canvas`, `notifications`, `dialogs`, `opened`, `panels`, `calls` and `logs` record what your extension did.
+- `host.canvas`, `notifications`, `dialogs`, `opened`, `panels`, `saved`, `calls` and `logs` record what your extension did.
 
 The person answers through `answers` too. `confirm` is yes unless you say otherwise, and `prompt` and `pick` are dismissed:
 
@@ -59,6 +59,75 @@ const host = await createTestHost({
         confirm: false,
         prompt: 'Roadmap',
         pick: 'Pear'
+    }
+});
+```
+
+The save and open dialogs answer through `answers` as well. `saveFile` is the path the person saves at and `pickFile` the file they pick, and `null` is a canceled dialog. Without either, the call answers `unavailable`, as it does in a browser. `host.saved` lists each file your extension saved, with its bytes:
+
+```ts
+const host = await createTestHost({
+    answers: {
+        saveFile: '/Users/someone/notes.pdf',
+        pickFile: {
+            name: 'notes.md',
+            bytes: new TextEncoder().encode('# Notes')
+        }
+    }
+});
+```
+
+`host.toasts` lists each toast of `host.busy`, as it is now. `state` is `busy` while the work runs, `done` or `failed` after its outcome, and `closed` when the work ended without one. `text` is what the outcome says. `announced` and `reveal` say that `host.saveFile` wrote it and that it has the button that shows the file:
+
+```ts
+expect(host.toasts).toEqual([
+    {
+        title: 'Exporting…',
+        state: 'done',
+        text: 'Saved notes.pdf',
+        announced: true,
+        reveal: true
+    }
+]);
+```
+
+`answers.render` stands in for what Ruimte makes for `host.render`. It gets the target and options your extension passed and returns the bytes of the PDF, PNG or SVG. For `format: 'html'` it returns the bytes of the document, since only Ruimte draws one. To answer a failure, such as `timeout`, throw `refusal(code, message)`. The test host checks the permissions and the project folder first, as Ruimte does. A `node`, `nodes` or `view` has to be one the host holds, else the call answers `not-found`, and a kind or format Ruimte does not render answers `unavailable` before `answers.render` is asked. For a canvas or `nodes`, the host asks the permissions of every node on it, and answers `unavailable` for an SVG with a node that is no drawing, diagram or group, or for nodes of two canvases. Without `answers.render`, the call answers `unavailable`:
+
+```ts
+const host = await createTestHost({
+    manifest: {
+        permissions: {
+            'files.read': 'Exports notes'
+        }
+    },
+    answers: {
+        render: () => new Uint8Array([0x25, 0x50, 0x44, 0x46])
+    }
+});
+```
+
+`FileDocument` draws the text `answers['files.readText']` gives for its path, as plain text in an `article` named after the path. Only Ruimte draws the document; a test reads its text. It needs `files.read` and throws without it, as in Ruimte.
+
+`answers.print` is the person at the print dialog of `host.print`. Return to print, or throw `refusal('refused', message)` for a dialog they closed. The test host asks the same permissions as for `render` first, and a node or view of a kind that does not render to PDF answers `unavailable`. Without it, `print` answers `unavailable`, as in a browser:
+
+```ts
+const host = await createTestHost({
+    answers: {
+        print: () => {
+            throw refusal('refused', 'The print was canceled');
+        }
+    }
+});
+```
+
+The clipboard takes every rich `host.copy` unless `answers.copy` throws. Throw `refusal('refused', message)` to act like a window that has no focus, or `refusal('unavailable', message)` to act like one that cannot hold a format. `host.clipboard` lists each rich copy as your extension handed it over. Ruimte cleans the `html` and adds its text where you gave no `text`, but the test host does neither. `host.copied` still lists the plain text copies:
+
+```ts
+const host = await createTestHost({
+    answers: {
+        copy: () => {
+            throw refusal('refused', 'Document is not focused.');
+        }
     }
 });
 ```

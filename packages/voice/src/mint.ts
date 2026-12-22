@@ -1,5 +1,5 @@
 import type { VoiceToolDefinition } from '@ruimte/actions';
-import { VOICE_LANGUAGES, VOICE_SDP_MAX_CHARS, type LiveVoice, type VoiceLanguage } from '@ruimte/contracts';
+import { VOICE_LANGUAGES, VOICE_SDP_MAX_CHARS, type LiveVoice, type SpeechEagerness, type VoiceLanguage } from '@ruimte/contracts';
 import { livePrompts, type LiveRunner } from './prompts.ts';
 
 export const OPENAI_API_URL = 'https://api.openai.com';
@@ -13,6 +13,8 @@ export interface LiveSessionAnswer {
 export interface LiveSessionRequest {
     language: VoiceLanguage;
     voice: LiveVoice;
+    /* OpenAI takes it only at creation, and reads an absent one as medium. */
+    speechEagerness?: SpeechEagerness;
     tools: readonly VoiceToolDefinition[];
     sdp: string;
 }
@@ -44,10 +46,11 @@ export function liveSessionBody(request: LiveSessionRequest, runner: LiveRunner)
 
     return {
         session: {
-            model: 'gpt-live-1.1',
+            model: 'gpt-live-1.2',
             // Language and pronunciation come first, the way OpenAI's own Live prompts start.
             instructions: `${languageInstruction(request.language)}\n${prompts.instructions}`,
             audio: { output: { voice: request.voice } },
+            speech_eagerness: request.speechEagerness,
             delegation: {
                 type: 'responses',
                 responses: {

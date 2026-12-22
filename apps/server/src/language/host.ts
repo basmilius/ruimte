@@ -253,7 +253,7 @@ interface PendingMessage {
 
 const EDIT_ANSWER_MS = 30_000;
 
-async function readTextOrNull(path: string): Promise<string | null> {
+export async function readTextOrNull(path: string): Promise<string | null> {
     return readFile(path, 'utf8').catch(() => null);
 }
 

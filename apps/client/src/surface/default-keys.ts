@@ -31,6 +31,9 @@ export const DEFAULT_KEYS = {
     'flag-toggle': shortcut('Mod+Alt+F'),
     'launch-run': shortcut('Mod+Alt+R'),
     'launch-stop': shortcut('Mod+Alt+.'),
+    // R for record, which stops a running one too; S for a still. Neither is the editor's.
+    'capture-record': shortcut('Mod+Shift+R'),
+    'capture-screenshot': shortcut('Mod+Shift+S'),
     prompts: shortcut('Mod+Shift+P'),
     'needs-you-next': shortcut('Mod+Alt+P'),
     'attention-queue': shortcut('Mod+Alt+Shift+P'),
@@ -74,4 +77,16 @@ export type DefaultKeyId = keyof typeof DEFAULT_KEYS;
 
 export function hasDefaultKey(id: string): id is DefaultKeyId {
     return Object.hasOwn(DEFAULT_KEYS, id);
+}
+
+/*
+ * Rows a person may bind that ship with no key, since every free chord of a release collides with something
+ * on some platform. They list in the Keyboard pane like any row and answer a key only once it is set.
+ */
+export const UNBOUND_KEY_ROWS = ['chat-turn-previous', 'chat-turn-next'] as const;
+
+export type UnboundKeyId = (typeof UNBOUND_KEY_ROWS)[number];
+
+export function isUnboundKeyRow(id: string): id is UnboundKeyId {
+    return (UNBOUND_KEY_ROWS as readonly string[]).includes(id);
 }

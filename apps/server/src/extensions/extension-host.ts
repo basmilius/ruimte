@@ -60,7 +60,7 @@ import {
     type SpawnDescription,
     type UiSourceDescription
 } from './descriptions.ts';
-// @ts-expect-error Bun hands over the file's text, so a compiled daemon carries it; TypeScript only knows the module.
+// Bun hands over the file's text, so a compiled daemon carries it.
 import runtimeSource from './generated/server-runtime.js' with { type: 'text' };
 import {
     actionRefusal,
@@ -238,6 +238,8 @@ export interface MachineSourceListing {
 const FileReadAskSchema = z.tuple([z.string().min(1), z.string().min(1)]);
 const FileWatchAskSchema = z.tuple([z.string().min(1), z.string().min(1), z.number().int().positive()]);
 const FileWriteAskSchema = ExtensionFileWritePayloadSchema.omit({ id: true });
+// Bytes cross to `server/` as JSON too, so in base64; a client sends them over `fs.writeBytesStart`.
+const FileWriteBytesAskSchema = FileWriteAskSchema.omit({ text: true }).extend({ data: z.base64(), replace: z.boolean().optional() });
 const FileFindAskSchema = ExtensionFileFindPayloadSchema.omit({ id: true });
 const NodesAskSchema = z.union([z.tuple([z.string().min(1)]), z.tuple([z.string().min(1), z.string().min(1)])]);
 const NodeUpdateAskSchema = z.tuple([
@@ -259,31 +261,16 @@ export interface ExtensionNodesPort {
 
 type ExtensionFileWrite = z.infer<typeof FileWriteAskSchema>;
 
-/* One read for a client and for `server/` alike, its bytes as base64, which both carry as JSON. */
-async function readWith(port: ExtensionFilesPort, projectId: string, path: string, as: 'text' | 'bytes'): Promise<ExtensionFileReadResult> {
-    if (as === 'text') {
-        return { kind: 'text', ...(await port.readText(projectId, path)) };
-    }
-
-    const { bytes, version } = await port.readBytes(projectId, path);
-
-    return { kind: 'bytes', data: Buffer.from(bytes).toString('base64'), version };
-}
-
-async function writeWith(port: ExtensionFilesPort, { projectId, path, content, version }: ExtensionFileWrite): Promise<{ version: string }> {
-    const contents = content.kind === 'text' ? new TextEncoder().encode(content.text) : Buffer.from(content.data, 'base64');
-
-    return { version: await port.write(projectId, path, contents, version) };
-}
-
 /* The files of a project, as far as an extension reads and writes them: inside its folder only. */
 export interface ExtensionFilesPort {
     readText(projectId: string, path: string): Promise<{ text: string; version: string }>;
     readBytes(projectId: string, path: string): Promise<{ bytes: Uint8Array; version: string }>;
     /* What a path of the project is, judged as a read judges it, without reading it. */
     check(projectId: string, path: string): Promise<'file' | 'directory' | 'missing'>;
-    /* Answers the version it wrote; with `version`, refused as `stale` once the file is another. */
-    write(projectId: string, path: string, contents: Uint8Array, version?: string): Promise<string>;
+    /* Over a file that is there too. Answers the version it wrote; with `version`, refused as `stale` once the file is another. */
+    writeText(projectId: string, path: string, text: string, version?: string): Promise<string>;
+    /* A file that is there is `exists`, unless `replace` or its `version` swaps it. */
+    writeBytes(projectId: string, path: string, bytes: Uint8Array, options: { replace?: boolean | undefined; version?: string | undefined }): Promise<string>;
     list(projectId: string, folder: string): Promise<unknown>;
     find(projectId: string, options: ExtensionFileFindOptions): Promise<ExtensionFileFindResult>;
     /* Follows a file or folder for one extension under a number of its own, until `unwatch` or `unwatchAll`. Null paths: it could not name them. */
@@ -366,6 +353,8 @@ export interface ExtensionHostOptions {
     projectFiles?: () => ExtensionFilesPort;
     nodes?: () => ExtensionNodesPort;
     problems?: () => ExtensionProblemsPort;
+    // A project of this machine as an extension reads it, for the tool an agent calls there; null for one it does not know.
+    projectOf?: (projectId: string) => Promise<ExtensionProject | null>;
     // The projects a client has open now, which a process that starts to follow `project.opened` hears first.
     openProjects?: () => Promise<ExtensionProject[]>;
     // A launch source said its list changed, through the `changed` of its `watch`.
@@ -831,15 +820,22 @@ export class ExtensionHost {
     }
 
     /* An agent's call of a tool. It answers in text, as anything an agent reads does. */
-    async runAgentTool(tool: string, input: unknown, context: { caller: string }): Promise<string> {
+    async runAgentTool(tool: string, input: unknown, { caller, projectId }: { caller: string; projectId: string }): Promise<string> {
         const slash = tool.indexOf('/');
 
         if (slash === -1 || !this.tools.has(tool)) {
             throw new ToolRefusal('no-tool', `No tool ${tool}. tool_list says what there is`);
         }
 
+        const project = await this.options.projectOf?.(projectId);
+
+        if (project === undefined || project === null) {
+            throw new ToolRefusal('no-project', `No project ${projectId} on this machine`);
+        }
+
         const id = tool.slice(0, slash);
         const running = await this.runningFor(id);
+        const context = { caller: { id: caller }, project };
         const answer = await this.send(running, { type: 'tool', method: tool.slice(slash + 1), payload: input, context }, tool);
 
         return typeof answer === 'string' ? answer : JSON.stringify(answer);
@@ -2035,10 +2031,10 @@ export class ExtensionHost {
     }
 
     /* A read of a client of the extension, held on the machine to its permission and to the project folder. */
-    async readFile(id: string, projectId: string, path: string, as: 'text' | 'bytes'): Promise<ExtensionFileReadResult> {
+    async readFile(id: string, projectId: string, path: string): Promise<ExtensionFileReadResult> {
         refuse(missingPermission(id, 'files.read', (await this.grantedTo(id)).permissions));
 
-        return readWith(this.filesPort(), projectId, path, as);
+        return this.filesPort().readText(projectId, path);
     }
 
     /* A path of the project a client is about to open, follow or place on the canvas, judged as a read without reading it. */
@@ -2058,10 +2054,10 @@ export class ExtensionHost {
         return this.filesPort().readText(projectId, path);
     }
 
-    async writeFile(id: string, write: ExtensionFileWrite): Promise<{ version: string }> {
+    async writeFile(id: string, { projectId, path, text, version }: ExtensionFileWrite): Promise<{ version: string }> {
         refuse(missingPermission(id, 'files.write', (await this.grantedTo(id)).permissions));
 
-        return writeWith(this.filesPort(), write);
+        return { version: await this.filesPort().writeText(projectId, path, text, version) };
     }
 
     async findFiles(id: string, projectId: string, options: ExtensionFileFindOptions): Promise<ExtensionFileFindResult> {
@@ -2088,14 +2084,28 @@ export class ExtensionHost {
     private async answerFiles(id: string, running: Running, grant: Grant, method: string, args: unknown[]): Promise<unknown> {
         const port = this.filesPort();
 
-        if (method === 'files.write' || method === 'files.writeBytes') {
+        if (method === 'files.write') {
             const asked = FileWriteAskSchema.safeParse(args[0]);
 
             if (!asked.success) {
-                throw new ExtensionRefusal('invalid-input', `${method} takes a project, a path and what to write`);
+                throw new ExtensionRefusal('invalid-input', 'files.write takes a project, a path and the text to write');
             }
 
-            return writeWith(port, asked.data);
+            const { projectId, path, text, version } = asked.data;
+
+            return { version: await port.writeText(projectId, path, text, version) };
+        }
+
+        if (method === 'files.writeBytes') {
+            const asked = FileWriteBytesAskSchema.safeParse(args[0]);
+
+            if (!asked.success) {
+                throw new ExtensionRefusal('invalid-input', 'files.writeBytes takes a project, a path and the bytes to write');
+            }
+
+            const { projectId, path, data, ...options } = asked.data;
+
+            return { version: await port.writeBytes(projectId, path, Buffer.from(data, 'base64'), options) };
         }
 
         if (method === 'files.find') {
@@ -2153,7 +2163,13 @@ export class ExtensionHost {
             return port.list(...asked.data);
         }
 
-        return readWith(port, ...asked.data, method === 'files.readBytes' ? 'bytes' : 'text');
+        if (method === 'files.readBytes') {
+            const { bytes, version } = await port.readBytes(...asked.data);
+
+            return { data: Buffer.from(bytes).toString('base64'), version };
+        }
+
+        return port.readText(...asked.data);
     }
 
     private async answerProblems(id: string, running: Running, grant: Grant, method: string, args: unknown[]): Promise<unknown> {

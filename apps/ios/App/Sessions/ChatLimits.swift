@@ -74,6 +74,11 @@ extension ChatModel {
         return accountChoice == nil ? nil : MachineUsagePage.color(provider)
     }
 
+    /// Only before the chat spoke, as on the desktop: the next turn then starts a new CLI under the account picked.
+    var accountSwitchable: Bool {
+        !(info.map(ProviderAccountList.chatStarted) ?? false)
+    }
+
     var accountName: String? {
         guard let accounts, accounts.hasChoice(provider) else { return nil }
         return accountChoice?.name(provider: usageProviderName(provider)) ?? accountID

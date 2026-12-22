@@ -1,4 +1,3 @@
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { launchCwdOf, launchGap } from '../src/launch-rules.ts';
 import { groupFrame } from '../src/node-defaults.ts';
@@ -7,6 +6,7 @@ import { projectSidebarRowHead, projectSidebarSelf, projectSidebarViews } from '
 import { ProjectViewSchema, type ProjectView } from '../src/project.ts';
 import { sessionStatus, type SessionReading } from '../src/session-status.ts';
 import { freeSlug, slugOf } from '../src/slug.ts';
+import { writeGenerated } from './generated.ts';
 
 /*
  * The cases the iPhone app holds its Swift copies of Ruimte's rules to, each with the answer the TypeScript rule gives.
@@ -24,6 +24,22 @@ interface CanvasStoreLike {
     setState(state: Record<string, unknown>): void;
     getState(): { addEdge(from: string, to: string): string | null; edges: { from: string; to: string; label?: string }[] };
 }
+
+const { visibleText } = (await import(resolve(import.meta.dir, '../../../apps/client/src/surface/visible-text.ts'))) as {
+    visibleText(text: string): string;
+};
+
+const visibleTexts = [
+    'bun run dev',
+    'tab\tand\nnewline',
+    'safe\r\nrm -rf ~',
+    '\u0000\u001b[2K\u007f\u0085',
+    'a\u202eb\u2066c\u200bd\u200de\ufefff',
+    'line\u2028paragraph\u2029end',
+    'hangul\u3164filler\u115f\u034f',
+    'variation\ufe0f tag\u{e0041}',
+    'nbsp\u00a0stays, é and 🚀 too'
+];
 
 const { createCanvasStore } = (await import(resolve(import.meta.dir, '../../../apps/client/src/state/canvas.ts'))) as {
     createCanvasStore(): CanvasStoreLike;
@@ -68,7 +84,13 @@ const titlePrompts = [
     '\u{1F1F3}\u{1F1F1}'.repeat(30),
     `${'a'.repeat(24)} ${'b'.repeat(40)}`,
     `${'a'.repeat(25)} ${'b'.repeat(40)}`,
-    `${'a'.repeat(23)} ${'b'.repeat(40)}`
+    `${'a'.repeat(23)} ${'b'.repeat(40)}`,
+    'Make [Image #1] look like [File #2]',
+    'What is in [Image #1] and [File #1]?',
+    'Make `[Image #1]` look like [File #2]',
+    '[Image #1] [File #1]\nWhat changed between these?',
+    'Why does \\[Image #1] show in the title',
+    '[Image #0] and [File #1000] stay'
 ];
 
 const slugNames: [string, string, number?][] = [
@@ -306,16 +328,18 @@ for (const agent of sessionAgents) {
     }
 }
 
-const node = (id: string, kind: string, extra: Record<string, unknown> = {}): Record<string, unknown> => ({
-    id,
-    kind,
-    title: `${id} title`,
-    x: 0,
-    y: 0,
-    w: 100,
-    h: 100,
-    ...extra
-});
+function node(id: string, kind: string, extra: Record<string, unknown> = {}): Record<string, unknown> {
+    return {
+        id,
+        kind,
+        title: `${id} title`,
+        x: 0,
+        y: 0,
+        w: 100,
+        h: 100,
+        ...extra
+    };
+}
 
 const sidebarViews: unknown[] = [
     {
@@ -392,6 +416,7 @@ const ports = {
     })),
     freeSlug: freeSlugs.map((entry) => ({ ...entry, slug: freeSlug(entry.name, entry.fallback, new Set(entry.taken)) })),
     launchCwd: launchCwdCases.map((entry) => ({ ...entry, cwd: launchCwdOf(entry.folder, entry.launch) })),
+    visibleText: visibleTexts.map((text) => ({ text, visible: visibleText(text) })),
     launchGap: gapCases.map((launch) => ({ launch, gap: launchGap(launch) })),
     groupFrame: frameCases.map((members) => ({ members, frame: groupFrame(members) })),
     addEdge: edgeCases.map((entry) => ({ ...entry, drawn: edgesDrawn(entry) })),
@@ -401,13 +426,6 @@ const ports = {
 
 const contents = `${JSON.stringify(ports, null, 2)}\n`;
 
-if (process.argv.includes('--check')) {
-    if ((await readFile(destination, 'utf8').catch(() => '')) !== contents) {
-        throw new Error(`Stale generated file: ${destination}`);
-    }
-} else {
-    await mkdir(resolve(destination, '..'), { recursive: true });
-    await writeFile(destination, contents);
-}
+const written = await writeGenerated(new Map([[destination, contents]]));
 
-console.log(`${process.argv.includes('--check') ? 'Checked' : 'Generated'} ${Object.keys(ports).length} groups of port cases.`);
+console.log(`${written} ${Object.keys(ports).length} groups of port cases.`);

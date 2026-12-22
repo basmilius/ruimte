@@ -10,12 +10,20 @@ extension Binding {
     }
 }
 
+/// The system's close mark, kept in the text color as iOS keeps it, since a sheet's tint is the accent.
+struct CloseButton: View {
+    let action: () -> Void
+
+    var body: some View {
+        Button(role: .close, action: action).tint(MobileStyle.text)
+    }
+}
+
 struct MobileSheetSurface: ViewModifier {
     func body(content: Content) -> some View {
         content
             .modifier(MobilePageSurface())
             .foregroundStyle(MobileStyle.text)
-            .tint(MobileStyle.accent)
             .toggleStyle(SystemToggleStyle())
             // Sheets have their own surface instead of borrowing color from the view underneath.
             .presentationBackground(MobileStyle.surface)

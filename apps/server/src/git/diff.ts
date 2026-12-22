@@ -241,12 +241,30 @@ async function isTracked(top: string, path: string): Promise<boolean> {
 }
 
 /*
+ * Where a staged file was renamed from, or null. Git pairs a rename only when it sees both paths, so this
+ * reads the whole index, under the person's own `diff.renames` like the status that lists the file.
+ */
+async function renamedFrom(top: string, path: string): Promise<string | null> {
+    const output = await git(['diff', '--cached', '--name-status', '--diff-filter=R', '-z'], top);
+    const fields = (output ?? '').split('\0');
+
+    // Each rename is a status, the old path and the new path.
+    for (let i = 0; i + 2 < fields.length; i += 3) {
+        if (fields[i + 2] === path) {
+            return fields[i + 1] ?? null;
+        }
+    }
+
+    return null;
+}
+
+/*
  * The arguments a scope diffs with. An untracked file is nowhere in history, so it is read against
  * `/dev/null` with `--no-index`, which is also the only form that leaves git no repository to
  * consult. `base` diffs the merge base against the working tree, so a file the panel lists shows
  * everything this branch did to it, committed or not.
  */
-async function diffArgs(top: string, path: string, options: DiffOptions, mergeBase: string | null): Promise<string[]> {
+async function diffArgs(top: string, path: string, options: DiffOptions, mergeBase: string | null, oldPath: string | null): Promise<string[]> {
     const args = [...PATCH_ARGS, ...(options.ignoreWhitespace ? ['--ignore-all-space'] : [])];
     // Only the working tree can hold a file git has never seen; in history every path is tracked.
     if (options.scope === 'worktree' && !(await isTracked(top, path))) {
@@ -260,7 +278,9 @@ async function diffArgs(top: string, path: string, options: DiffOptions, mergeBa
     if (options.scope === 'base') {
         return ['diff', ...args, mergeBase ?? 'HEAD', '--', `:(literal)${path}`];
     }
-    return ['diff', ...args, ...(options.staged ? ['--cached'] : []), '--', `:(literal)${path}`];
+    const paths = oldPath === null ? [path] : [oldPath, path];
+
+    return ['diff', ...args, ...(options.staged ? ['--cached'] : []), '--', ...paths.map((entry) => `:(literal)${entry}`)];
 }
 
 /* The same call with `--numstat` in it, which is where the counts and the binary flag come from. */
@@ -275,14 +295,14 @@ type Side = { blob: string } | { file: string };
  * The two sides a scope compares, for the scopes the panel reads one file in. An untracked file
  * compares against nothing, which its patch says, so the index side it names is never read.
  */
-function sidesOf(path: string, options: DiffOptions, mergeBase: string | null): readonly [Side, Side] | null {
+function sidesOf(path: string, options: DiffOptions, mergeBase: string | null, oldPath: string | null): readonly [Side, Side] | null {
     if (options.scope === 'base') {
         return [{ blob: `${mergeBase ?? 'HEAD'}:${path}` }, { file: path }];
     }
     if (options.scope !== 'worktree') {
         return null;
     }
-    return options.staged ? [{ blob: `HEAD:${path}` }, { blob: `:0:${path}` }] : [{ blob: `:0:${path}` }, { file: path }];
+    return options.staged ? [{ blob: `HEAD:${oldPath ?? path}` }, { blob: `:0:${path}` }] : [{ blob: `:0:${path}` }, { file: path }];
 }
 
 // A patch shows a byte order mark as part of the first line, so a text keeps it too.
@@ -319,6 +339,20 @@ export async function insideCheckout(top: string, path: string): Promise<boolean
             folder = dirname(folder);
         }
     }
+}
+
+export async function assertInsideCheckout(top: string, path: string): Promise<void> {
+    if (!(await insideCheckout(top, path))) {
+        throw new GitError('outside-checkout', `${path} is not inside the checkout.`);
+    }
+}
+
+/* The counts and the binary flag of a file's diff, with the patch itself still to be read. */
+async function countedResult(top: string, path: string, args: string[]): Promise<GitDiffResult> {
+    const counts = await runGit(asNumstat(args), top);
+    const stat = counts.code > 1 ? null : (parseNumstat(counts.stdout)[0] ?? null);
+
+    return { path, diff: '', added: stat?.added ?? 0, deleted: stat?.deleted ?? 0, binary: stat?.binary ?? false };
 }
 
 /*
@@ -358,10 +392,15 @@ async function readSides(
     const missing = missingSides(patch);
     const oldText = missing.old ? '' : await readSide(top, oldSide);
     const newText = missing.new ? '' : await readSide(top, newSide);
-    if (oldText === null || newText === null || !patchFits(patch, oldText, newText, ignoreWhitespace)) {
+
+    if (oldText === null || newText === null) {
         return null;
     }
-    return { oldText, newText };
+
+    // A file that only moved has a patch without hunks, which fits no text.
+    const moved = oldText === newText && !/^@@/m.test(patch);
+
+    return moved || patchFits(patch, oldText, newText, ignoreWhitespace) ? { oldText, newText } : null;
 }
 
 /*
@@ -371,19 +410,15 @@ async function readSides(
 export async function diffFile(cwd: string, path: string, options: DiffOptions, mergeBase: string | null): Promise<GitDiffResult> {
     const top = await toplevel(cwd);
     // An untracked file is read through `--no-index`, which follows any path it is handed.
-    if (!(await insideCheckout(top, path))) {
-        throw new GitError('outside-checkout', `${path} is not inside the checkout.`);
+    await assertInsideCheckout(top, path);
+    const oldPath = options.scope === 'worktree' && options.staged ? await renamedFrom(top, path) : null;
+    const args = await diffArgs(top, path, options, mergeBase, oldPath);
+    const result = await countedResult(top, path, args);
+
+    if (oldPath !== null) {
+        result.oldPath = oldPath;
     }
-    const args = await diffArgs(top, path, options, mergeBase);
-    const counts = await runGit(asNumstat(args), top);
-    const stat = counts.code > 1 ? null : (parseNumstat(counts.stdout)[0] ?? null);
-    const result: GitDiffResult = {
-        path,
-        diff: '',
-        added: stat?.added ?? 0,
-        deleted: stat?.deleted ?? 0,
-        binary: stat?.binary ?? false
-    };
+
     if (result.binary) {
         result.omitted = 'binary';
         return result;
@@ -398,7 +433,7 @@ export async function diffFile(cwd: string, path: string, options: DiffOptions, 
         return result;
     }
     result.diff = patch.stdout;
-    const sides = patch.stdout === '' ? null : sidesOf(path, options, mergeBase);
+    const sides = patch.stdout === '' ? null : sidesOf(path, options, mergeBase, oldPath);
     const texts = sides === null ? null : await readSides(top, patch.stdout, sides, options.ignoreWhitespace);
     if (texts !== null) {
         result.oldText = texts.oldText;
@@ -438,15 +473,11 @@ export async function fileChange(cwd: string, path: string, options: FileChangeO
 
     const top = await toplevel(cwd);
 
-    if (!(await insideCheckout(top, path))) {
-        throw new GitError('outside-checkout', `${path} is not inside the checkout.`);
-    }
+    await assertInsideCheckout(top, path);
 
     const revisions = [await commitHash(top, from), ...(to === undefined ? [] : [await commitHash(top, to)])];
     const args = ['diff', ...PATCH_ARGS, ...(ignoreWhitespace ? ['--ignore-all-space'] : []), ...revisions, '--', `:(literal)${path}`];
-    const counts = await runGit(asNumstat(args), top);
-    const stat = counts.code > 1 ? null : (parseNumstat(counts.stdout)[0] ?? null);
-    const result: GitDiffResult = { path, diff: '', added: stat?.added ?? 0, deleted: stat?.deleted ?? 0, binary: stat?.binary ?? false };
+    const result = await countedResult(top, path, args);
 
     if (result.binary) {
         return { ...result, omitted: 'binary' };

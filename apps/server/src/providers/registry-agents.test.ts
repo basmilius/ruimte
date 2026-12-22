@@ -17,23 +17,25 @@ function documentWith(agents: unknown[]) {
     return { version: '1.0.0', agents };
 }
 
-const ZIPPED = (sha: string | undefined) => ({
-    id: 'zipped',
-    name: 'Zipped',
-    version: '2.0.0',
-    description: 'In a zip',
-    distribution: {
-        binary: {
-            'linux-x86_64': {
-                archive: 'https://example.test/agent.zip',
-                cmd: './bin/agent',
-                args: ['acp'],
-                env: { NO_UPDATE: '1' },
-                ...(sha ? { sha256: sha } : {})
+function ZIPPED(sha: string | undefined) {
+    return {
+        id: 'zipped',
+        name: 'Zipped',
+        version: '2.0.0',
+        description: 'In a zip',
+        distribution: {
+            binary: {
+                'linux-x86_64': {
+                    archive: 'https://example.test/agent.zip',
+                    cmd: './bin/agent',
+                    args: ['acp'],
+                    env: { NO_UPDATE: '1' },
+                    ...(sha ? { sha256: sha } : {})
+                }
             }
         }
-    }
-});
+    };
+}
 
 const TARRED = {
     id: 'tarred',

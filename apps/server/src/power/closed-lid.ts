@@ -340,7 +340,7 @@ export class ClosedLid {
         await this.readRule(true);
         if (!result.ok) {
             throw result.cancelled
-                ? new ClosedLidError('closed-lid-cancelled', 'The administrator dialog was cancelled')
+                ? new ClosedLidError('closed-lid-cancelled', 'The administrator dialog was canceled')
                 : new ClosedLidError(
                       'closed-lid-failed',
                       `${result.message} (in a terminal on this Mac, \`ruimte closed-lid ${install ? 'install' : 'remove'}\` does the same)`

@@ -80,7 +80,7 @@ export class ConnectPeer {
         }
     }
 
-    readonly handler = async (entry: ConnectPeerEntry): Promise<void> => {
+    async handler(entry: ConnectPeerEntry): Promise<void> {
         const { machineId, since, interval } = entry.payload;
         const { connections } = this.deps;
         if (!connections.knows(machineId) || this.owedTo(machineId) === 0) {
@@ -121,7 +121,7 @@ export class ConnectPeer {
         if (this.lostMeanwhile.delete(machineId) && !connections.isOpen(machineId) && this.entriesOf(machineId).every((other) => other.id === entry.id)) {
             await this.write(machineId, opened ? this.deps.now() : this.sinceOf(machineId), RECONNECT_START_MS, this.deps.now());
         }
-    };
+    }
 
     private sinceOf(machineId: string): number {
         const kept = this.firstOwed.get(machineId) ?? this.entriesOf(machineId)[0]?.payload.since ?? this.deps.now();

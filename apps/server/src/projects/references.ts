@@ -227,6 +227,11 @@ function referenceLine(reference: Reference): string {
     return `- ${JSON.stringify(reference.name)} (${what}): ${read}${write === null ? '' : ` · ${write}`}`;
 }
 
+// A bracket or a line break in a name would end the link it stands in.
+function linkText(name: string): string {
+    return name.replace(/[[\]\s]+/g, ' ').trim();
+}
+
 /* What the agent is told in front of a message that points at views and nodes: where they are, never what they hold. */
 export function referenceNote(references: readonly Reference[]): string | null {
     if (references.length === 0) {
@@ -235,24 +240,26 @@ export function referenceNote(references: readonly Reference[]): string | null {
     return [
         `The person referenced views and nodes${references.some((reference) => reference.project !== undefined) ? '' : ' of this project'} in this message. Read each with the tool call beside it before you answer.`,
         ...references.map(referenceLine),
-        'When you refer back to one of them, write `#` and its name exactly as listed (#Name), and the person can open it from your answer.'
+        `When you refer back to one of them, write a link to its id, such as \`[${linkText(references[0]!.name)}](#${references[0]!.id})\`: the person sees its current name and can open it from your answer.`
     ].join('\n');
 }
 
 /*
  * What a message carries on to its thread and the note in front of it, from the ids a client sent. `chats`
- * stays what its chips draw, so only a chat resolves there; the rest goes in `references`.
+ * stays what its chips draw, so only a chat resolves there; the rest goes in `references`. `names` is what
+ * each is called now, which is how the text spells it.
  */
 export function attachedReferences(
     attached: { readonly chats?: readonly string[]; readonly references?: readonly string[] },
     lookup: (id: string) => Reference | null
-): { chats: string[]; references: string[]; note: string | null } {
+): { chats: string[]; references: string[]; names: Record<string, string>; note: string | null } {
     const chats = resolveReferences(attached.chats, lookup).filter((reference) => reference.kind === 'chat');
     const taken = new Set(chats.map((reference) => reference.id));
     const references = resolveReferences(attached.references, lookup).filter((reference) => !taken.has(reference.id));
     return {
         chats: chats.map((reference) => reference.id),
         references: references.map((reference) => reference.id),
+        names: Object.fromEntries([...chats, ...references].map((reference) => [reference.id, reference.name])),
         note: referenceNote([...chats, ...references])
     };
 }

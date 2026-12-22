@@ -50,7 +50,7 @@ describe('codeFromCallback', () => {
     });
 
     test('says what the provider said, and refuses a redirect without a code', () => {
-        expect(() => codeFromCallback({ code: null, state: 'mine', error: 'access_denied' }, 'mine')).toThrow('cancelled');
+        expect(() => codeFromCallback({ code: null, state: 'mine', error: 'access_denied' }, 'mine')).toThrow('canceled');
         expect(() => codeFromCallback({ code: null, state: 'mine', error: 'server_error' }, 'mine')).toThrow('server_error');
         expect(() => codeFromCallback({ code: '', state: 'mine', error: null }, 'mine')).toThrow('without a sign-in code');
     });

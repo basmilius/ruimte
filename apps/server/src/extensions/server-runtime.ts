@@ -221,7 +221,7 @@ interface Incoming {
     payload: unknown;
     node: string;
     data: unknown;
-    context: { caller: string };
+    context: PublicServer.AgentToolContext;
     profile: string;
     source: string;
     channel: string;

@@ -58,7 +58,8 @@ struct WireSchemaTests {
             ])
         }
 
-        let read = try WireSchema.validate("request.project.save.payload", save([node("phone", "ios"), node("headset", "visionos")]))
+        let read = try WireSchema.validate(
+            "request.project.save.payload", save([node("phone", "ios"), node("headset", "visionos")]))
         let nodes = try #require(read["content"]?["views"]?.arrayValue?.first?["nodes"]?.arrayValue)
 
         #expect(nodes.map { $0["kind"] } == [.string("device"), .string("unknown")])
@@ -159,6 +160,31 @@ struct WireSchemaTests {
         #expect(JSONValue.replacingLoneSurrogates(in: plain) == plain)
     }
 
+    @Test func numbersAndBooleansDecodeAsJSONDecoderReadsThem() throws {
+        let document = Data(
+            #"""
+            {"yes":true,"no":false,"one":1,"zero":0,"negativeZero":-0.0,"half":0.5,"big":9007199254740993,
+            "huge":18446744073709551616,"long":0.002667693077436303,"exponent":-1.5e-7,"nothing":null,
+            "list":[true,1,"1",null],"twice":1,"twice":2}
+            """#.utf8)
+        let value = try JSONValue.decode(document)
+        #expect(value == (try JSONDecoder().decode(JSONValue.self, from: document)))
+        #expect(value["yes"] == .bool(true))
+        #expect(value["no"] == .bool(false))
+        #expect(value["one"] == .number(1))
+        #expect(value["zero"] == .number(0))
+        #expect(value["negativeZero"]?.numberValue?.sign == .minus)
+        #expect(value["big"] == .number(9_007_199_254_740_992))
+        #expect(value["huge"] == .number(18_446_744_073_709_551_616))
+        #expect(value["long"]?.numberValue?.bitPattern == (0.002667693077436303 as Double).bitPattern)
+        #expect(value["nothing"] == .null)
+        #expect(value["list"] == .array([.bool(true), .number(1), .string("1"), .null]))
+        #expect(value["twice"] == .number(1))
+        #expect(try JSONValue.decode(Data("true".utf8)) == .bool(true))
+        #expect(try JSONValue.decode(Data("1".utf8)) == .number(1))
+        #expect(throws: (any Error).self) { try JSONValue.decode(Data("{".utf8)) }
+    }
+
     @Test func nullableIsRequiredAndOptionalNullIsRejected() throws {
         let decoder = JSONDecoder()
         #expect(throws: (any Error).self) {
@@ -172,6 +198,15 @@ struct WireSchemaTests {
                 ServerHelloResult.self,
                 from: Data(#"{"version":"1","platform":"darwin","home":"/Users/bas","model":null}"#.utf8))
         }
+    }
+
+    @Test func aByteOrderMarkAtTheStartOfAStringSurvives() throws {
+        let raw = #"{"text":"\uFEFFa","escaped":"\ufeffb","plain":"\#u{FEFF}c"}"#
+        let value = try JSONValue.decode(Data(raw.utf8))
+        #expect(value["text"]?.stringValue == "\u{FEFF}a")
+        #expect(value["escaped"]?.stringValue == "\u{FEFF}b")
+        #expect(value["plain"]?.stringValue == "\u{FEFF}c")
+        #expect(!JSONValue.holdsByteOrderMark(Data(#"{"path":"C:\\ufeff"}"#.utf8)))
     }
 
     @Test func optionalNullableHasThreeStates() throws {

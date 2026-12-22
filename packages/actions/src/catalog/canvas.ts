@@ -39,6 +39,16 @@ import {
     canvasLine
 } from './fields.ts';
 
+const NODES_INPUT = z.object({ viewId, nodeIds: z.array(z.string().min(1)).min(1) });
+
+const NODES_OUTPUT = {
+    viewId,
+    view: viewName,
+    nodeIds: z.array(z.string().min(1)),
+    // A text element reads as its text.
+    nodes: z.array(z.string())
+};
+
 export const CANVAS_ACTIONS = {
     'node.focus': {
         title: 'Focus canvas node',
@@ -242,14 +252,8 @@ export const CANVAS_ACTIONS = {
         effect: 'local',
         domain: 'canvas',
         actors: CLIENT_ACTORS,
-        input: z.object({ viewId, nodeIds: z.array(z.string().min(1)).min(1) }),
-        output: z.object({
-            viewId,
-            view: viewName,
-            nodeIds: z.array(z.string().min(1)),
-            // A text element reads as its text.
-            nodes: z.array(z.string())
-        })
+        input: NODES_INPUT,
+        output: z.object(NODES_OUTPUT)
     },
     'node.delete': {
         title: 'Delete canvas nodes',
@@ -258,12 +262,9 @@ export const CANVAS_ACTIONS = {
         effect: 'shared',
         domain: 'canvas',
         actors: PERSON_VOICE_AGENT_AND_AUTOMATION,
-        input: z.object({ viewId, nodeIds: z.array(z.string().min(1)).min(1) }),
+        input: NODES_INPUT,
         output: z.object({
-            viewId,
-            view: viewName,
-            nodeIds: z.array(z.string().min(1)),
-            nodes: z.array(z.string()),
+            ...NODES_OUTPUT,
             removed: z
                 .array(
                     z.object({

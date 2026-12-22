@@ -30,14 +30,10 @@
     "approve": {
         "title": "Een commando uit het projectbestand uitvoeren?",
         "description": "Deze launch draait pas op deze machine als je hem goedkeurt.",
-        "cancel": "Annuleren",
         "confirm": "Starten"
     },
     "source": {
-        "from": "Van {{name}}",
-        "approveTitle": "Een commando van {{name}} uitvoeren?",
-        "approveDescription": "{{name}} las deze launch uit een bestand in het project. Hij draait pas op deze machine als je hem goedkeurt, en vraagt het opnieuw als dat bestand verandert.",
-        "approveAll": "Alles van {{name}} goedkeuren"
+        "from": "Van {{name}}"
     },
     "busy": {
         "title": "Poort {{port}} is bezet",
@@ -161,5 +157,9 @@
         "show": "Apparaat tonen",
         "pick": "Apparaat tonen…",
         "none": "Geen apparaten op deze machine"
+    },
+    "approval": {
+        "noCard": "Kon niet vragen om {{name}} te starten",
+        "noCardDescription": "Er wachten te veel goedkeuringen op deze machine. Beantwoord er eerst een."
     }
 }

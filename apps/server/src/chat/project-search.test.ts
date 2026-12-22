@@ -2,8 +2,9 @@ import { describe, expect, test } from 'bun:test';
 import type { ChatItem, ProjectView } from '@ruimte/contracts';
 import { chatsLocatedIn, chatsOfViews, ProjectChatSearch, type ProjectChatSearchDeps } from './project-search.ts';
 
-const message = (id: string, text: string, kind: 'user' | 'assistant' = 'user'): ChatItem =>
-    kind === 'user' ? { id, kind, createdAt: 1, turnId: null, text } : { id, kind, createdAt: 1, turnId: null, text, streaming: false };
+function message(id: string, text: string, kind: 'user' | 'assistant' = 'user'): ChatItem {
+    return kind === 'user' ? { id, kind, createdAt: 1, turnId: null, text } : { id, kind, createdAt: 1, turnId: null, text, streaming: false };
+}
 
 function setup(overrides: Partial<ProjectChatSearchDeps> = {}) {
     const stored: Record<string, ChatItem[] | Error> = {

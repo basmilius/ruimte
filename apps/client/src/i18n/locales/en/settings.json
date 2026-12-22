@@ -632,7 +632,7 @@
         },
         "views": {
             "label": "Views",
-            "description": "Canvases, drawings and browser pages."
+            "description": "Canvases, drawings, browser pages and capturing Ruimte."
         },
         "files": {
             "label": "Files and Git",
@@ -753,6 +753,45 @@
                 "label": "Swipe between pages",
                 "description": "Swipe two fingers on the trackpad to go back or forward. Pages that scroll sideways keep the gesture."
             }
+        },
+        "capture": {
+            "title": "Capture",
+            "opensOn": {
+                "label": "Open with",
+                "description": "What the capture button in the rail starts on.",
+                "options": {
+                    "last": "Last used",
+                    "video": "Recording",
+                    "screenshot": "Screenshot"
+                }
+            },
+            "folder": {
+                "label": "Save in",
+                "description": "The folder for recordings and screenshots. Ruimte uses Downloads while a folder you chose is missing.",
+                "choose": "Choose…",
+                "reset": "Reset",
+                "failed": "Could not change the folder"
+            },
+            "fps": {
+                "label": "Frames per second",
+                "description": "60 shows motion as it happened. 24 and 30 make smaller files."
+            },
+            "pointer": {
+                "label": "Show the pointer",
+                "description": "Draws the mouse pointer into a recording."
+            },
+            "scale": {
+                "label": "Size",
+                "description": "Screen pixels are as sharp as your screen. Standard makes smaller files that look softer on a high resolution screen.",
+                "options": {
+                    "screen": "Screen pixels",
+                    "standard": "Standard"
+                }
+            },
+            "copyAfter": {
+                "label": "Copy when done",
+                "description": "Puts a finished recording or screenshot on the clipboard, ready to paste into a chat. Ruimte saves the file either way."
+            }
         }
     },
     "files": {
@@ -828,7 +867,6 @@
             "hide": "Hide Ruimte",
             "hideOthers": "Hide other apps",
             "minimize": "Minimize window",
-            "minimizeOutsideEditor": "Minimize window (outside the editor)",
             "fullScreen": "Full screen",
             "developerTools": "Developer tools",
             "redoText": "Redo in a text field",
@@ -945,6 +983,7 @@
         "result": "{{category}} · {{keys}}",
         "shortcutFor": "Shortcut for {{name}}",
         "recordPrompt": "Press a shortcut",
+        "notSet": "Not set",
         "recordUnsupported": "That key cannot be a shortcut",
         "needsModifierApple": "Hold Cmd, Control or Option too",
         "needsModifier": "Hold Ctrl or Alt too",
@@ -1626,6 +1665,23 @@
                 "default": "Default · recommended",
                 "recommended": "Recommended"
             },
+            "speechEagerness": {
+                "label": "Reply speed",
+                "description": "How soon Voice Control replies when you pause. Applies from the next conversation.",
+                "selectLabel": "Reply speed",
+                "low": {
+                    "label": "Patient",
+                    "description": "More time to finish"
+                },
+                "medium": {
+                    "label": "Balanced",
+                    "description": "Default"
+                },
+                "high": {
+                    "label": "Quick",
+                    "description": "Replies earlier"
+                }
+            },
             "confirm": {
                 "label": "Confirm deletions",
                 "description": "Ask before Voice Control deletes views or nodes. When off, spoken deletions run at once.",
@@ -1671,6 +1727,11 @@
             "unknown": "Checking…"
         },
         "open": "Open System Settings",
+        "helper": {
+            "description": "If this app isn't listed in System Settings, drag it from Finder into the permissions list.",
+            "reveal": "Show in Finder",
+            "failed": "Couldn't show {{name}} in Finder."
+        },
         "restartNote": "Screen Recording takes effect when you return to this window.",
         "checkAgain": "Check again",
         "remote": "Allow these on {{machine}} itself, in System Settings > Privacy & Security.",

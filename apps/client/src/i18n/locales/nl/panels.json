@@ -58,6 +58,7 @@
             "binary": "Binaire bestanden hebben geen diff.",
             "tooLarge": "Deze diff is te groot om te tonen."
         },
+        "onlyMoved": "Verplaatst vanuit {{path}}, verder is er niets veranderd.",
         "readAgain": "Opnieuw lezen",
         "readFailed": "Kon de diff niet lezen.",
         "reading": "{{path}} lezen…",
@@ -80,6 +81,12 @@
         "locationUnavailable": "Ruimte weet niet op welke machine dit bestand staat.",
         "wrongMachine": "Open dit bestand in de werkruimte van de machine waarop het staat.",
         "cannotShow": "{{name}} ({{mime}}, {{size}}) kan hier niet getoond worden.",
+        "document": {
+            "failed": "Kon {{name}} niet tonen. {{reason}}",
+            "imageNotIncluded": "Afbeelding niet opgenomen",
+            "imageNotIncludedNamed": "Afbeelding niet opgenomen: {{alt}}",
+            "notDrawable": "{{name}} is geen document, code of afbeelding die hier getoond kan worden."
+        },
         "empty": {
             "findInFiles": "Zoeken in bestanden"
         },

@@ -15,8 +15,14 @@ installWorkspaceRegistries();
 
 const uri = 'file:///work/app/src/a.ts';
 const otherUri = 'file:///work/app/src/b.ts';
-const at = (line: number, character: number) => ({ line, character });
-const range = (line: number, start: number, end: number) => ({ start: at(line, start), end: at(line, end) });
+
+function at(line: number, character: number) {
+    return { line, character };
+}
+
+function range(line: number, start: number, end: number) {
+    return { start: at(line, start), end: at(line, end) };
+}
 
 const TEXT = 'const hits = need.filter((n) => has(n));\nreturn hits.length / need.length;';
 

@@ -41,7 +41,9 @@ afterAll(async () => {
     await rm(root, { recursive: true, force: true });
 });
 
-const ask = (type: string, payload: unknown) => askOnce(dispatcher, { id: 'phone' }, type, payload);
+function ask(type: string, payload: unknown) {
+    return askOnce(dispatcher, { id: 'phone' }, type, payload);
+}
 
 test('git requests on a file under the home answer machine-state and leave it where it is', async () => {
     const secret = join('ruimte-home', 'local.key');

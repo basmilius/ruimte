@@ -60,16 +60,33 @@ function browserOf(outcome: ActionOutput<'browser.inspect'>): ExtensionBrowserSt
     return { node: { id: outcome.nodeId }, open: outcome.open, page: outcome.page, error: outcome.error };
 }
 
-const node = (input: { node: { id: string } }) => ({ nodeId: input.node.id });
-const drivenNode = ({ nodeId }: { nodeId: string }) => ({ node: { id: nodeId } });
-const launchOf = (input: { launch: { id: string } }) => ({ launch: input.launch.id });
-const routineInput = (input: { routine: { id: string } }) => ({ routineId: input.routine.id });
-const withMemberIds = <Input extends { members?: { id: string }[] | undefined }>({ members, ...input }: Input) => ({
-    ...input,
-    ...(members === undefined ? {} : { members: members.map((member) => member.id) })
-});
-const launchNamed = (output: { launchId: string; name: string }) => ({ id: output.launchId, name: output.name });
-const routineNamed = (output: { routineId: string; title: string }) => ({ id: output.routineId, title: output.title });
+function node(input: { node: { id: string } }) {
+    return { nodeId: input.node.id };
+}
+
+function launchNamed(output: { launchId: string; name: string }) {
+    return { id: output.launchId, name: output.name };
+}
+
+function routineNamed(output: { routineId: string; title: string }) {
+    return { id: output.routineId, title: output.title };
+}
+
+function drivenNode({ nodeId }: { nodeId: string }) {
+    return { node: { id: nodeId } };
+}
+
+function launchOf(input: { launch: { id: string } }) {
+    return { launch: input.launch.id };
+}
+
+function routineInput(input: { routine: { id: string } }) {
+    return { routineId: input.routine.id };
+}
+
+function withMemberIds<Input extends { members?: { id: string }[] | undefined }>({ members, ...input }: Input) {
+    return { ...input, ...(members === undefined ? {} : { members: members.map((member) => member.id) }) };
+}
 
 /*
  * Each action an extension may call, in the shape its API gives it: refs instead of ids, and only what the

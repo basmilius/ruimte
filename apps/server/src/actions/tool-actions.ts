@@ -23,6 +23,6 @@ export const toolActions: ActionHandlers<ServerActionContext> = {
             throw new ToolRefusal('tool-input', 'The input is not JSON');
         }
 
-        return { output: { text: await toolsOf(context).runAgentTool(id, parsed, { caller: actor.id }) } };
+        return { output: { text: await toolsOf(context).runAgentTool(id, parsed, { caller: actor.id, projectId: context.place.projectId }) } };
     }
 };

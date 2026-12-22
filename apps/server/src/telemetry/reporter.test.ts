@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { blockedEvent } from './blocked-event.ts';
 import {
     allowedMoment,
     clientKindOf,
@@ -28,8 +29,13 @@ describe('telemetryBuild', () => {
     });
 
     test('is off in a release while DO_NOT_TRACK is set', () => {
-        expect(telemetryBuild({ RUIMTE_TELEMETRY: '1' }, true)).toBe(true);
-        expect(telemetryBuild({ RUIMTE_TELEMETRY: '1', DO_NOT_TRACK: '1' }, true)).toBe(false);
+        expect(telemetryBuild({}, true)).toBe(true);
+        expect(telemetryBuild({ DO_NOT_TRACK: '1' }, true)).toBe(false);
+    });
+
+    test('reads the stamp as the expression the compile defines, since a release has no RUIMTE_TELEMETRY in its environment', () => {
+        const source = readFileSync(new URL('./reporter.ts', import.meta.url), 'utf8');
+        expect(source).toContain("process.env.RUIMTE_TELEMETRY === '1'");
     });
 });
 
@@ -117,10 +123,42 @@ describe('keptMetricAttributes', () => {
             area: 'fs',
             'sentry.release': 'ruimte@0.26.0'
         });
+        expect(keptMetricAttributes({ launcher: 'service' })).toEqual({ launcher: 'service' });
     });
 });
 
 describe('daemonBeforeSend', () => {
+    test('a blocked loop keeps what the daemon had open, and leaves out what is unknown', () => {
+        const home = mkdtempSync(join(tmpdir(), 'ruimte-telemetry-'));
+
+        try {
+            const beforeSend = daemonBeforeSend({
+                dsn: 'https://key@example.invalid/1',
+                release: 'ruimte@0.0.0',
+                tags: {},
+                home: '/Users/jane',
+                username: 'jane',
+                hostname: 'janes-mac',
+                ruimteHome: home
+            });
+            const blocked = { blockedMs: 5200, activity: [{ label: 'server.ping', at: 1000 }], memoryMb: 310 };
+            const event = blockedEvent({ ...blocked, state: { sessions: 2, chats: 3, gitWatches: 1 }, sinceWakeMs: 8400 }, 6200);
+
+            expect(beforeSend(event)?.extra).toEqual({
+                blocked_ms: 5200,
+                activity: ['server.ping 5.2 s before'],
+                memory_mb: 310,
+                sessions: 2,
+                chats: 3,
+                git_watches: 1,
+                since_wake_s: 8
+            });
+            expect(Object.keys(blockedEvent({ ...blocked, state: null, sinceWakeMs: null }, 6200).extra)).toEqual(['blocked_ms', 'activity', 'memory_mb']);
+        } finally {
+            rmSync(home, { recursive: true, force: true });
+        }
+    });
+
     test('scrubs and lets the same error out once a day, remembered under the home', () => {
         const home = mkdtempSync(join(tmpdir(), 'ruimte-telemetry-'));
         try {

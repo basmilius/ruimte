@@ -19,6 +19,8 @@ export interface LaunchOwner {
 /* A start that came back with a question for the person who asked. */
 type LaunchAsk =
     | { kind: 'held'; owner: LaunchOwner; launchId: string; restart: boolean; held: LaunchHeld[]; replace: boolean }
+    /* A card the machine raised that no prompt stack in this window shows; `held` is what the start said, until the card itself arrives. */
+    | { kind: 'card'; owner: LaunchOwner; launchId: string; requestId: string; held: LaunchHeld[] }
     | { kind: 'busy'; owner: LaunchOwner; launchId: string; restart: boolean; busy: LaunchBusy; approve: boolean };
 
 /* The dialog the chip or the menu asked for: the editor on a launch (null is a new one), or the import. */
@@ -26,7 +28,7 @@ type LaunchDialog = { kind: 'edit'; launchId: string | null } | { kind: 'import'
 
 type Statuses = Record<string, LaunchStatus>;
 
-interface LaunchesState {
+export interface LaunchesState {
     /* By `endpointKey(endpointId, projectId)`. */
     documents: Record<string, LaunchesDocument>;
     /* By the same key, then by launch id: what ran since the machine started. */
@@ -96,6 +98,18 @@ export function useProjectLaunches(): ProjectLaunches {
     const statuses = useLaunches((s) => (key === null ? NO_STATUSES : (s.statuses[key] ?? NO_STATUSES)));
     const views = launchViews(document ?? EMPTY_DOCUMENT, statuses);
     return { key, projectId, folder, document, statuses, views };
+}
+
+/* A start keeps the menu of launches open to show how it goes; a question it raises closes the menu, which would stand over it. */
+export function useLaunchMenuOpen(): { open: boolean; onOpenChange: (open: boolean) => void } {
+    const asks = useLaunches((state) => state.ask !== null);
+    const [open, setOpen] = useState(false);
+
+    if (asks && open) {
+        setOpen(false);
+    }
+
+    return { open, onOpenChange: setOpen };
 }
 
 /* A project on another machine answers on that machine's localhost, which a page here cannot reach. */

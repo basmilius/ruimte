@@ -82,6 +82,15 @@ extension Agent {
         AX.element(AXUIElementCreateApplication(app.processIdentifier), kAXFocusedUIElementAttribute)
     }
 
+    private func inputTarget(_ app: NSRunningApplication, _ request: Request) -> InputTarget {
+        InputTarget(pid: app.processIdentifier, front: request.front == true, frontmost: Targets.frontmostPid) {
+            try self.checkSession(request)
+            guard !app.isTerminated else {
+                throw AgentError("the app quit during input")
+            }
+        }
+    }
+
     /// Brings the app forward and checks that the point shows what a synthesized event is meant for.
     private func prepareMouse(_ app: NSRunningApplication, at point: CGPoint, window: AXUIElement?, expecting element: AXUIElement?, index: Int?) async throws -> AXUIElement? {
         try await Targets.activate(app, window: window)
@@ -162,7 +171,7 @@ extension Agent {
                 let hit = try await self.prepareMouse(app, at: point, window: snapshot.window, expecting: element, index: index)
                 let target = AX.summary(hit)
                 self.overlay.press(target: nil)
-                try await SyntheticInput.click(at: point, count: count, button: button)
+                try await SyntheticInput.click(at: point, count: count, button: button, target: self.inputTarget(app, request))
                 return ["method": "mouse", "button": buttonName, "element": index, "count": count, "target": target]
             }
         }
@@ -190,7 +199,7 @@ extension Agent {
             let hit = try await self.prepareMouse(app, at: point, window: snapshot.window, expecting: nil, index: nil)
             let target = AX.summary(hit)
             self.overlay.press(target: target["label"] as? String)
-            try await SyntheticInput.click(at: point, count: count, button: button)
+            try await SyntheticInput.click(at: point, count: count, button: button, target: self.inputTarget(app, request))
             return ["method": "mouse", "button": buttonName, "count": count, "target": target]
         }
     }
@@ -225,7 +234,7 @@ extension Agent {
         let look = ActionLook(state: .scroll, target: targetName(expected, app), direction: direction)
         if request.front != true, let expected, let index {
             return try await act(app, request, at: point, as: look) {
-                var answer = try await Self.scrollBehind(expected, direction: direction, pages: pages)
+                var answer = try await Self.scrollBehind(expected, direction: direction, pages: pages, input: self.inputTarget(app, request))
                 answer["element"] = index
                 answer["target"] = AX.summary(expected)
                 return answer
@@ -241,7 +250,7 @@ extension Agent {
             // Most of a page, so a line of context stays in view as it does with Page Down.
             let distance = Double(length) * 0.9 * pages
             let delta = distance * direction.sign
-            try await SyntheticInput.scroll(at: point, deltaX: vertical ? 0 : delta, deltaY: vertical ? delta : 0)
+            try await SyntheticInput.scroll(at: point, deltaX: vertical ? 0 : delta, deltaY: vertical ? delta : 0, target: self.inputTarget(app, request))
             var answer: [String: Any] = ["method": "wheel", "direction": direction.rawValue, "pages": pages, "points": distance.rounded(), "target": target]
             if let index {
                 answer["element"] = index
@@ -291,7 +300,7 @@ extension Agent {
             Task {
                 try? await self.overlay.glide(to: end, showing: .drag)
             }
-            try await SyntheticInput.drag(from: start, to: end, duration: duration)
+            try await SyntheticInput.drag(from: start, to: end, duration: duration, target: self.inputTarget(app, request))
             var answer: [String: Any] = ["method": "mouse", "to": ["x": Double(end.x.rounded()), "y": Double(end.y.rounded())], "target": target]
             if let index {
                 answer["element"] = index
@@ -370,12 +379,13 @@ extension Agent {
         if request.front != true {
             let keys = try keyTarget(app)
             return try await act(app, request, at: focusPoint(app), as: look, reportPoint: false) {
+                try self.checkKeyTarget(keys, in: app)
                 let target = AX.summary(keys.focused ?? keys.window)
                 if let field = keys.focused, await Self.insert(text, into: field) {
                     return ["typed": text.count, "method": "AXSelectedText", "target": target]
                 }
                 var answer: [String: Any] = ["typed": text.count, "method": "keys to the app", "target": target]
-                answer["note"] = try await self.typeBehind(text, app: app, keys)
+                answer["note"] = try await self.typeBehind(text, app: app, keys, request: request)
                 return answer
             }
         }
@@ -383,7 +393,7 @@ extension Agent {
             try await Targets.activate(app, window: window)
             try self.checkStopped()
             let target = AX.summary(self.focusedElement(app))
-            try await SyntheticInput.type(text)
+            try await SyntheticInput.type(text, target: self.inputTarget(app, request))
             return ["typed": text.count, "target": target]
         }
     }
@@ -404,6 +414,7 @@ extension Agent {
         return try await act(app, request, at: focusPoint(app), as: look, reportPoint: false) {
             var answer: [String: Any] = ["pressed": combos.map(\.name)]
             if let keys {
+                try self.checkKeyTarget(keys, in: app)
                 answer["target"] = AX.summary(keys.focused ?? keys.window)
                 answer["method"] = "keys to the app"
                 Self.aimKeys(keys, main: true)
@@ -411,9 +422,14 @@ extension Agent {
                 try await Targets.activate(app, window: window)
                 answer["target"] = AX.summary(self.focusedElement(app))
             }
+            let target = self.inputTarget(app, request)
             var pressedItems: [String] = []
             for combo in combos {
                 try self.checkStopped()
+                if let keys {
+                    try self.checkAction(app, request)
+                    try self.checkKeyTarget(keys, in: app)
+                }
                 if keys != nil, let item = Self.menuItem(for: combo, in: app) {
                     let result = AXUIElementPerformAction(item, kAXPressAction as CFString)
                     guard result == .success || result == .cannotComplete else {
@@ -421,7 +437,7 @@ extension Agent {
                     }
                     pressedItems.append(Menus.path(of: item).path)
                 } else {
-                    await SyntheticInput.press(combo, to: keys == nil ? nil : app.processIdentifier)
+                    try await SyntheticInput.press(combo, target: target)
                 }
                 try await Task.sleep(for: .milliseconds(60))
             }
@@ -455,24 +471,19 @@ extension Agent {
         }
         return try await act(app, request, at: visibleCenter(of: element, frame: frame), as: ActionLook(state: .type, target: targetName(element, app))) {
             let target = AX.summary(element)
-            let result = AXUIElementSetAttributeValue(element, kAXValueAttribute as CFString, newValue)
-            guard result == .success else {
-                throw AgentError("the app refused the value (AXError \(result.rawValue))")
+            let confirmation = try await AXValueWait.confirm(element, pid: app.processIdentifier, wanted: text, numeric: numeric) {
+                try self.checkSetValue(app, request, element: element)
+                let result = AXUIElementSetAttributeValue(element, kAXValueAttribute as CFString, newValue)
+                guard result == .success else {
+                    throw AgentError("the app refused the value (AXError \(result.rawValue))")
+                }
             }
             var answer: [String: Any] = ["element": index, "target": target]
-            // Some apps answer success and keep the old value, or take it a moment later.
-            var readBack = AX.describe(AX.attribute(element, kAXValueAttribute))
-            var reads = 1
-            while !ValueMatch.holds(readBack, wanted: text, numeric: numeric) && reads <= 10 {
-                try await Task.sleep(for: .milliseconds(100))
-                readBack = AX.describe(AX.attribute(element, kAXValueAttribute))
-                reads += 1
-            }
-            if let readBack {
+            if let readBack = confirmation.value {
                 answer["value"] = readBack
             }
-            if !ValueMatch.holds(readBack, wanted: text, numeric: numeric) {
-                answer["note"] = "the app said yes, but element \(index) holds \"\(readBack ?? "")\" a second later: the value may not have taken; read the state, or click the field and type"
+            if !confirmation.met {
+                answer["note"] = "the app said yes, but element \(index) holds \"\(confirmation.value ?? "")\" a second later: the value may not have taken; read the state, or click the field and type"
             }
             return answer
         }
@@ -480,7 +491,7 @@ extension Agent {
 
     /// Activates a running app (showing it when hidden) or launches it, then waits for a window.
     func open(_ request: Request) async throws -> (NSRunningApplication, [String: Any]) {
-        try checkStopped()
+        try checkSession(request)
         guard let query = request.app, !query.isEmpty else {
             throw AgentError("`cu open` needs an app name or bundle id")
         }
@@ -499,6 +510,7 @@ extension Agent {
             guard let url = Targets.applicationURL(for: query) else {
                 throw AgentError("no app \"\(query)\" found in /Applications, /System/Applications or ~/Applications; pass its bundle id")
             }
+            try checkSession(request)
             let configuration = NSWorkspace.OpenConfiguration()
             configuration.activates = !behind
             overlay.expectActivation(for: 10)
@@ -510,6 +522,7 @@ extension Agent {
             } catch {
                 throw AgentError("could not launch \(url.path): \(error.localizedDescription)")
             }
+            try checkSession(request)
             // Many apps activate themselves once they finished launching, whatever the configuration asked.
             overlay.operating(in: nil, pid: app.processIdentifier)
             launched = true
@@ -575,7 +588,7 @@ extension Agent {
             if request.front == true {
                 try await Targets.activate(app, window: nil)
             }
-            try self.checkStopped()
+            try self.inputTarget(app, request).check()
             let target = AX.summary(item)
             self.overlay.press(target: nil)
             let result = AXUIElementPerformAction(item, kAXPressAction as CFString)
@@ -613,10 +626,28 @@ extension Agent {
         if AX.attribute(window, kAXMinimizedAttribute) as? Bool == true {
             throw AgentError.needsFront("The window of \(name) is minimized, so keys need the app in front")
         }
-        let focused = focusedElement(app).flatMap { element -> AXUIElement? in
+        let focused = focusedControl(app)
+        return KeyTarget(window: window, focused: focused, aim: focused.flatMap(Self.aim(at:)))
+    }
+
+    private func focusedControl(_ app: NSRunningApplication) -> AXUIElement? {
+        focusedElement(app).flatMap { element -> AXUIElement? in
             AX.role(element) == kAXApplicationRole || AX.role(element) == kAXWindowRole ? nil : element
         }
-        return KeyTarget(window: window, focused: focused, aim: focused.flatMap(Self.aim(at:)))
+    }
+
+    /// The window can stay key while another control takes the input during a glide or between keys.
+    /// Read only the approved app. Avoid walking a browser's ancestors on every character.
+    private func checkKeyTarget(_ keys: KeyTarget, in app: NSRunningApplication) throws {
+        try checkStopped()
+        let window = AX.keyWindow(of: AXUIElementCreateApplication(app.processIdentifier))
+        let focused = focusedControl(app)
+        let owner = focused == keys.focused ? keys.aim : focused.flatMap(Self.aim(at:))
+        guard !app.isTerminated, !app.isHidden,
+              FocusLanding.unchanged(window: keys.window, focused: keys.focused, owner: keys.aim,
+                                     currentWindow: window, currentFocus: focused, currentOwner: owner) else {
+            throw AgentError("the input target changed. No further keys were sent. Check what reached the field before continuing")
+        }
     }
 
     private static func aim(at focused: AXUIElement) -> AXUIElement? {
@@ -696,14 +727,20 @@ extension Agent {
         return false
     }
 
-    private func typeBehind(_ text: String, app: NSRunningApplication, _ keys: KeyTarget) async throws -> String? {
-        let pid = app.processIdentifier
+    private func typeBehind(_ text: String, app: NSRunningApplication, _ keys: KeyTarget, request: Request) async throws -> String? {
+        let target = inputTarget(app, request)
         let valueNow = { keys.aim.flatMap { AX.describe(AX.attribute($0, kAXValueAttribute)) } }
         let before = valueNow()
+        try checkAction(app, request)
+        try checkKeyTarget(keys, in: app)
+        let generation = overlay.spaceGeneration
         Self.aimKeys(keys, main: true)
         return try await KeysBehind.type(text, before: before, send: { character in
-            try self.checkStopped()
-            await SyntheticInput.type(character, to: pid)
+            try self.checkKeyTarget(keys, in: app)
+            guard self.overlay.spaceGeneration == generation else {
+                throw AgentError("the Space changed while typing. Check what reached the field")
+            }
+            try await SyntheticInput.type(character, target: target)
             try await Task.sleep(for: SyntheticInput.characterGap)
         }, after: {
             try? await Task.sleep(for: .milliseconds(150))
@@ -714,7 +751,7 @@ extension Agent {
     /// Scrolls through accessibility, since wheel events posted to an app behind the person's work never scroll:
     /// the page actions of the element or what it sits in, the value of a scroll area's scroll bar, or else what
     /// Chromium offers for any element it scrolls, bringing an element into view.
-    private static func scrollBehind(_ element: AXUIElement, direction: ScrollDirection, pages: Double) async throws -> [String: Any] {
+    private static func scrollBehind(_ element: AXUIElement, direction: ScrollDirection, pages: Double, input: InputTarget) async throws -> [String: Any] {
         let chain = [element] + AX.ancestors(of: element)
         let name = direction.rawValue
         let pageAction = "AXScroll\(name.prefix(1).uppercased() + name.dropFirst())ByPage"
@@ -723,6 +760,8 @@ extension Agent {
         if let scrollable = chain.first(where: { AX.actions($0).contains(pageAction) }),
            AXUIElementPerformAction(scrollable, pageAction as CFString) == .success {
             for _ in 1..<times {
+                await Task.yield()
+                try input.check()
                 AXUIElementPerformAction(scrollable, pageAction as CFString)
             }
             return ["method": pageAction, "direction": name, "pages": times]
@@ -742,6 +781,7 @@ extension Agent {
                 return ["method": "AXValue of the scroll bar", "direction": name, "moved": false, "note": "the area shows all it holds; there is nothing to scroll"]
             }
             let target = min(1, max(0, now + direction.sign * Double(seen) * 0.9 * pages / Double(whole - seen)))
+            try input.check()
             let result = AXUIElementSetAttributeValue(bar, kAXValueAttribute as CFString, NSNumber(value: target))
             guard result == .success else {
                 throw AgentError.needsFront("The app refused to move its scroll bar (AXError \(result.rawValue)), so scrolling needs the wheel, and so the app in front")
@@ -749,7 +789,7 @@ extension Agent {
             return ["method": "AXValue of the scroll bar", "direction": name, "pages": pages, "moved": target != now]
         }
         if chain.contains(where: { AX.actions($0).contains(scrollToVisible) }) {
-            return try await revealBehind(element, chain: chain, direction: direction, steps: times)
+            return try await revealBehind(element, chain: chain, direction: direction, steps: times, input: input)
         }
         throw AgentError.needsFront("Nothing around this element scrolls through accessibility, so scrolling it needs the wheel, and so the app in front")
     }
@@ -759,15 +799,15 @@ extension Agent {
     /// Chromium gives a scrolling element neither page actions nor a scroll bar, only a way to bring any element into
     /// view. A step brings in the next element hidden past the edge, from inside the element or else from what it sits
     /// in, and Chromium centers it, so a step is about half a page; an element that is itself out of view comes in first.
-    private static func revealBehind(_ element: AXUIElement, chain: [AXUIElement], direction: ScrollDirection, steps: Int) async throws -> [String: Any] {
+    private static func revealBehind(_ element: AXUIElement, chain: [AXUIElement], direction: ScrollDirection, steps: Int, input: InputTarget) async throws -> [String: Any] {
         let web = chain.filter { AX.actions($0).contains(scrollToVisible) }
         var revealed = 0
         for step in 0..<steps {
-            try Task.checkCancellation()
             guard let target = revealTarget(element, within: web, direction: direction, first: step == 0) else {
                 break
             }
             let before = AX.frame(target)
+            try input.check()
             guard AXUIElementPerformAction(target, scrollToVisible as CFString) == .success else {
                 break
             }
@@ -775,7 +815,7 @@ extension Agent {
             let clock = ContinuousClock()
             let deadline = clock.now + .milliseconds(500)
             while clock.now < deadline, AX.frame(target) == before {
-                try? await Task.sleep(for: .milliseconds(25))
+                try await Task.sleep(for: .milliseconds(25))
             }
             guard AX.frame(target) != before else {
                 break

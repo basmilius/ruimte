@@ -23,8 +23,19 @@ export function suggestedTitleFor(current: { title: string; titleSource?: NodeTi
     return title !== '' && title !== current.title ? title : null;
 }
 
+// A file named in the text as `[Image #2]` or `[File #1]`, maybe after the backslash that sends a typed one as text.
+const ATTACHMENT_LABEL = /(\\?)\[(Image|File) #([1-9][0-9]{0,2})\]/g;
+
 function withoutTail(text: string): string {
     return text.replace(/[\s.,;:!?]+$/, '');
+}
+
+/*
+ * A label reads as the words a pill shows, so the sentence around it stays whole. One a person typed went
+ * with a backslash before it and reads as they typed it.
+ */
+function withReadableLabels(text: string): string {
+    return text.replace(ATTACHMENT_LABEL, (label, escape: string, kind: string, n: string) => (escape === '' ? `${kind} ${n}` : label.slice(1)));
 }
 
 /*
@@ -32,7 +43,10 @@ function withoutTail(text: string): string {
  * when one is worth using and without the closing punctuation. Null leaves the node the name it has.
  */
 export function deriveNodeTitle(prompt: string): string | null {
-    const line = withSkillTitles(prompt.split('\n').find((candidate) => candidate.trim() !== '') ?? '')
+    const first = withReadableLabels(prompt)
+        .split('\n')
+        .find((candidate) => candidate.trim() !== '');
+    const line = withSkillTitles(first ?? '')
         .replace(/\s+/g, ' ')
         .trim();
     if (line === '') {

@@ -632,7 +632,7 @@
         },
         "views": {
             "label": "Weergaven",
-            "description": "Canvassen, tekeningen en browserpagina's."
+            "description": "Canvassen, tekeningen, browserpagina's en Ruimte vastleggen."
         },
         "files": {
             "label": "Bestanden en Git",
@@ -753,6 +753,45 @@
                 "label": "Vegen tussen pagina's",
                 "description": "Veeg met twee vingers op het trackpad om terug of vooruit te gaan. Pagina's die zijwaarts scrollen houden het gebaar."
             }
+        },
+        "capture": {
+            "title": "Opnemen",
+            "opensOn": {
+                "label": "Openen met",
+                "description": "Waarmee de opnameknop in de werkbalk begint.",
+                "options": {
+                    "last": "Laatst gebruikt",
+                    "video": "Opname",
+                    "screenshot": "Screenshot"
+                }
+            },
+            "folder": {
+                "label": "Opslaan in",
+                "description": "De map voor opnamen en screenshots. Ruimte gebruikt Downloads zolang een map die je koos ontbreekt.",
+                "choose": "Kiezen…",
+                "reset": "Herstellen",
+                "failed": "Map wijzigen lukte niet"
+            },
+            "fps": {
+                "label": "Beelden per seconde",
+                "description": "60 toont beweging zoals die ging. 24 en 30 geven kleinere bestanden."
+            },
+            "pointer": {
+                "label": "Aanwijzer tonen",
+                "description": "Tekent de muisaanwijzer in een opname."
+            },
+            "scale": {
+                "label": "Formaat",
+                "description": "Schermpixels zijn zo scherp als je scherm. Standaard geeft kleinere bestanden, die zachter ogen op een scherm met hoge resolutie.",
+                "options": {
+                    "screen": "Schermpixels",
+                    "standard": "Standaard"
+                }
+            },
+            "copyAfter": {
+                "label": "Kopiëren na afloop",
+                "description": "Zet een afgeronde opname of screenshot op het klembord, klaar om in een chat te plakken. Ruimte slaat het bestand hoe dan ook op."
+            }
         }
     },
     "files": {
@@ -828,7 +867,6 @@
             "hide": "Ruimte verbergen",
             "hideOthers": "Andere apps verbergen",
             "minimize": "Venster minimaliseren",
-            "minimizeOutsideEditor": "Venster minimaliseren (buiten de editor)",
             "fullScreen": "Volledig scherm",
             "developerTools": "Developer Tools",
             "redoText": "Opnieuw in een tekstveld",
@@ -944,6 +982,7 @@
         "categories": "Categorieën van sneltoetsen",
         "result": "{{category}} · {{keys}}",
         "shortcutFor": "Sneltoets voor {{name}}",
+        "notSet": "Niet ingesteld",
         "recordPrompt": "Druk op een sneltoets",
         "recordUnsupported": "Die toets kan geen sneltoets zijn",
         "needsModifierApple": "Houd ook Cmd, Control of Option ingedrukt",
@@ -1626,6 +1665,23 @@
                 "default": "Standaard · aanbevolen",
                 "recommended": "Aanbevolen"
             },
+            "speechEagerness": {
+                "label": "Antwoordsnelheid",
+                "description": "Hoe snel Voice Control antwoordt als je pauzeert. Geldt vanaf het volgende gesprek.",
+                "selectLabel": "Antwoordsnelheid",
+                "low": {
+                    "label": "Geduldig",
+                    "description": "Meer tijd om uit te praten"
+                },
+                "medium": {
+                    "label": "Gebalanceerd",
+                    "description": "Standaard"
+                },
+                "high": {
+                    "label": "Snel",
+                    "description": "Antwoordt eerder"
+                }
+            },
             "confirm": {
                 "label": "Verwijderen bevestigen",
                 "description": "Vraag het voordat Voice Control weergaven of nodes verwijdert. Als dit uit staat, gebeurt het meteen.",
@@ -1671,6 +1727,11 @@
             "unknown": "Controleren…"
         },
         "open": "Open Systeeminstellingen",
+        "helper": {
+            "description": "Staat deze app niet in Systeeminstellingen? Sleep hem dan vanuit Finder naar de lijst met apps.",
+            "reveal": "Toon in Finder",
+            "failed": "Kon {{name}} niet in Finder tonen."
+        },
         "restartNote": "Schermopname werkt zodra je terugkomt in dit venster.",
         "checkAgain": "Opnieuw controleren",
         "remote": "Sta deze toe op {{machine}} zelf, in Systeeminstellingen > Privacy en beveiliging.",

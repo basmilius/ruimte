@@ -68,6 +68,7 @@ function ThisMacUnavailable() {
 
 function ComputerMachine({ endpoint, first }: { endpoint: Endpoint; first: boolean }) {
     const { t } = useTranslation('settings');
+
     const { connected, status, grants, setup, local, busy, error, setEnabled, openGrant, checkAgain, revoke } = useComputerMachine(endpoint.id);
 
     return (

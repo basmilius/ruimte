@@ -106,15 +106,17 @@ private let twoClaudes = """
     #expect(!silent.canContinue("codex", from: nil, to: "second"))
 }
 
-@Test func aChatHasStartedOnceItHasASessionOrATurn() {
-    func info(session: String?, turns: Int64) -> ChatInfo {
+@Test func aChatHasStartedWhileItHoldsASessionOrATurn() {
+    func info(session: String?, turn: String? = nil, turns: Int64 = 0) -> ChatInfo {
         ChatInfo(
             chatId: "chat", provider: "claude", cwd: "/work", agentSessionId: session, model: nil,
             selection: ChatInfoSelection(model: "opus", options: [:]), runtimeMode: "supervised", status: "idle",
-            running: false, activeTurnId: nil, slashCommands: [],
+            running: false, activeTurnId: turn, slashCommands: [],
             usage: ChatInfoUsage(contextTokens: 0, contextWindow: nil, costUsd: 0, turns: turns), createdAt: 0)
     }
-    #expect(!ProviderAccountList.chatStarted(info(session: nil, turns: 0)))
-    #expect(ProviderAccountList.chatStarted(info(session: "abc", turns: 0)))
-    #expect(ProviderAccountList.chatStarted(info(session: nil, turns: 2)))
+    #expect(!ProviderAccountList.chatStarted(info(session: nil)))
+    #expect(ProviderAccountList.chatStarted(info(session: "abc")))
+    #expect(ProviderAccountList.chatStarted(info(session: nil, turn: "turn-1")))
+    // A cleared chat keeps counting its turns but holds no conversation.
+    #expect(!ProviderAccountList.chatStarted(info(session: nil, turns: 1364)))
 }

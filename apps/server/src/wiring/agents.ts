@@ -328,7 +328,12 @@ export async function wireAgents({ runtime, identity, stores, providers, compute
     // Before any chat opens, so its first prompt already points at the files; a machine that cannot write them hands the text.
     await bestEffort('Placing the skills Ruimte ships', skills.place());
     // A microtask: a queue is taken in the middle of building a prompt, which a thread write must not cut into.
-    notices.onSettled((chatId, settled, state) => queueMicrotask(() => chats.settleMessages(chatId, settled, state)));
+    notices.onSettled((chatId, settled, state) =>
+        queueMicrotask(() => {
+            chats.settleMessages(chatId, settled, state);
+            later.work().tasks.coordinator.messagesSettled(chatId);
+        })
+    );
     const chatManager: ChatManager = new ChatManager({
         providers: providers.providers,
         intelligentUi: ruimteUiSources({

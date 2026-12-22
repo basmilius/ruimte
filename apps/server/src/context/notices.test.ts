@@ -42,6 +42,14 @@ describe('the words of a message', () => {
         expect(renderNotice({ ...left('the build is green'), createdAt: 0 })).toBe('Ruimte: node term-1 ("shell") sent you a message: the build is green');
     });
 
+    test('of the agent that gave the receiver its task asks for the whole task as the result, never for a notify back', () => {
+        const correction = { ...left('the parser too'), createdAt: 0 };
+        const other = { ...correction, from: 'chat-9' };
+        expect(messageText(1, [correction], 'term-1')).toContain('the last message of your turn goes back to that agent as the result');
+        expect(messageText(2, [correction, other], 'term-1')).toContain('What node term-1 sent belongs to the task it gave you');
+        expect(messageText(1, [other], 'term-1')).toBe(messageText(1, [other]));
+    });
+
     test('reads to a person as the name on the canvas, and falls back to the id of a node without one', () => {
         expect(noticeNote({ ...left('the build is green'), createdAt: 0 })).toBe('shell sent a message: the build is green');
         expect(noticeNote({ ...left('the build is green'), fromTitle: '', createdAt: 0 })).toBe('Node term-1 sent a message: the build is green');

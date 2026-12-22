@@ -144,6 +144,21 @@ final class ChatThoughtTests: XCTestCase {
         XCTAssertEqual(presentation.entries.map(\.rhythm), [.question, .block])
     }
 
+    @MainActor func testAMessageThatJoinedATurnStaysInSightOnceTheTurnSettled() {
+        let presentation = ChatPresentation()
+        presentation.replace(
+            [
+                item("ask", "user"),
+                item("turn", "turn").setting("state", .string("done")),
+                item("before", "assistant").setting("text", .string("Looking.")),
+                item("message", "note").setting(
+                    "message",
+                    .object(["from": .string("chat-2"), "title": .string("Lexer"), "text": .string("Done here.")])),
+                item("answer", "assistant").setting("text", .string("Done.")),
+            ].map { $0.setting("turnId", .string("turn")).chatItem }, info: nil)
+        XCTAssertEqual(presentation.entries.map(\.id), ["ask", "before", "message", "answer"])
+    }
+
     @MainActor func testThoughtsAreBlocksQuestionsAndNotesWorkLinesAndMessagesSaidToTheChat() {
         let presentation = ChatPresentation()
         presentation.replace(
@@ -295,6 +310,20 @@ final class ChatTaskRowTests: XCTestCase {
         XCTAssertEqual(ChatSubagents.taskRowState(task("failed"), task: cancelled, childWaiting: false), .cancelled)
         XCTAssertEqual(ChatSubagents.taskRowState(task("failed"), task: nil, childWaiting: true), .failed)
         XCTAssertEqual(ChatSubagents.taskRowState(task("done"), task: nil, childWaiting: false), .done)
+    }
+
+    /// The chip's menu drew a child that waits on the person with the same spinner as one that works, so nothing said
+    /// which one asked; its row names the wait and opens the question.
+    func testTheChipsMenuNamesTheChildThatWaitsOnThePerson() {
+        XCTAssertTrue(ChatSubagents.asksPerson(task(), task: nil, waiting: true))
+        XCTAssertEqual(ChatSubagents.menuDetail(task(), task: nil, waiting: true, time: nil), "Waiting for you")
+        XCTAssertFalse(ChatSubagents.asksPerson(task(), task: nil, waiting: false))
+        XCTAssertEqual(ChatSubagents.menuDetail(task(), task: nil, waiting: false, time: nil), "Running")
+        let paused = TaskWire.task(paused: .object(["kind": .string("usage")]))
+        XCTAssertFalse(ChatSubagents.asksPerson(task(), task: paused, waiting: false))
+        XCTAssertEqual(ChatSubagents.menuDetail(task(), task: paused, waiting: false, time: nil), "Paused")
+        XCTAssertEqual(ChatSubagents.menuDetail(task("done"), task: nil, waiting: false, time: "2m"), "Done · 2m")
+        XCTAssertFalse(ChatSubagents.asksPerson(task(extra: ["childId": .null]), task: nil, waiting: true))
     }
 
     func testTheStateLineSaysUntilWhenAPausedTaskWaits() {

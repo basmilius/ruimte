@@ -1,3 +1,4 @@
+import Observation
 import RuimtePulsar
 import RuimteShared
 import XCTest
@@ -53,7 +54,53 @@ final class NowBoardTests: XCTestCase {
         XCTAssertEqual(board.needsYou.first?.projectName, "Recept Maker")
     }
 
-    func testAParentWaitsThroughItsChildOnlyWhileTheChildIsNotOnNowItself() {
+    func testTheBadgeLeavesOutAFinishedAgentNoProjectLists() throws {
+        let machine = NowMachineInput(
+            machineID: "mac", machineName: "MacBook Pro",
+            projects: [
+                project(
+                    "app", name: "App", opened: 1,
+                    views: [
+                        view("done", kind: "chat"),
+                        view("canvas", kind: "canvas", nodes: [node("node", kind: "chat", title: "Node")]),
+                        view("later", kind: "chat"),
+                    ])
+            ],
+            attention: NowAttention(
+                statuses: ["routine": .needsYou, "later": .needsYou, "hidden": .idle],
+                unseen: ["done", "node", "hidden"]),
+            snoozes: ["later": Date(timeIntervalSince1970: 1)])
+        let keys = NowBoard.attentionKeys([machine], entries: NowBoard.entries([machine]))
+        let expected = try ["done", "node", "routine"].map {
+            try PushReplayLedger.nodeKey(machineID: "mac", nodeID: $0)
+        }
+        XCTAssertEqual(keys, Set(expected))
+    }
+
+    func testRecentlyFinishedListsTheLastTenThatStoppedReadOrNotTheLatestFirst() {
+        let ids = (1...12).map { "done-\($0)" }
+        let projects = [
+            project(
+                "new", name: "New", opened: 20,
+                views: (ids.prefix(6) + ["running", "asks", "never"]).map { view($0, kind: "chat") }),
+            project("old", name: "Old", opened: 10, views: ids.suffix(6).map { view($0, kind: "chat") }),
+        ]
+        var finishedAt = Dictionary(uniqueKeysWithValues: ids.enumerated().map { ($1, Double($0 + 1) * 1000) })
+        finishedAt["running"] = 100_000
+        finishedAt["asks"] = 100_000
+        let board = NowBoard.build([
+            NowMachineInput(
+                machineID: "mac", machineName: "MacBook Pro", projects: projects,
+                attention: NowAttention(
+                    statuses: ["running": .running, "asks": .needsYou], unseen: ["done-1", "done-12"],
+                    finishedAt: finishedAt))
+        ])
+        XCTAssertEqual(board.recentlyFinished.map(\.target.itemID), (3...12).reversed().map { "done-\($0)" })
+        XCTAssertEqual(board.recentlyFinished.map(\.unseen).filter { $0 }.count, 1)
+        XCTAssertEqual(board.finished.map(\.target.itemID), ["done-1", "done-12"])
+    }
+
+    @MainActor func testAParentWaitsThroughItsChildOnlyWhileTheChildIsNotOnNowItself() {
         let projects = [
             project(
                 "app", name: "Recept Maker", opened: 10,
@@ -69,12 +116,78 @@ final class NowBoardTests: XCTestCase {
                 attention: NowAttention(
                     statuses: ["lead": .idle, "other": .idle, "asks": .needsYou],
                     delegating: ["lead", "other"],
-                    waitingChildren: ["lead": "limited", "other": "asks"]))
+                    waitingChildren: [
+                        "lead": WaitingChild(id: "hidden", title: "Write the notes", reason: .person),
+                        "other": WaitingChild(id: "asks", title: "Changelog", reason: .person),
+                    ]))
         ])
         XCTAssertEqual(board.needsYou.map(\.target.itemID), ["lead", "asks"])
         XCTAssertEqual(board.working.map(\.target.itemID), ["other"])
         XCTAssertEqual(
             NowCard.subtitle(board.needsYou[0]), "Recept Maker · Sub-agent waiting")
+        XCTAssertEqual(NowCard.childLine(board.needsYou[0]), "Sub-agent: Write the notes")
+        XCTAssertNil(NowCard.childLine(board.needsYou[1]))
+    }
+
+    /// A child stopped on a usage limit asks nothing, and when no resume is owed it stays paused long after the limit
+    /// lifted. Its parent stood in Needs you with "Waiting for your answer" and no question to answer; on the desktop it
+    /// works on with a paused mark, and so it does here.
+    @MainActor func testAParentWhoseChildIsPausedOnALimitWorksOnAndNeedsNoAnswer() {
+        let projects = [
+            project("app", name: "Recept Maker", opened: 10, views: [view("lead", kind: "chat", name: "Release plan")])
+        ]
+        let board = NowBoard.build([
+            NowMachineInput(
+                machineID: "mac", machineName: "MacBook Pro", projects: projects,
+                attention: NowAttention(
+                    statuses: ["lead": .idle], delegating: ["lead"],
+                    waitingChildren: ["lead": WaitingChild(id: "limited", title: "Run the suite", reason: .limit)]))
+        ])
+        XCTAssertEqual(board.needsYou.map(\.target.itemID), [])
+        XCTAssertEqual(board.working.map(\.target.itemID), ["lead"])
+        XCTAssertEqual(board.working[0].workingLine, "Recept Maker · Sub-agent paused")
+        XCTAssertEqual(NowCard.subtitle(board.working[0]), "Recept Maker")
+    }
+
+    /// A sub-agent no view holds is on Now only through its parent, so the parent's card shows what it asks and answers
+    /// it in the sub-agent's own chat, as the desktop's Needs you card does.
+    @MainActor func testAParentsCardShowsAndAnswersWhatItsHiddenChildAsks() throws {
+        let request = try XCTUnwrap(
+            NowRequest(
+                .object([
+                    "requestId": .string("r1"), "itemId": .string("i1"), "kind": .string("approval"),
+                    "createdAt": .number(5),
+                    "approval": .object([
+                        "toolName": .string("Bash"), "subject": .string("bun install"), "description": .null,
+                        "command": .string("bun install"), "canAllowAlways": .bool(false),
+                    ]),
+                ])))
+        let projects = [
+            project("app", name: "Recept Maker", opened: 10, views: [view("lead", kind: "chat", name: "Release plan")])
+        ]
+        let board = NowBoard.build([
+            NowMachineInput(
+                machineID: "mac", machineName: "MacBook Pro", projects: projects,
+                attention: NowAttention(
+                    statuses: ["lead": .idle, "hidden": .needsYou], requests: ["hidden": [request]],
+                    providers: ["lead": "codex", "hidden": "claude"], delegating: ["lead"],
+                    waitingChildren: ["lead": WaitingChild(id: "hidden", title: "Install", reason: .person)]),
+                denyReason: ["claude"])
+        ])
+        let card = try XCTUnwrap(board.needsYou.first)
+        XCTAssertEqual(card.target.itemID, "lead")
+        XCTAssertEqual(card.requests, [request])
+        XCTAssertEqual(card.requestChatID, "hidden")
+        XCTAssertEqual(card.waitingSince, 5)
+        XCTAssertTrue(card.repliesWithMessage)
+        XCTAssertEqual(NowCard.childLine(card), "Sub-agent: Install")
+        // A chat that asks something itself answers its own.
+        XCTAssertEqual(
+            NowBoard.build([
+                NowMachineInput(
+                    machineID: "mac", machineName: "MacBook Pro", projects: projects,
+                    attention: NowAttention(statuses: ["lead": .needsYou], requests: ["lead": [request]]))
+            ]).needsYou.first?.requestChatID, "lead")
     }
 
     func testProjectsOpenedLastComeFirstAndMachinesAreNamedOnlyWhenSeveral() {
@@ -129,7 +242,8 @@ final class NowBoardTests: XCTestCase {
         XCTAssertEqual(
             entries["canvas"]?.artwork,
             ViewArtworkReference(
-                machineID: "mac", projectID: "app", viewID: "canvas", image: ViewImage(light: .init(digest: digest, ext: "png"))))
+                machineID: "mac", projectID: "app", viewID: "canvas",
+                image: ViewImage(light: .init(digest: digest, ext: "png"))))
         XCTAssertNil(entries["agent"]?.artwork)
         XCTAssertNil(entries["plain"]?.artwork)
         XCTAssertEqual(entries["canvas"].map(SidebarShownView.init)?.artwork, entries["canvas"]?.artwork)
@@ -400,4 +514,33 @@ final class NowBoardTests: XCTestCase {
         XCTAssertEqual(NowSections.grid(columns: 3).map(\.spacing), [MobileSpacing.medium, MobileSpacing.medium, nil])
         XCTAssertEqual(NowSections.grid(columns: 0).count, 1, "A count under one is the phone's single column")
     }
+
+    @MainActor func testADerivedValueIsBuiltOnceUntilWhatItReadChanges() {
+        let feed = MemoFeed()
+        var builds = 0
+        let memo = ObservedMemo {
+            builds += 1
+            return feed.projects.count
+        }
+        XCTAssertEqual(memo.value, 0)
+        XCTAssertEqual(memo.value, 0)
+        XCTAssertEqual(builds, 1)
+
+        let told = InvalidationFlag()
+        withObservationTracking {
+            _ = memo.value
+        } onChange: {
+            told.raised = true
+        }
+        feed.projects.append("app")
+        XCTAssertTrue(told.raised, "A reader of the cached value hears the change")
+        XCTAssertEqual(memo.value, 1)
+        XCTAssertEqual(builds, 2)
+        XCTAssertEqual(memo.value, 1)
+        XCTAssertEqual(builds, 2)
+    }
+}
+
+@MainActor @Observable private final class MemoFeed {
+    var projects: [String] = []
 }

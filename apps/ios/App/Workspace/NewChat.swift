@@ -93,6 +93,11 @@ final class NewChatModel {
         }
     }
 
+    /// Whether the machine last read the account with a window spent that has not reset yet.
+    func isAtLimit(_ entry: ProviderAccountEntry) -> Bool {
+        ProviderAccountList.isAtLimit(limits, account: entry.id)
+    }
+
     func needsAccountChoice(provider: String, project: JSONValue? = nil) -> Bool {
         if choices[provider] != nil && refusal(provider: provider, project: project) != nil { return true }
         return (accounts?.accounts(of: provider).filter { unavailable($0, project: project) == nil }.count ?? 0) > 1
@@ -229,7 +234,7 @@ struct NewChatSheet: View {
             }
             .navigationTitle("New chat")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
+            .toolbar { ToolbarItem(placement: .topBarTrailing) { CloseButton { dismiss() } } }
         }
         .disabled(model.starting != nil)
         .task { if lease == nil { lease = MachineNavigationLease(session) } }

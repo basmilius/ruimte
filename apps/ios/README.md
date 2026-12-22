@@ -18,7 +18,7 @@ The app follows the desktop wherever a phone can. These are the deliberate diffe
 - A file edit is written against the mtime it was read at (`fs.write` with `expectedMtime`). A file that changed on the machine refuses and keeps the edit. Mention adds `@path` to the chat's draft (`ChatDraftInbox` when the chat is open).
 - Update on a machine's page asks `endpoint.installUpdate` with `confirm: false` first, shows what a restart would end, and installs only after confirmation. Keep awake with the lid closed shows as unavailable until the sudoers rule is installed on the Mac.
 - A device on a machine's page is a read-only preview: `device.list` again on `device.changed` while the page shows (`device.watch`), every three seconds on a machine from before it, `device.open` with JPEG frames only.
-- The phone is a person to the machine. An unapproved launch shows its command, folder and environment, and only Launch on that sheet sends `approve`. Saving launches writes the whole list against its rev.
+- The phone is a person to the machine. A held start opens its approval card with the command, folder and environment, and Approve and start answers the card (`launch.approve`). A chat's card stands above its composer; a project's cards stand under Needs you on Launches and count on its pill. On a machine from before the cards, only Launch on the older sheet sends `approve`. Saving launches writes the whole list against its rev.
 - Output is read-only and shows only while the machine names `artifact.list`. A saved page runs in the visual reply's sandbox, images open in Quick Look, and Share reads a file only once a person picks a destination. Without a link the page says the machine is unreachable and shows nothing kept.
 - Force quit asks first, and the machine refuses a pid that now names another process.
 - Git conflicts are resolved in the app, never through markers, with a Swift port of `@adecore/merge` that fingerprints as the daemon does. A merge into a branch checked out nowhere is refused.
@@ -34,7 +34,7 @@ Every pushed page carries the same amber button while something waits elsewhere 
 
 Pages share one row system (`PageRows.swift`): a compact row of 44 points, a standard row of 60 with a second line, a margin of 20, and a card only for something a person answers. What floats is Liquid Glass (`pageBottomBar`).
 
-The Inbox reads each machine's open projects with `project.sidebar`, again on `project.changed`, `project.summary`, `project.listChanged` (`project.watch`) and `session.list-changed`, and every 15 seconds while it shows on a machine from before `project.watch`. `NowBoard` groups them into Needs you, Working, Finished, Coming up and Snoozed. A needs-you card answers the chat's oldest request in place; `request-not-found` counts as answered.
+The Inbox reads each machine's open projects with `project.sidebar`, again on `project.changed`, `project.summary`, `project.listChanged` (`project.watch`) and `session.list-changed`, and every 15 seconds while it shows on a machine from before `project.watch`. `NowBoard` groups them into Needs you, Working, Finished, Coming up and Snoozed. Finished holds the ten sessions that stopped last, read or not, the latest first, by the end of the turn the machine records (`finishedAt` on `push.attention`; an older machine gives the moment it raised its mark). A needs-you card answers the chat's oldest request in place; `request-not-found` counts as answered.
 
 The Routines tab shows each run as a row under the day it falls on, its state in the color of its glyph alone; a project's Routines pill opens the same page for that project, and the next runs stand under Coming up in the Inbox. `ScheduledPage` lists every machine's routines with `routine.list`, again on `routine.changed` (`routine.watch`, renewed after every reconnect). Making, changing and approving a routine happen on the machine.
 
@@ -83,7 +83,7 @@ A design view or node shows its chat and the pages of its folder one at a time. 
 
 `@` offers files and `#` the project's views, as `ChatReferables` mirrors the desktop's `referables.ts`. `references` is sent only to a machine with `viewReferences` in `endpoint.info`. `Tests/Fixtures/view-references.json` holds iPhone, desktop and daemon to one payload.
 
-A rule the phone keeps a Swift copy of is held to `Tests/Fixtures/ports.json`, which `packages/contracts/scripts/generate-port-fixtures.ts` writes by calling the TypeScript rule on every case (`PortFixtureTests`): node titles, slugs, a launch's folder and gaps, a group's frame, the lines a link draws, a session's status and which views the sidebar lists. A new port adds its cases there. Signature prefixes come from the generated `SigningPurposes`, and every kind in `wire.json` must be built by the app or listed as the machines' own.
+A rule the phone keeps a Swift copy of is held to `Tests/Fixtures/ports.json`, which `packages/contracts/scripts/generate-port-fixtures.ts` writes by calling the TypeScript rule on every case (`PortFixtureTests`): node titles, slugs, a launch's folder and gaps, the hidden characters of a command, a group's frame, the lines a link draws, a session's status and which views the sidebar lists. A new port adds its cases there. Signature prefixes come from the generated `SigningPurposes`, and every kind in `wire.json` must be built by the app or listed as the machines' own.
 
 A lost send acknowledgement keeps the draft and asks the person to check the conversation before retrying.
 
@@ -145,7 +145,7 @@ The machine runs Voice (`voice.start`, `voice.stop`, `voice.confirm`, events `vo
 - Voice continues in the background and on a locked screen (the `audio` background mode, `VoiceCoordinator.linkScene`). A call, another app taking the audio, or a dropped link ends Voice; what it started on the machine goes on.
 - The waveform is held to the desktop's math by fixtures (`VoiceWaveformBands`, `VoiceWaveformMeter`). Only the newest 256 samples per side stay in memory (`VoiceSampleWindow`); nothing is kept or logged.
 - The Live Activity (`VoiceLiveActivities`) is local only, without push. Its Mute and Stop are `LiveActivityIntent`s in `Shared/VoiceLive`.
-- Language and voice are the machine's (`voice.preferences`, `voice.setPreferences`). The phone keeps no copy.
+- Language, voice and reply speed (`speechEagerness`) are the machine's (`voice.preferences`, `voice.setPreferences`). The phone keeps no copy, and hides reply speed when a machine's stored preferences lack it.
 - Every build declares `NSMicrophoneUsageDescription` (in `project.yml`, worded in `InfoPlist.xcstrings`), so the App Store privacy label lists audio shared with OpenAI. `MicrophoneDeclarationTests` holds it.
 
 Run `swift test --package-path apps/ios/Packages/RuimteVoice`.

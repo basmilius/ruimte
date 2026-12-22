@@ -167,7 +167,7 @@ export function revisionConflict(document: string, expected: number, current: nu
 
 const WRITES: ReadonlySet<string> = new Set(['shared', 'external']);
 
-function sameActor(left: ActionActor, right: ActionActor): boolean {
+export function sameActor(left: ActionActor, right: ActionActor): boolean {
     return left.kind === right.kind && left.id === right.id;
 }
 

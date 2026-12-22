@@ -22,6 +22,7 @@
             "computer_menu",
             "computer_open",
             "computer_read",
+            "computer_sequence",
             "computer_state",
             "computer_wait",
             "context_list",
@@ -328,7 +329,7 @@
                     },
                     "account": {
                         "type": "string",
-                        "description": "An account from a person's @account:<cli>/<id> or @model:<cli>:<id>/<model>"
+                        "description": "Account name or a person's @account:<cli>/<id> or @model:<cli>:<id>/<model>"
                     },
                     "branch": {
                         "type": "string"
@@ -756,7 +757,7 @@
         },
         {
             "name": "computer_act",
-            "description": "Clicks, types, presses keys, sets a value, scrolls or drags in an app.",
+            "description": "Clicks, types, sets values, scrolls or drags.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -773,7 +774,7 @@
                     },
                     "app": {
                         "type": "string",
-                        "description": "Name, bundle id or pid"
+                        "description": "Name, bundle ID or PID"
                     },
                     "element": {
                         "type": "integer",
@@ -799,7 +800,7 @@
                     },
                     "state": {
                         "type": "string",
-                        "description": "on answers what changed, full the whole tree",
+                        "description": "Changes or full tree",
                         "enum": [
                             "on",
                             "full"
@@ -807,7 +808,7 @@
                     },
                     "wait": {
                         "type": "integer",
-                        "description": "Seconds to hold for the person"
+                        "description": "Seconds to wait for user"
                     },
                     "max_depth": {
                         "type": "integer"
@@ -823,7 +824,7 @@
                     },
                     "front": {
                         "type": "boolean",
-                        "description": "Real pointer and keyboard; interrupts the person, so ask first"
+                        "description": "Interrupts user input. Ask first"
                     },
                     "text": {
                         "type": "string",
@@ -887,7 +888,7 @@
         },
         {
             "name": "computer_apps",
-            "description": "Lists the running apps and how far you may use each.",
+            "description": "Lists running apps and access.",
             "inputSchema": {
                 "type": "object",
                 "properties": {}
@@ -899,13 +900,13 @@
         },
         {
             "name": "computer_menu",
-            "description": "Lists the menu bar of an app, or runs one of its items.",
+            "description": "Lists or runs menu items.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
                     "app": {
                         "type": "string",
-                        "description": "Name, bundle id or pid"
+                        "description": "Name, bundle ID or PID"
                     },
                     "item": {
                         "type": "array",
@@ -916,7 +917,7 @@
                     },
                     "state": {
                         "type": "string",
-                        "description": "on answers what changed, full the whole tree",
+                        "description": "Changes or full tree",
                         "enum": [
                             "on",
                             "full"
@@ -924,7 +925,7 @@
                     },
                     "wait": {
                         "type": "integer",
-                        "description": "Seconds to hold for the person"
+                        "description": "Seconds to wait for user"
                     },
                     "max_depth": {
                         "type": "integer"
@@ -940,7 +941,7 @@
                     },
                     "front": {
                         "type": "boolean",
-                        "description": "Real pointer and keyboard; interrupts the person, so ask first"
+                        "description": "Interrupts user input. Ask first"
                     }
                 },
                 "required": [
@@ -954,17 +955,17 @@
         },
         {
             "name": "computer_open",
-            "description": "Starts or shows an app and waits for a window.",
+            "description": "Opens an app and awaits its window.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
                     "app": {
                         "type": "string",
-                        "description": "Name, bundle id or pid"
+                        "description": "Name, bundle ID or PID"
                     },
                     "state": {
                         "type": "string",
-                        "description": "on answers what changed, full the whole tree",
+                        "description": "Changes or full tree",
                         "enum": [
                             "on",
                             "full"
@@ -972,7 +973,7 @@
                     },
                     "wait": {
                         "type": "integer",
-                        "description": "Seconds to hold for the person"
+                        "description": "Seconds to wait for user"
                     },
                     "max_depth": {
                         "type": "integer"
@@ -988,7 +989,7 @@
                     },
                     "front": {
                         "type": "boolean",
-                        "description": "Real pointer and keyboard; interrupts the person, so ask first"
+                        "description": "Interrupts user input. Ask first"
                     }
                 },
                 "required": [
@@ -1002,13 +1003,13 @@
         },
         {
             "name": "computer_read",
-            "description": "Reads one element of an app whole.",
+            "description": "Reads a whole element.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
                     "app": {
                         "type": "string",
-                        "description": "Name, bundle id or pid"
+                        "description": "Name, bundle ID or PID"
                     },
                     "element": {
                         "type": "integer",
@@ -1016,11 +1017,11 @@
                     },
                     "wait": {
                         "type": "integer",
-                        "description": "Seconds to hold for the person"
+                        "description": "Seconds to wait for user"
                     },
                     "front": {
                         "type": "boolean",
-                        "description": "Real pointer and keyboard; interrupts the person, so ask first"
+                        "description": "Interrupts user input. Ask first"
                     }
                 },
                 "required": [
@@ -1034,25 +1035,67 @@
             "audience": "computer"
         },
         {
+            "name": "computer_sequence",
+            "description": "Sets 1-5 distinct text fields using the reference and elements from computer_state with no_screenshot. Stops on uncertainty.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "app": {
+                        "type": "string"
+                    },
+                    "reference": {
+                        "type": "string"
+                    },
+                    "steps": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "element": {
+                                    "type": "integer"
+                                },
+                                "value": {
+                                    "type": "string"
+                                }
+                            },
+                            "required": [
+                                "element",
+                                "value"
+                            ]
+                        }
+                    }
+                },
+                "required": [
+                    "app",
+                    "reference",
+                    "steps"
+                ]
+            },
+            "annotations": {
+                "destructiveHint": false
+            },
+            "audience": "computer"
+        },
+        {
             "name": "computer_state",
-            "description": "Reads the accessibility tree of an app's key window, with a picture of it.",
+            "description": "Reads a window tree and screenshot.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
                     "app": {
                         "type": "string",
-                        "description": "Name, bundle id or pid"
+                        "description": "Name, bundle ID or PID"
                     },
                     "find": {
                         "type": "string"
                     },
                     "within": {
                         "type": "integer",
-                        "description": "An element of the last state to read inside"
+                        "description": "Subtree root"
                     },
                     "wait": {
                         "type": "integer",
-                        "description": "Seconds to hold for the person"
+                        "description": "Seconds to wait for user"
                     },
                     "max_depth": {
                         "type": "integer"
@@ -1068,7 +1111,7 @@
                     },
                     "front": {
                         "type": "boolean",
-                        "description": "Real pointer and keyboard; interrupts the person, so ask first"
+                        "description": "Interrupts user input. Ask first"
                     }
                 },
                 "required": [
@@ -1082,13 +1125,13 @@
         },
         {
             "name": "computer_wait",
-            "description": "Waits until a text appears or goes, or an element has a value.",
+            "description": "Waits for text, its removal or a value.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
                     "app": {
                         "type": "string",
-                        "description": "Name, bundle id or pid"
+                        "description": "Name, bundle ID or PID"
                     },
                     "text": {
                         "type": "string"
@@ -1118,7 +1161,7 @@
                     },
                     "wait": {
                         "type": "integer",
-                        "description": "Seconds to hold for the person"
+                        "description": "Seconds to wait for user"
                     },
                     "max_depth": {
                         "type": "integer"
@@ -1134,7 +1177,7 @@
                     },
                     "front": {
                         "type": "boolean",
-                        "description": "Real pointer and keyboard; interrupts the person, so ask first"
+                        "description": "Interrupts user input. Ask first"
                     }
                 },
                 "required": [
@@ -3438,13 +3481,17 @@
         },
         {
             "name": "task_list",
-            "description": "Lists the open tasks you gave and the one you were given.",
+            "description": "Lists the open tasks you gave and the one you were given, or reads one whole with its result.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
                     "all": {
                         "type": "boolean",
                         "description": "Also settled tasks"
+                    },
+                    "id": {
+                        "type": "string",
+                        "description": "A task to read with its whole result"
                     }
                 }
             },

@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
-import type { LaunchesDocument } from '@ruimte/contracts';
+import type { LaunchApproval, LaunchesDocument } from '@ruimte/contracts';
 import { act } from 'react';
+import { startLaunchApprovalWatch } from '@/launches/approval-watch';
+import { useLaunchApprovals } from '@/state/launch-approvals';
 import { useUi } from '@/state/ui';
 import { clickOn, mount, until, type Mounted } from '../../testing/dom';
 import { buttonWithText, everything } from '../../testing/dom-helpers';
@@ -12,7 +14,18 @@ const MAIN = emptyCanvas();
 const PROJECT_ID = 'project-atlas';
 const WEB = 'dev.harbor:compose:web';
 const SOURCE = { extension: 'dev.harbor', id: 'compose', title: 'Harbor' };
-const HELD = { launchId: WEB, command: "sh -c 'bun run dev'", cwd: '/work/atlas', env: { HARBOR_SERVICE: 'web' }, source: SOURCE };
+const HELD = { launchId: WEB, name: 'web', command: "sh -c 'bun run dev'", cwd: '/work/atlas', env: { HARBOR_SERVICE: 'web' }, source: SOURCE };
+const CARD: LaunchApproval = {
+    requestId: 'card-1',
+    projectId: PROJECT_ID,
+    launchId: WEB,
+    name: 'web',
+    held: [HELD],
+    restart: false,
+    changed: false,
+    createdAt: 1,
+    expiresAt: 2
+};
 const DOCUMENT: LaunchesDocument = {
     rev: 1,
     launches: [{ id: 'tests', name: 'Tests', kind: 'task', command: 'bun test', shared: false }],
@@ -26,25 +39,33 @@ const DOCUMENT: LaunchesDocument = {
 let machine: FakeMachine;
 let workspace: FakeWorkspace;
 let page: Mounted;
-let approved: boolean;
+let stopWatch: () => void;
 
 beforeEach(async () => {
     machine = new FakeMachine();
-    approved = false;
     machine.answer('launches.read', () => DOCUMENT);
-    machine.answer('launches.approveSource', () => {
-        approved = true;
+    machine.answer('launches.approveSource', () => ({}));
+    machine.answer('launch.start', () => {
+        machine.emit('launch.approvals', { approvals: [CARD] });
 
-        return {};
+        return { outcome: 'held' as const, held: [HELD], requestId: CARD.requestId };
     });
-    machine.answer('launch.start', () => (approved ? { outcome: 'started' as const } : { outcome: 'held' as const, held: [HELD] }));
+    machine.answer('launch.approve', () => {
+        machine.emit('launch.approvals', { approvals: [] });
+
+        return { accepted: true, start: { outcome: 'started' as const } };
+    });
     workspace = await openFakeWorkspace(machine, { views: [MAIN] }, { activeViewId: MAIN.id, views: {} });
     page = mount();
     await page.renderApp();
+    // The client's boot starts this watch beside every other; the harness renders the window alone.
+    stopWatch = startLaunchApprovalWatch();
     await act(async () => useUi.getState().setPanel({ open: true, kind: 'launches' }));
 });
 
 afterEach(async () => {
+    stopWatch();
+    await act(async () => useLaunchApprovals.getState().forget('fake-machine'));
     await act(async () => useUi.getState().setPanel({ open: false, kind: 'launches' }));
     await page.unmount();
     workspace.close();
@@ -67,24 +88,27 @@ describe('the launches an extension lists', () => {
         expect(document.querySelector('[aria-label="Launch web"]')).not.toBeNull();
     });
 
-    test('ask a person before the first start, who approves everything of the source at once', async () => {
+    test('ask a person before the first start, who approves the card first and then everything of the source', async () => {
         await until(() => document.querySelector('button[aria-label="Launches"]') !== null);
         await openMenu();
         await clickOn(document.querySelector('[aria-label="Launch web"]'));
-        await until(() => everything().includes('Run a command from Harbor?'));
+        await until(() => everything().includes('Run web on this machine?'));
 
         expect(everything()).toContain("sh -c 'bun run dev'");
         expect(everything()).toContain('HARBOR_SERVICE=');
-        expect(everything()).toContain('asks again when that file changes');
+        expect(everything()).toContain('Harbor read this from a file in the project. It asks again when that file changes.');
 
         await clickOn(buttonWithText('Approve all from Harbor'));
-        await until(() => machine.requests('launch.start').length === 2);
+        await until(() => machine.requests('launches.approveSource').length === 1);
 
-        expect(machine.requests('launches.approveSource')).toEqual([{ projectId: PROJECT_ID, extension: 'dev.harbor', source: 'compose' }]);
-        expect(machine.requests('launch.start')).toEqual([
-            { projectId: PROJECT_ID, launchId: WEB },
-            { projectId: PROJECT_ID, launchId: WEB, replace: false }
+        const answers = machine.sent.filter(({ type }) => type === 'launch.approve' || type === 'launches.approveSource');
+
+        // The card first, since the machine holds that yes to the command the person read.
+        expect(answers.map(({ type, payload }) => [type, payload])).toEqual([
+            ['launch.approve', { requestId: CARD.requestId }],
+            ['launches.approveSource', { projectId: PROJECT_ID, extension: 'dev.harbor', source: 'compose' }]
         ]);
+        expect(machine.requests('launch.start')).toEqual([{ projectId: PROJECT_ID, launchId: WEB }]);
     });
 
     test('say where they come from above their output', async () => {

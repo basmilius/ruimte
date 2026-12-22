@@ -14,7 +14,7 @@ import { deviceTargetOf, matchLaunchDevice, type DeviceTarget } from '@/launches
 import { LaunchMenu } from '@/launches/LaunchChip';
 import { LaunchButtons, LaunchStatusIcon } from '@/launches/LaunchControls';
 import { chosenLaunch, launchSourceOf, othersOf, outputOf, shortAddress, shownLaunches, type LaunchView } from '@/launches/model';
-import { useAddressReachable, useLaunches, useProjectLaunches } from '@/launches/state';
+import { useAddressReachable, useLaunches, useLaunchMenuOpen, useProjectLaunches } from '@/launches/state';
 import { basenameOf } from '@/paths/file-path';
 import { useEndpointId } from '@/state/current-endpoint';
 import { useSettings } from '@/state/settings';
@@ -100,10 +100,11 @@ function LaunchPicker({ view }: { view: LaunchView }) {
     const { repos } = useProjectRepos(folder);
     const others = othersOf(views, view.launch);
     const detail = pickerDetail(view, now, t);
+    const menu = useLaunchMenuOpen();
 
     return (
         <PanelHeaderSlot>
-            <Menu.Root>
+            <Menu.Root {...menu}>
                 <Menu.Trigger
                     aria-label={t('menu.open')}
                     className="flex h-7 min-w-0 items-center gap-1.5 rounded-md pr-1.5 pl-2 text-left text-xs hover:bg-surface-hover data-[popup-open]:bg-surface-active"

@@ -308,6 +308,38 @@ describe('loading extensions', () => {
         }
     });
 
+    test('loads a dev link after one the shell refuses', async () => {
+        const entry = writeExtension(
+            'acme.devnext',
+            "globalThis.__ruimteExtension.for('acme.devnext').client.defineCommand({ id: 'hello', title: 'Hello', run: () => undefined });\n"
+        );
+
+        installDesktop({
+            extensions: {
+                list: async () => installed,
+                link: async (devFolder: string) => {
+                    if (devFolder === 'refused') {
+                        throw new Error('unknown permission');
+                    }
+
+                    installed = [{ ...entry, dev: true }];
+                }
+            } as never
+        });
+
+        try {
+            await followDevLinks([
+                { manifest: { ...entry.manifest, id: 'acme.refused' }, enabled: true, hash: 'dev-1', devFolder: 'refused', revision: 1 } as ExtensionInfo,
+                { manifest: entry.manifest, enabled: true, hash: 'dev-1', devFolder: folder, revision: 1 } as ExtensionInfo
+            ]);
+
+            expect(hasCommand('acme.devnext')).toBe(true);
+            expect(useInstalledExtensions.getState().failures['acme.refused']).toBe('unknown permission');
+        } finally {
+            installDesktop({ extensions: { list: async () => installed } as never });
+        }
+    });
+
     test('loads the others while one waits on a top-level await that never ends', async () => {
         installed = [
             writeExtension('acme.stuck', 'await new Promise(() => undefined);\n'),

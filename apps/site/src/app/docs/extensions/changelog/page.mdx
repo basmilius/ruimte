@@ -6,129 +6,158 @@ export const metadata = { title: 'Changes to the API' };
 
 API version `1` is a preview. It goes to a small group of invited developers first, and it can still change before Ruimte offers extensions to everyone. Every change lands on this page, newest first, with what an extension has to do about it. Each heading starts with the minor that brought it.
 
-## 1.0, preview, shapes and names you can predict (December 2026)
+## 1.0, preview, the same calls on both sides, and a Result for each (December 2026)
 
-- Every permission of a provider point is named after the point: `terminalProfiles.provide`, `launchSources.provide`, `problemSources.provide`, `machineSources.provide`, `notificationChannels.provide`, `uiSources.provide`, `agentProviders.provide` and `editorDecorations.provide` take the place of `terminals.provide`, `launches.provide`, `problems.provide`, `machines.provide`, `notifications.provide`, `ui.provide`, `agents.provide` and `editor.provide`. Rename them in your manifest; a manifest that asks for an earlier name is refused with the one to ask for.
-- What an agent is doing takes `agents.status` everywhere. A `ChatSummary` of `chats.list` and `useChat` has its `status` only with `agents.status`, on both sides. In the server part, `chat.status` and `session.status` need `agents.status` in place of `chats.read` and `terminals.read`, and `chat.status` says `{ chat, status }` in place of `{ chat }`, where `chat` is a ref. Ask for `agents.status` where you read a status, read `status` beside `chat` in a listener of `chat.status`, and give `fire('chat.status', ...)` in a test server the same shape.
-- `browser.navigate`, `back`, `forward` and `reload` answer `{ node }`, the node they drove, in place of the state of the page. Read where the page stands with `browser.inspect`, which needs `browser.read`.
-- The members of a group in `launches.list` are refs, `{ id }`, as `launches.create` and `launches.edit` take them. `artifacts.read` takes `version` as a ref, `{ id }`, and `database.query` takes the connection as a ref, such as one `database.connections` answers. Read `member.id`, and hand over `{ id }` where you handed an id; in a test host, an answer under `database.query` gets the ref.
-- `storage.computer.get`, `set` and `delete` answer a promise of a `Result`, as every store does, where they answered the `Result` at once. The client has `storage.machine` and `storage.project` beside it, for the `machine` and `project` scopes of `useStorage` outside a component. Await each call of `storage.computer`.
-- `host.pickFolder` answers a `Result`, as `host.pickFile` does: the path, null when the person closed the picker, or `unsupported` in a browser, where it answered null before. Read `.value` of what it answers.
-- A render answers `{ data, mime }` in place of `{ bytes, mime }`, so it spreads into `host.saveFile({ ...rendered, name })`. Read `data` where you read `bytes`.
-- In the test host, `answers.saveFile` is the name the person saves under, and `saved` holds `{ name, mime, data }`, with `data` as the extension handed it, in place of `{ name, mime, path, bytes }`.
-- Every `extensions` of the API is written without the dot, such as `md`: `files.find` on both sides and `host.pickFile` take them so now, as `defineLanguage`, `defineFileViewer`, `defineDiffViewer` and `defineFileIcon` did, and each of them throws for one written with the dot. Drop the dot from what you hand `files.find` and `host.pickFile`.
-- `@ruimte/extension/charts` and `@ruimte/extension/agents-ui` are proposed parts. Name `charts` or `agentsUi` under `proposed` in the manifest to import one; `ruimte extension pack` and a test refuse an import without it, and an installed extension that names one does not load.
-- `serverEvents<Events>()` in the client has `on` beside `useEvent`, for code outside a component, and the server part has `serverEvents<Events>()` too, whose `emit` checks the name and the payload without a type on every call. `emit<Events>` and `onServerEvent` stay.
-- `useServerEvent`, `onServerEvent` and `reloadOn` hear the server part the calls of `useServer` and `getServer` reach. In the app without a machine of its own, that is the quiet machine that runs your server part, where they heard the machine in front before. Nothing changes for an extension.
+This is the shape API 1 is meant to keep. An extension from an earlier preview has to be rebuilt for it, and the last heading of this change lists what to go through.
 
-## 1.0, preview, the project folder on every path (December 2026)
+### The version
 
-- Nothing in `.git` or `.ruimte` is read any more, in the client and the server part: `readText`, `readBytes`, `list`, `watch`, `open`, `canvas.createFile` and a rendered document's images answer `refused` for a path there, also through a symlink that leads there. A write was refused there already, and now also through a folder in the project that leads into `.ruimte`.
-- `canvas.createFile` holds its path to the project folder as `files.open` does, and answers `outside-project` for one outside it, also through a symlink. The node keeps the path relative to the project folder.
-- A file viewer gets the text of its own read on the machine, so `text` is null for a file outside the project folder or in `.git` or `.ruimte`, also on a refresh.
-- `files.watch` in the client answers once the machine follows the path, and a failure as its `Result`, where it answered a stop function at once before. It follows a file through its folder, as the server part does, so a save that replaces the file is heard.
-- `files.open` answers `not-found` for a path that is not there and `refused` for a folder, without reading the file.
-- `git.status`, `git.diff` and `git.log` hold `repository` to the project folder past every symlink. On a machine of an earlier release they answer `unavailable`, and so do `readText`, `files.open`, `files.watch` and `canvas.createFile` there.
-- `files.find` reads only `folder`, `globs`, `extensions` and `limit` of its options, in the client and the server part.
-- An extension that read a file under `.git` or `.ruimte` reads it no more; `git.*` answers what it needs of a repository. One that awaited nothing of `files.watch` awaits it now to know the watch exists. Code that placed a file node outside the project, or relied on a viewer getting such a file's text, stops doing so.
+- `api` in the manifest is a major and a minor, such as `"1.0"`. An extension installs and loads when its major is Ruimte's and its minor is at most Ruimte's, so an older Ruimte refuses one that needs a newer call, with a reason. A bare `1` no longer installs, links or loads. See [The API version](/docs/extensions/manifest#the-api-version).
 
-## 1.0, preview, one rule for a stopped call and a call past its bound (December 2026)
+### Results
 
-- Every call that takes a `signal` answers `cancelled` once the signal stops it, before or while it runs. `agents.run`, on both sides, answers `{ ok: false, error: { code: 'cancelled' } }` where it rejected with the signal's reason. `agents.stream` ends with `cancelled` as its last piece, where it ended without a word.
-- `files.writeBytes` in `server/` answers `limit` for more than 8 MB, as the client does, where it threw a `TypeError`. The test server answers `limit` for such a write too, where it wrote it.
-- `canvas.update` in `server/` answers `limit` for `data` of more than 256 KB as JSON, in Ruimte and in the test server.
-- `@page` and `@font-face` in the `css` of a render apply, where they were dropped.
-- `host.pickFile` answers `refused` when it does not follow a click or key press, where it never answered, and null when the person closes the picker in a page that tells no `cancel`.
-- An extension that caught the rejection of `agents.run` reads the error of its `Result` instead. One that reads `agents.stream` to its end and shows every failed piece skips `cancelled` when it stopped the stream itself.
+- Every call that can fail for a reason outside your code answers a `Result`. New to that are `storage`, `secrets` and `projectSettings` on both sides, and `host.copy` with plain text, `host.pickFolder` and `files.open` in `client/`.
+- `unwrap` gives the value of a `Result`, or throws its error with the `code` on it. Use it where a failure ends the work, such as in the `run` of an action.
+- `cancelled` is a new error code: the `signal` you passed stopped the call. `agents.run` on both sides and `host.render` take a `signal` now. `agents.stream` ends with `cancelled` as its last piece, where it ended without a word.
 
-## 1.0, preview, the API version and machines of an earlier release (December 2026)
+### Refs
 
-- A manifest whose `api` is a bare number, such as `1`, no longer installs, links or loads. It was built for an earlier preview, and its row in Settings says to rebuild it for `"1.0"`.
-- On a machine of 0.32.0-beta.13, `browser.screenshot` and `devices.screenshot` answer `unsupported`, since that machine sends no picture.
-- An extension sets `"api": "1.0"` and builds again. Nothing else changes.
+- A chat, node, view, launch, routine or piece of Output goes by a ref, `{ id }`, in every call, answer and event. `chats.read(chat)`, `useChat(chat)`, `useNode(node)` and `<Chat chat={chat} />` take the ref `agents.start` answers. The machine actions take `{ launch: { id } }`, `{ routine: { id } }` and `{ artifact: { id } }`.
+- An event names what it is about by a ref: `node.removed`, `agent.status` and `session.status` tell `node`, `view.changed` tells `view` or null, `chat.turnFinished`, `chat.status` and `chat.event` tell `chat`, and `launch.status` tells `launch`.
+- `useProject` answers the `folder` too, null for Chats. `useActiveView` answers null while no view is open.
+- `run` of `defineAgentTool` gets `{ caller, project }`: `caller` is the agent's node as a ref, and `project` the project it works in, with its `id`, `name` and `folder`.
+- `browser.navigate`, `back`, `forward` and `reload` answer `{ node }`. Read where the page stands with `browser.inspect`.
+- `browser.screenshot` and `devices.screenshot` answer the picture as `png`, its bytes, in place of a `path` no call could read. On a machine of 0.32.0-beta.13 they answer `unavailable`.
 
-## 1.0, preview, the server part on the canvas, chats since a seq and typed events (December 2026)
+### Storage
 
-- `canvas.nodes` and `canvas.update` in `server/` read and change the nodes of your own types in a project, also with no window open. `update` needs `canvas.write`. See [Your nodes without a window](/docs/extensions/server#your-nodes-without-a-window).
-- `chat.event` in `server/` says what changed: `{ chat, seq, change, item }` in place of `{ chat }`. `change` is `item`, `text`, `info` or `reset`, and `item` is the id of the item that changed.
-- `chats.read` takes `{ since }` and answers `{ text, seq, whole }` in place of the text, on both sides. With `since` it reads only the items that came or changed after that seq.
-- `agents.run` takes a `signal` on both sides. Once it aborts, the CLI stops and the call rejects with the signal's reason.
-- `emit<Events>` in `server/` checks the name and the payload against a type of your own, and `serverEvents<Events>()` in `client/` hears them typed. `useServer<Api, Events>({ reloadOn })` asks the server part again for what `.use()` kept once one of those events comes.
-- `onDispose` runs once Ruimte lets go of your extension, in `client/` and in `server/`.
-- In the test server, `nodes` holds the nodes `canvas.nodes` reads and `dispose()` runs `onDispose`; the answer under `chats.read` gets `(chat, { since })` and answers a thread. The test host has `dispose()` too.
-- An extension that calls `chats.read` reads `.value.text` instead of `.value`, and a test server's answer under `chats.read` answers `{ text, seq, whole }`. One that calls `useServerEvent` and then `.reload()` on what it read can hand `reloadOn` to `useServer` instead.
+- `storage` names where a value lives: `storage.computer`, `storage.machine` and `storage.project` in `client/`, and `storage.machine` in `server/`. Every call answers a promise of a `Result`. `useStorage` takes its scope every time, as in `useStorage('count', 0, 'computer')`.
+- `secrets.delete` forgets a secret. `host.prompt` takes `masked: true` for a key or a password.
 
-## 1.0, preview, bytes, versions, find and changed paths (December 2026)
+### Files
 
-- `files.readBytes` and `files.writeBytes` read and write a file that is no text, in the client and the server part, with `files.read` and `files.write`. One call carries at most 8 MB.
-- `files.write` is in the server part too. A write makes a file that is not there with its folders, and never writes in `.git` or `.ruimte`.
-- `readText` and `readBytes` take `{ version: true }` and answer the version beside the contents. `write` and `writeBytes` take `{ version }` and answer `changed`, a new error code, when the file is no longer that version. Every write answers the version it wrote, where the client's `write` answered nothing before.
-- `files.find` lists the files of the project by `folder`, `extensions` and `globs`, up to a `limit`, with `files.read`.
-- The listener of `files.watch` gets `{ paths }`: what changed, relative to the project folder, or `null` when Ruimte could not name it all.
-- `readText` answers `limit` for more than 2 MB of text, where it answered `refused` before.
-- In the test host, `files.readBytes`, `files.writeBytes` and `files.find` go under `answers`, and an answer of `files.write` may name the version it wrote. In the test server, `files` takes bytes too, and `writeFile(path, contents)` takes bytes or text.
-- A listener of `files.watch` that takes no argument, and code that ignores what `write` answers, need no change. On a machine of an earlier release, the client's `write`, `readBytes`, `writeBytes`, `find` and a read with a version answer `unavailable`. Code that compares an error code against a full list adds `changed`.
+- `files` is the same in `client/` and `server/`, where the server part could only read text, list and watch. `write` writes text over what is there, and `writeBytes` makes only a new file unless you pass `replace` or `version`.
+- `readText` and `readBytes` take `{ version: true }` and answer the version beside the contents. Every write answers the version it wrote, and one that names a `version` answers `conflict` when the file is no longer that version.
+- `files.find` lists the files a person keeps, by `folder`, `extensions` and `globs`.
+- `files.watch` answers a promise, and its listener gets `{ paths }`: what changed, or null when Ruimte could not name it all.
+- Nothing in `.git` or `.ruimte` is read, listed, followed or opened, also through a symlink. `files.open`, `canvas.createFile` and `git.*` hold their path to the project folder past every symlink, and a file viewer gets `text: null` for a file outside it. A render and `FileDocument` keep the same rules for every file and picture they draw.
+- A path may step up with `..` as long as it stays in the project, so a document in `docs` that shows `../assets/logo.png` renders with its picture.
+- `readText` answers `limit` for more than 2 MB of text, where it answered `refused`.
 
-## 1.0, preview, saving, copying, rendering and screenshots answer a Result (December 2026)
+### Permissions
 
-- `host.saveFile` answers a `Result`, so a failed write is an error rather than a rejection. Its option `bytes` is called `data`. The answer holds the name the person gave the file and `finished`, which is false for a download in a browser that only started; `path` is gone. Rename `bytes` to `data`, and read `.value` of the answer.
-- `host.pickFile` answers a `Result` and takes `maxBytes`, 32 MB by default. A larger file answers `limit`. Read `.value` of the answer.
-- `host.copyRich` is gone: `host.copy` takes a string or `{ text, html, png }`, and answers a `Result`. Call `host.copy` where you called `host.copyRich`.
-- `render.file` and `render.component` answer `{ bytes, mime }` instead of the bytes alone. Read `.value.bytes`. A file `render.file` has no document view of, and a render in a browser, answer `unsupported` instead of `unavailable`. `render.file` reads the images of the document from the project alone, past any symlink. `css` reaches only what the render draws, and the page size and orientation set how wide it draws.
-- `render.component` takes `props`, handed to the component as a copy it cannot change, and both calls take a `signal` that stops them with `cancelled`.
-- A render waits for components that call the new hook `useRenderReady` until they call `ready()`, and answers an error, never a PDF of it, for a component that throws or an image that does not load.
-- `ExtensionErrorCode` gains `unsupported` and `cancelled`.
-- `browser.screenshot` and `devices.screenshot` answer the picture as `png`, its bytes, instead of `path`, a file on the machine no call could read. Read `png`.
-- In the test host, `copied` lists every `host.copy`, a string or an object, and `copiedRich` is gone. A `render.file` or `render.component` without an answer is `unsupported`, and an answer under `machine.run` for a screenshot gives `png` as bytes.
+- What an agent is doing takes `agents.status` everywhere: the `agent` of a node, the `status` of a chat, and the events `agent.status`, `chat.status` and `session.status`.
+- `useChat` and the event `chat.turnFinished` need `chats.read`.
+- `browser.read` and `devices.read` are new, for the calls that only look. `browser.control` and `devices.control` keep the ones that drive.
+- `terminals.control` takes the place of `terminals.write`, and `terminals.open` needs it instead of `canvas.write`.
+- A permission to supply something is named after what it supplies: `terminalProfiles.provide`, `launchSources.provide`, `problemSources.provide`, `machineSources.provide`, `notificationChannels.provide`, `uiSources.provide`, `agentProviders.provide`, `editorDecorations.provide`, `slashCommands.provide`, `projectSettings.provide` and `languageServers.provide`. A manifest that asks for an earlier name is refused, with the name to ask for.
 
-## 1.0, preview, names and shapes you can predict (December 2026)
+### The server part
 
-- `storage` names where a value lives. In `client/` it is `storage.computer`, and in `server/` it is `storage.machine`, with the same calls as before. `useStorage` takes its scope every time, so `useStorage('count', 0)` is `useStorage('count', 0, 'computer')`.
-- A chat, node, launch, routine or piece of Output goes by a ref, `{ id }`, everywhere. `chats.read(chat)`, `chats.send(chat, text)`, `useChat(chat)`, `useNode(node)` and `<Chat chat={chat} />` take the ref `agents.start` answers, and `chats.inspect({ chat })` takes it too. The machine actions take `{ launch: { id } }`, `{ routine: { id } }` and `{ artifact: { id } }`, and `members` of a group launch is a list of refs, each with the id `launches.list` answers.
-- Every event names what it is about by a ref, in the client and in `server/`. `node.removed` tells `node`, `view.changed` tells `view` or null, `agent.status` tells `node`, `chat.turnFinished` and `chat.event` tell `chat`, `session.status` tells `node`, and `launch.status` tells `launch` as a ref. `project.opened` in the client tells `project` with its `id`, `name` and `folder`, the same payload as in `server/`.
-- Every write of `canvas` answers a promise, as `canvas.remove` did, so a write can go through the machine later. So do `views.createCanvas`, `views.rename` and `files.watch` of `client/`. `select` and `reveal` stay as they are.
-- `defineLanguageServer` in `server/` is `languageServers.add`, with the same server and answer. It is a call and no define, since it answers whether the machine took the server, and the server stays in Settings when `server/` stops.
-- `onServerEvent` in `client/` hears what `server/` says outside a component, as `useServerEvent` does inside one, and answers how to stop.
-- In the test host, `chats.send` and `chats.read` under `answers` get the ref. In the test server, `asked` names `languageServers.add` and `languageServers` lists what it added.
-- An extension renames `storage` to `storage.computer` or `storage.machine`, gives `useStorage` its scope, hands refs where it handed ids, reads the ref of an event where it read an id, and awaits each `canvas` write, `views.createCanvas`, `views.rename` and `files.watch` of `client/`. One that added a language server calls `languageServers.add`.
+- `canvas.nodes` and `canvas.update` read and change the nodes of your own types, also with no window open. See [Your nodes without a window](/docs/extensions/server#your-nodes-without-a-window).
+- `chat.event` says what changed, as `{ chat, seq, change, item }`. `chats.read` takes `{ since }` and answers `{ text, seq, whole }` on both sides.
+- `serverEvents<Events>()` types what `server/` says on both sides, `onServerEvent` hears it outside a component, and `useServer({ reloadOn })` asks again once one of those events comes.
+- `onDispose` runs once Ruimte lets go of your extension, on both sides.
+- `defineLanguageServer` is `languageServers.add`. `defineReference` and `defineSlashCommand` are in `server/` alone.
 
-## 1.0, preview, one error model, and signing in (December 2026)
+### What an installed extension can use
 
-- Every call that can fail for a reason outside your code answers a `Result` now. In `server/`, `storage.get`, `storage.set`, `storage.delete`, `secrets.get`, `secrets.set` and `projectSettings.get` answer one instead of a promise that rejects. In `client/`, `storage.get` answers one too, as `set` and `delete` already did.
-- `unwrap` in `client/` and `server/` gives the value of a `Result`, or throws its error with the `code` on it. Use it where a failure ends the work, such as in the `run` of an action or a method of `defineServer`.
-- `secrets.delete` forgets a secret, so `get` answers `undefined` again.
-- `host.prompt` takes `masked: true` for a key or a password, and the field hides what the person types.
-- An extension that reads `storage`, `secrets` or `projectSettings` in `server/`, or `storage.get` in `client/`, reads the value from the `Result`: `unwrap(await secrets.get('token'))`, or check `ok` first. One that disconnects by storing an empty secret calls `secrets.delete` instead.
+- `problemSources`, `references`, `slashCommands` and `projectSettings` are no longer proposed parts. A manifest that still names them under `proposed` keeps working.
+- `viewAccessory`, `canvasFloors`, `charts` and `agentsUi` are proposed parts now, since each may still change.
+- `@ruimte/extension/ui` lists the components it has, the ones in [the reference](/docs/extensions/reference/ui). `format` of `useLocale` is `LocaleFormat`, with what it promises.
+- A person can approve every launch of your source at once, on the card that asks for the first one.
 
-## 1.0, preview, permissions that mean the same everywhere (December 2026)
+### Tests
 
-- A node's `agent` (its status, account, folder, branch and worktree) needs `agents.status` now, wherever a node reaches you: `useNode`, `useNodes`, `useSelection`, the context of a slot, an action's `run`, a menu's items, a widget and an event. Without it the node comes without `agent`.
-- `useChat` needs `chats.read`. Following the event `agent.status` needs `agents.status`, and `chat.turnFinished` needs `chats.read`; without it `onEvent` and `useEvent` hear nothing of it.
-- `browser.read` and `devices.read` are new. `browser.inspect` and `browser.screenshot` need `browser.read`, and `devices.list`, `devices.inspect` and `devices.screenshot` need `devices.read`. `browser.control` and `devices.control` keep the calls that drive.
-- `terminals.control` takes the place of `terminals.write`, and `terminals.open` needs it instead of `canvas.write`, also from `server/`.
-- `languageServers.provide` takes the place of `languages.provide` for `defineLanguageServer`. `languages.provide` keeps `defineLanguage`.
-- `commands.provide` is `slashCommands.provide`, and `projects.provide` is `projectSettings.provide`.
-- The earlier names `agents.tools` and `languages.servers` no longer work. A manifest that asks for any earlier name is refused, with a message that names the new one.
-- `files.open` opens only a file in the project folder, and answers a promise of a `Result`: `outside-project` for any other path, also one a symlink in the project leads out of.
-- An extension that reads `agent` of a node, `useChat` or one of those two events adds the permission to its manifest. One that asks for a renamed permission asks for the new name, and one that opens a terminal asks for `terminals.control` instead of `canvas.write` and `terminals.write`. One that only reads a browser or a device can move from `browser.control` or `devices.control` to the read permission. One that reads what `files.open` answers awaits it.
+- `createTestHost` takes `provenance: 'installed'`, as `createTestServer` does, and rejects an extension that uses a proposed part.
+- `files` of the test server takes bytes, `nodes` holds what `canvas.nodes` reads, and both hosts have `dispose()`.
+- An answer under `chats.read` gets the ref and answers `{ text, seq, whole }`. One for a screenshot gives `png`.
 
-## 1.0, preview, a minor for the API, and what API 1 promises (December 2026)
+### What to change
 
-- `api` in the manifest takes a minor, such as `"1.0"`. An extension installs and loads when its major is Ruimte's and its minor is at most Ruimte's, so one that needs a newer call says so and an older Ruimte refuses it with a reason, instead of loading it without that call. A bare `1` reads as `"1.0"`. See [The API version](/docs/extensions/manifest#the-api-version).
-- `problemSources`, `references`, `slashCommands` and `projectSettings` are no longer proposed parts, so an installed extension can use them. A manifest that still names them under `proposed` keeps working.
-- `defineReference` and `defineSlashCommand` of `client/` are gone. Use the ones of `server/`, with `references.provide` and `slashCommands.provide` and their ids and names under `provides`.
-- `createTestHost` takes `provenance: 'installed'`, as `createTestServer` does, and rejects an extension that uses a proposed part with what a person reads in Settings.
-- `@ruimte/extension/ui` lists the components it has instead of handing on all of ADE CORE. They are the ones in [the reference](/docs/extensions/reference/ui). `@ruimte/extension/charts` and `@ruimte/extension/agents-ui` promise nothing between releases.
-- `format` of `useLocale` is `LocaleFormat`, with the numbers, dates and spans of time it promises.
-- The `viewAccessory` slot and the `data-canvas-floor` marks under a canvas overlay are proposed parts, `viewAccessory` and `canvasFloors`, since each serves one extension Ruimte ships and may change.
-- An extension sets `"api": "1.0"`. One with `defineReference` or `defineSlashCommand` in `client/` moves them to `server/`. One that imports a component `ui` no longer lists bundles that component itself or uses another. One that called a function of `format` that `LocaleFormat` does not list formats that value itself. One with a surface in `viewAccessory` names `viewAccessory` under `proposed`, and one that reads `data-canvas-floor` names `canvasFloors`; neither installs from a pack any more.
+1. Set `"api": "1.0"` and rename the permissions the refusal names. Add `agents.status`, `chats.read`, `browser.read` or `devices.read` where you read those.
+2. Build against the new types and follow the errors: a ref where you handed an id, `.value` or `unwrap` where you read an answer, a scope for `storage` and `useStorage`, and `await` for every write of `canvas`, `views.createCanvas`, `views.rename`, `files.watch` and `files.open`.
+3. In `defineAgentTool`, read `caller.id` where you read `caller`.
 
-## 1.0, preview, save, copy and render to PDF (December 2026)
+## 1.0, preview, an export menu, a progress toast and a saved file shown (December 2026)
 
-- `host.saveFile` saves bytes where the person picks, through the app's save dialog or a download in a browser. `host.pickFile` answers a file the person picks, by its name and bytes. Neither needs a permission.
-- `host.copyRich` puts text, HTML and a PNG on the clipboard as one item. `host.copy` stays as it is.
-- `render.file` draws a markdown file as its node shows it and answers a PDF, with `files.read`. `render.component` does the same for a component of your own. Only the desktop app renders; a browser answers `unavailable`.
-- In the test host, `saveFile`, `pickFile`, `render.file` and `render.component` go under `answers`. `saved` and `copiedRich` list what the extension saved and copied.
+- The `exportMenu` slot is the export menu in the dock of an open drawing or diagram, below Ruimte's own exports. It gets the view as its `target`, and is left out while the view is empty.
+- `host.busy({ title, toast: true }, run)` shows its title in a toast with a spinner, and hands `run` that toast as its second argument. `done(text)` and `fail(text)` turn it into the result.
+- `host.saveFile` takes that toast as `announce` and turns it into "Saved report.pdf" itself, with a button that shows the file in Finder, Explorer or Files.
+- In the test host, `toasts` lists each of these toasts with its outcome.
+- An older Ruimte ignores the slot, `toast` and `announce`, and hands `run` no toast. An extension that also runs there calls `toast?.done()`, and says the result with `host.notify` where there is no toast.
+- An extension needs no change.
+
+## 1.0, preview, fonts inside an SVG (December 2026)
+
+- `host.render` with `format: 'svg'` puts the fonts of the text inside the SVG, so it looks the same outside Ruimte and in an `<img>`. Only what the text uses goes in, about 30 to 65 KB for a font with Latin text. A system font is still only named, and an app that ignores fonts inside an SVG shows another one.
+- A drawing names the interface or editor font the person picked for text set in it, as its PNG does.
+- An extension needs no change.
+
+## 1.0, preview, a file as a document and one side of the theme (December 2026)
+
+- `FileDocument` in `@ruimte/extension/client` draws a file of the project as `host.render` draws a `{ file }`, in a surface or in a component you render. It needs `files.read`.
+- `ThemeScope` in `@ruimte/extension/ui` draws what is inside it in light or dark, whatever the window is in, code blocks and diagrams included.
+- `data-render-pending` is the attribute `host.render` and `host.print` wait on in a component of your own. It worked before; it is now documented under Styling.
+- In a surface, `FileDocument` loads pictures from inside the project only, with your `files.read`. A picture outside the project or on the web shows as a placeholder with its alt text.
+- `host.print` with its dialog open no longer holds up renders of the window, and does not count toward the three a window prints at a time. A second print waits until the dialog closes.
+- `host.print` keeps its dialog open when the window turns to another project. A dialog without an answer for 15 minutes is closed, and the call answers `failed`.
+- `files.readBytes` and `files.writeBytes` answer two new codes: `exists` for a name that is taken and `conflict` for a file that changed meanwhile. Both were `refused`.
+- `useTheme` answers the side of the `ThemeScope` around it, and so the theme a render asked for.
+- In the test host, `FileDocument` draws the text `answers['files.readText']` gives for its path.
+- An extension needs no change.
+
+## 1.0, preview, rendering to HTML and printing (December 2026)
+
+- `host.render(target, { format: 'html' })` answers a self-contained HTML document: fonts and pictures inside it, no scripts, nothing it loads. It works in a browser too. A file, a note and a chat render to HTML; a drawing, a diagram and a canvas answer `unavailable`, since their SVG is what they are.
+- `host.print(target, options)` opens the system's print dialog for the same targets, and answers `refused` when the person closes it without printing. A node or view prints when it renders to PDF: a file, a note or a chat. It prints in the light theme unless you set `theme`. In a browser it answers `unavailable`.
+- In the test host, `answers.render` also answers the HTML document, and `answers.print` answers the print dialog.
+- An extension needs no change.
+
+## 1.0, preview, rendering a canvas, a selection and a chat (December 2026)
+
+- `host.render` takes `{ nodes }`, some nodes of one canvas such as a selection, and renders a canvas view. Either is drawn whole in the order its nodes are stacked, with the lines between them, whatever is in sight or selected. It needs `context.read` and what each node on it needs, and renders to PNG, and to SVG while every node is a drawing, a diagram or a group.
+- A canvas view also draws the text and lines written on it; `{ nodes }` draws the nodes named alone.
+- A note on a canvas lies on its own paper in a PNG of the canvas, as on the canvas.
+- A PNG of a canvas is one pixel per unit of the canvas times `scale`, wider than 8192 units too, within the bounds of a PNG.
+- A node of a canvas that cannot be drawn, such as a PDF, a file outside the project or too large, a chat that cannot be read or a note with a picture on the web, is drawn as its frame with a line that says why, and the rest of the canvas is drawn. A file node draws only its beginning, as much as its frame shows.
+- A chat node or view renders to PDF and PNG with `chats.read` and `files.read`, as its whole thread drawn as the chat draws it: its plans first as lists of their steps, then the messages, each tool call as one line, a question with its answer and a sub-agent as one line with its title. A chat on a canvas shows the end of its thread, as much as its frame holds. A chat node on another machine is read there while Ruimte is connected to it, and answers `unavailable` otherwise, as a chat on a machine from before this release does. A picture in a chat on the web or outside the project is a placeholder with its alt text; in a file or a note it still answers `outside-project`.
+- A PDF of a note lies on its paper, the margins of every page too, as its PNG does.
+- A canvas view used to answer `unavailable`, and now renders. A chat did too.
+- In the test host, a canvas and `nodes` ask the permissions of every node on it before `answers.render` is asked.
+- An extension needs no change.
+
+## 1.0, preview, rendering nodes and views to PNG and SVG (December 2026)
+
+- `host.render` takes `{ node }` and `{ view }`, and `format: 'png'` and `'svg'` beside `'pdf'`. A file or a note renders to PDF and PNG, a drawing or a diagram to PNG and SVG, drawn whole whatever is selected. A node or view needs `context.read`, and a file node or view and a note `files.read` as well; every other kind, and a format this Ruimte does not know, answers `unavailable`.
+- A PNG takes `width` and `scale`, 2 by default, and answers `limit` past 32 megapixels or 16384 pixels on a side. A PNG of a file or a note keeps the node's padding, and a note its paper. A PNG of a drawing or a diagram, and every SVG, renders in a browser too.
+- `page` is for a PDF only, and `width` and `scale` for a PNG only: either one with another format throws.
+- In the test host, `answers.render` gets the node or view as you named it, after the host looked it up and asked its permissions.
+- An extension needs no change.
+
+## 1.0, preview, copying more than text (December 2026)
+
+- `host.copy({ text, html, png })` puts more than one format of one thing on the clipboard as one entry, and answers a `Result`. Ruimte cleans the `html`, and adds its text where you gave no `text`. A picture over 32 megapixels answers `limit`. A window that cannot hold a format answers `unavailable`, and one the browser or system will not let write answers `refused`.
+- `host.copy(text)` takes plain text as before.
+- In the test host, `answers.copy` stands in for the clipboard, and `clipboard` lists each rich copy.
+- An extension needs no change.
+
+## 1.0, preview, rendering to PDF (December 2026)
+
+- `host.render(target, { format: 'pdf' })` draws a file of the project, a component of your own or HTML out of view, and answers the bytes of a PDF. You choose the theme, the page, extra `css` and a `title`. A file needs `files.read`. In a browser it answers `unavailable`.
+- In the test host, `answers.render` stands in for the print.
+- An extension needs no change.
+
+## 1.0, preview, bytes of a project file (December 2026)
+
+- `files.readBytes` reads a file of the project folder as a `Uint8Array`, and `files.writeBytes` writes one, each up to 32 MiB. `writeBytes` makes only a new file unless you pass `replace: true`. They need `files.read` and `files.write`, the permissions you already have for text. A batch can start every write at once. Ruimte writes two at a time and the rest wait their turn.
+- In the test host, the answers `files.readBytes` and `files.writeBytes` stand in for the machine.
+- An extension needs no change.
+
+## 1.0, preview, saving and picking files (December 2026)
+
+- `host.saveFile({ name, bytes, mime })` writes bytes to a file where the person points the save dialog, and `host.pickFile({ extensions })` reads a file the person picks. Both answer a `Result` with `value: null` when the person cancels, take at most 32 MiB, and answer `unavailable` outside the desktop app. Neither needs a permission.
+- In the test host, `answers.saveFile` and `answers.pickFile` answer the dialogs, and `saved` lists what was saved.
 - An extension needs no change.
 
 ## 1.0, preview, hidden chats under Needs you (December 2026)

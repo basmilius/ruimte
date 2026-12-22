@@ -327,8 +327,9 @@ final class BrokerAndLifecycleTests: XCTestCase {
     @MainActor func testParallelAttemptsShareSocketWaitForIceAndRefreshExpiry() throws {
         var sockets: [FakeSignalSocket] = []
         var now = 0.0
+        let scheduler = FakeScheduler()
         let pool = BrokerSockets(
-            now: { now },
+            now: { now }, scheduler: scheduler,
             createSocket: { _ in
                 let socket = FakeSignalSocket()
                 sockets.append(socket)
@@ -360,8 +361,72 @@ final class BrokerAndLifecycleTests: XCTestCase {
         second.leave()
         XCTAssertFalse(sockets[0].closed)
         third.leave()
+        XCTAssertFalse(sockets[0].closed)
+        XCTAssertEqual(scheduler.delays, [BrokerSockets.idleMilliseconds])
+        scheduler.advance()
         XCTAssertTrue(sockets[0].closed)
         XCTAssertEqual(pool.socketCount, 0)
+    }
+
+    @MainActor func testAnIdleBrokerSocketIsUsedAgainUntilItsTimeOrItsSilenceEndsIt() throws {
+        var sockets: [FakeSignalSocket] = []
+        var now = 0.0
+        let scheduler = FakeScheduler()
+        let pool = BrokerSockets(
+            now: { now }, scheduler: scheduler,
+            createSocket: { _ in
+                let socket = FakeSignalSocket()
+                sockets.append(socket)
+                return socket
+            })
+        let key = DeviceKey()
+        var losses = 0
+        func join() throws -> BrokerMembership {
+            try pool.join(
+                url: URL(string: "wss://broker.test")!, signer: key,
+                member: .init(ready: { _ in }, relayed: { _ in }, refused: { _ in }, lost: { _ in losses += 1 }))
+        }
+        func announce(_ socket: FakeSignalSocket) throws {
+            try socket.receive(.object(["type": .string("ready")]))
+            try socket.receive(
+                .object([
+                    "type": .string("ice"), "id": socket.writes.last!["id"]!, "servers": .array([]), "expiresAt": .null,
+                ]))
+        }
+        let envelope = JSONValue.object([
+            "connectionId": .string("connection_1"),
+            "signal": .object(["kind": .string("offer"), "sdp": .string("v=0")]),
+        ])
+        let first = try join()
+        try announce(sockets[0])
+        first.leave()
+
+        // A retry announces nothing, and an answer proves the socket alive.
+        let second = try join()
+        XCTAssertEqual(sockets.count, 1)
+        let relayID = try XCTUnwrap(second.relay(to: DeviceKey().publicKey, envelope: envelope))
+        XCTAssertEqual(scheduler.delays.last, BrokerSockets.reuseAnswerMilliseconds)
+        try sockets[0].receive(.object(["type": .string("delivered"), "id": .string(relayID)]))
+        scheduler.advance()
+        XCTAssertEqual(losses, 0)
+        second.leave()
+
+        // One that says nothing any more is given up.
+        let third = try join()
+        _ = try third.relay(to: DeviceKey().publicKey, envelope: envelope)
+        scheduler.advance()
+        XCTAssertEqual(losses, 1)
+        XCTAssertTrue(sockets[0].closed)
+
+        // The app was suspended, so the timer never ran.
+        let fourth = try join()
+        XCTAssertEqual(sockets.count, 2)
+        try announce(sockets[1])
+        fourth.leave()
+        now = BrokerSockets.idleMilliseconds
+        _ = try join()
+        XCTAssertTrue(sockets[1].closed)
+        XCTAssertEqual(sockets.count, 3)
     }
 
     @MainActor func testExpiredIceAnswerFailsBeforeGathering() throws {
@@ -383,7 +448,8 @@ final class BrokerAndLifecycleTests: XCTestCase {
 
     @MainActor func testCancelledAttemptCannotReceiveIceReadiness() throws {
         let socket = FakeSignalSocket()
-        let pool = BrokerSockets(createSocket: { _ in socket })
+        let scheduler = FakeScheduler()
+        let pool = BrokerSockets(scheduler: scheduler, createSocket: { _ in socket })
         let key = DeviceKey()
         var ready = 0
         let cancelled = try pool.join(
@@ -402,6 +468,7 @@ final class BrokerAndLifecycleTests: XCTestCase {
             ]))
         XCTAssertEqual(ready, 1)
         held.leave()
+        scheduler.advance()
         XCTAssertTrue(socket.closed)
     }
 

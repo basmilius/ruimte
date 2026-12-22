@@ -10,6 +10,7 @@ import {
     EXTENSION_FILE_MAX_BYTES,
     EXTENSION_FIND_DEFAULT_LIMIT,
     EXTENSION_FIND_MAX_LIMIT,
+    EXTENSION_TEXT_MAX_BYTES,
     extensionActionOutputToWire,
     extensionProjectPath,
     nodeDataProblem
@@ -49,8 +50,8 @@ type Result<Value> = PublicServer.Result<Value>;
 type Json = PublicServer.Json;
 type Ask = PublicTesting.TestAsk;
 type Answers = PublicTesting.TestServerAnswers;
-// What `server-api.ts` sends for a write and a find, which the machine reads with `ExtensionFileWritePayloadSchema` and its find twin.
-type FileWriteAsk = { projectId: string; path: string; content: { kind: 'text'; text: string } | { kind: 'bytes'; data: string }; version?: string };
+// What `server-api.ts` sends for a write and a find, which the machine reads with the ask schemas of `extension-host.ts`.
+type FileWriteAsk = { projectId: string; path: string; text?: string; data?: string; replace?: boolean; version?: string };
 type FileFindAsk = { projectId: string } & PublicServer.FindFiles;
 
 const DURATION_UNITS: Readonly<Record<string, number>> = { ms: 1, s: 1000, m: 60_000, h: 3_600_000 };
@@ -304,14 +305,14 @@ class TestMachine {
         }
     }
 
-    async runTool(id: string, input: object, caller: string): Promise<string> {
+    async runTool(id: string, input: object, context: PublicServer.AgentToolContext): Promise<string> {
         if (this.tools.get(id) !== true) {
             const missing = `No tool ${this.id}/${id}. tool_list says what there is`;
 
             throw new Error(this.tools.has(id) ? `${missing}. defineAgentTool needs the permission tools.provide in manifest.json` : missing);
         }
 
-        const answer = await this.core.runTool(id, wire(input), { caller });
+        const answer = await this.core.runTool(id, wire(input), wire(context));
 
         return typeof answer === 'string' ? answer : JSON.stringify(answer);
     }
@@ -503,11 +504,12 @@ class TestMachine {
     }
 
     /* A write of `server/` itself, held to what the machine holds it to. */
-    private writeOwnFile(method: string, { projectId, path, content, version }: FileWriteAsk): Result<unknown> {
-        const contents = content.kind === 'text' ? content.text : new Uint8Array(Buffer.from(content.data, 'base64'));
+    private writeOwnFile(method: string, { projectId, path, text, data = '', replace, version }: FileWriteAsk): Result<unknown> {
+        const contents = text ?? new Uint8Array(Buffer.from(data, 'base64'));
+        const limit = typeof contents === 'string' ? EXTENSION_TEXT_MAX_BYTES : EXTENSION_FILE_MAX_BYTES;
 
-        if ((typeof contents === 'string' ? Buffer.byteLength(contents) : contents.byteLength) > EXTENSION_FILE_MAX_BYTES) {
-            return this.refused(method, { code: 'limit', message: `One write carries at most ${EXTENSION_FILE_MAX_BYTES} bytes` });
+        if (Buffer.byteLength(contents) > limit) {
+            return this.refused(method, { code: 'limit', message: `One write carries at most ${limit} bytes` });
         }
 
         const at = this.fileKey(method, projectId, path);
@@ -521,7 +523,11 @@ class TestMachine {
         }
 
         if (version !== undefined && (!Object.hasOwn(this.files, at.key) || this.versionOf(at.key) !== version)) {
-            return this.refused(method, { code: 'changed', message: 'That file changed since it was read' });
+            return this.refused(method, { code: 'conflict', message: 'That file changed since it was read' });
+        }
+
+        if (text === undefined && replace !== true && version === undefined && Object.hasOwn(this.files, at.key)) {
+            return this.refused(method, { code: 'exists', message: `${path} is already there` });
         }
 
         this.writeFile(at.key, contents);
@@ -1109,7 +1115,10 @@ export async function createTestServer<Api>(options: PublicTesting.TestServerOpt
                 listener();
             }
         },
-        tool: (id) => ({ run: (input = {}, context = {}) => machine.runTool(id, input, context.caller ?? 'test') }),
+        tool: (id) => ({
+            run: (input = {}, context = {}) =>
+                machine.runTool(id, input, { caller: context.caller ?? { id: 'agent-1' }, project: { ...machine.project, ...context.project } })
+        }),
         nodeContext: async (nodeType, data) => wire(await machine.core.readNodeContext(nodeType, wire(data)))
     };
 

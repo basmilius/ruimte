@@ -187,8 +187,8 @@ export class VoiceSession {
                 throw new LiveError('voice-no-key', 'No OpenAI key for Voice is set on this machine');
             }
             const tools = daemonVoiceTools();
-            const { language, voice } = voicePreferencesFor(this.#deps.preferences(), payload);
-            const minting = live.mint(key, { language, voice, tools, sdp: payload.sdp }, signal);
+            const { language, voice, speechEagerness } = voicePreferencesFor(this.#deps.preferences(), payload);
+            const minting = live.mint(key, { language, voice, speechEagerness, tools, sdp: payload.sdp }, signal);
             // A mint that answers once the start ended would stay open at OpenAI, so it is closed again.
             minting.then(
                 (answer) => {
@@ -238,7 +238,7 @@ export class VoiceSession {
                     started: (callId, name) => this.#activity(callId, name, 'running'),
                     asked: (callId, name, question) => this.#activity(callId, name, 'running', confirmationOf(question)),
                     finished: (callId, name, ok, declined) =>
-                        this.#activity(callId, name, ok ? 'completed' : 'failed', undefined, declined === true ? 'Cancelled' : '')
+                        this.#activity(callId, name, ok ? 'completed' : 'failed', undefined, declined === true ? 'Canceled' : '')
                 }
             });
             const executor = this.#executor;
@@ -312,7 +312,7 @@ export class VoiceSession {
         this.#delivery?.report(
             `confirm:${token}`,
             'confirmations',
-            `Ruimte confirmation event. On the phone the user ${approved ? 'confirmed' : 'cancelled'} the action that asked first. Result: ${said}`,
+            `Ruimte confirmation event. On the phone the user ${approved ? 'confirmed' : 'canceled'} the action that asked first. Result: ${said}`,
             'The confirmation event just supplied is the user’s answer from the phone. Tell the user briefly what became of the action. Do not wait for another user message.'
         );
         return true;

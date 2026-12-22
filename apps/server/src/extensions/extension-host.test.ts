@@ -545,12 +545,11 @@ describe('ExtensionHost', () => {
         expect(typed).toEqual([]);
     });
 
-    test('a client reads, writes and finds the files of a project only within the manifest, its bytes as base64', async () => {
+    test('a client reads, writes and finds the text files of a project only within the manifest', async () => {
         const written: unknown[] = [];
         const port = {
             readText: async () => ({ text: 'Hi', version: 'v1' }),
-            readBytes: async () => ({ bytes: new Uint8Array([0, 255]), version: 'v1' }),
-            write: async (...args: unknown[]) => {
+            writeText: async (...args: unknown[]) => {
                 written.push(args);
 
                 return 'v2';
@@ -559,14 +558,14 @@ describe('ExtensionHost', () => {
         } as unknown as ExtensionFilesPort;
         const reads = hostWith({ permissions: { 'files.read': 'Reads' } }, { projectFiles: () => port });
         const writes = hostWith({ permissions: { 'files.write': 'Writes' } }, { projectFiles: () => port });
-        const write = { projectId: 'project-1', path: 'logo.png', content: { kind: 'bytes' as const, data: 'AP8=' }, version: 'v1' };
+        const write = { projectId: 'project-1', path: 'notes.md', text: 'Mine', version: 'v1' };
 
-        expect(await reads.host.readFile('acme.builds', 'project-1', 'logo.png', 'bytes')).toEqual({ kind: 'bytes', data: 'AP8=', version: 'v1' });
+        expect(await reads.host.readFile('acme.builds', 'project-1', 'notes.md')).toEqual({ text: 'Hi', version: 'v1' });
         expect(await reads.host.findFiles('acme.builds', 'project-1', { extensions: ['.ts'] })).toEqual({ paths: ['a.ts'], truncated: false });
         await expect(reads.host.writeFile('acme.builds', write)).rejects.toMatchObject({ code: 'permission-denied' });
-        await expect(writes.host.readFile('acme.builds', 'project-1', 'notes.md', 'text')).rejects.toMatchObject({ code: 'permission-denied' });
+        await expect(writes.host.readFile('acme.builds', 'project-1', 'notes.md')).rejects.toMatchObject({ code: 'permission-denied' });
         expect(await writes.host.writeFile('acme.builds', write)).toEqual({ version: 'v2' });
-        expect(written).toEqual([['project-1', 'logo.png', new Uint8Array([0, 255]), 'v1']]);
+        expect(written).toEqual([['project-1', 'notes.md', 'Mine', 'v1']]);
     });
 
     test('holds a request a client names an extension in to what its manifest asks, and one it does not know to nothing', async () => {

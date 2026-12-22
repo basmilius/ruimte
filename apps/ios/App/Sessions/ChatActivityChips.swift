@@ -199,19 +199,28 @@ struct ChatActivityChips: View {
             ForEach(items, id: \.id) { item in
                 let task = task(of: item)
                 let word = ChatSubagents.statusWord(item, task: task)
-                let detail = [word.title, ChatSubagents.entryTime(item, task: task, now: .now)]
-                    .compactMap { $0 }.joined(separator: " · ")
+                let waiting = ChatSubagents.childWaiting(item, attention: model.presentation.agentSources?.attention)
+                // No running time, as for a workflow's agents: a row that changes every second rebuilds the open menu,
+                // which scrolls it back to the top.
+                let time = item.status == .running ? nil : ChatSubagents.entryTime(item, task: task, now: .now)
+                let detail = ChatSubagents.menuDetail(item, task: task, waiting: waiting, time: time)
+                let asks = ChatSubagents.asksPerson(item, task: task, waiting: waiting)
                 Button {
-                    model.presentation.conversationRequest = SubagentCrumb(item)
+                    // One that waits on the person opens what it asks, as the note in the thread does.
+                    if asks, let child = item.childId {
+                        model.presentation.promptRequest = child
+                    } else {
+                        model.presentation.conversationRequest = SubagentCrumb(item)
+                    }
                 } label: {
                     Label {
                         Text(ChatSubagents.title(item))
                         if !detail.isEmpty { Text(detail) }
                     } icon: {
-                        Image(lucide: Self.icon(word), size: 16)
+                        Image(lucide: asks ? "message-circle-question-mark" : Self.icon(word), size: 16)
                     }
                 }
-                .disabled(!ChatSubagents.canOpen(item))
+                .disabled(!asks && !ChatSubagents.canOpen(item))
             }
         }
         // No stop here: a chip's menu is opened in passing and a stop was too easy to hit. The list and a sub-agent's
@@ -263,7 +272,9 @@ struct ChatActivityChips: View {
                     id: task.id, description: description, command: task.command, kind: task.kind)
                 let detail = [
                     !description.isEmpty && !command.isEmpty ? command : nil,
-                    ChatBackground.time(id: task.id, startedAt: task.startedAt, now: .now),
+                    // Only when it wakes: a running time would scroll the open menu back to the top, as for sub-agents.
+                    ChatBackground.wakesAt(task.id) == nil
+                        ? nil : ChatBackground.time(id: task.id, startedAt: task.startedAt, now: .now),
                 ].compactMap { $0 }.joined(separator: " · ")
                 let opens = reads && ChatBackground.wakesAt(task.id) == nil
                 Button {
@@ -341,11 +352,16 @@ struct WorkflowStatusIcon: View {
 @MainActor final class ChatActivityDerivation {
     private var key: (revision: Int, count: Int)?
     private var cached: [ChatSubagentItem] = []
+    private let derive: ([ChatItem]) -> [ChatSubagentItem]
+
+    init(derive: @escaping ([ChatItem]) -> [ChatSubagentItem] = ChatSubagents.activity) {
+        self.derive = derive
+    }
 
     func subagents(revision: Int, count: Int, items: () -> [ChatItem]) -> [ChatSubagentItem] {
         if let key, key.revision == revision, key.count == count { return cached }
         key = (revision, count)
-        cached = ChatSubagents.activity(items())
+        cached = derive(items())
         return cached
     }
 }

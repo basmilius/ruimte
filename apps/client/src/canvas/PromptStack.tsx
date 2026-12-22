@@ -11,9 +11,11 @@ import { useTranslation } from 'react-i18next';
 import { focusNodeAction, PERSON_PROMPT_CLIENTS } from '@/action-port/person-actions';
 import { stackFront, type CanvasPrompt } from '@/attention/canvas-prompts';
 import { useCanvasPrompts } from '@/canvas/use-canvas-prompts';
+import { showLaunchOutput } from '@/launches/actions';
 import { agentName } from '@/processes/format';
 import { designChatInFront } from '@/project/views';
 import { promptHeadline } from '@/prompts/prompt-headline';
+import { isRuimtePrompt } from '@/prompts/ruimte-prompts';
 import { useCanvas, useCanvasStore } from '@/state/canvas';
 import { useNodeStatus } from '@/state/chats';
 import { useEndpointId } from '@/state/current-endpoint';
@@ -43,10 +45,23 @@ function idOf(prompt: CanvasPrompt): string {
     return prompt.id;
 }
 
-/* Whether a prompt is the one a request to bring `nodeId` to the front means. */
+/* Whether a prompt is the one a request to bring `nodeId` (a node, an owner without one, or the prompt itself) to the front means. */
 function asks(prompt: CanvasPrompt, nodeId: string): boolean {
     // A child's card stands under its parent's node, and comes to the front for either.
-    return prompt.sourceNodeId === nodeId || prompt.subject.nodeId === nodeId || prompt.ownerId === nodeId;
+    return prompt.sourceNodeId === nodeId || prompt.subject.nodeId === nodeId || prompt.ownerId === nodeId || prompt.id === nodeId;
+}
+
+/* A card of the project stands for no node: it has no status, no snooze and no node to go to. */
+function isNodeless(prompt: CanvasPrompt): boolean {
+    return prompt.surface === 'project';
+}
+
+/* Where a card of the project leads instead of to a node: the launches panel on the launch it asks about. */
+function showProjectOwner(prompt: CanvasPrompt): void {
+    const { subject } = prompt;
+    const data = subject.kind === 'host' && isRuimtePrompt(subject.prompt) ? subject.prompt.data : null;
+
+    showLaunchOutput(data?.kind === 'launch-approval' ? data.approval.launchId : undefined);
 }
 
 /* The machine a prompt's owner runs on, which is where its snooze is kept. */
@@ -137,7 +152,8 @@ function SnoozedMenu({
 
 function useAskingStatus(prompt: CanvasPrompt) {
     const node = useCanvas((s) => s.nodes[prompt.sourceNodeId ?? prompt.subject.nodeId]);
-    return useNodeStatus(node ?? { id: prompt.sourceNodeId ?? prompt.subject.nodeId, kind: prompt.surface });
+    const status = useNodeStatus(node ?? { id: prompt.sourceNodeId ?? prompt.subject.nodeId, kind: prompt.surface === 'terminal' ? 'terminal' : 'chat' });
+    return isNodeless(prompt) ? undefined : status;
 }
 
 /* Which node is asking, and the way through the stack. Drawn only in the stack, never in a chat. */
@@ -162,13 +178,17 @@ function SourceRow({
     return (
         <div className="flex min-w-0 items-center gap-2 border-b border-dashed border-border px-3 py-1.5 text-xs text-text-muted">
             {status && <StatusDot status={status} />}
-            <Tooltip label={t('promptStack.goToNode')}>
+            <Tooltip label={t(isNodeless(prompt) ? 'promptStack.goToLaunches' : 'promptStack.goToNode')}>
                 <button type="button" className="min-w-0 truncate font-medium text-text hover:underline" onClick={onGoTo}>
                     {prompt.title}
                 </button>
             </Tooltip>
             <span className="min-w-0 shrink-0 truncate">
-                {[prompt.provider === null ? null : agentName(prompt.provider), prompt.surface, formatClock(promptCreatedAt(prompt.subject))]
+                {[
+                    prompt.provider === null ? null : agentName(prompt.provider),
+                    isNodeless(prompt) ? null : prompt.surface,
+                    formatClock(promptCreatedAt(prompt.subject))
+                ]
                     .filter((part) => part !== null)
                     .join(' · ')}
             </span>
@@ -180,7 +200,7 @@ function SourceRow({
                     <IconButton icon={ChevronRight} size="xs" label={t('promptStack.next')} disabled={index === count - 1} onClick={() => onStep(1)} />
                 </ButtonGroup>
             )}
-            <SnoozeButton endpointId={machine} nodeId={prompt.ownerId} />
+            {!isNodeless(prompt) && <SnoozeButton endpointId={machine} nodeId={prompt.ownerId} />}
             <IconButton {...{ [FOLD_ATTRIBUTE]: '' }} icon={ChevronDown} size="xs" label={t('promptStack.fold')} aria-expanded onClick={onFold} />
         </div>
     );
@@ -197,7 +217,7 @@ function FoldedBar({ prompt, count, onGoTo, onOpen }: { prompt: CanvasPrompt; co
     return (
         <div className="flex min-w-0 items-center gap-2 px-3 py-2 text-xs text-text-muted">
             {status && <StatusDot status={status} />}
-            <Tooltip label={t('promptStack.goToNode')}>
+            <Tooltip label={t(isNodeless(prompt) ? 'promptStack.goToLaunches' : 'promptStack.goToNode')}>
                 <button type="button" className="max-w-40 shrink-0 truncate font-medium text-text hover:underline" onClick={onGoTo}>
                     {prompt.title}
                 </button>
@@ -211,7 +231,7 @@ function FoldedBar({ prompt, count, onGoTo, onOpen }: { prompt: CanvasPrompt; co
             <button type="button" tabIndex={-1} className="min-w-0 grow truncate text-left" onClick={onOpen}>
                 {promptHeadline(prompt.subject)}
             </button>
-            <SnoozeButton endpointId={machine} nodeId={prompt.ownerId} />
+            {!isNodeless(prompt) && <SnoozeButton endpointId={machine} nodeId={prompt.ownerId} />}
             <IconButton {...{ [FOLD_ATTRIBUTE]: '' }} icon={ChevronUp} size="xs" label={t('promptStack.open')} aria-expanded={false} onClick={onOpen} />
         </div>
     );
@@ -310,9 +330,21 @@ export function PromptStack({ viewId, dockShown }: { viewId: string; dockShown: 
     const chatOrNodeId = active.sourceNodeId ?? active.subject.nodeId;
     // A later chat of a design asks from the design's node, which goes in front on that chat.
     const goTo = (): void => {
+        if (isNodeless(active)) {
+            showProjectOwner(active);
+
+            return;
+        }
+
         focusNodeAction(viewId, designChatInFront(chatOrNodeId));
     };
     const reveal = (): void => {
+        if (isNodeless(active)) {
+            showProjectOwner(active);
+
+            return;
+        }
+
         const nodeId = designChatInFront(chatOrNodeId);
         focusNodeAction(viewId, nodeId);
         canvasStore.getState().activateNode(nodeId);

@@ -3,6 +3,7 @@ import { basename, join } from 'node:path';
 import { renderTranscript } from '@adecore/agents/context';
 import { CustomLanguageServerInputSchema, extensionChatOf, type ExtensionTerminalProfile } from '@ruimte/contracts';
 import { extensionActionCall } from '../actions/context.ts';
+import type { ChatDocument } from '../context/context-store.ts';
 import { errorText } from '../error-text.ts';
 import { ExtensionAgentProviders } from '../extensions/agent-providers.ts';
 import { ChatChanges, type ExtensionChatThread } from '../extensions/chat-changes.ts';
@@ -65,6 +66,8 @@ export interface ExtensionsBundle {
     readChat(chatId: string, since?: number): Promise<ExtensionChatThread>;
     /* Which items of a chat changed after a seq, heard from every numbered event of the chats. */
     chatChanges: ChatChanges;
+    /* A chat for an export, as `extension.chatDocument` gives it. */
+    chatDocument(chatId: string, tail: number | null): Promise<ChatDocument | null>;
     /* What an extension's own node says to the agent that reads it as context. */
     nodeText(extension: string, type: string, data: unknown): Promise<string | null>;
 }
@@ -217,6 +220,7 @@ export function wireExtensions({ home, hostRole }: { home: string; hostRole: boo
     const open = new Set<string>();
     const host = new ExtensionHost({
         store: new ExtensionStore(home, undefined, seams.builtIns),
+        projectOf: async (projectId) => (index().folderOf(projectId) === null ? null : projectOf(projectId)),
         openProjects: () => Promise.all([...open].map(projectOf)),
         developmentRoots: seams.developmentExtensions,
         asks: () => asks,
@@ -382,6 +386,7 @@ export function wireExtensions({ home, hostRole }: { home: string; hostRole: boo
         },
         readChat,
         chatChanges,
+        chatDocument: (chatId, tail) => later.agents().context.chatDocument(chatId, tail),
         nodeText: async (extension, type, data) => {
             const parts = await host.nodeContext(extension, type, data);
 

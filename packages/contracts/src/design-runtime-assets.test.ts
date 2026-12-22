@@ -105,7 +105,9 @@ function running(from: string, framedIn: 'stage' | 'nothing' | 'host' = 'stage',
     };
 }
 
-const asset = (path: string) => ({ jsonrpc: '2.0', method: DESIGN_ASSET_METHOD, params: { path } });
+function asset(path: string) {
+    return { jsonrpc: '2.0', method: DESIGN_ASSET_METHOD, params: { path } };
+}
 
 describe('a file a design page names while it runs', () => {
     test('is asked by its path in the folder and shown from the bytes that come back, with its fragment', async () => {

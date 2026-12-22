@@ -50,66 +50,68 @@ enum SyntheticInput {
     }
 
     /// Moves the real pointer, clicks, and puts the pointer back where the person left it.
-    static func click(at point: CGPoint, count: Int, button: CGMouseButton = .left) async throws {
-        try Task.checkCancellation()
+    static func click(at point: CGPoint, count: Int, button: CGMouseButton = .left, target: InputTarget) async throws {
+        try target.check()
         let source = self.source
         let previous = currentPointer()
         let (downType, upType): (CGEventType, CGEventType) = button == .right ? (.rightMouseDown, .rightMouseUp) : (.leftMouseDown, .leftMouseUp)
         post(mouseEvent(.mouseMoved, at: point, button: button, source: source))
-        try? await Task.sleep(for: .milliseconds(40))
-        for click in 1...count where !Task.isCancelled {
-            let down = mouseEvent(downType, at: point, button: button, clickState: Int64(click), source: source)
-            let up = mouseEvent(upType, at: point, button: button, clickState: Int64(click), source: source)
-            post(down)
-            try? await Task.sleep(for: .milliseconds(30))
-            post(up)
+        try await Task.sleep(for: .milliseconds(40))
+        for click in 1...count {
+            guard let down = mouseEvent(downType, at: point, button: button, clickState: Int64(click), source: source),
+                  let up = mouseEvent(upType, at: point, button: button, clickState: Int64(click), source: source) else {
+                throw AgentError("could not create the mouse events")
+            }
+            try await target.holding(down: { post(down) }, up: { post(up) }) {
+                try await Task.sleep(for: .milliseconds(30))
+            }
             if click < count {
-                try? await Task.sleep(for: .milliseconds(60))
+                try await Task.sleep(for: .milliseconds(60))
             }
         }
-        try? await Task.sleep(for: .milliseconds(80))
-        restorePointer(previous)
-        try Task.checkCancellation()
+        try await restorePointer(previous, target: target)
     }
 
     /// Presses at `start`, drags through a few points over `duration` seconds and lets go at `end`. The button
     /// always comes up again, also when the person interrupts halfway, or it would stay down for them.
-    static func drag(from start: CGPoint, to end: CGPoint, duration: Double, steps: Int = 12) async throws {
-        try Task.checkCancellation()
+    static func drag(from start: CGPoint, to end: CGPoint, duration: Double, steps: Int = 12, target: InputTarget) async throws {
+        try target.check()
         let source = self.source
         let previous = currentPointer()
         let event = { (type: CGEventType, point: CGPoint) in
             mouseEvent(type, at: point, clickState: 1, source: source)
         }
         post(event(.mouseMoved, start))
-        try? await Task.sleep(for: .milliseconds(40))
-        post(event(.leftMouseDown, start))
-        // Many apps start a drag only once the press has lasted a moment.
-        try? await Task.sleep(for: .milliseconds(120))
-        var reached = start
-        for point in DragPath.points(from: start, to: end, steps: steps) where !Task.isCancelled {
-            post(event(.leftMouseDragged, point))
-            reached = point
-            try? await Task.sleep(for: .seconds(duration / Double(max(1, steps))))
+        try await Task.sleep(for: .milliseconds(40))
+        guard let down = event(.leftMouseDown, start), let up = event(.leftMouseUp, start) else {
+            throw AgentError("could not create the mouse events")
         }
-        post(event(.leftMouseUp, reached))
-        try? await Task.sleep(for: .milliseconds(80))
-        restorePointer(previous)
-        try Task.checkCancellation()
+        try await target.holding(down: { post(down) }, up: { post(up) }) {
+            // Many apps start a drag only once the press has lasted a moment.
+            try await Task.sleep(for: .milliseconds(120))
+            for point in DragPath.points(from: start, to: end, steps: steps) {
+                try target.check()
+                post(event(.leftMouseDragged, point))
+                up.location = point
+                try await Task.sleep(for: .seconds(duration / Double(max(1, steps))))
+            }
+        }
+        try await restorePointer(previous, target: target)
     }
 
     /// Scroll wheel events go to the window under the pointer, so the pointer visits the point for the duration.
     /// A positive `deltaY` reveals content further down, a positive `deltaX` content further right.
-    static func scroll(at point: CGPoint, deltaX: Double, deltaY: Double) async throws {
-        try Task.checkCancellation()
+    static func scroll(at point: CGPoint, deltaX: Double, deltaY: Double, target: InputTarget) async throws {
+        try target.check()
         let source = self.source
         let previous = currentPointer()
         post(mouseEvent(.mouseMoved, at: point, source: source))
-        try? await Task.sleep(for: .milliseconds(40))
+        try await Task.sleep(for: .milliseconds(40))
         let steps = max(1, Int((max(abs(deltaX), abs(deltaY)) / 40).rounded(.up)))
         var sentX = 0
         var sentY = 0
-        await Paced.run(Array(1...steps), gap: .milliseconds(12)) { step in
+        try await Paced.run(Array(1...steps), gap: .milliseconds(12)) { step in
+            try target.check()
             let targetX = Int((deltaX * Double(step) / Double(steps)).rounded())
             let targetY = Int((deltaY * Double(step) / Double(steps)).rounded())
             let event = CGEvent(
@@ -126,12 +128,12 @@ enum SyntheticInput {
             sentX = targetX
             sentY = targetY
         }
-        try? await Task.sleep(for: .milliseconds(80))
-        restorePointer(previous)
-        try Task.checkCancellation()
+        try await restorePointer(previous, target: target)
     }
 
-    private static func restorePointer(_ point: CGPoint) {
+    private static func restorePointer(_ point: CGPoint, target: InputTarget) async throws {
+        try await Task.sleep(for: .milliseconds(80))
+        try target.check()
         lastPost = ProcessInfo.processInfo.systemUptime
         CGWarpMouseCursorPosition(point)
         CGAssociateMouseAndMouseCursorPosition(1)
@@ -170,27 +172,34 @@ enum SyntheticInput {
         }
     }
 
-    static func press(_ combo: KeyCombo, to pid: pid_t? = nil) async {
+    static func press(_ combo: KeyCombo, target: InputTarget) async throws {
         let events = keyEvents(combo)
-        post(events[0], to: pid)
-        try? await Task.sleep(for: .milliseconds(25))
-        post(events[1], to: pid)
-    }
-
-    static func type(_ character: Character, to pid: pid_t? = nil) async {
-        if let combo = key(for: character) {
-            await press(combo, to: pid)
-        } else {
-            for event in textEvents(character) {
-                post(event, to: pid)
-            }
+        guard let down = events[0], let up = events[1] else {
+            throw AgentError("could not create the key events")
+        }
+        let pid = target.keyRecipient
+        try await target.holding(down: { post(down, to: pid) }, up: { post(up, to: pid) }) {
+            try await Task.sleep(for: .milliseconds(25))
         }
     }
 
-    static func type(_ text: String) async throws {
+    static func type(_ character: Character, target: InputTarget) async throws {
+        if let combo = key(for: character) {
+            try await press(combo, target: target)
+        } else {
+            let events = textEvents(character)
+            guard let down = events[0], let up = events[1] else {
+                throw AgentError("could not create the key events")
+            }
+            try target.check()
+            post(down, to: target.keyRecipient)
+            post(up, to: target.keyRecipient)
+        }
+    }
+
+    static func type(_ text: String, target: InputTarget) async throws {
         for character in text.replacingOccurrences(of: "\r\n", with: "\n") {
-            try Task.checkCancellation()
-            await type(character)
+            try await type(character, target: target)
             try await Task.sleep(for: .milliseconds(12))
         }
     }

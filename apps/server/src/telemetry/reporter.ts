@@ -14,6 +14,7 @@ import {
 } from '@ruimte/telemetry';
 import { fileDedupeStore } from '@ruimte/telemetry/file-store';
 import { COMPILED, DEBUG_ID, VERSION } from '../version.ts';
+import { BLOCKED_EXTRAS } from './blocked-event.ts';
 import { registerDebugId } from './debug-id.ts';
 
 type Sentry = typeof import('@sentry/bun');
@@ -49,9 +50,9 @@ let projectRedactions: readonly string[] = [];
 let stopping = false;
 let timers: ReturnType<typeof setInterval>[] = [];
 let meter: QuarterMeter | null = null;
+let launcherTag: string | null = null;
 const secrets = new Set<string>();
 const MAX_MOMENTS = 30;
-const LAG_TICK_MS = 1000;
 const GAUGE_MS = 60_000;
 
 /*
@@ -59,8 +60,8 @@ const GAUGE_MS = 60_000;
  * binary, so a checkout, `bun dev`, a test and a local compile stay silent whatever their environment says.
  * `DO_NOT_TRACK` silences a release too.
  */
-export function telemetryBuild(env: NodeJS.ProcessEnv = process.env, compiled: boolean = COMPILED): boolean {
-    return reportsIn(compiled, env);
+export function telemetryBuild(env: NodeJS.ProcessEnv = process.env, release: boolean = COMPILED && process.env.RUIMTE_TELEMETRY === '1'): boolean {
+    return reportsIn(release, env);
 }
 
 /* What a report of this daemon carries besides the error itself; null when this build reports nothing. */
@@ -91,8 +92,8 @@ function daemonScrubber(current: TelemetrySettings, redactions: () => Iterable<s
         hostname: current.hostname,
         redactions,
         tags: ['launcher', 'platform', 'arch', 'helper', 'language_server', 'hang'],
-        // What the hang watchdog adds: the request and tool types the main thread began last, never a payload.
-        extras: [...DEFAULT_EXTRAS, 'activity'],
+        // The hang watchdog adds counts and the types of the last requests and tools, never a payload.
+        extras: [...DEFAULT_EXTRAS, ...BLOCKED_EXTRAS],
         breadcrumbs: Object.keys(DAEMON_MOMENTS)
     });
 }
@@ -128,7 +129,15 @@ export function daemonBeforeSendLog(current: TelemetrySettings, redactions: () =
 type LogScrub = ReturnType<typeof createScrubber>['scrubLog'];
 
 // What a metric of the daemon may carry: its own attributes and what names the build. Never the host or a user.
-const METRIC_ATTRIBUTES: ReadonlySet<string> = new Set(['area', 'kind', 'sentry.release', 'sentry.environment', 'sentry.sdk.name', 'sentry.sdk.version']);
+const METRIC_ATTRIBUTES: ReadonlySet<string> = new Set([
+    'area',
+    'kind',
+    'launcher',
+    'sentry.release',
+    'sentry.environment',
+    'sentry.sdk.name',
+    'sentry.sdk.version'
+]);
 
 export function keptMetricAttributes(attributes: Record<string, unknown> | undefined): Record<string, unknown> {
     return Object.fromEntries(Object.entries(attributes ?? {}).filter(([key]) => METRIC_ATTRIBUTES.has(key)));
@@ -262,20 +271,23 @@ export function recordRequestDuration(type: string, ms: number): void {
     });
 }
 
+/* The worst lag of one heartbeat. The caller leaves out a heartbeat with a sleep in it, which would count as lag. */
+export function recordLoopLag(ms: number): void {
+    meter?.record({
+        kind: 'distribution',
+        name: 'daemon.loop.lag',
+        value: Math.max(0, ms),
+        unit: 'millisecond',
+        ...(launcherTag === null ? {} : { attributes: { launcher: launcherTag } })
+    });
+}
+
 /*
- * The event loop's lag, as how late a one-second tick fires, and once a minute the memory and the clients by kind,
- * gathered in a quarter-hour window (`startQuarterMeter`) with the request durations. Both timers are unref'd, so
- * they never keep a stopping daemon alive.
+ * Once a minute the memory and the clients by kind, gathered in a quarter-hour window (`startQuarterMeter`) with the
+ * request durations and the event loop's lag. The timer is unref'd, so it never keeps a stopping daemon alive.
  */
 function startMeters(active: Sentry): void {
     const window = startQuarterMeter(active.metrics);
-    let last = performance.now();
-
-    const tick = setInterval(() => {
-        const now = performance.now();
-        window.record({ kind: 'distribution', name: 'daemon.loop.lag', value: Math.max(0, now - last - LAG_TICK_MS), unit: 'millisecond' });
-        last = now;
-    }, LAG_TICK_MS);
 
     // A kind of client nobody is connected as goes out once as zero, after its last connection, and then not again.
     const recordedClients: Record<ClientKind, number> = { local: 0, account: 0, machine: 0 };
@@ -293,9 +305,8 @@ function startMeters(active: Sentry): void {
         }
     }, GAUGE_MS);
 
-    tick.unref();
     gauges.unref();
-    timers = [tick, gauges];
+    timers = [gauges];
     meter = window;
 }
 
@@ -312,6 +323,7 @@ export async function startTelemetry(current: TelemetrySettings): Promise<void> 
     );
 
     sentry = loaded;
+    launcherTag = current.tags.launcher ?? null;
     startMeters(loaded);
 }
 

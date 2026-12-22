@@ -44,7 +44,7 @@ struct ChatPromptCard: View {
                 ? String(localized: "Edit \((first.path as NSString).lastPathComponent)")
                 : String(localized: "Edit \(changes.count) files")
         }
-        return approval.toolName == "Bash" ? String(localized: "Run command") : approval.toolName
+        return ChatToolPresentation.isShell(approval.toolName) ? String(localized: "Run command") : approval.toolName
     }
 
     var body: some View {
@@ -93,8 +93,9 @@ struct ChatPromptCard: View {
             NavigationStack {
                 ScrollView { diffContent.padding() }
                     .navigationTitle("Changes in this request")
+                    .navigationBarTitleDisplayMode(.inline)
                     .toolbar {
-                        ToolbarItem(placement: .confirmationAction) { Button(role: .close) { showingFullDiff = false } }
+                        ToolbarItem(placement: .topBarTrailing) { CloseButton { showingFullDiff = false } }
                     }
             }
         }

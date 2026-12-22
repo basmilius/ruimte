@@ -1,20 +1,25 @@
 import type { Area } from '../area.ts';
 import type { Dispatcher } from '../dispatcher.ts';
+import type { LaunchApprovalRequests } from '../launches/approval-requests.ts';
 import type { LaunchRunner } from '../launches/runner.ts';
 import type { LaunchStore } from '../launches/store.ts';
 
 interface LaunchesDeps {
     store: LaunchStore;
     runner: LaunchRunner;
+    approvals: Pick<LaunchApprovalRequests, 'listFor' | 'approve' | 'decline' | 'subscribe'>;
 }
 
-/* Every request here comes from a client, so it speaks for a person: a start may approve, a stop may force. */
+/*
+ * Every request here comes from a client, so it speaks for a person: a start may approve, a stop may force, and any
+ * client the machine let in may answer a card.
+ */
 export function launchesArea(deps: LaunchesDeps): Area {
-    const { store, runner } = deps;
+    const { store, runner, approvals } = deps;
 
     return {
         name: 'launches',
-        sources: [store, runner],
+        sources: [store, runner, approvals],
         handlers: (dispatcher) => registerRequests(dispatcher, deps),
         stop: [
             { phase: 'end', label: 'Closing launches', run: () => runner.close() },
@@ -23,7 +28,7 @@ export function launchesArea(deps: LaunchesDeps): Area {
     };
 }
 
-function registerRequests(dispatcher: Dispatcher, { store, runner }: LaunchesDeps): void {
+function registerRequests(dispatcher: Dispatcher, { store, runner, approvals }: LaunchesDeps): void {
     dispatcher.register('launches.read', (payload) => store.read(payload.projectId));
 
     dispatcher.register('launches.save', async (payload) => ({
@@ -56,4 +61,10 @@ function registerRequests(dispatcher: Dispatcher, { store, runner }: LaunchesDep
     });
 
     dispatcher.register('launch.list', () => ({ launches: runner.list() }));
+
+    dispatcher.register('launch.approvals', (_payload, client) => ({ approvals: approvals.listFor(client.id) }));
+
+    dispatcher.register('launch.approve', ({ requestId }) => approvals.approve(requestId));
+
+    dispatcher.register('launch.decline', ({ requestId }) => ({ accepted: approvals.decline(requestId) }));
 }

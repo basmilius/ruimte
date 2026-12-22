@@ -35,7 +35,7 @@ serverContract(async (permissions, { provenance, ...manifest } = {}) => {
         fire: (name, payload) => server.fire(name as 'launch.status', payload as never),
         chatChanged: (chatId, seq, item) => server.fire('chat.event', { chat: { id: chatId }, seq, change: 'item', item }),
         stopProcess: () => server.dispose(),
-        tool: (id, input, caller) => server.tool(id).run(input, { caller }),
+        tool: (id, input, caller) => server.tool(id).run(input, { caller: { id: caller } }),
         logs: async () => server.logs,
         emitted: async () => server.emitted,
         personTerminal: PERSON_TERMINAL,

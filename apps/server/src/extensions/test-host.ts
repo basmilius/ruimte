@@ -175,10 +175,14 @@ export class TestHost {
     readonly entries: Entry[] = [];
     readonly entryOf = new WeakMap<object, Entry>();
     readonly notifications: PublicTesting.TestHost['notifications'] = [];
+    readonly toasts: PublicTesting.TestToast[] = [];
+    // By the handle `host.busy` gave, so `saveFile` takes no toast of another host.
+    readonly toastOf = new WeakMap<object, PublicTesting.TestToast>();
     readonly dialogs: PublicTesting.TestHost['dialogs'] = [];
     readonly opened: PublicTesting.TestHost['opened'] = [];
     readonly panels: PublicTesting.TestHost['panels'] = {};
     readonly copied: PublicTesting.TestHost['copied'] = [];
+    readonly clipboard: PublicTesting.TestHost['clipboard'] = [];
     readonly saved: PublicTesting.TestHost['saved'] = [];
     readonly calls: PublicTesting.TestCall[] = [];
     readonly terminals: PublicTesting.TestTerminal[] = [];
@@ -377,7 +381,7 @@ export class TestHost {
         }
     }
 
-    hookPermission(hook: 'useAgents' | 'useAgent' | 'useSubagents' | 'useUsageLimits' | 'useChat' | 'Chat'): void {
+    hookPermission(hook: 'useAgents' | 'useAgent' | 'useSubagents' | 'useUsageLimits' | 'useChat' | 'Chat' | 'FileDocument'): void {
         const permission = extensionCallPermission(hook);
 
         if (permission !== null && !this.permissions.has(permission)) {

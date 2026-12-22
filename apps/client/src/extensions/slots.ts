@@ -11,7 +11,7 @@ import { useDocument } from '@/state/document';
 import { useContributions, type SlotEntry, type SlotName } from '@/state/extension-registry';
 import { memoByIdentity } from '@/state/identity-memo';
 import { endpointKey, endpointOfNode } from '@/state/keys';
-import { useProject } from '@/state/project';
+import { shownFolderOf, useProject } from '@/state/project';
 import { useSessions, type SessionsByKey } from '@/state/sessions';
 import { useSnoozes } from '@/state/snooze';
 
@@ -301,7 +301,7 @@ function contextOf(
     const view = views.find((each) => each.id === activeViewId);
 
     return {
-        project: { id: current?.projectId ?? '', name: current?.name ?? '', folder: current?.folder ?? null },
+        project: { id: current?.projectId ?? '', name: current?.name ?? '', folder: shownFolderOf(current) },
         view: view === undefined ? null : { id: view.id, kind: view.kind, name: view.name ?? '' },
         machine: { id: endpointId },
         theme

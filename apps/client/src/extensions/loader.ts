@@ -317,7 +317,12 @@ export async function followDevLinks(machineExtensions: readonly ExtensionInfo[]
 
     // On or off as the machine keeps it, in the link itself: no window ever hears of a link a person turned off as on.
     for (const entry of linked) {
-        await bridge.link(entry.devFolder as string, entry.revision ?? 0, entry.enabled);
+        try {
+            await bridge.link(entry.devFolder as string, entry.revision ?? 0, entry.enabled);
+        } catch (e) {
+            // The shell refuses a manifest it cannot read, such as one from another branch, and the links after it still load.
+            failed(entry.manifest.id, e);
+        }
     }
 
     await syncExtensions();

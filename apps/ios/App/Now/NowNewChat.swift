@@ -219,7 +219,7 @@ struct NowNewChatSheet: View {
             .navigationTitle("New chat")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .topBarTrailing) { Button(role: .close) { dismiss() } }
+                ToolbarItem(placement: .topBarTrailing) { CloseButton { dismiss() } }
             }
         }
         .disabled(model.starting)
@@ -406,7 +406,8 @@ struct NewChatAgentPage: View {
                 localized: "\(Int(((reset ? 0 : window.used) * 100).rounded()))% this week",
                 comment: "How much of its weekly limit an account used")
         }
-        return [provider, limits?.plan?.capitalized, week].compactMap { $0 }.joined(separator: " · ")
+        let spent = catalog.isAtLimit(entry) ? String(localized: "At its usage limit") : nil
+        return [provider, limits?.plan?.capitalized, week, spent].compactMap { $0 }.joined(separator: " · ")
     }
 
     private func choice(

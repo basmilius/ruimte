@@ -1,28 +1,17 @@
-import {
-    canvas,
-    nodeColorValue,
-    useAgent,
-    useCanvasView,
-    useInView,
-    useLocale,
-    useNode,
-    useNodes,
-    useSubagents,
-    type CanvasArea,
-    type NodeInfo
-} from '@ruimte/extension/client';
+import { canvas, nodeColorValue, useCanvasView, useInView, useLocale, useNodes, type CanvasArea, type NodeInfo } from '@ruimte/extension/client';
 import { Tooltip } from '@ruimte/extension/ui';
 import clsx from 'clsx';
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
-import { petLabel, usePrefersStill } from '../figure-support';
-import { KID_HEIGHT, KID_SPACING, petKidMoods } from '../kids';
+import { petLabel } from '../figure-support';
+import { KID_HEIGHT, KID_SPACING } from '../kids';
 import type { PetLook } from '../paint';
 import { usePetSettings } from '../pet-settings';
-import { PET_HEIGHT, PET_PAINT_WIDTH, PET_WIDTH, petOf, type PetMood } from '../pet-state';
+import { PET_HEIGHT, PET_PAINT_WIDTH, PET_WIDTH, type PetMood } from '../pet-state';
 import { PetFigure } from '../PetFigure';
-import { useDeparting, useTeleport } from '../teleport';
+import { useDeparting } from '../teleport';
 import { usePetLook } from '../use-pet-look';
-import { PET_HIT_HEIGHT, PET_HIT_TOP, petBlocked, petCrowded, petNodeKey, petNodeOf, petPlace, sameStanding, type PetNode, type Standing } from './placement';
+import { PET_HIT_HEIGHT, PET_HIT_TOP, petBlocked, petCrowded, petNodeKey, petNodeOf, petPlace, type PetNode, type Standing } from './placement';
+import { useNodePet } from './use-node-pet';
 import { createVisitor, VISIT_MS, visitSpot, type VisitSpot } from './visitor';
 import './pets.css';
 
@@ -104,22 +93,12 @@ function PetBox({
  */
 export function NodePet({ id, on }: { id: string; on: boolean }) {
     const { t } = useLocale();
-    const info = useNode({ id });
-    const node = info.kind === 'unknown' ? undefined : info;
     const nodes = useNodes();
     const boxes = nodes.map(petNodeOf);
     const key = petNodeKey(nodes);
     const ownPets = new Set(key === '' ? [] : key.split('\n'));
     const aiming = useCanvasView((view) => view.gesture === 'line');
-    const agent = useAgent({ id });
-    const subagents = useSubagents({ id });
-    const withKids = usePetSettings((s) => s.petsSubagents);
-    const kids = withKids ? petKidMoods(subagents, ownPets) : [];
-    const still = usePrefersStill();
-    const live = !on || node === undefined ? null : petOf(agent);
-    const { shown, beam } = useTeleport(live === null || node === undefined ? null : { node, pet: live }, sameStanding, still);
-    const pet = shown?.pet ?? null;
-    const look = usePetLook(pet?.agent, id);
+    const { kids, shown, beam, pet, look } = useNodePet(id, ownPets, on);
     // A pet off screen keeps no beat; it stands where it was once its node comes back in view.
     const inView = useInView({ id });
     const blocked = petBlocked(boxes, id);

@@ -3,7 +3,8 @@ import RuimtePulsar
 import RuimteTransport
 
 /// The cards in which an agent asks a person what only a person decides: a chat in Chats that would become a
-/// project, a change to a hostname of the machine's tunnel, a merge that runs the repository's hooks, and a secret.
+/// project, a change to a hostname of the machine's tunnel, a merge that runs the repository's hooks, a launch that waits
+/// for approval, and a secret.
 /// The machine tells every connection the whole list of each whenever it changes, so one read per connection is
 /// enough once it succeeds.
 @MainActor @Observable
@@ -11,6 +12,8 @@ final class ProposalStore {
     private(set) var projects: [ProjectProposal] = []
     private(set) var tunnels: [TunnelProposal] = []
     private(set) var merges: [MergeProposal] = []
+    /// Of the projects this phone has open, those that belong to a project and to no chat included.
+    private(set) var launches: [LaunchApproval] = []
     /// The cards carry no value: a typed secret lives only in its card's view until it is sent.
     private(set) var secrets: [SecretRequest] = []
     /// The lists whose last read failed. With the link up nothing reads them again until a chat shows its cards.
@@ -22,6 +25,7 @@ final class ProposalStore {
             .apply(.chatProposals, as: ProjectProposals.self) { [weak self] in self?.setProjects($0.proposals) },
             .apply(.tunnelProposals, as: TunnelProposals.self) { [weak self] in self?.setTunnels($0) },
             .apply(.gitMergeProposals, as: MergeProposals.self) { [weak self] in self?.setMerges($0) },
+            .apply(.launchApprovals, as: LaunchApprovals.self) { [weak self] in self?.setLaunches($0) },
             .apply(.secretRequests, as: SecretRequests.self) { [weak self] in self?.setSecrets($0) },
         ],
         read: { [weak self] in await self?.read() })
@@ -35,6 +39,7 @@ final class ProposalStore {
         projects = []
         tunnels = []
         merges = []
+        launches = []
         secrets = []
         unread = []
     }
@@ -51,6 +56,9 @@ final class ProposalStore {
         if unread.contains(.gitMergeProposals), let result = await read(.gitMergeProposals, as: MergeProposals.self) {
             setMerges(result)
         }
+        if unread.contains(.launchApprovals), let result = await read(.launchApprovals, as: LaunchApprovals.self) {
+            setLaunches(result)
+        }
         if unread.contains(.secretRequests), let result = await read(.secretRequests, as: SecretRequests.self) {
             setSecrets(result)
         }
@@ -66,7 +74,8 @@ final class ProposalStore {
         let project = projects.filter { $0.chatId == chatID }.map(ChatProposal.project)
         let tunnel = tunnels.filter { $0.chatId == chatID }.compactMap(ChatProposal.init(tunnel:))
         let merge = merges.filter { $0.chatId == chatID }.compactMap(ChatProposal.init(merge:))
-        return (project + tunnel + merge).sorted { $0.createdAt < $1.createdAt }
+        let launch = launches.filter { $0.chatId == chatID }.map(ChatProposal.launch)
+        return (project + tunnel + merge + launch).sorted { $0.createdAt < $1.createdAt }
     }
 
     func setProjects(_ list: [ProjectProposal]) {
@@ -86,6 +95,16 @@ final class ProposalStore {
         unread.remove(.gitMergeProposals)
         let next = (list.proposals.arrayValue ?? []).compactMap { try? $0.decoded(as: MergeProposal.self) }
         if next != merges { merges = next }
+    }
+
+    func setLaunches(_ list: LaunchApprovals) {
+        unread.remove(.launchApprovals)
+        if list.cards != launches { launches = list.cards }
+    }
+
+    /// The launch cards of a project that stand under no chat, which its Launches page shows.
+    func launchCards(ofProject projectID: String) -> [LaunchApproval] {
+        launches.filter { $0.projectId == projectID && $0.chatId == nil }
     }
 
     /// A card this app cannot read stays out alone, as a tunnel card does.
@@ -111,6 +130,11 @@ final class ProposalStore {
             let result = await read(.gitMergeProposals, as: MergeProposals.self)
         {
             setMerges(result)
+        }
+        if machine?.answers(.launchApprovals) == true,
+            let result = await read(.launchApprovals, as: LaunchApprovals.self)
+        {
+            setLaunches(result)
         }
         if machine?.answers(.secretRequests) == true,
             let result = await read(.secretRequests, as: SecretRequests.self)

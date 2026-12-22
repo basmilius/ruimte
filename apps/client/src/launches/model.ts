@@ -4,7 +4,6 @@ import {
     type GitRepo,
     type LaunchConfigEntry,
     type LaunchesDocument,
-    type LaunchHeld,
     type LaunchSourceRef,
     type LaunchStatus,
     type SourcedLaunch
@@ -123,14 +122,6 @@ export function chosenLaunch(document: LaunchesDocument, chosenId: string | unde
     const launches = shownLaunches(document);
 
     return launches.find((launch) => launch.id === chosenId) ?? launches[0] ?? null;
-}
-
-/* The one source every launch that waits comes from, or null when one of them is a launch of the project's files or they come from two. */
-export function oneSourceOf(held: readonly LaunchHeld[]): LaunchSourceRef | null {
-    const first = held[0]?.source;
-    const same = first !== undefined && held.every((each) => each.source?.extension === first.extension && each.source.id === first.id);
-
-    return same ? first : null;
 }
 
 interface SourceSection {

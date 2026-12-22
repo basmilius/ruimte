@@ -67,7 +67,9 @@ function setup(runs: ProvenanceRun[] = [run('r1', 2, 3)], settings: AgentChanges
     return { editor, changes, timers, answer, disk, reads, turns };
 }
 
-const marks = (editor: FakeEditor): Array<[number, number]> => editor.attributionMarks.map((mark) => [mark.startLine, mark.endLine]);
+function marks(editor: FakeEditor): Array<[number, number]> {
+    return editor.attributionMarks.map((mark) => [mark.startLine, mark.endLine]);
+}
 
 describe('the bars', () => {
     test('a run is a bar on exactly its lines, in the color of its chat', async () => {

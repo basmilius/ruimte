@@ -1,7 +1,7 @@
-import { EmptySchema, RuntimeModeSchema } from '@adecore/agent-contracts';
+import { ChatItemSchema, EmptySchema, RuntimeModeSchema } from '@adecore/agent-contracts';
 import { z } from 'zod';
 import { EXTENSION_API_PATTERN, extensionApiOf } from './extension-api.ts';
-import { EXTENSION_FILE_MAX_BYTES, EXTENSION_FIND_MAX_LIMIT } from './extension-client.ts';
+import { EXTENSION_FIND_MAX_LIMIT } from './extension-client.ts';
 
 export const ExtensionIdSchema = z.string().regex(/^[a-z0-9][a-z0-9-]*\.[a-z0-9][a-z0-9-]*$/);
 
@@ -321,6 +321,21 @@ export const ExtensionChatReadResultSchema = z.object({
     whole: z.boolean().optional()
 });
 
+/* The most items of a thread a tail of `extension.chatDocument` asks, more than any chat node on a canvas shows. */
+export const EXTENSION_CHAT_DOCUMENT_MAX_TAIL = 2000;
+
+/*
+ * A chat for an export, which the client draws as the thread draws it: its plans as markdown task lists, and the items
+ * of its own thread, a subagent's work left out, with only what a row of the thread shows of each (no tool output).
+ * `tail` asks the last items alone and no plans, what a chat node on a canvas shows.
+ */
+export const ExtensionChatDocumentPayloadSchema = z.object({
+    chatId: z.string().min(1),
+    tail: z.number().int().min(1).max(EXTENSION_CHAT_DOCUMENT_MAX_TAIL).optional()
+});
+
+export const ExtensionChatDocumentResultSchema = z.object({ plans: z.array(z.string()), items: z.array(ChatItemSchema) });
+
 export const ExtensionAgentRunPayloadSchema = z.object({
     id: AskingExtensionSchema,
     prompt: z.string().min(1),
@@ -431,33 +446,27 @@ export const ExtensionTerminalWritePayloadSchema = z.object({
 });
 
 /*
- * A file of the project an extension reads, as text or as base64 bytes, with the version a write may name. The machine
- * holds it to the extension's permission and to the project folder, past every symlink.
+ * A text file of the project an extension reads, with the version a write may name. The machine holds it to the
+ * extension's permission and to the project folder, past every symlink. Bytes go over `fs.readBytes`, in pieces.
  */
 export const ExtensionFileReadPayloadSchema = z.object({
     id: ExtensionIdSchema,
     projectId: z.string().min(1),
-    path: z.string().min(1),
-    as: z.enum(['text', 'bytes'])
+    path: z.string().min(1)
 });
-export const ExtensionFileReadResultSchema = z.discriminatedUnion('kind', [
-    z.object({ kind: z.literal('text'), text: z.string(), version: z.string().min(1) }),
-    z.object({ kind: z.literal('bytes'), data: z.string(), version: z.string().min(1) })
-]);
+export const ExtensionFileReadResultSchema = z.object({ text: z.string(), version: z.string().min(1) });
 export type ExtensionFileReadResult = z.infer<typeof ExtensionFileReadResultSchema>;
 
 /*
- * A file of the project an extension writes, made with its folders when it is not there. With `version`, refused as
- * `changed` once the file is no longer the one that read answered. `.git`, `.ruimte` and the machine's own state stay closed.
+ * A text file of the project an extension writes, made with its folders when it is not there. With `version`, refused as
+ * `conflict` once the file is no longer the one that read answered. `.git`, `.ruimte` and the machine's own state stay
+ * closed. Bytes go over `fs.writeBytesStart`.
  */
 export const ExtensionFileWritePayloadSchema = z.object({
     id: ExtensionIdSchema,
     projectId: z.string().min(1),
     path: z.string().min(1),
-    content: z.discriminatedUnion('kind', [
-        z.object({ kind: z.literal('text'), text: z.string() }),
-        z.object({ kind: z.literal('bytes'), data: z.string().max(Math.ceil(EXTENSION_FILE_MAX_BYTES / 3) * 4) })
-    ]),
+    text: z.string(),
     version: z.string().min(1).optional()
 });
 export const ExtensionFileWriteResultSchema = z.object({ version: z.string().min(1) });
@@ -492,6 +501,7 @@ export const ExtensionFileViewResultSchema = z.object({ text: z.string(), versio
 export const EXTENSION_REQUEST_SCHEMAS = {
     'extension.contextRead': { payload: ExtensionContextReadPayloadSchema, result: ExtensionContextReadResultSchema },
     'extension.chatRead': { payload: ExtensionChatReadPayloadSchema, result: ExtensionChatReadResultSchema },
+    'extension.chatDocument': { payload: ExtensionChatDocumentPayloadSchema, result: ExtensionChatDocumentResultSchema },
     'extension.agentRun': { payload: ExtensionAgentRunPayloadSchema, result: ExtensionAgentRunResultSchema },
     'extension.list': { payload: EmptySchema, result: ExtensionListResultSchema },
     'extension.install': { payload: ExtensionInstallPayloadSchema, result: ExtensionInfoSchema },

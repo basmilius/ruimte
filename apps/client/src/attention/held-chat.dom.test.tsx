@@ -25,7 +25,7 @@ let page: Mounted | null = null;
 afterEach(async () => {
     await page?.unmount();
     page = null;
-    useChats.setState({ byKey: {}, statusByKey: {} });
+    useChats.setState({ byKey: {}, statusByKey: {}, activityByKey: {} });
 });
 
 describe('the chat a Needs you card holds', () => {
@@ -35,6 +35,7 @@ describe('the chat a Needs you card holds', () => {
 
         function Probe() {
             useHeldChat(KEY);
+            // oxlint-disable-next-line react/globals -- The probe counts its own renders.
             renders += 1;
 
             return null;

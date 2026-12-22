@@ -703,35 +703,55 @@ import Testing
         let setup = Self.setup()
         await setup.voice.refreshPreferences(machineID: "machine", client: setup.machine)
         #expect(setup.machine.sent(.voicePreferences))
-        #expect(setup.voice.preferences(machineID: "machine") == VoicePreferences(language: "nl", voice: "marin"))
+        #expect(
+            setup.voice.preferences(machineID: "machine")
+                == VoicePreferences(language: "nl", voice: "marin", speechEagerness: "medium"))
         await setup.voice.start(scene: "A", target: Self.target, client: setup.machine)
         let start = setup.machine.requests.first { $0.0 == .voiceStart }?.1
         #expect(start?["language"] == .string("nl"))
         #expect(start?["voice"] == .string("marin"))
     }
 
+    @Test func anOlderMachineWithoutPreferencesNeverOffersReplySpeed() async {
+        let setup = Self.setup()
+        setup.machine.supportsSpeechEagerness = false
+        #expect(setup.voice.preferences(machineID: "machine").speechEagerness == nil)
+        await setup.voice.refreshPreferences(machineID: "machine", client: setup.machine)
+        #expect(setup.voice.preferences(machineID: "machine").speechEagerness == nil)
+    }
+
     @Test func eachMachineKeepsItsOwnPreferencesAndTheyFollowItsEvent() async {
         let setup = Self.setup()
-        setup.machine.preferences = .object(["language": .string("de"), "voice": .string("cedar")])
+        setup.machine.preferences = .object([
+            "language": .string("de"), "voice": .string("cedar"), "speechEagerness": .string("low"),
+        ])
         await setup.voice.refreshPreferences(machineID: "machine", client: setup.machine)
-        #expect(setup.voice.preferences(machineID: "machine") == VoicePreferences(language: "de", voice: "cedar"))
         #expect(
-            setup.voice.preferences(machineID: "other") == VoicePreferences(language: "nl", voice: "marin"),
+            setup.voice.preferences(machineID: "machine")
+                == VoicePreferences(language: "de", voice: "cedar", speechEagerness: "low"))
+        #expect(
+            setup.voice.preferences(machineID: "other")
+                == VoicePreferences(language: "nl", voice: "marin"),
             "Another machine stores nothing yet")
         setup.machine.emit(
             .voicePreferences,
             .object(["preferences": .object(["language": .string("ja"), "voice": .string("marin")])]))
-        #expect(setup.voice.preferences(machineID: "machine") == VoicePreferences(language: "ja", voice: "marin"))
+        #expect(
+            setup.voice.preferences(machineID: "machine") == VoicePreferences(language: "ja", voice: "marin"),
+            "A machine from before reply speed names none, so the phone offers none")
         await setup.voice.refreshPreferences(machineID: "machine", client: setup.machine)
         #expect(setup.machine.listeners == 1, "A second read follows the event once, not twice")
     }
 
     @Test func aChoiceIsStoredOnTheMachineAndTakenBackWhenItRefuses() async {
         let setup = Self.setup()
-        let chosen = VoicePreferences(language: "fr", voice: "cedar")
+        let chosen = VoicePreferences(language: "fr", voice: "cedar", speechEagerness: "high")
         await setup.voice.setPreferences(chosen, machineID: "machine", client: setup.machine)
         #expect(
-            setup.machine.requests.last?.1 == .object(["language": .string("fr"), "voice": .string("cedar")]))
+            setup.machine.requests.last?.1
+                == .object([
+                    "language": .string("fr"), "voice": .string("cedar"), "speechEagerness": .string("high"),
+                ]))
         #expect(setup.voice.preferences(machineID: "machine") == chosen)
         setup.machine.refuseSet = true
         await setup.voice.setPreferences(

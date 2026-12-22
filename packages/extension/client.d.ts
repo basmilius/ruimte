@@ -3,10 +3,10 @@ import type { ComponentType, ReactElement } from 'react';
 /**
  * Why a call came back without its answer. `permission-denied`: the manifest does not ask for the permission. `no-project`: no
  * project with a folder is open. `no-canvas`: no canvas is in front. `not-found`: what it names is not there. `outside-project`: a
- * path leaves the project folder. `refused`: the machine or the person said no. `changed`: a file is no longer the version a write
- * named. `limit`: too many calls in a while, or more than one call takes. `timeout`: no answer in time. `unavailable`: the machine,
- * or `server/`, cannot answer now. `unsupported`: this host cannot do it at all, such as a render in a browser. `cancelled`: the
- * call's `signal` stopped it. `failed`: anything else, with its message.
+ * path leaves the project folder. `refused`: the machine or the person said no. `exists`: the name is taken. `conflict`: a file
+ * changed while the call ran, or is no longer the version a write named. `limit`: too many calls in a while, or more than one call
+ * takes. `timeout`: no answer in time. `unavailable`: this window, the machine or `server/` cannot do it, now or at all, such as a
+ * print in a browser. `cancelled`: the call's `signal` stopped it. `failed`: anything else, with its message.
  */
 export type ExtensionErrorCode =
     | 'permission-denied'
@@ -14,12 +14,12 @@ export type ExtensionErrorCode =
     | 'no-canvas'
     | 'not-found'
     | 'outside-project'
+    | 'exists'
+    | 'conflict'
     | 'refused'
-    | 'changed'
     | 'limit'
     | 'timeout'
     | 'unavailable'
-    | 'unsupported'
     | 'cancelled'
     | 'failed';
 
@@ -95,7 +95,7 @@ export interface DatabaseConnectionRef {
     id: string;
 }
 
-/** A project as an event tells of it. `folder` is null for a project with no folder a person sees, such as Chats. */
+/** A project as a hook, a slot and an event tell of it. `folder` is null for a project with no folder a person sees, such as Chats. */
 export interface ProjectInfo extends ProjectRef {
     name: string;
     folder: string | null;
@@ -302,6 +302,7 @@ export function defineProjectSettings(settings: ProjectSettings): void;
 /** A field of `defineProjectSettings` for the project in front, or its default while a person never chose. */
 export function useProjectSetting<Value extends boolean | string>(key: string): Value;
 export function useMachine(): { id: string };
+/** The side drawn here: the window's, or inside a `ThemeScope`, and so in a render, the side of that. */
 export function useTheme(): { side: 'light' | 'dark' };
 /** Needs the permission `chats.read`. The chat on the machine in front, or null when it has none. */
 export function useChat(chat: NodeRef): ChatSummary | null;
@@ -310,6 +311,17 @@ export function useChat(chat: NodeRef): ChatSummary | null;
  * its thread and its composer, by the ref `agents.start` answered without a `folder`.
  */
 export function Chat(props: { chat: NodeRef }): ReactElement;
+/**
+ * Needs `files.read`. A file of the project drawn as Ruimte shows it in a document, the same as `host.render` draws a
+ * `{ file }`: markdown with its frontmatter, pictures and diagrams, code as a code block, or a picture; an HTML file or
+ * one that is no text says it cannot be drawn. It reads the file and its pictures as they are saved, inside the project
+ * and with this extension's own permission, wherever it stands: in a surface of the extension, where a picture outside
+ * the project or on the web is a placeholder that names it by its alt text, or in a component it hands `host.render` or
+ * `host.print`, which wait until it and every picture and diagram in it are drawn and answer what it fails with, such as
+ * `outside-project` for such a picture. Without `files.read` it throws in a surface, and a render or print with it
+ * answers `permission-denied`. Wrap it in `ThemeScope` of `@ruimte/extension/ui` to draw it in one side of the theme.
+ */
+export function FileDocument(props: { path: string }): ReactElement;
 
 /** What an agent may do without asking, from asking for everything to asking for nothing. */
 export type AgentMode = 'supervised' | 'auto-accept-edits' | 'auto' | 'full-access';
@@ -388,7 +400,8 @@ export interface FileInfo {
 
 /** What every slot, action and widget is told. */
 export interface BaseContext {
-    project: { id: string; name: string; folder: string | null };
+    /** With an empty `id` and `name` on the start screen, where no project is open. */
+    project: ProjectInfo;
     view: { id: string; kind: string; name: string } | null;
     machine: { id: string };
     theme: 'light' | 'dark';
@@ -408,6 +421,12 @@ export interface SlotContexts {
     lineMenu: { from: NodeInfo; to: NodeInfo };
     viewToolbar: {};
     viewMenu: { target: { id: string; kind: string } };
+    /**
+     * The export menu in the dock of an open drawing or diagram, below Copy and Save as PNG and SVG. `target` is that view
+     * as a whole, also while a part of the drawing is selected, so say in the title what is exported. Nothing shows there
+     * while the view is empty.
+     */
+    exportMenu: { target: { id: string; kind: 'drawing' | 'diagram' } };
     panelHeader: { panel: string };
     commandPalette: { nodes: NodeInfo[] };
     projectMenu: {};
@@ -554,7 +573,7 @@ export function onDispose(listener: () => void | Promise<void>): void;
  * {@link useServerEvent} outside a component, such as at the top of `client/index.ts`. It follows the machine in front
  * as the window moves to another, and stops with the extension. Answers how to stop.
  */
-export function onServerEvent<Payload>(name: string, listener: (payload: Payload) => void): () => void;
+export function onServerEvent<Payload = Json | undefined>(name: string, listener: (payload: Payload) => void): () => void;
 export function useNodeData<Data>(): [Data, (next: Data) => void];
 /**
  * Where a key lives: `computer` on this computer, shared by its windows; `machine` on the machine in front, where
@@ -568,20 +587,20 @@ export function useStorage<Value>(key: string, initial: Value, scope: StorageSco
  * key or password: those go to `secrets` of `server/`, since every page that loads the extension reads its storage. Every
  * call answers a promise of a `Result`, whichever store it reaches, as `storage.machine` does in `server/`. `get` answers
  * undefined for a key never written or deleted, and `watch` calls back when anyone, this window too, changed the key, and
- * answers how to stop.
+ * answers how to stop. A value is kept as JSON.
  */
 export const storage: {
     /** Every window of this computer shares it. `set` answers `limit` when the computer refused to keep it. */
     computer: {
-        get<Value extends Json>(key: string): Promise<Result<Value | undefined>>;
-        set(key: string, value: Json): Promise<Result<void>>;
+        get<Value>(key: string): Promise<Result<Value | undefined>>;
+        set<Value>(key: string, value: Value): Promise<Result<void>>;
         delete(key: string): Promise<Result<void>>;
         watch(key: string, listener: () => void): () => void;
     };
     /** The machine in front, where `storage.machine` of `server/` reads the same keys. `watch` follows the machine in front. */
     machine: {
-        get<Value extends Json>(key: string): Promise<Result<Value | undefined>>;
-        set(key: string, value: Json): Promise<Result<void>>;
+        get<Value>(key: string): Promise<Result<Value | undefined>>;
+        set<Value>(key: string, value: Value): Promise<Result<void>>;
         delete(key: string): Promise<Result<void>>;
         watch(key: string, listener: () => void): () => void;
     };
@@ -590,14 +609,16 @@ export const storage: {
      * follows the machine and the project in front.
      */
     project: {
-        get<Value extends Json>(key: string): Promise<Result<Value | undefined>>;
-        set(key: string, value: Json): Promise<Result<void>>;
+        get<Value>(key: string): Promise<Result<Value | undefined>>;
+        set<Value>(key: string, value: Value): Promise<Result<void>>;
         delete(key: string): Promise<Result<void>>;
         watch(key: string, listener: () => void): () => void;
     };
 };
-export function useProject(): ProjectRef & { name: string };
-export function useActiveView(): ViewRef;
+/** The project in front. On the start screen, where none is open, its `id` and `name` are empty and its `folder` is null. */
+export function useProject(): ProjectInfo;
+/** The view in front, or null while there is none. */
+export function useActiveView(): ViewRef | null;
 export function useViews(): { id: string; kind: string; name: string }[];
 export function useSelection(): NodeInfo[];
 export function useNode(node: NodeRef): NodeInfo;
@@ -711,12 +732,173 @@ export function useProviders(): { id: string; name: string }[];
 /** Needs the permission `usage.read`. `used` runs from 0 to 1. */
 export function useUsageLimits(): { provider: string; plan: string | null; windows: { label: string; used: number; resetsAt: number | null }[] }[];
 
+/** A file the person picked with `host.pickFile`: its name, its bytes and, where the dialog says, its path. */
+export interface PickedFile {
+    name: string;
+    bytes: Uint8Array;
+    path?: string;
+}
+
+/**
+ * What `host.render` draws. `file` is a file of the project, as it is saved, drawn as Ruimte shows it: markdown with its
+ * frontmatter, pictures and diagrams, code as a code block, or a picture; an HTML file or one that is no text is not
+ * drawn. Needs `files.read`, which covers every picture the file names, and each of those must be inside the project
+ * too, so a picture on the web fails the render. `component` is a component of the extension's own, drawn with `props`;
+ * it signals what it still waits on with `data-render-pending` on an element. `html` is markup, cleaned of scripts,
+ * handlers, frames and anything it would fetch before it is drawn; its styles hold only for itself, and global rules
+ * such as `@font-face` and `@page` are left out. A document has no controls, so buttons, menus and fields of text are
+ * left out of both with what they say, and a checkbox stays as a mark.
+ *
+ * `node` and `view` are a node on any canvas of the open project, or one of its views, drawn whole whatever is selected
+ * in it. Both need `context.read`, and then what the kind reads: a file node or view and a note `files.read` too, for
+ * the pictures their markdown names, a drawing or a diagram nothing more; a call short of any of them answers
+ * `permission-denied` before anything is drawn. A file or a note renders to `pdf`, `png` and `html`, a drawing or a
+ * diagram to `png` and `svg`, and a chat, a node or a view of its own, to `pdf`, `png` and `html` with `chats.read` and
+ * `files.read`: its whole thread as the machine keeps it, never only what its view shows, drawn as the chat draws it.
+ * Its plans come first as lists of their steps, then what the person and the agent wrote, each tool call as the one
+ * line of its row, a question with its answer and a sub-agent as one line with its title; no output of a tool, id or
+ * usage. A chat node on another machine is read there while this window is connected to it, and answers `unavailable`
+ * otherwise, as a chat on a machine from before this release does. A picture in a chat on the web or outside the project is a placeholder,
+ * "Image not included" with its alt text, where a file or a note answers `outside-project`. Every other kind answers
+ * `unavailable`, naming it. A PNG of a file, a note or a chat wears the node's padding, and a PNG or a PDF of a note
+ * lies on its own paper in the theme asked, the margins of each page too.
+ *
+ * A canvas `view` is every node on it, and `nodes` some nodes of one canvas, such as a selection, in its stacking order
+ * and where they stand on it, with the lines between them, whatever part of it is in sight or selected. Either needs
+ * `context.read` and what each node on it reads, so one file or note needs `files.read` and one chat `chats.read` and
+ * `files.read`, asked before anything is drawn, and only the nodes it asked for are drawn. A chat on it shows the end of
+ * its thread, as much as its frame holds, as on the canvas, and a file the beginning it shows. A node of a kind that
+ * does not render, such as a terminal, is drawn as its frame and title alone and asks nothing. So is a node it cannot
+ * draw, such as a PDF, a file outside the project, gone or too large, a chat it cannot read, or a note with a picture on
+ * the web, with a line that says why, so the rest is drawn. A missing permission or a timeout still fails the whole
+ * call. It renders to `png`, one pixel per unit of the canvas times `scale`, also wider than 8192 units within the bounds
+ * of a PNG, so lower `scale` for a wide canvas. It renders to `svg` only while every node is a drawing, a diagram or a
+ * group, each in an `<svg>` of its own with its own `viewBox`; any other node answers `unavailable`. A canvas `view`
+ * also draws the free texts and lines drawn on it, which `nodes` leaves out, since it names nodes alone.
+ */
+export type RenderTarget<Props = {}> =
+    | { file: string }
+    | { component: LazyComponent<Props>; props?: Props }
+    | { html: string }
+    | { node: NodeRef }
+    | { nodes: NodeRef[] }
+    | { view: ViewRef };
+
+/** The page a render or print is laid out on: A4 portrait with margins unless it says otherwise. */
+export interface RenderPage {
+    size?: 'A4' | 'A3' | 'Letter' | 'Legal';
+    orientation?: 'portrait' | 'landscape';
+    /** `none` prints edge to edge. */
+    margins?: 'default' | 'none';
+}
+
+/** How `host.print` draws its target: as `host.render` does, with no format to choose. */
+export interface PrintOptions {
+    /** The theme the document is drawn in, whatever the window's own. The window's by default, and light for a print. */
+    theme?: 'light' | 'dark';
+    /** For a `pdf`, an `html` document and a print only. */
+    page?: RenderPage;
+    /**
+     * Rules after Ruimte's own print rules, so they win. They go in as given, so a URL in them stays in an HTML document.
+     * Not for a drawing or a diagram, which bring their own look.
+     */
+    css?: string;
+    /** The title of the document. The file's name for a file. */
+    title?: string;
+}
+
+export interface RenderOptions extends PrintOptions {
+    /**
+     * `pdf` for the bytes of a PDF, `png` for a picture, `svg` only for a drawing or a diagram, which are vectors, and
+     * `html` for the document itself as UTF-8. A format this Ruimte does not know answers `unavailable`.
+     */
+    format: 'pdf' | 'png' | 'svg' | 'html';
+    /**
+     * For a `png` only: the width a document lays out at, in CSS pixels from 1 to 8192. A node's own width by default,
+     * else 800. A drawing, a diagram or a canvas is as large as what it holds.
+     */
+    width?: number;
+    /** For a `png` only: image pixels per CSS pixel, from 0.5 to 4, whatever the screen's density. 2 by default. */
+    scale?: number;
+    /** Stops the render, waiting or drawing, which then answers `cancelled`; hand it the signal of `host.busy`. */
+    signal?: AbortSignal;
+}
+
+/**
+ * The toast of one `host.busy`, which turns into the result of its work. Only the first outcome counts, and one after the
+ * work ended or the extension went shows nothing. A person who closed the toast meanwhile still sees its outcome.
+ */
+export interface BusyToast {
+    done(text: string): void;
+    fail(text: string): void;
+}
+
 export const host: {
-    /** Marks work that is no action as busy: a spinner on `nodes` until it is done, which also stops it through the signal. */
-    busy<Value>(work: { title: string; nodes?: NodeRef[] }, run: (signal: AbortSignal) => Value | Promise<Value>): Promise<Value>;
+    /**
+     * Marks work that is no action as busy: a spinner on `nodes` until it is done, which also stops it through the signal.
+     * With `toast` its title stands in a toast with a spinner too, which `run` gets to turn into a result. It goes by itself
+     * when the work ends or throws without one. An older Ruimte shows no toast and hands `run` none, so call it as
+     * `toast?.done()` and say the result with `host.notify` where it is undefined.
+     */
+    busy<Value>(
+        work: { title: string; nodes?: NodeRef[]; toast?: boolean },
+        run: (signal: AbortSignal, toast?: BusyToast) => Value | Promise<Value>
+    ): Promise<Value>;
     notify(text: string, options?: { tone?: 'neutral' | 'error'; action?: { title: string; run(): void } }): void;
-    /** A folder the person picks, by its path; null when they closed the picker. Only the desktop app picks one; a browser answers `unsupported`. */
+    /** A folder the person picks, by its path; null when they closed the picker. Only the desktop app picks one; a browser answers `unavailable`. */
     pickFolder(initial?: string): Promise<Result<string | null>>;
+    /**
+     * Writes `bytes` to a file on this computer, where the person points the save dialog that suggests `name`, and
+     * answers its path, or null when they canceled. The file takes its name only once every byte is written, so a save
+     * that breaks off leaves a file that was there as it was. At most 32 MiB, past which it answers `limit`. Only the
+     * desktop app has the dialog: in a browser it answers `unavailable`. Throws for a `name` that is a path or longer
+     * than 200 bytes in UTF-8.
+     *
+     * With `announce`, the toast `host.busy` gave you, Ruimte turns that toast into "Saved report.pdf" itself, under the name
+     * the person chose, with a button that shows the file in Finder, Explorer or Files where the desktop app can. Do this
+     * before the work of that `busy` ends. A canceled dialog or a failure leaves the toast to you, and a toast that has its
+     * outcome keeps it. An older Ruimte ignores `announce`. Throws for any other toast.
+     */
+    saveFile(file: { name: string; bytes: Uint8Array; mime: string; announce?: BusyToast }): Promise<Result<string | null>>;
+    /**
+     * Reads a file the person picks in the open dialog, of these `extensions` (without a dot) or any, once, with no
+     * lasting access to it. Null when they canceled. Only a regular file, also one a picked link leads to, and at most
+     * 32 MiB, past which it answers `limit`. A file it may not read, or one gone before the read, answers `refused`. `path`
+     * is where it lies on this computer, for what a person reads only. Only the desktop app has the dialog: in a browser it
+     * answers `unavailable`.
+     */
+    pickFile(options?: { extensions?: string[] }): Promise<Result<PickedFile | null>>;
+    /**
+     * Draws `target` out of view in this window, waits until it settled (pictures, fonts, diagrams and whatever the
+     * component marks `data-render-pending`) and answers the bytes of the PDF, PNG, SVG or HTML document, writing
+     * nothing. `html` is one self-contained document in UTF-8: the fonts it uses and every picture come along as data
+     * URLs, its CSP lets nothing run or load, and it names no address of Ruimte, the machine or a local path, so it opens
+     * offline as it is. A file, a note and a chat render to `html`; a drawing, a diagram and a canvas, whose `svg` is
+     * what they are, answer `unavailable`. A file outside the project, or one that names a picture outside it or on the
+     * web, answers `outside-project`, where a chat draws a placeholder; a file that is HTML or no text `unavailable`; a
+     * node or view not in the open project `not-found`; what does not settle within 30 seconds, or does not print within
+     * 30 more, `timeout`; content that failed, such as a diagram that cannot be drawn or a component that throws,
+     * `failed`; and a document or file past 32 MiB, or a PNG past 32 million pixels or longer than 16384 pixels on a side
+     * (its width or height times `scale`), `limit`. A window renders one document at a time with two waiting, so a call
+     * takes about a minute at most, and one that waits behind two others up to about two. A call while three are going
+     * answers `limit` at once, so render a batch one after another. A print whose dialog is open is not one of them: a
+     * render runs past it. Only the desktop app prints and captures a document. In a browser, or a desktop app from
+     * before it, a PDF and a PNG of anything but a drawing or a diagram answer `unavailable`, as does a format this
+     * Ruimte does not know; `html` works in a browser too. Throws for a target or options of the wrong shape.
+     */
+    render<Props = {}>(target: RenderTarget<Props>, options: RenderOptions): Promise<Result<Uint8Array>>;
+    /**
+     * Draws `target` as `host.render` does and hands the document to the system's print dialog, answering once the
+     * person printed it or closed the dialog, which answers `refused`. The time the dialog is open does not count against
+     * the 30 seconds to print, and an open dialog holds up no `render`: renders of this window run and count as before
+     * while the person takes their time, and only another print waits until the dialog closed. The dialog stays when the
+     * window turns to another project. One that got no answer within 15 minutes is closed, and the call answers `failed`
+     * saying so. Answers what `render` answers to a `pdf` otherwise, so a node or a view prints when it renders to a
+     * `pdf` (a file, a note, a chat) and any other kind answers `unavailable`; so does a browser, where there is no print
+     * dialog for a document of its own, and a desktop app from before it. Throws for a target or options of the wrong
+     * shape.
+     */
+    print<Props = {}>(target: RenderTarget<Props>, options?: PrintOptions): Promise<Result<void>>;
     openSettings(): void;
     confirm(options: { title: string; body: string; danger?: boolean }): Promise<boolean>;
     /** `masked` hides what the person types, for a key or a password. Null when the person dismissed it. */
@@ -725,94 +907,26 @@ export const host: {
     pick<Item>(options: { title: string; items: readonly Item[]; label(item: Item): string }): Promise<Item | null>;
     openUrl(url: string): void;
     /**
-     * Puts text on the clipboard, or text, HTML and a PNG as one item, for whatever a person pastes it into. A window without
-     * a clipboard answers `unsupported`.
+     * Puts text on the clipboard, or formats of one thing on the clipboard as one entry, so a paste takes the richest its target reads: `text` for
+     * a plain field, `html` for a document or a mail, `png` for an image app. Give at least one. `html` is cleaned first
+     * as HTML from outside: no scripts, handlers, frames, forms, outside pictures or links other than the web, a mail or
+     * a place in the document. Without `text`, the text of the cleaned `html` goes along. `png` is checked from its header:
+     * bytes that are no PNG throw, and more than 32 megapixels answers `limit`, as does any format past 32 MiB.
+     *
+     * Answers `unavailable` where this window cannot copy a format, or for a format this Ruimte does not know, and
+     * `refused` when the browser or the system will not let it write, such as from a window without focus. Needs no
+     * permission. Throws for content of the wrong shape.
      */
-    copy(content: string | CopyContent): Promise<Result<void>>;
-    /**
-     * The app's save dialog, or the browser's download in a page without the app. The person picks the place, so it needs
-     * no permission. It lands on the computer of the window, which may not be the machine. Null when the person closed the
-     * dialog.
-     */
-    saveFile(options: { name: string; data: Uint8Array | string; mime: string }): Promise<Result<SavedFile | null>>;
-    /**
-     * A file the person picks on the computer of the window, by its name and bytes, of `extensions` without the dot when you
-     * name them. A file over `maxBytes` (32 MB unless you say otherwise) answers `limit`. Null when the person closed the
-     * picker. A call that does not follow a click or key press soon enough answers `refused`, since the page opens no picker
-     * then.
-     */
-    pickFile(options?: { extensions?: string[]; maxBytes?: number }): Promise<Result<PickedFile | null>>;
+    copy(content: string | ClipboardContent): Promise<Result<void>>;
 };
 
-/** What `host.copy` puts on the clipboard, at least one of the three. */
-export type CopyContent =
-    | { text: string; html?: string; png?: Uint8Array }
-    | { text?: string; html: string; png?: Uint8Array }
-    | { text?: string; html?: string; png: Uint8Array };
-
-export interface SavedFile {
-    /** The name the person gave the file, which may differ from the one you suggested. */
-    name: string;
-
-    /** False for a browser's download, which only started and may still wait on the person or fail. True once the app saved it. */
-    finished: boolean;
+/** What `host.copy` puts on the clipboard at once, each format optional. */
+export interface ClipboardContent {
+    text?: string;
+    html?: string;
+    /** The bytes of a PNG image. */
+    png?: Uint8Array;
 }
-
-export interface PickedFile {
-    name: string;
-    bytes: Uint8Array;
-}
-
-export interface RenderOptions {
-    format: 'pdf';
-    /** The theme it draws in, whatever the app shows. The app's own by default. */
-    theme?: 'light' | 'dark';
-    /** The page, which also sets the width it draws at: A4 portrait by default, with the default margins. */
-    page?: { size?: 'A4' | 'A3' | 'Letter' | 'Legal'; landscape?: boolean; margins?: 'default' | 'none' };
-    /**
-     * Styles of your own, such as rules for page breaks. They reach only what the render draws, never the rest of the window.
-     * `@page` and `@font-face` apply too.
-     */
-    css?: string;
-    /** Stops the render, waiting or running, which then answers `cancelled`. */
-    signal?: AbortSignal;
-}
-
-/** What a render answers, ready for `host.saveFile`: `host.saveFile({ ...rendered, name: 'plan.pdf' })`. */
-export interface Rendered {
-    /** Named as `host.saveFile` takes it, so one spreads into the other. */
-    data: Uint8Array;
-    /** `application/pdf`. */
-    mime: string;
-}
-
-/**
- * Draws something the way Ruimte draws it, in this window, and answers it as a PDF. Ruimte waits until lazy parts loaded,
- * every component that called `useRenderReady` is ready, and fonts and images are drawn, and keeps a heading, a diagram and
- * a table row on one page. A component that throws, an image that does not load or a draw past 20 seconds answers an error,
- * never a PDF of it. Only the desktop app renders; a browser answers `unsupported`. One render runs at a time, and one that
- * waits is stopped as `unavailable` when the window goes to another machine or project.
- */
-export const render: {
-    /** A markdown file of the project as its node draws it, with images from the project alone. Needs `files.read`. Any other file answers `unsupported`. */
-    file(path: string, options: RenderOptions): Promise<Result<Rendered>>;
-    /** A component of your own, with your hooks working as in a panel. `props` is a copy it cannot change, so data alone. */
-    component<Props extends object = {}>(
-        component: LazyComponent<Props>,
-        options: RenderOptions & ({} extends Props ? { props?: Props } : { props: Props })
-    ): Promise<Result<Rendered>>;
-};
-
-/**
- * Holds a render until the component says it is drawn, for one that is not done when it mounts, such as one that fetches in
- * an effect: call `ready()` once it is. Without it a render prints what is there once lazy parts loaded. A Suspense boundary
- * of your own inside the render settles on its own, so a part under it that loads later holds the render with this hook.
- * Outside a render `ready` does nothing.
- */
-export function useRenderReady(): RenderReady;
-
-/** Says the component that asked for it is drawn; calling it again does nothing. */
-export type RenderReady = () => void;
 
 export interface FileEntry {
     path: string;
@@ -832,8 +946,13 @@ export interface VersionedBytes {
 }
 
 export interface WriteOptions {
-    /** The version a read answered. The write answers `changed` once the file is another, or gone, and changes nothing. */
+    /** The version a read answered. The write answers `conflict` once the file is another, or gone, and changes nothing. */
     version?: string;
+}
+
+export interface WriteBytesOptions extends WriteOptions {
+    /** Swaps a file that is there, whatever its version. */
+    replace?: boolean;
 }
 
 export interface FindFiles {
@@ -863,16 +982,23 @@ export interface FileChange {
  * The project folder only, so a path outside it answers `outside-project`, also through a symlink that leads out. Needs
  * `files.read` or `files.write`, except `open`. Nothing in `.git` or `.ruimte` is read, listed, followed, opened or written,
  * also through a symlink that leads there, which answers `refused`. A write makes a file that is not there with its
- * folders. One read or write carries at most 8 MB, past which it answers `limit`; `readText` reads text of at most 2 MB.
+ * folders. One read or write of bytes carries at most 32 MiB, one of text 2 MiB, past which it answers `limit`.
  */
 export const files: {
     readText(path: string): Promise<Result<string>>;
     readText(path: string, options: { version: true }): Promise<Result<VersionedText>>;
+    /** Every byte of a file, read the same way on a machine elsewhere. A file that changes while it is read answers `conflict`. */
     readBytes(path: string): Promise<Result<Uint8Array>>;
     readBytes(path: string, options: { version: true }): Promise<Result<VersionedBytes>>;
-    /** Answers the version it wrote, for the next write. */
+    /** Makes the file or writes over the one there. Answers the version it wrote, for the next write. */
     write(path: string, text: string, options?: WriteOptions): Promise<Result<string>>;
-    writeBytes(path: string, bytes: Uint8Array, options?: WriteOptions): Promise<Result<string>>;
+    /**
+     * Makes a new file of `bytes` and answers the version it wrote. A file that is there answers `exists`, unless `replace`
+     * swaps it whole or `version` names the one it swaps; one that changed while the bytes were on their way answers
+     * `conflict` and stays as it was. Only a whole file takes the name. Two writes of a window go at once and the rest wait
+     * their turn, so a batch may start them all together.
+     */
+    writeBytes(path: string, bytes: Uint8Array, options?: WriteBytesOptions): Promise<Result<string>>;
     list(folder: string): Promise<Result<FileEntry[]>>;
     /** The files of the project a person keeps: what git does not ignore, or outside a repository what a walk finds. */
     find(options?: FindFiles): Promise<Result<FoundFiles>>;
@@ -941,7 +1067,6 @@ export const git: {
     log(options?: { repository?: string; limit?: number }): Promise<Result<GitCommit[]>>;
 };
 
-/** `list`, `read` and `inspect` need `chats.read`, `send` needs `chats.send`. */
 /** A chat's thread as `chats.read` answers it. */
 export interface ChatThread {
     /** As an agent reads it. With `since`, only the items that came or changed after it. */
@@ -952,6 +1077,7 @@ export interface ChatThread {
     whole: boolean;
 }
 
+/** `list`, `read` and `inspect` need `chats.read`, `send` needs `chats.send`. */
 export const chats: {
     list(): Promise<Result<ChatSummary[]>>;
     /** The thread as text, as an agent reads it. With `since`, the `seq` of an earlier answer, only what changed after it. */

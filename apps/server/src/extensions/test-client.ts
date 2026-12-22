@@ -5,19 +5,32 @@ import { parseExtensionActionInput, type ExtensionActionName } from '@ruimte/con
  * member the API gains and the fake lacks breaks the check rather than an author's test.
  */
 import {
+    assertShape,
+    copyContentProblem,
+    copyContentRefusal,
     EXTENSION_FILE_MAX_BYTES,
-    EXTENSION_PICK_MAX_BYTES,
     extensionActionInputToWire,
     extensionActionOutputGap,
     extensionActionOutputOf,
     extensionActionOutputToWire,
     extensionWord,
     fileExtensionsProblem,
-    isCopyContent,
+    fileTooLargeMessage,
+    isUint8Array,
     lazyComponentProblem,
     missingPermissionMessage,
+    pickFileProblem,
+    printProblem,
+    renderKindPermissions,
+    renderMemberPermissions,
+    renderPermissions,
+    renderProblem,
+    renderUnavailable,
+    renderVectorProblem,
+    saveFileProblem,
     shortcutProblem,
-    unwrapExtensionResult
+    unwrapExtensionResult,
+    writeBytesProblem
 } from '@ruimte/contracts/extension-client';
 import { contextSelection } from '@ruimte/contracts/extension-context';
 import {
@@ -31,6 +44,7 @@ import {
 import { extensionChatFor } from '@ruimte/contracts/extension-results';
 import { NODE_ACCENT_COLORS } from '@ruimte/contracts/node-accents';
 import type * as PublicClient from '../../../../packages/extension/client';
+import type * as PublicTesting from '../../../../packages/extension/testing';
 import { terminalProfileRefusal, terminalWriteRefusal } from './policy.ts';
 import { callHandler, MissingHandler } from './server-api.ts';
 import { NEW_NODE, Refused, wire, type Entry, type TestHost } from './test-host.ts';
@@ -61,6 +75,128 @@ function assertFileExtensions(call: string, extensions: unknown): void {
     if (problem !== null) {
         throw new TypeError(problem);
     }
+}
+
+/* Gives the toast of a `host.busy` its end, unless it has one: only the first counts, as in Ruimte. */
+function settleToast(host: TestHost, handle: PublicClient.BusyToast, end: Partial<PublicTesting.TestToast>): void {
+    const toast = host.toastOf.get(handle);
+
+    if (toast?.state === 'busy') {
+        Object.assign(toast, end);
+    }
+}
+
+function busyToast(host: TestHost, title: string): PublicClient.BusyToast {
+    const toast: PublicTesting.TestToast = { title, state: 'busy', text: null, announced: false, reveal: false };
+    const handle: PublicClient.BusyToast = {
+        done: (text) => settleToast(host, handle, { state: 'done', text }),
+        fail: (text) => settleToast(host, handle, { state: 'failed', text })
+    };
+
+    host.toasts.push(toast);
+    host.toastOf.set(handle, toast);
+
+    return handle;
+}
+
+/*
+ * What Ruimte holds before it draws anything for a render or a print: the permissions of the target, of its kind and,
+ * for a canvas, of each node on it, then whether the kind renders to `format` at all, and an SVG of a canvas only of
+ * vectors. A print asks for `pdf`, since the shell prints what it would put in one.
+ */
+function holdRender(host: TestHost, target: object, format: string, call: 'render' | 'print'): void {
+    for (const permission of renderPermissions(target)) {
+        host.permit(permission);
+    }
+
+    // A node or a view asks what its kind reads too, all of it before anything is drawn.
+    const kind = renderedKind(host, target);
+
+    for (const permission of (kind === null ? null : renderKindPermissions(kind)) ?? []) {
+        host.permit(permission);
+    }
+
+    // A canvas reads what each of its nodes reads, so one node the extension may not read fails it whole.
+    for (const permission of kind === 'canvas' ? renderMemberPermissions(renderedMemberKinds(host, target)) : []) {
+        host.permit(permission);
+    }
+
+    const unavailable = renderUnavailable(kind, format);
+
+    if (unavailable !== null) {
+        throw new Refused('unavailable', call === 'print' && kind !== null ? `A ${kind} cannot be printed` : unavailable);
+    }
+
+    const vectors = kind === 'canvas' && format === 'svg' ? renderVectorProblem(renderedMemberKinds(host, target)) : null;
+
+    if (vectors !== null) {
+        throw new Refused('unavailable', vectors);
+    }
+}
+
+/*
+ * The kind of the node or view a render names, or null for a file, a component or HTML; one the host lacks is `not-found`.
+ * Some nodes render as the canvas they all stand on.
+ */
+function renderedKind(host: TestHost, target: object): string | null {
+    if ('nodes' in target) {
+        const views = new Set<string>();
+
+        for (const { id } of target.nodes as NodeRef[]) {
+            const node = host.nodes.get(id);
+
+            if (node === undefined) {
+                throw new Refused('not-found', `There is no node ${id} in this project`);
+            }
+
+            views.add(node.viewId);
+        }
+
+        if (views.size !== 1) {
+            throw new Refused('unavailable', 'The nodes are not all on one canvas');
+        }
+
+        return 'canvas';
+    }
+
+    if ('node' in target) {
+        const { id } = target.node as NodeRef;
+        const node = host.nodes.get(id);
+
+        if (node === undefined) {
+            throw new Refused('not-found', `There is no node ${id} in this project`);
+        }
+
+        return node.kind;
+    }
+
+    if ('view' in target) {
+        const { id } = target.view as ViewRef;
+        const view = host.views.find((candidate) => candidate.id === id);
+
+        if (view === undefined) {
+            throw new Refused('not-found', `There is no view ${id} in this project`);
+        }
+
+        return view.kind;
+    }
+
+    return null;
+}
+
+/* The kinds of the nodes a canvas or some nodes of one draw, which is what it asks permission for beside its own. */
+function renderedMemberKinds(host: TestHost, target: object): string[] {
+    if ('nodes' in target) {
+        return (target.nodes as NodeRef[]).flatMap(({ id }) => host.nodes.get(id)?.kind ?? []);
+    }
+
+    if ('view' in target) {
+        const { id } = target.view as ViewRef;
+
+        return [...host.nodes.values()].filter((node) => node.viewId === id && !node.hidden).map((node) => node.kind);
+    }
+
+    return [];
 }
 
 function useHost(host: TestHost): void {
@@ -186,7 +322,7 @@ function machineCalls<Name extends ExtensionActionName>(
                         const gap = extensionActionOutputGap(action, output);
 
                         if (gap !== null) {
-                            throw new Refused('unsupported', gap);
+                            throw new Refused('unavailable', gap);
                         }
 
                         return extensionActionOutputOf(action, output);
@@ -246,6 +382,28 @@ function cancelledRun(): Result<never> {
     return { ok: false, error: { code: 'cancelled', message: RUN_STOPPED } };
 }
 
+/* The answer of a render, or `cancelled` once its signal aborts, also for an answer that never comes. */
+async function untilAborted<Value>(signal: AbortSignal | undefined, answer: () => Promise<Value>): Promise<Value> {
+    if (signal === undefined) {
+        return answer();
+    }
+
+    if (signal.aborted) {
+        throw new Refused('cancelled', RUN_STOPPED);
+    }
+
+    const { promise, reject } = Promise.withResolvers<never>();
+    const stop = (): void => reject(new Refused('cancelled', RUN_STOPPED));
+
+    signal.addEventListener('abort', stop, { once: true });
+
+    try {
+        return await Promise.race([answer(), promise]);
+    } finally {
+        signal.removeEventListener('abort', stop);
+    }
+}
+
 function iteratorOf(pieces: string[] | AsyncIterable<string>): AsyncIterator<string> | Iterator<string> {
     return Symbol.asyncIterator in pieces ? pieces[Symbol.asyncIterator]() : pieces[Symbol.iterator]();
 }
@@ -259,41 +417,9 @@ export function clientApi(host: TestHost) {
 
             return host.scripted<Value>(what, args);
         });
-    // Bytes do not survive the JSON a scripted answer otherwise goes through, so a read or a render answers them as they came.
-    const readBytes = async (path: string): Promise<Uint8Array> => {
-        const answer = host.answers['files.readBytes'];
-
-        if (answer === undefined) {
-            throw new Refused('unavailable', 'Nothing answers files.readBytes in this test. Give it under answers');
-        }
-
-        return new Uint8Array(await answer(path));
-    };
-    const rendered = async (what: 'render.file' | 'render.component', args: unknown[], signal: AbortSignal | undefined): Promise<PublicClient.Rendered> => {
-        const answer = host.answers[what] as ((...values: unknown[]) => Uint8Array | Promise<Uint8Array>) | undefined;
-        const stop = (): never => {
-            throw new Refused('cancelled', 'The render was stopped');
-        };
-
-        if (signal?.aborted === true) {
-            stop();
-        }
-
-        if (answer === undefined) {
-            throw new Refused('unsupported', `Nothing answers ${what} in this test, as in a browser. Give it under answers`);
-        }
-
-        const bytes = new Uint8Array(await answer(...wire<unknown[]>(args)));
-
-        if (signal?.aborted === true) {
-            stop();
-        }
-
-        return { data: bytes, mime: 'application/pdf' };
-    };
     // A write answers the version it wrote, `2` when the test's answer names none.
     const written = async (what: 'files.write' | 'files.writeBytes', path: string, contents: string | Uint8Array, options?: PublicClient.WriteOptions) => {
-        host.inProject(path);
+        host.readableInProject(path);
 
         const answer = host.answers[what] as ((...values: unknown[]) => unknown) | undefined;
 
@@ -301,26 +427,9 @@ export function clientApi(host: TestHost) {
             throw new Refused('unavailable', `Nothing answers ${what} in this test. Give it under answers`);
         }
 
-        const version = await answer(
-            path,
-            typeof contents === 'string' ? contents : new Uint8Array(contents),
-            ...(options === undefined ? [] : [wire(options)])
-        );
+        const version = await answer(path, contents, ...(options === undefined ? [] : [wire(options)]));
 
         return typeof version === 'string' ? version : '2';
-    };
-    const renderOptions = (what: string, options: PublicClient.RenderOptions): Omit<PublicClient.RenderOptions, 'signal'> => {
-        if (options?.format !== 'pdf') {
-            throw new TypeError(`${what} renders only format 'pdf'`);
-        }
-
-        if (options.signal !== undefined && !(options.signal instanceof AbortSignal)) {
-            throw new TypeError(`${what} takes signal as an AbortSignal`);
-        }
-
-        const { signal: _signal, ...rest } = options;
-
-        return rest;
     };
     const entry = (definition: object, details: Omit<Entry, 'slots'> & { slots?: Slots }): void => {
         const slots = details.slots ?? {};
@@ -681,12 +790,12 @@ export function clientApi(host: TestHost) {
         useProject: () => {
             useHost(host);
 
-            return { id: host.project?.id ?? '', name: host.project?.name ?? '' };
+            return { id: host.project?.id ?? '', name: host.project?.name ?? '', folder: host.project?.folder ?? null };
         },
         useActiveView: () => {
             useHost(host);
 
-            return { id: host.activeViewId ?? '' };
+            return host.activeViewId === null ? null : { id: host.activeViewId };
         },
         useViews: () => {
             useHost(host);
@@ -713,8 +822,6 @@ export function clientApi(host: TestHost) {
         },
         useMachine: () => ({ id: host.machineId }),
         useTheme: () => ({ side: host.theme }),
-        // A test host draws no render, so there is nothing to hold.
-        useRenderReady: () => () => undefined,
         // Any chat of the machine, on a canvas or in a view of its own, as the client reads it from the chats it hears of.
         useChat({ id: chatId }: NodeRef): PublicClient.ChatSummary | null {
             host.hookPermission('useChat');
@@ -747,6 +854,39 @@ export function clientApi(host: TestHost) {
             return react().createElement('section', { 'aria-label': chat?.title ?? id }, chat === undefined ? `No chat ${id}` : chat.text) as ReturnType<
                 typeof PublicClient.Chat
             >;
+        },
+        /*
+         * A file as a test reads it: the text `files.readText` answers for its path, in an article named after it, marked
+         * `data-render-pending` until it is there, or why it could not be read. Ruimte draws the document; a test reads its text.
+         */
+        FileDocument({ path }: { path: string }) {
+            host.hookPermission('FileDocument');
+
+            const module = react();
+            const [read, setRead] = module.useState<{ text: string } | null>(null);
+
+            module.useEffect(() => {
+                let live = true;
+                const settle = (text: string) => live && setRead({ text });
+
+                Promise.resolve()
+                    .then(() => {
+                        host.inProject(path);
+
+                        return host.scripted<string>('files.readText', [path]);
+                    })
+                    .then(settle, (e: unknown) => settle(e instanceof Error ? e.message : String(e)));
+
+                return () => {
+                    live = false;
+                };
+            }, [path]);
+
+            return module.createElement(
+                'article',
+                { 'aria-label': path, ...(read === null ? { 'data-render-pending': `the file ${path}` } : {}) },
+                read?.text ?? ''
+            ) as ReturnType<typeof PublicClient.FileDocument>;
         },
         // Only a node of the canvas the surface is on, the one in front unless it draws a node: any other reads as unknown.
         useNode: ({ id }: NodeRef) => {
@@ -836,15 +976,25 @@ export function clientApi(host: TestHost) {
         },
         unwrap: unwrapExtensionResult,
         host: {
-            async busy<Value>(work: { title: string; nodes?: NodeRef[] }, run: (signal: AbortSignal) => Value | Promise<Value>): Promise<Value> {
+            async busy<Value>(
+                work: { title: string; nodes?: NodeRef[]; toast?: boolean },
+                run: (signal: AbortSignal, toast?: PublicClient.BusyToast) => Value | Promise<Value>
+            ): Promise<Value> {
                 const tracked = { actionId: null, nodeIds: (work.nodes ?? []).map((node) => node.id) };
+                const toast = work.toast === true ? busyToast(host, work.title) : null;
 
                 host.runs.push(tracked);
                 host.changed();
 
                 try {
-                    return await run(new AbortController().signal);
+                    const { signal } = new AbortController();
+
+                    return await (toast === null ? run(signal) : run(signal, toast));
                 } finally {
+                    if (toast !== null) {
+                        settleToast(host, toast, { state: 'closed' });
+                    }
+
                     host.runs.splice(host.runs.indexOf(tracked), 1);
                     host.changed();
                 }
@@ -853,7 +1003,126 @@ export function clientApi(host: TestHost) {
                 host.notifications.push({ text, tone: options?.tone ?? 'neutral', ...(options?.action === undefined ? {} : { action: options.action.title }) });
             },
             pickFolder: (initial?: string) =>
-                host.settle('host.pickFolder', [initial], () => host.ask('folder', initial ?? '', host.answers.pickFolder ?? null)),
+                host.settle('host.pickFolder', [initial], () => {
+                    if (host.answers.pickFolder === undefined) {
+                        throw new Refused('unavailable', 'Picking a folder needs the desktop app');
+                    }
+
+                    return host.ask('folder', initial ?? '', host.answers.pickFolder);
+                }),
+            saveFile: (file: { name: string; bytes: Uint8Array; mime: string; announce?: PublicClient.BusyToast }) => {
+                assertShape(saveFileProblem(file, (toast) => host.toastOf.has(toast as PublicClient.BusyToast)));
+
+                return host.settle('host.saveFile', [file], () => {
+                    if (file.bytes.length > EXTENSION_FILE_MAX_BYTES) {
+                        throw new Refused('limit', fileTooLargeMessage(file.name));
+                    }
+
+                    const answer = host.answers.saveFile;
+
+                    if (answer === undefined) {
+                        throw new Refused('unavailable', 'Saving a file needs the desktop app');
+                    }
+
+                    // What the extension changes in its array after the call is not what was saved, as on disk.
+                    const bytes = file.bytes.slice();
+                    const path = host.ask(
+                        'save',
+                        file.name,
+                        typeof answer === 'function' ? answer({ name: file.name, mime: file.mime, size: bytes.length }) : answer
+                    );
+
+                    if (path !== null) {
+                        host.saved.push({ name: file.name, mime: file.mime, bytes, path });
+
+                        if (file.announce !== undefined) {
+                            // In English whatever the language of the test, since the words are Ruimte's own.
+                            const name = path.slice(Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\')) + 1);
+                            settleToast(host, file.announce, { state: 'done', text: `Saved ${name}`, announced: true, reveal: true });
+                        }
+                    }
+
+                    return path;
+                });
+            },
+            pickFile: (options?: { extensions?: string[] }) => {
+                assertShape(pickFileProblem(options));
+
+                const extensions = [...(options?.extensions ?? [])];
+
+                return host.settle('host.pickFile', options === undefined ? [] : [options], () => {
+                    const answer = host.answers.pickFile;
+
+                    if (answer === undefined) {
+                        throw new Refused('unavailable', 'Picking a file needs the desktop app');
+                    }
+
+                    const picked = typeof answer === 'function' ? answer({ extensions }) : answer;
+
+                    host.ask('file', extensions.join(', '), picked === null ? null : picked.name);
+
+                    if (picked === null) {
+                        return null;
+                    }
+
+                    if (picked.bytes.length > EXTENSION_FILE_MAX_BYTES) {
+                        throw new Refused('limit', fileTooLargeMessage(picked.name));
+                    }
+
+                    return { name: picked.name, bytes: picked.bytes.slice(), ...(picked.path === undefined ? {} : { path: picked.path }) };
+                });
+            },
+            render<Props = {}>(target: PublicClient.RenderTarget<Props>, options: PublicClient.RenderOptions) {
+                assertShape(renderProblem(target, options));
+
+                return host.settle('host.render', [target, options], async () => {
+                    holdRender(host, target, options.format, 'render');
+
+                    const answer = host.answers.render;
+
+                    if (answer === undefined) {
+                        // Ruimte draws an HTML document in a browser too, but only Ruimte draws it; a test says what it is.
+                        throw options.format === 'html'
+                            ? new Refused('unavailable', 'The test host draws no HTML document: answer render under answers')
+                            : new Refused('unavailable', `Rendering to ${options.format.toUpperCase()} needs the desktop app`);
+                    }
+
+                    if ('file' in target) {
+                        host.inProject(target.file);
+                    }
+
+                    const bytes: unknown = await untilAborted(options.signal, async () => answer(target as PublicClient.RenderTarget<unknown>, options));
+
+                    if (!isUint8Array(bytes)) {
+                        throw new Refused('failed', 'render under answers has to give a Uint8Array');
+                    }
+
+                    if (bytes.byteLength > EXTENSION_FILE_MAX_BYTES) {
+                        throw new Refused('limit', fileTooLargeMessage('The document'));
+                    }
+
+                    return new Uint8Array(bytes);
+                });
+            },
+            print<Props = {}>(target: PublicClient.RenderTarget<Props>, options?: PublicClient.PrintOptions) {
+                assertShape(printProblem(target, options));
+
+                return host.settle('host.print', options === undefined ? [target] : [target, options], async () => {
+                    holdRender(host, target, 'pdf', 'print');
+
+                    const answer = host.answers.print;
+
+                    if (answer === undefined) {
+                        throw new Refused('unavailable', 'Printing needs the desktop app');
+                    }
+
+                    if ('file' in target) {
+                        host.inProject(target.file);
+                    }
+
+                    await answer(target as PublicClient.RenderTarget<unknown>, options ?? {});
+                });
+            },
             openSettings(): void {
                 host.opened.push({ kind: 'settings' });
             },
@@ -870,78 +1139,36 @@ export function clientApi(host: TestHost) {
             openUrl(url: string): void {
                 host.opened.push({ kind: 'url', id: url });
             },
-            copy: (content: string | PublicClient.CopyContent) =>
-                host.settle('host.copy', [content], async () => {
-                    if (typeof content !== 'string' && !isCopyContent(content)) {
-                        throw new TypeError('host.copy takes a string, or text, html or png');
+            copy: (given: string | PublicClient.ClipboardContent) => {
+                if (typeof given !== 'string') {
+                    assertShape(copyContentProblem(given));
+                }
+
+                return host.settle('host.copy', [given], async () => {
+                    if (typeof given === 'string') {
+                        await host.answers.copy?.(given);
+                        host.copied.push(given);
+
+                        return;
                     }
 
-                    host.copied.push(content);
-                }),
-            saveFile: (options: { name: string; data: Uint8Array | string; mime: string }) =>
-                host.settle('host.saveFile', [options], async () => {
-                    if (typeof options?.name !== 'string' || options.name === '' || typeof options.mime !== 'string') {
-                        throw new TypeError('host.saveFile takes a name and a mime');
+                    const refusal = copyContentRefusal(given);
+
+                    if (refusal !== null) {
+                        throw new Refused(refusal.code, refusal.message);
                     }
 
-                    if (typeof options.data !== 'string' && !(options.data instanceof Uint8Array)) {
-                        throw new TypeError('host.saveFile takes data as a string or a Uint8Array');
-                    }
+                    // As it was handed over: Ruimte cleans the html and adds its text, which this host leaves to the client.
+                    const entry: PublicClient.ClipboardContent = {
+                        ...(given.text === undefined ? {} : { text: given.text }),
+                        ...(given.html === undefined ? {} : { html: given.html }),
+                        ...(given.png === undefined ? {} : { png: given.png.slice() })
+                    };
 
-                    const name = host.ask('save', options.name, host.answers.saveFile ?? null);
-
-                    if (name === null) {
-                        return null;
-                    }
-
-                    host.saved.push({ name, mime: options.mime, data: options.data });
-
-                    return { name, finished: true };
-                }),
-            pickFile: (options?: { extensions?: string[]; maxBytes?: number }) =>
-                host.settle('host.pickFile', [options], async () => {
-                    const maxBytes = options?.maxBytes ?? EXTENSION_PICK_MAX_BYTES;
-
-                    if (!Number.isSafeInteger(maxBytes) || maxBytes <= 0) {
-                        throw new TypeError('host.pickFile takes maxBytes as a whole number above 0');
-                    }
-
-                    if (options?.extensions !== undefined) {
-                        assertFileExtensions('host.pickFile', options.extensions);
-                    }
-
-                    const picked = host.ask('file', (options?.extensions ?? []).join(', '), host.answers.pickFile ?? null);
-
-                    if (picked !== null && picked.bytes.length > maxBytes) {
-                        throw new Refused('limit', `${picked.name} has ${picked.bytes.length} bytes, over the ${maxBytes} this call takes`);
-                    }
-
-                    return picked;
-                })
-        },
-        render: {
-            file: (path: string, options: PublicClient.RenderOptions) =>
-                host.settle('render.file', [path, options], async () => {
-                    const plain = renderOptions('render.file', options);
-
-                    host.inProject(path);
-
-                    if (!/\.(md|markdown|mdx)$/i.test(path)) {
-                        throw new Refused('unsupported', `${path} has no document view to render, only a markdown file has one`);
-                    }
-
-                    return rendered('render.file', [path, plain], options.signal);
-                }),
-            component: <Props extends object>(component: PublicClient.LazyComponent<Props>, options: PublicClient.RenderOptions & { props?: Props }) =>
-                host.settle('render.component', [options], async () => {
-                    const plain = renderOptions('render.component', options);
-
-                    if (typeof component !== 'function') {
-                        throw new TypeError('render.component takes a function that imports a component');
-                    }
-
-                    return rendered('render.component', [plain], options.signal);
-                })
+                    await host.answers.copy?.({ ...entry, ...(entry.png === undefined ? {} : { png: entry.png.slice() }) });
+                    host.clipboard.push(entry);
+                });
+            }
         },
         files: {
             readText: ((path: string, options?: { version: true }) =>
@@ -957,24 +1184,43 @@ export function clientApi(host: TestHost) {
                 host.settle('files.readBytes', [path], async () => {
                     host.readableInProject(path);
 
-                    const bytes = await readBytes(path);
+                    const answer = host.answers['files.readBytes'];
 
-                    return options?.version === true ? { bytes, version: '1' } : bytes;
-                })) as typeof PublicClient.files.readBytes,
-            write: (path: string, text: string, options?: PublicClient.WriteOptions) =>
-                host.settle('files.write', [path, text], () => written('files.write', path, text, options)),
-            writeBytes: (path: string, bytes: Uint8Array, options?: PublicClient.WriteOptions) =>
-                host.settle('files.writeBytes', [path], () => {
-                    if (!(bytes instanceof Uint8Array)) {
-                        throw new TypeError('files.writeBytes takes a Uint8Array');
+                    if (answer === undefined) {
+                        throw new Refused('unavailable', 'Nothing answers files.readBytes in this test. Give it under answers');
+                    }
+
+                    // Bytes cross as they are, never as JSON, and each side gets a copy of its own as it would from the machine.
+                    const read: unknown = await answer(path, ...(options === undefined ? [] : [options]));
+                    const { bytes, version } = isUint8Array(read) ? { bytes: read, version: '1' } : (read as PublicClient.VersionedBytes);
+
+                    if (!isUint8Array(bytes)) {
+                        throw new Refused('failed', 'files.readBytes under answers has to give a Uint8Array, or one with its version');
                     }
 
                     if (bytes.byteLength > EXTENSION_FILE_MAX_BYTES) {
-                        throw new Refused('limit', `One write carries at most ${EXTENSION_FILE_MAX_BYTES} bytes`);
+                        throw new Refused('limit', fileTooLargeMessage(path));
                     }
 
-                    return written('files.writeBytes', path, bytes, options);
-                }),
+                    return options?.version === true ? { bytes: new Uint8Array(bytes), version } : new Uint8Array(bytes);
+                })) as typeof PublicClient.files.readBytes,
+            write: (path: string, text: string, options?: PublicClient.WriteOptions) =>
+                host.settle('files.write', [path, text], () => written('files.write', path, text, options)),
+            writeBytes: (path: string, bytes: Uint8Array, options?: PublicClient.WriteBytesOptions) => {
+                assertShape(writeBytesProblem(bytes, options));
+
+                const held = bytes.byteLength > EXTENSION_FILE_MAX_BYTES ? null : bytes.slice();
+
+                return host.settle('files.writeBytes', [path, held ?? bytes, ...(options === undefined ? [] : [options])], () => {
+                    host.inProject(path);
+
+                    if (held === null) {
+                        throw new Refused('limit', fileTooLargeMessage(path));
+                    }
+
+                    return written('files.writeBytes', path, held.slice(), options);
+                });
+            },
             list: (folder: string) =>
                 host.settle('files.list', [folder], () => {
                     host.readableInProject(folder);
@@ -1499,15 +1745,15 @@ function store(host: TestHost, scope: PublicClient.StorageScope) {
     };
 
     return {
-        get: <Value extends PublicClient.Json>(key: string) =>
+        get: <Value>(key: string) =>
             host.settle(`storage.${scope}.get`, [key], () => {
                 const kept = values();
 
                 return (Object.hasOwn(kept, key) ? kept[key] : undefined) as Value | undefined;
             }),
-        set: (key: string, value: PublicClient.Json) =>
+        set: <Value>(key: string, value: Value) =>
             host.settle(`storage.${scope}.set`, [key, value], () => {
-                values()[key] = wire(value);
+                values()[key] = wire(value as PublicClient.Json);
                 host.changed();
             }),
         delete: (key: string) =>

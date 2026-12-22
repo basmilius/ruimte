@@ -1,3 +1,5 @@
+import { readFile } from 'node:fs/promises';
+import { join, resolve } from 'node:path';
 import type { GitRef, GitRefCommitResult, GitRefsResult, GitStash } from '@ruimte/contracts';
 import { nativePath } from './native-path.ts';
 import { FIELD, GitError, git, toplevel } from './run.ts';
@@ -11,7 +13,7 @@ const REF_FORMAT = `%(refname:short)${FIELD}%(committerdate:unix)${FIELD}%(HEAD)
 /* One entry of `git worktree list --porcelain`. */
 export interface Listed {
     path: string;
-    /* Null on a detached HEAD. */
+    /* Null on a detached HEAD; `withOperationBranches` fills in the branch a rebase or a bisect left. */
     branch: string | null;
     head: string | null;
     locked: boolean;
@@ -41,8 +43,66 @@ export function parseWorktreeList(output: string): Listed[] {
     return entries;
 }
 
+/* The git folder of a checkout: `.git` itself, or the folder a `gitdir:` line in a `.git` file names. */
+async function ownGitDir(checkout: string): Promise<string | null> {
+    const dotGit = join(checkout, '.git');
+    const pointer = await readFile(dotGit, 'utf8').catch((e: unknown) => (e instanceof Error && 'code' in e && e.code === 'EISDIR' ? '' : null));
+
+    if (pointer === null) {
+        return null;
+    }
+
+    const named = /^gitdir: (.+)$/m.exec(pointer)?.[1]?.trim();
+
+    return named === undefined ? dotGit : resolve(checkout, named);
+}
+
+/*
+ * The branch a stopped rebase or a bisect took the checkout off. Git still counts it as that checkout's and refuses
+ * it to any other, so a lookup by branch has to find it there.
+ */
+async function operationBranch(checkout: string): Promise<string | null> {
+    const gitDir = await ownGitDir(checkout);
+
+    if (gitDir === null) {
+        return null;
+    }
+
+    for (const file of ['rebase-merge/head-name', 'rebase-apply/head-name']) {
+        const headName = (await readFile(join(gitDir, file), 'utf8').catch(() => '')).trim();
+
+        if (headName.startsWith('refs/heads/')) {
+            return headName.slice('refs/heads/'.length);
+        }
+    }
+
+    // A bisect started on a detached HEAD writes the commit instead of a branch.
+    const bisected = (await readFile(join(gitDir, 'BISECT_START'), 'utf8').catch(() => '')).trim();
+
+    return bisected === '' || /^[0-9a-f]{40}(?:[0-9a-f]{24})?$/.test(bisected) ? null : bisected;
+}
+
+/* The list with the branch of every checkout that a rebase or a bisect lists as detached; only those cost a read. */
+export async function withOperationBranches(entries: Listed[]): Promise<Listed[]> {
+    return await Promise.all(
+        entries.map(async (entry) => {
+            if (entry.branch !== null || entry.prunable) {
+                return entry;
+            }
+
+            const branch = await operationBranch(entry.path);
+
+            return branch === null ? entry : { ...entry, branch };
+        })
+    );
+}
+
+function worktreeBranches(entries: readonly Listed[]): Map<string, string> {
+    return new Map(entries.flatMap((entry) => (entry.branch === null ? [] : [[entry.branch, entry.path] as const])));
+}
+
 export function parseWorktreeBranches(output: string): Map<string, string> {
-    return new Map(parseWorktreeList(output).flatMap((entry) => (entry.branch === null ? [] : [[entry.branch, entry.path] as const])));
+    return worktreeBranches(parseWorktreeList(output));
 }
 
 /* One line per ref: its short name, the date of its tip, `*` for the one HEAD is on and its commit. */
@@ -101,7 +161,7 @@ export async function listRefs(cwd: string): Promise<GitRefsResult> {
         git(['stash', 'list', `--format=%gd${FIELD}%gs`], top),
         resolveBase(top)
     ]);
-    const branches = parseWorktreeBranches(worktrees ?? '');
+    const branches = worktreeBranches(await withOperationBranches(parseWorktreeList(worktrees ?? '')));
     const refs = [...parseRefs(locals ?? '', 'local', branches, base), ...parseRefs(remotes ?? '', 'remote', new Map(), base)];
     return {
         refs: refs.slice(0, MAX_REFS),

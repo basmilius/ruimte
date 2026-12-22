@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, jest, test } from 'bun:test';
 import * as client from '@ruimte/extension/client';
-import { createTestHost, createTestServer, type TestNode } from '@ruimte/extension/testing';
+import { createTestHost, createTestServer, refusal, type TestNode } from '@ruimte/extension/testing';
 import * as ui from '@ruimte/extension/ui';
 import { createElement, useState } from 'react';
 import { clientContract, NAME, SEED, type DefinedKind, type SeedAgent, type WorldSeed } from '../contract/client';
@@ -17,6 +17,49 @@ async function* streamOf(pieces: string[], end: WorldSeed['streamEnd'], signal: 
 }
 
 /* What the machine reports of a seeded agent, as the test host takes it. */
+/* The desktop app's print as the test host answers it: the bytes of the PDF, or the failure it gives. */
+function printerOf(printer: WorldSeed['printer'], htmlDocument: string | undefined): (target: unknown, options: { format: string }) => Uint8Array {
+    return (_target, options) => {
+        if (options.format === 'html' && htmlDocument !== undefined) {
+            return new TextEncoder().encode(htmlDocument);
+        }
+
+        if (printer === undefined) {
+            throw refusal('unavailable', 'Rendering to PDF needs the desktop app');
+        }
+
+        if ('fails' in printer) {
+            throw refusal(printer.fails.code, printer.fails.message);
+        }
+
+        return printer.pdf;
+    };
+}
+
+/* The person in the desktop app's print dialog, as the test host answers it. */
+function dialogOf(printer: NonNullable<WorldSeed['printer']>): () => void {
+    return () => {
+        if ('fails' in printer) {
+            throw refusal(printer.fails.code, printer.fails.message);
+        }
+
+        if (printer.dialog === 'cancel') {
+            throw refusal('refused', 'the print was canceled');
+        }
+    };
+}
+
+/* The text of each file of the seed, and `not-found` for any other, as the machine answers a read. */
+function filesOf(files: Record<string, string>): (path: string) => string {
+    return (path) => {
+        if (!Object.hasOwn(files, path)) {
+            throw refusal('not-found', `${path} is not there`);
+        }
+
+        return files[path]!;
+    };
+}
+
 function agentOf(agent: SeedAgent): Pick<TestNode, 'agent' | 'subagents'> {
     const waits = agent.doing !== 'turn';
 
@@ -93,6 +136,19 @@ clientContract(async (permissions, seed = {}) => {
                 : { confirm: true, prompt: seed.person.prompt, pick: seed.person.pick, overlays: { probe: () => seed.person?.overlay ?? null } }),
             ...(seed.server === undefined ? {} : { server: seed.server }),
             ...(seed.actions === undefined ? {} : { 'machine.run': seed.actions }),
+            ...(seed.dialogs === undefined ? {} : { saveFile: seed.dialogs.save, pickFile: seed.dialogs.pick }),
+            ...(seed.printer === undefined && seed.htmlDocument === undefined ? {} : { render: printerOf(seed.printer, seed.htmlDocument) }),
+            ...(seed.printer === undefined ? {} : { print: dialogOf(seed.printer) }),
+            ...(seed.files === undefined ? {} : { 'files.readText': filesOf(seed.files) }),
+            ...(seed.clipboard === undefined
+                ? {}
+                : {
+                      copy: () => {
+                          throw seed.clipboard === 'refused'
+                              ? refusal('refused', 'The clipboard refused the copy: Document is not focused.')
+                              : refusal('unavailable', 'This window cannot copy png');
+                      }
+                  }),
             ...(seed.stream === undefined
                 ? {}
                 : {
@@ -182,7 +238,10 @@ clientContract(async (permissions, seed = {}) => {
             ),
         fromServerEvent: async (name, payload) => host.emit(name, payload),
         sent: () => [...sent],
-        notified: () => host.notifications.flatMap(({ text, tone }) => (tone === 'error' ? [] : [text]))
+        notified: () => host.notifications.flatMap(({ text, tone }) => (tone === 'error' ? [] : [text])),
+        saved: () => host.saved.map(({ path, bytes }) => ({ path, bytes })),
+        toasts: () => host.toasts.map(({ title, state, text, reveal }) => ({ title, state, text, reveal })),
+        copied: async () => [...host.clipboard]
     };
 });
 
@@ -256,58 +315,57 @@ describe('a test host', () => {
 
     test('answers a save by the name the person gave, a picked file and a copy as the person did, and keeps what each got', async () => {
         const picked = { name: 'notes.txt', bytes: new TextEncoder().encode('Hi') };
-        const host = await createTestHost({ answers: { saveFile: 'plan.pdf', pickFile: picked, pickFolder: '/Users/me/plans' } });
+        const host = await createTestHost({ answers: { saveFile: '/Users/me/plan.pdf', pickFile: picked, pickFolder: '/Users/me/plans' } });
 
-        expect(await client.host.saveFile({ name: 'report.pdf', data: 'PDF', mime: 'application/pdf' })).toEqual({
-            ok: true,
-            value: { name: 'plan.pdf', finished: true }
-        });
+        const bytes = new TextEncoder().encode('PDF');
+
+        expect(await client.host.saveFile({ name: 'report.pdf', bytes, mime: 'application/pdf' })).toEqual({ ok: true, value: '/Users/me/plan.pdf' });
         expect(await client.host.pickFile({ extensions: ['txt'] })).toEqual({ ok: true, value: picked });
         expect(await client.host.copy('Hi')).toEqual({ ok: true, value: undefined });
         expect(await client.host.copy({ text: 'Hi', html: '<b>Hi</b>' })).toEqual({ ok: true, value: undefined });
         expect(await client.host.pickFolder()).toEqual({ ok: true, value: '/Users/me/plans' });
-        expect(host.saved).toEqual([{ name: 'plan.pdf', mime: 'application/pdf', data: 'PDF' }]);
-        expect(host.copied).toEqual(['Hi', { text: 'Hi', html: '<b>Hi</b>' }]);
+        expect(host.saved).toEqual([{ name: 'report.pdf', mime: 'application/pdf', bytes, path: '/Users/me/plan.pdf' }]);
+        expect(host.copied).toEqual(['Hi']);
+        expect(host.clipboard).toEqual([{ text: 'Hi', html: '<b>Hi</b>' }]);
         expect(host.dialogs.map((dialog) => dialog.kind)).toEqual(['save', 'file', 'folder']);
     });
 
     test('answers null for a save and a pick the person closed, and keeps nothing', async () => {
-        const host = await createTestHost();
+        const host = await createTestHost({ answers: { saveFile: null, pickFile: null, pickFolder: null } });
 
-        expect(await client.host.saveFile({ name: 'report.pdf', data: 'PDF', mime: 'application/pdf' })).toEqual({ ok: true, value: null });
+        expect(await client.host.saveFile({ name: 'report.pdf', bytes: new Uint8Array([1]), mime: 'application/pdf' })).toEqual({ ok: true, value: null });
         expect(await client.host.pickFile()).toEqual({ ok: true, value: null });
         expect(await client.host.pickFolder()).toEqual({ ok: true, value: null });
         expect(host.saved).toEqual([]);
     });
 
-    test('answers limit for a picked file over maxBytes, and refuses a copy of nothing as a mistake', async () => {
-        await createTestHost({ answers: { pickFile: { name: 'big.bin', bytes: new Uint8Array(8) } } });
+    test('answers unavailable for a dialog and a document no answer is given for, as a browser does', async () => {
+        await createTestHost();
 
-        expect(await client.host.pickFile({ maxBytes: 4 })).toMatchObject({ ok: false, error: { code: 'limit' } });
-        await expect(client.host.copy({} as client.CopyContent)).rejects.toThrow(TypeError);
+        const answers = [
+            await client.host.saveFile({ name: 'report.pdf', bytes: new Uint8Array([1]), mime: 'application/pdf' }),
+            await client.host.pickFile(),
+            await client.host.pickFolder(),
+            await client.host.render({ html: '<p>Hi</p>' }, { format: 'pdf' })
+        ];
+
+        expect(answers.map((answer) => (answer.ok ? null : answer.error.code))).toEqual(['unavailable', 'unavailable', 'unavailable', 'unavailable']);
     });
 
-    test('answers a render as a PDF ready to save, with the props it was given', async () => {
-        const asked: unknown[] = [];
+    test('answers a render with the bytes a test gives, and cancelled once its signal stops it', async () => {
+        const pdf = new TextEncoder().encode('%PDF');
+        const stopping = new AbortController();
 
         await createTestHost({
-            manifest: { permissions: { 'files.read': 'Renders a plan' } },
-            answers: {
-                'render.file': () => new TextEncoder().encode('%PDF-file'),
-                'render.component': (options) => {
-                    asked.push(options.props);
-
-                    return new TextEncoder().encode('%PDF-component');
-                }
-            }
+            answers: { render: (_target, options) => (options.title === 'Slow' ? new Promise<Uint8Array>(() => undefined) : pdf) }
         });
 
-        const file = await client.render.file('notes.md', { format: 'pdf' });
-        const component = await client.render.component<{ title: string }>(async () => ({ default: () => null }), { format: 'pdf', props: { title: 'Plan' } });
+        expect(await client.host.render({ html: '<p>Hi</p>' }, { format: 'pdf' })).toEqual({ ok: true, value: pdf });
 
-        expect(file).toEqual({ ok: true, value: { data: new TextEncoder().encode('%PDF-file'), mime: 'application/pdf' } });
-        expect(component).toMatchObject({ ok: true, value: { mime: 'application/pdf' } });
-        expect(asked).toEqual([{ title: 'Plan' }]);
-        expect(await client.render.file('notes.txt', { format: 'pdf' })).toMatchObject({ ok: false, error: { code: 'unsupported' } });
+        const slow = client.host.render({ html: '<p>Hi</p>' }, { format: 'pdf', title: 'Slow', signal: stopping.signal });
+
+        stopping.abort();
+
+        expect(await slow).toMatchObject({ ok: false, error: { code: 'cancelled' } });
     });
 });

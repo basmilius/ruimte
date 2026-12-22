@@ -42,6 +42,13 @@ export const SERVICE_LABEL = 'app.ruimte.daemon';
 /* The file beside the daemon's binary that holds its build id, which is how an update is seen. */
 export const BUILD_FILE = 'ruimte.build';
 
+// Finder must reveal the exact bundle the daemon launches for macOS permissions.
+export function computerUseAppPath(location: { resources: string } | { apps: string }): string {
+    return 'resources' in location
+        ? join(location.resources, '..', 'Helpers', 'Ruimte Computer Use.app')
+        : join(location.apps, 'computer-use', 'dist', 'Ruimte Computer Use Dev.app');
+}
+
 type Environment = Record<string, string | undefined>;
 
 export function ruimteHome(env: Environment = process.env, userHome: string = homedir()): string {

@@ -46,8 +46,8 @@ export interface AgentHost {
     /* Ends the shell or the CLI behind a node; a canvas that is removed takes its sessions with it. */
     endSession(kind: 'terminal' | 'chat', nodeId: string): Promise<void>;
     messages: MessageHost;
-    /* What came from another machine and so never runs on the configuration of its files; absent on a host that works with none. */
-    untrusted?: Pick<UntrustedFolders, 'node' | 'inFolder' | 'fromPeer'>;
+    /* What came from another machine and so never runs on the configuration of its files. */
+    untrusted: Pick<UntrustedFolders, 'node' | 'inFolder' | 'fromPeer'>;
     /* When a person's snooze on a node ends, in epoch milliseconds; absent on a host without snoozes. */
     snoozes?: { until(nodeId: string): number | null };
     /* The machines this machine can give tasks to; absent on a host that links to none. */
@@ -93,6 +93,8 @@ export interface AgentStartHost {
     accountOf?(nodeId: string): NodeAccount | null;
     /* The accounts of a CLI a project turned off, which a child of that project never inherits. */
     accountsOff?(projectId: string, kind: AgentKind): readonly string[];
+    /* The accounts of this machine, with the label a person may name one by in plain words. */
+    accounts?(): readonly AccountEntry[];
     /* The mode a person picked for terminal agents, from the clients connected now; undefined with none. */
     terminalModePreference(): RuntimeMode | undefined;
     /* The model and options a person picked for new chats of this CLI, from the clients connected now; undefined with none. */
@@ -116,6 +118,12 @@ interface RemoteAgentHost {
     machines(projectId: string): Array<{ machineId: string; label: string; remoteProjectId: string; ready: boolean }>;
     /* Owes the start of a task on another machine for the node that stands for it here. */
     give(projectId: string, nodeId: string, work: StartRemoteAgentPayload): Promise<void>;
+}
+
+export interface AccountEntry {
+    id: string;
+    kind: AgentKind;
+    label?: string;
 }
 
 export interface NodeAccount {

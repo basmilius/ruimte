@@ -147,6 +147,30 @@
     {
       "prompt": "aaaaaaaaaaaaaaaaaaaaaaa bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
       "title": "aaaaaaaaaaaaaaaaaaaaaaa bbbbbbbbbbbbbbbbbbbbbbbb…"
+    },
+    {
+      "prompt": "Make [Image #1] look like [File #2]",
+      "title": "Make Image 1 look like File 2"
+    },
+    {
+      "prompt": "What is in [Image #1] and [File #1]?",
+      "title": "What is in Image 1 and File 1"
+    },
+    {
+      "prompt": "Make `[Image #1]` look like [File #2]",
+      "title": "Make `Image 1` look like File 2"
+    },
+    {
+      "prompt": "[Image #1] [File #1]\nWhat changed between these?",
+      "title": "Image 1 File 1"
+    },
+    {
+      "prompt": "Why does \\[Image #1] show in the title",
+      "title": "Why does [Image #1] show in the title"
+    },
+    {
+      "prompt": "[Image #0] and [File #1000] stay",
+      "title": "[Image #0] and [File #1000] stay"
     }
   ],
   "slug": [
@@ -1364,6 +1388,44 @@
         }
       },
       "cwd": "/work/up"
+    }
+  ],
+  "visibleText": [
+    {
+      "text": "bun run dev",
+      "visible": "bun run dev"
+    },
+    {
+      "text": "tab\tand\nnewline",
+      "visible": "tab\tand\nnewline"
+    },
+    {
+      "text": "safe\r\nrm -rf ~",
+      "visible": "safe␍\nrm -rf ~"
+    },
+    {
+      "text": "\u0000\u001b[2K",
+      "visible": "␀␛[2K␡<U+0085>"
+    },
+    {
+      "text": "a‮b⁦c​d‍e﻿f",
+      "visible": "a<U+202E>b<U+2066>c<U+200B>d<U+200D>e<U+FEFF>f"
+    },
+    {
+      "text": "line paragraph end",
+      "visible": "line<U+2028>paragraph<U+2029>end"
+    },
+    {
+      "text": "hangulㅤfillerᅟ͏",
+      "visible": "hangul<U+3164>filler<U+115F><U+034F>"
+    },
+    {
+      "text": "variation️ tag󠁁",
+      "visible": "variation<U+FE0F> tag<U+E0041>"
+    },
+    {
+      "text": "nbsp stays, é and 🚀 too",
+      "visible": "nbsp stays, é and 🚀 too"
     }
   ],
   "launchGap": [

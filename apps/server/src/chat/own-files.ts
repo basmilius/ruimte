@@ -26,7 +26,9 @@ export interface OwnFilesIO {
 
 type CopyTree = (from: string, to: string) => Promise<void>;
 
-const removeTree = (path: string): Promise<void> => rm(path, { recursive: true, force: true });
+function removeTree(path: string): Promise<void> {
+    return rm(path, { recursive: true, force: true });
+}
 
 const copyTree: CopyTree = (from, to) => cp(from, to, { recursive: true, errorOnExist: true, force: false, verbatimSymlinks: true, preserveTimestamps: true });
 

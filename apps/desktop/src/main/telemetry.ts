@@ -4,6 +4,7 @@ import { privateSentryOptions, reportsIn, TELEMETRY_DSN, telemetryRelease } from
 import { fileDedupeStore } from '@ruimte/telemetry/file-store';
 import type { IPCMode } from '@sentry/electron/main';
 import { electron } from '../electron';
+import { GpuCrashes, gpuOf, type GpuState } from '../gpu-crashes';
 import { RendererMemory, type RendererSample } from '../renderer-memory';
 import { isCrash, problemEvent, processTag, shellBeforeSend, shellTags, type ShellProblem } from '../telemetry';
 
@@ -11,6 +12,7 @@ const { app, webContents } = electron;
 
 // Often enough to see a renderer grow toward its heap limit; a sample is one call into the OS, nothing from a page.
 const MEMORY_SAMPLE_MS = 30_000;
+const GPU_INFO_LIMIT_MS = 2000;
 
 type Sdk = typeof import('@sentry/electron/main');
 
@@ -27,8 +29,8 @@ const waiting: ShellProblem[] = [];
  * into the bundle, so a checkout, `bun dev` and a local `dist` stay silent whatever their environment says.
  * `DO_NOT_TRACK` silences a release too.
  */
-export function telemetryBuild(env: NodeJS.ProcessEnv = process.env, packaged: boolean = app.isPackaged): boolean {
-    return reportsIn(packaged, env);
+export function telemetryBuild(env: NodeJS.ProcessEnv = process.env, release: boolean = app.isPackaged && process.env.RUIMTE_TELEMETRY === '1'): boolean {
+    return reportsIn(release, env);
 }
 
 /*
@@ -87,11 +89,36 @@ export function startTelemetry(): void {
             });
         }
     });
-    app.on('child-process-gone', (_event, details) => {
-        if (isCrash(details.reason)) {
-            reportShellProblem({ kind: 'process-gone', process: processTag(details.type), reason: details.reason, exitCode: details.exitCode });
-        }
+
+    const gpuCrashes = new GpuCrashes({
+        state: readGpuState,
+        report: (crash, gpu) => reportShellProblem({ kind: 'process-gone', process: processTag('GPU'), ...crash, gpu }),
+        later: (run, ms) => setTimeout(run, ms)
     });
+
+    app.on('child-process-gone', (_event, details) => {
+        if (!isCrash(details.reason)) {
+            return;
+        }
+
+        if (details.type === 'GPU') {
+            gpuCrashes.crashed({ reason: details.reason, exitCode: details.exitCode });
+
+            return;
+        }
+
+        reportShellProblem({ kind: 'process-gone', process: processTag(details.type), reason: details.reason, exitCode: details.exitCode });
+    });
+}
+
+/* Electron may refuse or not answer while the GPU process is down. The crash then goes out without the GPU's name. */
+async function readGpuState(): Promise<GpuState> {
+    const info = await Promise.race([
+        app.getGPUInfo('basic').catch(() => null),
+        new Promise<null>((resolve) => setTimeout(() => resolve(null), GPU_INFO_LIMIT_MS))
+    ]);
+
+    return { ...gpuOf(info), compositing: app.getGPUFeatureStatus().gpu_compositing };
 }
 
 /* The renderer of every window with its memory and the pages it hosts; a page in a browser node runs in a process of its own. */

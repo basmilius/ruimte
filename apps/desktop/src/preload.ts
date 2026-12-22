@@ -48,11 +48,11 @@ const localMachineBridge = {
     }
 } satisfies Pick<DesktopBridge, 'localSecret' | 'takeStartupMs' | 'countUsage' | 'backgroundService'>;
 
-/* Quick Look reads the folder a project has on this disk, so only a shell with a machine of its own offers it. */
-const quickLookBridge = {
+const localMacBridge = {
+    revealComputerUse: () => invoke('shell:reveal-computer-use'),
     previewFile: (path) => invoke('quick-look:show', path),
     closeFilePreview: () => send('quick-look:close')
-} satisfies Pick<DesktopBridge, 'previewFile' | 'closeFilePreview'>;
+} satisfies Pick<DesktopBridge, 'previewFile' | 'closeFilePreview' | 'revealComputerUse'>;
 
 /* The quiet machine beside a shell that runs no machine, which the page reaches for extensions alone. */
 const hostBridge = {
@@ -93,6 +93,25 @@ const bridge = {
     pathForFile: (file) => webUtils.getPathForFile(file) || null,
     openGuestDevTools: (webContentsId) => send('devtools:guest', webContentsId),
     capturePage: (webContentsId) => invoke('browser:capture', webContentsId),
+    captureWindow: (rect) => invoke('capture:window', rect),
+    armCapture: (target) => invoke('capture:arm', target),
+    endCapture: (grantId) => send('capture:end', grantId),
+    onCapturePointer: on('capture:pointer'),
+    /* Straight into the folder a person set; writing, ending and aborting are the save streams' own channels. */
+    captureFiles: {
+        begin: (suggestedName, mime) => invoke('save-stream:begin-capture', suggestedName, mime),
+        write: (id, bytes) => invoke('save-stream:write', id, bytes),
+        end: (id) => invoke('save-stream:end', id),
+        abort: (id) => invoke('save-stream:abort', id),
+        reveal: (path) => invoke('save-stream:reveal', path),
+        folder: () => invoke('capture:folder'),
+        chooseFolder: () => invoke('capture:choose-folder'),
+        resetFolder: () => invoke('capture:reset-folder')
+    },
+    showCaptureControls: (state) => send('capture-controls:show', state),
+    onCaptureControlsStop: on('capture-controls:stop'),
+    setCaptureHold: (hold) => send('capture:hold', hold),
+    onCaptureHoldAnswer: on('capture:hold-answer'),
     onBrowserContextMenu: on('browser:context-menu'),
     browserContextAction: (action) => send('browser:context-action', action),
     onEditMenu: on('page:edit-menu'),
@@ -130,16 +149,20 @@ const bridge = {
     idleState: (thresholdSeconds) => invoke('power:idle-state', thresholdSeconds),
     setAgentActivity: (activity) => send('agents:activity', activity),
     saveFile: (suggestedName, bytes, mime) => invoke('dialog:save-file', suggestedName, bytes, mime),
+    renderDocument: (request) => invoke('render:document', request),
+    renderFormats: ['pdf', 'png'],
+    printDocument: (request) => invoke('render:print', request),
     saveFileStream: {
         begin: (suggestedName, mime) => invoke('save-stream:begin', suggestedName, mime),
         write: (id, bytes) => invoke('save-stream:write', id, bytes),
         end: (id) => invoke('save-stream:end', id),
-        abort: (id) => invoke('save-stream:abort', id)
+        abort: (id) => invoke('save-stream:abort', id),
+        reveal: (path) => invoke('save-stream:reveal', path)
     },
-    printToPdf: (options) => invoke('print:to-pdf', options),
     openImage: (suggestedName, bytes, mime) => invoke('image:open', suggestedName, bytes, mime),
     chooseSavePath: (request) => invoke('dialog:choose-save-path', request),
     chooseOpenPath: (request) => invoke('dialog:choose-open-path', request),
+    openFile: (request) => invoke('dialog:open-file', request),
     /* Only where the shell knows how to reach the file manager's clipboard (`file-clipboard.ts`), so elsewhere the client offers no copy. */
     copyFiles:
         process.platform === 'darwin' || process.platform === 'linux' || process.platform === 'win32'
@@ -183,11 +206,12 @@ const bridge = {
     machine: {
         mode: machineMode,
         stopPreview: () => invoke('machine:stop-preview'),
+        settleCaptures: () => invoke('machine:settle-captures'),
         choose: (mode) => invoke('machine:choose', mode)
     },
     ...(machineMode === 'local' ? localMachineBridge : {}),
-    ...(machineMode === 'local' && process.platform === 'darwin' ? quickLookBridge : {}),
     ...(machineMode === 'none' ? hostBridge : {}),
+    ...(machineMode === 'local' && process.platform === 'darwin' ? localMacBridge : {}),
     pulsar: {
         addressBook: () => invoke('pulsar:address-book'),
         listen: () => invoke('pulsar:login-listen'),

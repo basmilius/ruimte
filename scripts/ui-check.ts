@@ -1,11 +1,12 @@
-import { mkdir, readFile } from 'node:fs/promises';
+import { mkdir, readdir, readFile, rm, stat } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { staleChecks, type CheckProject } from './ui-check-stale.ts';
 
 /*
  * Readies a check of UI work in Ruimte Dev: says whether ADE CORE is linked, checks that the dev machine of this
- * checkout answers, and opens a throwaway project there for the agent to work in. It starts nothing itself;
- * the `ui-check` skill restarts the dev launch first, so the window runs the code just written.
+ * checkout answers, opens a throwaway project there for the agent to work in, and removes those of earlier checks.
+ * It starts nothing itself; the `ui-check` skill restarts the dev launch first, so the window runs the code just written.
  * Usage: bun run ui-check
  */
 
@@ -17,7 +18,7 @@ const home = process.env.RUIMTE_DEV_HOME ?? join(homedir(), '.ruimte-dev');
 interface Reply {
     id: string;
     ok: boolean;
-    result?: { summary?: { projectId?: string; name?: string } };
+    result?: { summary?: { projectId?: string; name?: string }; projects?: CheckProject[] };
     error?: { code: string; message: string };
 }
 
@@ -62,6 +63,39 @@ function request(secret: string, type: string, payload: unknown): Promise<Reply>
     });
 }
 
+/* Removes the projects and folders of earlier checks, and answers how many. */
+async function cleanUp(secret: string, root: string): Promise<number> {
+    const listed = await request(secret, 'project.list', {});
+
+    if (!listed.ok) {
+        throw new Error(`${listed.error?.code} ${listed.error?.message}`);
+    }
+
+    const folders = await Promise.all(
+        (await readdir(root)).map(async (entry) => {
+            const folder = join(root, entry);
+
+            return { folder, modifiedAt: (await stat(folder)).mtimeMs };
+        })
+    );
+
+    const stale = staleChecks(root, listed.result?.projects ?? [], folders, Date.now());
+
+    for (const { folder, projectId } of stale) {
+        if (projectId !== null) {
+            const deleted = await request(secret, 'project.delete', { projectId, removeFiles: false });
+
+            if (!deleted.ok) {
+                throw new Error(`${deleted.error?.code} ${deleted.error?.message}`);
+            }
+        }
+
+        await rm(folder, { recursive: true, force: true });
+    }
+
+    return stale.length;
+}
+
 const secret = (await readFile(join(home, 'local.key'), 'utf8').catch(() => '')).trim();
 
 if (secret === '') {
@@ -70,7 +104,8 @@ if (secret === '') {
 }
 
 const name = stamp();
-const folder = join(tmpdir(), 'ruimte-ui-check', name);
+const root = join(tmpdir(), 'ruimte-ui-check');
+const folder = join(root, name);
 
 await mkdir(folder, { recursive: true });
 
@@ -83,6 +118,12 @@ if (!opened.ok) {
     console.error(`The dev machine refused the project: ${opened.error?.code} ${opened.error?.message}`);
     process.exit(1);
 }
+
+// The new project is open by now, so a clean-up that fails is only worth a line.
+await cleanUp(secret, root).then(
+    (count) => console.log(`cleaned\t${count} earlier checks`),
+    (error: unknown) => console.warn(`Cleaning up earlier checks failed: ${error instanceof Error ? error.message : String(error)}`)
+);
 
 console.log(await adecoreLine());
 console.log(`project\t${opened.result?.summary?.name ?? '-'}\t${opened.result?.summary?.projectId ?? '-'}\t${folder}`);

@@ -1,0 +1,185 @@
+export const metadata = { title: 'Export to PDF' };
+
+# Export to PDF
+
+<p className="lead">An item in the menu of a markdown file that turns it into a PDF, on A4, in the theme the person picks.</p>
+
+This page builds an action for markdown files. It opens a dialog with two choices: portrait or landscape, and light or dark. Then it saves the PDF where the person points the save dialog, or next to the markdown file. `extensions/poc/export-pdf` in the Ruimte repository is the whole example.
+
+## The files
+
+```text
+manifest.json
+client/index.ts
+client/ExportDialog.tsx
+client/export.ts
+```
+
+A render of a file reads that file and every picture it names, so it needs `files.read`. Saving the PDF next to the file writes into the project, so that button needs `files.write` too:
+
+```json
+{
+    "id": "acme.export-pdf",
+    "name": "Export PDF",
+    "version": "1.0.0",
+    "api": "1.0",
+    "publisher": "Acme",
+    "description": "Exports a markdown file to PDF.",
+    "color": "#b45309",
+    "permissions": {
+        "files.read": "Reads the markdown file and its pictures",
+        "files.write": "Saves the PDF next to the markdown file"
+    }
+}
+```
+
+## The menu item
+
+The action shows in the menu of a markdown file in the editor, and of a markdown file on the canvas. It opens the dialog with the file's path:
+
+```ts
+import { defineAction, defineOverlay } from '@ruimte/extension/client';
+
+const dialog = defineOverlay<{ path: string }>({
+    id: 'export',
+    title: 'Export to PDF',
+    size: 'sm',
+    component: () => import('./ExportDialog')
+});
+
+function markdown(extension?: string): boolean {
+    return extension === 'md' || extension === 'markdown';
+}
+
+defineAction({
+    id: 'export-pdf',
+    title: 'Export to PDF…',
+    icon: 'file-down',
+    slots: {
+        editorMenu: ({ file }) => markdown(file.extension),
+        nodeMenu: ({ node }) => node.kind === 'file' && markdown(node.path?.split('.').pop())
+    },
+    run: (context) => {
+        const path = 'file' in context ? context.file.path : (context.node.path ?? '');
+
+        void dialog.open({ path });
+    }
+});
+```
+
+An action in the export menu of an open drawing or diagram goes in the `exportMenu` slot. It gets the view as its `target`, which you hand to `host.render` as `{ view: target }`.
+
+## Render, then save
+
+`host.render` draws the file as it is saved and answers the bytes of the PDF. It writes nothing, so you pick where they go. `host.busy` shows a toast with a spinner while it works, and `announce` turns that toast into where the PDF went:
+
+```ts
+import { files, host } from '@ruimte/extension/client';
+
+export function exportPdf(path: string, theme: 'light' | 'dark', to: 'dialog' | 'beside') {
+    return host.busy({ title: 'Exporting…', toast: true }, async (signal, toast) => {
+        const pdf = await host.render(
+            { file: path },
+            {
+                format: 'pdf',
+                theme,
+                page: {
+                    size: 'A4',
+                    orientation: 'portrait'
+                }
+            }
+        );
+
+        if (!pdf.ok) {
+            toast?.fail('The export failed');
+
+            return pdf.error.message;
+        }
+
+        if (to === 'beside') {
+            const written = await files.writeBytes(path.replace(/\.(md|markdown)$/, '.pdf'), pdf.value, {
+                replace: true
+            });
+
+            if (!written.ok) {
+                toast?.fail('The PDF could not be saved');
+
+                return written.error.message;
+            }
+
+            toast?.done('Saved next to the file');
+
+            return null;
+        }
+
+        const saved = await host.saveFile({
+            name: 'export.pdf',
+            bytes: pdf.value,
+            mime: 'application/pdf',
+            announce: toast
+        });
+
+        if (!saved.ok) {
+            toast?.fail('The PDF could not be saved');
+
+            return saved.error.message;
+        }
+
+        return null;
+    });
+}
+```
+
+When the person cancels the save dialog, `saved.value` is `null`. That is their choice, so say nothing: the toast goes away by itself. After a save it says "Saved export.pdf", with a button that shows the file in Finder, Explorer or Files. [Progress and where a save went](/docs/extensions/machine#progress-and-where-a-save-went) has the rest. A failed render tells you why: a diagram that cannot be drawn, a picture outside the project, or `unavailable` in a browser. Show that reason in the dialog, so the person can fix the file and try again.
+
+## Copy a node as an image
+
+The example also copies a node as a picture, from the menu of every node Ruimte renders to PNG: a file, a note, a drawing or a diagram. That reads the node, so the manifest asks `context.read` as well, beside the `files.read` a file node and a note need for their pictures:
+
+```json
+"permissions": {
+    "context.read": "Reads the node it copies as an image",
+    "files.read": "Reads the markdown file and its pictures",
+    "files.write": "Saves the PDF next to the markdown file"
+}
+```
+
+```ts
+defineAction({
+    id: 'copy-image',
+    title: 'Copy as image',
+    icon: 'image',
+    slots: {
+        nodeMenu: ({ node }) => ['file', 'note', 'drawing', 'diagram'].includes(node.kind)
+    },
+    run: async ({ node }) => {
+        const png = await host.render({ node: { id: node.id } }, { format: 'png', scale: 2 });
+        const copied = png.ok ? await host.copy({ png: png.value }) : png;
+
+        if (!copied.ok) {
+            host.notify(copied.error.message, { tone: 'error' });
+        }
+    }
+});
+```
+
+A drawing or a diagram is drawn whole, whatever is selected in it, and copies in a browser too. A file or a note needs the desktop app to capture it, and answers `unavailable` in a browser.
+
+## Test it
+
+In the test host, `answers.render` stands in for the print and `answers.saveFile` for the dialog:
+
+```ts
+import { createTestHost } from '@ruimte/extension/testing';
+
+const host = await createTestHost({
+    answers: {
+        render: () => new Uint8Array([0x25, 0x50, 0x44, 0x46]),
+        saveFile: '/Users/someone/export.pdf'
+    }
+});
+
+expect(await exportPdf('notes.md', 'dark', 'dialog')).toBeNull();
+expect(host.saved).toHaveLength(1);
+expect(host.toasts[0]?.text).toBe('Saved export.pdf');
+```

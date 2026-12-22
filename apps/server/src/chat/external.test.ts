@@ -5,7 +5,10 @@ import type { ProjectView } from '@ruimte/contracts';
 import { ExternalChatSessions, ownSessionSources, resumesOfViews, type ExternalChatSessionsDeps } from './external.ts';
 
 const folder = '/work/app';
-const line = (text: string) => JSON.stringify({ type: 'user', message: { role: 'user', content: text } });
+
+function line(text: string) {
+    return JSON.stringify({ type: 'user', message: { role: 'user', content: text } });
+}
 
 /* The files are written with forward slashes; the daemon joins the paths it asks for in the form of its platform. */
 function posix(path: string): string {

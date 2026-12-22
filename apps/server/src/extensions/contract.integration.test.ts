@@ -113,6 +113,19 @@ function memoryFiles(folder: string): { port: ExtensionFilesPort; write(path: st
 
         return String(versions.get(path));
     };
+    const write = (path: string, contents: Uint8Array, { replace, version }: { replace?: boolean; version?: string }): string => {
+        const key = readable(path);
+
+        if (version !== undefined && (!texts.has(key) || String(versions.get(key)) !== version)) {
+            throw new ExtensionRefusal('conflict', 'That file changed since it was read');
+        }
+
+        if (texts.has(key) && version === undefined && replace !== true) {
+            throw new ExtensionRefusal('exists', `${path} is there already`);
+        }
+
+        return store(key, contents);
+    };
 
     return {
         port: {
@@ -131,19 +144,8 @@ function memoryFiles(folder: string): { port: ExtensionFilesPort; write(path: st
 
                 return key === '' || [...texts.keys()].some((each) => each.startsWith(`${key}/`)) ? 'directory' : 'missing';
             },
-            write: async (_projectId, path, contents, version) => {
-                const key = placed(path);
-
-                if (isClosedToExtensions(key)) {
-                    throw new ExtensionRefusal('refused', `${path} is the state of a repository or of Ruimte, which no extension writes`);
-                }
-
-                if (version !== undefined && (!texts.has(key) || String(versions.get(key)) !== version)) {
-                    throw new ExtensionRefusal('changed', 'That file changed since it was read');
-                }
-
-                return store(key, contents);
-            },
+            writeText: async (_projectId, path, text, version) => write(path, new TextEncoder().encode(text), { replace: true, version }),
+            writeBytes: async (_projectId, path, bytes, options) => write(path, bytes, options),
             find: async (_projectId, { folder: under = '.', globs, extensions, limit = EXTENSION_FIND_DEFAULT_LIMIT }) => {
                 const matched = [...texts.keys()].filter(findsFile({ folder: placed(under), globs, extensions })).sort();
 
@@ -260,6 +262,7 @@ serverContract(async (permissions, { provenance, ...provided } = {}) => {
     });
     const host: ExtensionHost = new ExtensionHost({
         store,
+        projectOf: async () => project,
         projectFiles: () => files.port,
         nodes: () => nodes,
         problems: () => problems,
@@ -360,7 +363,7 @@ serverContract(async (permissions, { provenance, ...provided } = {}) => {
             // A tool is listed once its process said so, which it does as it starts.
             await call('heard');
 
-            return host.runAgentTool(`${ID}/${id}`, input, { caller });
+            return host.runAgentTool(`${ID}/${id}`, input, { caller, projectId });
         },
         emitted: async () => emitted,
         personTerminal,

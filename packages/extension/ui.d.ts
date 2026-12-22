@@ -22,6 +22,7 @@ export {
     Spinner,
     Switch,
     TextArea,
+    ThemeScope,
     Tooltip,
     type BannerProps,
     type BannerTone,
@@ -49,6 +50,7 @@ export {
     type SpinnerProps,
     type SwitchProps,
     type TextAreaProps,
+    type ThemeScopeProps,
     type TooltipProps,
     type TooltipSide
 } from '@adecore/ui';

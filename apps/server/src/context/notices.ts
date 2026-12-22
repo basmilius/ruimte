@@ -30,12 +30,26 @@ function senders(count: number, notices: readonly Notice[]): string {
     return agents === 0 ? `The person's ${clients} sent you ${above}` : `${fromAgents} and the person's ${clients} sent you ${above}`;
 }
 
+/* What an agent hears about a message of the one that gave it its task. Its own result answers it, so the rule about `notify` does not hold. */
+const CORRECTION_TEXT =
+    'The agent that gave you your task sent you the message above, which corrects or adds to that task. Take it into the work and finish the whole task with it. Do not answer it with notify: the last message of your turn goes back to that agent as the result, so let it cover all of the task.';
+
 /*
- * What the CLI is sent under the messages in the preamble. The last sentence is the rule the daemon
- * enforces; without it an agent answers and then waits for a reply that never comes on its own.
+ * What the CLI is sent under the messages in the preamble. `giver` is the node whose task the receiver
+ * works on, when it has one. The rule on wakes is the one the daemon enforces; without it an agent
+ * answers and then waits for a reply that never comes on its own.
  */
-export function messageText(count: number, notices: readonly Notice[] = []): string {
-    return `${senders(count, notices)}. Act on it. Its sender does not read this chat: anything meant for it, an answer or a reply it asked for, goes back with notify to the node named above. Messages wake a chat up to ${MAX_MESSAGE_TURNS} times an hour; past that a message waits until its node takes a turn for another reason, and the answer to your notify says so.`;
+export function messageText(count: number, notices: readonly Notice[] = [], giver: string | null = null): string {
+    const corrections = notices.filter((notice) => notice.from === giver).length;
+
+    if (corrections > 0 && corrections === notices.length) {
+        return CORRECTION_TEXT;
+    }
+
+    const aside =
+        corrections === 0 ? '' : ` What node ${giver} sent belongs to the task it gave you: take it into that work, and answer it only with the result.`;
+
+    return `${senders(count, notices)}. Act on it. Its sender does not read this chat: anything meant for it, an answer or a reply it asked for, goes back with notify to the node named above. Messages wake a chat up to ${MAX_MESSAGE_TURNS} times an hour; past that a message waits until its node takes a turn for another reason, and the answer to your notify says so.${aside}`;
 }
 
 /* What a person reads above the turn in the thread: who it came from, by the name they see on the canvas. */
@@ -44,7 +58,16 @@ export function messageLabel(notices: readonly Notice[]): string {
     return names.length === 1 ? `Message from ${names[0]}` : `Messages from ${names.join(', ')}`;
 }
 
-export const MESSAGE_WORDS: MessageWords = { heard: renderNotice, shown: noticeNote, prompt: messageText, label: messageLabel };
+/* What a person and a model read that does not depend on who gave the receiver its task. */
+export const MESSAGE_WORDS: Omit<MessageWords, 'prompt'> = { heard: renderNotice, shown: noticeNote, label: messageLabel };
+
+/* All the words; `giverOf` answers the node whose open task a chat works on. */
+export function messageWords(giverOf: (chatId: string) => string | null): MessageWords {
+    return {
+        ...MESSAGE_WORDS,
+        prompt: (count, notices) => messageText(count, notices, notices[0] === undefined ? null : giverOf(notices[0].targetId))
+    };
+}
 
 // Without this tail on every answer to a notify, a model polls the node it wrote to until it gives up.
 export const NO_REPLY_NOTICE =
@@ -52,6 +75,25 @@ export const NO_REPLY_NOTICE =
 
 function delivered(at: NoticeDelivery['at'], wake: boolean, detail: string): NoticeDelivery {
     return { at, wake, detail: `${detail}; ${NO_REPLY_NOTICE}` };
+}
+
+/* For a message to an agent that works on the sender's own task, whose result brings the answer back. */
+function correctionDelivered(delivery: ChatDelivery): NoticeDelivery | null {
+    const result = 'its task settles only after it took this in, and that result wakes you, so do not wait on it or poll it';
+
+    switch (delivery.outcome) {
+        case 'in-turn':
+            return {
+                at: 'waiting',
+                wake: false,
+                inTurn: true,
+                detail: `that chat is working on your task; it reads the message in this turn, or in one of its own right after; ${result}`
+            };
+        case 'wake':
+            return { at: 'now', wake: true, detail: `that chat takes a turn on it, and reads it there; ${result}` };
+        default:
+            return null;
+    }
 }
 
 function waitingCount(waiting: number): string {
@@ -87,12 +129,19 @@ export interface NoticeTargets extends ChatNoticeTargets {
 /*
  * One message on its way to a node. A terminal is never woken, since that means typing into a
  * person's shell: an agent that answers a context hook hears it at the start of its next turn, and
- * every other terminal gets the line on its screen.
+ * every other terminal gets the line on its screen. `correction` is a message about the sender's own task.
  */
-export async function deliverNotice(store: NoticeStore, targets: NoticeTargets, notice: Omit<Notice, 'createdAt'>): Promise<NoticeDelivery> {
+export async function deliverNotice(
+    store: NoticeStore,
+    targets: NoticeTargets,
+    notice: Omit<Notice, 'createdAt'>,
+    correction = false
+): Promise<NoticeDelivery> {
     const terminal = targets.terminal(notice.targetId);
     if (terminal === null) {
-        return chatDelivered(await deliverToChat(store, targets, notice));
+        const delivery = await deliverToChat(store, targets, notice);
+
+        return (correction ? correctionDelivered(delivery) : null) ?? chatDelivered(delivery);
     }
     const agent = terminal.agent;
     if (!(agent?.live === true && takesHookContext(agent.kind))) {

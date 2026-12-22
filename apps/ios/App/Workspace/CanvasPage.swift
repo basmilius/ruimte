@@ -81,6 +81,7 @@ struct CanvasPage: View {
             .intersection(workspace.session.attention.knownShells)
     }
 
+    /// The screens are read here without observing them: new output repaints only its card, through `previews.changed`.
     private var faces: [String: CanvasNodeFace] {
         let attention = workspace.session.attention
         return CanvasNodeFaces.make(
@@ -128,7 +129,7 @@ struct CanvasPage: View {
                 MobileScrollViewport { insets in
                     CanvasViewport(
                         canvas: workspace.storedView(viewID)?.canvas, statuses: workspace.session.attention.statuses,
-                        tasks: tasks, faces: faces,
+                        tasks: tasks, faces: faces, previews: previews,
                         unseen: workspace.session.attention.unseen,
                         needingYou: Set(status.needsYou), camera: workspace.camera(for: viewID), fit: fit,
                         locks: locks, viewportInsets: insets,
@@ -681,7 +682,7 @@ private struct CanvasLinkSheet: View {
                 }
             }
             .navigationTitle("Link as context").navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button(role: .close, action: done) } }
+            .toolbar { ToolbarItem(placement: .topBarTrailing) { CloseButton(action: done) } }
         }
     }
 
@@ -787,7 +788,7 @@ private struct CanvasGroupSheet: View {
             }
             .navigationTitle("Group selection").navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel", action: done) }
+                ToolbarItem(placement: .cancellationAction) { CloseButton(action: done) }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Group") {
                         let ids = nodes.map(\.stableID).filter { picked.contains($0) }
@@ -847,6 +848,7 @@ private struct CanvasViewport: UIViewRepresentable {
     let statuses: [String: AgentStatus]
     let tasks: [String: AgentTask]
     let faces: [String: CanvasNodeFace]
+    let previews: CanvasTerminalPreviews
     let unseen: Set<String>
     let needingYou: Set<String>
     let camera: JSONValue?
@@ -873,6 +875,7 @@ private struct CanvasViewport: UIViewRepresentable {
         view.scrollIndicatorInsets = viewportInsets
         view.setAttention(statuses: statuses, unseen: unseen, needingYou: needingYou, tasks: tasks)
         view.setFaces(faces)
+        previews.changed = { [weak view] screens, ids in view?.setScreens(screens, of: ids) }
         view.shownMoved = shownMoved
         view.open = open
         view.cameraChanged = cameraChanged
@@ -1168,6 +1171,9 @@ final class CanvasScrollView: UIScrollView, UIScrollViewDelegate, UIContextMenuI
         surface.faces = faces
         surface.redraw()
     }
+    func setScreens(_ screens: [String: [String]], of ids: Set<String>) {
+        surface.setScreens(screens, of: ids)
+    }
 
     /// Brings a point to the middle of the screen at the zoom the canvas has, as a tap or drag on the minimap asks.
     func look(_ look: CanvasLook) {
@@ -1331,6 +1337,9 @@ private final class CanvasSurface: UIView {
     private var drawOrder: [Int] = []
     private var texts: [StoredCanvasViewTextsItem] = []
     private var edges: [StoredCanvasViewEdgesItem] = []
+    private var edgeLines: [CanvasEdgeLine] = []
+    /// The command of each terminal, which its card shows until its screen holds text.
+    private var terminalCommands: [String: String] = [:]
     private var nodeMap: [String: StoredNode] = [:]
     private var grid: [String: [Int]] = [:]
     private let tile: CGFloat = 800
@@ -1339,7 +1348,7 @@ private final class CanvasSurface: UIView {
         isOpaque = false
         isAccessibilityElement = false
         addSubview(drawing)
-        drawing.paint = { [weak self] context in self?.drawScene(context) }
+        drawing.paint = { [weak self] context, dirty in self?.drawScene(context, dirty: dirty) }
     }
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
     private func nodeRect(_ node: StoredNode) -> CGRect {
@@ -1480,6 +1489,10 @@ private final class CanvasSurface: UIView {
         texts = canvas.texts
         edges = canvas.edges
         nodeMap = Dictionary(nodes.map { ($0.id, $0) }, uniquingKeysWith: { _, last in last })
+        edgeLines = CanvasEdgeRoute.lines(edges, nodes: Set(nodeMap.keys))
+        terminalCommands = Dictionary(
+            nodes.filter { $0.kind == .terminal }.map { ($0.id, $0.command ?? "") },
+            uniquingKeysWith: { first, _ in first })
         worldBounds = nodes.map(nodeRect).reduce(CGRect.null) { $0.union($1) }
         worldBounds = texts.map(textRect).reduce(worldBounds) { $0.union($1) }
         if worldBounds.isNull { worldBounds = CGRect(x: 0, y: 0, width: 480, height: 320) }
@@ -1528,6 +1541,16 @@ private final class CanvasSurface: UIView {
             }).map { nodes[$0].id }
     }
     func redraw() { drawing.setNeedsDisplay() }
+
+    /// Puts new screens on these terminals' cards and repaints only those on screen.
+    func setScreens(_ screens: [String: [String]], of ids: Set<String>) {
+        let changed = CanvasNodeFaces.update(&faces, screens: screens, of: ids, commands: terminalCommands)
+        let shown = drawing.frame.offsetBy(dx: origin.x, dy: origin.y)
+        for id in changed {
+            guard let frame = frame(of: id)?.insetBy(dx: -2, dy: -2), frame.intersects(shown) else { continue }
+            drawing.setNeedsDisplay(frame.offsetBy(dx: -shown.minX, dy: -shown.minY))
+        }
+    }
     private func updateDrawing() {
         // A canvas-sized backing image grows with distant nodes. Only the viewport gets pixels.
         drawing.contentScaleFactor = max(0.05, drawingScale)
@@ -1535,8 +1558,11 @@ private final class CanvasSurface: UIView {
         drawing.frame = viewport.isNull ? .zero : viewport
         drawing.setNeedsDisplay()
     }
-    private func drawScene(_ context: CGContext) {
+    private func drawScene(_ context: CGContext, dirty: CGRect) {
+        let dirtyWorld = dirty.offsetBy(dx: origin.x + drawing.frame.minX, dy: origin.y + drawing.frame.minY)
         let viewport = visible.offsetBy(dx: origin.x, dy: origin.y).insetBy(dx: -96, dy: -96)
+            .intersection(dirtyWorld.insetBy(dx: -96, dy: -96))
+        guard !viewport.isNull else { return }
         context.translateBy(x: -origin.x - drawing.frame.minX, y: -origin.y - drawing.frame.minY)
         let visibleIndices = Set(candidates(viewport))
         for index in drawOrder where visibleIndices.contains(index) && nodes[index].kind == .group {
@@ -1589,30 +1615,28 @@ private final class CanvasSurface: UIView {
     /// face, at right angles with rounded corners, into a head at the node read from. Two edges one each way are one
     /// line with a head at both ends. One an agent reads along is amber and carries its label in a chip halfway.
     private func drawEdges(viewport: CGRect) {
-        var drawn = Set<String>()
-        for edge in edges where !drawn.contains(edge.id) {
-            drawn.insert(edge.id)
-            guard let from = nodeMap[edge.from], let to = nodeMap[edge.to], edge.from != edge.to else { continue }
-            let back = edges.first { $0.from == edge.to && $0.to == edge.from && !drawn.contains($0.id) }
-            if let back { drawn.insert(back.id) }
+        var batch = CanvasEdgeBatch()
+        for line in edgeLines {
+            let edge = edges[line.edge]
+            let back = line.back.map { edges[$0] }
+            guard let from = nodeMap[edge.from], let to = nodeMap[edge.to] else { continue }
             let a = nodeRect(from)
             let b = nodeRect(to)
-            guard a.union(b).insetBy(dx: -20, dy: -20).intersects(viewport) else { continue }
+            guard CanvasEdgeRoute.reaches(a, b, into: viewport) else { continue }
             let context = CanvasEditing.isContext(edge, nodes: nodeMap)
-            let color = context ? MobileStyle.statusNeedsYouColor : UIColor.tertiaryLabel
+            let color = CanvasEdgeBatch.color(context: context)
             let sides = CanvasEdgeRoute.facingSides(a, b, from: edge.fromSide?.rawValue, to: edge.toSide?.rawValue)
             let gap: CGFloat = 6
             let start = CanvasEdgeRoute.push(CanvasEdgeRoute.sidePoint(a, sides.from), sides.from, gap)
             let end = CanvasEdgeRoute.push(CanvasEdgeRoute.sidePoint(b, sides.to), sides.to, gap)
             let points = CanvasEdgeRoute.legs(from: start, fromSide: sides.from, to: end, toSide: sides.to)
-            let line = CanvasEdgeRoute.rounded(points, radius: 12)
-            line.lineWidth = context ? 2 : 1.5
-            line.lineCapStyle = .round
-            color.setStroke()
-            line.stroke()
-            CanvasEdgeRoute.head(at: end, side: sides.to, color: color, width: line.lineWidth)
-            if back != nil { CanvasEdgeRoute.head(at: start, side: sides.from, color: color, width: line.lineWidth) }
+            batch.style(context: context)
+            batch.lines.append(CanvasEdgeRoute.rounded(points, radius: 12))
+            CanvasEdgeRoute.addHead(at: end, side: sides.to, to: batch.heads)
+            if back != nil { CanvasEdgeRoute.addHead(at: start, side: sides.from, to: batch.heads) }
             guard let label = edge.label ?? back?.label, !label.isEmpty else { continue }
+            // A chip covers the lines drawn before it, so they are stroked first.
+            batch.flush()
             let middle = CanvasEdgeRoute.middle(of: points)
             let font = UIFont.preferredFont(forTextStyle: .caption1).withWeight(.semibold)
             let size = (label as NSString).size(withAttributes: [.font: font])
@@ -1627,6 +1651,7 @@ private final class CanvasSurface: UIView {
             shape.stroke()
             drawText(label, rect: chip.insetBy(dx: 8, dy: 3), font: font, color: color)
         }
+        batch.flush()
     }
 
     private func drawText(_ text: String, rect: CGRect, font: UIFont, color: UIColor, wraps: Bool = false) {
@@ -1662,15 +1687,47 @@ private final class CanvasSurface: UIView {
     }
 }
 
+/// The lines of one look stroked as one path, one stroke instead of one per line. A change of look strokes what came
+/// before, so lines of different looks still lie over each other in edge order.
+private struct CanvasEdgeBatch {
+    private(set) var lines = UIBezierPath()
+    private(set) var heads = UIBezierPath()
+    private var context = false
+
+    /// Amber for a line an agent reads along.
+    static func color(context: Bool) -> UIColor { context ? MobileStyle.statusNeedsYouColor : .tertiaryLabel }
+
+    mutating func style(context: Bool) {
+        if context != self.context { flush() }
+        self.context = context
+    }
+
+    mutating func flush() {
+        guard !lines.isEmpty else { return }
+        let width: CGFloat = context ? 2 : 1.5
+        Self.color(context: context).setStroke()
+        lines.lineWidth = width
+        lines.lineCapStyle = .round
+        lines.stroke()
+        heads.lineWidth = width
+        heads.lineCapStyle = .round
+        heads.lineJoinStyle = .round
+        heads.stroke()
+        lines = UIBezierPath()
+        heads = UIBezierPath()
+    }
+}
+
 private final class CanvasDrawing: UIView {
-    var paint: (CGContext) -> Void = { _ in }
+    /// Paints what lies in the rect, in the view's coordinates; the rest of the view keeps what it showed.
+    var paint: (CGContext, CGRect) -> Void = { _, _ in }
     override init(frame: CGRect) {
         super.init(frame: frame)
         isOpaque = false
         isUserInteractionEnabled = false
     }
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
-    override func draw(_ rect: CGRect) { if let context = UIGraphicsGetCurrentContext() { paint(context) } }
+    override func draw(_ rect: CGRect) { if let context = UIGraphicsGetCurrentContext() { paint(context, rect) } }
 }
 
 /// The glass bar above the selected node: open it, draw a line from it, select more to group it with, duplicate it,

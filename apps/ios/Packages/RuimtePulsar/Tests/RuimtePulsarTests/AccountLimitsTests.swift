@@ -106,3 +106,19 @@ private func limits(_ entries: [String]) throws -> UsageLimits {
     #expect(!accounts.hasUnreadAccount("claude", current: nil, limits: recovered))
     #expect(accounts.continueTargets("claude", current: nil, limits: recovered).map(\.id) == ["work"])
 }
+
+@Test func anAccountIsAtItsLimitOnlyWhileASpentWindowHasNotReset() throws {
+    let now = Date(timeIntervalSince1970: 1_000)
+    let snapshot = try limits([
+        entry("work", windows: [window("session", 0.4), window("weekly", 1, resetsAt: 2_000_000)]),
+        entry("spare", windows: [window("session", 1, resetsAt: 500_000)]),
+        entry("fresh", windows: [window("session", 0.9)]),
+        entry("open", windows: [window("weekly", 1)]),
+    ])
+    #expect(ProviderAccountList.isAtLimit(snapshot, account: "work", now: now))
+    #expect(!ProviderAccountList.isAtLimit(snapshot, account: "spare", now: now))
+    #expect(!ProviderAccountList.isAtLimit(snapshot, account: "fresh", now: now))
+    #expect(ProviderAccountList.isAtLimit(snapshot, account: "open", now: now))
+    #expect(!ProviderAccountList.isAtLimit(snapshot, account: "unread", now: now))
+    #expect(!ProviderAccountList.isAtLimit(nil, account: "work", now: now))
+}

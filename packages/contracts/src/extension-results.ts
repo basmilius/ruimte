@@ -31,7 +31,7 @@ export function extensionErrorCodeOf(code: string): ExtensionErrorCode {
     }
 
     if (code === 'stale') {
-        return 'changed';
+        return 'conflict';
     }
 
     if (code === 'not-connected' || code === 'unknown-request' || code === 'closed' || code === 'extension-unknown') {
@@ -40,6 +40,10 @@ export function extensionErrorCodeOf(code: string): ExtensionErrorCode {
 
     if (code.endsWith('timeout') || code.endsWith('timed-out')) {
         return 'timeout';
+    }
+
+    if (code === 'too-large') {
+        return 'limit';
     }
 
     if (code.startsWith('outside')) {

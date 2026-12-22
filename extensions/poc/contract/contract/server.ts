@@ -214,7 +214,7 @@ export function serverContract(open: OpenServerWorld): void {
             const offered = await open({ 'tools.provide': 'Offers' });
             const hidden = await open({});
 
-            expect(await offered.tool('echo', { text: 'Hi' }, 'chat-9')).toBe('Hi, for chat-9');
+            expect(await offered.tool('echo', { text: 'Hi' }, 'chat-9')).toBe(`Hi, for chat-9 in ${offered.project}`);
             await expect(hidden.tool('echo', { text: 'Hi' }, 'chat-9')).rejects.toThrow(`No tool ${ID}/echo. tool_list says what there is`);
         });
 
@@ -818,7 +818,7 @@ export function serverContract(open: OpenServerWorld): void {
 
             expect(await world.call('writesOverRead', world.project, 'notes/today.md', 'Over it')).toEqual({
                 ok: true,
-                value: { ok: false, error: { code: 'changed', message: 'That file changed since it was read' } }
+                value: { ok: false, error: { code: 'conflict', message: 'That file changed since it was read' } }
             });
             expect(await world.call('readsFile', world.project, 'notes/today.md')).toEqual({ ok: true, value: { ok: true, value: 'A person wrote this' } });
         });

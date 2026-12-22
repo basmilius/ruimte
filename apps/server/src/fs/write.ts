@@ -17,6 +17,14 @@ class BoundaryError extends CodedError<'outside-project' | 'git-state' | 'ruimte
 /* Keyed on dev and inode, so a hard link to a file shares the queue of the file itself. */
 export const saves = new KeyedSerializer();
 
+/*
+ * Ruimte's own writes to one file take turns: a text save writes it in place, and a byte upload that swaps it would
+ * otherwise unlink the file a save is halfway into.
+ */
+export function inTurnOfFile<Value>(file: { readonly dev: number; readonly ino: number }, work: () => Promise<Value>): Promise<Value> {
+    return saves.run(`${file.dev}:${file.ino}`, work);
+}
+
 export interface WriteBoundary {
     folders: string[];
     // Every worktree of the repository a folder is in, as git lists them.
@@ -82,8 +90,11 @@ export async function narrowTo(boundary: WriteBoundary, within: string | undefin
     }
 
     const real = await realOrNull(within);
+    const inside = (roots: readonly (string | null)[]): boolean => roots.some((root) => root !== null && real !== null && isWithin(root, real));
 
-    if (real === null || !(await realRoots(boundary)).some((root) => isWithin(root, real))) {
+    // A client names an open project folder nearly always, and a byte read asks once per piece, so the worktrees, a git
+    // process per repository, are listed only for a folder outside every open one.
+    if (real === null || (!inside(await Promise.all(boundary.folders.map(realOrNull))) && !inside(await realRoots(boundary)))) {
         throw new BoundaryError('outside-project', `${within} is outside the projects open here and their worktrees`);
     }
 
@@ -198,7 +209,7 @@ export async function writeTextFile(
         throw new WriteError('too-large', 'That text is too large to save from here');
     }
     // An editor outside Ruimte can still race this in-place write; the queue only orders Ruimte's own saves.
-    return await saves.run(`${file.dev}:${file.ino}`, async () => {
+    return await inTurnOfFile(file, async () => {
         const handle = await openForSave(real).catch((e: unknown) => {
             throw openError(e, file.path);
         });

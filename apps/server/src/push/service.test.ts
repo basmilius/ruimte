@@ -173,7 +173,9 @@ function chatInfo(value: AgentStatus, requests?: ChatRequestSummary[], backgroun
     };
 }
 
-const alertBodies = (): unknown[] => pushes.filter((push) => push.pushType === 'alert').map((push) => (decrypt(push) as { body: string }).body);
+function alertBodies(): unknown[] {
+    return pushes.filter((push) => push.pushType === 'alert').map((push) => (decrypt(push) as { body: string }).body);
+}
 
 describe('offline push delivery', () => {
     // A terminal on conversation activities is covered by the foreground test below.
@@ -181,7 +183,7 @@ describe('offline push delivery', () => {
         ['terminal', 'machine'],
         ['chat', undefined]
     ] as const) {
-        test(`${target} completion updates ${activityScope ?? 'conversation'} activities without an alert or unread entry`, async () => {
+        test(`${target} completion updates ${activityScope ?? 'conversation'} activities without an alert and leaves the node unread`, async () => {
             await auth.setPush(sessionId, { ...subscription, activities: true, activityScope });
             for (const phase of ['running', 'idle'] as const) {
                 if (target === 'terminal') {
@@ -216,7 +218,7 @@ describe('offline push delivery', () => {
             }
             expect(pushes.map((push) => push.pushType)).toEqual(['liveactivity', 'liveactivity']);
             expect(pushes.filter((push) => push.pushType === 'liveactivity').map((push) => push.activity.phase)).toEqual(['running', 'done']);
-            expect(service.attention.snapshot()).toEqual([]);
+            expect(service.attention.snapshot()).toMatchObject([{ nodeId: 'node', readThrough: 0 }]);
         });
     }
 
@@ -538,6 +540,22 @@ test('a read sends a signed encrypted background push only once, after the alert
     expect(JSON.stringify(clear)).not.toContain('node');
 });
 
+test('a read of a finished turn sends phones nothing, until an alert of the node is unread too', async () => {
+    await auth.setPush(sessionId, { ...subscription, readSync: true });
+    const read = (): void => service.read('node', service.attention.snapshot()[0]!.issuedAt);
+    status('running');
+    status('idle');
+    read();
+    await service.settled();
+    expect(pushes).toEqual([]);
+
+    service.alert('chat', 'node', 'Task failed', 'It failed');
+    await service.settled();
+    status('running');
+    await service.settled();
+    expect(pushes.map((push) => push.pushType)).toEqual(['alert', 'background']);
+});
+
 test('marks only the nodes a person can open, in the ledger a client asks for and in what it hears', async () => {
     const shown = new PushService({
         auth,
@@ -550,11 +568,32 @@ test('marks only the nodes a person can open, in the ledger a client asks for an
     shown.observeAttention((entry) => heard.push(entry.nodeId));
     status('needs-you', 'node', shown);
     status('needs-you', 'hidden-agent', shown);
+    status('running', 'hidden-helper', shown);
+    status('idle', 'hidden-helper', shown);
     await shown.settled();
 
     expect(shown.attention.snapshot().map((entry) => entry.nodeId)).toEqual(['node', 'hidden-agent']);
     expect(shown.marks().map((entry) => entry.nodeId)).toEqual(['node']);
     expect(heard).toEqual(['node']);
+});
+
+test('a client learns when a turn ended, and a later wait does not move that time', async () => {
+    let now = NOW;
+    const timed = new PushService({
+        auth,
+        identity: { id: 'machine', sign: (text) => signMessage(machine.privateKey, text) },
+        now: () => now,
+        send: async () => 204
+    });
+    status('running', 'node', timed);
+    now = NOW + 1000;
+    status('idle', 'node', timed);
+    expect(timed.marks()).toMatchObject([{ nodeId: 'node', finishedAt: NOW + 1000 }]);
+    now = NOW + 2000;
+    status('needs-you', 'node', timed);
+    await timed.settled();
+
+    expect(timed.marks()).toMatchObject([{ nodeId: 'node', issuedAt: NOW + 2000, finishedAt: NOW + 1000 }]);
 });
 
 test('an attention request seen before delivery does not leave an obsolete alert', async () => {
@@ -951,7 +990,9 @@ describe('what a device chose to hear of', () => {
         value: 1
     });
 
-    test('a finished turn pushes only to a device that asked, and marks nothing unread', async () => {
+    test('a finished turn pushes only to a device that asked, and is unread on every client until one reads it or it runs again', async () => {
+        const told: unknown[] = [];
+        chosen.observeAttention(({ nodeId, issuedAt, readThrough }) => told.push([nodeId, readThrough >= issuedAt]));
         status('running', 'node', chosen);
         status('idle', 'node', chosen);
         await chosen.settled();
@@ -966,7 +1007,15 @@ describe('what a device chose to hear of', () => {
             { kind: 'turn', nodeId: 'node', body: 'The agent finished its turn.' },
             { kind: 'turn', nodeId: 'node', body: 'The agent stopped with an error.' }
         ]);
-        expect(chosen.attention.snapshot()).toEqual([]);
+        chosen.read('node', chosen.attention.snapshot()[0]!.issuedAt);
+        expect(told).toEqual([
+            ['node', false],
+            ['node', true],
+            ['node', false],
+            ['node', true],
+            ['node', false],
+            ['node', true]
+        ]);
     });
 
     test('a device that left out needs-you hears of no wait and no approval', async () => {
@@ -1430,7 +1479,8 @@ describe('a chat stopped on a usage limit', () => {
             limited.reportPresence('desktop', false);
             await limited.settled();
             expect(alerts()).toEqual([]);
-            expect(limited.attention.snapshot().map((entry) => entry.nodeId)).not.toContain('followed');
+            const entry = limited.attention.snapshot().find((candidate) => candidate.nodeId === 'followed')!;
+            expect(entry.readThrough).toBe(entry.issuedAt);
         });
 
         test('a chat that is still stopped gets the alert once the first one reached nobody', async () => {

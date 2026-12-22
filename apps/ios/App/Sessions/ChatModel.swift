@@ -56,6 +56,12 @@ final class ChatModel {
     var activitySubagents: [ChatSubagentItem] {
         activity.subagents(revision: subagentRevision, count: messageCount) { history.subagents + items }
     }
+    @ObservationIgnored private let rows = ChatActivityDerivation { $0.compactMap(\.subagentItem) }
+    /// Every subagent row of the thread, loaded or not, derived again only when a subagent row or the thread's length
+    /// moves.
+    var subagentRows: [ChatSubagentItem] {
+        rows.subagents(revision: subagentRevision, count: messageCount) { history.subagents + items }
+    }
     @ObservationIgnored private let workflowActivity = ChatWorkflowDerivation()
     /// The workflows the composer's chip speaks for, derived again only when a Workflow call or the thread's length
     /// moves.
@@ -99,29 +105,37 @@ final class ChatModel {
     @ObservationIgnored private lazy var live = LiveResource(
         client: client,
         events: [
-            .apply(.chatEvent, raw: { [weak self] payload in
-                guard let self, !self.loading, let envelope = try? payload.decoded(as: ChatEventEnvelope.self),
-                    envelope.chatId == self.chatID
-                else { return }
-                // Before applying, so an event that reloads the thread whole clears it again.
-                if let seq = envelope.seq { self.lastSeq = Int(seq) }
-                self.apply(envelope.event)
-            }),
+            .apply(
+                .chatEvent,
+                raw: { [weak self] payload in
+                    guard let self, !self.loading, let envelope = try? payload.decoded(as: ChatEventEnvelope.self),
+                        envelope.chatId == self.chatID
+                    else { return }
+                    // Before applying, so an event that reloads the thread whole clears it again.
+                    if let seq = envelope.seq { self.lastSeq = Int(seq) }
+                    self.apply(envelope.event)
+                }),
             .apply(.accountsChanged, as: AccountsSnapshot.self) { [weak self] snapshot in
                 self?.accounts = ProviderAccountList(snapshot)
             },
-            .apply(.chatBookmarks, raw: { [weak self] payload in
-                guard let self, payload["chatId"]?.stringValue == self.chatID else { return }
-                self.presentation.setBookmarks(ChatBookmarks.parse(payload["bookmarks"]?.arrayValue ?? []))
-            }),
-            .apply(.chatVisuals, raw: { [weak self] payload in
-                guard let self, payload["chatId"]?.stringValue == self.chatID else { return }
-                self.presentation.setVisuals(ChatVisuals.parse(payload.list("visuals")))
-            }),
-            .apply(.snoozeChanged, raw: { [weak self] payload in
-                guard let self else { return }
-                self.snoozedUntil = ChatSnooze.until(of: self.chatID, in: payload)
-            }),
+            .apply(
+                .chatBookmarks,
+                raw: { [weak self] payload in
+                    guard let self, payload["chatId"]?.stringValue == self.chatID else { return }
+                    self.presentation.setBookmarks(ChatBookmarks.parse(payload["bookmarks"]?.arrayValue ?? []))
+                }),
+            .apply(
+                .chatVisuals,
+                raw: { [weak self] payload in
+                    guard let self, payload["chatId"]?.stringValue == self.chatID else { return }
+                    self.presentation.setVisuals(ChatVisuals.parse(payload.list("visuals")))
+                }),
+            .apply(
+                .snoozeChanged,
+                raw: { [weak self] payload in
+                    guard let self else { return }
+                    self.snoozedUntil = ChatSnooze.until(of: self.chatID, in: payload)
+                }),
             .apply(.usageLimitsChanged, as: UsageLimits.self) { [weak self] limits in
                 guard let self, self.limits != nil else { return }
                 self.limits = limits
@@ -357,7 +371,9 @@ final class ChatModel {
                 Task { [weak self] in self?.reloadOverUnreadEvent() }
                 return
             }
-            for event in events { apply(event) }
+            presentation.batch {
+                for event in events { apply(event) }
+            }
             if snapshot.info != info {
                 info = snapshot.info
                 presentation.setInfo(info)
@@ -566,8 +582,12 @@ final class ChatModel {
         let chats = placed.filter { chatIDs.contains($0) }
         // A machine without `viewReferences` drops the field, so only the chats it does know reach it.
         let references = chatsOnly ? [] : placed.filter { !chatIDs.contains($0) }
+        let wire = ChatAttachmentText.wire(
+            ChatDraftSyntax.sentText(snapshot.text, tokens: tokens),
+            slots: ChatAttachmentText.slots(snapshot.text, pills: snapshot.pills), uploads: uploads.map(\.descriptor))
+        let ordered = wire.order.compactMap { id in uploads.first { $0.id == id } }
         let payloads = try await Task.detached {
-            try uploads.map { upload -> JSONValue in
+            try ordered.map { upload -> JSONValue in
                 let data = try Data(contentsOf: upload.url, options: .mappedIfSafe)
                 guard data.count == upload.size else {
                     throw DraftFailure(String(localized: "An attachment changed. Attach it again before sending."))
@@ -579,7 +599,7 @@ final class ChatModel {
             }
         }.value
         var values: [String: JSONValue] = [
-            "text": .string(ChatDraftSyntax.sentText(snapshot.text, tokens: tokens)),
+            "text": .string(wire.text),
             "mentions": .array(
                 snapshot.mentions.filter { value in tokens.contains { $0.kind == "@" && $0.value == value } }
                     .map(JSONValue.string)),
@@ -623,6 +643,7 @@ final class ChatModel {
                 composition.selection = NSRange(location: 0, length: 0)
             }
             attachments.removeAll { upload in uploads.contains { $0.id == upload.id } }
+            composition.dismissRemoval()
             await composition.flush()
         } catch {
             if Self.mayHaveArrived(error) {

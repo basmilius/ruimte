@@ -5,9 +5,9 @@ import type {
     CanvasArea,
     CanvasView,
     ClientEvents,
+    ClipboardContent,
     ContextOf,
     ContextSource,
-    CopyContent,
     DatabaseConnectionRef,
     DatabaseValue,
     EditorDecoration,
@@ -19,9 +19,14 @@ import type {
     GitStatus,
     NodeColor,
     NodeInfo,
+    PickedFile,
+    PrintOptions,
     RenderOptions,
+    RenderTarget,
     Returned,
+    VersionedBytes,
     VersionedText,
+    WriteBytesOptions,
     WriteOptions,
     SlotContexts,
     SlotName,
@@ -101,12 +106,38 @@ export interface TestHostAnswers {
     prompt?: string | null | ((options: { title: string; placeholder?: string; initial?: string; masked?: boolean }) => string | null);
     /** The label of the item the person picks, as `label` wrote it. Null, by default, is a dismissed picker. */
     pick?: string | null | ((options: { title: string; labels: string[] }) => string | null);
-    /** The path of the folder the person picks for `host.pickFolder`. Null, by default, is a closed picker. */
+    /** The path of the folder the person picks for `host.pickFolder`; null is a closed picker. Unanswered, it answers `unavailable`, as in a browser. */
     pickFolder?: string | null;
-    /** The name the person saves `host.saveFile` under, which may differ from the one suggested. Null, by default, is a closed dialog. */
-    saveFile?: string | null;
-    /** The file the person picks for `host.pickFile`, held to its `maxBytes`. Null, by default, is a closed picker. */
-    pickFile?: { name: string; bytes: Uint8Array } | null;
+    /**
+     * Where the person saves what `host.saveFile` hands the dialog, as a path; null is a canceled dialog. Unanswered, it
+     * answers `unavailable`, as in a browser.
+     */
+    saveFile?: string | null | ((file: { name: string; mime: string; size: number }) => string | null);
+    /** The file the person picks in the dialog of `host.pickFile`; null is a canceled dialog. Unanswered, it answers `unavailable`, as in a browser. */
+    pickFile?: PickedFile | null | ((options: { extensions: string[] }) => PickedFile | null);
+    /**
+     * The bytes of the document Ruimte makes for `host.render`, the PDF, PNG or SVG, or the HTML document in UTF-8, which
+     * the test host does not draw itself, handed the target and options as the extension gave them; throw
+     * `refusal(code, message)` for a render that fails, such as `timeout`. Unanswered, it answers `unavailable`, as in a
+     * browser. The permissions and the project folder are held first, as in Ruimte: a `node`, the `nodes` or a `view` is
+     * looked up in the host, `not-found` when it holds none, and asks what its kind reads, a canvas or `nodes` what each
+     * node on it reads too, and a kind or format that does not render, an SVG of a canvas with a node that is no drawing,
+     * diagram or group, or `nodes` of two canvases answers `unavailable` before this is asked.
+     */
+    render?(target: RenderTarget<unknown>, options: RenderOptions): Answer<Uint8Array>;
+    /**
+     * The person in the print dialog of `host.print`, handed the target and options as the extension gave them: return
+     * once they printed, or throw `refusal('refused', message)` for a dialog they closed, or another code for a print that
+     * fails. Unanswered, it answers `unavailable`, as in a browser. The permissions and the project folder are held first,
+     * as for `render`, and a node or a view of a kind that does not render to a `pdf` answers `unavailable` before this is
+     * asked.
+     */
+    print?(target: RenderTarget<unknown>, options: PrintOptions): Answer<void>;
+    /**
+     * What the clipboard does with a `host.copy`, which takes it by default, as the desktop app does. Throw
+     * `refusal('refused', ...)` for a window without focus or `refusal('unavailable', ...)` for one that cannot hold a format.
+     */
+    copy?(content: string | ClipboardContent): Answer<void>;
     /** What an overlay closes with, by the id it gave `defineOverlay`. Null, by default, is a dismissed one. */
     overlays?: Record<string, (params: never) => unknown>;
     /**
@@ -135,15 +166,12 @@ export interface TestHostAnswers {
     'chats.send'?(chat: NodeRef, text: string): Answer<void>;
     /** With `{ version: true }` a plain text answer reads as version `1`. */
     'files.readText'?(path: string, options?: { version: true }): Answer<string | VersionedText>;
-    /** Bytes as they came, never through JSON. With `{ version: true }` they read as version `1`. */
-    'files.readBytes'?(path: string): Uint8Array | Promise<Uint8Array>;
-    /** The PDF `render.file` answers. Without it the call answers `unsupported`, as a browser does. */
-    'render.file'?(path: string, options: Omit<RenderOptions, 'signal'>): Uint8Array | Promise<Uint8Array>;
-    /** The PDF `render.component` answers, given the options and `props`. Without it the call answers `unsupported`, as a browser does. */
-    'render.component'?(options: Omit<RenderOptions, 'signal'> & { props?: object }): Uint8Array | Promise<Uint8Array>;
+    /** The bytes of the file; more than 32 MiB answers `limit`. With `{ version: true }` plain bytes read as version `1`. */
+    'files.readBytes'?(path: string, options?: { version: true }): Answer<Uint8Array | VersionedBytes>;
     /** The version it wrote; `2` without one. */
     'files.write'?(path: string, text: string, options?: WriteOptions): Answer<string | void>;
-    'files.writeBytes'?(path: string, bytes: Uint8Array, options?: WriteOptions): Answer<string | void>;
+    /** A copy of the bytes as they were handed over, and the version it wrote; `2` without one. More than 32 MiB answers `limit` before it is asked. */
+    'files.writeBytes'?(path: string, bytes: Uint8Array, options?: WriteBytesOptions): Answer<string | void>;
     'files.list'?(folder: string): Answer<FileEntry[]>;
     'files.find'?(options: FindFiles): Answer<FoundFiles>;
     'git.status'?(options: { repository?: string }): Answer<GitStatus>;
@@ -206,6 +234,19 @@ export interface TestCall {
     method: string;
     args: unknown[];
     result: Result<unknown>;
+}
+
+/** The toast of a `host.busy` with `toast`, as it is now. */
+export interface TestToast {
+    title: string;
+    /** `busy` while the work runs, `done` or `failed` after its first outcome, and `closed` when the work ended without one. */
+    state: 'busy' | 'done' | 'failed' | 'closed';
+    /** What its outcome says, or null without one: your own text, or "Saved report.pdf" where `announce` wrote it. */
+    text: string | null;
+    /** `announce` turned it into Ruimte's own word of a save. */
+    announced: boolean;
+    /** It has the button that shows the saved file, as in a desktop app that can. */
+    reveal: boolean;
 }
 
 /** Something drawn into the page of a `*.dom.test.tsx` file. Each step waits for what React does after it. */
@@ -327,16 +368,23 @@ export interface TestHost {
     views(): { id: string; kind: string; name: string; active: boolean }[];
     /** What `host.notify` said, and each failure a person was shown. */
     notifications: { text: string; detail?: string; tone: 'neutral' | 'error'; action?: string }[];
-    /** Each question the person was asked, with their answer. */
+    /** Each toast of `host.busy`, in order. */
+    toasts: TestToast[];
+    /** Each question the person was asked, with their answer. A save or file dialog is titled by the name it suggests or the extensions it shows. */
     dialogs: { kind: 'confirm' | 'prompt' | 'pick' | 'folder' | 'save' | 'file'; title: string; body?: string; answer: unknown }[];
     /** What opened: a panel, view or overlay of the extension by its id, a file by its path, a url, or settings. */
     opened: { kind: 'panel' | 'view' | 'overlay' | 'file' | 'url' | 'settings'; id?: string; params?: unknown }[];
     /** Each panel's state, by the id it gave `definePanel`. */
     panels: Record<string, { title: string; badge: string | null; open: boolean; params: unknown }>;
-    /** What `host.copy` put on the clipboard, each as the extension handed it over. */
-    copied: (string | CopyContent)[];
-    /** Each file `host.saveFile` saved, where the person did not close the dialog: the name they gave it, and `mime` and `data` as the extension handed them over. */
-    saved: { name: string; mime: string; data: Uint8Array | string }[];
+    /** What `host.copy` copied as text, in order. */
+    copied: string[];
+    /**
+     * Each rich `host.copy` the clipboard took, as the extension handed it over: Ruimte cleans the `html` and adds its text
+     * where no `text` was given, which this host does not.
+     */
+    clipboard: ClipboardContent[];
+    /** Each file `host.saveFile` wrote, where the person saved it, in order. */
+    saved: { name: string; mime: string; bytes: Uint8Array; path: string }[];
     server: { calls: TestCall[] };
     agents: { calls: TestCall[] };
     /** Every call that answered a Result, in order. */
@@ -561,8 +609,8 @@ export interface TestServer<Api> {
     dispose(): Promise<void>;
     /** A person choosing a field of `defineProjectSettings` in the settings of a project, the test's own unless it names another. */
     setProjectSetting(key: string, value: boolean | string, project?: { id?: string }): void;
-    /** An agent's call of a tool `defineAgentTool` named, by the id it gave, answered in text. */
-    tool(id: string): { run(input?: object, context?: { caller?: string }): Promise<string> };
+    /** An agent's call of a tool `defineAgentTool` named, by the id it gave, answered in text; in the test's own project unless it names another. */
+    tool(id: string): { run(input?: object, context?: { caller?: NodeRef; project?: { id?: string; name?: string; folder?: string } }): Promise<string> };
     /** What an agent reads of a node of this type along a line. */
     nodeContext(nodeType: string, data: Json): Promise<{ text: string }[]>;
 }

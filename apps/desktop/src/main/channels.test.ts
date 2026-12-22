@@ -44,6 +44,12 @@ describe('the channel table of @ruimte/desktop-bridge/ipc', () => {
         expect(sorted(channels(PRELOAD, /\bon\(\s*'([^']+)'/g))).toEqual(sorted(Object.keys(IPC_EVENT)));
     });
 
+    test('shows a saved file and a capture through the one channel that checks who wrote it', () => {
+        expect(PRELOAD.match(/reveal: \(path\) => invoke\('save-stream:reveal', path\)/g)).toHaveLength(2);
+        expect(MAIN.join('\n').match(/shell\.showItemInFolder\(/g)).toHaveLength(2);
+        expect(MAIN.join('\n')).toContain('written.reveal(event.sender, path, (own) => shell.showItemInFolder(own))');
+    });
+
     test('names every event channel in the main process, which sends it', () => {
         const text = MAIN.join('\n');
         const sentByTheShell = ['menu:run'];
@@ -71,5 +77,27 @@ describe('what the preload bundles', () => {
                 .filter((entry) => !entry.type)
                 .map((entry) => entry.from)
         ).toEqual(['@adecore/shell/bridge', './machine-argument']);
+    });
+});
+
+describe('the floating controls of a recording', () => {
+    const CONTROLS_PRELOAD = readFileSync(join(SOURCE, 'capture-controls-preload.ts'), 'utf8');
+    const CONTROLS_MAIN = readFileSync(join(SOURCE, 'main/capture-controls.ts'), 'utf8');
+
+    test('bundle only their page helpers and reach no channel of the app', () => {
+        const runtime = [...CONTROLS_PRELOAD.matchAll(/^import (type )?[^;]*? from '([^']+)'/gm)]
+            .filter((match) => match[1] === undefined)
+            .map((match) => match[2]);
+
+        const tables = [...Object.keys(IPC_INVOKE), ...Object.keys(IPC_SEND), ...Object.keys(IPC_EVENT)];
+
+        expect(runtime).toEqual(['./capture-controls-page']);
+        expect(tables.filter((channel) => CONTROLS_PRELOAD.includes(`'${channel}'`))).toEqual([]);
+        expect(CONTROLS_PRELOAD).not.toContain('contextBridge');
+    });
+
+    test('listen on their own window only, never on the app-wide ipc', () => {
+        expect(CONTROLS_MAIN).toContain('contents.ipc.on(CONTROLS_STOP_CHANNEL');
+        expect(CONTROLS_MAIN).not.toMatch(/\bipcMain\b/);
     });
 });
