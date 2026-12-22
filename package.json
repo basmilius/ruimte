@@ -78,6 +78,6 @@
     "electron"
   ],
   "patchedDependencies": {
-    "werift@0.25.2": "patches/werift@0.25.2.patch"
+    "werift@0.27.0": "patches/werift@0.27.0.patch"
   }
 }
