@@ -1,9 +1,9 @@
 import { trackTerminalCwd, terminalCwdScreenSize, type TerminalCwd, type AgentInfo, type AgentLaunch, type RuntimeMode } from '@ruimte/contracts';
-import { SerializeAddon } from '@xterm/addon-serialize';
 import { Unicode11Addon } from '@xterm/addon-unicode11';
 import { Terminal } from '@xterm/headless';
 import { shellName, type PtyAdapter, type PtyProcess } from '../pty/pty.ts';
 import { fitScreen } from './fit-screen.ts';
+import { ScreenSerializer } from './screen-serializer.ts';
 import { openShellEditor } from './shell-editor.ts';
 import { ShellPrompt } from './shell-prompt.ts';
 
@@ -104,7 +104,7 @@ export class Session {
     // On Windows: a line typed in Git Bash ended in the shell of the person, so this session no longer reads POSIX.
     handedBack = false;
     private readonly terminal: Terminal;
-    private readonly serializer: SerializeAddon;
+    private readonly serializer: ScreenSerializer;
     private readonly outputCwd: TerminalCwd;
     private readonly pty: PtyProcess;
     private readonly deliver: (clientId: string, data: string) => void;
@@ -158,9 +158,8 @@ export class Session {
         // The clients measure with Unicode 11 too (`matchDaemonWidths`), so a screen lands on the cells of the live stream.
         this.terminal.loadAddon(new Unicode11Addon());
         this.terminal.unicode.activeVersion = '11';
+        this.serializer = new ScreenSerializer(this.terminal);
         this.outputCwd = trackTerminalCwd(this.terminal, process.platform);
-        this.serializer = new SerializeAddon();
-        this.terminal.loadAddon(this.serializer);
         if (options.restoredScreen !== undefined) {
             this.terminal.write(options.restoredScreen + '\r\n\x1b]7;unknown\x07' + RESTORED_MARKER, () => {
                 this.restoring = false;
@@ -466,7 +465,7 @@ export class Session {
     }
 
     private serialize(): string {
-        return fitScreen((scrollback) => this.serializer.serialize({ scrollback }) + this.outputCwd.snapshot(scrollback), SCROLLBACK_LINES);
+        return fitScreen((scrollback) => this.serializer.serialize(scrollback) + this.outputCwd.snapshot(scrollback), SCROLLBACK_LINES);
     }
 
     /*
