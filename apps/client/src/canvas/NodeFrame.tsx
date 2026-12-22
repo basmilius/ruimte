@@ -3,7 +3,7 @@ import { SubagentTitleCrumb } from '@adecore/agents-react/chat/ui';
 import { AgentIcon } from '@adecore/agents-react/providers';
 import { ButtonGroup, ErrorBoundary, Pill, messageOf, Tooltip, FileIcon, Icon, IconButton, Input, ContextMenu, tintStyle } from '@adecore/ui';
 import { MAX_TITLE_LENGTH } from '@ruimte/actions';
-import { notePaperOf, type CanvasNodeKind } from '@ruimte/contracts';
+import { notePaperOf, type CanvasNodeKind, type ProjectNode } from '@ruimte/contracts';
 import clsx from 'clsx';
 import { ChevronDown, ChevronRight, CirclePower, CircleX, Crosshair, GitBranch, Hand, Shrink, X, type LucideIcon } from 'lucide-react';
 import { memo, useDeferredValue, useRef, useState, type CSSProperties, type ReactNode } from 'react';
@@ -16,7 +16,6 @@ import { WorkingMark } from '@/attention/WorkingMark';
 import { useBrowserDisplayTitle } from '@/browser/title';
 import { accentColor, accentHeaderStyle, accentShades, notePaperClass, notePaperFill } from '@/canvas-model/accents';
 import type { Point } from '@/canvas-model/math';
-import { useBodyTurn } from '@/canvas/body-turns';
 import { useHeldWhileVisible, useNodeInViewport, useRenderZoom } from '@/canvas/culling';
 import { deleteSelectionAsking } from '@/canvas/delete-selection';
 import { useGhostLanding } from '@/canvas/ghost-landing';
@@ -25,6 +24,7 @@ import { NotePreviewLock } from '@/canvas/nodes/NoteNode';
 import { useRemoteNodeState } from '@/canvas/remote-node-state';
 import { useUntakenTask, useWaitingMachines } from '@/canvas/remote-wait';
 import { RemoteNodeOffline } from '@/canvas/RemoteNodeOffline';
+import { useBodyTurn, useNodeTurn } from '@/canvas/turns';
 import { useHiddenNeedsYou } from '@/canvas/use-group-waits';
 import { useShownChatOfNode } from '@/chat/focused-chat';
 import { useWaitingOn } from '@/chat/waiting-on';
@@ -251,16 +251,70 @@ function NodeBodyBoundary({ kind, children }: { kind: CanvasNodeKind; children: 
 /*
  * A node that runs on another machine is drawn from that machine: everything in its frame reads
  * the transport, the rows and the prompts of the machine it names. Kept in `memo` by hand: a row of a
- * long list.
+ * long list. With `waits` it shows a plain sheet until its turn (`turns.ts`).
  */
-export const NodeFrame = memo(function NodeFrame({ id, z }: { id: string; z: number }) {
+export const NodeFrame = memo(function NodeFrame({ id, z, waits }: { id: string; z: number; waits: boolean }) {
     const machine = useCanvas((s) => s.nodes[id]?.machine);
+    // What a person works in or looks at alone never waits.
+    const inUse = useCanvas((s) => isNodeActive(s.bodyFocusId, id) || maximizedNodeOf(s) === id);
+    const turn = useNodeTurn(useCanvasStore(), id, !waits || inUse);
+
+    if (!turn) {
+        return <NodeSheet id={id} z={z} />;
+    }
+
     return (
         <NodeMachineScope machine={machine}>
             <NodeFrameContent id={id} z={z} />
         </NodeMachineScope>
     );
 });
+
+/* The color and the edge a node has before anything is drawn in it. */
+function frameLook(node: ProjectNode): { className: string; style: CSSProperties } {
+    const accent = accentColor(node.accent);
+
+    if (node.kind === 'group') {
+        return {
+            className: accent ? 'border-(--group-accent)' : 'border-border-strong',
+            style: accent ? ({ '--group-accent': accent } as CSSProperties) : {}
+        };
+    }
+
+    // A note is colored the way a colored node's header is, all over; only the neutral paper keeps a sheet of its own.
+    if (node.kind === 'note') {
+        const paper = notePaperOf(node);
+        const noteAccent = accentColor(paper ?? 'yellow');
+
+        return {
+            className: clsx('border-border', noteAccent ? 'bg-clip-padding' : notePaperClass(paper)),
+            style: noteAccent ? { borderColor: accentShades(noteAccent).frameBorder, backgroundColor: notePaperFill(paper) } : {}
+        };
+    }
+
+    return { className: 'border-border bg-surface', style: accent ? { borderColor: accentShades(accent).frameBorder } : {} };
+}
+
+/* Where a node goes, in its own color, until it is drawn. It carries the node's id, so a press on it selects and drags the node. */
+function NodeSheet({ id, z }: { id: string; z: number }) {
+    const node = useCanvas((s) => s.nodes[id]);
+    const hidden = useCanvas((s) => s.hidden.has(id));
+
+    if (!node || hidden) {
+        return null;
+    }
+
+    const look = frameLook(node);
+
+    return (
+        <div
+            data-node-id={id}
+            data-surface="node"
+            className={clsx('absolute rounded-xl border', node.kind === 'group' ? GROUP_FRAME : 'shadow-node', look.className)}
+            style={{ left: node.x, top: node.y, width: node.w, height: node.h, zIndex: z, ...look.style }}
+        />
+    );
+}
 
 function NodeFrameContent({ id, z }: { id: string; z: number }) {
     const { t } = useTranslation('canvas');
@@ -289,7 +343,7 @@ function NodeFrameContent({ id, z }: { id: string; z: number }) {
     const renderBody = useRenderZoom() || maximized;
     const sessionNode = node?.kind === 'chat' || node?.kind === 'terminal';
     const sessionLive = useHeldWhileVisible(!sessionNode || (inViewport && renderBody) || maximized || active);
-    /* A body goes live in a render after the frames and on its turn (`body-turns.ts`), so a canvas that opens
+    /* A body goes live in a render after the frames and on its turn (`turns.ts`), so a canvas that opens
        is on screen before its bodies fill and a pan goes on while they do. The node a person types in does
        not wait, so a new chat has the keyboard at once. */
     const immediate = active || maximized;
@@ -340,9 +394,8 @@ function NodeFrameContent({ id, z }: { id: string; z: number }) {
     const isGroup = node.kind === 'group';
     const isNote = node.kind === 'note';
     const frameAccent = !isGroup && !isNote ? accent : undefined;
-    // A note is colored the way a colored node's header is, all over; only the neutral paper keeps a sheet of its own.
     const noteAccent = isNote ? accentColor(notePaperOf(node) ?? 'yellow') : undefined;
-    const borderAccent = isNote ? noteAccent : frameAccent;
+    const look = frameLook(node);
     // A newer Ruimte's node: it moves, resizes and goes away like any other, and nothing else about it is this version's to change.
     const isUnknown = node.kind === 'unknown';
     const kind = kinds.find((candidate) => candidate.id === node.kind);
@@ -376,17 +429,11 @@ function NodeFrameContent({ id, z }: { id: string; z: number }) {
                     // isolate: xterm's layers carry z-indexes; without a stacking context they would paint over a node added later.
                     'absolute isolate flex flex-col overflow-hidden contain-[layout_style] focus-visible:outline-none',
                     maximized ? 'origin-top-left' : 'rounded-xl border',
-                    isGroup
-                        ? hovered
-                            ? GROUP_FRAME_HOVER
-                            : GROUP_FRAME
-                        : isNote
-                          ? clsx(!maximized && 'shadow-node', noteAccent ? 'bg-clip-padding' : notePaperClass(notePaperOf(node)))
-                          : clsx('bg-surface', !maximized && 'shadow-node'),
+                    isGroup ? (hovered ? GROUP_FRAME_HOVER : GROUP_FRAME) : !maximized && 'shadow-node',
                     (selected || linkTarget) && !maximized && 'node-selected',
-                    /* Never transparent: a surface clips to its padding box, so that would show a line of
+                    /* Never a transparent border: a surface clips to its padding box, so that would show a line of
                        bare canvas. A group's border is its color, which tells one group from another. */
-                    isGroup && accent ? 'border-(--group-accent)' : isGroup ? 'border-border-strong' : 'border-border'
+                    look.className
                 )}
                 style={{
                     left: node.x,
@@ -395,9 +442,7 @@ function NodeFrameContent({ id, z }: { id: string; z: number }) {
                     height: node.h,
                     ...maximizedPlace,
                     zIndex: z,
-                    ...(borderAccent ? { borderColor: accentShades(borderAccent).frameBorder } : {}),
-                    ...(noteAccent ? { backgroundColor: notePaperFill(notePaperOf(node)) } : {}),
-                    ...(isGroup && accent ? { '--group-accent': accent } : {})
+                    ...look.style
                 }}
                 tabIndex={0}
                 // The node's own menu answers the right-click; the canvas must not open its menu as well.

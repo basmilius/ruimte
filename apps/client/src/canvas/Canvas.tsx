@@ -40,6 +40,7 @@ import { useCanvasStacking } from '@/canvas/stacking-state';
 import { resizedText } from '@/canvas/text-resize';
 import { TextElementView } from '@/canvas/TextElementView';
 import { TextToolbar } from '@/canvas/TextToolbar';
+import { NODES_AT_ONCE } from '@/canvas/turns';
 import { CanvasLayers, CanvasNodeLayers } from '@/extensions/ContributedSlots';
 import { SelectionBar } from '@/extensions/SlotSurfaces';
 import { pinScroll } from '@/layout/pin-scroll';
@@ -1015,7 +1016,7 @@ export function Canvas() {
             >
                 <div ref={worldRef} className="absolute left-0 top-0 origin-top-left">
                     {drawIds.map((id) => (
-                        <NodeFrame key={id} id={id} z={id === maximizedId ? overlayZ : (stacking.z[id] ?? 1)} />
+                        <NodeFrame key={id} id={id} z={id === maximizedId ? overlayZ : (stacking.z[id] ?? 1)} waits={drawIds.length > NODES_AT_ONCE} />
                     ))}
                     {maximizedId === null && <DerivedCards stacking={stacking.z} />}
                     {/* For every node a group does not hide, also far from sight, so what an extension draws there keeps its state on a pan. */}
