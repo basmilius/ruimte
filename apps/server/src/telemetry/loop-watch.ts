@@ -60,6 +60,11 @@ export class LoopWatch {
         return this.lastPauseEnd >= at;
     }
 
+    /* How long ago the process came back from its last suspension; null when it had none. */
+    sinceWake(now: number): number | null {
+        return Number.isFinite(this.lastPauseEnd) ? now - this.lastPauseEnd : null;
+    }
+
     private wasSuspended(now: number): boolean {
         return now - this.lastCheck > 2 * this.tickMs;
     }

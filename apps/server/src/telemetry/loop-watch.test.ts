@@ -62,4 +62,15 @@ describe('LoopWatch', () => {
 
         expect(byCheck.pausedSince(1000)).toBe(true);
     });
+
+    test('says how long ago the last sleep ended, and nothing without one', () => {
+        const watch = new LoopWatch(0, 5000, 1000);
+        watch.check(1000);
+
+        expect(watch.sinceWake(1000)).toBeNull();
+
+        watch.check(60_000);
+
+        expect(watch.sinceWake(65_000)).toBe(5000);
+    });
 });

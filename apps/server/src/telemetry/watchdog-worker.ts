@@ -1,4 +1,6 @@
-import { describeActivity, type Activity } from './activity.ts';
+import type { Activity } from './activity.ts';
+import { blockedEvent } from './blocked-event.ts';
+import type { DaemonState } from './daemon-state.ts';
 import { StallLog } from './loop-lag.ts';
 import { HEARTBEAT_MS, LoopWatch } from './loop-watch.ts';
 import { daemonBeforeSend, daemonClientOptions, nodeContext, type TelemetrySettings } from './reporter.ts';
@@ -12,8 +14,14 @@ export interface WatchdogStart {
 
 export interface WatchdogBeat {
     readonly activity: readonly Activity[];
+    readonly state: DaemonState | null;
 
     /* The worst lag of the main thread's sample timer since the previous heartbeat. */
+    readonly lagMs: number;
+}
+
+/* The lag of a heartbeat, sent back once the worker knows the process did not sleep in it. */
+export interface WatchdogLag {
     readonly lagMs: number;
 }
 
@@ -23,6 +31,7 @@ let watch: LoopWatch | null = null;
 let stalls: StallLog | null = null;
 let sentry: Sentry | null = null;
 let activity: readonly Activity[] = [];
+let state: DaemonState | null = null;
 let lastBeatAt = 0;
 
 self.onmessage = (event: MessageEvent<WatchdogStart | WatchdogBeat>) => {
@@ -33,17 +42,25 @@ self.onmessage = (event: MessageEvent<WatchdogStart | WatchdogBeat>) => {
         }
 
         activity = event.data.activity;
+        state = event.data.state;
 
         const verdict = watch.beat(now);
         if (verdict?.state === 'recovered') {
             log(`The event loop answers again after ${seconds(verdict.blockedMs)} s`);
         }
 
-        const stall = stalls.beat(now, event.data.lagMs, watch.pausedSince(lastBeatAt), lastActivitySince(lastBeatAt));
+        const paused = watch.pausedSince(lastBeatAt);
+        const stall = stalls.beat(now, event.data.lagMs, paused, lastActivitySince(lastBeatAt));
         lastBeatAt = now;
+
         if (stall !== null) {
             log(stall);
         }
+
+        if (!paused) {
+            self.postMessage({ lagMs: event.data.lagMs } satisfies WatchdogLag);
+        }
+
         return;
     }
     watch = new LoopWatch(now);
@@ -66,19 +83,27 @@ function check(): void {
         log(summary);
     }
 
-    const verdict = watch?.check(Date.now());
+    const now = Date.now();
+    const verdict = watch?.check(now);
     if (verdict?.state !== 'blocked') {
         return;
     }
     // The main thread's console is stuck with it, and its log lines carry no time of their own here.
     log(`The event loop has not answered for ${seconds(verdict.sinceMs)} s`);
-    sentry?.captureEvent({
-        message: 'The event loop is blocked',
-        level: 'error',
-        fingerprint: ['event-loop-blocked'],
-        tags: { hang: 'event-loop' },
-        extra: { blocked_ms: verdict.sinceMs, activity: describeActivity(activity, Date.now()) }
-    });
+
+    sentry?.captureEvent(
+        blockedEvent(
+            {
+                blockedMs: verdict.sinceMs,
+                activity,
+                state,
+                // Of the whole process, so the worker reads it while the main thread cannot.
+                memoryMb: Math.round(process.memoryUsage().rss / 1_048_576),
+                sinceWakeMs: watch?.sinceWake(now) ?? null
+            },
+            now
+        )
+    );
 }
 
 /* Its own client: the main thread cannot send while it is the one that hangs. Without a stack, which Bun cannot take of another thread. */
