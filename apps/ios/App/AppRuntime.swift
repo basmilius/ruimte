@@ -69,17 +69,6 @@ final class AppRuntime {
         self.lanDoors = lanDoors ?? LanDoors(defaults: defaults)
     }
 
-    var attentionKeys: Set<String> {
-        Set(
-            sessions.values.flatMap { session in
-                let attention = session.attention
-                let snoozed = session.snoozes.standing
-                let ids = attention.unseen.union(
-                    attention.statuses.keys.filter { attention.needsYou($0) && snoozed[$0] == nil })
-                return ids.compactMap { try? PushReplayLedger.nodeKey(machineID: session.machine.id, nodeID: $0) }
-            })
-    }
-
     /// The session of a machine still on the account; nil once it left.
     func session(machineID: String) -> SharedMachineSession? {
         machines.first { $0.id == machineID }.map(session(for:))
