@@ -182,7 +182,7 @@ final class SignalingRaceTests: XCTestCase {
         let harness = Harness()
         let race = try harness.race(addresses: ["192.168.1.20", "10.0.0.5"], broker: broker)
         XCTAssertEqual(harness.scheduler.delays, [SignalingRace.brokerDelayMilliseconds])
-        XCTAssertEqual(SignalingRace.brokerDelayMilliseconds, 1_000)
+        XCTAssertEqual(SignalingRace.brokerDelayMilliseconds, 300)
         try harness.prove("10.0.0.5")
         XCTAssertEqual(harness.routes, [.localNetwork])
         XCTAssertTrue(harness.doors["192.168.1.20"]!.closed)
