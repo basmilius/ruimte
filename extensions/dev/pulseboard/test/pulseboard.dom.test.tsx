@@ -46,7 +46,7 @@ describe('Pulseboard', () => {
                 title: 'Report',
                 provider: 'claude',
                 model: 'sonnet',
-                mode: 'supervised',
+                mode: 'supervised' as const,
                 working: true,
                 queued: 0,
                 waitsOn: 'approval' as const,

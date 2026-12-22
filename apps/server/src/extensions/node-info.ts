@@ -39,6 +39,7 @@ export function nodeInfosOf(canvas: ProjectCanvasView): NodeInfo[] {
     const links = linksOf(canvas);
 
     return canvas.nodes.map((node: ProjectNode) => {
+        const group = groups.get(node.id);
         const raw = node.raw as { kind?: unknown; extension?: unknown; type?: unknown } | undefined;
 
         return {
@@ -47,11 +48,11 @@ export function nodeInfosOf(canvas: ProjectCanvasView): NodeInfo[] {
             title: node.title,
             color: isNodeAccent(node.accent) ? node.accent : null,
             bounds: { x: node.x, y: node.y, width: node.w, height: node.h },
-            groupId: groups.get(node.id)?.id ?? null,
+            group: group === undefined ? null : { id: group.id },
             hidden: hidden.has(node.id),
-            viewId: canvas.id,
+            view: { id: canvas.id },
             machine: null,
-            linkedTo: [...(links.get(node.id) ?? [])],
+            linkedTo: [...(links.get(node.id) ?? [])].map((id) => ({ id })),
             ...(node.path === undefined ? {} : { path: node.path }),
             ...(node.url === undefined ? {} : { url: node.url }),
             ...(typeof raw?.extension === 'string' && typeof raw.type === 'string' ? { extension: { id: raw.extension, type: raw.type } } : {})

@@ -53,6 +53,8 @@ export interface HostNode {
     dataVersion?: number;
 }
 
+export type HostText = Omit<PublicClient.CanvasText, 'view'> & { viewId: string };
+
 const NOTE = { width: 320, height: 200 };
 // A node of the extension's own without a `size`, as the client host makes it.
 export const NEW_NODE = { width: 420, height: 300 };
@@ -163,7 +165,7 @@ export abstract class TestProject {
     readonly sentTurns: { id: string }[] = [];
     readonly edges: { from: string; to: string }[] = [];
     // The loose texts of the canvases, by their id.
-    readonly texts = new Map<string, PublicClient.CanvasText>();
+    readonly texts = new Map<string, HostText>();
     // What the drawings and diagrams hold, by the id of their view; one nobody wrote is not here.
     readonly drawings = new Map<string, TestDrawing>();
     readonly diagrams = new Map<string, PublicClient.Diagram>();
@@ -263,8 +265,6 @@ export abstract class TestProject {
 
     /* The canvas a new node goes on when the call names none: the one in front in a client, the project's first on the machine. */
     abstract canvasInFrontOrNull(): string | null;
-
-    /* The canvas `arrange` and `group` work on. */
 
     /* Whether a node tells its agent, which only a client knows. */
     protected abstract readonly tellsAgent: boolean;
@@ -529,15 +529,22 @@ export abstract class TestProject {
         return found;
     }
 
-    /* The canvas nodes that go together stand on: that of the first one there is. */
-    canvasOfNodes(ids: readonly string[]): string {
-        const viewId = ids.map((id) => this.nodes.get(id)?.viewId).find((id) => id !== undefined);
+    /* The one canvas all of these stand on: nodes, and loose texts where a call takes them. */
+    canvasOf(ids: readonly string[]): string {
+        const [first] = ids;
 
-        if (viewId === undefined) {
-            throw new Refused('not-found', 'None of these nodes is on a canvas of this project');
+        if (first === undefined) {
+            throw new Refused('refused', 'Name at least one node');
         }
 
-        return viewId;
+        const viewIds = ids.map((id) => this.texts.get(id)?.viewId ?? this.nodeOnCanvas({ id }).viewId);
+        const elsewhere = viewIds.findIndex((viewId) => viewId !== viewIds[0]);
+
+        if (elsewhere !== -1) {
+            throw new Refused('refused', `${ids[elsewhere]} is on another canvas than ${first}`);
+        }
+
+        return viewIds[0]!;
     }
 
     /* The canvas in front, for what needs one. */
@@ -751,9 +758,9 @@ export abstract class TestProject {
             title: '',
             color: null,
             bounds: { x: 0, y: 0, width: 0, height: 0 },
-            groupId: null,
+            group: null,
             hidden: false,
-            viewId,
+            view: { id: viewId },
             machine: null,
             linkedTo: []
         };
@@ -778,12 +785,14 @@ export abstract class TestProject {
             title: node.title,
             color: node.color,
             bounds: { ...node.bounds },
-            groupId: node.groupId,
+            group: node.groupId === null ? null : { id: node.groupId },
             hidden: node.hidden,
-            viewId: node.viewId,
+            view: { id: node.viewId },
             machine: null,
             // Once each, also where a pair of lines runs both ways between two agents.
-            linkedTo: [...new Set(this.edges.flatMap((edge) => (edge.from === id ? [edge.to] : edge.to === id ? [edge.from] : [])))],
+            linkedTo: [...new Set(this.edges.flatMap((edge) => (edge.from === id ? [edge.to] : edge.to === id ? [edge.from] : [])))].map((linked) => ({
+                id: linked
+            })),
             ...(agent === undefined ? {} : { agent }),
             ...(node.path === undefined ? {} : { path: node.path }),
             ...(node.url === undefined ? {} : { url: node.url }),

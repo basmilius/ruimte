@@ -106,7 +106,10 @@ export function defineFileViewer(viewer: {
 }): void;
 /** Draws a fenced block of this language in a chat and in markdown, on this client. Elsewhere it stays code. */
 export function defineMarkdownBlock(block: { language: string; component: LazyComponent<{ source: string }> }): void;
-/** Your own UI over the app: Ruimte draws the header with `title` and a close button, and animates it; you draw the body. `open` answers what `close` was given, or null when a person dismissed it. */
+/**
+ * Your own UI over the app: Ruimte draws the header with `title` and a close button, and animates it; you draw the body. `open`
+ * answers what `close` was given, or null when a person dismissed it.
+ */
 export function defineOverlay<Params = void, Answer = void>(overlay: {
     id: string;
     title: Text;
@@ -163,7 +166,7 @@ export function defineEditorDecoration(decoration: { id: string; provide(file: F
 };
 /** An icon from your pack, by its path, for files with these extensions, without the dot, such as `md`. */
 export function defineFileIcon(icon: { extensions: string[]; path: string }): void;
-/** What a person can ask for by voice, through extension.voiceList and extension.voiceRun. It answers in words. Type `Input` after `parameters`, a JSON Schema. */
+/** What a person can ask for by voice. It answers in words Voice speaks. Type `Input` after `parameters`, a JSON Schema. */
 export function defineVoiceAction<Input extends object = { [key: string]: Json | undefined }>(action: {
     id: string;
     description: string;
@@ -177,6 +180,7 @@ export function defineTemplate(template: {
     icon?: string;
     create(context: BaseContext & { at: { x: number; y: number } }): void | Promise<void>;
 }): void;
+/** A row in the command palette that needs no place in a menu and no shortcut. `defineAction` gives those. */
 export function defineCommand(command: { id: string; title: Text; run: () => void | Promise<void> }): void;
 export interface SettingField {
     key: string;
@@ -233,7 +237,7 @@ export function defineExtensionSettings(
 export function useSetting<Value extends boolean | string>(key: string): Value;
 
 /** A section of a project's settings: `fields` (one card) or `groups` (a card per group) that Ruimte draws. */
-export type ProjectSettings = {
+export type ProjectSettingsSection = {
     /** What the manifest lists the section under in `provides.projectSettings`. */
     id: string;
     /** The name of the section; the name of the extension without one. */
@@ -250,13 +254,13 @@ export type ProjectSettings = {
  * keys of all your sections are one set. Needs `projectSettings.provide`, and the id under `provides.projectSettings` in
  * the manifest.
  */
-export function defineProjectSettings(settings: ProjectSettings): void;
+export function defineProjectSettings(section: ProjectSettingsSection): void;
 /** A field of `defineProjectSettings` for the project in front, or its default while a person never chose. */
 export function useProjectSetting<Value extends boolean | string>(key: string): Value;
 export function useMachine(): { id: string };
 /** The side drawn here: the window's, or inside a `ThemeScope`, and so in a render, the side of that. */
 export function useTheme(): { side: 'light' | 'dark' };
-/** Needs the permission `chats.read`. The chat on the machine in front, or null when it has none. */
+/** Needs `chats.read`. The chat on the machine in front, or null when it has none. */
 export function useChat(chat: NodeRef): ChatSummary | null;
 /**
  * Needs `agents.start`, since it opens the chat again when it is not running. A chat of the project in front as Ruimte draws it,
@@ -303,20 +307,20 @@ export interface SlotContexts {
     canvasMenu: { at: { x: number; y: number } };
     lineMenu: { from: NodeInfo; to: NodeInfo };
     viewToolbar: {};
-    viewMenu: { target: { id: string; kind: string } };
+    viewMenu: { target: ViewRef & { kind: string } };
     /**
      * The export menu in the dock of an open drawing or diagram, below Copy and Save as PNG and SVG. `target` is that view
      * as a whole, also while a part of the drawing is selected, so say in the title what is exported. Nothing shows there
      * while the view is empty.
      */
-    exportMenu: { target: { id: string; kind: 'drawing' | 'diagram' } };
+    exportMenu: { target: ViewRef & { kind: 'drawing' | 'diagram' } };
     panelHeader: { panel: string };
     commandPalette: { nodes: NodeInfo[] };
     projectMenu: {};
     sidebarFooter: {};
     editorStatusBar: { file: FileInfo };
     sidebarRow: { node: NodeInfo };
-    tabMenu: { target: { id: string } };
+    tabMenu: { target: ViewRef };
     emptyCanvas: {};
     startScreen: {};
     projectBanner: {};
@@ -327,13 +331,13 @@ export interface SlotContexts {
     fileBreadcrumb: { file: FileInfo };
     terminalMenu: { node: NodeInfo };
     browserMenu: {};
-    textMenu: { text: { id: string } };
+    textMenu: { text: TextRef };
     noteToolbar: { node: NodeInfo };
     routineMenu: { routine: RoutineRef };
     composer: { chat: NodeRef; node: NodeInfo };
     messageActions: { chat: NodeRef; message: { id: string; kind: 'user' | 'assistant'; text: string } };
     fileMenu: { file: FileInfo; files: FileInfo[] };
-    /** `selection` is what is selected in this file, as `useEditorSelection` reads it, and is only there with the permission `editor.read`. */
+    /** `selection` is what is selected in this file, as `useEditorSelection` reads it, and is only there with `editor.read`. */
     editorToolbar: { file: FileInfo; selection?: EditorSelection | null };
     editorMenu: { file: FileInfo; files: FileInfo[]; selection?: EditorSelection | null };
     diffToolbar: { repository: string };
@@ -346,7 +350,7 @@ export interface SlotContexts {
      * the card is not there. Proposed: name `viewAccessory` under `proposed` in the manifest, since these measures may
      * change in any release; a surface in this slot throws without it.
      */
-    viewAccessory: { target: { id: string; kind: 'chat' | 'terminal' }; composer: { top: number; right: number; width: number } | null };
+    viewAccessory: { target: ViewRef & { kind: 'chat' | 'terminal' }; composer: { top: number; right: number; width: number } | null };
 }
 
 export type SlotName = keyof SlotContexts;
@@ -518,7 +522,7 @@ export interface EditorSelection {
 }
 
 /**
- * Needs the permission `editor.read`. The selection of the editor a person was in last, which it stays while they click in a panel
+ * Needs `editor.read`. The selection of the editor a person was in last, which it stays while they click in a panel
  * of yours, and the main one of several. It draws again only when the selection changes. Null without an editor in the view in
  * front, on a touch device, which shows a file without an editor, and for a file `files` could not read: one outside the project
  * folder, also through a symlink, or in `.git` or `.ruimte`. It reads only, and no part of the API changes the text or the selection.
@@ -607,16 +611,16 @@ export function useEvent<Name extends keyof ClientEvents>(name: Name, listener: 
 /** The same as `useEvent` outside a component. Answers how to stop. */
 export function onEvent<Name extends keyof ClientEvents>(name: Name, listener: (event: ClientEvents[Name]) => void): () => void;
 /**
- * Needs the permission `agents.status`. Every chat and terminal on the canvas; a terminal whose command is no agent reads as
+ * Needs `agents.status`. Every chat and terminal on the canvas; a terminal whose command is no agent reads as
  * `idle` while its shell runs.
  */
-export function useAgents(): { id: string; title: string; status: AgentStatus }[];
+export function useAgents(): (NodeRef & { title: string; status: AgentStatus })[];
 /**
- * Needs the permission `agents.status`. The agent of a node, or of a chat or terminal open as a view of its own, by its id. Null
+ * Needs `agents.status`. The agent of a node, or of a chat or terminal open as a view of its own, by its id. Null
  * where none runs, such as in a terminal whose command is no agent.
  */
 export function useAgent(target: NodeRef | ViewRef): AgentInfo | null;
-/** Needs the permission `agents.status`. The sub-agents a chat has at work now, oldest first; none for any other node. */
+/** Needs `agents.status`. The sub-agents a chat has at work now, oldest first; none for any other node. */
 export function useSubagents(chat: NodeRef | ViewRef): SubagentInfo[];
 /**
  * The agents a person can start on the machine in front, by the `provider` that names each, with the name a person reads.
@@ -624,7 +628,7 @@ export function useSubagents(chat: NodeRef | ViewRef): SubagentInfo[];
  */
 export function useProviders(): { id: string; name: string }[];
 
-/** Needs the permission `usage.read`. `used` runs from 0 to 1. */
+/** Needs `usage.read`. The plan windows, as `usage.limits` answers them. `used` runs from 0 to 1. */
 export function useUsageLimits(): { provider: string; plan: string | null; windows: { label: string; used: number; resetsAt: number | null }[] }[];
 
 /** A file the person picked with `host.pickFile`: its name, its bytes and, where the dialog says, its path. */

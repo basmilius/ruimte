@@ -24,16 +24,6 @@ export function keyOf(subject: string): string {
     return `beacon-${words}`.slice(0, 64);
 }
 
-function base64Of(bytes: Uint8Array): string {
-    let binary = '';
-
-    for (const byte of bytes) {
-        binary += String.fromCharCode(byte);
-    }
-
-    return btoa(binary);
-}
-
 // The last check this computer keeps, held here too, since a slot asks for it and cannot wait for storage to answer.
 let last: LastReport | null = null;
 
@@ -94,7 +84,7 @@ async function keep(title: string, subject: string, state: string[], findings: F
             ? [{ name: 'report.md', text }]
             : [
                   { name: 'report.md', text },
-                  { name: PICTURE, base64: base64Of(picture) }
+                  { name: PICTURE, bytes: picture }
               ];
     // One artifact per subject, so a second check is a new version of the same report.
     const published = unwrap(await artifacts.publish(files, { title, kind: 'report', key: keyOf(subject) }));
@@ -115,9 +105,9 @@ export async function checkPage(node: NodeInfo): Promise<LastReport> {
     }
 
     const findings = unwrap(await getServer<BeaconServer>().findings(page.url));
-    const shot = unwrap(await browser.screenshot(node));
+    const picture = unwrap(await browser.screenshot(node));
 
-    return keep(`Beacon: ${page.title || page.url}`, page.url, [`Title: ${page.title}`], findings, shot.png);
+    return keep(`Beacon: ${page.title || page.url}`, page.url, [`Title: ${page.title}`], findings, picture);
 }
 
 export async function checkDevice(node: NodeInfo): Promise<LastReport> {
@@ -128,7 +118,7 @@ export async function checkDevice(node: NodeInfo): Promise<LastReport> {
     }
 
     const findings = unwrap(await getServer<BeaconServer>().deviceFindings());
-    const shot = unwrap(await devices.screenshot(node));
+    const { png } = unwrap(await devices.screenshot(node));
 
-    return keep(`Beacon: ${state.device.name}`, state.device.name, [`${state.device.platform} ${state.device.runtime}`], findings, shot.png);
+    return keep(`Beacon: ${state.device.name}`, state.device.name, [`${state.device.platform} ${state.device.runtime}`], findings, png);
 }

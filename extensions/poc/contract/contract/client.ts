@@ -440,7 +440,7 @@ export function clientContract(open: OpenClientWorld): void {
                 view: SEED.view,
                 machine: SEED.machine,
                 theme: 'dark',
-                node: { ...SEED.node, linkedTo: [], groupId: null, viewId: 'view-1' }
+                node: { ...SEED.node, linkedTo: [], group: null, view: { id: 'view-1' } }
             });
             expect(await world.run('probe', 'nodeHeader', { node: { id: 'note-1' } })).toStrictEqual({ ok: true, value: undefined });
             expect(ran[0]).toMatchObject({ slot: 'nodeHeader', node: { id: 'note-1', title: 'First' } });
@@ -856,7 +856,7 @@ export function clientContract(open: OpenClientWorld): void {
                 throw new Error(note.error.message);
             }
 
-            const Where = () => h('p', null, `${api.useActiveView()?.id} ${api.useNode(note.value).viewId}`);
+            const Where = () => h('p', null, `${api.useActiveView()?.id} ${api.useNode(note.value).view.id}`);
             const screen = await world.render(Where);
 
             expect(screen.text()).toBe(`${made.value.id} ${made.value.id}`);
@@ -883,9 +883,9 @@ export function clientContract(open: OpenClientWorld): void {
         });
 
         test('groups nodes in the frame a person would draw, and selects the group', async () => {
-            const world = await open(ALL, { nodes: [{ id: 'far-1', kind: 'terminal', title: 'Far', text: '', view: 'view-2' }] });
+            const world = await open(ALL);
             const { api, createElement: h } = world;
-            const group = await api.canvas.group([REF, { id: 'far-1' }]);
+            const group = await api.canvas.group([REF]);
 
             if (!group.ok) {
                 throw new Error(group.error.message);
@@ -1701,8 +1701,8 @@ export function clientContract(open: OpenClientWorld): void {
             const added = { name: 'Web', kind: 'service' as const, command: 'bun dev', env: { PORT: '5173' } };
             const changed = { env: { PORT: null } };
 
-            expect(await world.api.launches.create(added)).toEqual({ ok: true, value: { id: 'web', name: 'Web' } });
-            expect(await world.api.launches.edit({ id: 'web' }, changed)).toEqual({ ok: true, value: { id: 'web', name: 'Web' } });
+            expect(await world.api.launches.create(added)).toStrictEqual({ ok: true, value: { id: 'web' } });
+            expect(await world.api.launches.edit({ id: 'web' }, changed)).toStrictEqual({ ok: true, value: undefined });
             expect(asked).toEqual([added, { ...changed, launch: { id: 'web' } }]);
         });
 
@@ -1713,7 +1713,7 @@ export function clientContract(open: OpenClientWorld): void {
                 title: 'Import',
                 provider: 'claude',
                 model: 'sonnet',
-                mode: 'supervised',
+                mode: 'supervised' as const,
                 working: false,
                 queued: 1,
                 waitsOn: 'approval' as const,

@@ -64,7 +64,7 @@ export const EXTENSION_WEIGHING: Readonly<Record<ActionName, ExtensionWeighing>>
     'node.focus': covered('canvas.reveal'),
     'node.rename': open('canvas.update', 'canvas.write'),
     'node.renameMany': covered('canvas.update'),
-    'node.setColor': open('canvas.setColor', 'canvas.write'),
+    'node.setColor': covered('canvas.update'),
     'node.create': open('canvas.createNote', 'canvas.write'),
     'node.createMany': covered('canvas.createNote'),
     'node.duplicate': open('canvas.duplicate', 'canvas.write'),

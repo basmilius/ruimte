@@ -103,16 +103,29 @@ async function create(context: ProjectCallContext, node: NewNode, place: NodePla
     return { id: nodeId };
 }
 
-/* The canvas the named nodes stand on, and those of them that stand there. */
-async function together(context: ProjectCallContext, nodes: readonly NodeRef[]): Promise<{ viewId: string; nodeIds: string[] }> {
-    const content = await contentOf(context);
-    const canvas = nodes.map((node) => canvasHolding(content, node.id)).find((each) => each !== null);
+/* The one canvas all of these stand on. Leaving one out would answer as if it had come along. */
+function sharedCanvas(ids: readonly string[], canvasOf: (id: string) => ProjectCanvasView): ProjectCanvasView {
+    const canvases = ids.map(canvasOf);
+    const [canvas] = canvases;
 
     if (canvas === undefined) {
-        throw new ExtensionRefusal('not-found', 'None of these nodes is on a canvas of this project');
+        throw new ExtensionRefusal('refused', 'Name at least one node');
     }
 
-    return { viewId: canvas.id, nodeIds: nodes.map((node) => node.id).filter((id) => canvas.nodes.some((node) => node.id === id)) };
+    const elsewhere = canvases.findIndex((each) => each.id !== canvas.id);
+
+    if (elsewhere !== -1) {
+        throw new ExtensionRefusal('refused', `${ids[elsewhere]} is on another canvas than ${ids[0]}`);
+    }
+
+    return canvas;
+}
+
+async function together(context: ProjectCallContext, nodes: readonly NodeRef[]): Promise<{ viewId: string; nodeIds: string[] }> {
+    const content = await contentOf(context);
+    const nodeIds = [...new Set(nodes.map((node) => node.id))];
+
+    return { viewId: sharedCanvas(nodeIds, (id) => holding(content, id)).id, nodeIds };
 }
 
 export const canvasCalls: ProjectCallHandlers<'canvas'> = {
@@ -143,16 +156,6 @@ export const canvasCalls: ProjectCallHandlers<'canvas'> = {
 
         await context.machine.nodes().updateText(context.projectId, id, patch, context.grant.check);
     },
-    'canvas.setColor': async (context, { id }, color) => {
-        const canvas = holding(await contentOf(context), id);
-
-        // The action has another word for it, which reads as a node that is not there.
-        if (canvas.nodes.some((node) => node.id === id && isUnknownNode(node))) {
-            throw new ExtensionRefusal('refused', `${id} draws its own look, so it takes no color`);
-        }
-
-        await execute(context, 'node.setColor', { viewId: canvas.id, nodeId: id, color });
-    },
     'canvas.duplicate': async (context, { id }) => {
         const { nodeId } = await execute(context, 'node.duplicate', { viewId: holding(await contentOf(context), id).id, nodeId: id });
 
@@ -160,13 +163,17 @@ export const canvasCalls: ProjectCallHandlers<'canvas'> = {
     },
     'canvas.moveToView': async (context, items, view, options) => {
         const content = await contentOf(context);
-        const [first] = items;
         const canvases = canvasesOf(content);
-        const source = canvases.find((canvas) => [...canvas.nodes, ...canvas.texts].some((item) => item.id === first!.id));
+        const ids = items.map((item) => item.id);
+        const source = sharedCanvas(ids, (id) => {
+            const canvas = canvases.find((each) => [...each.nodes, ...each.texts].some((item) => item.id === id));
 
-        if (source === undefined) {
-            throw notOnCanvas(first!.id);
-        }
+            if (canvas === undefined) {
+                throw notOnCanvas(id);
+            }
+
+            return canvas;
+        });
 
         if (!canvases.some((canvas) => canvas.id === view.id)) {
             throw new ExtensionRefusal('no-canvas', `${view.id} is no canvas of this project`);
@@ -174,7 +181,7 @@ export const canvasCalls: ProjectCallHandlers<'canvas'> = {
 
         await execute(context, 'canvas.moveToView', {
             viewId: source.id,
-            ids: items.map((item) => item.id),
+            ids,
             targetViewId: view.id,
             newViewName: null,
             dropLines: options?.dropLines === true
@@ -203,6 +210,10 @@ export const canvasCalls: ProjectCallHandlers<'canvas'> = {
 
         // A node of an extension is no kind the actions know, so its own store writes it.
         if (isUnknownNode(node)) {
+            if (patch.color !== undefined) {
+                throw new ExtensionRefusal('refused', `${id} draws its own look, so it takes no color`);
+            }
+
             return context.machine.nodes().update(context.extension, context.projectId, id, patch, context.grant.check);
         }
 
@@ -210,7 +221,7 @@ export const canvasCalls: ProjectCallHandlers<'canvas'> = {
             throw new ExtensionRefusal('refused', `${id} is no node of ${context.extension}, so its data is not its to write`);
         }
 
-        const { title, x, y, width, height } = patch;
+        const { title, x, y, width, height, color } = patch;
 
         // The place first: it is what a machine can refuse, and then nothing changed.
         if (x !== undefined || y !== undefined || width !== undefined || height !== undefined) {
@@ -221,6 +232,10 @@ export const canvasCalls: ProjectCallHandlers<'canvas'> = {
 
         if (title !== undefined) {
             await execute(context, 'node.rename', { viewId: canvas.id, nodeId: id, name: title });
+        }
+
+        if (color !== undefined) {
+            await execute(context, 'node.setColor', { viewId: canvas.id, nodeId: id, color });
         }
     },
     'canvas.writeNote': async (context, { id }, text) => {

@@ -1891,7 +1891,7 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
 
             add('extensionSettings', { id, component, keywords: settings.keywords ?? [] });
         },
-        defineProjectSettings(settings: PublicClient.ProjectSettings) {
+        defineProjectSettings(settings: PublicClient.ProjectSettingsSection) {
             mayProvide('defineProjectSettings', settings.id);
 
             const written = 'groups' in settings ? settings.groups : [{ fields: settings.fields }];

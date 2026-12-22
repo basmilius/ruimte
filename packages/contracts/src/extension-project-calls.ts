@@ -61,7 +61,6 @@ export const EXTENSION_PROJECT_CALLS: Readonly<Record<ExtensionProjectCall, stri
     'canvas.unlink': 'canvas.write',
     'canvas.createText': 'canvas.write',
     'canvas.updateText': 'canvas.write',
-    'canvas.setColor': 'canvas.write',
     'canvas.duplicate': 'canvas.write',
     'canvas.moveToView': 'canvas.write',
     'views.list': 'context.read',
@@ -230,13 +229,34 @@ interface Ref {
 interface CallAction {
     action: ExtensionActionName;
     input(...args: never[]): object;
-    // The key of the output that holds the answer, for an action that answers a list in an object.
-    answer?: string;
+    // The key of the output that is the answer, or the keys it keeps. Without one the whole output is the answer.
+    answer?: string | readonly string[];
 }
+
+// What a call named comes back in the output of its action; the call itself answers nothing.
+const NOTHING: readonly string[] = [];
 
 const onLaunch = (launch: Ref) => ({ launch });
 const onRoutine = (routine: Ref) => ({ routine });
 const onNode = (node: Ref) => ({ node });
+
+/* The bytes of a file go to its action as base64, since they cross in the JSON of the call. Any other value goes on as it is, to be refused there. */
+function published(files: unknown): unknown {
+    if (!Array.isArray(files)) {
+        return files;
+    }
+
+    return files.map((file: unknown) => {
+        if (!plainObject(file) || !isBytes(file.bytes)) {
+            return file;
+        }
+
+        const { bytes, ...rest } = file;
+
+        return { ...rest, base64: base64Of(bytes) };
+    });
+}
+
 const inFile = (path: string) => ({ path });
 const atPlace = (path: string, at: object) => ({ path, at });
 
@@ -246,50 +266,55 @@ const CALL_ACTIONS = {
     'worktrees.diff': { action: 'worktree.diff', input: (worktree: object) => worktree },
     'chats.inspect': { action: 'chat.inspect', input: (chat: Ref) => ({ chat }) },
     'launches.list': { action: 'launch.list', input: () => ({}), answer: 'launches' },
-    'launches.read': { action: 'launch.read', input: (launch: Ref, options?: object) => ({ ...options, launch }) },
-    'launches.start': { action: 'launch.start', input: onLaunch },
-    'launches.restart': { action: 'launch.restart', input: onLaunch },
-    'launches.stop': { action: 'launch.stop', input: onLaunch },
-    'launches.create': { action: 'launch.create', input: (launch: object) => launch },
-    'launches.edit': { action: 'launch.edit', input: (launch: Ref, change: object) => ({ ...change, launch }) },
+    'launches.read': { action: 'launch.read', input: (launch: Ref, options?: object) => ({ ...options, launch }), answer: 'text' },
+    'launches.start': { action: 'launch.start', input: onLaunch, answer: NOTHING },
+    'launches.restart': { action: 'launch.restart', input: onLaunch, answer: NOTHING },
+    'launches.stop': { action: 'launch.stop', input: onLaunch, answer: NOTHING },
+    'launches.create': { action: 'launch.create', input: (launch: object) => launch, answer: ['id'] },
+    'launches.edit': { action: 'launch.edit', input: (launch: Ref, change: object) => ({ ...change, launch }), answer: NOTHING },
     'routines.list': { action: 'routine.list', input: () => ({}), answer: 'routines' },
-    'routines.run': { action: 'routine.run', input: onRoutine },
-    'routines.pause': { action: 'routine.pause', input: onRoutine },
-    'routines.resume': { action: 'routine.resume', input: onRoutine },
-    'routines.create': { action: 'routine.create', input: (routine: object) => routine },
-    'routines.edit': { action: 'routine.edit', input: (routine: Ref, change: object) => ({ ...change, routine }) },
+    'routines.run': { action: 'routine.run', input: onRoutine, answer: ['runId'] },
+    'routines.pause': { action: 'routine.pause', input: onRoutine, answer: NOTHING },
+    'routines.resume': { action: 'routine.resume', input: onRoutine, answer: NOTHING },
+    'routines.create': { action: 'routine.create', input: (routine: object) => routine, answer: ['id'] },
+    'routines.edit': { action: 'routine.edit', input: (routine: Ref, change: object) => ({ ...change, routine }), answer: NOTHING },
     'artifacts.list': { action: 'artifact.list', input: () => ({}), answer: 'artifacts' },
     'artifacts.read': { action: 'artifact.read', input: (artifact: Ref, options?: object) => ({ ...options, artifact }) },
-    'artifacts.publish': { action: 'artifact.publish', input: (files: unknown, options?: object) => ({ ...options, files }) },
+    'artifacts.publish': { action: 'artifact.publish', input: (files: unknown, options?: object) => ({ ...options, files: published(files) }) },
     'browser.inspect': { action: 'browser.inspect', input: onNode },
-    'browser.navigate': { action: 'browser.navigate', input: (node: Ref, url: string) => ({ node, url }) },
-    'browser.back': { action: 'browser.back', input: onNode },
-    'browser.forward': { action: 'browser.forward', input: onNode },
-    'browser.reload': { action: 'browser.reload', input: (node: Ref, options?: object) => ({ ...options, node }) },
-    'browser.stop': { action: 'browser.stop', input: onNode },
-    'browser.screenshot': { action: 'browser.screenshot', input: onNode },
+    'browser.navigate': { action: 'browser.navigate', input: (node: Ref, url: string) => ({ node, url }), answer: NOTHING },
+    'browser.back': { action: 'browser.back', input: onNode, answer: NOTHING },
+    'browser.forward': { action: 'browser.forward', input: onNode, answer: NOTHING },
+    'browser.reload': { action: 'browser.reload', input: (node: Ref, options?: object) => ({ ...options, node }), answer: NOTHING },
+    'browser.stop': { action: 'browser.stop', input: onNode, answer: NOTHING },
+    'browser.screenshot': { action: 'browser.screenshot', input: onNode, answer: 'png' },
     'devices.list': { action: 'device.list', input: () => ({}), answer: 'devices' },
     'devices.inspect': { action: 'device.inspect', input: onNode },
-    'devices.screenshot': { action: 'device.screenshot', input: onNode },
-    'devices.tap': { action: 'device.tap', input: (node: Ref, at?: object) => ({ ...at, node }) },
-    'devices.record': { action: 'device.record', input: (node: Ref, seconds: number) => ({ node, seconds }) },
-    'devices.start': { action: 'device.start', input: onNode },
-    'devices.swipe': { action: 'device.swipe', input: (node: Ref, from: object, to: object, options?: object) => ({ ...options, node, from, to }) },
-    'devices.button': { action: 'device.button', input: (node: Ref, button: string) => ({ node, button }) },
-    'devices.type': { action: 'device.type', input: (node: Ref, text: string) => ({ node, text }) },
-    'devices.set': { action: 'device.set', input: (node: Ref, settings: object) => ({ node, settings }) },
-    'devices.open': { action: 'device.open', input: (node: Ref, url: string) => ({ node, url }) },
+    'devices.screenshot': { action: 'device.screenshot', input: onNode, answer: ['png', 'width', 'height'] },
+    'devices.tap': { action: 'device.tap', input: (node: Ref, at?: object) => ({ ...at, node }), answer: NOTHING },
+    'devices.record': { action: 'device.record', input: (node: Ref, seconds: number) => ({ node, seconds }), answer: 'mp4' },
+    'devices.start': { action: 'device.start', input: onNode, answer: ['state', 'ready'] },
+    'devices.swipe': {
+        action: 'device.swipe',
+        input: (node: Ref, from: object, to: object, options?: object) => ({ ...options, node, from, to }),
+        answer: NOTHING
+    },
+    'devices.button': { action: 'device.button', input: (node: Ref, button: string) => ({ node, button }), answer: NOTHING },
+    'devices.type': { action: 'device.type', input: (node: Ref, text: string) => ({ node, text }), answer: NOTHING },
+    'devices.set': { action: 'device.set', input: (node: Ref, settings: object) => ({ node, settings }), answer: NOTHING },
+    'devices.open': { action: 'device.open', input: (node: Ref, url: string) => ({ node, url }), answer: NOTHING },
     'devices.permission': {
         action: 'device.permission',
-        input: (node: Ref, app: string, decision: string, permission?: string) => ({ node, app, decision, permission })
+        input: (node: Ref, app: string, decision: string, permission?: string) => ({ node, app, decision, permission }),
+        answer: NOTHING
     },
-    'devices.push': { action: 'device.push', input: (node: Ref, app: string, text: string) => ({ node, app, text }) },
-    'devices.biometric': { action: 'device.biometric', input: (node: Ref, event: string, options?: object) => ({ ...options, node, event }) },
-    'devices.setClipboard': { action: 'device.clipboard', input: (node: Ref, text: string) => ({ node, text }) },
-    'devices.install': { action: 'device.install', input: (node: Ref, path: string) => ({ node, path }) },
-    'devices.media': { action: 'device.media', input: (node: Ref, paths: string[]) => ({ node, paths }) },
-    'devices.launch': { action: 'device.launch', input: (node: Ref, app: string) => ({ node, app }) },
-    'devices.terminate': { action: 'device.terminate', input: (node: Ref, app: string) => ({ node, app }) },
+    'devices.push': { action: 'device.push', input: (node: Ref, app: string, text: string) => ({ node, app, text }), answer: NOTHING },
+    'devices.biometric': { action: 'device.biometric', input: (node: Ref, event: string, options?: object) => ({ ...options, node, event }), answer: NOTHING },
+    'devices.setClipboard': { action: 'device.clipboard', input: (node: Ref, text: string) => ({ node, text }), answer: NOTHING },
+    'devices.install': { action: 'device.install', input: (node: Ref, path: string) => ({ node, path }), answer: NOTHING },
+    'devices.media': { action: 'device.media', input: (node: Ref, paths: string[]) => ({ node, paths }), answer: NOTHING },
+    'devices.launch': { action: 'device.launch', input: (node: Ref, app: string) => ({ node, app }), answer: NOTHING },
+    'devices.terminate': { action: 'device.terminate', input: (node: Ref, app: string) => ({ node, app }), answer: NOTHING },
     'database.tables': { action: 'database.tables', input: (connection: Ref, options?: object) => ({ ...options, connection }) },
     'database.describe': { action: 'database.describe', input: (connection: Ref, table: string, options?: object) => ({ ...options, connection, table }) },
     'language.diagnostics': { action: 'language.diagnostics', input: inFile },
@@ -321,16 +346,30 @@ export function extensionCallAction(call: string, args: readonly unknown[]): { a
 
 /* What a call answers of the output its action gave. */
 export function extensionCallAnswer(call: string, output: unknown): unknown {
-    const answer = callAction(call)?.answer;
+    const kept = callAction(call)?.answer;
 
-    return answer === undefined ? output : (output as Record<string, unknown>)[answer];
+    if (kept === undefined) {
+        return output;
+    }
+
+    const held = output as Record<string, unknown>;
+
+    if (typeof kept === 'string') {
+        return held[kept];
+    }
+
+    return kept.length === 0 ? undefined : Object.fromEntries(kept.map((key) => [key, held[key]]));
 }
 
 /* The output an action gives for the answer of a call, the way back, for an answer a test gives. */
 export function extensionCallOutput(call: string, answer: unknown): unknown {
-    const key = callAction(call)?.answer;
+    const kept = callAction(call)?.answer;
 
-    return key === undefined ? answer : { [key]: answer };
+    if (typeof kept === 'string') {
+        return { [kept]: answer };
+    }
+
+    return kept === undefined ? answer : (answer ?? {});
 }
 
 const BYTES_KEY = '$bytes';

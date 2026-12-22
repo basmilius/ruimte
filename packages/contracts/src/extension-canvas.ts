@@ -18,5 +18,5 @@ export function extensionViewInfo(view: ProjectView): Project.ViewInfo {
 }
 
 export function extensionTextsOf({ id: viewId, texts }: Pick<ProjectCanvasView, 'id' | 'texts'>): Project.CanvasText[] {
-    return texts.map(({ id, text, color, x, y }) => ({ id, text, color: isNodeAccent(color) ? color : null, x, y, viewId }));
+    return texts.map(({ id, text, color, x, y }) => ({ id, text, color: isNodeAccent(color) ? color : null, x, y, view: { id: viewId } }));
 }

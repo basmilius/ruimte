@@ -504,7 +504,6 @@ export class TestHost extends TestProject {
         };
     }
 
-    /* What a slot tells at this place. The client host reads a node it was handed again, so a ref becomes the node as it is now. */
     /* The person going into an editor of a file, whose selection an extension reads from then on when it could read the file. */
     enterEditor(path: string): { select(selection: PublicTesting.TestSelection): void; close(): void } {
         const key = this.keyOf(path);
@@ -542,6 +541,7 @@ export class TestHost extends TestProject {
         return this.openEditors.at(-1)?.selection ?? null;
     }
 
+    /* What a slot tells at this place. The client host reads a node it was handed again, so a ref becomes the node as it is now. */
     context(place: string, extra: Record<string, unknown> = {}): Record<string, unknown> {
         if (!isExtensionSlotName(place)) {
             throw new TypeError(`${place} is no slot. The slots are ${EXTENSION_SLOT_NAMES.join(', ')}`);

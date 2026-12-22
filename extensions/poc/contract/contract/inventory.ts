@@ -100,7 +100,7 @@ const NODES = 'puts nodes on a canvas it names, reads them back and changes only
 const CONTEXT = 'reads the nodes it names and those on the view it names, each once, and nothing when it names neither';
 const COPIES_AND_MOVES = 'writes text on a canvas, colors and copies a node and moves nodes to another canvas, and cuts no line without being told';
 const TEXTS = 'reads the loose texts of a canvas and changes the words, the place and the color of one, in front or not';
-const TOGETHER = 'lines up and frames nodes of the canvas the first one is on, in front or not, and leaves one of another canvas alone';
+const TOGETHER = 'lines up and frames nodes of one canvas, in front or not, and refuses nodes of two canvases without moving any';
 const VIEWS = 'makes a view of each kind, lists them, renames, copies and marks one, and refuses what a view does not take';
 const DRAWS = 'draws in a drawing on top of the rev it read, all of an edit or none';
 const DIAGRAMS = 'replaces a diagram at the rev it read, and refuses one that does not hold together';
@@ -144,7 +144,7 @@ function sharedScenario(call: ExtensionProjectCall): string | undefined {
         return DIAGRAMS;
     }
 
-    if (call === 'canvas.createText' || call === 'canvas.setColor' || call === 'canvas.duplicate' || call === 'canvas.moveToView') {
+    if (call === 'canvas.createText' || call === 'canvas.duplicate' || call === 'canvas.moveToView') {
         return COPIES_AND_MOVES;
     }
 

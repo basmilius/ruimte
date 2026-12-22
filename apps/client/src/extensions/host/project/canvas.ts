@@ -142,19 +142,39 @@ function canvasesNamed(view: PublicClient.ViewRef | undefined): ProjectCanvasVie
         .filter((each): boolean => (view === undefined || each.id === view.id) && !isHiddenCanvasView(each));
 }
 
-/* Nodes that go together: the canvas the first of them stands on, on screen or not, and those of them that stand there. */
+/* The one canvas all of these stand on, as the machine holds them to one. */
+function sharedCanvasId(ids: readonly string[], canvasOf: (id: string) => string | null): string {
+    const viewIds = ids.map((id) => {
+        const viewId = canvasOf(id);
+
+        if (viewId === null) {
+            throw notOnCanvas(id);
+        }
+
+        return viewId;
+    });
+    const [viewId] = viewIds;
+
+    if (viewId === undefined) {
+        throw new Refused('refused', 'Name at least one node');
+    }
+
+    const elsewhere = viewIds.findIndex((each) => each !== viewId);
+
+    if (elsewhere !== -1) {
+        throw new Refused('refused', `${ids[elsewhere]} is on another canvas than ${ids[0]}`);
+    }
+
+    return viewId;
+}
+
+/* Nodes that go together, and their canvas, null when it is not on screen. */
 function together(nodes: readonly NodeRef[]): { canvas: CanvasState | null; ids: string[] } {
     currentProjectId();
 
-    const viewId = nodes.map((node) => canvasIdOf(node.id)).find((id) => id !== null);
+    const ids = [...new Set(nodes.map((node) => node.id))];
 
-    if (viewId === undefined || viewId === null) {
-        throw new Refused('not-found', 'None of these nodes is on a canvas of this project');
-    }
-
-    const canvas = onScreen(viewId);
-
-    return { canvas, ids: canvas === null ? [] : [...new Set(nodes.map((node) => node.id))].filter((id) => canvas.nodes[id] !== undefined) };
+    return { canvas: onScreen(sharedCanvasId(ids, canvasIdOf)), ids };
 }
 
 function rawOf(node: Pick<CanvasNode, 'raw'>): { extension?: unknown; type?: unknown; title?: unknown; data?: unknown; dataVersion?: unknown } {
@@ -316,21 +336,6 @@ export function canvasCalls(host: ProjectCallHost): WindowCalls<'canvas'> {
 
             canvas.changeText(text.id, { ...given, ...(color === undefined ? {} : { color: color ?? undefined }) });
         },
-        'canvas.setColor': async (node, color) => {
-            const held = holdingOnScreen(node);
-
-            if (held === null) {
-                await callMachineSaved(id, 'canvas.setColor', [node, color]);
-
-                return;
-            }
-
-            if (held.node.kind === 'unknown') {
-                throw new Refused('refused', `${node.id} draws its own look, so it takes no color`);
-            }
-
-            held.canvas.setNodeColor(node.id, color);
-        },
         'canvas.duplicate': (node) => {
             const held = holdingOnScreen(node);
 
@@ -348,34 +353,28 @@ export function canvasCalls(host: ProjectCallHost): WindowCalls<'canvas'> {
             return createdNode(canvasOfNode(node.id)?.getState().selection[0] ?? null);
         },
         'canvas.moveToView': async (items, view, options) => {
-            currentProjectId();
-
             const ids = items.map((item) => item.id);
-            const source = useDocument
-                .getState()
-                .exportViews()
-                .filter(isCanvasView)
-                .find((each): boolean => [...each.nodes, ...each.texts].some((item) => item.id === ids[0]) && !isHiddenCanvasView(each));
+            const reached = canvasesNamed(undefined);
+            const sourceId = sharedCanvasId(
+                ids,
+                (itemId) => reached.find((each) => [...each.nodes, ...each.texts].some((item) => item.id === itemId))?.id ?? null
+            );
 
-            if (source === undefined) {
-                throw notOnCanvas(ids[0]!);
-            }
-
-            if (!canvases().some((each) => each.id === view.id)) {
+            if (!reached.some((each) => each.id === view.id)) {
                 throw new Refused('no-canvas', `${view.id} is no canvas of this project`);
             }
 
-            if (source.id === view.id) {
+            if (sourceId === view.id) {
                 throw new Refused('refused', `These already stand on ${view.id}`);
             }
 
-            if (onScreen(source.id) === null && onScreen(view.id) === null) {
+            if (onScreen(sourceId) === null && onScreen(view.id) === null) {
                 await callMachineSaved(id, 'canvas.moveToView', [items, view, options]);
 
                 return;
             }
 
-            await moveOnScreen(source.id, ids, view.id, options?.dropLines === true);
+            await moveOnScreen(sourceId, ids, view.id, options?.dropLines === true);
         },
         'canvas.createNote': (text, options) => {
             assertCanvasText(text);
@@ -470,10 +469,14 @@ export function canvasCalls(host: ProjectCallHost): WindowCalls<'canvas'> {
             }
 
             const { canvas, node: current } = held;
-            const { title, x, y, width, height, data, dataVersion } = patch;
+            const { title, x, y, width, height, color, data, dataVersion } = patch;
 
             if (data !== undefined && rawOf(current).extension !== id) {
                 throw new Refused('refused', `${node.id} is no node of ${id}, so its data is not its to write`);
+            }
+
+            if (color !== undefined && current.kind === 'unknown') {
+                throw new Refused('refused', `${node.id} draws its own look, so it takes no color`);
             }
 
             // A node of an extension is kept as `unknown`, which `renameNode` leaves alone; its title lives in `raw`.
@@ -489,6 +492,10 @@ export function canvasCalls(host: ProjectCallHost): WindowCalls<'canvas'> {
 
             if (x !== undefined || y !== undefined || width !== undefined || height !== undefined) {
                 canvas.resizeNode(node.id, { x: x ?? current.x, y: y ?? current.y, w: width ?? current.w, h: height ?? current.h });
+            }
+
+            if (color !== undefined) {
+                canvas.setNodeColor(node.id, color);
             }
         },
         'canvas.writeNote': async (node, text) => {

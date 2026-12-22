@@ -124,6 +124,7 @@ const INPUTS: Readonly<Record<Exclude<ExtensionServerProjectCall, ExtensionActio
             y: at.optional(),
             width: size.optional(),
             height: size.optional(),
+            color: z.enum(NODE_ACCENT_NAMES).nullable().optional(),
             data: z.unknown().optional(),
             dataVersion
         })
@@ -143,7 +144,6 @@ const INPUTS: Readonly<Record<Exclude<ExtensionServerProjectCall, ExtensionActio
             color: z.enum(NODE_ACCENT_NAMES).nullable().optional()
         })
     ]),
-    'canvas.setColor': z.tuple([RefSchema, z.enum(NODE_ACCENT_NAMES).nullable()]),
     'canvas.duplicate': z.tuple([RefSchema]),
     // As many as `canvas.moveToView` of the actions takes in one go.
     'canvas.moveToView': z.tuple([z.array(RefSchema).min(1).max(100), RefSchema, z.object({ dropLines: z.boolean().optional() }).optional()]),

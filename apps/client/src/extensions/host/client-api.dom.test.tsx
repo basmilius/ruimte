@@ -934,8 +934,8 @@ describe('the client API', () => {
         });
 
         try {
-            expect(nodeInfoOf('one')).toMatchObject({ groupId: 'inner', linkedTo: ['two'] });
-            expect(nodeInfoOf('two')).toMatchObject({ groupId: 'outer', linkedTo: ['one'] });
+            expect(nodeInfoOf('one')).toMatchObject({ group: { id: 'inner' }, linkedTo: [{ id: 'two' }] });
+            expect(nodeInfoOf('two')).toMatchObject({ group: { id: 'outer' }, linkedTo: [{ id: 'one' }] });
         } finally {
             focusedCanvas().setState({ nodes: {}, edges: [] });
         }

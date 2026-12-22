@@ -71,6 +71,9 @@ describe('the words of the pets', () => {
     }
 
     test('hold the same keys in English and Dutch', () => {
-        expect(keysOf(dutch).toSorted()).toEqual(keysOf(english).toSorted());
+        // The English words of the manifest stand in manifest.json itself.
+        const inDutch = keysOf(dutch).filter((key) => !key.startsWith('manifest.'));
+
+        expect(inDutch.toSorted()).toEqual(keysOf(english).toSorted());
     });
 });

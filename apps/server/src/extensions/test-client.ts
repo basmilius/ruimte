@@ -770,7 +770,7 @@ export function clientApi(host: TestHost) {
 
             host.record('settings', settings);
         },
-        defineProjectSettings(settings: PublicClient.ProjectSettings): void {
+        defineProjectSettings(settings: PublicClient.ProjectSettingsSection): void {
             mayProvide('defineProjectSettings', settings.id);
             host.record('projectSettings', settings);
         },

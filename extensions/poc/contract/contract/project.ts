@@ -98,7 +98,6 @@ const ARGS: { readonly [Name in ExtensionProjectCall]: ArgsOf<Name> } = {
     'canvas.writeNote': [REF, 'Hi'],
     'canvas.createText': ['Hi'],
     'canvas.updateText': [REF, { text: 'Hello' }],
-    'canvas.setColor': [REF, 'blue'],
     'canvas.duplicate': [REF],
     'canvas.moveToView': [[REF], { id: 'view-1' }],
     'canvas.arrange': [[REF], 'row'],
@@ -147,7 +146,13 @@ const ARGS: { readonly [Name in ExtensionProjectCall]: ArgsOf<Name> } = {
     'routines.edit': [{ id: 'nightly' }, { schedule: { kind: 'cron', expression: '0 3 * * *' } }],
     'artifacts.list': [],
     'artifacts.read': [{ id: 'report' }, { version: { id: 'version-1' } }],
-    'artifacts.publish': [[{ name: 'a.txt', text: 'a' }], { title: 'Report' }],
+    'artifacts.publish': [
+        [
+            { name: 'a.txt', text: 'a' },
+            { name: 'a.png', bytes: new Uint8Array([137, 80, 78, 71]) }
+        ],
+        { title: 'Report' }
+    ],
     'terminals.read': [REF],
     'terminals.open': [],
     'terminals.write': [REF, 'ls\n'],
@@ -236,28 +241,28 @@ const ANSWERS: { readonly [Name in ExtensionActionCall]: ValueOf<Name> } = {
             source: null
         }
     ],
-    'launches.read': { id: 'web', name: 'Web', text: 'Listening on 5173' },
-    'launches.start': { id: 'web', name: 'Web' },
-    'launches.restart': { id: 'web', name: 'Web' },
-    'launches.stop': { id: 'web', name: 'Web', stopping: 1 },
-    'launches.create': { id: 'web', name: 'Web' },
-    'launches.edit': { id: 'web', name: 'Web' },
+    'launches.read': 'Listening on 5173',
+    'launches.start': undefined,
+    'launches.restart': undefined,
+    'launches.stop': undefined,
+    'launches.create': { id: 'web' },
+    'launches.edit': undefined,
     'routines.list': [{ id: 'nightly', title: 'Nightly', kind: 'agent', approved: true, paused: false, next: 2, lastRun: { state: 'done', at: 1 } }],
-    'routines.run': { id: 'nightly', title: 'Nightly', runId: 'run-1' },
-    'routines.pause': { id: 'nightly', title: 'Nightly' },
-    'routines.resume': { id: 'nightly', title: 'Nightly' },
-    'routines.create': { id: 'nightly', title: 'Nightly' },
-    'routines.edit': { id: 'nightly', title: 'Nightly' },
+    'routines.run': { runId: 'run-1' },
+    'routines.pause': undefined,
+    'routines.resume': undefined,
+    'routines.create': { id: 'nightly' },
+    'routines.edit': undefined,
     'artifacts.list': [{ ...ARTIFACT, latest: { id: 'version-1', number: 1, createdAt: 1, files: [ARTIFACT_FILE] }, versions: 1 }],
     'artifacts.read': { artifact: ARTIFACT, version: { id: 'version-1', number: 1 }, file: ARTIFACT_FILE, text: 'a', truncated: false },
     'artifacts.publish': { artifact: ARTIFACT, version: { id: 'version-1', number: 1 }, existing: false },
     'browser.inspect': PAGE,
-    'browser.navigate': { node: REF },
-    'browser.back': { node: REF },
-    'browser.forward': { node: REF },
-    'browser.reload': { node: REF },
-    'browser.stop': { node: REF },
-    'browser.screenshot': { ...PAGE, png: PNG },
+    'browser.navigate': undefined,
+    'browser.back': undefined,
+    'browser.forward': undefined,
+    'browser.reload': undefined,
+    'browser.stop': undefined,
+    'browser.screenshot': PNG,
     'devices.list': [{ ...PHONE, id: 'phone-1', state: 'booted' }],
     'devices.inspect': {
         node: REF,
@@ -268,23 +273,23 @@ const ANSWERS: { readonly [Name in ExtensionActionCall]: ValueOf<Name> } = {
         buttons: ['home'],
         can: { shot: true, input: true, type: true, launch: true }
     },
-    'devices.screenshot': { node: REF, png: PNG, width: 390, height: 844 },
-    'devices.tap': { node: REF },
-    'devices.launch': { node: REF },
-    'devices.record': { node: REF, mp4: new Uint8Array([0, 0, 0, 24, 102, 116, 121, 112]) },
-    'devices.start': { node: REF, state: 'booted', ready: true },
-    'devices.swipe': { node: REF },
-    'devices.button': { node: REF },
-    'devices.type': { node: REF },
-    'devices.set': { node: REF },
-    'devices.open': { node: REF },
-    'devices.permission': { node: REF },
-    'devices.push': { node: REF },
-    'devices.biometric': { node: REF },
-    'devices.setClipboard': { node: REF },
-    'devices.install': { node: REF },
-    'devices.media': { node: REF },
-    'devices.terminate': { node: REF },
+    'devices.screenshot': { png: PNG, width: 390, height: 844 },
+    'devices.tap': undefined,
+    'devices.launch': undefined,
+    'devices.record': new Uint8Array([0, 0, 0, 24, 102, 116, 121, 112]),
+    'devices.start': { state: 'booted', ready: true },
+    'devices.swipe': undefined,
+    'devices.button': undefined,
+    'devices.type': undefined,
+    'devices.set': undefined,
+    'devices.open': undefined,
+    'devices.permission': undefined,
+    'devices.push': undefined,
+    'devices.biometric': undefined,
+    'devices.setClipboard': undefined,
+    'devices.install': undefined,
+    'devices.media': undefined,
+    'devices.terminate': undefined,
     'database.tables': { schemas: ['shop'], tables: [{ schema: 'shop', name: 'orders', kind: 'table', rowEstimate: 12 }] },
     'database.describe': {
         schema: 'shop',
@@ -444,9 +449,9 @@ const NODE: Project.NodeInfo = {
     title: 'Nine',
     color: null,
     bounds: { x: 0, y: 0, width: 320, height: 200 },
-    groupId: null,
+    group: null,
     hidden: false,
-    viewId: 'view-1',
+    view: { id: 'view-1' },
     machine: null,
     linkedTo: []
 };
@@ -675,7 +680,7 @@ export function projectContract(open: OpenProjectWorld): void {
             const own = valueOf(await api.canvas.createNode('probe', { ...place, title: 'Count', data: { count: 1 } }));
             const read = async (id: string) => valueOf(await api.canvas.nodes(place)).find((node) => node.id === id);
 
-            expect(await read(note.id)).toMatchObject({ kind: 'note', title: 'Summary', color: 'blue', viewId: canvas.id });
+            expect(await read(note.id)).toMatchObject({ kind: 'note', title: 'Summary', color: 'blue', view: canvas });
             expect(await read(page.id)).toMatchObject({ kind: 'browser', url: 'https://ruimte.app/' });
             expect(valueOf(await api.canvas.ownNodes({ type: 'probe' })).find((node) => node.id === own.id)).toEqual({
                 id: own.id,
@@ -687,7 +692,7 @@ export function projectContract(open: OpenProjectWorld): void {
             });
 
             expect(await api.canvas.link(note, page)).toEqual({ ok: true, value: undefined });
-            expect((await read(note.id))?.linkedTo).toEqual([page.id]);
+            expect((await read(note.id))?.linkedTo).toEqual([page]);
             expect(await api.canvas.unlink(note, page)).toEqual({ ok: true, value: undefined });
             expect((await read(note.id))?.linkedTo).toEqual([]);
             expect(await api.canvas.writeNote(note, 'Longer')).toEqual({ ok: true, value: undefined });
@@ -703,7 +708,7 @@ export function projectContract(open: OpenProjectWorld): void {
 
             const group = valueOf(await api.canvas.group([note, page]));
 
-            expect((await read(note.id))?.groupId).toBe(group.id);
+            expect((await read(note.id))?.group).toEqual(group);
 
             expect(await codeOf(api.canvas.writeNote(page, 'Hi'))).toBe('refused');
             expect(await codeOf(api.canvas.update(note, { data: 1 }))).toBe('refused');
@@ -736,17 +741,19 @@ export function projectContract(open: OpenProjectWorld): void {
             const own = valueOf(await api.canvas.createNode('probe', { ...place, data: { count: 1 } }));
             const text = valueOf(await api.canvas.createText('Loose', place));
 
-            expect(await api.canvas.setColor(note, 'green')).toEqual({ ok: true, value: undefined });
+            expect(await api.canvas.update(note, { color: 'green' })).toEqual({ ok: true, value: undefined });
             expect(await read(note.id)).toMatchObject({ color: 'green' });
 
             const copy = valueOf(await api.canvas.duplicate(note));
 
             expect(await read(copy.id)).toMatchObject({ kind: 'note', title: 'Summary', color: 'green', linkedTo: [] });
             expect((await read(copy.id))!.bounds.x).toBeGreaterThan((await read(note.id))!.bounds.x);
-            expect(await api.canvas.setColor(note, null)).toEqual({ ok: true, value: undefined });
+            expect(await api.canvas.update(note, { color: null })).toEqual({ ok: true, value: undefined });
             expect(await read(note.id)).toMatchObject({ color: null });
-            expect(await codeOf(api.canvas.setColor(own, 'red'))).toBe('refused');
-            expect(await codeOf(api.canvas.setColor({ id: 'gone' }, 'red'))).toBe('not-found');
+            // Nothing of a refused patch lands, the title included.
+            expect(await codeOf(api.canvas.update(own, { title: 'Red', color: 'red' }))).toBe('refused');
+            expect((await read(own.id))?.title).not.toBe('Red');
+            expect(await codeOf(api.canvas.update({ id: 'gone' }, { color: 'red' }))).toBe('not-found');
             expect(await codeOf(api.canvas.duplicate(own))).toBe('refused');
             expect(await codeOf(api.canvas.duplicate(REF))).toBe('refused');
             expect(await codeOf(api.canvas.createText('x'.repeat(256 * 1024 + 1), place))).toBe('limit');
@@ -759,11 +766,12 @@ export function projectContract(open: OpenProjectWorld): void {
             expect(await codeOf(api.canvas.moveToView([note, text], next))).toBe('refused');
             expect(await on(next)).toEqual([]);
             expect(await api.canvas.moveToView([note, text], next, { dropLines: true })).toEqual({ ok: true, value: undefined });
-            expect(await on(next)).toEqual([expect.objectContaining({ id: note.id, viewId: next.id, linkedTo: [] })]);
+            expect(await on(next)).toEqual([expect.objectContaining({ id: note.id, view: next, linkedTo: [] })]);
             expect(await read(note.id)).toBeUndefined();
             expect(await read(page.id)).toBeDefined();
             expect(await codeOf(api.canvas.moveToView([note], next))).toBe('refused');
-            expect(await codeOf(api.canvas.moveToView([page, note], next))).toBe('not-found');
+            expect(await codeOf(api.canvas.moveToView([page, note], next))).toBe('refused');
+            expect(await codeOf(api.canvas.moveToView([page, { id: 'gone' }], next))).toBe('not-found');
             expect(await codeOf(api.canvas.moveToView([page], { id: 'gone' }))).toBe('no-canvas');
         });
 
@@ -772,10 +780,10 @@ export function projectContract(open: OpenProjectWorld): void {
             const text = valueOf(await api.canvas.createText('Loose', { view: canvas }));
             const read = async (view = canvas) => valueOf(await api.canvas.texts({ view })).find((each) => each.id === text.id);
 
-            expect(await read()).toEqual({ id: text.id, text: 'Loose', color: null, x: expect.any(Number), y: expect.any(Number), viewId: canvas.id });
+            expect(await read()).toEqual({ id: text.id, text: 'Loose', color: null, x: expect.any(Number), y: expect.any(Number), view: canvas });
             expect(await api.canvas.updateText(text, { text: 'Later', x: 41, y: 96, color: 'green' })).toEqual({ ok: true, value: undefined });
 
-            const later = { id: text.id, text: 'Later', color: 'green', x: 40, y: 96, viewId: canvas.id } as const;
+            const later = { id: text.id, text: 'Later', color: 'green', x: 40, y: 96, view: canvas } as const;
 
             expect(await read()).toEqual(later);
             // The new canvas is what a window shows now, so the text is on one that is not in front.
@@ -792,27 +800,32 @@ export function projectContract(open: OpenProjectWorld): void {
             expect(await codeOf(api.canvas.texts({ view: { id: 'gone' } }))).toBe('no-canvas');
         });
 
-        test('lines up and frames nodes of the canvas the first one is on, in front or not, and leaves one of another canvas alone', async () => {
+        test('lines up and frames nodes of one canvas, in front or not, and refuses nodes of two canvases without moving any', async () => {
             const { api, canvas } = await open(granted(['canvas.write', 'context.read', 'views.write']));
             const read = async (id: string) => valueOf(await api.canvas.nodes()).find((node) => node.id === id)!;
             const note = valueOf(await api.canvas.createNote('One', { view: canvas }));
             const page = valueOf(await api.canvas.createBrowser('https://ruimte.app/', { near: [note] }));
             const next = valueOf(await api.views.create({ kind: 'canvas', name: 'Next' }));
             const other = valueOf(await api.canvas.createNote('Two', { view: next }));
-            const stood = (await read(other.id)).bounds;
+            const stood = valueOf(await api.canvas.nodes());
 
-            expect(await api.canvas.arrange([note, page, other], 'column')).toEqual({ ok: true, value: undefined });
+            expect(await codeOf(api.canvas.arrange([note, page, other], 'column'))).toBe('refused');
+            expect(await codeOf(api.canvas.arrange([note, { id: 'gone' }], 'column'))).toBe('not-found');
+            expect(await codeOf(api.canvas.arrange([], 'column'))).toBe('refused');
+            expect(await codeOf(api.canvas.group([note, page, other]))).toBe('refused');
+            expect(await codeOf(api.canvas.group([note, { id: 'gone' }]))).toBe('not-found');
+            expect(valueOf(await api.canvas.nodes())).toEqual(stood);
+            expect(await api.canvas.arrange([note, page], 'column')).toEqual({ ok: true, value: undefined });
 
             const [above, below] = [(await read(note.id)).bounds, (await read(page.id)).bounds];
 
             expect(below).toMatchObject({ x: above.x, y: above.y + above.height + 40 });
-            expect((await read(other.id)).bounds).toEqual(stood);
 
-            const group = valueOf(await api.canvas.group([note, page, other]));
+            const group = valueOf(await api.canvas.group([note, page]));
 
-            expect(await read(group.id)).toMatchObject({ kind: 'group', viewId: canvas.id });
-            expect(await read(note.id)).toMatchObject({ groupId: group.id });
-            expect(await read(other.id)).toMatchObject({ groupId: null, viewId: next.id });
+            expect(await read(group.id)).toMatchObject({ kind: 'group', view: canvas });
+            expect(await read(note.id)).toMatchObject({ group });
+            expect(await read(other.id)).toMatchObject({ group: null, view: next });
 
             // On the canvas in front, where a group takes along what it holds.
             const near = valueOf(await api.canvas.createNote('Three', { near: [other] }));
@@ -876,7 +889,7 @@ export function projectContract(open: OpenProjectWorld): void {
 
             const copied = valueOf(await api.canvas.nodes({ view: copy }));
 
-            expect(copied).toEqual([expect.objectContaining({ kind: 'note', title: 'Kept', viewId: copy.id })]);
+            expect(copied).toEqual([expect.objectContaining({ kind: 'note', title: 'Kept', view: copy })]);
             expect(copied[0]!.id).not.toBe(noteId);
             // A separator has no name, whichever side made it.
             expect((await listed()).find((view) => view.id === separator.id)).toEqual({ id: separator.id, kind: 'separator', name: '', icon: null });

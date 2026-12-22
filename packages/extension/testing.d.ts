@@ -107,7 +107,10 @@ export interface TestNode {
     /** The id of the view it is on. */
     view?: string;
     linkedTo?: string[];
-    /** A chat or a design always has an agent. A terminal has one only with this, which says its CLI runs there. Its `provider` is null unless this names one. */
+    /**
+     * A chat or a design always has an agent. A terminal has one only with this, which says its CLI runs there. Its `provider` is
+     * null unless this names one.
+     */
     agent?: Partial<AgentInfo>;
     /** What `useSubagents` reads of a chat. */
     subagents?: TestSubagent[];
@@ -158,8 +161,8 @@ export interface TestHostAnswers extends Omit<TestProjectAnswers, 'usage.limits'
     render?(target: RenderTarget<unknown>, options: RenderOptions): Answer<Uint8Array>;
     /**
      * The person in the print dialog of `host.print`, handed the target and options as the extension gave them: return
-     * once they printed, or false for a dialog they closed. Throw `refusal(code, message)` for a print that fails. Unanswered, it answers `unavailable`, as in a browser. The permissions and the project folder are held first,
-     * as for `render`, and a node or a view of a kind that does not render to a `pdf` answers `unavailable` before this is
+     * once they printed, or false for a dialog they closed. Throw `refusal(code, message)` for a print that fails. Unanswered, it
+     * answers `unavailable`, as in a browser. The permissions and the project folder are held first, as for `render`, and a node or a view of a kind that does not render to a `pdf` answers `unavailable` before this is
      * asked.
      */
     print?(target: RenderTarget<unknown>, options: PrintOptions): Answer<boolean | void>;
@@ -258,7 +261,10 @@ export interface TestToast {
     reveal: boolean;
 }
 
-/** Something drawn into the page of a `*.dom.test.tsx` file. Each step lets React finish inside `act` and waits on no timer, so it works under `jest.useFakeTimers()` too. */
+/**
+ * Something drawn into the page of a `*.dom.test.tsx` file. Each step lets React finish inside `act` and waits on no timer, so it
+ * works under `jest.useFakeTimers()` too.
+ */
 export interface TestScreen {
     container: HTMLElement;
     /** What the page says, as a person reads it. */
@@ -315,7 +321,10 @@ export interface TestHost {
      * `close()` is the editor going, after which nothing asks for that file.
      */
     openEditor(path: string): { decorations(): TestEditorDecoration[]; select(selection: TestSelection): void; close(): void };
-    /** What every slot tells at this place, filled with the project, view, machine and theme, and the selection where the place tells it. A `{ id }` of a node of the project becomes its `NodeInfo`. */
+    /**
+     * What every slot tells at this place, filled with the project, view, machine and theme, and the selection where the place tells
+     * it. A `{ id }` of a node of the project becomes its `NodeInfo`.
+     */
     context<Place extends SlotName>(place: Place, extra?: Partial<Record<keyof SlotContexts[Place], unknown>>): ContextOf<Place>;
     /** How an action, menu or widget shows at this place, or null where it does not. An unknown place throws. */
     slot<Place extends SlotName>(definition: object, place: Place, extra?: Partial<Record<keyof SlotContexts[Place], unknown>>): TestSlotShown | null;

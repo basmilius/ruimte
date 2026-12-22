@@ -102,13 +102,7 @@ function withMembers(project: TestProject, ids: readonly string[]): Set<string> 
 }
 
 function moveToView(project: TestProject, items: readonly { id: string }[], view: Project.ViewRef, options?: { dropLines?: boolean }): void {
-    const viewOf = (id: string): string | undefined => (project.nodes.get(id) ?? project.texts.get(id))?.viewId;
-    const source = viewOf(items[0]!.id);
-    const missing = items.find((item) => source === undefined || viewOf(item.id) !== source);
-
-    if (missing !== undefined) {
-        throw new Refused('not-found', `No node ${missing.id} on a canvas of this project`);
-    }
+    const source = project.canvasOf(items.map((item) => item.id));
 
     if (!project.views.some((each) => each.id === view.id && each.kind === 'canvas')) {
         throw new Refused('no-canvas', `${view.id} is no canvas of this project`);
@@ -498,7 +492,12 @@ const CALLS: TestCalls = {
     'canvas.texts': {
         held: (project, options) => assertCanvas(project, options?.view),
         answer: (project, options) =>
-            [...project.texts.values()].filter((text) => options?.view === undefined || text.viewId === options.view.id).map((text) => ({ ...text }))
+            [...project.texts.values()]
+                .filter((text) => options?.view === undefined || text.viewId === options.view.id)
+                .map(({ viewId, ...text }) => ({
+                    ...text,
+                    view: { id: viewId }
+                }))
     },
     'canvas.ownNodes': {
         answer: (project, options) => [...project.nodes.values()].flatMap(ownNode).filter((node) => options?.type === undefined || node.type === options.type)
@@ -557,8 +556,13 @@ const CALLS: TestCalls = {
                 throw new Refused('refused', `${node.id} is no node of ${project.id}, so its data is not its to write`);
             }
 
+            if (patch.color !== undefined && extension !== undefined) {
+                throw new Refused('refused', `${node.id} draws its own look, so it takes no color`);
+            }
+
             project.changeNode(node.id, {
                 title: patch.title ?? title,
+                ...(patch.color === undefined ? {} : { color: patch.color }),
                 bounds: { x: patch.x ?? bounds.x, y: patch.y ?? bounds.y, width: patch.width ?? bounds.width, height: patch.height ?? bounds.height },
                 ...(patch.data === undefined ? {} : { data: wire(patch.data) }),
                 ...(patch.dataVersion === undefined ? {} : { dataVersion: patch.dataVersion })
@@ -577,12 +581,11 @@ const CALLS: TestCalls = {
     },
     'canvas.arrange': {
         answer(project, nodes, layout) {
-            const viewId = project.canvasOfNodes(nodes.map((node) => node.id));
-            const placed = nodes.flatMap((node) => {
-                const found = project.nodes.get(node.id);
+            const ids = [...new Set(nodes.map((node) => node.id))];
+            const placed = ids.map((id) => project.nodeOnCanvas({ id }));
 
-                return found?.viewId === viewId ? [found] : [];
-            });
+            project.canvasOf(ids);
+
             const holder = placed.find((node) => placed.some((other) => other !== node && withMembers(project, [node.id]).has(other.id)));
 
             if (holder !== undefined) {
@@ -609,7 +612,12 @@ const CALLS: TestCalls = {
     'canvas.group': {
         answer(project, nodes) {
             const ids = nodes.map((node) => node.id);
-            const group = project.addGroup(ids, project.canvasOfNodes(ids));
+
+            for (const node of nodes) {
+                project.nodeOnCanvas(node);
+            }
+
+            const group = project.addGroup(ids, project.canvasOf(ids));
 
             if (group === null) {
                 throw new Refused('refused', 'These nodes make no group');
@@ -646,15 +654,6 @@ const CALLS: TestCalls = {
     'canvas.updateText': {
         held: (_project, _text, patch) => assertCanvasText(patch.text ?? ''),
         answer: (project, text, patch) => project.changeText(text, patch)
-    },
-    'canvas.setColor': {
-        answer(project, node, color) {
-            if (project.nodeOnCanvas(node).kind === 'extension') {
-                throw new Refused('refused', `${node.id} draws its own look, so it takes no color`);
-            }
-
-            project.changeNode(node.id, { color });
-        }
     },
     'canvas.duplicate': {
         answer(project, node) {

@@ -100,7 +100,6 @@ var EXTENSION_PROJECT_CALLS = {
   "canvas.unlink": "canvas.write",
   "canvas.createText": "canvas.write",
   "canvas.updateText": "canvas.write",
-  "canvas.setColor": "canvas.write",
   "canvas.duplicate": "canvas.write",
   "canvas.moveToView": "canvas.write",
   "views.list": "context.read",
@@ -229,9 +228,22 @@ var EXTENSION_PROJECT_EVENTS = {
 function isExtensionProjectEvent(name) {
   return Object.hasOwn(EXTENSION_PROJECT_EVENTS, name);
 }
+var NOTHING = [];
 var onLaunch = (launch) => ({ launch });
 var onRoutine = (routine) => ({ routine });
 var onNode = (node) => ({ node });
+function published(files) {
+  if (!Array.isArray(files)) {
+    return files;
+  }
+  return files.map((file) => {
+    if (!plainObject(file) || !isBytes(file.bytes)) {
+      return file;
+    }
+    const { bytes, ...rest } = file;
+    return { ...rest, base64: base64Of(bytes) };
+  });
+}
 var inFile = (path) => ({ path });
 var atPlace = (path, at) => ({ path, at });
 var CALL_ACTIONS = {
@@ -239,50 +251,55 @@ var CALL_ACTIONS = {
   "worktrees.diff": { action: "worktree.diff", input: (worktree) => worktree },
   "chats.inspect": { action: "chat.inspect", input: (chat) => ({ chat }) },
   "launches.list": { action: "launch.list", input: () => ({}), answer: "launches" },
-  "launches.read": { action: "launch.read", input: (launch, options) => ({ ...options, launch }) },
-  "launches.start": { action: "launch.start", input: onLaunch },
-  "launches.restart": { action: "launch.restart", input: onLaunch },
-  "launches.stop": { action: "launch.stop", input: onLaunch },
-  "launches.create": { action: "launch.create", input: (launch) => launch },
-  "launches.edit": { action: "launch.edit", input: (launch, change) => ({ ...change, launch }) },
+  "launches.read": { action: "launch.read", input: (launch, options) => ({ ...options, launch }), answer: "text" },
+  "launches.start": { action: "launch.start", input: onLaunch, answer: NOTHING },
+  "launches.restart": { action: "launch.restart", input: onLaunch, answer: NOTHING },
+  "launches.stop": { action: "launch.stop", input: onLaunch, answer: NOTHING },
+  "launches.create": { action: "launch.create", input: (launch) => launch, answer: ["id"] },
+  "launches.edit": { action: "launch.edit", input: (launch, change) => ({ ...change, launch }), answer: NOTHING },
   "routines.list": { action: "routine.list", input: () => ({}), answer: "routines" },
-  "routines.run": { action: "routine.run", input: onRoutine },
-  "routines.pause": { action: "routine.pause", input: onRoutine },
-  "routines.resume": { action: "routine.resume", input: onRoutine },
-  "routines.create": { action: "routine.create", input: (routine) => routine },
-  "routines.edit": { action: "routine.edit", input: (routine, change) => ({ ...change, routine }) },
+  "routines.run": { action: "routine.run", input: onRoutine, answer: ["runId"] },
+  "routines.pause": { action: "routine.pause", input: onRoutine, answer: NOTHING },
+  "routines.resume": { action: "routine.resume", input: onRoutine, answer: NOTHING },
+  "routines.create": { action: "routine.create", input: (routine) => routine, answer: ["id"] },
+  "routines.edit": { action: "routine.edit", input: (routine, change) => ({ ...change, routine }), answer: NOTHING },
   "artifacts.list": { action: "artifact.list", input: () => ({}), answer: "artifacts" },
   "artifacts.read": { action: "artifact.read", input: (artifact, options) => ({ ...options, artifact }) },
-  "artifacts.publish": { action: "artifact.publish", input: (files, options) => ({ ...options, files }) },
+  "artifacts.publish": { action: "artifact.publish", input: (files, options) => ({ ...options, files: published(files) }) },
   "browser.inspect": { action: "browser.inspect", input: onNode },
-  "browser.navigate": { action: "browser.navigate", input: (node, url) => ({ node, url }) },
-  "browser.back": { action: "browser.back", input: onNode },
-  "browser.forward": { action: "browser.forward", input: onNode },
-  "browser.reload": { action: "browser.reload", input: (node, options) => ({ ...options, node }) },
-  "browser.stop": { action: "browser.stop", input: onNode },
-  "browser.screenshot": { action: "browser.screenshot", input: onNode },
+  "browser.navigate": { action: "browser.navigate", input: (node, url) => ({ node, url }), answer: NOTHING },
+  "browser.back": { action: "browser.back", input: onNode, answer: NOTHING },
+  "browser.forward": { action: "browser.forward", input: onNode, answer: NOTHING },
+  "browser.reload": { action: "browser.reload", input: (node, options) => ({ ...options, node }), answer: NOTHING },
+  "browser.stop": { action: "browser.stop", input: onNode, answer: NOTHING },
+  "browser.screenshot": { action: "browser.screenshot", input: onNode, answer: "png" },
   "devices.list": { action: "device.list", input: () => ({}), answer: "devices" },
   "devices.inspect": { action: "device.inspect", input: onNode },
-  "devices.screenshot": { action: "device.screenshot", input: onNode },
-  "devices.tap": { action: "device.tap", input: (node, at) => ({ ...at, node }) },
-  "devices.record": { action: "device.record", input: (node, seconds) => ({ node, seconds }) },
-  "devices.start": { action: "device.start", input: onNode },
-  "devices.swipe": { action: "device.swipe", input: (node, from, to, options) => ({ ...options, node, from, to }) },
-  "devices.button": { action: "device.button", input: (node, button) => ({ node, button }) },
-  "devices.type": { action: "device.type", input: (node, text) => ({ node, text }) },
-  "devices.set": { action: "device.set", input: (node, settings) => ({ node, settings }) },
-  "devices.open": { action: "device.open", input: (node, url) => ({ node, url }) },
+  "devices.screenshot": { action: "device.screenshot", input: onNode, answer: ["png", "width", "height"] },
+  "devices.tap": { action: "device.tap", input: (node, at) => ({ ...at, node }), answer: NOTHING },
+  "devices.record": { action: "device.record", input: (node, seconds) => ({ node, seconds }), answer: "mp4" },
+  "devices.start": { action: "device.start", input: onNode, answer: ["state", "ready"] },
+  "devices.swipe": {
+    action: "device.swipe",
+    input: (node, from, to, options) => ({ ...options, node, from, to }),
+    answer: NOTHING
+  },
+  "devices.button": { action: "device.button", input: (node, button) => ({ node, button }), answer: NOTHING },
+  "devices.type": { action: "device.type", input: (node, text) => ({ node, text }), answer: NOTHING },
+  "devices.set": { action: "device.set", input: (node, settings) => ({ node, settings }), answer: NOTHING },
+  "devices.open": { action: "device.open", input: (node, url) => ({ node, url }), answer: NOTHING },
   "devices.permission": {
     action: "device.permission",
-    input: (node, app, decision, permission) => ({ node, app, decision, permission })
+    input: (node, app, decision, permission) => ({ node, app, decision, permission }),
+    answer: NOTHING
   },
-  "devices.push": { action: "device.push", input: (node, app, text) => ({ node, app, text }) },
-  "devices.biometric": { action: "device.biometric", input: (node, event, options) => ({ ...options, node, event }) },
-  "devices.setClipboard": { action: "device.clipboard", input: (node, text) => ({ node, text }) },
-  "devices.install": { action: "device.install", input: (node, path) => ({ node, path }) },
-  "devices.media": { action: "device.media", input: (node, paths) => ({ node, paths }) },
-  "devices.launch": { action: "device.launch", input: (node, app) => ({ node, app }) },
-  "devices.terminate": { action: "device.terminate", input: (node, app) => ({ node, app }) },
+  "devices.push": { action: "device.push", input: (node, app, text) => ({ node, app, text }), answer: NOTHING },
+  "devices.biometric": { action: "device.biometric", input: (node, event, options) => ({ ...options, node, event }), answer: NOTHING },
+  "devices.setClipboard": { action: "device.clipboard", input: (node, text) => ({ node, text }), answer: NOTHING },
+  "devices.install": { action: "device.install", input: (node, path) => ({ node, path }), answer: NOTHING },
+  "devices.media": { action: "device.media", input: (node, paths) => ({ node, paths }), answer: NOTHING },
+  "devices.launch": { action: "device.launch", input: (node, app) => ({ node, app }), answer: NOTHING },
+  "devices.terminate": { action: "device.terminate", input: (node, app) => ({ node, app }), answer: NOTHING },
   "database.tables": { action: "database.tables", input: (connection, options) => ({ ...options, connection }) },
   "database.describe": { action: "database.describe", input: (connection, table, options) => ({ ...options, connection, table }) },
   "language.diagnostics": { action: "language.diagnostics", input: inFile },
@@ -304,12 +321,22 @@ function extensionCallAction(call, args) {
   return mapped === undefined ? null : { action: mapped.action, input: mapped.input(...args) };
 }
 function extensionCallAnswer(call, output) {
-  const answer = callAction(call)?.answer;
-  return answer === undefined ? output : output[answer];
+  const kept = callAction(call)?.answer;
+  if (kept === undefined) {
+    return output;
+  }
+  const held = output;
+  if (typeof kept === "string") {
+    return held[kept];
+  }
+  return kept.length === 0 ? undefined : Object.fromEntries(kept.map((key) => [key, held[key]]));
 }
 function extensionCallOutput(call, answer) {
-  const key = callAction(call)?.answer;
-  return key === undefined ? answer : { [key]: answer };
+  const kept = callAction(call)?.answer;
+  if (typeof kept === "string") {
+    return { [kept]: answer };
+  }
+  return kept === undefined ? answer : answer ?? {};
 }
 var BYTES_KEY = "$bytes";
 var BASE64_CHUNK = 32768;
@@ -12560,6 +12587,7 @@ var INPUTS = {
       y: at.optional(),
       width: size.optional(),
       height: size.optional(),
+      color: _enum(NODE_ACCENT_NAMES).nullable().optional(),
       data: unknown().optional(),
       dataVersion
     })
@@ -12579,7 +12607,6 @@ var INPUTS = {
       color: _enum(NODE_ACCENT_NAMES).nullable().optional()
     })
   ]),
-  "canvas.setColor": tuple([RefSchema2, _enum(NODE_ACCENT_NAMES).nullable()]),
   "canvas.duplicate": tuple([RefSchema2]),
   "canvas.moveToView": tuple([array(RefSchema2).min(1).max(100), RefSchema2, object({ dropLines: boolean2().optional() }).optional()]),
   "views.list": tuple([]),
@@ -13150,12 +13177,17 @@ class TestProject {
     }
     return found;
   }
-  canvasOfNodes(ids) {
-    const viewId = ids.map((id) => this.nodes.get(id)?.viewId).find((id) => id !== undefined);
-    if (viewId === undefined) {
-      throw new Refused("not-found", "None of these nodes is on a canvas of this project");
+  canvasOf(ids) {
+    const [first] = ids;
+    if (first === undefined) {
+      throw new Refused("refused", "Name at least one node");
     }
-    return viewId;
+    const viewIds = ids.map((id) => this.texts.get(id)?.viewId ?? this.nodeOnCanvas({ id }).viewId);
+    const elsewhere = viewIds.findIndex((viewId) => viewId !== viewIds[0]);
+    if (elsewhere !== -1) {
+      throw new Refused("refused", `${ids[elsewhere]} is on another canvas than ${first}`);
+    }
+    return viewIds[0];
   }
   canvasInFront() {
     const viewId = this.canvasInFrontOrNull();
@@ -13298,9 +13330,9 @@ class TestProject {
       title: "",
       color: null,
       bounds: { x: 0, y: 0, width: 0, height: 0 },
-      groupId: null,
+      group: null,
       hidden: false,
-      viewId,
+      view: { id: viewId },
       machine: null,
       linkedTo: []
     };
@@ -13317,11 +13349,13 @@ class TestProject {
       title: node.title,
       color: node.color,
       bounds: { ...node.bounds },
-      groupId: node.groupId,
+      group: node.groupId === null ? null : { id: node.groupId },
       hidden: node.hidden,
-      viewId: node.viewId,
+      view: { id: node.viewId },
       machine: null,
-      linkedTo: [...new Set(this.edges.flatMap((edge) => edge.from === id ? [edge.to] : edge.to === id ? [edge.from] : []))],
+      linkedTo: [...new Set(this.edges.flatMap((edge) => edge.from === id ? [edge.to] : edge.to === id ? [edge.from] : []))].map((linked) => ({
+        id: linked
+      })),
       ...agent === undefined ? {} : { agent },
       ...node.path === undefined ? {} : { path: node.path },
       ...node.url === undefined ? {} : { url: node.url },
@@ -13381,12 +13415,7 @@ function withMembers2(project, ids) {
   return going;
 }
 function moveToView(project, items, view, options) {
-  const viewOf = (id) => (project.nodes.get(id) ?? project.texts.get(id))?.viewId;
-  const source = viewOf(items[0].id);
-  const missing = items.find((item) => source === undefined || viewOf(item.id) !== source);
-  if (missing !== undefined) {
-    throw new Refused("not-found", `No node ${missing.id} on a canvas of this project`);
-  }
+  const source = project.canvasOf(items.map((item) => item.id));
   if (!project.views.some((each) => each.id === view.id && each.kind === "canvas")) {
     throw new Refused("no-canvas", `${view.id} is no canvas of this project`);
   }
@@ -13685,7 +13714,10 @@ var CALLS = {
   },
   "canvas.texts": {
     held: (project, options) => assertCanvas(project, options?.view),
-    answer: (project, options) => [...project.texts.values()].filter((text) => options?.view === undefined || text.viewId === options.view.id).map((text) => ({ ...text }))
+    answer: (project, options) => [...project.texts.values()].filter((text) => options?.view === undefined || text.viewId === options.view.id).map(({ viewId, ...text }) => ({
+      ...text,
+      view: { id: viewId }
+    }))
   },
   "canvas.ownNodes": {
     answer: (project, options) => [...project.nodes.values()].flatMap(ownNode).filter((node) => options?.type === undefined || node.type === options.type)
@@ -13732,8 +13764,12 @@ var CALLS = {
       if (patch.data !== undefined && extension?.id !== project.id) {
         throw new Refused("refused", `${node.id} is no node of ${project.id}, so its data is not its to write`);
       }
+      if (patch.color !== undefined && extension !== undefined) {
+        throw new Refused("refused", `${node.id} draws its own look, so it takes no color`);
+      }
       project.changeNode(node.id, {
         title: patch.title ?? title,
+        ...patch.color === undefined ? {} : { color: patch.color },
         bounds: { x: patch.x ?? bounds.x, y: patch.y ?? bounds.y, width: patch.width ?? bounds.width, height: patch.height ?? bounds.height },
         ...patch.data === undefined ? {} : { data: wire(patch.data) },
         ...patch.dataVersion === undefined ? {} : { dataVersion: patch.dataVersion }
@@ -13751,11 +13787,9 @@ var CALLS = {
   },
   "canvas.arrange": {
     answer(project, nodes, layout) {
-      const viewId = project.canvasOfNodes(nodes.map((node) => node.id));
-      const placed = nodes.flatMap((node) => {
-        const found = project.nodes.get(node.id);
-        return found?.viewId === viewId ? [found] : [];
-      });
+      const ids = [...new Set(nodes.map((node) => node.id))];
+      const placed = ids.map((id) => project.nodeOnCanvas({ id }));
+      project.canvasOf(ids);
       const holder = placed.find((node) => placed.some((other) => other !== node && withMembers2(project, [node.id]).has(other.id)));
       if (holder !== undefined) {
         throw new Refused("refused", `${holder.id} is a group and takes along what it holds; name the group or its nodes`);
@@ -13774,7 +13808,10 @@ var CALLS = {
   "canvas.group": {
     answer(project, nodes) {
       const ids = nodes.map((node) => node.id);
-      const group = project.addGroup(ids, project.canvasOfNodes(ids));
+      for (const node of nodes) {
+        project.nodeOnCanvas(node);
+      }
+      const group = project.addGroup(ids, project.canvasOf(ids));
       if (group === null) {
         throw new Refused("refused", "These nodes make no group");
       }
@@ -13807,14 +13844,6 @@ var CALLS = {
   "canvas.updateText": {
     held: (_project, _text, patch) => assertCanvasText(patch.text ?? ""),
     answer: (project, text, patch) => project.changeText(text, patch)
-  },
-  "canvas.setColor": {
-    answer(project, node, color) {
-      if (project.nodeOnCanvas(node).kind === "extension") {
-        throw new Refused("refused", `${node.id} draws its own look, so it takes no color`);
-      }
-      project.changeNode(node.id, { color });
-    }
   },
   "canvas.duplicate": {
     answer(project, node) {

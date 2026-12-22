@@ -13,9 +13,9 @@ function info(id: string, kind: string, hidden = false): NodeInfo {
         title: id,
         color: null,
         bounds: { x: 0, y: 0, width: 400, height: 300 },
-        groupId: null,
+        group: null,
         hidden,
-        viewId: 'main',
+        view: { id: 'main' },
         machine: null,
         linkedTo: []
     };

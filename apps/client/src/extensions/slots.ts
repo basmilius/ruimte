@@ -25,11 +25,11 @@ export interface NodeInfo {
     title: string;
     color: NodeAccent | null;
     bounds: { x: number; y: number; width: number; height: number };
-    groupId: string | null;
+    group: { id: string } | null;
     hidden: boolean;
-    viewId: string;
+    view: { id: string };
     machine: string | null;
-    linkedTo: string[];
+    linkedTo: { id: string }[];
     agent?: AgentInfo;
     path?: string;
     url?: string;
@@ -126,11 +126,11 @@ function infoOf(parts: NodeParts): NodeInfo {
         title: node.title,
         color: isNodeAccent(node.accent) ? node.accent : null,
         bounds: { x: node.x, y: node.y, width: node.w, height: node.h },
-        groupId: group?.id ?? null,
+        group: group === undefined ? null : { id: group.id },
         hidden: parts.hidden,
-        viewId: parts.viewId,
+        view: { id: parts.viewId },
         machine: node.machine ?? null,
-        linkedTo: [...parts.links],
+        linkedTo: parts.links.map((linked) => ({ id: linked })),
         ...(agent === undefined ? {} : { agent }),
         ...(node.path === undefined ? {} : { path: node.path }),
         ...(node.url === undefined ? {} : { url: node.url }),
@@ -150,9 +150,9 @@ function unknownInfo(id: string, viewId: string): NodeInfo {
         title: '',
         color: null,
         bounds: { x: 0, y: 0, width: 0, height: 0 },
-        groupId: null,
+        group: null,
         hidden: false,
-        viewId,
+        view: { id: viewId },
         machine: null,
         linkedTo: []
     };

@@ -142,8 +142,7 @@ export interface SubagentInfo {
 }
 
 /** A chat on the machine, as `chats.list` answers it. Its id is the id of its node. */
-export interface ChatSummary {
-    id: string;
+export interface ChatSummary extends NodeRef {
     provider: string;
     /** What its agent is doing, only for an extension with `agents.status`, as the `agent` of a node. */
     status?: AgentStatus;
@@ -154,20 +153,27 @@ export interface ChatSummary {
 /**
  * A node on a canvas. In `server/` it carries no `agent`: `agent.status` tells what an agent does there.
  */
-export interface NodeInfo {
-    id: string;
+export interface NodeInfo extends NodeRef {
+    /** Such as `note`, `chat`, `terminal`, `group` or `extension`; a newer Ruimte may add one. */
     kind: string;
     title: string;
     color: NodeColor | null;
     bounds: { x: number; y: number; width: number; height: number };
-    groupId: string | null;
+
+    /** The innermost group it stands in. */
+    group: NodeRef | null;
 
     /** A collapsed group hides it. It is on the canvas but not drawn. */
     hidden: boolean;
 
-    viewId: string;
+    /** The canvas it stands on. */
+    view: ViewRef;
+
+    /** The other machine it runs on, or null on this one. Always null in `server/`. */
     machine: string | null;
-    linkedTo: string[];
+
+    /** The nodes it has a line with, whichever way the line runs. */
+    linkedTo: NodeRef[];
 
     /**
      * The agent in a chat or a terminal, only for an extension with `agents.status`. Everything else of a node is on screen
@@ -236,13 +242,17 @@ export interface WriteBytesOptions extends WriteOptions {
     replace?: boolean;
 }
 
-export interface FindFiles {
+/** Which files `files.find` and `files.search` look at: all of them without any of these. */
+export interface PickFiles {
     /** The folder of the project to look under; the project folder by default. */
     folder?: string;
     /** Globs, such as `*.md` or `src/**`, of which a path relative to the project folder matches one. */
     globs?: string[];
     /** Extensions without the dot, such as `ts` or `d.ts`, of which a file ends in one. One with the dot throws. */
     extensions?: string[];
+}
+
+export interface FindFiles extends PickFiles {
     /** 1000 by default and 5000 at most. */
     limit?: number;
 }
@@ -254,14 +264,8 @@ export interface FoundFiles {
     truncated: boolean;
 }
 
-/** What `files.search` takes beside the text: which files, as `files.find` picks them, and how the text matches. */
-export interface SearchFiles {
-    /** The folder of the project to look under; the project folder by default. */
-    folder?: string;
-    /** Globs, such as `*.md` or `src/**`, of which a path relative to the project folder matches one. */
-    globs?: string[];
-    /** Extensions without the dot, such as `ts` or `d.ts`, of which a file ends in one. One with the dot throws. */
-    extensions?: string[];
+/** What `files.search` takes beside the text: which files, and how the text matches. */
+export interface SearchFiles extends PickFiles {
     /** Reads the text as a regular expression. One that is not valid answers `refused`. */
     regex?: boolean;
     caseSensitive?: boolean;
@@ -293,10 +297,10 @@ export interface FileChange {
 }
 
 /**
- * The files of the project. Only its folder, so a path outside it answers `outside-project`, also through a symlink that leads
- * out. Needs `files.read` to look and `files.write` to change. Nothing in `.git` or `.ruimte` is read, listed, searched, followed,
- * written, moved or removed, also through a symlink that leads there, which answers `refused`. A write makes a file that is not there with its folders. One read or write
- * of bytes carries at most 32 MiB, one of text 2 MiB, past which it answers `limit`.
+ * The files of the project. Looking needs `files.read` and changing needs `files.write`. Only the project folder, so a path outside
+ * it answers `outside-project`, also through a symlink that leads out. Every call answers `refused` for a path in `.git` or
+ * `.ruimte`, also through a symlink that leads there. A write makes a file that is not there with its folders. One read or write of
+ * bytes carries at most 32 MiB, one of text 2 MiB, past which it answers `limit`.
  */
 export interface ProjectFiles {
     readText(path: string): Promise<Result<string>>;
@@ -456,9 +460,9 @@ export interface ProjectGit {
     /** Needs `git.write`. Takes the changes of these files out of the index. The files stay as they are. */
     unstage(paths: string[], options?: { repository?: string }): Promise<Result<void>>;
     /**
-     * Needs `git.write`. Commits what is staged, whoever staged it, and answers the new commit. It is the commit of the Git panel: the hooks
-     * of the repository run, it is signed when git is set up to, and a hook that refuses answers `refused` with what it said.
-     * `signal` ends it and its hooks.
+     * Needs `git.write`. Commits what is staged, whoever staged it, and answers the new commit. It is the commit of the Git panel:
+     * the hooks of the repository run, it is signed when git is set up to, and a hook that refuses answers `refused` with what it
+     * said. `signal` ends it and its hooks.
      */
     commit(message: string, options?: { repository?: string; signal?: AbortSignal }): Promise<Result<{ hash: string }>>;
     /**
@@ -466,7 +470,10 @@ export interface ProjectGit {
      * on its own branch. A name that is taken answers `exists`.
      */
     createBranch(name: string, options?: { repository?: string; from?: string }): Promise<Result<{ commit: string }>>;
-    /** Needs `git.write`. Fetches from the remote of the checkout and drops the remote branches that are gone there. Changes no file and no local branch. */
+    /**
+     * Needs `git.write`. Fetches from the remote of the checkout and drops the remote branches that are gone there. Changes no file
+     * and no local branch.
+     */
     fetch(options?: { repository?: string; signal?: AbortSignal }): Promise<Result<void>>;
 }
 
@@ -518,7 +525,10 @@ export interface ProjectWorktrees {
 export interface ChatThread {
     /** As an agent reads it. With `since`, only the items that came or changed after it. */
     text: string;
-    /** The newest change in the chat the answer holds, to hand over as `since` next time. 0 when the machine heard nothing of the chat since it started. */
+    /**
+     * The newest change in the chat the answer holds, to hand over as `since` next time. 0 when the machine heard nothing of the
+     * chat since it started.
+     */
     seq: number;
     /** The whole thread: asked without `since`, or with one from before what the machine keeps, such as from before it restarted. */
     whole: boolean;
@@ -529,12 +539,11 @@ export interface ChatThread {
  * never what it asked: answering is the person's. `mode` is its permission mode, `queued` the messages that wait for its turn to
  * end, `background` the commands it left running.
  */
-export interface ChatState {
-    id: string;
+export interface ChatState extends NodeRef {
     title: string;
     provider: string;
     model: string;
-    mode: string;
+    mode: AgentMode;
     working: boolean;
     queued: number;
     waitsOn: 'approval' | 'question' | null;
@@ -564,7 +573,10 @@ export interface FoundMessages {
     unread: NodeRef[];
 }
 
-/** What the files of a chat's folder became during a turn, against how they were when it started. `diff` is empty for a binary or very large file. */
+/**
+ * What the files of a chat's folder became during a turn, against how they were when it started. `diff` is empty for a binary or
+ * very large file.
+ */
 export interface TurnDiff {
     files: { path: string; change: 'added' | 'changed' | 'deleted'; added: number; deleted: number; diff: string }[];
     truncated: boolean;
@@ -577,7 +589,10 @@ export interface TurnDiff {
  */
 export interface ProjectChats {
     list(): Promise<Result<ChatSummary[]>>;
-    /** The thread as text, as an agent reads it. With `since`, the `seq` of an earlier answer or of a `chat.event`, only what changed after it. */
+    /**
+     * The thread as text, as an agent reads it. With `since`, the `seq` of an earlier answer or of a `chat.event`, only what changed
+     * after it.
+     */
     read(chat: NodeRef, options?: { since?: number }): Promise<Result<ChatThread>>;
     /**
      * Wakes the chat, and answers the turn the message starts, which `chat.turnFinished` names once it ends. `queued` says that it
@@ -601,23 +616,25 @@ export interface ProjectChats {
     unqueue(chat: NodeRef, turn: TurnRef): Promise<Result<boolean>>;
     /** The model and the reasoning effort of its next turns, both as the chat's CLI names them. Answers `refused` while the chat works. */
     configure(chat: NodeRef, settings: { model?: string; effort?: string }): Promise<Result<void>>;
-    /** Has the agent sum up its conversation to make room, as `/compact` does. Answers `refused` while the chat works, and counts as a message of `send`. */
+    /**
+     * Has the agent sum up its conversation to make room, as `/compact` does. Answers `refused` while the chat works, and counts as
+     * a message of `send`.
+     */
     compact(chat: NodeRef): Promise<Result<void>>;
     /**
-     * A copy of the chat beside it that goes on from its last finished turn, or from the turn in `after`, in the same folder and under
-     * the same mode. It is the person's: `stop` answers `refused` for it.
+     * A copy of the chat beside it that goes on from its last finished turn, or from the turn in `after`, in the same folder and
+     * under the same mode. It is the person's: `stop` answers `refused` for it.
      */
     fork(chat: NodeRef, options?: { after?: TurnRef; title?: string }): Promise<Result<NodeRef>>;
     /**
-     * Has a fork write what it did since it left `original`, which hears it with its next message. Answers `refused` for a chat that is no
-     * fork and while it works, and counts as a message of `send`.
+     * Has a fork write what it did since it left `original`, which hears it with its next message. Answers `refused` for a chat that
+     * is no fork and while it works, and counts as a message of `send`.
      */
     summarize(fork: NodeRef): Promise<Result<{ turn: TurnRef; original: NodeRef }>>;
 }
 
 /** A plan an agent keeps in its chat, with how far it is: `done` of the `total` steps have an outcome. */
-export interface PlanSummary {
-    id: string;
+export interface PlanSummary extends PlanRef {
     title: string;
     kind: 'steps' | 'test';
     done: number;
@@ -655,10 +672,11 @@ export interface ProjectPlans {
     read(chat: NodeRef, options?: { plan?: PlanRef }): Promise<Result<PlanInfo | null>>;
 }
 
-/** What `agents.run` and `agents.stream` of `client/` take beside the prompt. */
+/** What `agents.run`, and `agents.stream` of `client/`, take beside the prompt. */
 export interface AgentRunOptions {
+    /** Texts that go under the prompt, such as the contents of a file or what `context.read` answered. */
     context?: string[];
-    /** A CLI by its id, the person's default without one. */
+    /** A CLI by its id, as `providers.list` answers it; the person's default without one. */
     provider?: string;
     signal?: AbortSignal;
 }
@@ -692,8 +710,7 @@ export interface ProjectAgents {
     start(options?: AgentStartOptions): Promise<Result<NodeRef>>;
 }
 
-export interface LaunchSummary {
-    id: string;
+export interface LaunchSummary extends LaunchRef {
     name: string;
     kind: 'service' | 'task' | 'group';
     /** Null when it has not run since the machine started, and for a group. */
@@ -709,20 +726,34 @@ export interface LaunchSummary {
     source: string | null;
 }
 
-/** What a launch an extension adds or changes runs. A variable set to null is removed, and one that holds a secret stays the person's. */
-export interface LaunchFields {
-    command?: string;
+/** What a launch that is no group runs. */
+export interface LaunchCommand {
+    /** What a shell runs. */
+    command: string;
     /** A folder of the project or of one of its worktrees; the project folder without one. */
     cwd?: string;
-    /** The address of a service, whose port tells when it is up. */
+}
+
+/** A launch `launches.create` adds. A `service` runs until somebody stops it, a `task` ends by itself, a `group` starts others. */
+export type NewLaunch =
+    /** `url` is its address, whose port tells when it is up. */
+    | ({ kind: 'service'; name: string; url?: string; env?: Record<string, string> } & LaunchCommand)
+    | ({ kind: 'task'; name: string; env?: Record<string, string> } & LaunchCommand)
+    /** `members` are the launches it starts, in order. */
+    | { kind: 'group'; name: string; members: LaunchRef[] };
+
+/** What `launches.edit` changes; what it leaves out stays, and so does the kind. A field another kind has answers `refused`. */
+export interface LaunchPatch extends Partial<LaunchCommand> {
+    name?: string;
+    /** Of a `service`. */
     url?: string;
+    /** Of a `service` or a `task`. Null removes a variable, and one that holds a secret of the person answers `refused`. */
     env?: Record<string, string | null>;
-    /** The launches a group starts, in order. */
+    /** Of a `group`, whole. */
     members?: LaunchRef[];
 }
 
-export interface RoutineSummary {
-    id: string;
+export interface RoutineSummary extends RoutineRef {
     title: string;
     kind: 'agent' | 'command' | 'launch';
     approved: boolean;
@@ -743,25 +774,46 @@ export type RoutineSchedule =
     | { kind: 'interval'; days: number[]; every: number; from: string; to: string }
     | { kind: 'cron'; expression: string };
 
-/** What a routine an extension adds or changes runs. A field of another kind than the routine's answers `refused`. */
-export interface RoutineFields {
+/** What every run of an `agent` routine does. */
+export interface RoutineAgent {
     /** What the agent of every run is asked. */
-    prompt?: string;
-    /** The CLI of the agent, such as `claude`. */
-    provider?: string;
+    prompt: string;
+    /** A CLI by its id, as `providers.list` answers it. */
+    provider: string;
     /** The default of the CLI without one. */
     model?: string;
     /** `supervised` without one. */
     mode?: AgentMode;
     /** `new`, the default, starts every run in a chat of its own; `continue` sends every run to one chat. */
     perRun?: 'new' | 'continue';
+}
+
+/** What every run of a `command` routine does. */
+export interface RoutineCommand {
     /** What a shell runs. */
-    command?: string;
-    /** A folder of the project for the command; the project folder without one. */
+    command: string;
+    /** A folder of the project; the project folder without one. */
     cwd?: string;
+}
+
+/** What every run of a `launch` routine does. */
+export interface RoutineLaunch {
     /** It starts only while a person approved that launch too. */
-    launch?: LaunchRef;
+    launch: LaunchRef;
+}
+
+/** A routine `routines.create` adds. */
+export type NewRoutine = {
+    title: string;
+    schedule: RoutineSchedule;
     /** The key in Output that every run adds a version to; made from the title without one. */
+    key?: string;
+} & (({ kind: 'agent' } & RoutineAgent) | ({ kind: 'command' } & RoutineCommand) | ({ kind: 'launch' } & RoutineLaunch));
+
+/** What `routines.edit` changes; what it leaves out stays, and so does the kind. A field another kind has answers `refused`. */
+export interface RoutinePatch extends Partial<RoutineAgent>, Partial<RoutineCommand>, Partial<RoutineLaunch> {
+    title?: string;
+    schedule?: RoutineSchedule;
     key?: string;
 }
 
@@ -771,8 +823,12 @@ export interface ArtifactFileInfo {
     size: number;
 }
 
-export interface ArtifactInfo {
-    id: string;
+/** A version of something in Output, counted from 1. */
+export interface ArtifactVersion extends ArtifactVersionRef {
+    number: number;
+}
+
+export interface ArtifactInfo extends ArtifactRef {
     title: string;
     kind: string;
     key: string | null;
@@ -781,7 +837,8 @@ export interface ArtifactInfo {
 }
 
 export interface ArtifactSummary extends ArtifactInfo {
-    latest: { id: string; number: number; createdAt: number; files: ArtifactFileInfo[] };
+    latest: ArtifactVersion & { createdAt: number; files: ArtifactFileInfo[] };
+    /** How many there are. */
     versions: number;
 }
 
@@ -812,84 +869,89 @@ export interface DeviceState {
     can: { shot: boolean; input: boolean; type: boolean; launch: boolean };
 }
 
-/** `list` and `read` need `launches.read`, `create` and `edit` need `launches.write`, the rest `launches.run`. */
+/**
+ * The launches of the project. `list` and `read` need `launches.read`, `create` and `edit` need `launches.write`, the rest
+ * `launches.run`.
+ */
 export interface ProjectLaunches {
     list(): Promise<Result<LaunchSummary[]>>;
-    /** What it printed, the last `tail` lines of it with one. `text` is null for a launch that has not run. */
-    read(launch: LaunchRef, options?: { tail?: number }): Promise<Result<{ id: string; name: string; text: string | null }>>;
-    start(launch: LaunchRef): Promise<Result<{ id: string; name: string }>>;
-    restart(launch: LaunchRef): Promise<Result<{ id: string; name: string }>>;
-    stop(launch: LaunchRef): Promise<Result<{ id: string; name: string; stopping: number }>>;
+    /** What it printed, the last `tail` lines of it with one. Null for a launch that has not run. */
+    read(launch: LaunchRef, options?: { tail?: number }): Promise<Result<string | null>>;
+    /** A group starts every launch in it. `list` and the event `launch.status` tell how far it is. */
+    start(launch: LaunchRef): Promise<Result<void>>;
+    restart(launch: LaunchRef): Promise<Result<void>>;
+    /** Asks it to end, which `launch.status` tells of once it did. */
+    stop(launch: LaunchRef): Promise<Result<void>>;
     /**
      * Adds a launch to this person's own launches. It starts only after a person approved it on this machine, so `start`
      * answers `refused` until then.
      */
-    create(launch: { name: string; kind: 'service' | 'task' | 'group' } & LaunchFields): Promise<Result<{ id: string; name: string }>>;
+    create(launch: NewLaunch): Promise<Result<LaunchRef>>;
     /** Changes a launch of the project's files. A change to what it runs waits for a person's approval again. */
-    edit(launch: LaunchRef, change: { name?: string } & LaunchFields): Promise<Result<{ id: string; name: string }>>;
+    edit(launch: LaunchRef, patch: LaunchPatch): Promise<Result<void>>;
 }
 
-/** `list` needs `routines.read`, `create` and `edit` need `routines.write`, the rest `routines.run`. */
+/** The routines of the project. `list` needs `routines.read`, `create` and `edit` need `routines.write`, the rest `routines.run`. */
 export interface ProjectRoutines {
     list(): Promise<Result<RoutineSummary[]>>;
-    run(routine: RoutineRef): Promise<Result<{ id: string; title: string; runId: string }>>;
-    pause(routine: RoutineRef): Promise<Result<{ id: string; title: string }>>;
-    resume(routine: RoutineRef): Promise<Result<{ id: string; title: string }>>;
+    /** Starts a run now and answers its id, which `routine.finished` names once it ends. */
+    run(routine: RoutineRef): Promise<Result<{ runId: string }>>;
+    pause(routine: RoutineRef): Promise<Result<void>>;
+    resume(routine: RoutineRef): Promise<Result<void>>;
     /**
      * Adds a routine to this person's own routines. It runs only after a person approved it on this machine, who reads what it
-     * runs, when and in which mode. An `agent` needs `prompt` and `provider`, a `command` needs `command`, a `launch` needs `launch`.
+     * runs, when and in which mode.
      */
-    create(
-        routine: { title: string; schedule: RoutineSchedule; kind: 'agent' | 'command' | 'launch' } & RoutineFields
-    ): Promise<Result<{ id: string; title: string }>>;
+    create(routine: NewRoutine): Promise<Result<RoutineRef>>;
     /** Changes a routine of the project, also one the person made. A change to what it runs or when waits for a person's approval again. */
-    edit(routine: RoutineRef, change: { title?: string; schedule?: RoutineSchedule } & RoutineFields): Promise<Result<{ id: string; title: string }>>;
+    edit(routine: RoutineRef, patch: RoutinePatch): Promise<Result<void>>;
 }
 
 /** One file of a version in Output, by its place among the files of that version. */
 export interface ArtifactContents {
     artifact: ArtifactInfo;
-    version: { id: string; number: number };
+    version: ArtifactVersion;
     file: ArtifactFileInfo;
     /** Null for a file that is no text. */
     text: string | null;
     truncated: boolean;
 }
 
-/** `list` and `read` need `artifacts.read`, `publish` `artifacts.write`. */
+/** The project's Output. `list` and `read` need `artifacts.read`, `publish` needs `artifacts.write`. */
 export interface ProjectArtifacts {
     list(): Promise<Result<ArtifactSummary[]>>;
     /** The latest version and its first file unless `version` and `file` say otherwise. */
     read(artifact: ArtifactRef, options?: { version?: ArtifactVersionRef; file?: number }): Promise<Result<ArtifactContents>>;
     /**
-     * The files themselves, as `text` or as `base64` bytes, up to 2 MB together. The same `key` makes a new version of the
-     * same artifact, and the same `requestId` makes a retry land once.
+     * The files themselves, as `text` or as `bytes`, up to 2 MB together. The same `key` makes a new version of the same artifact.
+     * The same `requestId` makes a retry land once, which then answers `existing`.
      */
     publish(
-        files: ({ name: string; text: string } | { name: string; base64: string })[],
+        files: ({ name: string; text: string } | { name: string; bytes: Uint8Array })[],
         options?: {
             title?: string;
             kind?: 'report' | 'image' | 'build' | 'export' | 'recording' | 'page';
             key?: string;
             requestId?: string;
         }
-    ): Promise<Result<{ artifact: ArtifactInfo; version: { id: string; number: number }; existing: boolean }>>;
+    ): Promise<Result<{ artifact: ArtifactInfo; version: ArtifactVersion; existing: boolean }>>;
 }
 
 /**
- * The page in a browser node. `inspect` and `screenshot` need `browser.read`, the rest `browser.control`, which drives a page,
- * answers which node it drove and reads nothing of it.
+ * The page in a browser node. `inspect` and `screenshot` need `browser.read`, the rest `browser.control`, which drives a page and
+ * reads nothing of it.
  */
 export interface ProjectBrowser {
     inspect(node: NodeRef): Promise<Result<BrowserState>>;
-    navigate(node: NodeRef, url: string): Promise<Result<{ node: NodeRef }>>;
-    back(node: NodeRef): Promise<Result<{ node: NodeRef }>>;
-    forward(node: NodeRef): Promise<Result<{ node: NodeRef }>>;
-    reload(node: NodeRef, options?: { hard?: boolean }): Promise<Result<{ node: NodeRef }>>;
+    navigate(node: NodeRef, url: string): Promise<Result<void>>;
+    back(node: NodeRef): Promise<Result<void>>;
+    forward(node: NodeRef): Promise<Result<void>>;
+    /** `hard` loads it past the cache. */
+    reload(node: NodeRef, options?: { hard?: boolean }): Promise<Result<void>>;
     /** Ends a load that still runs, with the page as far as it got. */
-    stop(node: NodeRef): Promise<Result<{ node: NodeRef }>>;
-    /** `png` is the picture of the page, or null when nobody has the page open. */
-    screenshot(node: NodeRef): Promise<Result<BrowserState & { png: Uint8Array | null }>>;
+    stop(node: NodeRef): Promise<Result<void>>;
+    /** The picture of the page as a PNG, or null when nobody has the page open. */
+    screenshot(node: NodeRef): Promise<Result<Uint8Array | null>>;
 }
 
 /** A permission of an app on a device. */
@@ -916,38 +978,41 @@ export interface ProjectDevices {
     /** Every device of the machine, also one no node shows. */
     list(): Promise<Result<(DeviceInfo & { id: string; state: 'booted' | 'shutdown' | 'transitioning' })[]>>;
     inspect(node: NodeRef): Promise<Result<DeviceState>>;
-    /** `png` is the picture of the screen, `width` and `height` its pixels. */
-    screenshot(node: NodeRef): Promise<Result<{ node: NodeRef; png: Uint8Array; width: number; height: number }>>;
-    /** A pixel of the last shot, counted from its top-left corner. */
-    tap(node: NodeRef, at: { x: number; y: number }): Promise<Result<{ node: NodeRef }>>;
-    /** Films the screen for 1 to 60 seconds and answers once it is done. A video over 32 MB answers `limit`. */
-    record(node: NodeRef, seconds: number): Promise<Result<{ node: NodeRef; mp4: Uint8Array }>>;
+    /** The picture of the screen as a PNG, and its size in the pixels `tap` and `swipe` count in. */
+    screenshot(node: NodeRef): Promise<Result<{ png: Uint8Array; width: number; height: number }>>;
+    /** Films the screen for 1 to 60 seconds and answers the MP4 once it is done. A video over 32 MB answers `limit`. */
+    record(node: NodeRef, seconds: number): Promise<Result<Uint8Array>>;
     /** Boots a simulator or an emulator. `ready` is false when it was still starting after two minutes. A phone answers `refused`. */
-    start(node: NodeRef): Promise<Result<{ node: NodeRef; state: 'booted' | 'shutdown' | 'transitioning'; ready: boolean }>>;
+    start(node: NodeRef): Promise<Result<{ state: 'booted' | 'shutdown' | 'transitioning'; ready: boolean }>>;
+    /** A pixel of the last shot, counted from its left top corner. */
+    tap(node: NodeRef, at: { x: number; y: number }): Promise<Result<void>>;
     /** From one pixel of the last shot to another, in `ms` milliseconds from 50 to 5000, 300 without it. */
-    swipe(node: NodeRef, from: { x: number; y: number }, to: { x: number; y: number }, options?: { ms?: number }): Promise<Result<{ node: NodeRef }>>;
+    swipe(node: NodeRef, from: { x: number; y: number }, to: { x: number; y: number }, options?: { ms?: number }): Promise<Result<void>>;
     /** One of the `buttons` `inspect` answers. */
-    button(node: NodeRef, button: string): Promise<Result<{ node: NodeRef }>>;
+    button(node: NodeRef, button: string): Promise<Result<void>>;
     /** Types into what has the focus, at most 2000 characters. A newline is Return. */
-    type(node: NodeRef, text: string): Promise<Result<{ node: NodeRef }>>;
-    set(node: NodeRef, settings: DeviceSettings): Promise<Result<{ node: NodeRef }>>;
+    type(node: NodeRef, text: string): Promise<Result<void>>;
+    set(node: NodeRef, settings: DeviceSettings): Promise<Result<void>>;
     /** Opens a link or an app scheme. */
-    open(node: NodeRef, url: string): Promise<Result<{ node: NodeRef }>>;
+    open(node: NodeRef, url: string): Promise<Result<void>>;
     /** One permission of an app, or all of them without `permission`. */
-    permission(node: NodeRef, app: string, decision: 'grant' | 'revoke' | 'reset', permission?: DevicePermission): Promise<Result<{ node: NodeRef }>>;
+    permission(node: NodeRef, app: string, decision: 'grant' | 'revoke' | 'reset', permission?: DevicePermission): Promise<Result<void>>;
     /** A push to an app on a simulator, with `text` as its alert. */
-    push(node: NodeRef, app: string, text: string): Promise<Result<{ node: NodeRef }>>;
-    /** Enrolls Face ID or a fingerprint, or answers a check. `sensor` is the one of the platform without it: a face on iOS, a finger on Android. */
-    biometric(node: NodeRef, event: 'enroll' | 'unenroll' | 'match' | 'nomatch', options?: { sensor?: 'face' | 'finger' }): Promise<Result<{ node: NodeRef }>>;
+    push(node: NodeRef, app: string, text: string): Promise<Result<void>>;
+    /**
+     * Enrolls Face ID or a fingerprint, or answers a check. `sensor` is the one of the platform without it: a face on iOS, a finger
+     * on Android.
+     */
+    biometric(node: NodeRef, event: 'enroll' | 'unenroll' | 'match' | 'nomatch', options?: { sensor?: 'face' | 'finger' }): Promise<Result<void>>;
     /** Puts text on the clipboard of the device. No call reads it, since it may hold what the person copied. */
-    setClipboard(node: NodeRef, text: string): Promise<Result<{ node: NodeRef }>>;
+    setClipboard(node: NodeRef, text: string): Promise<Result<void>>;
     /** Installs an app from the project, such as an `.app` folder or an `.apk`, held to it as `files.readBytes` is. */
-    install(node: NodeRef, path: string): Promise<Result<{ node: NodeRef }>>;
+    install(node: NodeRef, path: string): Promise<Result<void>>;
     /** Adds up to 20 pictures and videos of the project to the photos of the device, held to it as `files.readBytes` is. */
-    media(node: NodeRef, paths: string[]): Promise<Result<{ node: NodeRef }>>;
+    media(node: NodeRef, paths: string[]): Promise<Result<void>>;
     /** `app` is a bundle id on iOS or a package name on Android, here and in every call that takes one. */
-    launch(node: NodeRef, app: string): Promise<Result<{ node: NodeRef }>>;
-    terminate(node: NodeRef, app: string): Promise<Result<{ node: NodeRef }>>;
+    launch(node: NodeRef, app: string): Promise<Result<void>>;
+    terminate(node: NodeRef, app: string): Promise<Result<void>>;
 }
 
 export interface OpenTerminal {
@@ -1014,7 +1079,7 @@ export interface DatabaseTable {
 
 /** Needs `database.read`. Every call runs on a read-only session, on the connections the person lets agents use. */
 export interface ProjectDatabase {
-    connections(): Promise<Result<{ id: string; name: string }[]>>;
+    connections(): Promise<Result<(DatabaseConnectionRef & { name: string })[]>>;
     tables(connection: DatabaseConnectionRef, options?: { schema?: string }): Promise<Result<DatabaseTables>>;
     /** A table or a view, in `schema` or in the database the connection names. */
     describe(connection: DatabaseConnectionRef, table: string, options?: { schema?: string }): Promise<Result<DatabaseTable>>;
@@ -1072,7 +1137,7 @@ export interface UsageSummary {
     sessions: number;
     /** The most used first. */
     models: { provider: string; model: string; tokens: number; costUsd: number | null }[];
-    /** The share of the project, or null when nothing was used in it. */
+    /** The share of the project, or null when nothing was used in it. Its `costUsd` leaves out a model without a known price. */
     project: { tokens: number; costUsd: number } | null;
 }
 
@@ -1218,7 +1283,10 @@ export interface ExtensionNode<Data = Json> extends NodeRef {
 export interface NodePlace {
     /** Right of the first of these. */
     near?: NodeRef[];
-    /** The canvas it goes on. Without one it is the canvas of `near`, or else the canvas in front in `client/` and the project's first canvas in `server/`. */
+    /**
+     * The canvas it goes on. Without one it is the canvas of `near`, or else the canvas in front in `client/` and the project's first
+     * canvas in `server/`.
+     */
     view?: ViewRef;
 }
 
@@ -1229,6 +1297,8 @@ export interface NodePatch<Data = Json> {
     y?: number;
     width?: number;
     height?: number;
+    /** Null takes the color off. A note takes its paper from it. A node of an extension draws its own look, so it answers `refused`. */
+    color?: NodeColor | null;
     /**
      * Takes the place of what a node of this extension's own held, as the setter of `useNodeData` does. More than 256 KB as
      * JSON answers `limit`, since it lands in the project file a team commits. Any other node answers `refused`.
@@ -1250,7 +1320,8 @@ export interface CanvasText extends TextRef {
     /** The point it starts at: its left top corner. */
     x: number;
     y: number;
-    viewId: string;
+    /** The canvas it stands on. */
+    view: ViewRef;
 }
 
 /** What `canvas.updateText` changes; what it leaves out stays. */
@@ -1290,36 +1361,39 @@ export interface ProjectCanvas {
     createText(text: string, options?: NodePlace): Promise<Result<TextRef>>;
     /** Changes the words, the place and the color of a loose text. Its place goes to the grid, and a group it lands in takes it in. */
     updateText(text: TextRef, patch: TextPatch): Promise<Result<void>>;
-    /** Null takes the color off. A note takes its paper from it. A node of an extension draws its own look, so it answers `refused`. */
-    setColor(node: NodeRef, color: NodeColor | null): Promise<Result<void>>;
     /**
      * A copy a step down and to the right. The copy of a group is an empty frame. A chat, a terminal, a design and a node of an
      * extension answer `refused`: `agents.start`, `terminals.open` and `createNode` make a new one.
      */
     duplicate(node: NodeRef): Promise<Result<NodeRef>>;
     /**
-     * Moves nodes and texts of one canvas, at most 100 at a time, to another, with all the groups among them hold, keeping every id and session. A line
-     * to what stays behind is cut, so a move that cuts one answers `refused` until you pass `dropLines`. So does one a person has
-     * to make themselves, since it would change who sees the nodes.
+     * Moves nodes and texts of one canvas, at most 100 at a time, to another, with all the groups among them hold, keeping every id
+     * and session. Items on different canvases answer `refused`, as `arrange` does. A line to what stays behind is cut, so a move that cuts one answers `refused` until you pass `dropLines`. So does
+     * one a person has to make themselves, since it would change who sees the nodes.
      */
     moveToView(items: (NodeRef | TextRef)[], view: ViewRef, options?: { dropLines?: boolean }): Promise<Result<void>>;
     /**
-     * Lines up nodes of one canvas, from the left top of the box they stand in. That canvas is the one the first node is on, in
-     * front or not; a node on another canvas stays where it is. With none of them on a canvas it answers `not-found`. A group
-     * takes along what it holds, so a group named with a node inside it answers `refused`. So does
-     * a canvas on screen whose nodes the person locked in place, here and for a place in `updateText`.
+     * Lines up nodes of one canvas, in front or not, from the left top of the box they stand in. All of them move or none: nodes on
+     * different canvases answer `refused`, and one that is gone `not-found`. A group takes along what it holds, so a group named
+     * with a node inside it answers `refused`. So does a canvas on screen whose nodes the person locked in place, here and for a
+     * place in `updateText`.
      */
     arrange(nodes: NodeRef[], layout: 'row' | 'column' | 'grid'): Promise<Result<void>>;
-    /** A frame around nodes of one canvas, picked as `arrange` picks it. */
+    /** A group around nodes of one canvas, which it answers. Nodes on different canvases answer `refused`, as `arrange` does. */
     group(nodes: NodeRef[]): Promise<Result<NodeRef>>;
+    /** Draws a line between two nodes of one canvas, along which an agent at either end reads the other. */
     link(from: NodeRef, to: NodeRef): Promise<Result<void>>;
+    /** Takes away the line between two nodes, whichever way it runs. */
     unlink(from: NodeRef, to: NodeRef): Promise<Result<void>>;
 }
 
 /** A color of a drawing or a diagram by its name, so it follows the theme. `ink` is the color of text. */
 export type DrawingColor = 'ink' | 'muted' | 'accent' | 'red' | 'orange' | 'yellow' | 'green' | 'blue' | 'purple' | 'pink';
 
-/** Where an element of a drawing stands and how it looks, for every kind. Coordinates are pixels at 100% zoom, y down. */
+/**
+ * Where an element of a drawing stands and how it looks, for every kind. Coordinates are pixels at 100% zoom, y down. The names are
+ * those of the drawing file in the project, so `w` and `h` are its width and height.
+ */
 export interface DrawingElementLook {
     /** The left top corner of its box. */
     x: number;
@@ -1457,9 +1531,10 @@ export interface ProjectDiagrams {
     /** Needs `context.read`. A diagram nobody wrote yet is at `rev` 0 and empty. */
     read(view: ViewRef): Promise<Result<Diagram>>;
     /**
-     * Needs `canvas.write`. Replaces the whole diagram, so pass on every `pos` you read. It answers `conflict` when the diagram
-     * moved on after `rev`, `limit` for more than 100 nodes, 120 edges or 2 MB as JSON, and `refused` for an id that is there
-     * twice or an edge or a group that names a node the diagram has not.
+     * Needs `canvas.write`. Replaces the whole diagram, where `drawings.edit` changes single elements, since an edge has no id to
+     * change it by. So pass on every `pos` you read. It answers `conflict` when the diagram moved on after `rev`, `limit` for more
+     * than 100 nodes, 120 edges or 2 MB as JSON, and `refused` for an id that is there twice or an edge or a group that names a node
+     * the diagram has not.
      */
     write(view: ViewRef, diagram: Diagram): Promise<Result<{ rev: number }>>;
 }
