@@ -1,0 +1,85 @@
+diff --git a/lib/index.mjs b/lib/index.mjs
+index 548b317..6fc8630 100644
+--- a/lib/index.mjs
++++ b/lib/index.mjs
+@@ -16488,7 +16488,8 @@ var SCTP = class _SCTP {
+     this.mtu = options.mtu ?? DEFAULT_SCTP_MTU;
+     validateSctpMtu(this.mtu);
+     this.maxPayloadSize = maxPayloadSizeForMtu(this.mtu);
+-    this.cwnd = 3 * this.maxPayloadSize;
++    // Ruimte: ten chunks at the start, as RFC 6928 has for TCP and Chromium for its own SCTP, so a short reply does not wait for round trips.
++    this.cwnd = 10 * this.maxPayloadSize;
+     this.localPort = this.port;
+     this.transport.onData = (buf) => {
+       this.handleData(buf);
+@@ -17055,13 +17056,15 @@ var SCTP = class _SCTP {
+           this.partialBytesAcked += doneBytes;
+           if (this.partialBytesAcked >= this.cwnd) {
+             this.partialBytesAcked -= this.cwnd;
+-            this.cwnd += this.maxPayloadSize;
++            // Ruimte: four chunks per window acked instead of one, so a window cut on a lossy link is back within a second.
++            this.cwnd += 4 * this.maxPayloadSize;
+           }
+         }
+       }
+       if (loss) {
++        // Ruimte: back off to 70% instead of half, as CUBIC does, since one lost Wi-Fi frame halved a stream that had room.
+         this.ssthresh = Math.max(
+-          Math.floor(this.cwnd / 2),
++          Math.floor(this.cwnd * 0.7),
+           4 * this.maxPayloadSize
+         );
+         this.cwnd = this.ssthresh;
+@@ -17268,7 +17271,8 @@ var SCTP = class _SCTP {
+         this.timer3Start();
+       }
+     }
+-    const burstSize = this.fastRecoveryExit != void 0 ? 2 * this.maxPayloadSize : 4 * this.maxPayloadSize;
++    // Ruimte: a burst as large as the starting window, or that window is never used at once.
++    const burstSize = this.fastRecoveryExit != void 0 ? 2 * this.maxPayloadSize : 10 * this.maxPayloadSize;
+     const cwnd = Math.min(this.flightSize + burstSize, this.cwnd);
+     let abandoned = false;
+     let retransmitEarliest = true;
+diff --git a/lib/sctp/src/sctp.js b/lib/sctp/src/sctp.js
+index 5728502..5c09e63 100644
+--- a/lib/sctp/src/sctp.js
++++ b/lib/sctp/src/sctp.js
+@@ -794,7 +794,8 @@ class SCTP {
+         this.mtu = options.mtu ?? exports.DEFAULT_SCTP_MTU;
+         validateSctpMtu(this.mtu);
+         this.maxPayloadSize = maxPayloadSizeForMtu(this.mtu);
+-        this.cwnd = 3 * this.maxPayloadSize;
++        // Ruimte: ten chunks at the start, as RFC 6928 has for TCP and Chromium for its own SCTP, so a short reply does not wait for round trips.
++        this.cwnd = 10 * this.maxPayloadSize;
+         this.localPort = this.port;
+         this.transport.onData = (buf) => {
+             this.handleData(buf);
+@@ -1443,12 +1444,14 @@ class SCTP {
+                     this.partialBytesAcked += doneBytes;
+                     if (this.partialBytesAcked >= this.cwnd) {
+                         this.partialBytesAcked -= this.cwnd;
+-                        this.cwnd += this.maxPayloadSize;
++                        // Ruimte: four chunks per window acked instead of one, so a window cut on a lossy link is back within a second.
++                        this.cwnd += 4 * this.maxPayloadSize;
+                     }
+                 }
+             }
+             if (loss) {
+-                this.ssthresh = Math.max(Math.floor(this.cwnd / 2), 4 * this.maxPayloadSize);
++                // Ruimte: back off to 70% instead of half, as CUBIC does, since one lost Wi-Fi frame halved a stream that had room.
++                this.ssthresh = Math.max(Math.floor(this.cwnd * 0.7), 4 * this.maxPayloadSize);
+                 this.cwnd = this.ssthresh;
+                 this.partialBytesAcked = 0;
+                 this.fastRecoveryExit = this.sentQueue.last().tsn;
+@@ -1625,9 +1628,10 @@ class SCTP {
+                 this.timer3Start();
+             }
+         }
++        // Ruimte: a burst as large as the starting window, or that window is never used at once.
+         const burstSize = this.fastRecoveryExit != undefined
+             ? 2 * this.maxPayloadSize
+-            : 4 * this.maxPayloadSize;
++            : 10 * this.maxPayloadSize;
+         const cwnd = Math.min(this.flightSize + burstSize, this.cwnd);
+         // Set when expired data is abandoned here, so the FORWARD-TSN goes out.
+         let abandoned = false;

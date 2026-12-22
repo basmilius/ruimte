@@ -576,6 +576,9 @@
   "trustedDependencies": [
     "electron",
   ],
+  "patchedDependencies": {
+    "werift@0.27.0": "patches/werift@0.27.0.patch",
+  },
   "catalog": {
     "@adecore/agent-contracts": "0.87.1",
     "@adecore/agents": "0.87.1",
