@@ -52,6 +52,13 @@ final class PortFixtureTests: XCTestCase {
         }
     }
 
+    func testACommandHidesNothingTheDesktopShows() throws {
+        for entry in try cases("visibleText") {
+            let text = try string(entry, "text")
+            XCTAssertEqual(VisibleText.of(text), try string(entry, "visible"), text.debugDescription)
+        }
+    }
+
     func testALaunchRunsWhereTheDesktopSaysItDoes() throws {
         let all = try cases("launchCwd")
         XCTAssertGreaterThan(all.count, 100)

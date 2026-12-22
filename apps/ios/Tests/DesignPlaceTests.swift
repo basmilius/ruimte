@@ -45,6 +45,16 @@ final class DesignPlaceTests: XCTestCase {
         XCTAssertEqual(DesignFiles.freeFolder([view], name: "Site", onDisk: ["site-2"]), "site-3")
     }
 
+    func testADesignAndItsChatsRunOnTheAccountPicked() {
+        XCTAssertNil(DesignFiles.view(agent: "claude", name: "Design", path: "design")["node"]?["account"])
+        XCTAssertEqual(
+            DesignFiles.view(agent: "claude", name: "Design", path: "design", account: "work")["node"]?["account"],
+            .string("work"))
+        XCTAssertEqual(
+            DesignFiles.chat(agent: ("claude", "Claude Code"), count: 0, account: "work")["node"],
+            .object(["provider": .string("claude"), "providerFixed": .bool(true), "account": .string("work")]))
+    }
+
     func testANewChatGoesAfterTheLaterChatsOfANodeOnItsCanvas() throws {
         let node = view.setting("title", .string("Board")).setting("chats", .array([]))
         let document: JSONValue = .object([

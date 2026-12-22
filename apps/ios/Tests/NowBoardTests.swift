@@ -54,6 +54,29 @@ final class NowBoardTests: XCTestCase {
         XCTAssertEqual(board.needsYou.first?.projectName, "Recept Maker")
     }
 
+    func testTheBadgeLeavesOutAFinishedAgentNoProjectLists() throws {
+        let machine = NowMachineInput(
+            machineID: "mac", machineName: "MacBook Pro",
+            projects: [
+                project(
+                    "app", name: "App", opened: 1,
+                    views: [
+                        view("done", kind: "chat"),
+                        view("canvas", kind: "canvas", nodes: [node("node", kind: "chat", title: "Node")]),
+                        view("later", kind: "chat"),
+                    ])
+            ],
+            attention: NowAttention(
+                statuses: ["routine": .needsYou, "later": .needsYou, "hidden": .idle],
+                unseen: ["done", "node", "hidden"]),
+            snoozes: ["later": Date(timeIntervalSince1970: 1)])
+        let keys = NowBoard.attentionKeys([machine], entries: NowBoard.entries([machine]))
+        let expected = try ["done", "node", "routine"].map {
+            try PushReplayLedger.nodeKey(machineID: "mac", nodeID: $0)
+        }
+        XCTAssertEqual(keys, Set(expected))
+    }
+
     @MainActor func testAParentWaitsThroughItsChildOnlyWhileTheChildIsNotOnNowItself() {
         let projects = [
             project(

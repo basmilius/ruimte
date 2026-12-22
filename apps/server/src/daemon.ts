@@ -2,6 +2,7 @@ import { greetingLines } from './cli/greeting.ts';
 import type { ServerConfig } from './config.ts';
 import { guardWeriftTurn } from './pulsar/turn-guard.ts';
 import { armShutdownDeadline } from './shutdown-deadline.ts';
+import { daemonState } from './telemetry/daemon-state.ts';
 import { noteMoment, noteShutdown, reportFatal, type Launcher } from './telemetry/reporter.ts';
 import { COMPILED as compiled, VERSION } from './version.ts';
 import { wireDaemon } from './wire-daemon.ts';
@@ -20,7 +21,13 @@ export async function startDaemon(config: ServerConfig, launcher: Launcher = 'st
     guardWeriftTurn(process, console, (code, error) => void reportFatal(error).finally(() => process.exit(code)));
 
     const wired = await wireDaemon({ runtime, launcher, seams: productionSeams(runtime), shutdown: (reason) => shutdown(reason) });
-    const { agents, network } = wired.bundles;
+    const { agents, git, network } = wired.bundles;
+
+    daemonState.provide(() => ({
+        sessions: agents.sessions.list().length,
+        chats: agents.chats.list().length,
+        gitWatches: git.statuses.watched
+    }));
 
     let shuttingDown = false;
     async function shutdown(reason: string): Promise<void> {

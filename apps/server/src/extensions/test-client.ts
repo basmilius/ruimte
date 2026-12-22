@@ -28,6 +28,7 @@ import {
 import { contextSelection } from '@ruimte/contracts/extension-context';
 import { NODE_ACCENT_COLORS } from '@ruimte/contracts/node-accents';
 import type * as PublicClient from '../../../../packages/extension/client';
+import type * as PublicTesting from '../../../../packages/extension/testing';
 import { callHandler, MissingHandler } from './server-api.ts';
 import { NEW_NODE, Refused, wire, type Entry, type TestHost } from './test-host.ts';
 import { formatModule, nodeContextOf, react } from './test-react.ts';
@@ -47,6 +48,28 @@ function assertLazy(surface: Lazy, what: string): void {
     if (problem !== null) {
         throw new TypeError(problem);
     }
+}
+
+/* Gives the toast of a `host.busy` its end, unless it has one: only the first counts, as in Ruimte. */
+function settleToast(host: TestHost, handle: PublicClient.BusyToast, end: Partial<PublicTesting.TestToast>): void {
+    const toast = host.toastOf.get(handle);
+
+    if (toast?.state === 'busy') {
+        Object.assign(toast, end);
+    }
+}
+
+function busyToast(host: TestHost, title: string): PublicClient.BusyToast {
+    const toast: PublicTesting.TestToast = { title, state: 'busy', text: null, announced: false, reveal: false };
+    const handle: PublicClient.BusyToast = {
+        done: (text) => settleToast(host, handle, { state: 'done', text }),
+        fail: (text) => settleToast(host, handle, { state: 'failed', text })
+    };
+
+    host.toasts.push(toast);
+    host.toastOf.set(handle, toast);
+
+    return handle;
 }
 
 /*
@@ -795,15 +818,25 @@ export function clientApi(host: TestHost) {
             return value;
         },
         host: {
-            async busy<Value>(work: { title: string; nodes?: NodeRef[] }, run: (signal: AbortSignal) => Value | Promise<Value>): Promise<Value> {
+            async busy<Value>(
+                work: { title: string; nodes?: NodeRef[]; toast?: boolean },
+                run: (signal: AbortSignal, toast?: PublicClient.BusyToast) => Value | Promise<Value>
+            ): Promise<Value> {
                 const tracked = { actionId: null, nodeIds: (work.nodes ?? []).map((node) => node.id) };
+                const toast = work.toast === true ? busyToast(host, work.title) : null;
 
                 host.runs.push(tracked);
                 host.changed();
 
                 try {
-                    return await run(new AbortController().signal);
+                    const { signal } = new AbortController();
+
+                    return await (toast === null ? run(signal) : run(signal, toast));
                 } finally {
+                    if (toast !== null) {
+                        settleToast(host, toast, { state: 'closed' });
+                    }
+
                     host.runs.splice(host.runs.indexOf(tracked), 1);
                     host.changed();
                 }
@@ -812,8 +845,8 @@ export function clientApi(host: TestHost) {
                 host.notifications.push({ text, tone: options?.tone ?? 'neutral', ...(options?.action === undefined ? {} : { action: options.action.title }) });
             },
             pickFolder: async (initial?: string) => host.ask('folder', initial ?? '', host.answers.pickFolder ?? null),
-            saveFile: (file: { name: string; bytes: Uint8Array; mime: string }) => {
-                assertShape(saveFileProblem(file));
+            saveFile: (file: { name: string; bytes: Uint8Array; mime: string; announce?: PublicClient.BusyToast }) => {
+                assertShape(saveFileProblem(file, (toast) => host.toastOf.has(toast as PublicClient.BusyToast)));
 
                 return host.settle('host.saveFile', [file], () => {
                     if (file.bytes.length > EXTENSION_FILE_MAX_BYTES) {
@@ -836,6 +869,12 @@ export function clientApi(host: TestHost) {
 
                     if (path !== null) {
                         host.saved.push({ name: file.name, mime: file.mime, bytes, path });
+
+                        if (file.announce !== undefined) {
+                            // In English whatever the language of the test, since the words are Ruimte's own.
+                            const name = path.slice(Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\')) + 1);
+                            settleToast(host, file.announce, { state: 'done', text: `Saved ${name}`, announced: true, reveal: true });
+                        }
                     }
 
                     return path;

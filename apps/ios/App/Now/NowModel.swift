@@ -18,6 +18,9 @@ final class NowModel {
     @ObservationIgnored private lazy var entriesMemo = ObservedMemo { [unowned self] in
         NowBoard.entries(inputsMemo.value)
     }
+    @ObservationIgnored private lazy var attentionKeysMemo = ObservedMemo { [unowned self] in
+        NowBoard.attentionKeys(inputsMemo.value, entries: entriesMemo.value)
+    }
     @ObservationIgnored private lazy var activityMemo = ObservedMemo { [unowned self] in buildActivity() }
 
     func reconcile(runtime: AppRuntime) {
@@ -155,6 +158,7 @@ final class NowModel {
     }
 
     var entries: [ProjectViewEntry] { entriesMemo.value }
+    var attentionKeys: Set<String> { attentionKeysMemo.value }
     /// Whether any machine answered yet, which tells an empty Now from one still connecting.
     var loaded: Bool { feeds.values.contains(where: \.loaded) }
 

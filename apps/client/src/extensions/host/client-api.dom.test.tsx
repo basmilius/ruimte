@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, test } from 'bun:test';
+import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { ThemeScope } from '@adecore/ui';
 import { BYTES_CHUNK_MAX, EXTENSION_FILE_MAX_BYTES, type ExtensionManifest, type ProjectSummary } from '@ruimte/contracts';
 import type { PrintDocumentRequest, PrintDocumentResult, RenderDocumentRequest, RenderDocumentResult } from '@ruimte/desktop-bridge';
@@ -858,6 +858,174 @@ function joined(pieces: readonly Uint8Array[]): Uint8Array {
 
     return whole;
 }
+
+describe('the toast of busy work', () => {
+    const FILE = { name: 'report.pdf', bytes: new Uint8Array([1]), mime: 'application/pdf' };
+    const shown = () => useToasts.getState().toasts.map(({ kind, title, action }) => ({ kind, title, action: action?.label ?? null }));
+    const settled = (): Promise<void> => new Promise((resolve) => queueMicrotask(resolve));
+
+    beforeEach(() => {
+        useToasts.setState({ toasts: [] });
+    });
+
+    /* A save whose shell shows the file, and what it was asked to show. */
+    function savingShell(platform: string, found = true): { asked: string[] } {
+        const asked: string[] = [];
+
+        installDesktop({
+            platform,
+            saveFileStream: {
+                ...fakeSaveStream().bridge,
+                reveal: async (path) => {
+                    asked.push(path);
+
+                    return found;
+                }
+            }
+        });
+
+        return { asked };
+    }
+
+    async function saveAnnounced(api: ReturnType<typeof clientApiFor>): Promise<void> {
+        await api.host.busy({ title: 'Exporting…', toast: true }, async (_signal, toast) => {
+            expect(shown()).toEqual([{ kind: 'progress', title: 'Exporting…', action: null }]);
+            await api.host.saveFile({ ...FILE, announce: toast });
+        });
+    }
+
+    test.each([
+        ['darwin', 'Show in Finder'],
+        ['win32', 'Show in Explorer'],
+        ['linux', 'Show in Files']
+    ])('ends as one toast that shows the saved file, on %s', async (platform, label) => {
+        const { asked } = savingShell(platform);
+        const { api } = loaded();
+
+        await saveAnnounced(api);
+
+        expect(shown()).toEqual([{ kind: 'success', title: 'Saved report.pdf', action: label }]);
+
+        useToasts.getState().toasts[0]?.action?.run();
+        useToasts.getState().toasts[0]?.action?.run();
+
+        expect(asked).toEqual(['/Users/someone/Desktop/report.pdf', '/Users/someone/Desktop/report.pdf']);
+    });
+
+    test('says so when the file is gone by the time the person asks for it', async () => {
+        savingShell('darwin', false);
+        const { api } = loaded();
+
+        await saveAnnounced(api);
+        useToasts.getState().toasts[0]?.action?.run();
+        await until(() => shown().length === 2);
+
+        expect(shown()[1]).toEqual({ kind: 'error', title: 'Could not show the file', action: null });
+    });
+
+    test('has no button on a shell from before it could show one', async () => {
+        const { api } = loaded();
+
+        installDesktop({ saveFileStream: fakeSaveStream().bridge });
+        await saveAnnounced(api);
+
+        expect(shown()).toEqual([{ kind: 'success', title: 'Saved report.pdf', action: null }]);
+    });
+
+    test('says how it ended also when the person closed the progress', async () => {
+        const { api } = loaded();
+
+        await api.host.busy({ title: 'Exporting…', toast: true }, (_signal, toast) => {
+            useToasts.getState().dismiss(useToasts.getState().toasts[0]!.id);
+            expect(shown()).toEqual([]);
+            toast?.fail('The export failed');
+        });
+
+        expect(shown()).toEqual([{ kind: 'error', title: 'The export failed', action: null }]);
+    });
+
+    test('brings back no outcome the person closed when the work ends', async () => {
+        const { api } = loaded();
+
+        await api.host.busy({ title: 'Exporting…', toast: true }, (_signal, toast) => {
+            toast?.done('Exported');
+            useToasts.getState().dismiss(useToasts.getState().toasts[0]!.id);
+        });
+
+        expect(shown()).toEqual([]);
+    });
+
+    test('goes with an extension that is turned off meanwhile, which then says nothing more', async () => {
+        const { api } = loaded();
+        const work = Promise.withResolvers<void>();
+
+        const busy = api.host.busy({ title: 'Exporting…', toast: true }, async (_signal, toast) => {
+            await work.promise;
+            toast?.done('Exported');
+        });
+        await settled();
+        expect(shown()).toHaveLength(1);
+
+        forgetExtension('acme.probe');
+        expect(shown()).toEqual([]);
+
+        work.resolve();
+        await busy;
+        expect(shown()).toEqual([]);
+    });
+
+    test('says nothing of a save whose extension went while the shell gave the file its name', async () => {
+        const { api } = loaded();
+        const stream = fakeSaveStream();
+
+        installDesktop({
+            saveFileStream: {
+                ...stream.bridge,
+                end: async () => {
+                    forgetExtension('acme.probe');
+
+                    return stream.bridge.end();
+                }
+            }
+        });
+
+        await saveAnnounced(api);
+
+        expect(stream.ended).toBe(true);
+        expect(stream.aborted).toBe(false);
+        expect(shown()).toEqual([]);
+    });
+
+    test('keeps a save that was announced, with its button, after the extension went', async () => {
+        const { asked } = savingShell('darwin');
+        const { api } = loaded();
+
+        await saveAnnounced(api);
+        forgetExtension('acme.probe');
+
+        expect(shown()).toEqual([{ kind: 'success', title: 'Saved report.pdf', action: 'Show in Finder' }]);
+
+        useToasts.getState().toasts[0]?.action?.run();
+        expect(asked).toEqual(['/Users/someone/Desktop/report.pdf']);
+    });
+
+    test('throws for a toast that another load was given, before any dialog', async () => {
+        const stream = fakeSaveStream();
+        const { api: earlier } = loaded();
+        let toast: Parameters<typeof earlier.host.saveFile>[0]['announce'];
+
+        installDesktop({ saveFileStream: stream.bridge });
+        await earlier.host.busy({ title: 'Exporting…', toast: true }, (_signal, given) => {
+            toast = given;
+        });
+        expect(toast).toBeDefined();
+
+        const { api } = loaded();
+
+        expect(() => api.host.saveFile({ ...FILE, announce: toast })).toThrow(TypeError);
+        expect(stream.begun).toEqual([]);
+    });
+});
 
 describe('saving and picking a file on this computer', () => {
     const MIB = 1024 * 1024;

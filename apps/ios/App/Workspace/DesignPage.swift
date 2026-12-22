@@ -18,7 +18,20 @@ struct DesignPage: View {
     @State private var picked: String?
     @State private var ready: String?
     @State private var problem: String?
-    @State private var agents: [(kind: String, name: String)] = []
+    @State private var catalog: NewChatModel
+    @State private var accountFor: String?
+    @State private var addingChat = false
+
+    init(workspace: MobileWorkspace, design: DesignPlace, title: String) {
+        self.workspace = workspace
+        self.design = design
+        self.title = title
+        _catalog = State(initialValue: NewChatModel(client: workspace.client, machineID: workspace.session.machine.id))
+    }
+
+    private var agents: [(kind: String, name: String)] {
+        AgentCatalog.installedChats(catalog.providers ?? []).map { ($0.kind, $0.name) }
+    }
 
     private var chat: DesignPlace.Chat { design.activeChat(picked: picked) }
 
@@ -49,11 +62,16 @@ struct DesignPage: View {
             }
         }
         .task(id: "\(workspace.session.generation):\(chat.id)") { await prepare() }
-        .task(id: workspace.session.generation) {
-            guard workspace.session.connected, let providers = try? await AgentCatalog.load(workspace.client) else {
-                return
+        .task {
+            await RemotePageLifecycle.run(client: workspace.client, events: [.accountsChanged], load: catalog.load)
+        }
+        .mobileSheet(isPresented: $accountFor.isPresent()) {
+            if let kind = accountFor, let agent = agents.first(where: { $0.kind == kind }) {
+                NewChatAccountSheet(
+                    model: catalog, provider: kind, project: workspace.document,
+                    connected: workspace.session.connected, starting: addingChat,
+                    start: { Task { await addChat(agent) } }, close: { accountFor = nil })
             }
-            agents = AgentCatalog.installedChats(providers).map { ($0.kind, $0.name) }
         }
     }
 
@@ -77,7 +95,13 @@ struct DesignPage: View {
             if !agents.isEmpty {
                 Menu {
                     ForEach(agents, id: \.kind) { agent in
-                        Button(agent.name) { Task { await addChat(agent) } }
+                        Button(agent.name) {
+                            if catalog.needsAccountChoice(provider: agent.kind, project: workspace.document) {
+                                accountFor = agent.kind
+                            } else {
+                                Task { await addChat(agent) }
+                            }
+                        }
                     }
                 } label: {
                     Label(String(localized: "New chat"), lucideIcon: "plus")
@@ -101,8 +125,23 @@ struct DesignPage: View {
         }
     }
 
+    /// A further chat on the account picked, else the one Automatic names; a known refusal adds none.
     private func addChat(_ agent: (kind: String, name: String)) async {
-        let entry = DesignFiles.chat(agent: agent, count: design.chats.count)
+        guard !addingChat else { return }
+        addingChat = true
+        defer { addingChat = false }
+        let account: String?
+        do {
+            account = try await catalog.prepare(provider: agent.kind, project: workspace.document)
+        } catch {
+            catalog.problem = error.localizedDescription
+            // Without the account sheet up, the page itself says why no chat came.
+            if accountFor == nil { problem = error.localizedDescription }
+            return
+        }
+        catalog.problem = nil
+        accountFor = nil
+        let entry = DesignFiles.chat(agent: agent, count: design.chats.count, account: account)
         await workspace.edit { DesignFiles.adding(entry, to: design, in: $0) }
         guard workspace.problem == nil else { return }
         AppUsage.count(.chatStarted)

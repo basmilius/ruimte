@@ -1,9 +1,10 @@
 import { blankQuoted, createDailyDedupe, createScrubber, type DedupeStore } from '@ruimte/telemetry';
+import type { GpuReport } from './gpu-crashes';
 import type { RendererMemoryReport } from './renderer-memory';
 
 /* What the shell reports besides an error nothing caught and a native crash. Every message is fixed text; a reason is scrubbed. */
 export type ShellProblem =
-    | { kind: 'process-gone'; process: string; reason: string; exitCode: number; memory?: RendererMemoryReport | null }
+    | { kind: 'process-gone'; process: string; reason: string; exitCode: number; memory?: RendererMemoryReport | null; gpu?: GpuReport }
     | { kind: 'daemon-start-failed'; reason: string; daemon?: DaemonStartupDiagnostics }
     | { kind: 'daemon-spawn-failed'; code: string }
     | { kind: 'daemon-gave-up'; ends: number }
@@ -31,8 +32,21 @@ interface ShellIdentity {
     readonly hostname: string;
 }
 
-const TAGS = ['process', 'platform', 'arch', 'electron', 'package', 'problem', 'exit_reason', 'step'];
-const EXTRAS = ['exit_code', 'reason', 'ends', 'signal', 'startup_output', 'memory_mb', 'peak_memory_mb', 'uptime_min', 'guests'];
+const TAGS = [
+    'process',
+    'platform',
+    'arch',
+    'electron',
+    'package',
+    'problem',
+    'exit_reason',
+    'step',
+    'gpu_vendor',
+    'gpu_device',
+    'gpu_driver',
+    'gpu_compositing'
+];
+const EXTRAS = ['exit_code', 'reason', 'ends', 'signal', 'startup_output', 'memory_mb', 'peak_memory_mb', 'uptime_min', 'guests', 'crashes'];
 
 interface ShellRuntime {
     readonly platform: NodeJS.Platform;
@@ -66,16 +80,31 @@ export function processTag(type: string): string {
     return type.toLowerCase().replace(/\s+/g, '-');
 }
 
+/* Whether Chromium fell back to software. Such a crash has its own fingerprint, or the daily dedupe drops it after an earlier one. */
+function leftGpu(gpu: GpuReport | undefined): boolean {
+    return gpu?.compositing !== undefined && !gpu.compositing.startsWith('enabled');
+}
+
+function gpuTags(gpu: GpuReport | undefined): Record<string, string> {
+    return {
+        ...(gpu?.vendor === undefined ? {} : { gpu_vendor: gpu.vendor }),
+        ...(gpu?.device === undefined ? {} : { gpu_device: gpu.device }),
+        ...(gpu?.driver === undefined ? {} : { gpu_driver: gpu.driver }),
+        ...(gpu?.compositing === undefined ? {} : { gpu_compositing: gpu.compositing })
+    };
+}
+
 export function problemEvent(problem: ShellProblem): ShellEvent {
     switch (problem.kind) {
         case 'process-gone':
             return {
                 message: `The ${problem.process} process is gone (${problem.reason})`,
                 level: 'fatal',
-                fingerprint: ['process-gone', problem.process, problem.reason],
-                tags: { problem: problem.kind, process: problem.process, exit_reason: problem.reason },
+                fingerprint: ['process-gone', problem.process, problem.reason, ...(leftGpu(problem.gpu) ? ['software'] : [])],
+                tags: { problem: problem.kind, process: problem.process, exit_reason: problem.reason, ...gpuTags(problem.gpu) },
                 extra: {
                     exit_code: problem.exitCode,
+                    ...(problem.gpu ? { crashes: problem.gpu.crashes } : {}),
                     ...(problem.memory
                         ? {
                               memory_mb: problem.memory.memoryMb,

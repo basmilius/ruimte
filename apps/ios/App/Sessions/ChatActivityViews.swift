@@ -86,7 +86,13 @@ struct ChatWorkingRow: View {
             }
             ChatLiveLabel(text: presentation.activityLabel, active: presentation.isAnimating)
             if presentation.isAnimating, let startedAt {
-                ChatElapsed(startedAt: startedAt, clock: true).accessibilityHidden(true)
+                ChatElapsed(startedAt: startedAt, clock: true).fixedSize().accessibilityHidden(true)
+            }
+            if let tokens = presentation.thinkingTokens(turn: entry.items.first?.id) {
+                let estimate = String(
+                    localized: "thinking, ~\(Format.tokens(tokens)) tokens",
+                    comment: "Follows how long a turn has worked so far. %@ is a compact number, like 12K")
+                Text(verbatim: "· \(estimate)").monospacedDigit().lineLimit(1)
             }
         }
         .font(.footnote).foregroundStyle(MobileStyle.muted)

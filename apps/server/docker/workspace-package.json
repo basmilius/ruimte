@@ -9,24 +9,24 @@
       "packages/*"
     ],
     "catalog": {
-      "@adecore/agent-contracts": "0.87.0",
-      "@adecore/agents": "0.87.0",
-      "@adecore/agents-react": "0.87.0",
-      "@adecore/charts": "0.87.0",
-      "@adecore/database": "0.87.0",
-      "@adecore/diagram": "0.87.0",
-      "@adecore/drawing": "0.87.0",
-      "@adecore/editor": "0.87.0",
-      "@adecore/editor-react": "0.87.0",
-      "@adecore/intelligent-ui": "0.87.0",
-      "@adecore/lsp": "0.87.0",
-      "@adecore/merge": "0.87.0",
-      "@adecore/plan": "0.87.0",
-      "@adecore/service": "0.87.0",
-      "@adecore/shell": "0.87.0",
-      "@adecore/terminal": "0.87.0",
-      "@adecore/ui": "0.87.0",
-      "@adecore/utils": "0.87.0"
+      "@adecore/agent-contracts": "0.87.3",
+      "@adecore/agents": "0.87.3",
+      "@adecore/agents-react": "0.87.3",
+      "@adecore/charts": "0.87.3",
+      "@adecore/database": "0.87.3",
+      "@adecore/diagram": "0.87.3",
+      "@adecore/drawing": "0.87.3",
+      "@adecore/editor": "0.87.3",
+      "@adecore/editor-react": "0.87.3",
+      "@adecore/intelligent-ui": "0.87.3",
+      "@adecore/lsp": "0.87.3",
+      "@adecore/merge": "0.87.3",
+      "@adecore/plan": "0.87.3",
+      "@adecore/service": "0.87.3",
+      "@adecore/shell": "0.87.3",
+      "@adecore/terminal": "0.87.3",
+      "@adecore/ui": "0.87.3",
+      "@adecore/utils": "0.87.3"
     }
   }
 }

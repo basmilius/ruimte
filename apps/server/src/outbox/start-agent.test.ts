@@ -209,6 +209,7 @@ async function boot(): Promise<Daemon> {
             openedCount: (callerId) => lineage.openedCount(callerId)
         },
         lineage,
+        untrusted: { node: () => false, inFolder: () => false, fromPeer: () => false },
         machine: { agentsDeleteAnyView: false, nodeSize: (kind) => NODE_SIZE[kind] },
         endSession: unused,
         messages: { alert: () => undefined, notify: unused },

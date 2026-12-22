@@ -39,6 +39,21 @@ describe('problemEvent', () => {
         });
     });
 
+    test('a crash that moved Chromium to software rendering goes out on the day of the crash before it, with the GPU and driver', () => {
+        const beforeSend = shellBeforeSend(IDENTITY, memoryDedupeStore());
+        const gpu = { vendor: '0x10de', device: '0x2684', driver: '32.0.15 build 6094' };
+        const crash = { kind: 'process-gone', process: 'gpu', reason: 'crashed', exitCode: 34 } as const;
+        const first = problemEvent({ ...crash, gpu: { ...gpu, compositing: 'enabled', crashes: 1 } });
+        const fallen = problemEvent({ ...crash, gpu: { ...gpu, compositing: 'disabled_software', crashes: 3 } });
+
+        expect(first.fingerprint).toEqual(['process-gone', 'gpu', 'crashed']);
+        expect(beforeSend(first)).not.toBeNull();
+        expect(beforeSend(fallen)).toMatchObject({
+            tags: { gpu_vendor: '0x10de', gpu_device: '0x2684', gpu_driver: '32.0.15 build 6094', gpu_compositing: 'disabled_software' },
+            extra: { exit_code: 34, crashes: 3 }
+        });
+    });
+
     test('a renderer that ran out of memory says how large it was and how long it ran', () => {
         const memory = { memoryMb: 3900, peakMemoryMb: 4010, uptimeMin: 312, guests: 4 };
         const event = problemEvent({ kind: 'process-gone', process: 'renderer', reason: 'oom', exitCode: 5, memory });

@@ -6,6 +6,7 @@ import { Terminal } from '@xterm/headless';
 import { HIGH_WATER_MARK, OutputGate, type BackpressuredSocket } from '../backpressure.ts';
 import type { SessionEvent } from '../wire.ts';
 import { SCREEN_MAX_BYTES } from './fit-screen.ts';
+import { ScreenSerializer } from './screen-serializer.ts';
 import { Recorder, makeHarness, type Harness } from './test-helpers.ts';
 
 let harness: Harness;
@@ -207,7 +208,7 @@ describe('Session screens shared between clients', () => {
     test('clients that ask at the same moment share one serialization', async () => {
         await harness.create('s1');
         emitLines('s1', 0, 50);
-        const serialize = spyOn(SerializeAddon.prototype, 'serialize');
+        const serialize = spyOn(ScreenSerializer.prototype, 'serialize');
         try {
             const attached = await Promise.all(['c1', 'c2', 'c3', 'c4', 'c5'].map((clientId) => harness.manager.attach('s1', clientId, 80, 24)));
             expect(serialize).toHaveBeenCalledTimes(1);
@@ -230,7 +231,7 @@ describe('Session screens shared between clients', () => {
         harness.manager.subscribe('c2', second.sink());
         await harness.create('s1');
         const lines = emitLines('s1', 0, 500);
-        const serialize = spyOn(SerializeAddon.prototype, 'serialize');
+        const serialize = spyOn(ScreenSerializer.prototype, 'serialize');
         try {
             const attachingFirst = harness.manager.attach('s1', 'c1', 80, 24);
             const between = emitLines('s1', 500, 1000);

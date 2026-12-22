@@ -167,6 +167,9 @@ export class TestHost {
     readonly entries: Entry[] = [];
     readonly entryOf = new WeakMap<object, Entry>();
     readonly notifications: PublicTesting.TestHost['notifications'] = [];
+    readonly toasts: PublicTesting.TestToast[] = [];
+    // By the handle `host.busy` gave, so `saveFile` takes no toast of another host.
+    readonly toastOf = new WeakMap<object, PublicTesting.TestToast>();
     readonly dialogs: PublicTesting.TestHost['dialogs'] = [];
     readonly opened: PublicTesting.TestHost['opened'] = [];
     readonly panels: PublicTesting.TestHost['panels'] = {};

@@ -171,6 +171,22 @@ final class ChatPresentationTests: XCTestCase {
         XCTAssertEqual(presentation.activityLabel, "Connection lost")
     }
 
+    @MainActor func testOnlyTheTurnThatThinksSaysHowFarItGot() {
+        let presentation = ChatPresentation()
+        let thinking = ChatWire.info([
+            "activeTurnId": .string("turn"), "thinking": .object(["tokens": .number(3_400)]),
+        ]).chatInfo
+        presentation.setConnected(true)
+        presentation.replace([], info: thinking)
+        XCTAssertEqual(presentation.thinkingTokens(turn: "turn"), 3_400)
+        XCTAssertNil(presentation.thinkingTokens(turn: "earlier"))
+        presentation.setConnected(false)
+        XCTAssertNil(presentation.thinkingTokens(turn: "turn"))
+        presentation.setConnected(true)
+        presentation.setInfo(ChatWire.info(["activeTurnId": .string("turn")]).chatInfo)
+        XCTAssertNil(presentation.thinkingTokens(turn: "turn"))
+    }
+
     @MainActor func testSnapshotReplacesOldRecordsAndUsesTurnStart() {
         let presentation = ChatPresentation()
         presentation.replace([item("old", "assistant").chatItem], info: nil)
@@ -497,12 +513,12 @@ final class ChatPresentationTests: XCTestCase {
         XCTAssertEqual(entries(thinking).map(\.id), ["u1", "fold-t1"])
     }
 
-    func testAMessageFromAnotherNodeAfterTheAnswerFoldsWhereAPlainNoteStaysInSight() {
+    func testAMessageFromAnotherNodeAfterTheAnswerSplitsTheTurnWhereAPlainNoteDoesNot() {
         let message = item("m1", "note").setting(
             "message", .object(["from": .string("chat-2"), "title": .string("Lexer"), "text": .string("Done here.")]))
         let values = [settled, item("u1", "user"), tool("r1"), reply("a1")]
         XCTAssertEqual(entries(values + [item("n1", "note")]).map(\.id), ["u1", "fold-t1", "a1", "n1"])
-        XCTAssertEqual(entries(values + [message]).map(\.id), ["u1", "fold-t1", "a1"])
+        XCTAssertEqual(entries(values + [message]).map(\.id), ["u1", "tools-r1", "a1", "m1"])
     }
 
     func testEachRunningTurnEndsOnAWorkingRowOfItsOwnUnderTheCallItRunsLast() {

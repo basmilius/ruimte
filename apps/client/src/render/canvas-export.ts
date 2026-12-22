@@ -11,6 +11,7 @@ import {
 } from '@ruimte/contracts';
 import { accentColor, notePaperFill } from '@/canvas-model/accents';
 import { inTheme, readCanvasColors, readFontStacks, type CanvasColors } from '@/canvas-model/drawing-palette';
+import { loadDrawingFont } from '@/drawing/fonts';
 import { basenameOf } from '@/paths/file-path';
 import { assertImageFits, exportKindRegistry, type KindExportRequest } from '@/registry/export-kinds';
 import { RenderError, renderExport, type SceneBody, type SceneMark, type SceneNodePart } from '@/render-port/render-port';
@@ -151,6 +152,12 @@ function textSvg(text: ProjectText, colors: CanvasColors, fonts: Record<DrawingF
  * Groups lie under the lines and texts and every other node over them, as on the canvas.
  */
 async function sceneSvg(request: KindExportRequest, scene: Scene): Promise<string> {
+    // A text in the hand font brings Kalam to the page only once it is on screen, and the file takes its fonts from the page.
+    if (scene.texts.some((text) => text.font === 'hand')) {
+        await loadDrawingFont();
+        request.between();
+    }
+
     const { colors, fonts } = inTheme(request.theme, (scope) => ({ colors: readCanvasColors(scope), fonts: readFontStacks(scope) }));
     const groups: string[] = [];
     const others: string[] = [];

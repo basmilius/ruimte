@@ -397,6 +397,12 @@ final class ChatPresentation {
         isAnimating = connected && !blocked && nextID != nil
     }
 
+    /// What the CLI estimates the thinking under way took so far, for the turn that is doing it.
+    func thinkingTokens(turn: String?) -> Double? {
+        guard isAnimating, let info, let turn, info.activeTurnId == turn else { return nil }
+        return info.thinking.map { Double($0.tokens) }
+    }
+
     func item(_ id: String) -> ChatItem? { records[id]?.item }
 
     var values: [ChatItem] { order.compactMap { records[$0]?.item } }

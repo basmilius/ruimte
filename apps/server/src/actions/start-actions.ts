@@ -68,8 +68,8 @@ function refuseUntrustedStart(
 ): void {
     const { untrusted } = host;
     // A bounded opener is no node and gives no cwd, so the folder it works in is what is judged for it.
-    const inUntrusted = (cwd !== undefined && untrusted?.inFolder(cwd) === true) || (folder !== undefined && untrusted?.inFolder(folder) === true);
-    if (untrusted === undefined || !(untrusted.node(callerId) || inUntrusted)) {
+    const inUntrusted = (cwd !== undefined && untrusted.inFolder(cwd)) || (folder !== undefined && untrusted.inFolder(folder));
+    if (!untrusted.node(callerId) && !inUntrusted) {
         return;
     }
     for (const agent of agents) {

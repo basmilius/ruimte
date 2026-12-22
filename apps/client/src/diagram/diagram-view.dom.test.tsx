@@ -1,7 +1,9 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import type { DiagramDocument, ProjectView } from '@ruimte/contracts';
 import { act } from 'react';
-import { mount, until, type Mounted } from '../../testing/dom';
+import { contribute } from '@/state/extension-registry';
+import { clickOn, mount, until, type Mounted } from '../../testing/dom';
+import { menuItem } from '../../testing/dom-helpers';
 import { FakeMachine } from '../../testing/fake-machine';
 import { openFakeWorkspace, type FakeWorkspace } from '../../testing/fake-workspace';
 
@@ -54,5 +56,59 @@ describe('a diagram view', () => {
         await until(() => labels().includes('From the agent'));
         expect(page.host.textContent).not.toContain(EMPTY_HINT);
         expect(machine.requests('diagram.save')).toEqual([]);
+    });
+});
+
+describe('what an extension adds to the export menu of a diagram', () => {
+    const ran: unknown[] = [];
+    let withdraw: (() => void)[] = [];
+
+    beforeEach(async () => {
+        ran.length = 0;
+        await act(async () => {
+            withdraw = [
+                contribute('slotEntries', {
+                    id: 'a/export',
+                    kind: 'action',
+                    title: 'Export to PDF',
+                    slots: { exportMenu: true },
+                    run: (context) => void ran.push((context as { target: unknown }).target)
+                }),
+                contribute('slotEntries', { id: 'a/rename', kind: 'action', title: 'Translate the view', slots: { viewMenu: true }, run: () => undefined })
+            ];
+        });
+    });
+
+    afterEach(async () => {
+        await act(async () => withdraw.forEach((dispose) => dispose()));
+    });
+
+    async function openExportMenu(): Promise<void> {
+        await clickOn(page.host.querySelector('button[aria-label="Export"]'));
+        await until(() => menuItem('Save SVG') !== null);
+    }
+
+    test('stands there with the diagram as its target, and an item of the view menu does not', async () => {
+        await act(async () => {
+            machine.emit('diagram.changed', {
+                projectId: 'project-atlas',
+                viewId: FLOW.id,
+                document: { ...EMPTY, rev: 3, nodes: [{ id: 'only', label: 'From the agent' }] }
+            });
+        });
+        await until(() => labels().includes('From the agent'));
+        await openExportMenu();
+
+        expect(menuItem('Translate the view')).toBeNull();
+
+        await clickOn(menuItem('Export to PDF'));
+        expect(ran).toEqual([{ id: FLOW.id, kind: 'diagram' }]);
+    });
+
+    test('is not there for an empty diagram, and leaves no line behind', async () => {
+        await openExportMenu();
+
+        expect(menuItem('Export to PDF')).toBeNull();
+        expect(document.querySelectorAll('[role="menu"] [role="separator"]')).toHaveLength(0);
     });
 });
