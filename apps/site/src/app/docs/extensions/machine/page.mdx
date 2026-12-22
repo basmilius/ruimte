@@ -109,9 +109,22 @@ if (note.ok) {
 
 `canvas` also creates file, browser and your own nodes, groups and moves nodes, and links and unlinks them. A new node goes on the canvas of `near`, on the `view` you name, or else on the canvas in front. The server part has no canvas in front, so there it goes on the first canvas of the project.
 
+`canvas.arrange` and `canvas.group` work on the canvas the first node is on, whether or not it is in front. A node you name from another canvas stays as it is. `canvas.arrange` starts at the left top of the box the nodes stand in.
+
 `canvas.nodes` reads every node of the project with `context.read`, or those of one `view`. `canvas.ownNodes` reads the nodes of your own types with their data, and needs no permission.
 
-`canvas.createText` puts text on the canvas itself, in no node. `canvas.setColor` takes one of Ruimte's accents or `null`, and `canvas.duplicate` makes a copy beside the first. A chat and a terminal have no copy, since what runs in them belongs to that one node, so both answer `refused`. So does a node of an extension; make a new one with `canvas.createNode`.
+`canvas.createText` puts text on the canvas itself, in no node. `canvas.texts` reads those texts with `context.read`, and `canvas.updateText` changes the words, the place or the color of one:
+
+```ts
+const texts = unwrap(await canvas.texts({ view: plan }));
+const heading = texts.find((each) => each.text === 'Draft');
+
+if (heading) {
+    await canvas.updateText(heading, { text: 'Final', color: 'green' });
+}
+```
+
+`canvas.setColor` takes one of Ruimte's accents or `null`, and `canvas.duplicate` makes a copy beside the first. A chat and a terminal have no copy, since what runs in them belongs to that one node, so both answer `refused`. So does a node of an extension; make a new one with `canvas.createNode`.
 
 `canvas.moveToView` moves nodes and texts to another canvas and keeps what runs in them. A line to a node that stays behind is cut. The call answers `refused` until you say that is fine:
 
@@ -127,7 +140,7 @@ A move that changes who sees the nodes is the person's to make, so that one answ
 
 A canvas holds at most 500 nodes, and a note or a text at most 256 KB. More answers `limit`.
 
-`canvas.remove` asks the person first and answers `false` when they keep the nodes. `select` and `reveal` need no permission.
+`canvas.remove` removes nodes and texts of the canvas in front. It asks the person first and answers `false` when they keep them, and `not-found` when none of them is on that canvas. `select` and `reveal` need no permission.
 
 ## Views
 
@@ -142,7 +155,7 @@ In the client a new canvas, drawing or diagram opens. The others wait in the sid
 
 `views.rename` and `views.setIcon` change a view. `views.duplicate` copies a canvas, a drawing or a diagram with what it holds. A command in a terminal of the copy waits for the person's approval, as a new one does. In the client, `views.remove` asks the person first and answers `false` when they keep the view.
 
-`views.list` reads the views in the order of the sidebar, with `context.read`. In a surface, `useViews` does without a permission.
+`views.list` reads the views in the order of the sidebar, with `context.read`: the `id`, `kind`, `name` and `icon` of each. `icon` is null for a view that wears the mark of its kind, and a separator has an empty `name`. In a surface, `useViews` does without a permission.
 
 `views.open` needs nothing. Neither does `views.focus`, which hands the keyboard to a chat or terminal on screen: a chat's open question, or else the field to write in.
 

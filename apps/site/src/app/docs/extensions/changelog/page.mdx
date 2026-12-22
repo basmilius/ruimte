@@ -30,7 +30,7 @@ This is the shape API 1 is meant to keep. An extension from an earlier preview h
 
 - Both sides hear the same events with the same names and payloads. In the server part each also names its `project`. See [the events](/docs/extensions/events#the-events).
 - `agent.status` takes the place of `chat.status` and `session.status` in the server part.
-- `view.opened` is the view in front, which was `view.changed`. `view.changed` now says a view got another name, beside `view.added` and `view.removed`.
+- `view.opened` is the view in front, which was `view.changed`. `view.changed` now says a view got another name or icon, beside `view.added` and `view.removed`.
 - `routine.finished`, `artifact.published` and `git.changed` are new. The client also hears `chat.event`, `launch.status` and `project.closed`, and the server part `chat.turnFinished` and the events of nodes and views, with `context.read`.
 
 ### Results
@@ -68,7 +68,10 @@ This is the shape API 1 is meant to keep. An extension from an earlier preview h
 
 - `views.create({ kind: 'canvas', name })` takes the place of `views.createCanvas(name)`. It also makes a drawing, a diagram, a file, a page, a database table, a separator and a heading. See [Views](/docs/extensions/machine#views).
 - `views.duplicate`, `views.setIcon` and `views.remove` are new with `views.write`, and `views.list` with `context.read`. `views.remove` is in the client alone, where it asks the person first.
-- `canvas.createText`, `canvas.setColor`, `canvas.duplicate` and `canvas.moveToView` are new with `canvas.write`. See [The canvas](/docs/extensions/machine#the-canvas).
+- `canvas.createText`, `canvas.updateText`, `canvas.setColor`, `canvas.duplicate` and `canvas.moveToView` are new with `canvas.write`, and `canvas.texts` with `context.read`. See [The canvas](/docs/extensions/machine#the-canvas).
+- `canvas.arrange` and `canvas.group` work on any canvas of the project in the client too. They took only the one in front. `canvas.arrange` starts at the left top of the box the nodes stand in, on both sides, where the client started at the first node.
+- `canvas.remove` also takes texts, and answers `not-found` when nothing you name is on the canvas in front. It answered `true`.
+- A view tells its `icon` in `views.list`, `useViews`, a slot's context and the events. A separator has an empty `name` on both sides.
 - `drawings.read` and `diagrams.read` need `context.read`, `drawings.edit` and `diagrams.write` need `canvas.write`. See [Drawings and diagrams](/docs/extensions/machine#drawings-and-diagrams).
 - A canvas takes at most 500 nodes from an extension, a project 100 views, and a note 256 KB. More answers `limit`.
 
