@@ -777,11 +777,31 @@ export interface ProjectDatabase {
     query(connection: DatabaseConnectionRef, sql: string): Promise<Result<{ columns: string[]; rows: DatabaseValue[][]; hasMore: boolean }>>;
 }
 
-/** Needs `views.write`. */
+/**
+ * A view `views.create` makes. A terminal and a chat have calls of their own, `terminals.open` and `agents.start`, each behind
+ * its own permission. A `file` is held to the project as `files.readText` is, and a `database` view shows the rows of one table.
+ */
+export type NewView =
+    | { kind: 'canvas' | 'drawing' | 'diagram' | 'subheader'; name: string }
+    | { kind: 'separator' }
+    | { kind: 'file'; path: string; name?: string }
+    | { kind: 'browser'; url: string; name?: string }
+    | { kind: 'database'; connection: DatabaseConnectionRef; table: string; schema?: string; name?: string };
+
+/** The views of the project, each the person's own until they share it. Everything that changes one needs `views.write`. */
 export interface ProjectViews {
-    /** `client/` opens the canvas it makes, as a person's new canvas opens. */
-    createCanvas(name: string): Promise<Result<ViewRef>>;
+    /** Needs `context.read`. In the order of the sidebar, dividers included. */
+    list(): Promise<Result<ViewInfo[]>>;
+    /**
+     * At the end of the sidebar. `client/` opens a canvas, a drawing and a diagram it makes, as a person's new one opens. A project
+     * holds at most 100 views, and one more answers `limit`.
+     */
+    create(view: NewView): Promise<Result<ViewRef>>;
     rename(view: ViewRef, name: string): Promise<Result<void>>;
+    /** A canvas, a drawing or a diagram with all it holds, right under the first and not opened. Any other kind answers `refused`. */
+    duplicate(view: ViewRef): Promise<Result<ViewRef>>;
+    /** A Lucide name from the set a person picks from, or null to take it off. Any other name and a divider answer `refused`. */
+    setIcon(view: ViewRef, icon: string | null): Promise<Result<void>>;
 }
 
 export interface ContextSource {
@@ -835,10 +855,15 @@ export interface NodePatch<Data = Json> {
     dataVersion?: number;
 }
 
+/** A loose text on a canvas, by the id `canvas.createText` answers. */
+export interface TextRef {
+    id: string;
+}
+
 /**
  * The canvases of the project. Everything that changes one needs `canvas.write`, and what makes a node answers `no-canvas` where
  * there is no canvas for it. In `client/` a write lands in the canvas a person has open, where they can undo it; from `server/`
- * a client that has the project open shows it at once.
+ * a client that has the project open shows it at once. A canvas holds at most 500 nodes, and one more answers `limit`.
  */
 export interface ProjectCanvas {
     /** Needs `context.read`. Every node on every canvas of the project, or on `view` alone. */
@@ -855,13 +880,177 @@ export interface ProjectCanvas {
      */
     createNode<Data = Json>(type: string, options?: NodePlace & { data?: Data; dataVersion?: number; title?: string }): Promise<Result<NodeRef>>;
     update<Data = Json>(node: NodeRef, patch: NodePatch<Data>): Promise<Result<void>>;
+    /** Takes the place of what the note said. More than 256 KB answers `limit`, here and in `createNote` and `createText`. */
     writeNote(node: NodeRef, text: string): Promise<Result<void>>;
+    /** Text on the canvas itself, in no node. */
+    createText(text: string, options?: NodePlace): Promise<Result<TextRef>>;
+    /** Null takes the color off. A note takes its paper from it. A node of an extension draws its own look, so it answers `refused`. */
+    setColor(node: NodeRef, color: NodeColor | null): Promise<Result<void>>;
+    /**
+     * A copy a step down and to the right. The copy of a group is an empty frame. A chat, a terminal, a design and a node of an
+     * extension answer `refused`: `agents.start`, `terminals.open` and `createNode` make a new one.
+     */
+    duplicate(node: NodeRef): Promise<Result<NodeRef>>;
+    /**
+     * Moves nodes and texts of one canvas, at most 100 at a time, to another, with all the groups among them hold, keeping every id and session. A line
+     * to what stays behind is cut, so a move that cuts one answers `refused` until you pass `dropLines`. So does one a person has
+     * to make themselves, since it would change who sees the nodes.
+     */
+    moveToView(items: (NodeRef | TextRef)[], view: ViewRef, options?: { dropLines?: boolean }): Promise<Result<void>>;
     /** Nodes of one canvas, which in `client/` is the one in front. */
     arrange(nodes: NodeRef[], layout: 'row' | 'column' | 'grid'): Promise<Result<void>>;
     /** A frame around nodes of one canvas, which in `client/` is the one in front. */
     group(nodes: NodeRef[]): Promise<Result<NodeRef>>;
     link(from: NodeRef, to: NodeRef): Promise<Result<void>>;
     unlink(from: NodeRef, to: NodeRef): Promise<Result<void>>;
+}
+
+/** A color of a drawing or a diagram by its name, so it follows the theme. `ink` is the color of text. */
+export type DrawingColor = 'ink' | 'muted' | 'accent' | 'red' | 'orange' | 'yellow' | 'green' | 'blue' | 'purple' | 'pink';
+
+/** Where an element of a drawing stands and how it looks, for every kind. Coordinates are pixels at 100% zoom, y down. */
+export interface DrawingElementLook {
+    /** The left top corner of its box. */
+    x: number;
+    y: number;
+    w: number;
+    h: number;
+    /** In radians around its center. */
+    angle?: number;
+    /** `ink` on a new element without one. */
+    stroke?: DrawingColor;
+    /** 2 on a new element without one. */
+    strokeWidth?: 1 | 2 | 4;
+    strokeStyle?: 'solid' | 'dashed' | 'dotted';
+    fill?: 'none' | 'solid' | 'hachure';
+    fillColor?: DrawingColor;
+    /** From straight, 0, to loose, 2. Without one it is 1. */
+    roughness?: 0 | 1 | 2;
+}
+
+/** The words of a `text` or a `note`. */
+export interface DrawingElementText {
+    text: string;
+    /** A whole number from 12 to 96, 20 on a new element without one. */
+    size?: number;
+    /** `hand` without one. */
+    font?: 'hand' | 'sans' | 'mono';
+    align?: 'left' | 'center' | 'right';
+}
+
+/** An element `drawings.edit` adds. A `note` is a sheet of paper in `fillColor` with its text on it. */
+export type NewDrawingElement = DrawingElementLook &
+    (
+        | { kind: 'rect'; radius?: number }
+        | { kind: 'diamond' | 'ellipse' }
+        /** At least two points, from `x` and `y`, whose bounds are the box. An arrow is a line with a head. */
+        | { kind: 'line'; points: [x: number, y: number][]; arrowStart?: boolean; arrowEnd?: boolean }
+        /** A stroke of a pen: at least one point, from `x` and `y`, each with an optional pressure from 0 to 1. */
+        | { kind: 'freehand'; points: [x: number, y: number, pressure?: number][] }
+        | ({ kind: 'text' | 'note' } & DrawingElementText)
+    );
+
+/** An element of a drawing as `drawings.read` answers it. */
+export type DrawingElement = NewDrawingElement & {
+    id: string;
+    /** The person locked it, so an edit that names it answers `refused`. */
+    locked?: boolean;
+};
+
+/** What changes of one element; what it leaves out stays, and so does its kind. A field another kind has answers `refused`. */
+export interface DrawingElementPatch extends Partial<DrawingElementLook>, Partial<DrawingElementText> {
+    id: string;
+    /** Of a `rect`. */
+    radius?: number;
+    /** Of a `line` or a `freehand`, whole. */
+    points?: [x: number, y: number, pressure?: number][];
+    /** Of a `line`. */
+    arrowStart?: boolean;
+    arrowEnd?: boolean;
+}
+
+export interface Drawing {
+    /** Goes up with every write. */
+    rev: number;
+    /** From back to front. */
+    elements: DrawingElement[];
+}
+
+/** One edit of a drawing: all of it lands, or none. What is added goes on top, in the order given. */
+export interface DrawingEdit {
+    /** The `rev` of the read this edit builds on. */
+    rev: number;
+    add?: NewDrawingElement[];
+    update?: DrawingElementPatch[];
+    /** The ids of the elements that go. */
+    remove?: string[];
+}
+
+/** The drawings of the project, by the view of kind `drawing` each one is. Any other view answers `not-found`. */
+export interface ProjectDrawings {
+    /** Needs `context.read`. A drawing nobody drew in yet is at `rev` 0, without elements. */
+    read(view: ViewRef): Promise<Result<Drawing>>;
+    /**
+     * Needs `canvas.write`. Builds on the drawing as it is now, so what a person draws meanwhile stays. It answers `conflict` when
+     * an element it updates or removes changed after `rev`. `added` has the ids of the new elements in the order of `add`. More
+     * than 200 elements in one edit, 5000 in the drawing or 2 MB as JSON answers `limit`.
+     */
+    edit(view: ViewRef, edit: DrawingEdit): Promise<Result<{ rev: number; added: string[] }>>;
+}
+
+export interface DiagramNode {
+    id: string;
+    label: string;
+    /** A second line in smaller type. */
+    sub?: string;
+    /** `rect` without one. */
+    shape?: 'rect' | 'round' | 'pill' | 'diamond' | 'cylinder';
+    tone?: DrawingColor;
+    /** Where a person dragged it. Without one the layout places it, so leave it out of a node you add. */
+    pos?: [x: number, y: number];
+}
+
+/** A box around nodes. A node is in one group at most, and a group holds no groups. */
+export interface DiagramGroup {
+    /** Shares its namespace with the ids of the nodes. */
+    id: string;
+    label: string;
+    /** The ids of its nodes. */
+    wraps: string[];
+    tone?: DrawingColor;
+}
+
+export interface DiagramEdge {
+    /** The ids of two nodes, never of a group. */
+    from: string;
+    to: string;
+    label?: string;
+    style?: 'solid' | 'dashed' | 'dotted';
+    tone?: DrawingColor;
+}
+
+/** What is connected to what. Ruimte computes the layout from it. */
+export interface Diagram {
+    /** Goes up with every write. */
+    rev: number;
+    title: string;
+    /** Which way the arrows run. */
+    direction: 'right' | 'down';
+    nodes: DiagramNode[];
+    groups: DiagramGroup[];
+    edges: DiagramEdge[];
+}
+
+/** The diagrams of the project, by the view of kind `diagram` each one is. Any other view answers `not-found`. */
+export interface ProjectDiagrams {
+    /** Needs `context.read`. A diagram nobody wrote yet is at `rev` 0 and empty. */
+    read(view: ViewRef): Promise<Result<Diagram>>;
+    /**
+     * Needs `canvas.write`. Replaces the whole diagram, so pass on every `pos` you read. It answers `conflict` when the diagram
+     * moved on after `rev`, `limit` for more than 100 nodes, 120 edges or 2 MB as JSON, and `refused` for an id that is there
+     * twice or an edge or a group that names a node the diagram has not.
+     */
+    write(view: ViewRef, diagram: Diagram): Promise<Result<{ rev: number }>>;
 }
 
 /**
@@ -875,6 +1064,8 @@ export interface ProjectApi {
     worktrees: ProjectWorktrees;
     canvas: ProjectCanvas;
     views: ProjectViews;
+    drawings: ProjectDrawings;
+    diagrams: ProjectDiagrams;
     chats: ProjectChats;
     agents: ProjectAgents;
     launches: ProjectLaunches;

@@ -1,5 +1,28 @@
 // @bun
 // Generated from apps/server/src/extensions/test-runtime.ts by apps/server/scripts/generate-extension-runtimes.ts. Do not edit.
+var __defProp = Object.defineProperty;
+var __export = (target, all) => {
+  for (var name in all)
+    __defProp(target, name, {
+      get: all[name],
+      enumerable: true,
+      configurable: true
+    });
+};
+
+// node_modules/.bun/zod@4.6.7/node_modules/zod/v4/classic/iso.js
+var exports_iso = {};
+__export(exports_iso, {
+  ZodISODate: () => ZodISODate,
+  ZodISODateTime: () => ZodISODateTime,
+  ZodISODuration: () => ZodISODuration,
+  ZodISOTime: () => ZodISOTime,
+  date: () => date2,
+  datetime: () => datetime2,
+  duration: () => duration2,
+  time: () => time2
+});
+
 // apps/server/src/extensions/test-runtime.ts
 var {plugin } = globalThis.Bun;
 import { afterAll, afterEach } from "bun:test";
@@ -74,8 +97,19 @@ var EXTENSION_PROJECT_CALLS = {
   "canvas.group": "canvas.write",
   "canvas.link": "canvas.write",
   "canvas.unlink": "canvas.write",
-  "views.createCanvas": "views.write",
+  "canvas.createText": "canvas.write",
+  "canvas.setColor": "canvas.write",
+  "canvas.duplicate": "canvas.write",
+  "canvas.moveToView": "canvas.write",
+  "views.list": "context.read",
+  "views.create": "views.write",
   "views.rename": "views.write",
+  "views.duplicate": "views.write",
+  "views.setIcon": "views.write",
+  "drawings.read": "context.read",
+  "drawings.edit": "canvas.write",
+  "diagrams.read": "context.read",
+  "diagrams.write": "canvas.write",
   "chats.list": "chats.read",
   "chats.read": "chats.read",
   "chats.send": "chats.send",
@@ -337,6 +371,10 @@ function nodeDataProblem(data) {
   const json = JSON.stringify(data) ?? "";
   return new TextEncoder().encode(json).byteLength > EXTENSION_NODE_DATA_MAX_BYTES ? `The data of one node is at most ${EXTENSION_NODE_DATA_MAX_BYTES} bytes as JSON` : null;
 }
+var EXTENSION_CANVAS_TEXT_MAX_BYTES = 256 * 1024;
+function canvasTextProblem(text) {
+  return new TextEncoder().encode(text).byteLength > EXTENSION_CANVAS_TEXT_MAX_BYTES ? `The text on a canvas is at most ${EXTENSION_CANVAS_TEXT_MAX_BYTES} bytes` : null;
+}
 var EXTENSION_FIND_DEFAULT_LIMIT = 1000;
 var EXTENSION_FIND_MAX_LIMIT = 5000;
 var EXTENSION_SEARCH_MAX_LIMIT = 200;
@@ -403,6 +441,7 @@ var EXTENSION_CLIENT_PERMISSIONS = {
   ...Object.fromEntries(Object.entries(EXTENSION_PROJECT_CALLS).flatMap(([call, permission]) => permission === null ? [] : [[call, permission]])),
   "agents.stream": "agents.run",
   "canvas.remove": "canvas.write",
+  "views.remove": "views.write",
   useAgents: "agents.status",
   useAgent: "agents.status",
   useSubagents: "agents.status",
@@ -1244,516 +1283,6 @@ async function render(target, options = {}) {
 // apps/server/src/extensions/test-hosts.ts
 import { existsSync } from "fs";
 import { join as join6, resolve as resolve2 } from "path";
-// packages/contracts/src/extension-results.ts
-function extensionChatFor(summary, seesStatus) {
-  if (seesStatus) {
-    return summary;
-  }
-  const { status: _status, ...rest } = summary;
-  return rest;
-}
-
-// packages/contracts/src/node-accents.ts
-var NODE_ACCENT_NAMES = [
-  "red",
-  "orange",
-  "amber",
-  "yellow",
-  "lime",
-  "green",
-  "emerald",
-  "teal",
-  "cyan",
-  "sky",
-  "blue",
-  "indigo",
-  "violet",
-  "purple",
-  "fuchsia",
-  "pink",
-  "rose"
-];
-var NODE_ACCENT_COLORS = {
-  red: "#e7000b",
-  orange: "#f54900",
-  amber: "#e17100",
-  yellow: "#d08700",
-  lime: "#5ea500",
-  green: "#00a63e",
-  emerald: "#009966",
-  teal: "#009689",
-  cyan: "#0092b8",
-  sky: "#0084d1",
-  blue: "#155dfc",
-  indigo: "#4f39f6",
-  violet: "#7f22fe",
-  purple: "#9810fa",
-  fuchsia: "#c800de",
-  pink: "#e60076",
-  rose: "#ec003f"
-};
-
-// apps/server/src/extensions/policy.ts
-function permissionsOf(manifest) {
-  return new Set(Object.keys(manifest?.permissions ?? {}));
-}
-function eventRefusal(name, permissions) {
-  if (!isExtensionProjectEvent(name)) {
-    return `${name} is no event an extension can follow`;
-  }
-  const permission = EXTENSION_PROJECT_EVENTS[name].server;
-  return permissions.has(permission) ? null : `${name} needs the permission ${permission} in manifest.json`;
-}
-function missingPermission(id, permission, permissions) {
-  if (permissions.has(permission)) {
-    return null;
-  }
-  return { code: "permission-denied", message: missingPermissionMessage(id, permission) };
-}
-var STORAGE_ASKS = new Set(["storage.get", "storage.set", "storage.delete"]);
-var ASK_PERMISSIONS = {
-  "projects.list": "projects.read",
-  "languages.add": "languageServers.provide",
-  "machine.linuxRuntime": "machineSources.provide",
-  "files.unwatch": "files.read"
-};
-function askRefusal(id, method, permissions) {
-  if (STORAGE_ASKS.has(method) || method === "project") {
-    return null;
-  }
-  const permission = Object.hasOwn(ASK_PERMISSIONS, method) ? ASK_PERMISSIONS[method] : undefined;
-  return permission === undefined ? { code: "not-found", message: `An extension cannot ask for ${method}` } : missingPermission(id, permission, permissions);
-}
-function terminalWriteRefusal(id, nodeId, record, awaitsPerson) {
-  if (record?.openedBy !== id) {
-    return { code: "refused", message: `${id} did not open the terminal ${nodeId}, so it cannot type into it` };
-  }
-  if (awaitsPerson) {
-    return { code: "refused", message: `An agent in the terminal ${nodeId} waits for the person, so nothing is typed into it` };
-  }
-  return null;
-}
-function providedRefusal(manifest, kind, what, id, proposedAllowed) {
-  const permission = EXTENSION_POINTS[kind]?.permission;
-  const missing = permission === undefined ? null : missingPermission(manifest.id, permission, permissionsOf(manifest));
-  if (missing !== null) {
-    return missing;
-  }
-  return providedIds(manifest, kind, proposedAllowed).includes(id) ? null : { code: "not-found", message: `${manifest.id} supplies no ${what} ${id}` };
-}
-function terminalProfileRefusal(manifest, profile, proposedAllowed) {
-  return providedRefusal(manifest, "terminalProfiles", "terminal profile", profile, proposedAllowed);
-}
-function problemSourceRefusal(manifest, source, proposedAllowed) {
-  return providedRefusal(manifest, "problemSources", "problem source", source, proposedAllowed);
-}
-var MAX_SENDS_PER_HOUR = 20;
-var HOUR_MS = 3600000;
-
-class SendLimit {
-  sends = new Map;
-  now;
-  constructor(now) {
-    this.now = now;
-  }
-  take(id, chatId) {
-    const now = this.now();
-    const key = `${id}:${chatId}`;
-    const recent = (this.sends.get(key) ?? []).filter((at) => now - at < HOUR_MS);
-    if (recent.length >= MAX_SENDS_PER_HOUR) {
-      this.sends.set(key, recent);
-      return { code: "limit", message: `${id} sent ${chatId} ${MAX_SENDS_PER_HOUR} messages this hour and has to wait` };
-    }
-    this.sends.set(key, [...recent, now]);
-    return null;
-  }
-}
-var SCHEDULE_NEEDS_CLOCK = "schedule needs the permission clock in manifest.json";
-var UNITS = { s: 1000, m: 60000, h: 3600000 };
-var MIN_EVERY_MS = 1e4;
-var MAX_EVERY_MS = 2 ** 31 - 1;
-function everyMs(every) {
-  const match = /^(\d+)([smh])$/.exec(every);
-  const ms = match === null ? 0 : Number(match[1]) * UNITS[match[2]];
-  if (!Number.isFinite(ms) || ms < MIN_EVERY_MS || ms > MAX_EVERY_MS) {
-    throw new Error(`schedule takes something like 30s, 5m or 1h, of at least 10 seconds and at most 596h, not ${every}`);
-  }
-  return ms;
-}
-
-// apps/server/src/extensions/server-project.ts
-function heldBack({ id, permissions }, call, args) {
-  if (call === "files.find") {
-    const { extensions } = args[0] ?? {};
-    const problem = extensions === undefined ? null : fileExtensionsProblem(call, extensions);
-    if (problem !== null) {
-      throw new TypeError(problem);
-    }
-  }
-  if (call !== "files.writeBytes") {
-    return null;
-  }
-  const [, bytes, options] = args;
-  const problem = writeBytesProblem(bytes, options);
-  if (problem !== null) {
-    throw new TypeError(problem);
-  }
-  if (!isUint8Array(bytes) || bytes.byteLength <= EXTENSION_FILE_MAX_BYTES) {
-    return null;
-  }
-  const refused = missingPermission(id, extensionCallPermission(call) ?? call, permissions);
-  return { ok: false, error: refused ?? { code: "limit", message: `One write carries at most ${EXTENSION_FILE_MAX_BYTES} bytes` } };
-}
-function createInProject(options) {
-  const watches = new Map;
-  let nextWatch = 1;
-  const call = async (projectId, name, given) => {
-    const { args, signal } = extensionCallSignal(given);
-    const held = heldBack(options, name, args);
-    if (held !== null) {
-      return held;
-    }
-    const answer = await options.ask("project", [projectId, name, extensionArgsToJson(args)], signal);
-    return answer.ok ? { ok: true, value: extensionValueFromJson(answer.value?.value) } : answer;
-  };
-  const watchFiles = async (projectId, path, listener) => {
-    const watch = nextWatch;
-    nextWatch += 1;
-    watches.set(watch, listener);
-    const watching = await call(projectId, "files.watch", [path, watch]);
-    if (!watching.ok) {
-      watches.delete(watch);
-      return watching;
-    }
-    return {
-      ok: true,
-      value: () => {
-        if (watches.delete(watch)) {
-          options.ask("files.unwatch", [watch]);
-        }
-      }
-    };
-  };
-  return {
-    inProject({ id: projectId }) {
-      const areas = extensionProjectCalls((name, args) => call(projectId, name, args), [...EXTENSION_PROJECT_CALL_NAMES, ...Object.keys(EXTENSION_SERVER_PROJECT_CALLS)]);
-      return {
-        ...areas,
-        files: {
-          ...areas.files,
-          watch: (path, listener) => watchFiles(projectId, path, listener)
-        },
-        projectSettings: { get: (key) => options.storage.get(projectSettingKey(projectId, key)) }
-      };
-    },
-    fileChanged: (watch, paths) => watches.get(watch)?.({ paths })
-  };
-}
-
-// apps/server/src/extensions/server-api.ts
-class MissingHandler extends Error {
-}
-function mapResult(result, next) {
-  return result.ok ? { ok: true, value: next(result.value) } : result;
-}
-function cancelledAsk() {
-  return { ok: false, error: { code: "cancelled", message: "The call was stopped" } };
-}
-function callHandler(handlers, method, args) {
-  const handler = Object.hasOwn(handlers, method) ? handlers[method] : undefined;
-  if (typeof handler !== "function") {
-    throw new MissingHandler(`No method ${method}`);
-  }
-  return handler(...args);
-}
-function createServerApi(options) {
-  const { ask, send, permissions, provides } = options;
-  const listeners = new Map;
-  const tools = new Map;
-  const nodeContexts = new Map;
-  const profiles = new Map;
-  const launchSources = new Map;
-  const launchWatches = new Map;
-  const machineSources = new Map;
-  const machineStarts = new Map;
-  const notificationChannels = new Map;
-  const uiSources = new Map;
-  const references = new Map;
-  const slashCommands = new Map;
-  let agentsDescribed = Promise.resolve();
-  const disposers = [];
-  const typed = (method, args, signal) => ask(method, args, signal);
-  const project = createInProject({ id: provides.id, permissions, ask, storage: options.storage });
-  const mayDefine = (define, id) => {
-    const permission = extensionPointOf("server", define)?.point.permission;
-    if (permission !== undefined && !permissions.has(permission)) {
-      throw new Error(missingPermissionMessage(options.provides.id, permission));
-    }
-    const refused = extensionPointRefusal(options.provides, "server", define, id, options.proposedAllowed);
-    if (refused !== null) {
-      throw new Error(refused);
-    }
-  };
-  const server = {
-    machine: {
-      platform: options.platform,
-      dataFolder: options.dataFolder,
-      linuxRuntime: (wanted = {}) => typed("machine.linuxRuntime", [wanted])
-    },
-    languageServers: {
-      add: async (languageServer) => mapResult(await ask("languages.add", [languageServer]), () => {
-        return;
-      })
-    },
-    projects: { list: () => typed("projects.list", []) },
-    inProject: project.inProject,
-    defineTerminalProfile(profile) {
-      mayDefine("defineTerminalProfile", profile.id);
-      profiles.set(profile.id, profile);
-      send({
-        type: "profile",
-        id: profile.id,
-        title: profile.title,
-        ...profile.icon === undefined ? {} : { icon: profile.icon },
-        available: profile.available !== undefined
-      });
-    },
-    defineLaunchSource(source) {
-      mayDefine("defineLaunchSource", source.id);
-      launchSources.set(source.id, source);
-      send({ type: "launchSource", id: source.id, title: source.title, watches: source.watch !== undefined });
-    },
-    defineProblemSource(source) {
-      mayDefine("defineProblemSource", source.id);
-      send({ type: "problemSource", id: source.id, title: source.title });
-    },
-    defineMachineSource(source) {
-      mayDefine("defineMachineSource", source.id);
-      machineSources.set(source.id, source);
-      send({ type: "machineSource", id: source.id, title: source.title });
-    },
-    defineNotificationChannel(channel) {
-      mayDefine("defineNotificationChannel", channel.id);
-      notificationChannels.set(channel.id, channel);
-      send({ type: "notificationChannel", id: channel.id, title: channel.title });
-    },
-    defineUiSource(source) {
-      mayDefine("defineUiSource", source.id);
-      uiSources.set(source.id, source);
-      send({
-        type: "uiSource",
-        id: source.id,
-        description: source.description,
-        ...source.parameters === undefined ? {} : { parameters: source.parameters }
-      });
-    },
-    defineReference(reference) {
-      mayDefine("defineReference", reference.id);
-      references.set(reference.id, reference);
-      send({ type: "reference", id: reference.id, title: reference.title });
-    },
-    defineSlashCommand(command) {
-      mayDefine("defineSlashCommand", command.name);
-      slashCommands.set(command.name, command);
-      send({ type: "slashCommand", name: command.name, description: command.description });
-    },
-    defineAgentProvider(provider) {
-      mayDefine("defineAgentProvider", provider.id);
-      if (extensionAgentKind(options.provides.id, provider.id) === null) {
-        throw new Error(`defineAgentProvider ${provider.id}: the id of the extension and this id are together at most 29 characters`);
-      }
-      const spawn = provider.spawn();
-      const describe = (models) => send({ type: "agentProvider", id: provider.id, description: { name: provider.name, protocol: provider.protocol, spawn, models } });
-      if (provider.models === undefined) {
-        describe([]);
-        return;
-      }
-      const listed = (async () => provider.models?.() ?? [])().then(describe, (e) => {
-        options.log.error(`The models of ${provider.id} could not be listed:`, e);
-        describe([]);
-      });
-      agentsDescribed = Promise.all([agentsDescribed, listed]).then(() => {
-        return;
-      });
-    },
-    defineAgentTool(tool) {
-      tools.set(tool.id, tool);
-      send({ type: "tool", name: tool.id, description: tool.description, parameters: tool.parameters ?? { type: "object", properties: {} } });
-    },
-    schedule(task) {
-      if (!permissions.has("clock")) {
-        throw new Error(SCHEDULE_NEEDS_CLOCK);
-      }
-      options.clock.every(everyMs(task.every), () => (async () => {
-        await task.run();
-      })().catch((e) => options.log.error(`${task.id} failed:`, e)));
-    },
-    defineServer: (api) => api,
-    onEvent(name, listener, filter) {
-      const group = listeners.get(name) ?? new Set;
-      const only = filter?.project?.id;
-      const heard = only === undefined ? listener : (payload) => {
-        if (payload.project?.id === only) {
-          listener(payload);
-        }
-      };
-      group.add(heard);
-      listeners.set(name, group);
-      send({ type: "subscribe", name });
-      return () => {
-        group.delete(heard);
-      };
-    },
-    emit(...[name, payload]) {
-      send({ type: "emit", name, payload });
-    },
-    serverEvents: () => ({
-      emit: (...[name, payload]) => send({ type: "emit", name, payload })
-    }),
-    onDispose(listener) {
-      disposers.push(listener);
-    },
-    defineNodeContext(nodeType, read) {
-      nodeContexts.set(nodeType, read);
-    },
-    storage: {
-      machine: {
-        get: async (key) => await options.storage.get(key),
-        set: (key, value) => options.storage.set(key, value),
-        delete: (key) => options.storage.delete(key)
-      }
-    },
-    secrets: {
-      get: async (key) => await options.secrets.get(key),
-      set: (key, value) => options.secrets.set(key, value),
-      delete: (key) => options.secrets.delete(key)
-    },
-    unwrap: unwrapExtensionResult,
-    log: options.log
-  };
-  return {
-    server,
-    agentsDescribed: () => agentsDescribed,
-    runTool(name, input, context) {
-      const tool = tools.get(name);
-      if (tool === undefined) {
-        throw new MissingHandler(`No tool ${name}`);
-      }
-      return tool.run(input, context);
-    },
-    readNodeContext: (nodeType, data) => nodeContexts.get(nodeType)?.({ data }) ?? [],
-    askProfile(id, method, input) {
-      const profile = profiles.get(id);
-      if (profile === undefined) {
-        throw new MissingHandler(`No terminal profile ${id}`);
-      }
-      if (method === "available") {
-        return profile.available?.(input) ?? true;
-      }
-      return profile.spawn(input);
-    },
-    async askLaunchSource(id, method, project) {
-      const source = launchSources.get(id);
-      if (source === undefined) {
-        throw new MissingHandler(`No launch source ${id}`);
-      }
-      if (method === "list") {
-        return source.list(project);
-      }
-      const key = `${id}
-${project.id}`;
-      const stop = launchWatches.get(key);
-      launchWatches.delete(key);
-      stop?.();
-      if (method === "watch" && source.watch !== undefined) {
-        launchWatches.set(key, await source.watch(project, () => send({ type: "launchesChanged", source: id, projectId: project.id })));
-      }
-      return null;
-    },
-    async askMachineSource(id, method, { project, candidate, run }) {
-      const source = machineSources.get(id);
-      if (source === undefined) {
-        throw new MissingHandler(`No machine source ${id}`);
-      }
-      if (method === "list") {
-        return source.list(project);
-      }
-      if (candidate === undefined || run === undefined) {
-        throw new TypeError("A start names a place and a number");
-      }
-      const abort = new AbortController;
-      machineStarts.set(run, abort);
-      try {
-        return await source.start(candidate, {
-          project,
-          report: (line) => send({ type: "machineReport", run, line: String(line) }),
-          signal: abort.signal
-        });
-      } finally {
-        machineStarts.delete(run);
-      }
-    },
-    abortMachineStart(run) {
-      machineStarts.get(run)?.abort();
-    },
-    async deliverNotification(id, notification) {
-      const channel = notificationChannels.get(id);
-      if (channel === undefined) {
-        throw new MissingHandler(`No notification channel ${id}`);
-      }
-      await channel.deliver(notification);
-      return null;
-    },
-    readUiSource(id, args, project) {
-      const source = uiSources.get(id);
-      if (source === undefined) {
-        throw new MissingHandler(`No UI source ${id}`);
-      }
-      return source.read(args, { project });
-    },
-    askReference(id, method, { project, item }) {
-      const reference = references.get(id);
-      if (reference === undefined) {
-        throw new MissingHandler(`No reference ${id}`);
-      }
-      if (method === "list") {
-        return reference.list({ project });
-      }
-      if (item === undefined) {
-        throw new TypeError("A read names the thing to read");
-      }
-      return reference.read(item, { project });
-    },
-    expandCommand(name, args, project) {
-      const command = slashCommands.get(name);
-      if (command === undefined) {
-        throw new MissingHandler(`No slash command ${name}`);
-      }
-      return command.run(args, { project });
-    },
-    deliver(name, payload) {
-      for (const listener of listeners.get(name) ?? []) {
-        listener(payload);
-      }
-    },
-    fileChanged: project.fileChanged,
-    async dispose() {
-      await Promise.all(disposers.map(async (dispose) => {
-        try {
-          await dispose();
-        } catch (e) {
-          options.log.error("onDispose failed:", e);
-        }
-      }));
-    }
-  };
-}
-
-// packages/contracts/src/extension-context.ts
-function contextSelection(of) {
-  const named = new Set(of.nodeIds ?? []);
-  return (nodeId, viewId) => viewId === of.viewId || named.has(nodeId);
-}
 
 // node_modules/.bun/zod@4.6.7/node_modules/zod/v4/core/util.js
 function getEnumValues(entries) {
@@ -2747,6 +2276,7 @@ var anyString = /^[\s\S]{0,}$/;
 var integer = /^-?\d+$/;
 var number = /^-?\d+(?:\.\d+)?$/;
 var boolean = /^(?:true|false)$/i;
+var _null = /^null$/i;
 var lowercase = /^[^A-Z]*$/;
 var uppercase = /^[^a-z]*$/;
 
@@ -3641,6 +3171,23 @@ var $ZodBoolean = /* @__PURE__ */ $constructor("$ZodBoolean", (inst, def) => {
       return payload;
     payload.issues.push({
       expected: "boolean",
+      code: "invalid_type",
+      input,
+      inst
+    });
+    return payload;
+  };
+});
+var $ZodNull = /* @__PURE__ */ $constructor("$ZodNull", (inst, def) => {
+  $ZodType.init(inst, def);
+  inst._zod.pattern = _null;
+  inst._zod.values = new Set([null]);
+  inst._zod.parse = (payload, _ctx) => {
+    const input = payload.value;
+    if (input === null)
+      return payload;
+    payload.issues.push({
+      expected: "null",
       code: "invalid_type",
       input,
       inst
@@ -4822,6 +4369,9 @@ function handlePipeResult(left, next, ctx) {
   }
   return next._zod.run({ value: left.value, issues: left.issues }, ctx);
 }
+var $ZodPreprocess = /* @__PURE__ */ $constructor("$ZodPreprocess", (inst, def) => {
+  $ZodPipe.init(inst, def);
+});
 var $ZodReadonly = /* @__PURE__ */ $constructor("$ZodReadonly", (inst, def) => {
   $ZodType.init(inst, def);
   defineLazyInternal(inst, "propValues", (zod) => zod.def.innerType._zod.propValues);
@@ -5603,6 +5153,13 @@ function _int(Class, params) {
 function _boolean(Class, params) {
   return new Class({
     type: "boolean",
+    ...normalizeParams(params)
+  });
+}
+// @__NO_SIDE_EFFECTS__
+function _null2(Class, params) {
+  return new Class({
+    type: "null",
     ...normalizeParams(params)
   });
 }
@@ -6528,6 +6085,15 @@ var numberProcessor = (schema, ctx, _json, params) => {
 };
 var booleanProcessor = (_schema, _ctx, json, _params) => {
   json.type = "boolean";
+};
+var nullProcessor = (_schema, ctx, json, _params) => {
+  if (ctx.target === "openapi-3.0") {
+    json.type = "string";
+    json.nullable = true;
+    json.enum = [null];
+  } else {
+    json.type = "null";
+  }
 };
 var neverProcessor = (_schema, _ctx, json, _params) => {
   json.not = {};
@@ -7503,6 +7069,14 @@ var ZodBoolean = /* @__PURE__ */ $constructor("ZodBoolean", (inst, def) => {
 function boolean2(params) {
   return _boolean(ZodBoolean, params);
 }
+var ZodNull = /* @__PURE__ */ $constructor("ZodNull", (inst, def) => {
+  $ZodNull.init(inst, def);
+  ZodType.init(inst, def);
+  inst._zod.processJSONSchema = (ctx, json, params) => nullProcessor(inst, ctx, json, params);
+});
+function _null3(params) {
+  return _null2(ZodNull, params);
+}
 var ZodUnknown = /* @__PURE__ */ $constructor("ZodUnknown", (inst, def) => {
   $ZodUnknown.init(inst, def);
   ZodType.init(inst, def);
@@ -7603,6 +7177,22 @@ function object(shape, params) {
   };
   return new ZodObject(def);
 }
+function strictObject(shape, params) {
+  return new ZodObject({
+    type: "object",
+    shape,
+    catchall: never(),
+    ...normalizeParams(params)
+  });
+}
+function looseObject(shape, params) {
+  return new ZodObject({
+    type: "object",
+    shape,
+    catchall: unknown(),
+    ...normalizeParams(params)
+  });
+}
 var ZodUnion = /* @__PURE__ */ $constructor("ZodUnion", (inst, def) => {
   $ZodUnion.init(inst, def);
   ZodType.init(inst, def);
@@ -7695,6 +7285,15 @@ function record(keyType, valueType, params) {
     keyType,
     valueType,
     ...normalizeParams(params)
+  });
+}
+function partialRecord(keyType, valueType, params) {
+  return new ZodRecord({
+    type: "record",
+    keyType,
+    valueType,
+    ...normalizeParams(params),
+    partial: true
   });
 }
 var ZodEnum = /* @__PURE__ */ $constructor("ZodEnum", (inst, def) => {
@@ -7912,6 +7511,10 @@ function pipe(in_, out) {
     out
   });
 }
+var ZodPreprocess = /* @__PURE__ */ $constructor("ZodPreprocess", (inst, def) => {
+  ZodPipe.init(inst, def);
+  $ZodPreprocess.init(inst, def);
+});
 var ZodReadonly = /* @__PURE__ */ $constructor("ZodReadonly", (inst, def) => {
   $ZodReadonly.init(inst, def);
   ZodType.init(inst, def);
@@ -7938,6 +7541,2973 @@ function refine(fn, _params = {}) {
 function superRefine(fn, params) {
   return _superRefine(fn, params);
 }
+function preprocess(fn, schema) {
+  return new ZodPreprocess({
+    type: "pipe",
+    in: transform(fn),
+    out: schema
+  });
+}
+// node_modules/.bun/zod@4.6.7/node_modules/zod/v4/classic/iso.js
+function datetime2(params) {
+  return _isoDateTime(ZodISODateTime, params);
+}
+function date2(params) {
+  return _isoDate(ZodISODate, params);
+}
+function time2(params) {
+  return _isoTime(ZodISOTime, params);
+}
+function duration2(params) {
+  return _isoDuration(ZodISODuration, params);
+}
+// @adecore/agent-contracts/dist/ids.js
+var SessionIdSchema = string2().min(1);
+
+// @adecore/utils/dist/record.js
+function isRecord(value) {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+// @adecore/agent-contracts/dist/wire-stamps.js
+var stamps = new WeakMap;
+var stampedBelow = new WeakMap;
+function stamp(schema, value) {
+  stamps.set(schema, value);
+  stampedBelow = new WeakMap;
+}
+function openValues(schema, name, options = {}) {
+  const def = defOf(schema);
+  if (def.type === "string" && options.known !== undefined) {
+    stamp(schema, { open: "values", name, words: "strings", known: [...options.known] });
+    return schema;
+  }
+  if (def.type !== "enum" || def.entries === undefined) {
+    throw new Error(`${name} cannot take open values: only an enum can, or a string that names its known words`);
+  }
+  stamp(schema, { open: "values", name, words: options.words ?? "cases", known: [...options.known ?? Object.values(def.entries).map(String)] });
+  return schema;
+}
+function defOf(schema) {
+  return schema._zod.def;
+}
+
+// @adecore/agent-contracts/dist/agent.js
+var AGENT_KIND_MAX_LENGTH = 32;
+var AgentKindSchema = string2().min(1).max(AGENT_KIND_MAX_LENGTH).regex(/^[a-z][a-z0-9-]*$/);
+var AgentStatusSchema = openValues(_enum(["running", "needs-you", "idle", "error", "exited"]), "AgentStatus", { words: "strings" });
+var SUGGESTED_TITLE_LIMIT = 80;
+var SuggestedTitleSchema = string2().min(1).max(SUGGESTED_TITLE_LIMIT);
+var AgentRequestSchema = object({
+  id: string2().min(1),
+  source: string2(),
+  kind: _enum(["approval", "question"]),
+  toolName: string2(),
+  title: string2().nullable(),
+  text: string2(),
+  createdAt: number2()
+});
+var AgentInfoSchema = object({
+  kind: AgentKindSchema,
+  agentSessionId: string2().min(1),
+  transcriptPath: string2().nullable(),
+  suggestedTitle: SuggestedTitleSchema.optional(),
+  status: AgentStatusSchema,
+  requests: array(AgentRequestSchema).optional(),
+  live: boolean2(),
+  updatedAt: number2()
+});
+var SessionStatusEventSchema = object({
+  sessionId: SessionIdSchema,
+  agent: AgentInfoSchema.nullable()
+});
+var AgentResumePayloadSchema = object({
+  sessionId: SessionIdSchema
+});
+var ApprovalChoiceSchema = object({
+  id: string2().min(1),
+  kind: _enum(["allow", "remember", "deny"]),
+  label: string2().min(1)
+});
+var ApprovalRequestSchema = object({
+  requestId: string2().min(1),
+  sessionId: SessionIdSchema,
+  toolName: string2().min(1),
+  summary: string2(),
+  choices: array(ApprovalChoiceSchema).min(1),
+  createdAt: number2(),
+  expiresAt: number2()
+});
+var SessionApprovalsEventSchema = object({
+  sessionId: SessionIdSchema,
+  approvals: array(ApprovalRequestSchema)
+});
+var ApprovalAnswerPayloadSchema = object({
+  sessionId: SessionIdSchema,
+  requestId: string2().min(1),
+  choiceId: string2().min(1)
+});
+var ApprovalAnswerResultSchema = object({
+  accepted: boolean2()
+});
+var ApprovalPreferencePayloadSchema = object({
+  enabled: boolean2()
+});
+
+// @adecore/agent-contracts/dist/model.js
+var ModelOptionChoiceSchema = object({
+  id: string2().min(1),
+  label: string2(),
+  description: string2().optional()
+});
+var ModelOptionDescriptorSchema = discriminatedUnion("type", [
+  object({
+    id: string2().min(1),
+    label: string2(),
+    type: literal("select"),
+    choices: array(ModelOptionChoiceSchema).min(1),
+    defaultChoice: string2()
+  }),
+  object({
+    id: string2().min(1),
+    label: string2(),
+    type: literal("boolean"),
+    defaultValue: boolean2(),
+    description: string2().optional()
+  })
+]);
+var ModelInfoSchema = object({
+  slug: string2().min(1),
+  name: string2(),
+  badge: string2().optional(),
+  vendor: string2().optional(),
+  legacy: boolean2(),
+  isDefault: boolean2(),
+  options: array(ModelOptionDescriptorSchema),
+  minCliVersion: string2().optional(),
+  tools: boolean2().optional()
+});
+var ModelSelectionSchema = object({
+  model: string2().min(1),
+  options: record(string2(), union([string2(), boolean2()]))
+});
+var ModelSlugSchema = string2().regex(/^[a-z0-9][a-z0-9._-]*$/, "Expected a model slug");
+var ModelCatalogProfileSchema = object({
+  options: array(ModelOptionDescriptorSchema),
+  contextWindowTokens: record(string2(), number2().int().positive())
+});
+var ModelCatalogEntrySchema = object({
+  slug: ModelSlugSchema,
+  name: string2().min(1),
+  badge: string2().optional(),
+  vendor: string2().optional(),
+  profile: string2().min(1),
+  aliases: array(string2().min(1)).optional(),
+  legacy: boolean2().optional(),
+  minCliVersion: string2().regex(/^\d+\.\d+(\.\d+)?$/, "Expected a version such as 2.1 or 2.1.4").optional(),
+  tools: boolean2().optional()
+});
+var ModelCatalogDataSchema = object({
+  updatedAt: exports_iso.datetime(),
+  defaultModel: ModelSlugSchema,
+  profiles: record(string2(), ModelCatalogProfileSchema),
+  models: array(ModelCatalogEntrySchema).min(1)
+}).refine((data) => data.models.every((model) => data.profiles[model.profile] !== undefined), "Every model needs a profile the catalog has").refine((data) => data.models.some((model) => model.slug === data.defaultModel), "The default model has to be one of the models");
+var RuntimeModeSchema = openValues(_enum(["supervised", "auto-accept-edits", "auto", "full-access"]), "RuntimeMode", { words: "strings" });
+var ProviderCapabilitiesSchema = object({
+  chat: boolean2(),
+  terminal: boolean2(),
+  hooks: boolean2(),
+  streamsToolOutput: boolean2(),
+  diffs: _enum(["unified", "before-after", "none"]),
+  attachments: boolean2(),
+  mentions: boolean2(),
+  denyReason: boolean2(),
+  allowAlways: boolean2(),
+  asyncQuestions: boolean2(),
+  steer: boolean2().optional(),
+  compaction: _enum(["native", "prompt", "none"]),
+  reportsCost: boolean2(),
+  reportsContextWindow: boolean2(),
+  reportsThinking: boolean2(),
+  slashCommands: boolean2(),
+  goals: _enum(["native", "command"]).optional(),
+  fork: boolean2().optional()
+});
+var ProviderPlatformSchema = _enum(["darwin", "linux", "win32"]);
+var ProviderSignInSchema = discriminatedUnion("kind", [
+  object({ kind: literal("command"), command: string2() }),
+  object({ kind: literal("env"), variable: string2() }),
+  object({ kind: literal("chat") })
+]);
+var ProviderInstallSchema = object({
+  description: string2(),
+  commands: object({ darwin: string2().optional(), linux: string2().optional(), win32: string2().optional() }),
+  guideUrl: string2().optional(),
+  signIn: array(unknown()).transform((ways) => ways.flatMap((way) => {
+    const parsed = ProviderSignInSchema.safeParse(way);
+    return parsed.success ? [parsed.data] : [];
+  }))
+});
+var ProviderInfoSchema = object({
+  kind: AgentKindSchema,
+  name: string2(),
+  installed: boolean2(),
+  version: string2().nullable(),
+  models: array(ModelInfoSchema),
+  defaultModel: string2().nullable(),
+  capabilities: ProviderCapabilitiesSchema,
+  resumeCommand: string2(),
+  install: ProviderInstallSchema.optional()
+});
+var FRONTIER_PROVIDER_KINDS = new Set(["claude", "codex"]);
+var API_PROVIDER_KINDS = new Set(["anthropic-claude-api", "nanogpt"]);
+var ProviderListResultSchema = object({
+  providers: array(ProviderInfoSchema)
+});
+
+// @adecore/agent-contracts/dist/provider-accounts.js
+var ProviderAccountIdSchema = string2().regex(/^[a-z][a-z0-9_-]{0,63}$/);
+var ProviderAccountVariableSchema = object({
+  name: string2().regex(/^[A-Za-z_][A-Za-z0-9_]{0,127}$/),
+  value: string2(),
+  sensitive: boolean2(),
+  valueRedacted: boolean2().optional()
+});
+var ProviderAccountSchema = object({
+  kind: string2().min(1),
+  label: string2().optional(),
+  color: string2().optional(),
+  enabled: boolean2().optional(),
+  home: string2().min(1).optional(),
+  shadowHome: string2().min(1).optional(),
+  env: array(ProviderAccountVariableSchema).optional(),
+  order: number2().int().nonnegative().optional(),
+  shareConfig: boolean2().optional()
+});
+var ProviderAccountStateSchema = _enum([
+  "checking",
+  "disabled",
+  "not-found",
+  "signed-out",
+  "ready",
+  "folder-missing",
+  "unavailable",
+  "failed"
+]);
+var ProviderAccountStatusSchema = object({
+  id: ProviderAccountIdSchema,
+  kind: string2(),
+  state: ProviderAccountStateSchema,
+  email: string2().nullable(),
+  plan: string2().nullable(),
+  organization: string2().nullable(),
+  home: string2(),
+  transcripts: string2().optional(),
+  message: string2().nullable(),
+  checkedAt: number2()
+});
+var ProviderAccountMapSchema = record(ProviderAccountIdSchema, ProviderAccountSchema);
+var ProviderAccountsSchema = object({
+  accounts: ProviderAccountMapSchema,
+  statuses: array(ProviderAccountStatusSchema),
+  secretsAvailable: boolean2().optional(),
+  loginCommands: partialRecord(AgentKindSchema, string2()).optional(),
+  chatLogins: array(AgentKindSchema).optional(),
+  silentLogins: array(AgentKindSchema).optional(),
+  sharedConfigKinds: array(AgentKindSchema).optional()
+});
+var ProviderAccountsSavePayloadSchema = object({
+  accounts: ProviderAccountMapSchema
+});
+var ProviderAccountsReorderPayloadSchema = object({
+  kind: AgentKindSchema,
+  ids: array(ProviderAccountIdSchema)
+});
+var ProviderAccountsShareConfigPayloadSchema = object({
+  id: ProviderAccountIdSchema,
+  shared: boolean2()
+});
+var ProviderAccountCreatePayloadSchema = object({
+  kind: AgentKindSchema,
+  label: string2().trim().min(1).max(80),
+  color: string2().optional()
+});
+var ProviderAccountCreateResultSchema = ProviderAccountsSchema.extend({
+  id: ProviderAccountIdSchema
+});
+var ProviderAccountWatchLoginPayloadSchema = object({
+  id: ProviderAccountIdSchema
+});
+
+// @adecore/agent-contracts/dist/worktree.js
+var WorktreeWorkSchema = object({
+  changed: number2().int().nonnegative(),
+  untracked: number2().int().nonnegative(),
+  ahead: number2().int().nonnegative(),
+  operation: string2().optional(),
+  behind: number2().int().nonnegative().optional()
+});
+var WorktreeSchema = object({
+  path: string2(),
+  branch: string2(),
+  from: object({ branch: string2().optional(), commit: string2() }).optional(),
+  projectId: string2().optional(),
+  nodeId: string2().optional(),
+  madeAt: number2().optional(),
+  missing: boolean2().optional(),
+  locked: boolean2().optional(),
+  work: WorktreeWorkSchema.optional()
+});
+// packages/contracts/src/extension-results.ts
+function extensionChatFor(summary, seesStatus) {
+  if (seesStatus) {
+    return summary;
+  }
+  const { status: _status, ...rest } = summary;
+  return rest;
+}
+
+// packages/contracts/src/node-accents.ts
+var NODE_ACCENT_NAMES = [
+  "red",
+  "orange",
+  "amber",
+  "yellow",
+  "lime",
+  "green",
+  "emerald",
+  "teal",
+  "cyan",
+  "sky",
+  "blue",
+  "indigo",
+  "violet",
+  "purple",
+  "fuchsia",
+  "pink",
+  "rose"
+];
+var NODE_ACCENT_COLORS = {
+  red: "#e7000b",
+  orange: "#f54900",
+  amber: "#e17100",
+  yellow: "#d08700",
+  lime: "#5ea500",
+  green: "#00a63e",
+  emerald: "#009966",
+  teal: "#009689",
+  cyan: "#0092b8",
+  sky: "#0084d1",
+  blue: "#155dfc",
+  indigo: "#4f39f6",
+  violet: "#7f22fe",
+  purple: "#9810fa",
+  fuchsia: "#c800de",
+  pink: "#e60076",
+  rose: "#ec003f"
+};
+
+// apps/server/src/extensions/policy.ts
+function permissionsOf(manifest) {
+  return new Set(Object.keys(manifest?.permissions ?? {}));
+}
+function eventRefusal(name, permissions) {
+  if (!isExtensionProjectEvent(name)) {
+    return `${name} is no event an extension can follow`;
+  }
+  const permission = EXTENSION_PROJECT_EVENTS[name].server;
+  return permissions.has(permission) ? null : `${name} needs the permission ${permission} in manifest.json`;
+}
+function missingPermission(id, permission, permissions) {
+  if (permissions.has(permission)) {
+    return null;
+  }
+  return { code: "permission-denied", message: missingPermissionMessage(id, permission) };
+}
+var STORAGE_ASKS = new Set(["storage.get", "storage.set", "storage.delete"]);
+var ASK_PERMISSIONS = {
+  "projects.list": "projects.read",
+  "languages.add": "languageServers.provide",
+  "machine.linuxRuntime": "machineSources.provide",
+  "files.unwatch": "files.read"
+};
+function askRefusal(id, method, permissions) {
+  if (STORAGE_ASKS.has(method) || method === "project") {
+    return null;
+  }
+  const permission = Object.hasOwn(ASK_PERMISSIONS, method) ? ASK_PERMISSIONS[method] : undefined;
+  return permission === undefined ? { code: "not-found", message: `An extension cannot ask for ${method}` } : missingPermission(id, permission, permissions);
+}
+function terminalWriteRefusal(id, nodeId, record, awaitsPerson) {
+  if (record?.openedBy !== id) {
+    return { code: "refused", message: `${id} did not open the terminal ${nodeId}, so it cannot type into it` };
+  }
+  if (awaitsPerson) {
+    return { code: "refused", message: `An agent in the terminal ${nodeId} waits for the person, so nothing is typed into it` };
+  }
+  return null;
+}
+function providedRefusal(manifest, kind, what, id, proposedAllowed) {
+  const permission = EXTENSION_POINTS[kind]?.permission;
+  const missing = permission === undefined ? null : missingPermission(manifest.id, permission, permissionsOf(manifest));
+  if (missing !== null) {
+    return missing;
+  }
+  return providedIds(manifest, kind, proposedAllowed).includes(id) ? null : { code: "not-found", message: `${manifest.id} supplies no ${what} ${id}` };
+}
+function terminalProfileRefusal(manifest, profile, proposedAllowed) {
+  return providedRefusal(manifest, "terminalProfiles", "terminal profile", profile, proposedAllowed);
+}
+function problemSourceRefusal(manifest, source, proposedAllowed) {
+  return providedRefusal(manifest, "problemSources", "problem source", source, proposedAllowed);
+}
+var MAX_SENDS_PER_HOUR = 20;
+var HOUR_MS = 3600000;
+
+class SendLimit {
+  sends = new Map;
+  now;
+  constructor(now) {
+    this.now = now;
+  }
+  take(id, chatId) {
+    const now = this.now();
+    const key = `${id}:${chatId}`;
+    const recent = (this.sends.get(key) ?? []).filter((at) => now - at < HOUR_MS);
+    if (recent.length >= MAX_SENDS_PER_HOUR) {
+      this.sends.set(key, recent);
+      return { code: "limit", message: `${id} sent ${chatId} ${MAX_SENDS_PER_HOUR} messages this hour and has to wait` };
+    }
+    this.sends.set(key, [...recent, now]);
+    return null;
+  }
+}
+var SCHEDULE_NEEDS_CLOCK = "schedule needs the permission clock in manifest.json";
+var UNITS = { s: 1000, m: 60000, h: 3600000 };
+var MIN_EVERY_MS = 1e4;
+var MAX_EVERY_MS = 2 ** 31 - 1;
+function everyMs(every) {
+  const match = /^(\d+)([smh])$/.exec(every);
+  const ms = match === null ? 0 : Number(match[1]) * UNITS[match[2]];
+  if (!Number.isFinite(ms) || ms < MIN_EVERY_MS || ms > MAX_EVERY_MS) {
+    throw new Error(`schedule takes something like 30s, 5m or 1h, of at least 10 seconds and at most 596h, not ${every}`);
+  }
+  return ms;
+}
+
+// apps/server/src/extensions/server-project.ts
+function heldBack({ id, permissions }, call, args) {
+  if (call === "files.find") {
+    const { extensions } = args[0] ?? {};
+    const problem = extensions === undefined ? null : fileExtensionsProblem(call, extensions);
+    if (problem !== null) {
+      throw new TypeError(problem);
+    }
+  }
+  if (call !== "files.writeBytes") {
+    return null;
+  }
+  const [, bytes, options] = args;
+  const problem = writeBytesProblem(bytes, options);
+  if (problem !== null) {
+    throw new TypeError(problem);
+  }
+  if (!isUint8Array(bytes) || bytes.byteLength <= EXTENSION_FILE_MAX_BYTES) {
+    return null;
+  }
+  const refused = missingPermission(id, extensionCallPermission(call) ?? call, permissions);
+  return { ok: false, error: refused ?? { code: "limit", message: `One write carries at most ${EXTENSION_FILE_MAX_BYTES} bytes` } };
+}
+function createInProject(options) {
+  const watches = new Map;
+  let nextWatch = 1;
+  const call = async (projectId, name, given) => {
+    const { args, signal } = extensionCallSignal(given);
+    const held = heldBack(options, name, args);
+    if (held !== null) {
+      return held;
+    }
+    const answer = await options.ask("project", [projectId, name, extensionArgsToJson(args)], signal);
+    return answer.ok ? { ok: true, value: extensionValueFromJson(answer.value?.value) } : answer;
+  };
+  const watchFiles = async (projectId, path, listener) => {
+    const watch = nextWatch;
+    nextWatch += 1;
+    watches.set(watch, listener);
+    const watching = await call(projectId, "files.watch", [path, watch]);
+    if (!watching.ok) {
+      watches.delete(watch);
+      return watching;
+    }
+    return {
+      ok: true,
+      value: () => {
+        if (watches.delete(watch)) {
+          options.ask("files.unwatch", [watch]);
+        }
+      }
+    };
+  };
+  return {
+    inProject({ id: projectId }) {
+      const areas = extensionProjectCalls((name, args) => call(projectId, name, args), [...EXTENSION_PROJECT_CALL_NAMES, ...Object.keys(EXTENSION_SERVER_PROJECT_CALLS)]);
+      return {
+        ...areas,
+        files: {
+          ...areas.files,
+          watch: (path, listener) => watchFiles(projectId, path, listener)
+        },
+        projectSettings: { get: (key) => options.storage.get(projectSettingKey(projectId, key)) }
+      };
+    },
+    fileChanged: (watch, paths) => watches.get(watch)?.({ paths })
+  };
+}
+
+// apps/server/src/extensions/server-api.ts
+class MissingHandler extends Error {
+}
+function mapResult(result, next) {
+  return result.ok ? { ok: true, value: next(result.value) } : result;
+}
+function cancelledAsk() {
+  return { ok: false, error: { code: "cancelled", message: "The call was stopped" } };
+}
+function callHandler(handlers, method, args) {
+  const handler = Object.hasOwn(handlers, method) ? handlers[method] : undefined;
+  if (typeof handler !== "function") {
+    throw new MissingHandler(`No method ${method}`);
+  }
+  return handler(...args);
+}
+function createServerApi(options) {
+  const { ask, send, permissions, provides } = options;
+  const listeners = new Map;
+  const tools = new Map;
+  const nodeContexts = new Map;
+  const profiles = new Map;
+  const launchSources = new Map;
+  const launchWatches = new Map;
+  const machineSources = new Map;
+  const machineStarts = new Map;
+  const notificationChannels = new Map;
+  const uiSources = new Map;
+  const references = new Map;
+  const slashCommands = new Map;
+  let agentsDescribed = Promise.resolve();
+  const disposers = [];
+  const typed = (method, args, signal) => ask(method, args, signal);
+  const project = createInProject({ id: provides.id, permissions, ask, storage: options.storage });
+  const mayDefine = (define, id) => {
+    const permission = extensionPointOf("server", define)?.point.permission;
+    if (permission !== undefined && !permissions.has(permission)) {
+      throw new Error(missingPermissionMessage(options.provides.id, permission));
+    }
+    const refused = extensionPointRefusal(options.provides, "server", define, id, options.proposedAllowed);
+    if (refused !== null) {
+      throw new Error(refused);
+    }
+  };
+  const server = {
+    machine: {
+      platform: options.platform,
+      dataFolder: options.dataFolder,
+      linuxRuntime: (wanted = {}) => typed("machine.linuxRuntime", [wanted])
+    },
+    languageServers: {
+      add: async (languageServer) => mapResult(await ask("languages.add", [languageServer]), () => {
+        return;
+      })
+    },
+    projects: { list: () => typed("projects.list", []) },
+    inProject: project.inProject,
+    defineTerminalProfile(profile) {
+      mayDefine("defineTerminalProfile", profile.id);
+      profiles.set(profile.id, profile);
+      send({
+        type: "profile",
+        id: profile.id,
+        title: profile.title,
+        ...profile.icon === undefined ? {} : { icon: profile.icon },
+        available: profile.available !== undefined
+      });
+    },
+    defineLaunchSource(source) {
+      mayDefine("defineLaunchSource", source.id);
+      launchSources.set(source.id, source);
+      send({ type: "launchSource", id: source.id, title: source.title, watches: source.watch !== undefined });
+    },
+    defineProblemSource(source) {
+      mayDefine("defineProblemSource", source.id);
+      send({ type: "problemSource", id: source.id, title: source.title });
+    },
+    defineMachineSource(source) {
+      mayDefine("defineMachineSource", source.id);
+      machineSources.set(source.id, source);
+      send({ type: "machineSource", id: source.id, title: source.title });
+    },
+    defineNotificationChannel(channel) {
+      mayDefine("defineNotificationChannel", channel.id);
+      notificationChannels.set(channel.id, channel);
+      send({ type: "notificationChannel", id: channel.id, title: channel.title });
+    },
+    defineUiSource(source) {
+      mayDefine("defineUiSource", source.id);
+      uiSources.set(source.id, source);
+      send({
+        type: "uiSource",
+        id: source.id,
+        description: source.description,
+        ...source.parameters === undefined ? {} : { parameters: source.parameters }
+      });
+    },
+    defineReference(reference) {
+      mayDefine("defineReference", reference.id);
+      references.set(reference.id, reference);
+      send({ type: "reference", id: reference.id, title: reference.title });
+    },
+    defineSlashCommand(command) {
+      mayDefine("defineSlashCommand", command.name);
+      slashCommands.set(command.name, command);
+      send({ type: "slashCommand", name: command.name, description: command.description });
+    },
+    defineAgentProvider(provider) {
+      mayDefine("defineAgentProvider", provider.id);
+      if (extensionAgentKind(options.provides.id, provider.id) === null) {
+        throw new Error(`defineAgentProvider ${provider.id}: the id of the extension and this id are together at most 29 characters`);
+      }
+      const spawn = provider.spawn();
+      const describe = (models) => send({ type: "agentProvider", id: provider.id, description: { name: provider.name, protocol: provider.protocol, spawn, models } });
+      if (provider.models === undefined) {
+        describe([]);
+        return;
+      }
+      const listed = (async () => provider.models?.() ?? [])().then(describe, (e) => {
+        options.log.error(`The models of ${provider.id} could not be listed:`, e);
+        describe([]);
+      });
+      agentsDescribed = Promise.all([agentsDescribed, listed]).then(() => {
+        return;
+      });
+    },
+    defineAgentTool(tool) {
+      tools.set(tool.id, tool);
+      send({ type: "tool", name: tool.id, description: tool.description, parameters: tool.parameters ?? { type: "object", properties: {} } });
+    },
+    schedule(task) {
+      if (!permissions.has("clock")) {
+        throw new Error(SCHEDULE_NEEDS_CLOCK);
+      }
+      options.clock.every(everyMs(task.every), () => (async () => {
+        await task.run();
+      })().catch((e) => options.log.error(`${task.id} failed:`, e)));
+    },
+    defineServer: (api) => api,
+    onEvent(name, listener, filter) {
+      const group = listeners.get(name) ?? new Set;
+      const only = filter?.project?.id;
+      const heard = only === undefined ? listener : (payload) => {
+        if (payload.project?.id === only) {
+          listener(payload);
+        }
+      };
+      group.add(heard);
+      listeners.set(name, group);
+      send({ type: "subscribe", name });
+      return () => {
+        group.delete(heard);
+      };
+    },
+    emit(...[name, payload]) {
+      send({ type: "emit", name, payload });
+    },
+    serverEvents: () => ({
+      emit: (...[name, payload]) => send({ type: "emit", name, payload })
+    }),
+    onDispose(listener) {
+      disposers.push(listener);
+    },
+    defineNodeContext(nodeType, read) {
+      nodeContexts.set(nodeType, read);
+    },
+    storage: {
+      machine: {
+        get: async (key) => await options.storage.get(key),
+        set: (key, value) => options.storage.set(key, value),
+        delete: (key) => options.storage.delete(key)
+      }
+    },
+    secrets: {
+      get: async (key) => await options.secrets.get(key),
+      set: (key, value) => options.secrets.set(key, value),
+      delete: (key) => options.secrets.delete(key)
+    },
+    unwrap: unwrapExtensionResult,
+    log: options.log
+  };
+  return {
+    server,
+    agentsDescribed: () => agentsDescribed,
+    runTool(name, input, context) {
+      const tool = tools.get(name);
+      if (tool === undefined) {
+        throw new MissingHandler(`No tool ${name}`);
+      }
+      return tool.run(input, context);
+    },
+    readNodeContext: (nodeType, data) => nodeContexts.get(nodeType)?.({ data }) ?? [],
+    askProfile(id, method, input) {
+      const profile = profiles.get(id);
+      if (profile === undefined) {
+        throw new MissingHandler(`No terminal profile ${id}`);
+      }
+      if (method === "available") {
+        return profile.available?.(input) ?? true;
+      }
+      return profile.spawn(input);
+    },
+    async askLaunchSource(id, method, project) {
+      const source = launchSources.get(id);
+      if (source === undefined) {
+        throw new MissingHandler(`No launch source ${id}`);
+      }
+      if (method === "list") {
+        return source.list(project);
+      }
+      const key = `${id}
+${project.id}`;
+      const stop = launchWatches.get(key);
+      launchWatches.delete(key);
+      stop?.();
+      if (method === "watch" && source.watch !== undefined) {
+        launchWatches.set(key, await source.watch(project, () => send({ type: "launchesChanged", source: id, projectId: project.id })));
+      }
+      return null;
+    },
+    async askMachineSource(id, method, { project, candidate, run }) {
+      const source = machineSources.get(id);
+      if (source === undefined) {
+        throw new MissingHandler(`No machine source ${id}`);
+      }
+      if (method === "list") {
+        return source.list(project);
+      }
+      if (candidate === undefined || run === undefined) {
+        throw new TypeError("A start names a place and a number");
+      }
+      const abort = new AbortController;
+      machineStarts.set(run, abort);
+      try {
+        return await source.start(candidate, {
+          project,
+          report: (line) => send({ type: "machineReport", run, line: String(line) }),
+          signal: abort.signal
+        });
+      } finally {
+        machineStarts.delete(run);
+      }
+    },
+    abortMachineStart(run) {
+      machineStarts.get(run)?.abort();
+    },
+    async deliverNotification(id, notification) {
+      const channel = notificationChannels.get(id);
+      if (channel === undefined) {
+        throw new MissingHandler(`No notification channel ${id}`);
+      }
+      await channel.deliver(notification);
+      return null;
+    },
+    readUiSource(id, args, project) {
+      const source = uiSources.get(id);
+      if (source === undefined) {
+        throw new MissingHandler(`No UI source ${id}`);
+      }
+      return source.read(args, { project });
+    },
+    askReference(id, method, { project, item }) {
+      const reference = references.get(id);
+      if (reference === undefined) {
+        throw new MissingHandler(`No reference ${id}`);
+      }
+      if (method === "list") {
+        return reference.list({ project });
+      }
+      if (item === undefined) {
+        throw new TypeError("A read names the thing to read");
+      }
+      return reference.read(item, { project });
+    },
+    expandCommand(name, args, project) {
+      const command = slashCommands.get(name);
+      if (command === undefined) {
+        throw new MissingHandler(`No slash command ${name}`);
+      }
+      return command.run(args, { project });
+    },
+    deliver(name, payload) {
+      for (const listener of listeners.get(name) ?? []) {
+        listener(payload);
+      }
+    },
+    fileChanged: project.fileChanged,
+    async dispose() {
+      await Promise.all(disposers.map(async (dispose) => {
+        try {
+          await dispose();
+        } catch (e) {
+          options.log.error("onDispose failed:", e);
+        }
+      }));
+    }
+  };
+}
+
+// @adecore/drawing/dist/protocol.js
+var DrawingFontSchema = _enum(["hand", "sans", "mono"]);
+var DrawingColorSchema = _enum(["ink", "muted", "accent", "red", "orange", "yellow", "green", "blue", "purple", "pink"]);
+var DRAWING_COLORS = DrawingColorSchema.options;
+var DrawingFillSchema = _enum(["none", "solid", "hachure"]);
+var DrawingStrokeStyleSchema = _enum(["solid", "dashed", "dotted"]);
+var DrawingStrokeWidthSchema = union([literal(1), literal(2), literal(4)]);
+var DrawingRoughnessSchema = union([literal(0), literal(1), literal(2)]);
+var DrawingAlignSchema = _enum(["left", "center", "right"]);
+var DRAWING_TEXT_SIZE_MIN = 12;
+var DRAWING_TEXT_SIZE_MAX = 96;
+var ElementBaseSchema = object({
+  id: string2().min(1),
+  x: number2(),
+  y: number2(),
+  w: number2(),
+  h: number2(),
+  angle: number2().optional(),
+  stroke: DrawingColorSchema,
+  strokeWidth: DrawingStrokeWidthSchema,
+  strokeStyle: DrawingStrokeStyleSchema.optional(),
+  fill: DrawingFillSchema.optional(),
+  fillColor: DrawingColorSchema.optional(),
+  roughness: DrawingRoughnessSchema.optional(),
+  seed: number2().int().nonnegative(),
+  locked: boolean2().optional()
+});
+var DrawingElementSchema = discriminatedUnion("kind", [
+  ElementBaseSchema.extend({ kind: literal("rect"), radius: number2().nonnegative().optional() }),
+  ElementBaseSchema.extend({ kind: literal("diamond") }),
+  ElementBaseSchema.extend({ kind: literal("ellipse") }),
+  ElementBaseSchema.extend({
+    kind: literal("line"),
+    points: array(tuple([number2(), number2()])).min(2),
+    arrowStart: boolean2().optional(),
+    arrowEnd: boolean2().optional()
+  }),
+  ElementBaseSchema.extend({
+    kind: literal("freehand"),
+    points: array(tuple([number2(), number2(), number2().optional()])).min(1)
+  }),
+  ElementBaseSchema.extend({
+    kind: literal("text"),
+    text: string2(),
+    size: number2().int().min(DRAWING_TEXT_SIZE_MIN).max(DRAWING_TEXT_SIZE_MAX),
+    font: DrawingFontSchema.optional(),
+    align: DrawingAlignSchema.optional(),
+    sized: boolean2().optional()
+  }),
+  ElementBaseSchema.extend({
+    kind: literal("note"),
+    text: string2(),
+    size: number2().int().min(DRAWING_TEXT_SIZE_MIN).max(DRAWING_TEXT_SIZE_MAX),
+    font: DrawingFontSchema.optional(),
+    align: DrawingAlignSchema.optional()
+  })
+]);
+var DRAWING_VERSION = 1;
+var DrawingContentSchema = object({
+  elements: array(DrawingElementSchema)
+});
+var DrawingDocumentSchema = DrawingContentSchema.extend({
+  version: literal(DRAWING_VERSION),
+  rev: number2().int().nonnegative()
+});
+
+// @adecore/diagram/dist/protocol.js
+var DiagramShapeSchema = _enum(["rect", "round", "pill", "diamond", "cylinder"]);
+var DIAGRAM_SHAPES = DiagramShapeSchema.options;
+var DiagramDirectionSchema = _enum(["right", "down"]);
+var DiagramEdgeStyleSchema = DrawingStrokeStyleSchema;
+var DiagramNodeSchema = object({
+  id: string2().min(1),
+  label: string2(),
+  sub: string2().optional(),
+  shape: DiagramShapeSchema.optional(),
+  tone: DrawingColorSchema.optional(),
+  pos: tuple([number2(), number2()]).optional()
+});
+var DiagramGroupSchema = object({
+  id: string2().min(1),
+  label: string2(),
+  wraps: array(string2().min(1)),
+  tone: DrawingColorSchema.optional()
+});
+var DiagramEdgeSchema = object({
+  from: string2().min(1),
+  to: string2().min(1),
+  label: string2().optional(),
+  style: DiagramEdgeStyleSchema.optional(),
+  tone: DrawingColorSchema.optional()
+});
+var DiagramMetaSchema = object({
+  title: string2(),
+  direction: DiagramDirectionSchema
+});
+var DIAGRAM_VERSION = 1;
+var DIAGRAM_LIMITS = {
+  nodes: 100,
+  edges: 120
+};
+var DiagramContentSchema = object({
+  meta: DiagramMetaSchema,
+  nodes: array(DiagramNodeSchema),
+  groups: array(DiagramGroupSchema),
+  edges: array(DiagramEdgeSchema)
+});
+var DiagramDocumentSchema = DiagramContentSchema.extend({
+  version: literal(DIAGRAM_VERSION),
+  rev: number2().int().nonnegative()
+});
+function diagramProblemIn(content) {
+  if (content.nodes.length > DIAGRAM_LIMITS.nodes) {
+    return `A diagram holds at most ${DIAGRAM_LIMITS.nodes} nodes, and this one has ${content.nodes.length}`;
+  }
+  if (content.edges.length > DIAGRAM_LIMITS.edges) {
+    return `A diagram holds at most ${DIAGRAM_LIMITS.edges} edges, and this one has ${content.edges.length}`;
+  }
+  const nodes = new Set;
+  for (const node of content.nodes) {
+    if (nodes.has(node.id)) {
+      return `Two nodes share the id "${node.id}"`;
+    }
+    nodes.add(node.id);
+  }
+  const groups = new Set;
+  const groupOf = new Map;
+  for (const group of content.groups) {
+    if (nodes.has(group.id) || groups.has(group.id)) {
+      return `The group id "${group.id}" is already taken`;
+    }
+    groups.add(group.id);
+    for (const id of group.wraps) {
+      if (!nodes.has(id)) {
+        return `The group "${group.id}" wraps "${id}", which is not a node`;
+      }
+      const other = groupOf.get(id);
+      if (other !== undefined) {
+        return `The node "${id}" is in two groups, "${other}" and "${group.id}"`;
+      }
+      groupOf.set(id, group.id);
+    }
+  }
+  for (const edge of content.edges) {
+    for (const end of [edge.from, edge.to]) {
+      if (!nodes.has(end)) {
+        return `The edge from "${edge.from}" to "${edge.to}" names "${end}", which is not a node`;
+      }
+    }
+  }
+  return null;
+}
+// @adecore/drawing/dist/edits.js
+var DRAWING_EDIT_LIMITS = { perEdit: 200, elements: 5000 };
+var point = tuple([number2(), number2()]);
+var pressurePoint = tuple([number2(), number2(), number2().optional()]);
+var textSize = number2().int().min(DRAWING_TEXT_SIZE_MIN).max(DRAWING_TEXT_SIZE_MAX);
+var placed = {
+  x: number2(),
+  y: number2(),
+  w: number2(),
+  h: number2(),
+  angle: number2().optional(),
+  stroke: DrawingColorSchema.optional(),
+  strokeWidth: DrawingStrokeWidthSchema.optional(),
+  strokeStyle: DrawingStrokeStyleSchema.optional(),
+  fill: DrawingFillSchema.optional(),
+  fillColor: DrawingColorSchema.optional(),
+  roughness: DrawingRoughnessSchema.optional()
+};
+var written = { text: string2(), size: textSize.optional(), font: DrawingFontSchema.optional(), align: DrawingAlignSchema.optional() };
+var NewDrawingElementSchema = discriminatedUnion("kind", [
+  strictObject({ kind: literal("rect"), ...placed, radius: number2().nonnegative().optional() }),
+  strictObject({ kind: literal("diamond"), ...placed }),
+  strictObject({ kind: literal("ellipse"), ...placed }),
+  strictObject({ kind: literal("line"), ...placed, points: array(point).min(2), arrowStart: boolean2().optional(), arrowEnd: boolean2().optional() }),
+  strictObject({ kind: literal("freehand"), ...placed, points: array(pressurePoint).min(1) }),
+  strictObject({ kind: literal("text"), ...placed, ...written }),
+  strictObject({ kind: literal("note"), ...placed, ...written })
+]);
+var KIND_FIELDS = {
+  rect: ["radius"],
+  diamond: [],
+  ellipse: [],
+  line: ["points", "arrowStart", "arrowEnd"],
+  freehand: ["points"],
+  text: ["text", "size", "font", "align"],
+  note: ["text", "size", "font", "align"]
+};
+var DrawingElementPatchSchema = strictObject({
+  id: string2().min(1),
+  x: number2().optional(),
+  y: number2().optional(),
+  w: number2().optional(),
+  h: number2().optional(),
+  angle: number2().optional(),
+  stroke: DrawingColorSchema.optional(),
+  strokeWidth: DrawingStrokeWidthSchema.optional(),
+  strokeStyle: DrawingStrokeStyleSchema.optional(),
+  fill: DrawingFillSchema.optional(),
+  fillColor: DrawingColorSchema.optional(),
+  roughness: DrawingRoughnessSchema.optional(),
+  radius: number2().nonnegative().optional(),
+  points: array(pressurePoint).min(1).optional(),
+  arrowStart: boolean2().optional(),
+  arrowEnd: boolean2().optional(),
+  text: string2().optional(),
+  size: textSize.optional(),
+  font: DrawingFontSchema.optional(),
+  align: DrawingAlignSchema.optional()
+});
+var DrawingEditSchema = strictObject({
+  add: array(NewDrawingElementSchema).optional(),
+  update: array(DrawingElementPatchSchema).optional(),
+  remove: array(string2().min(1)).optional()
+});
+function touched(edit) {
+  return (edit.add?.length ?? 0) + (edit.update?.length ?? 0) + (edit.remove?.length ?? 0);
+}
+function idProblems(byId, edit) {
+  const problems = [];
+  const named = new Set;
+  const check = (id, path) => {
+    const element = byId.get(id);
+    if (element === undefined) {
+      problems.push({ path, message: `the drawing has no element ${id}` });
+    } else if (element.locked === true) {
+      problems.push({ path, message: `${id} is locked, so an edit leaves it as it is` });
+    } else if (named.has(id)) {
+      problems.push({ path, message: `${id} is named twice in this edit` });
+    }
+    named.add(id);
+  };
+  edit.update?.forEach((patch, i) => check(patch.id, ["update", i, "id"]));
+  edit.remove?.forEach((id, i) => check(id, ["remove", i]));
+  return problems;
+}
+function kindProblems(byId, edit) {
+  const shared = new Set(Object.keys(placed));
+  return (edit.update ?? []).flatMap((patch, i) => {
+    const element = byId.get(patch.id);
+    if (element === undefined) {
+      return [];
+    }
+    return Object.keys(patch).filter((key) => key !== "id" && !shared.has(key) && !KIND_FIELDS[element.kind].includes(key)).map((key) => ({ path: ["update", i, key], message: `${patch.id} is a ${element.kind}, which has no field ${key}` }));
+  });
+}
+function created(element, mint) {
+  const base = { stroke: "ink", strokeWidth: 2, ...element, id: mint.id(), seed: mint.seed() };
+  return DrawingElementSchema.parse(base.kind === "text" || base.kind === "note" ? { size: 20, ...base } : base);
+}
+function applyDrawingEdit(elements, edit, mint) {
+  if (touched(edit) > DRAWING_EDIT_LIMITS.perEdit) {
+    return { ok: false, problems: [{ path: [], message: `an edit touches at most ${DRAWING_EDIT_LIMITS.perEdit} elements; split it` }] };
+  }
+  const byId = new Map(elements.map((element) => [element.id, element]));
+  const problems = [...idProblems(byId, edit), ...kindProblems(byId, edit)];
+  const patches = new Map((edit.update ?? []).map((patch) => [patch.id, patch]));
+  const removed = new Set(edit.remove ?? []);
+  const next = [];
+  for (const element of elements) {
+    if (removed.has(element.id)) {
+      continue;
+    }
+    const patch = patches.get(element.id);
+    if (patch === undefined) {
+      next.push(element);
+      continue;
+    }
+    const parsed = DrawingElementSchema.safeParse({ ...element, ...patch });
+    if (!parsed.success) {
+      const index = edit.update.indexOf(patch);
+      problems.push(...parsed.error.issues.map((issue) => ({
+        path: ["update", index, ...issue.path.map((key) => typeof key === "number" ? key : String(key))],
+        message: issue.message
+      })));
+      continue;
+    }
+    next.push(parsed.data);
+  }
+  const added = (edit.add ?? []).map((element) => created(element, mint));
+  if (next.length + added.length > DRAWING_EDIT_LIMITS.elements) {
+    problems.push({
+      path: ["add"],
+      message: `a drawing holds at most ${DRAWING_EDIT_LIMITS.elements} elements, and this edit would leave it at ${next.length + added.length}`
+    });
+  }
+  if (problems.length > 0) {
+    return { ok: false, problems };
+  }
+  return { ok: true, elements: [...next, ...added], added: added.map((element) => element.id) };
+}
+// packages/contracts/src/extension-context.ts
+function contextSelection(of) {
+  const named = new Set(of.nodeIds ?? []);
+  return (nodeId, viewId) => viewId === of.viewId || named.has(nodeId);
+}
+
+// packages/contracts/src/device.ts
+var DeviceIdSchema = string2().min(1).max(256);
+var DeviceBackendIdSchema = string2().min(1).max(64);
+var DeviceCoordinateSchema = number2().finite().min(0).max(1);
+var DeviceFrameSizeSchema = number2().int().min(1).max(8192);
+var DevicePlatformSchema = _enum(["ios", "android"]);
+var DeviceKindSchema = _enum(["simulator", "physical"]);
+var DeviceStateSchema = _enum(["booted", "shutdown", "transitioning"]);
+var DeviceVideoFormatSchema = _enum(["jpeg", "hevc", "h264"]);
+var DeviceButtonSchema = _enum(["home", "back", "swipeHome", "appSwitcher", "lock", "siri", "volumeUp", "volumeDown", "power", "playPause"]);
+var DeviceToolSchema = _enum([
+  "openUrl",
+  "launchApp",
+  "terminateApp",
+  "appearance",
+  "textSize",
+  "liquidGlass",
+  "colorFilter",
+  "reduceMotion",
+  "increaseContrast",
+  "reduceTransparency",
+  "showBorders",
+  "voiceOver",
+  "location",
+  "clearLocation",
+  "permissions",
+  "push",
+  "capture",
+  "record",
+  "clipboard",
+  "keyboard",
+  "statusBar",
+  "battery",
+  "biometrics",
+  "shake",
+  "memoryWarning",
+  "installApp",
+  "addMedia",
+  "erase",
+  "fold",
+  "camera"
+]);
+var AnnouncedListSchema = array(string2().min(1).max(64)).max(64);
+var DeviceCapabilitiesSchema = object({
+  boot: boolean2(),
+  shutdown: boolean2(),
+  stream: boolean2(),
+  input: boolean2(),
+  screenshot: boolean2(),
+  buttons: AnnouncedListSchema.optional(),
+  tools: AnnouncedListSchema.optional(),
+  permissions: AnnouncedListSchema.optional()
+});
+var DeviceReferenceSchema = object({
+  platform: DevicePlatformSchema,
+  kind: DeviceKindSchema,
+  name: string2().min(1).max(256),
+  runtime: string2().min(1).max(256)
+});
+var DeviceInfoSchema = object({
+  deviceId: DeviceIdSchema,
+  backendId: DeviceBackendIdSchema,
+  ...DeviceReferenceSchema.shape,
+  state: DeviceStateSchema,
+  reason: string2().min(1).max(64).optional(),
+  capabilities: DeviceCapabilitiesSchema
+});
+var DeviceUnavailableSchema = object({
+  platform: DevicePlatformSchema,
+  code: string2().min(1).max(64),
+  message: string2().max(1024)
+});
+var DeviceListResultSchema = object({
+  devices: array(DeviceInfoSchema),
+  unavailable: array(DeviceUnavailableSchema).max(16).optional()
+});
+var DeviceTargetPayloadSchema = object({
+  deviceId: DeviceIdSchema,
+  backendId: DeviceBackendIdSchema,
+  platform: DevicePlatformSchema
+});
+var DeviceOpenPayloadSchema = DeviceTargetPayloadSchema.extend({
+  stream: _enum(["http", "events"]).optional(),
+  binary: boolean2().optional(),
+  formats: array(DeviceVideoFormatSchema).max(8).optional()
+});
+var DeviceOpenResultSchema = DeviceInfoSchema.extend({
+  streamId: string2().min(1).max(256)
+});
+var DeviceAppearanceSchema = _enum(["light", "dark"]);
+var DeviceTextSizeSchema = _enum(["small", "default", "large", "extra-large"]);
+var DeviceColorFilterSchema = _enum(["none", "grayscale", "red-green", "green-red", "blue-yellow"]);
+var DeviceToggleSettingSchema = _enum(["reduceMotion", "increaseContrast", "reduceTransparency", "showBorders", "voiceOver"]);
+var DevicePermissionSchema = _enum([
+  "camera",
+  "microphone",
+  "photos",
+  "contacts",
+  "calendar",
+  "reminders",
+  "location",
+  "motion",
+  "media-library",
+  "faceid"
+]);
+var DeviceLiquidGlassSchema = _enum(["clear", "tinted"]);
+var DevicePermissionDecisionSchema = _enum(["grant", "revoke", "reset"]);
+var DeviceStatusBarSchema = _enum(["clean", "default"]);
+var DeviceFoldPoseSchema = _enum(["closed", "tent", "tabletop", "book", "open"]);
+var DeviceBatteryLevelSchema = number2().int().min(0).max(100);
+var DeviceHingeSchema = number2().int().min(0).max(180);
+var DeviceSettingsSchema = object({
+  appearance: DeviceAppearanceSchema.optional(),
+  textSize: DeviceTextSizeSchema.optional(),
+  reduceMotion: boolean2().optional(),
+  increaseContrast: boolean2().optional(),
+  reduceTransparency: boolean2().optional(),
+  showBorders: boolean2().optional(),
+  voiceOver: boolean2().optional(),
+  liquidGlass: DeviceLiquidGlassSchema.optional(),
+  colorFilter: DeviceColorFilterSchema.optional(),
+  statusBar: DeviceStatusBarSchema.optional(),
+  battery: object({ level: DeviceBatteryLevelSchema, charging: boolean2() }).optional(),
+  biometricEnrolled: boolean2().optional(),
+  hinge: DeviceHingeSchema.optional(),
+  panel: _enum(["cover", "inner"]).optional(),
+  recording: boolean2().optional(),
+  recordingEnded: boolean2().optional()
+});
+var DeviceDetailSchema = DeviceTargetPayloadSchema.extend({ settings: DeviceSettingsSchema });
+var DevicePowerSchema = object({
+  level: DeviceBatteryLevelSchema,
+  plugged: boolean2(),
+  charging: boolean2(),
+  source: string2().min(1).max(16).optional(),
+  simulated: boolean2().optional()
+});
+var DevicePowerResultSchema = object({ power: DevicePowerSchema.nullable() });
+var DeviceActionTarget = DeviceTargetPayloadSchema.shape;
+var DeviceAppIdSchema = string2().trim().min(1).max(256);
+var DeviceMachinePathSchema = string2().min(1).max(4096);
+var DeviceActionPayloadSchema = discriminatedUnion("action", [
+  object({ ...DeviceActionTarget, action: literal("setAppearance"), value: DeviceAppearanceSchema }),
+  object({ ...DeviceActionTarget, action: literal("setTextSize"), value: DeviceTextSizeSchema }),
+  object({ ...DeviceActionTarget, action: literal("setToggle"), setting: DeviceToggleSettingSchema, value: boolean2() }),
+  object({ ...DeviceActionTarget, action: literal("setLiquidGlass"), value: DeviceLiquidGlassSchema }),
+  object({ ...DeviceActionTarget, action: literal("setColorFilter"), value: DeviceColorFilterSchema }),
+  object({
+    ...DeviceActionTarget,
+    action: literal("setLocation"),
+    latitude: number2().finite().min(-90).max(90),
+    longitude: number2().finite().min(-180).max(180)
+  }),
+  object({ ...DeviceActionTarget, action: literal("clearLocation") }),
+  object({
+    ...DeviceActionTarget,
+    action: literal("setPermission"),
+    appId: DeviceAppIdSchema,
+    permission: DevicePermissionSchema,
+    decision: DevicePermissionDecisionSchema
+  }),
+  object({ ...DeviceActionTarget, action: literal("openUrl"), url: string2().trim().min(1).max(2048) }),
+  object({ ...DeviceActionTarget, action: literal("launchApp"), appId: DeviceAppIdSchema }),
+  object({ ...DeviceActionTarget, action: literal("terminateApp"), appId: DeviceAppIdSchema }),
+  object({ ...DeviceActionTarget, action: literal("sendPush"), appId: DeviceAppIdSchema, payload: string2().min(1).max(16384) }),
+  object({ ...DeviceActionTarget, action: literal("setStatusBar"), value: DeviceStatusBarSchema }),
+  object({ ...DeviceActionTarget, action: literal("setBattery"), level: DeviceBatteryLevelSchema, charging: boolean2() }),
+  object({ ...DeviceActionTarget, action: literal("resetBattery") }),
+  object({
+    ...DeviceActionTarget,
+    action: literal("biometric"),
+    sensor: _enum(["face", "finger"]),
+    event: _enum(["enroll", "unenroll", "match", "nomatch"])
+  }),
+  object({ ...DeviceActionTarget, action: literal("shake") }),
+  object({ ...DeviceActionTarget, action: literal("memoryWarning") }),
+  object({ ...DeviceActionTarget, action: literal("setAllPermissions"), appId: DeviceAppIdSchema, decision: DevicePermissionDecisionSchema }),
+  object({ ...DeviceActionTarget, action: literal("installApp"), path: DeviceMachinePathSchema }),
+  object({ ...DeviceActionTarget, action: literal("addMedia"), paths: array(DeviceMachinePathSchema).min(1).max(20) }),
+  object({ ...DeviceActionTarget, action: literal("erase") }),
+  object({ ...DeviceActionTarget, action: literal("setFold"), value: DeviceFoldPoseSchema }),
+  object({ ...DeviceActionTarget, action: literal("setHinge"), degrees: DeviceHingeSchema }),
+  object({
+    ...DeviceActionTarget,
+    action: literal("setCamera"),
+    appId: DeviceAppIdSchema,
+    source: _enum(["placeholder", "file", "off"]),
+    path: DeviceMachinePathSchema.optional()
+  })
+]);
+var DeviceCaptureResultSchema = object({
+  path: DeviceMachinePathSchema,
+  width: number2().int().min(1).max(32768),
+  height: number2().int().min(1).max(32768)
+});
+var DeviceImportCapturePayloadSchema = object({
+  deviceId: DeviceIdSchema,
+  data: string2().max(11 * 1024 * 1024)
+});
+var DeviceRecordPayloadSchema = DeviceTargetPayloadSchema.extend({ mode: _enum(["start", "stop"]) });
+var DeviceRecordResultSchema = object({ recording: boolean2(), path: DeviceMachinePathSchema.optional() });
+var DeviceClipboardPayloadSchema = DeviceTargetPayloadSchema.extend({
+  text: string2().max(1048576).optional(),
+  paste: boolean2().optional()
+});
+var DeviceClipboardResultSchema = object({ text: string2().max(1048576) });
+var DevicePointerInputSchema = object({
+  kind: literal("pointer"),
+  phase: _enum(["down", "move", "up"]),
+  x: DeviceCoordinateSchema,
+  y: DeviceCoordinateSchema,
+  edge: _enum(["bottom"]).optional()
+});
+var DeviceMultiPointerInputSchema = object({
+  kind: literal("multiPointer"),
+  phase: _enum(["down", "move", "up"]),
+  first: object({ x: DeviceCoordinateSchema, y: DeviceCoordinateSchema }),
+  second: object({ x: DeviceCoordinateSchema, y: DeviceCoordinateSchema })
+});
+var DeviceScrollInputSchema = object({
+  kind: literal("scroll"),
+  deltaX: number2().finite().min(-1e6).max(1e6),
+  deltaY: number2().finite().min(-1e6).max(1e6),
+  x: DeviceCoordinateSchema,
+  y: DeviceCoordinateSchema
+});
+var DeviceButtonInputSchema = object({
+  kind: literal("button"),
+  button: DeviceButtonSchema
+});
+var DeviceRotateInputSchema = object({
+  kind: literal("rotate"),
+  direction: _enum(["left", "right"])
+});
+var DeviceKeyInputSchema = object({
+  kind: literal("key"),
+  phase: _enum(["down", "up"]),
+  usage: number2().int().min(1).max(65535)
+});
+var DeviceInputSchema = discriminatedUnion("kind", [
+  DevicePointerInputSchema,
+  DeviceMultiPointerInputSchema,
+  DeviceScrollInputSchema,
+  DeviceButtonInputSchema,
+  DeviceRotateInputSchema,
+  DeviceKeyInputSchema
+]);
+var DeviceInputPayloadSchema = DeviceTargetPayloadSchema.extend({ input: DeviceInputSchema });
+var DeviceFrameSchema = object({
+  deviceId: DeviceIdSchema,
+  backendId: DeviceBackendIdSchema,
+  platform: DevicePlatformSchema,
+  sequence: number2().int().min(0).max(4294967295),
+  width: DeviceFrameSizeSchema,
+  height: DeviceFrameSizeSchema,
+  format: DeviceVideoFormatSchema.optional(),
+  keyFrame: boolean2().optional(),
+  data: string2().max(11 * 1024 * 1024)
+});
+var DeviceAgentStepSchema = object({
+  kind: string2().min(1).max(32),
+  target: string2().min(1).max(256).optional(),
+  description: string2().min(1).max(300),
+  x: DeviceCoordinateSchema.optional(),
+  y: DeviceCoordinateSchema.optional(),
+  seq: number2().int().min(0)
+});
+var DeviceOperatedStateSchema = _enum(["running", "paused", "takenOver", "ended"]);
+var DeviceOperatedSchema = object({
+  backendId: DeviceBackendIdSchema,
+  deviceId: DeviceIdSchema,
+  nodeId: string2().min(1).nullable(),
+  state: DeviceOperatedStateSchema,
+  step: DeviceAgentStepSchema.nullable()
+});
+var DeviceOperationsResultSchema = object({ devices: array(DeviceOperatedSchema) });
+var DeviceControlModeSchema = _enum(["pause", "resume", "takeOver"]);
+var DeviceControlPayloadSchema = object({
+  backendId: DeviceBackendIdSchema,
+  deviceId: DeviceIdSchema,
+  mode: DeviceControlModeSchema
+});
+
+// packages/contracts/src/bytes.ts
+var ARCHIVE_ENTRY_PATH_MAX = 4096;
+var ByteResourceSchema = discriminatedUnion("kind", [
+  object({ kind: literal("attachment"), chatId: string2().min(1), attachmentId: string2().min(1) }),
+  object({ kind: literal("projectIcon"), projectId: string2().min(1), theme: _enum(["light", "dark"]) }),
+  object({ kind: literal("file"), path: string2().min(1), entry: string2().min(1).max(ARCHIVE_ENTRY_PATH_MAX).optional() }),
+  object({ kind: literal("bundle"), bundleId: string2().min(1).max(64) }),
+  object({
+    kind: literal("artifact"),
+    artifactId: string2().min(1).max(64),
+    versionId: string2().min(1).max(64),
+    file: number2().int().nonnegative().max(1024)
+  }),
+  object({ kind: literal("designPage"), pageId: string2().min(1).max(64) }),
+  object({
+    kind: literal("viewIcon"),
+    projectId: string2().min(1),
+    viewId: string2().min(1),
+    theme: _enum(["light", "dark"]),
+    version: string2().regex(/^[0-9a-f]{64}$/)
+  })
+]);
+var BYTES_CHUNK_MAX = 256 * 1024;
+var BUNDLE_MAX_BYTES = 256 * 1024 * 1024;
+var BYTES_READ_MAX_BYTES = 32 * 1024 * 1024;
+var CHAT_MODEL_MAX_BYTES = 50 * 1024 * 1024;
+var BytesEncodingSchema = literal("deflate-raw");
+var BytesReadPayloadSchema = object({
+  resource: ByteResourceSchema,
+  offset: number2().int().nonnegative(),
+  length: number2().int().positive().max(BYTES_CHUNK_MAX),
+  binary: boolean2().optional(),
+  acceptEncoding: BytesEncodingSchema.optional()
+});
+var BytesReadResultSchema = object({
+  mime: string2().min(1),
+  size: number2().int().nonnegative(),
+  version: string2().min(1),
+  offset: number2().int().nonnegative(),
+  data: string2(),
+  language: string2().optional()
+});
+var BytesReadHeaderSchema = BytesReadResultSchema.omit({ data: true });
+var BytesReplyHeaderSchema = BytesReadHeaderSchema.extend({
+  encoding: BytesEncodingSchema.optional()
+});
+var BytesReplyHeadSchema = object({ id: string2().min(1), result: BytesReplyHeaderSchema });
+var COMPRESSIBLE_MIME = new Set([
+  "model/gltf-binary",
+  "model/stl",
+  "image/svg+xml",
+  "application/json",
+  "application/javascript",
+  "application/ecmascript",
+  "application/xml",
+  "application/xhtml+xml",
+  "application/sql",
+  "application/graphql",
+  "application/x-yaml",
+  "application/toml"
+]);
+var BYTES_REPLY_MAX_BYTES = BYTES_CHUNK_MAX + 16 * 1024;
+
+// packages/contracts/src/git.ts
+var WorktreeAddPayloadSchema = object({
+  repo: string2().min(1),
+  branch: string2().min(1),
+  projectId: string2().optional(),
+  base: string2().min(1).optional()
+});
+var WorktreeAddResultSchema = object({
+  worktree: WorktreeSchema,
+  created: boolean2(),
+  skipped: array(string2()).optional()
+});
+var WorktreeListPayloadSchema = object({
+  repo: string2().min(1),
+  inspect: boolean2().optional()
+});
+var WorktreeListResultSchema = object({
+  worktrees: array(WorktreeSchema)
+});
+var WorktreeRemovePayloadSchema = object({
+  repo: string2().min(1),
+  path: string2().min(1),
+  force: boolean2().optional(),
+  keepBranch: boolean2().optional(),
+  stopAgent: boolean2().optional()
+});
+var WorktreeRemoveResultSchema = object({
+  branchDeleted: boolean2().optional(),
+  branchCommit: string2().optional()
+});
+var GitWorktreesEventSchema = object({
+  repo: string2()
+});
+var WorktreeSetsPayloadSchema = object({
+  folder: string2().min(1)
+});
+var WorktreeSetMemberSchema = object({
+  label: string2(),
+  main: string2(),
+  path: string2(),
+  missing: boolean2().optional(),
+  work: WorktreeWorkSchema.optional()
+});
+var WorktreeSetSchema = object({
+  path: string2(),
+  branch: string2(),
+  nodeId: string2().optional(),
+  projectId: string2().optional(),
+  members: array(WorktreeSetMemberSchema),
+  skipped: array(string2())
+});
+var WorktreeSetsResultSchema = object({
+  sets: array(WorktreeSetSchema)
+});
+var WorktreeSetRemovePayloadSchema = object({
+  folder: string2().min(1),
+  path: string2().min(1),
+  force: boolean2().optional(),
+  stopAgent: boolean2().optional()
+});
+var GitFileStateSchema = _enum(["staged", "unstaged", "untracked", "conflicted"]);
+var GitFileSchema = object({
+  path: string2(),
+  oldPath: string2().optional(),
+  state: GitFileStateSchema,
+  status: string2(),
+  added: number2().int().nonnegative(),
+  deleted: number2().int().nonnegative(),
+  binary: boolean2()
+});
+var GitOperationSchema = _enum(["merge", "rebase", "cherry-pick", "revert"]);
+var GIT_STATUS_MAX_FILES = 5000;
+var GitStatusSchema = object({
+  repo: boolean2(),
+  operation: GitOperationSchema.optional(),
+  root: string2().nullable(),
+  worktree: boolean2().optional(),
+  branch: string2().nullable(),
+  detached: boolean2(),
+  upstream: string2().nullable(),
+  ahead: number2().int().nonnegative(),
+  behind: number2().int().nonnegative(),
+  base: string2().nullable(),
+  mergeBase: string2().nullable(),
+  files: array(GitFileSchema).max(GIT_STATUS_MAX_FILES),
+  truncated: boolean2(),
+  live: boolean2()
+});
+var GitCwdPayloadSchema = object({
+  cwd: string2().min(1)
+});
+var gitWithin = string2().min(1).optional();
+var GitStatusPayloadSchema = GitCwdPayloadSchema.extend({ within: gitWithin });
+var GitWatchPayloadSchema = GitCwdPayloadSchema.extend({
+  status: boolean2().optional()
+});
+var GitWatchResultSchema = object({
+  status: GitStatusSchema.optional()
+});
+var GitRepoKindSchema = _enum(["root", "submodule", "nested"]);
+var GitRepoSchema = object({
+  path: string2(),
+  label: string2(),
+  name: string2().optional(),
+  kind: GitRepoKindSchema,
+  outside: boolean2().optional()
+});
+var GitReposPayloadSchema = object({
+  folder: string2().min(1),
+  fresh: boolean2().optional()
+});
+var GitReposResultSchema = object({
+  repos: array(GitRepoSchema),
+  truncated: boolean2()
+});
+var GitStatusEventSchema = object({
+  cwd: string2(),
+  status: GitStatusSchema
+});
+var GitChangedEventSchema = object({
+  cwd: string2(),
+  changedPaths: array(string2()).optional()
+});
+var GitDiffScopeSchema = _enum(["worktree", "base", "commit"]);
+var GitDiffPayloadSchema = object({
+  cwd: string2().min(1),
+  path: string2().min(1).optional(),
+  scope: GitDiffScopeSchema,
+  commit: string2().min(1).optional(),
+  staged: boolean2().optional(),
+  ignoreWhitespace: boolean2().optional(),
+  base: string2().min(1).optional(),
+  omitNewText: boolean2().optional(),
+  within: gitWithin
+});
+var GitDiffFileSchema = object({
+  path: string2(),
+  diff: string2(),
+  added: number2().int().nonnegative(),
+  deleted: number2().int().nonnegative(),
+  binary: boolean2(),
+  omitted: _enum(["binary", "too-large"]).optional(),
+  kind: _enum(["add", "update", "delete"]).optional()
+});
+var GitCommitSchema = object({
+  hash: string2(),
+  shortHash: string2(),
+  subject: string2(),
+  author: string2(),
+  at: number2().int(),
+  committedAt: number2().int().optional(),
+  refs: array(string2()),
+  authorEmail: string2().optional(),
+  remoteRefs: array(string2()).optional()
+});
+var GitDiffResultSchema = GitDiffFileSchema.extend({
+  files: array(GitDiffFileSchema).optional(),
+  truncated: boolean2().optional(),
+  commit: GitCommitSchema.optional(),
+  oldPath: string2().optional(),
+  oldText: string2().optional(),
+  newText: string2().optional(),
+  newTextOmitted: boolean2().optional(),
+  newTextCheck: string2().optional()
+});
+var GitBlamePayloadSchema = object({
+  cwd: string2().min(1),
+  path: string2().min(1)
+});
+var GitBlameCommitSchema = object({
+  hash: string2(),
+  shortHash: string2(),
+  author: string2(),
+  email: string2(),
+  at: number2().int(),
+  summary: string2()
+});
+var GitBlameResultSchema = object({
+  commits: array(GitBlameCommitSchema),
+  lines: array(number2().int()),
+  omitted: _enum(["untracked", "too-large"]).optional()
+});
+var GitIdentityPayloadSchema = object({
+  paths: array(string2().min(1)).max(50)
+});
+var GitIdentitySchema = object({
+  path: string2(),
+  rootCommits: array(string2()).max(50),
+  remoteUrl: string2().optional(),
+  branch: string2().optional(),
+  heads: array(string2()).max(50)
+});
+var GitIdentityMissSchema = object({
+  path: string2(),
+  error: _enum(["not-a-repository", "timed-out"])
+});
+var GitIdentityResultSchema = object({
+  identities: array(union([GitIdentitySchema, GitIdentityMissSchema]))
+});
+var GitStagePayloadSchema = object({
+  cwd: string2().min(1),
+  paths: array(string2().min(1)).min(1),
+  staged: boolean2()
+});
+var GitDiscardPayloadSchema = object({
+  cwd: string2().min(1),
+  paths: array(string2().min(1)).min(1)
+});
+var GitDiscardResultSchema = object({
+  stash: string2().nullable()
+});
+var GitRefSchema = object({
+  name: string2(),
+  fullName: string2().optional(),
+  kind: _enum(["local", "remote"]),
+  current: boolean2(),
+  isDefault: boolean2(),
+  worktree: string2().optional(),
+  commit: string2().optional(),
+  at: number2().int()
+});
+var GitRefCommitPayloadSchema = object({
+  cwd: string2().min(1),
+  ref: string2().min(1)
+});
+var GitRefCommitResultSchema = object({
+  commit: string2(),
+  subject: string2()
+});
+var GitStashSchema = object({
+  ref: string2(),
+  message: string2()
+});
+var GitRefsResultSchema = object({
+  refs: array(GitRefSchema),
+  current: string2().nullable(),
+  stashes: array(GitStashSchema)
+});
+var GitLogPayloadSchema = object({
+  cwd: string2().min(1),
+  limit: number2().int().positive().max(200).optional(),
+  cursor: string2().optional(),
+  within: gitWithin
+});
+var GitLogResultSchema = object({
+  commits: array(GitCommitSchema),
+  cursor: string2().nullable()
+});
+var GitAuthorsResultSchema = object({
+  authors: array(object({
+    email: string2(),
+    id: number2().int().positive()
+  })).max(100)
+});
+var GitActionKindSchema = _enum([
+  "fetch",
+  "pull",
+  "push",
+  "publish",
+  "force-push",
+  "sync",
+  "checkout",
+  "create-branch",
+  "rename-branch",
+  "delete-branch",
+  "merge",
+  "rebase",
+  "stash",
+  "stash-pop",
+  "commit",
+  "commit-push"
+]);
+var GitActionPayloadSchema = object({
+  cwd: string2().min(1),
+  actionId: string2().min(1),
+  kind: GitActionKindSchema,
+  ref: string2().min(1).optional(),
+  name: string2().min(1).optional(),
+  subject: string2().optional(),
+  body: string2().optional(),
+  stageAll: boolean2().optional(),
+  stash: boolean2().optional(),
+  force: boolean2().optional(),
+  strategy: _enum(["merge", "rebase"]).optional(),
+  amend: boolean2().optional()
+});
+var GitActionResultSchema = object({
+  actionId: string2(),
+  summary: string2(),
+  output: string2(),
+  commit: object({ hash: string2(), subject: string2() }).optional(),
+  conflicts: array(string2()).optional()
+});
+var GitActionPhaseSchema = _enum(["start", "fetch", "stage", "commit", "push", "pull", "branch", "stash", "merge", "rebase", "done", "failed"]);
+var GitProgressEventSchema = object({
+  cwd: string2(),
+  actionId: string2(),
+  phase: GitActionPhaseSchema,
+  line: string2()
+});
+var GitCancelPayloadSchema = object({
+  actionId: string2().min(1)
+});
+var GitClonePayloadSchema = object({
+  actionId: string2().min(1),
+  url: string2().min(1).max(2048),
+  path: string2().min(1).max(4096)
+});
+var GitCloneResultSchema = object({
+  path: string2(),
+  output: string2()
+});
+var IGNORED_COPY_MAX_BYTES = 1024 * 1024;
+var GitIgnoredFilesPayloadSchema = object({ cwd: string2().min(1) });
+var GitIgnoredFilesResultSchema = object({
+  root: string2(),
+  prefix: string2(),
+  files: array(object({
+    path: string2(),
+    size: number2(),
+    link: boolean2(),
+    mode: number2().int().optional()
+  })),
+  truncated: boolean2()
+});
+var GitCapabilitiesResultSchema = object({
+  gh: boolean2(),
+  messageProvider: AgentKindSchema.nullable(),
+  amend: boolean2().optional()
+});
+var GitSuggestMessagePayloadSchema = object({
+  cwd: string2().min(1),
+  actionId: string2().min(1),
+  provider: AgentKindSchema.optional()
+});
+var GitSuggestMessageResultSchema = object({
+  subject: string2(),
+  body: string2()
+});
+var GitConflictKindSchema = _enum(["text", "binary", "deleted-by-us", "deleted-by-them", "submodule"]);
+var GitConflictFileSchema = object({
+  path: string2(),
+  kind: GitConflictKindSchema
+});
+var GitConflictsResultSchema = object({
+  operation: GitOperationSchema.nullable(),
+  ours: string2(),
+  theirs: string2(),
+  files: array(GitConflictFileSchema)
+});
+var GitConflictPayloadSchema = object({
+  cwd: string2().min(1),
+  path: string2().min(1)
+});
+var GitConflictResultSchema = object({
+  path: string2(),
+  kind: GitConflictKindSchema,
+  base: string2().nullable(),
+  ours: string2().nullable(),
+  theirs: string2().nullable(),
+  hash: string2(),
+  omitted: _enum(["binary", "too-large"]).optional()
+});
+var GitResolvePayloadSchema = object({
+  cwd: string2().min(1),
+  path: string2().min(1),
+  content: string2().optional(),
+  take: _enum(["ours", "theirs", "delete"]).optional(),
+  hash: string2().optional()
+});
+var GitResolveResultSchema = object({
+  remaining: number2().int().nonnegative()
+});
+var GitOperationPayloadSchema = object({
+  cwd: string2().min(1),
+  actionId: string2().min(1),
+  action: _enum(["continue", "abort"])
+});
+var GitResolveBlockSchema = object({
+  index: number2().int().nonnegative(),
+  fingerprint: string2(),
+  lines: array(string2())
+});
+var GitResolveAiPayloadSchema = object({
+  cwd: string2().min(1),
+  path: string2().min(1),
+  actionId: string2().min(1),
+  provider: AgentKindSchema.optional()
+});
+var GitResolveAiResultSchema = object({
+  blocks: array(GitResolveBlockSchema),
+  note: string2().optional()
+});
+var WorktreeMergeStrategySchema = _enum(["merge", "squash", "rebase"]);
+var WorktreeMergePayloadSchema = object({
+  repo: string2().min(1),
+  path: string2().min(1),
+  actionId: string2().min(1),
+  strategy: WorktreeMergeStrategySchema,
+  commitFirst: boolean2().optional(),
+  subject: string2().optional(),
+  body: string2().optional(),
+  remove: boolean2().optional(),
+  stopAgent: boolean2().optional(),
+  into: string2().min(1).optional()
+});
+var WorktreeMergeResultSchema = GitActionResultSchema.extend({
+  cwd: string2().optional(),
+  into: string2().optional(),
+  conflicts: array(string2()).optional(),
+  removed: boolean2().optional(),
+  branchDeleted: boolean2().optional(),
+  kept: string2().optional()
+});
+var MERGE_PROPOSAL_STRATEGIES = ["merge", "squash", "rebase"];
+var MergeProposalStrategySchema = _enum(MERGE_PROPOSAL_STRATEGIES);
+var MergeHookSchema = object({
+  name: string2().min(1).max(256),
+  events: array(string2().min(1).max(64)).min(1).max(32),
+  path: string2().max(4096).optional(),
+  command: string2().max(4096).optional()
+});
+var MergeProposalSchema = object({
+  proposalId: string2().min(1).max(64),
+  chatId: string2().min(1),
+  branch: string2().min(1),
+  into: string2().min(1),
+  target: string2().min(1),
+  strategy: MergeProposalStrategySchema,
+  hooks: array(MergeHookSchema).max(64),
+  stale: boolean2(),
+  createdAt: number2(),
+  expiresAt: number2()
+});
+var MergeProposalsSchema = object({ proposals: array(MergeProposalSchema).max(100) });
+var MergeProposalAnswerPayloadSchema = object({ proposalId: MergeProposalSchema.shape.proposalId });
+var MergeProposalAnswerResultSchema = object({ accepted: boolean2() });
+var GitBundlePayloadSchema = object({
+  path: string2().min(1),
+  from: _enum(["files", "head", "branch"]),
+  branch: string2().min(1).optional(),
+  haves: array(string2().min(1).max(64)).max(200),
+  name: string2().min(1).max(120)
+});
+var GitBundleResultSchema = object({
+  bundleId: string2().min(1).max(64),
+  size: number2().int().nonnegative(),
+  sha256: string2().length(64),
+  commit: string2().min(1),
+  base: string2().nullable(),
+  untrusted: boolean2().optional()
+});
+var GitBundlePutPayloadSchema = object({
+  bundleId: string2().min(1).max(64),
+  offset: number2().int().nonnegative(),
+  data: string2().max(Math.ceil(BYTES_CHUNK_MAX * 4 / 3) + 4),
+  total: number2().int().positive().optional()
+});
+var GitBundlePutResultSchema = object({ received: number2().int().nonnegative() });
+var GitFetchBundlePayloadSchema = object({
+  projectId: string2().min(1),
+  bundleId: string2().min(1).max(64),
+  sha256: string2().length(64),
+  branch: string2().min(1).max(200),
+  into: _enum(["worktree", "remote-ref"]),
+  machine: string2().min(1).max(120).optional(),
+  untrusted: boolean2().optional()
+});
+var GitFetchBundleResultSchema = object({
+  path: string2().optional(),
+  branch: string2(),
+  commit: string2()
+});
+var GitCompareModeSchema = _enum(["merge-base", "tips"]);
+var CommitOidSchema = string2().regex(/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/);
+var CompareRefSchema = string2().min(1).max(1024).regex(/^[^\0]+$/);
+var GitComparePageSchema = object({
+  commits: array(GitCommitSchema).max(100),
+  next: number2().int().nonnegative().nullable()
+});
+var GitComparePayloadSchema = object({
+  cwd: string2().min(1),
+  from: CompareRefSchema,
+  to: CompareRefSchema,
+  mode: GitCompareModeSchema.default("merge-base")
+});
+var GitCompareResultSchema = object({
+  from: CompareRefSchema,
+  to: CompareRefSchema,
+  fromCommit: CommitOidSchema,
+  toCommit: CommitOidSchema,
+  baseCommit: CommitOidSchema,
+  mode: GitCompareModeSchema,
+  diff: GitDiffResultSchema,
+  left: GitComparePageSchema,
+  right: GitComparePageSchema
+});
+var GitCompareCommitsPayloadSchema = object({
+  cwd: string2().min(1),
+  fromCommit: CommitOidSchema,
+  toCommit: CommitOidSchema,
+  side: _enum(["left", "right"]),
+  skip: number2().int().min(0).max(1e6).default(0),
+  limit: number2().int().min(1).max(100).default(30)
+});
+var GIT_BLOB_MAX_BYTES = 512 * 1024;
+var GitBlobPayloadSchema = object({
+  cwd: string2().min(1),
+  commit: CommitOidSchema,
+  path: string2().min(1).max(4096)
+});
+var GitBlobResultSchema = object({
+  commit: CommitOidSchema,
+  path: string2(),
+  text: string2().max(GIT_BLOB_MAX_BYTES).optional(),
+  omitted: _enum(["missing", "binary", "too-large", "gitlink", "not-file"]).optional(),
+  symlink: boolean2().optional(),
+  language: string2().optional()
+});
+
+// packages/contracts/src/project-icons.ts
+var PROJECT_ICON_NAMES = [
+  "box",
+  "boxes",
+  "package",
+  "layers",
+  "code",
+  "terminal",
+  "cpu",
+  "circuit-board",
+  "memory-stick",
+  "pc-case",
+  "laptop",
+  "monitor",
+  "smartphone",
+  "tablet",
+  "webcam",
+  "printer",
+  "hard-drive",
+  "usb",
+  "database",
+  "server",
+  "container",
+  "network",
+  "router",
+  "ethernet-port",
+  "cable",
+  "plug",
+  "wifi",
+  "radio-tower",
+  "satellite-dish",
+  "cloud",
+  "globe",
+  "rocket",
+  "zap",
+  "flame",
+  "sparkles",
+  "star",
+  "heart",
+  "flag",
+  "bookmark",
+  "folder",
+  "file-text",
+  "book",
+  "puzzle",
+  "palette",
+  "brush",
+  "camera",
+  "music",
+  "video",
+  "gamepad-2",
+  "bot",
+  "brain",
+  "beaker",
+  "wrench",
+  "hammer",
+  "shield",
+  "key",
+  "compass",
+  "map",
+  "leaf",
+  "coffee",
+  "pin",
+  "target",
+  "lightbulb",
+  "archive",
+  "inbox",
+  "house",
+  "briefcase",
+  "code-xml",
+  "braces",
+  "square-terminal",
+  "file-code",
+  "binary",
+  "regex",
+  "variable",
+  "blocks",
+  "component",
+  "git-branch",
+  "git-merge",
+  "git-pull-request",
+  "git-fork",
+  "bug",
+  "test-tube-diagonal",
+  "flask-conical",
+  "workflow",
+  "webhook",
+  "bot-message-square",
+  "brain-circuit",
+  "wand-sparkles",
+  "messages-square",
+  "scan-eye",
+  "audio-waveform",
+  "app-window",
+  "layout-dashboard",
+  "layout-template",
+  "panels-top-left",
+  "mouse-pointer-click",
+  "shopping-cart",
+  "store",
+  "mail",
+  "server-cog",
+  "cloud-cog",
+  "gauge",
+  "activity",
+  "scroll-text",
+  "bell",
+  "lock",
+  "fingerprint-pattern",
+  "chart-line",
+  "chart-column",
+  "chart-pie",
+  "table",
+  "sheet",
+  "calculator",
+  "sigma",
+  "atom",
+  "dna",
+  "telescope",
+  "orbit",
+  "microchip",
+  "keyboard",
+  "mouse",
+  "headphones",
+  "watch",
+  "battery",
+  "bluetooth",
+  "thermometer",
+  "pen-tool",
+  "pencil-ruler",
+  "shapes",
+  "frame",
+  "swatch-book",
+  "type",
+  "image",
+  "film",
+  "clapperboard",
+  "mic",
+  "notebook",
+  "notebook-pen",
+  "library-big",
+  "newspaper",
+  "graduation-cap",
+  "languages",
+  "quote",
+  "presentation",
+  "megaphone",
+  "list-todo",
+  "square-kanban",
+  "clipboard-list",
+  "calendar",
+  "milestone",
+  "trophy",
+  "hourglass",
+  "timer",
+  "users",
+  "handshake",
+  "wallet",
+  "sprout",
+  "trees",
+  "mountain",
+  "sun",
+  "moon",
+  "plane",
+  "ship",
+  "anchor",
+  "life-buoy",
+  "pizza",
+  "gift",
+  "dumbbell",
+  "bike",
+  "paw-print"
+];
+function isProjectIconName(value) {
+  return PROJECT_ICON_NAMES.includes(value);
+}
+
+// packages/contracts/src/project.ts
+var ProjectIdSchema = string2().min(1);
+var NodeKindSchema = _enum(["terminal", "chat", "browser", "device", "group", "note", "drawing", "diagram", "file", "artifact", "routine", "design"]);
+var UNKNOWN_KIND = "unknown";
+var KNOWN_NODE_KINDS = new Set(NodeKindSchema.options);
+var UNKNOWN_NODE_SIZE = { w: 320, h: 200 };
+var RawEntrySchema = record(string2(), unknown());
+function keepingUnknown(schema) {
+  return schema.loose();
+}
+function pickKeepingUnknown(schema, mask, extra) {
+  const kept = new Set([...Object.keys(mask), ...Object.keys(extra ?? {})]);
+  const dropped = Object.keys(schema.shape).filter((key) => !kept.has(key));
+  return schema.pick(mask).extend(extra ?? {}).loose().overwrite((value) => {
+    const rest = { ...value };
+    for (const key of dropped) {
+      delete rest[key];
+    }
+    return rest;
+  });
+}
+function finiteOr(value, fallback) {
+  return typeof value === "number" && Number.isFinite(value) ? value : fallback;
+}
+function positiveOr(value, fallback) {
+  return typeof value === "number" && Number.isFinite(value) && value > 0 ? value : fallback;
+}
+function unknownNodeFrameOf(raw) {
+  return {
+    id: raw.id,
+    title: typeof raw.title === "string" ? raw.title : String(raw.kind),
+    x: finiteOr(raw.x, 0),
+    y: finiteOr(raw.y, 0),
+    w: positiveOr(raw.w, UNKNOWN_NODE_SIZE.w),
+    h: positiveOr(raw.h, UNKNOWN_NODE_SIZE.h)
+  };
+}
+var UNKNOWN_NODE_WRITABLE = ["id", "x", "y", "w", "h"];
+function readEntry(value, known, stored, wrap) {
+  if (!isRecord(value)) {
+    return value;
+  }
+  const entry = value.kind === UNKNOWN_KIND && isRecord(value.raw) ? stored(value) : value;
+  if (!isRecord(entry) || typeof entry.kind !== "string" || entry.kind === "" || entry.kind === UNKNOWN_KIND || known.has(entry.kind)) {
+    return entry;
+  }
+  if (typeof entry.id !== "string" || entry.id === "") {
+    return entry;
+  }
+  return wrap(entry);
+}
+var NodeTitleSourceSchema = _enum(["auto", "user"]);
+var ProjectNodeSchema = keepingUnknown(object({
+  id: string2().min(1),
+  kind: union([NodeKindSchema, literal(UNKNOWN_KIND)]),
+  title: string2(),
+  titleSource: NodeTitleSourceSchema.optional(),
+  x: number2(),
+  y: number2(),
+  w: number2().positive(),
+  h: number2().positive(),
+  accent: string2().optional(),
+  cwd: string2().optional(),
+  command: string2().optional(),
+  resume: string2().optional(),
+  provider: AgentKindSchema.optional(),
+  account: ProviderAccountIdSchema.optional(),
+  providerFixed: boolean2().optional(),
+  runtimeMode: RuntimeModeSchema.optional(),
+  url: string2().optional(),
+  browserOwner: string2().min(1).optional(),
+  device: DeviceReferenceSchema.optional(),
+  collapsed: boolean2().optional(),
+  memberIds: array(string2()).optional(),
+  membersListed: boolean2().optional(),
+  expandedHeight: number2().positive().optional(),
+  worktree: object({ path: string2(), branch: string2() }).optional(),
+  body: string2().optional(),
+  color: string2().optional(),
+  viewId: string2().optional(),
+  path: string2().optional(),
+  raw: RawEntrySchema.optional(),
+  machine: string2().min(1).optional(),
+  artifact: object({ id: string2().min(1).max(64), version: string2().min(1).max(64).optional() }).optional(),
+  routine: string2().min(1).max(64).optional(),
+  chats: array(RawEntrySchema).optional()
+}));
+function storedNodeOf(node) {
+  if (node.kind !== UNKNOWN_KIND || !node.raw) {
+    return node;
+  }
+  const read = unknownNodeFrameOf(node.raw);
+  const stored = { ...node.raw };
+  for (const key of UNKNOWN_NODE_WRITABLE) {
+    if (node[key] !== read[key]) {
+      stored[key] = node[key];
+    }
+  }
+  return stored;
+}
+var CanvasNodeSchema = preprocess((value) => readEntry(value, KNOWN_NODE_KINDS, (entry) => storedNodeOf(entry), (raw) => ({ ...unknownNodeFrameOf(raw), kind: UNKNOWN_KIND, raw })), ProjectNodeSchema);
+var ProjectTextSchema = keepingUnknown(object({
+  id: string2().min(1),
+  x: number2(),
+  y: number2(),
+  text: string2(),
+  size: number2().positive(),
+  font: DrawingFontSchema.optional(),
+  bold: boolean2().optional(),
+  italic: boolean2().optional(),
+  underline: boolean2().optional(),
+  strikethrough: boolean2().optional(),
+  align: _enum(["left", "center", "right"]).optional(),
+  maxWidth: number2().positive().optional(),
+  color: string2().optional()
+}));
+var LINE_STYLE_SCHEMAS = {
+  stroke: _enum(["ink", "muted", "accent", ...NODE_ACCENT_NAMES]),
+  strokeWidth: DrawingStrokeWidthSchema,
+  strokeStyle: DrawingStrokeStyleSchema
+};
+var LINE_STYLE_DEFAULTS = { stroke: "ink", strokeWidth: 2, strokeStyle: "solid" };
+var LINE_STYLE_KEYS = Object.keys(LINE_STYLE_SCHEMAS);
+function isReadableLineStyle(key, value) {
+  return LINE_STYLE_SCHEMAS[key].safeParse(value).success;
+}
+var ProjectCanvasLineObjectSchema = keepingUnknown(object({
+  id: string2().min(1),
+  x: number2().finite(),
+  y: number2().finite(),
+  endX: number2().finite(),
+  endY: number2().finite(),
+  ...LINE_STYLE_SCHEMAS,
+  arrowStart: boolean2().optional(),
+  arrowEnd: boolean2().optional(),
+  raw: RawEntrySchema.optional()
+}));
+function storedLineOf(line) {
+  const { raw, ...read } = line;
+  if (!raw) {
+    return line;
+  }
+  const stored = { ...raw };
+  for (const key of Object.keys(stored)) {
+    if (!(key in read)) {
+      delete stored[key];
+    }
+  }
+  for (const [key, value] of Object.entries(read)) {
+    const kept = LINE_STYLE_KEYS.includes(key) && !isReadableLineStyle(key, raw[key]) && value === LINE_STYLE_DEFAULTS[key];
+    stored[key] = kept ? raw[key] : value;
+  }
+  return stored;
+}
+function readLine(value) {
+  if (!isRecord(value)) {
+    return value;
+  }
+  const entry = isRecord(value.raw) ? storedLineOf(value) : value;
+  if (!isRecord(entry)) {
+    return entry;
+  }
+  const unreadable = LINE_STYLE_KEYS.filter((key) => !isReadableLineStyle(key, entry[key]));
+  if (unreadable.length === 0) {
+    return entry;
+  }
+  return { ...entry, ...Object.fromEntries(unreadable.map((key) => [key, LINE_STYLE_DEFAULTS[key]])), raw: entry };
+}
+var ProjectCanvasLineSchema = preprocess(readLine, ProjectCanvasLineObjectSchema);
+var NodeSideSchema = _enum(["top", "right", "bottom", "left"]);
+var ProjectEdgeSchema = looseObject({
+  id: string2().min(1),
+  from: string2().min(1),
+  to: string2().min(1),
+  label: string2().optional(),
+  fromSide: NodeSideSchema.optional(),
+  toSide: NodeSideSchema.optional(),
+  role: string2().optional()
+});
+var EDGE_ROLES = ["context", "target", "origin"];
+var EdgeRoleSchema = _enum(EDGE_ROLES);
+var KNOWN_EDGE_ROLES = new Set(EDGE_ROLES);
+var ProjectLayoutSchema = keepingUnknown(object({
+  name: string2().min(1),
+  nodes: record(string2(), keepingUnknown(object({ x: number2(), y: number2(), w: number2().positive(), h: number2().positive() }))),
+  texts: record(string2(), keepingUnknown(object({ x: number2(), y: number2() })))
+}));
+var ProjectIconNameSchema = string2().min(1).max(64);
+var ProjectIconChoiceSchema = object({ kind: literal("lucide"), value: ProjectIconNameSchema });
+var ViewImageVariantSchema = object({
+  digest: string2().regex(/^[0-9a-f]{64}$/),
+  ext: string2().regex(/^[a-z0-9]{1,8}$/)
+});
+var ViewImageSchema = object({
+  light: ViewImageVariantSchema,
+  dark: ViewImageVariantSchema.optional()
+});
+var ProjectIconSchema = discriminatedUnion("kind", [
+  ProjectIconChoiceSchema,
+  object({ kind: literal("image"), value: string2(), version: string2() }),
+  object({ kind: literal("initial"), value: string2() })
+]);
+function initialIconOf(name) {
+  return { kind: "initial", value: [...name.trim()][0]?.toUpperCase() ?? "?" };
+}
+var ProjectNameSourceSchema = _enum(["chosen", "folder"]);
+var CreatedBySchema = string2().min(1).optional();
+var VIEW_ICON_IMAGE = { iconImage: ViewImageSchema.optional() };
+var ViewBaseSchema = keepingUnknown(object({
+  id: string2().min(1),
+  name: string2().min(1),
+  titleSource: NodeTitleSourceSchema.optional(),
+  icon: ProjectIconChoiceSchema.optional(),
+  createdBy: CreatedBySchema
+}));
+var StandaloneNodeSchema = pickKeepingUnknown(ProjectNodeSchema, {
+  cwd: true,
+  command: true,
+  resume: true,
+  provider: true,
+  account: true,
+  providerFixed: true,
+  runtimeMode: true,
+  accent: true,
+  artifact: true
+});
+var ProjectCanvasViewSchema = ViewBaseSchema.extend({
+  kind: literal("canvas"),
+  nodes: array(CanvasNodeSchema),
+  texts: array(ProjectTextSchema),
+  edges: array(ProjectEdgeSchema),
+  layouts: array(ProjectLayoutSchema).default([]),
+  lines: array(ProjectCanvasLineSchema).optional(),
+  hidden: boolean2().optional(),
+  ...VIEW_ICON_IMAGE
+});
+var ProjectSeparatorViewSchema = keepingUnknown(object({
+  kind: literal("separator"),
+  id: string2().min(1),
+  name: string2().min(1).optional(),
+  createdBy: CreatedBySchema
+}));
+var ProjectSubheaderViewSchema = keepingUnknown(object({
+  kind: literal("subheader"),
+  id: string2().min(1),
+  name: string2().min(1),
+  createdBy: CreatedBySchema
+}));
+var ProjectChatViewSchema = ViewBaseSchema.extend({
+  kind: literal("chat"),
+  node: StandaloneNodeSchema,
+  empty: boolean2().optional(),
+  hidden: boolean2().optional(),
+  drawnBy: string2().min(1).optional(),
+  ...VIEW_ICON_IMAGE
+});
+var DesignChatSchema = keepingUnknown(object({ id: string2().min(1), name: string2().min(1), node: StandaloneNodeSchema, titleSource: NodeTitleSourceSchema.optional() }));
+function hasUnsafeCharacter(path) {
+  return [...path].some((character) => {
+    const code = character.charCodeAt(0);
+    return code < 32 || code === 127 || character === "`" || character === "\\";
+  });
+}
+function isDesignPath(path) {
+  if (path === "" || hasUnsafeCharacter(path) || /^[a-z]:/i.test(path)) {
+    return false;
+  }
+  if (!path.includes("/")) {
+    return !path.startsWith(".");
+  }
+  return path.split("/").every((segment) => segment !== "" && segment !== "." && segment !== "..");
+}
+var ProjectDesignPathSchema = string2().min(1).refine(isDesignPath, "must name a folder of its own");
+var ProjectDesignViewSchema = ViewBaseSchema.extend({
+  kind: literal("design"),
+  node: StandaloneNodeSchema,
+  path: ProjectDesignPathSchema,
+  chats: array(RawEntrySchema).optional(),
+  ...VIEW_ICON_IMAGE
+});
+var ProjectTerminalViewSchema = ViewBaseSchema.extend({
+  kind: literal("terminal"),
+  node: StandaloneNodeSchema,
+  ...VIEW_ICON_IMAGE
+});
+var ProjectBrowserViewSchema = ViewBaseSchema.extend({
+  kind: literal("browser"),
+  url: string2(),
+  browserOwner: string2().min(1).optional(),
+  ...VIEW_ICON_IMAGE
+});
+var ProjectDeviceViewSchema = ViewBaseSchema.extend({
+  kind: literal("device"),
+  device: DeviceReferenceSchema,
+  ...VIEW_ICON_IMAGE
+});
+var ProjectDrawingViewSchema = ViewBaseSchema.extend({
+  kind: literal("drawing"),
+  ...VIEW_ICON_IMAGE
+});
+var ProjectDiagramViewSchema = ViewBaseSchema.extend({
+  kind: literal("diagram"),
+  ...VIEW_ICON_IMAGE
+});
+var ProjectFileViewSchema = ViewBaseSchema.extend({
+  kind: literal("file"),
+  path: string2().min(1),
+  ...VIEW_ICON_IMAGE
+});
+var ProjectTableKindSchema = _enum(["table", "view"]);
+var ProjectDatabaseViewSchema = ViewBaseSchema.extend({
+  kind: literal("database"),
+  connectionId: string2().min(1),
+  schema: string2(),
+  table: string2().min(1),
+  mode: _enum(["data", "structure"]),
+  where: string2().min(1).optional(),
+  tableKind: ProjectTableKindSchema.optional(),
+  ...VIEW_ICON_IMAGE
+});
+var ProjectArtifactViewSchema = ViewBaseSchema.extend({
+  kind: literal("artifact"),
+  node: StandaloneNodeSchema,
+  ...VIEW_ICON_IMAGE
+});
+var KNOWN_VIEW_SCHEMAS = [
+  ProjectCanvasViewSchema,
+  ProjectChatViewSchema,
+  ProjectTerminalViewSchema,
+  ProjectBrowserViewSchema,
+  ProjectDeviceViewSchema,
+  ProjectDrawingViewSchema,
+  ProjectDiagramViewSchema,
+  ProjectFileViewSchema,
+  ProjectDatabaseViewSchema,
+  ProjectSeparatorViewSchema,
+  ProjectSubheaderViewSchema,
+  ProjectArtifactViewSchema,
+  ProjectDesignViewSchema
+];
+var PROJECT_VIEW_KINDS = KNOWN_VIEW_SCHEMAS.map((schema) => schema.shape.kind.value);
+var KNOWN_VIEW_KINDS = new Set(PROJECT_VIEW_KINDS);
+var ProjectUnknownViewSchema = object({
+  kind: literal(UNKNOWN_KIND),
+  id: string2().min(1),
+  name: string2().min(1),
+  createdBy: CreatedBySchema,
+  raw: RawEntrySchema
+});
+function unknownViewOf(raw) {
+  return {
+    kind: UNKNOWN_KIND,
+    id: raw.id,
+    name: typeof raw.name === "string" && raw.name !== "" ? raw.name : raw.kind,
+    ...typeof raw.createdBy === "string" && raw.createdBy !== "" ? { createdBy: raw.createdBy } : {},
+    raw
+  };
+}
+function viewEntryOf(value) {
+  const entry = readEntry(value, KNOWN_VIEW_KINDS, (stored) => stored.raw, unknownViewOf);
+  if (!isRecord(entry) || entry.kind !== "design" || typeof entry.path !== "string" || isDesignPath(entry.path)) {
+    return entry;
+  }
+  return typeof entry.id === "string" && entry.id !== "" ? unknownViewOf(entry) : entry;
+}
+var ProjectViewSchema = preprocess(viewEntryOf, discriminatedUnion("kind", [...KNOWN_VIEW_SCHEMAS, ProjectUnknownViewSchema]));
+var ProjectFlagsSchema = record(string2().min(1), string2().min(1));
+var SqlBindingSchema = object({
+  connectionId: string2().min(1).nullable(),
+  database: string2().min(1).optional()
+});
+var ProjectSqlSchema = object({
+  default: SqlBindingSchema.optional(),
+  files: record(string2().min(1), SqlBindingSchema).optional()
+});
+var ProjectAccountsSchema = record(string2().min(1), object({
+  default: string2().min(1).optional(),
+  off: array(string2().min(1)).optional()
+}));
+var ProjectContentSchema = object({
+  name: string2().min(1),
+  color: string2(),
+  icon: ProjectIconChoiceSchema.optional(),
+  views: array(ProjectViewSchema),
+  flags: ProjectFlagsSchema.optional(),
+  sql: ProjectSqlSchema.optional(),
+  accounts: ProjectAccountsSchema.optional()
+});
+var SharedViewIdsSchema = array(string2()).optional();
+var PROJECT_VERSION = 3;
+var ProjectDocumentSchema = ProjectContentSchema.extend({
+  version: literal(PROJECT_VERSION),
+  rev: number2().int().nonnegative(),
+  shared: SharedViewIdsSchema
+});
+var ProjectSharedFileSchema = object({
+  version: literal(PROJECT_VERSION),
+  name: string2().min(1),
+  color: string2(),
+  icon: ProjectIconChoiceSchema.optional(),
+  views: array(ProjectViewSchema)
+});
+var ProjectNodeOverlaySchema = pickKeepingUnknown(ProjectNodeSchema, {
+  cwd: true,
+  resume: true,
+  account: true,
+  runtimeMode: true,
+  worktree: true,
+  path: true,
+  artifact: true
+}, {
+  title: string2().optional(),
+  name: string2().min(1).optional()
+});
+var PROJECT_PRIVATE_VERSION = 1;
+var ProjectPrivateFileSchema = object({
+  version: literal(PROJECT_PRIVATE_VERSION),
+  rev: number2().int().nonnegative(),
+  views: array(ProjectViewSchema),
+  order: array(string2()),
+  overlay: record(string2(), ProjectNodeOverlaySchema).default({}),
+  overlayFields: array(string2().min(1)).optional(),
+  flags: ProjectFlagsSchema.optional(),
+  sql: ProjectSqlSchema.optional(),
+  accounts: ProjectAccountsSchema.optional()
+});
+var ProjectDocumentV2Schema = object({
+  version: literal(2),
+  rev: number2().int().nonnegative(),
+  name: string2().min(1),
+  color: string2(),
+  icon: ProjectIconChoiceSchema.optional(),
+  views: array(ProjectViewSchema).min(1)
+});
+var ProjectDocumentV1Schema = object({
+  version: literal(1),
+  rev: number2().int().nonnegative(),
+  name: string2().min(1),
+  color: string2(),
+  icon: ProjectIconChoiceSchema.optional(),
+  nodes: array(CanvasNodeSchema),
+  texts: array(ProjectTextSchema),
+  edges: array(ProjectEdgeSchema),
+  layouts: array(ProjectLayoutSchema).default([])
+});
+var ProjectPanelKindSchema = _enum(["files", "git", "processes", "devices"]);
+var ProjectFileTabViewSchema = object({
+  kind: literal("diff"),
+  cwd: string2().min(1),
+  scope: GitDiffScopeSchema,
+  staged: boolean2(),
+  commit: string2().min(1).optional(),
+  base: string2().min(1).optional()
+});
+var ProjectConsoleBindingSchema = object({
+  connectionId: string2().min(1),
+  schema: string2().min(1).optional()
+});
+var ProjectFileTabSchema = object({
+  path: string2().min(1),
+  pinned: boolean2(),
+  view: ProjectFileTabViewSchema.optional(),
+  console: ProjectConsoleBindingSchema.optional()
+});
+var ProjectDatabaseTabFields = {
+  id: string2().min(1),
+  pinned: boolean2(),
+  connectionId: string2().min(1),
+  schema: string2().min(1)
+};
+var ProjectStripTabSchema = discriminatedUnion("kind", [
+  ProjectFileTabSchema.extend({ kind: literal("file") }),
+  object({
+    kind: literal("table"),
+    ...ProjectDatabaseTabFields,
+    table: string2().min(1),
+    where: string2().min(1).optional(),
+    tableKind: ProjectTableKindSchema.optional()
+  }),
+  object({ kind: literal("structure"), ...ProjectDatabaseTabFields, table: string2().min(1), tableKind: ProjectTableKindSchema.optional() }),
+  object({ kind: literal("designer"), ...ProjectDatabaseTabFields, table: string2().min(1).optional() }),
+  object({ kind: literal("artifact"), artifactId: string2().min(1), title: string2(), pinned: boolean2(), machineId: string2().min(1).optional() })
+]);
+var ProjectPanelsSchema = object({
+  panel: object({ open: boolean2(), kind: ProjectPanelKindSchema }).optional(),
+  launchesPanel: boolean2().optional(),
+  databasesPanel: boolean2().optional(),
+  extensionPanel: string2().min(1).optional(),
+  panelWidth: number2().int().positive().optional(),
+  plan: object({ chatId: string2().min(1), planId: string2().min(1), dismissed: boolean2() }).optional(),
+  planWidth: number2().int().positive().optional(),
+  tabs: array(ProjectFileTabSchema).optional(),
+  activeTab: string2().nullable().optional(),
+  strip: array(unknown()).optional(),
+  expandedDirs: array(string2()).optional(),
+  databases: object({ tabs: array(unknown()), activeTab: string2().nullable().optional() }).optional(),
+  sidebarExpanded: array(string2()).optional(),
+  favicons: record(string2(), string2()).optional(),
+  git: object({
+    scope: GitDiffScopeSchema,
+    collapsedDirs: array(string2()).optional(),
+    logHeight: number2().int().positive().optional(),
+    hiddenRepos: array(string2()).optional()
+  }).optional(),
+  outputPanel: boolean2().optional()
+});
+var CameraSchema = object({ x: number2(), y: number2(), zoom: number2().positive() });
+var ViewCameraSchema = object({
+  center: object({ x: number2(), y: number2() }),
+  zoom: number2().positive()
+});
+var StoredViewCameraSchema = union([ViewCameraSchema, CameraSchema.transform(() => null)]).nullable();
+var ViewLocksSchema = object({
+  pan: boolean2(),
+  zoom: boolean2(),
+  move: boolean2(),
+  resize: boolean2()
+});
+var ProjectViewLocalSchema = object({
+  camera: StoredViewCameraSchema,
+  focusedNodeId: string2().nullable(),
+  locks: ViewLocksSchema.optional()
+});
+var SplitCellSchema = object({
+  viewId: string2().min(1),
+  tabs: array(string2().min(1)).min(1).optional(),
+  size: number2().positive()
+});
+var SplitColumnSchema = object({
+  cells: array(SplitCellSchema).min(1),
+  size: number2().positive()
+});
+var SplitLayoutSchema = object({
+  columns: array(SplitColumnSchema).min(1),
+  focus: object({ column: number2().int().nonnegative(), cell: number2().int().nonnegative() })
+});
+var ProjectLocalSchema = object({
+  activeViewId: string2().nullable(),
+  views: record(string2(), ProjectViewLocalSchema),
+  panels: ProjectPanelsSchema.optional(),
+  layout: SplitLayoutSchema.optional(),
+  emptyLayout: boolean2().optional()
+});
+var ProjectLocalV1Schema = object({
+  camera: CameraSchema.nullable(),
+  focusedNodeId: string2().nullable(),
+  panels: ProjectPanelsSchema.optional()
+});
+var ProjectSummarySchema = object({
+  projectId: ProjectIdSchema,
+  name: string2(),
+  color: string2(),
+  folder: string2().min(1),
+  lastOpenedAt: number2(),
+  closedAt: number2().nullish(),
+  available: boolean2(),
+  icon: ProjectIconSchema,
+  nameSource: ProjectNameSourceSchema,
+  scratch: boolean2().optional()
+}).overwrite((summary) => summary.icon.kind === "lucide" && !isProjectIconName(summary.icon.value) ? { ...summary, icon: initialIconOf(summary.name) } : summary);
+var ProjectListResultSchema = object({
+  projects: array(ProjectSummarySchema)
+});
+var ProjectReferablesResultSchema = object({
+  projects: array(object({
+    project: ProjectSummarySchema,
+    items: array(object({
+      id: string2(),
+      name: string2(),
+      kind: string2(),
+      canvas: object({ id: string2(), name: string2() }).optional()
+    }))
+  }))
+});
+var ProjectOpenPayloadSchema = object({
+  projectId: ProjectIdSchema.optional(),
+  folder: string2().min(1).optional(),
+  name: string2().optional(),
+  color: string2().optional(),
+  createFolder: boolean2().optional()
+}).refine((payload) => Boolean(payload.projectId || payload.folder), { message: "A project id or folder is required" });
+var ProjectOpenResultSchema = object({
+  summary: ProjectSummarySchema,
+  document: ProjectDocumentSchema,
+  local: ProjectLocalSchema
+});
+var ProjectSavePayloadSchema = object({
+  projectId: ProjectIdSchema,
+  baseRev: number2().int().nonnegative(),
+  content: ProjectContentSchema,
+  shared: SharedViewIdsSchema
+});
+var ProjectNewChatPayloadSchema = object({
+  provider: AgentKindSchema.optional(),
+  account: ProviderAccountIdSchema.optional()
+});
+var ProjectNewChatResultSchema = object({
+  summary: ProjectSummarySchema,
+  viewId: string2().min(1)
+});
+var ProjectNewInlineChatPayloadSchema = object({
+  projectId: ProjectIdSchema,
+  path: string2().min(1),
+  provider: AgentKindSchema,
+  model: string2().min(1).optional(),
+  account: ProviderAccountIdSchema.optional()
+});
+var ProjectNewInlineChatResultSchema = object({
+  chatId: string2().min(1),
+  viewId: string2().min(1)
+});
+var ProjectInlineChatTargetPayloadSchema = object({
+  projectId: ProjectIdSchema,
+  viewId: string2().min(1)
+});
+var ProjectSaveResultSchema = object({
+  rev: number2().int().nonnegative()
+});
+var ProjectSaveLocalPayloadSchema = object({
+  projectId: ProjectIdSchema,
+  local: ProjectLocalSchema
+});
+var ProjectTargetPayloadSchema = object({ projectId: ProjectIdSchema });
+var ProjectClosingResultSchema = object({
+  sessions: number2(),
+  otherClients: number2()
+});
+var ProjectCloseResultSchema = object({
+  ended: number2().optional(),
+  otherClients: number2().optional()
+});
+var ProjectDeletePayloadSchema = object({
+  projectId: ProjectIdSchema,
+  removeFiles: boolean2()
+});
+var ProjectChangedEventSchema = object({
+  projectId: ProjectIdSchema,
+  document: ProjectDocumentSchema
+});
+var ProjectShowViewEventSchema = object({
+  projectId: ProjectIdSchema,
+  viewId: string2().min(1),
+  by: string2().min(1)
+});
+var ProjectAgentAskEventSchema = object({
+  projectId: ProjectIdSchema,
+  fromProjectId: ProjectIdSchema,
+  by: string2().min(1)
+});
+var ProjectAgentFolderEventSchema = object({
+  folder: string2().min(1),
+  fromProjectId: ProjectIdSchema,
+  by: string2().min(1)
+});
+var ProjectSetIconPayloadSchema = object({
+  projectId: ProjectIdSchema,
+  image: object({
+    mime: string2().min(1),
+    base64: string2()
+  }).nullable()
+});
+var ProjectSetViewImagePayloadSchema = object({
+  projectId: ProjectIdSchema,
+  viewId: string2().min(1),
+  rev: number2().int().nonnegative(),
+  variant: _enum(["light", "dark"]),
+  image: union([
+    object({ mime: string2().min(1), base64: string2() }),
+    object({
+      restore: ViewImageSchema.nullable(),
+      expect: object({ image: ViewImageSchema.nullable(), icon: ProjectIconChoiceSchema.nullable() }),
+      icon: ProjectIconChoiceSchema.nullable().optional()
+    }),
+    _null3()
+  ])
+});
+var ProjectSetViewImageResultSchema = object({
+  rev: number2().int().nonnegative(),
+  image: ViewImageSchema.nullable(),
+  previous: object({ image: ViewImageSchema.nullable(), icon: ProjectIconChoiceSchema.nullable() }).optional()
+});
+var ProjectColorSchema = string2().regex(/^#[0-9a-fA-F]{6}$/);
+var ProjectSetIdentityPayloadSchema = object({
+  projectId: ProjectIdSchema,
+  name: string2().min(1).optional(),
+  icon: ProjectIconChoiceSchema.nullable().optional(),
+  color: ProjectColorSchema.optional()
+});
+var ProjectSummaryResultSchema = object({
+  summary: ProjectSummarySchema
+});
+var ProjectSetAccountsPayloadSchema = object({
+  projectId: ProjectIdSchema,
+  kind: string2().min(1),
+  default: string2().min(1).nullable(),
+  off: array(string2().min(1)),
+  seen: object({ default: string2().min(1).optional(), off: array(string2().min(1)).optional() }).optional()
+});
+var ProjectSetAccountsResultSchema = object({
+  accounts: ProjectAccountsSchema
+});
+var ProjectListChangedEventSchema = object({ projectId: string2().min(1) });
+var ProjectFoldersPayloadSchema = object({ projectId: string2().min(1) });
+var ProjectFoldersResultSchema = object({
+  folders: array(string2()),
+  suggestions: array(string2())
+});
+var ProjectFolderPayloadSchema = object({
+  projectId: string2().min(1),
+  path: string2().min(1)
+});
+var ProjectFolderChangeResultSchema = object({ folders: array(string2()) });
+var ProjectFoldersChangedEventSchema = object({
+  projectId: string2().min(1),
+  folders: array(string2())
+});
+
+// packages/contracts/src/drawing-host.ts
+var DrawingTargetPayloadSchema = object({
+  projectId: ProjectIdSchema,
+  viewId: string2().min(1)
+});
+var DrawingOpenResultSchema = object({
+  document: DrawingDocumentSchema
+});
+var DrawingSavePayloadSchema = object({
+  projectId: ProjectIdSchema,
+  viewId: string2().min(1),
+  baseRev: number2().int().nonnegative(),
+  content: DrawingContentSchema
+});
+var DrawingCopyPayloadSchema = object({
+  projectId: ProjectIdSchema,
+  from: string2().min(1),
+  to: string2().min(1)
+});
+var DrawingChangedEventSchema = object({
+  projectId: ProjectIdSchema,
+  viewId: string2().min(1),
+  document: DrawingDocumentSchema
+});
+
+// packages/contracts/src/render.ts
+var RenderBoundsSchema = object({ x: number2(), y: number2(), w: number2().nonnegative(), h: number2().nonnegative() });
+var RenderColorSchema = object({ tone: DrawingColorSchema, palette: _enum(["ink", "paper", "edge"]) });
+var RenderPathSchema = object({
+  d: string2(),
+  stroke: RenderColorSchema.nullable(),
+  fill: RenderColorSchema.nullable(),
+  strokeWidth: number2().nonnegative(),
+  dash: array(number2().nonnegative()).nullable()
+});
+var RenderTextSchema = object({
+  text: string2(),
+  x: number2(),
+  y: number2(),
+  size: number2().positive(),
+  bold: boolean2(),
+  align: DrawingAlignSchema,
+  font: DrawingFontSchema,
+  color: RenderColorSchema
+});
+var RenderElementSchema = object({
+  id: string2(),
+  x: number2(),
+  y: number2(),
+  angle: number2(),
+  centerX: number2(),
+  centerY: number2(),
+  paths: array(RenderPathSchema),
+  text: array(RenderTextSchema)
+});
+var RenderSceneResultSchema = object({
+  rev: number2().int().nonnegative(),
+  bounds: RenderBoundsSchema,
+  elements: array(RenderElementSchema)
+});
+
+// packages/contracts/src/diagram-host.ts
+var DiagramTargetPayloadSchema = object({
+  projectId: ProjectIdSchema,
+  viewId: string2().min(1)
+});
+var DiagramOpenResultSchema = object({
+  document: DiagramDocumentSchema
+});
+var DiagramSavePayloadSchema = object({
+  projectId: ProjectIdSchema,
+  viewId: string2().min(1),
+  baseRev: number2().int().nonnegative(),
+  content: DiagramContentSchema
+});
+var DiagramCopyPayloadSchema = object({
+  projectId: ProjectIdSchema,
+  from: string2().min(1),
+  to: string2().min(1)
+});
+var DiagramChangedEventSchema = object({
+  projectId: ProjectIdSchema,
+  viewId: string2().min(1),
+  document: DiagramDocumentSchema
+});
+
 // packages/contracts/src/artifact.ts
 var ARTIFACT_KINDS = ["report", "image", "build", "export", "recording", "page"];
 var KnownArtifactKindSchema = _enum(ARTIFACT_KINDS);
@@ -8193,6 +10763,8 @@ var ExtensionProblemsClearSchema = tuple([string2().min(1), ExtensionProvidedIdS
 var RefSchema2 = object({ id: string2().min(1) });
 var path = string2().min(1);
 var name = string2().trim().min(1).max(200);
+var viewName = string2().trim().min(1).max(120);
+var rev = number2().int().nonnegative();
 var at = number2().finite();
 var size = number2().finite().positive();
 var place2 = { near: array(RefSchema2).optional(), view: RefSchema2.optional() };
@@ -8281,8 +10853,36 @@ var INPUTS = {
   "canvas.group": tuple([array(RefSchema2)]),
   "canvas.link": tuple([RefSchema2, RefSchema2]),
   "canvas.unlink": tuple([RefSchema2, RefSchema2]),
-  "views.createCanvas": tuple([name]),
-  "views.rename": tuple([RefSchema2, name]),
+  "canvas.createText": tuple([string2().trim().min(1), object(place2).optional()]),
+  "canvas.setColor": tuple([RefSchema2, _enum(NODE_ACCENT_NAMES).nullable()]),
+  "canvas.duplicate": tuple([RefSchema2]),
+  "canvas.moveToView": tuple([array(RefSchema2).min(1).max(100), RefSchema2, object({ dropLines: boolean2().optional() }).optional()]),
+  "views.list": tuple([]),
+  "views.create": tuple([
+    discriminatedUnion("kind", [
+      object({ kind: _enum(["canvas", "drawing", "diagram", "subheader"]), name: viewName }),
+      object({ kind: literal("separator") }),
+      object({ kind: literal("file"), path, name: viewName.optional() }),
+      object({ kind: literal("browser"), url: string2().trim().min(1).max(8192), name: viewName.optional() }),
+      object({ kind: literal("database"), connection: RefSchema2, table: path, schema: path.optional(), name: viewName.optional() })
+    ])
+  ]),
+  "views.rename": tuple([RefSchema2, viewName]),
+  "views.duplicate": tuple([RefSchema2]),
+  "views.setIcon": tuple([RefSchema2, string2().min(1).nullable()]),
+  "drawings.read": tuple([RefSchema2]),
+  "drawings.edit": tuple([RefSchema2, DrawingEditSchema.extend({ rev })]),
+  "diagrams.read": tuple([RefSchema2]),
+  "diagrams.write": tuple([
+    RefSchema2,
+    strictObject({
+      rev,
+      ...DiagramMetaSchema.shape,
+      nodes: array(strictObject(DiagramNodeSchema.shape)),
+      groups: array(strictObject(DiagramGroupSchema.shape)),
+      edges: array(strictObject(DiagramEdgeSchema.shape))
+    })
+  ]),
   "chats.list": tuple([]),
   "chats.read": tuple([RefSchema2, object({ since: number2().int().nonnegative().optional() }).optional()]),
   "chats.send": tuple([RefSchema2, string2().min(1)]),
@@ -8335,11 +10935,59 @@ function wrongArgument(call, error) {
   return `${call} takes another argument: ${where === "" ? "" : `${where}: `}${issue?.message ?? "invalid"}`;
 }
 
+// packages/contracts/src/extension-sheets.ts
+var EXTENSION_SHEET_MAX_BYTES = 2 * 1024 * 1024;
+function sizeProblem(written) {
+  return new TextEncoder().encode(JSON.stringify(written)).byteLength > EXTENSION_SHEET_MAX_BYTES ? `One write of a drawing or a diagram is at most ${EXTENSION_SHEET_MAX_BYTES} bytes as JSON` : null;
+}
+function drawingLimitProblem(elements, edit) {
+  const added = edit.add?.length ?? 0;
+  const removed = edit.remove?.length ?? 0;
+  if (added + removed + (edit.update?.length ?? 0) > DRAWING_EDIT_LIMITS.perEdit) {
+    return `One edit touches at most ${DRAWING_EDIT_LIMITS.perEdit} elements`;
+  }
+  if (added > 0 && elements + added - removed > DRAWING_EDIT_LIMITS.elements) {
+    return `A drawing holds at most ${DRAWING_EDIT_LIMITS.elements} elements`;
+  }
+  return sizeProblem(edit);
+}
+function diagramLimitProblem(diagram) {
+  return diagram.nodes.length > DIAGRAM_LIMITS.nodes || diagram.edges.length > DIAGRAM_LIMITS.edges ? `A diagram holds at most ${DIAGRAM_LIMITS.nodes} nodes and ${DIAGRAM_LIMITS.edges} edges` : sizeProblem(diagram);
+}
+function extensionDrawingElementOf(element) {
+  const { seed: _seed, ...rest } = element;
+  if (rest.kind !== "text") {
+    return rest;
+  }
+  const { sized: _sized, ...text } = rest;
+  return text;
+}
+
+// apps/server/src/extensions/calls/view-name.ts
+import { basename } from "path";
+var NAME_LIMIT = 120;
+function newViewName(view) {
+  switch (view.kind) {
+    case "separator":
+      return "Separator";
+    case "file":
+      return (view.name ?? basename(view.path)).slice(0, NAME_LIMIT);
+    case "browser":
+      return (view.name ?? view.url).slice(0, NAME_LIMIT);
+    case "database":
+      return (view.name ?? view.table).slice(0, NAME_LIMIT);
+    default:
+      return view.name;
+  }
+}
+
 // apps/server/src/extensions/test-project.ts
 import { readFileSync } from "fs";
 import { join as join2 } from "path";
 
 // packages/contracts/src/node-defaults.ts
+var MAX_CANVAS_NODES = 500;
+var MAX_PROJECT_VIEWS = 100;
 var NODE_SIZE = {
   terminal: { w: 560, h: 360 },
   chat: { w: 480, h: 520 },
@@ -8471,6 +11119,9 @@ class TestProject {
   nodes = new Map;
   chats = new Map;
   edges = [];
+  texts = new Map;
+  drawings = new Map;
+  diagrams = new Map;
   createdIds = [];
   notes = [];
   terminals = [];
@@ -8547,7 +11198,7 @@ class TestProject {
   async spawnOf(_profile, _cwd) {
     return;
   }
-  madeCanvas(_id) {}
+  madeView(_id) {}
   made(_id) {}
   countSend(_chatId) {}
   permitCall(what) {
@@ -8730,13 +11381,23 @@ class TestProject {
     const bounds = { x: snapped(at.x - size.width / 2), y: snapped(at.y - size.height / 2), ...size };
     return this.placeNode(kind, viewId, bounds, { title: DEFAULT_TITLES[kind] ?? "", ...details });
   }
-  placeNode(kind, viewId, bounds, details) {
+  freeId(kind) {
     let id = `${kind}-${this.nextId}`;
-    while (this.nodes.has(id) || this.views.some((view) => view.id === id) || this.terminals.some((terminal) => terminal.id === id)) {
+    while (this.nodes.has(id) || this.texts.has(id) || this.views.some((view) => view.id === id) || this.terminals.some((terminal) => terminal.id === id)) {
       this.nextId += 1;
       id = `${kind}-${this.nextId}`;
     }
     this.nextId += 1;
+    return id;
+  }
+  assertRoom(viewId, adding = 1) {
+    if ([...this.nodes.values()].filter((node) => node.viewId === viewId).length + adding > MAX_CANVAS_NODES) {
+      throw new Refused("limit", `A canvas holds at most ${MAX_CANVAS_NODES} nodes`);
+    }
+  }
+  placeNode(kind, viewId, bounds, details) {
+    this.assertRoom(viewId);
+    const id = this.freeId(kind);
     this.nodes.set(id, { id, kind, title: "", text: "", color: null, bounds, viewId, groupId: null, hidden: false, ...details });
     this.createdIds.push(id);
     this.changed();
@@ -8764,13 +11425,30 @@ class TestProject {
     this.chats.set(view.id, { id: view.id, title, text: "", provider, status: "running" });
     return view;
   }
-  addView(kind, name) {
+  addText(viewId, text) {
+    const id = this.freeId("text");
+    this.texts.set(id, { viewId, text });
+    this.changed();
+    return { id };
+  }
+  viewNamed(view, kind) {
+    const found = this.views.find((each) => each.id === view.id && (kind === undefined || each.kind === kind));
+    if (found === undefined) {
+      throw new Refused("not-found", `No ${kind ?? "view"} ${view.id} in this project`);
+    }
+    return found;
+  }
+  addView(kind, name, after) {
+    if (this.views.length >= MAX_PROJECT_VIEWS) {
+      throw new Refused("limit", `A project holds at most ${MAX_PROJECT_VIEWS} views`);
+    }
     let count = this.views.length + 1;
     while (this.views.some((view) => view.id === `view-${count}`)) {
       count += 1;
     }
     const id = `view-${count}`;
-    this.views.push({ id, kind, name });
+    const above = this.views.findIndex((view) => view.id === after);
+    this.views.splice(above === -1 ? this.views.length : above + 1, 0, { id, kind, name });
     this.changed();
     this.deliver("view.added", { view: { id, kind, name } });
     return { id };
@@ -8853,6 +11531,10 @@ class TestProject {
 }
 
 // apps/server/src/extensions/test-project-calls.ts
+var EMPTY_DRAWING2 = { rev: 0, elements: [], changedAt: new Map };
+var EMPTY_DIAGRAM2 = { rev: 0, title: "", direction: "right", nodes: [], groups: [], edges: [] };
+var KEPT_TO_ONE = new Set(["terminal", "chat", "design", "extension", "unknown"]);
+var DUPLICATE_OFFSET = 32;
 var ARRANGE_GAP = 40;
 var RUN_STOPPED = "The run was stopped";
 function assertTextFits(text) {
@@ -8865,6 +11547,113 @@ function assertNodeData(data) {
   if (problem !== null) {
     throw new Refused("limit", problem);
   }
+}
+function assertFits(problem) {
+  if (problem !== null) {
+    throw new Refused("limit", problem);
+  }
+}
+function assertCanvasText(text) {
+  assertFits(canvasTextProblem(text));
+}
+function withMembers2(project, ids) {
+  const going = new Set(ids);
+  for (const id of going) {
+    for (const node of project.nodes.values()) {
+      if (node.groupId === id) {
+        going.add(node.id);
+      }
+    }
+  }
+  return going;
+}
+function moveToView(project, items, view, options) {
+  const viewOf = (id) => (project.nodes.get(id) ?? project.texts.get(id))?.viewId;
+  const source = viewOf(items[0].id);
+  const missing = items.find((item) => source === undefined || viewOf(item.id) !== source);
+  if (missing !== undefined) {
+    throw new Refused("not-found", `No node ${missing.id} on a canvas of this project`);
+  }
+  if (!project.views.some((each) => each.id === view.id && each.kind === "canvas")) {
+    throw new Refused("no-canvas", `${view.id} is no canvas of this project`);
+  }
+  if (source === view.id) {
+    throw new Refused("refused", `These already stand on ${view.id}`);
+  }
+  const going = withMembers2(project, items.map((item) => item.id));
+  const nodes = [...going].filter((id) => project.nodes.has(id));
+  const kept = project.edges.filter((edge) => going.has(edge.from) === going.has(edge.to));
+  project.assertRoom(view.id, nodes.length);
+  if (kept.length < project.edges.length && options?.dropLines !== true) {
+    throw new Refused("refused", `This move cuts ${project.edges.length - kept.length} lines to what stays; pass dropLines to move without them`);
+  }
+  project.edges.splice(0, project.edges.length, ...kept);
+  for (const id of nodes) {
+    const { groupId } = project.nodes.get(id);
+    project.changeNode(id, { viewId: view.id, groupId: groupId !== null && going.has(groupId) ? groupId : null });
+  }
+  for (const id of going) {
+    const text = project.texts.get(id);
+    if (text !== undefined) {
+      text.viewId = view.id;
+    }
+  }
+  project.changed();
+}
+function duplicateView(project, view) {
+  const { kind, name } = project.viewNamed(view);
+  if (kind !== "canvas" && kind !== "drawing" && kind !== "diagram") {
+    throw new Refused("refused", `${view.id} is a ${kind} view; only a canvas, a drawing or a diagram can be duplicated`);
+  }
+  const copy = project.addView(kind, `${name} copy`, view.id);
+  const drawing = project.drawings.get(view.id);
+  const diagram = project.diagrams.get(view.id);
+  if (drawing !== undefined) {
+    project.drawings.set(copy.id, { rev: 0, elements: structuredClone(drawing.elements), changedAt: new Map });
+  }
+  if (diagram !== undefined) {
+    project.diagrams.set(copy.id, { ...structuredClone(diagram), rev: 0 });
+  }
+  const copies = new Map;
+  for (const { id, ...node } of [...project.nodes.values()].filter((each) => each.viewId === view.id && each.kind !== "design")) {
+    copies.set(id, project.placeNode(node.kind, copy.id, { ...node.bounds }, structuredClone({ ...node, viewId: copy.id, groupId: null })).id);
+  }
+  for (const [from, to] of copies) {
+    const groupId = copies.get(project.nodes.get(from).groupId ?? "");
+    if (groupId !== undefined) {
+      project.changeNode(to, { groupId });
+    }
+  }
+  for (const { from, to } of [...project.edges]) {
+    if (copies.has(from) && copies.has(to)) {
+      project.addEdge(copies.get(from), copies.get(to));
+    }
+  }
+  for (const text of [...project.texts.values()].filter((each) => each.viewId === view.id)) {
+    project.addText(copy.id, text.text);
+  }
+  return copy;
+}
+function editDrawing(project, view, { rev, ...edit }) {
+  project.viewNamed(view, "drawing");
+  const { rev: current, elements, changedAt } = project.drawings.get(view.id) ?? EMPTY_DRAWING2;
+  const named = [...(edit.update ?? []).map((patch) => patch.id), ...edit.remove ?? []];
+  assertFits(drawingLimitProblem(elements.length, edit));
+  if (rev > current || named.some((id) => (changedAt.get(id) ?? 0) > rev)) {
+    throw new Refused("conflict", `What this edit names changed after rev ${rev}; the drawing is at ${current} now`);
+  }
+  let made = 0;
+  const applied = applyDrawingEdit(elements, edit, { id: () => `el-${current + 1}-${++made}`, seed: () => 1 });
+  if (!applied.ok) {
+    throw new Refused("refused", applied.problems[0].message);
+  }
+  const next = current + 1;
+  project.drawings.set(view.id, {
+    rev: next,
+    elements: applied.elements,
+    changedAt: new Map([...changedAt, ...[...named, ...applied.added].map((id) => [id, next])])
+  });
+  return { rev: next, added: applied.added };
 }
 function withFiles(project, call) {
   if (project.files === null) {
@@ -9066,6 +11855,7 @@ var CALLS = {
     answer: (project, options) => [...project.nodes.values()].flatMap(ownNode).filter((node) => options?.type === undefined || node.type === options.type)
   },
   "canvas.createNote": {
+    held: (_project, text) => assertCanvasText(text),
     answer(project, text, options) {
       const created = project.addNode("note", project.placeOf(options), {
         ...options?.title === undefined ? {} : { title: options.title },
@@ -9115,6 +11905,7 @@ var CALLS = {
     }
   },
   "canvas.writeNote": {
+    held: (_project, _node, text) => assertCanvasText(text),
     answer(project, node, text) {
       if (project.nodeOnCanvas(node).kind !== "note") {
         throw new Refused("refused", `${node.id} is no note`);
@@ -9177,22 +11968,92 @@ var CALLS = {
       }
     }
   },
-  "views.createCanvas": {
-    answer(project, name) {
-      const view = project.addView("canvas", name);
-      project.madeCanvas(view.id);
-      return view;
+  "canvas.createText": {
+    held: (_project, text) => assertCanvasText(text),
+    answer: (project, text, options) => project.addText(project.placeOf(options).viewId, text)
+  },
+  "canvas.setColor": {
+    answer(project, node, color) {
+      if (project.nodeOnCanvas(node).kind === "extension") {
+        throw new Refused("refused", `${node.id} draws its own look, so it takes no color`);
+      }
+      project.changeNode(node.id, { color });
+    }
+  },
+  "canvas.duplicate": {
+    answer(project, node) {
+      const { kind, viewId, title, text, color, bounds, path, url } = project.nodeOnCanvas(node);
+      if (KEPT_TO_ONE.has(kind)) {
+        throw new Refused("refused", `${node.id} is a ${kind} node, and what is in it goes with that node alone`);
+      }
+      return project.placeNode(kind, viewId, { ...bounds, x: bounds.x + DUPLICATE_OFFSET, y: bounds.y + DUPLICATE_OFFSET }, { title, text, color, ...path === undefined ? {} : { path }, ...url === undefined ? {} : { url } });
+    }
+  },
+  "canvas.moveToView": { answer: moveToView },
+  "views.list": { answer: (project) => project.views.map((view) => ({ ...view })) },
+  "views.create": {
+    answer(project, view) {
+      if (view.kind === "file") {
+        project.readableInProject(view.path);
+        if (project.files !== null) {
+          project.fileAt(view.path);
+        }
+      }
+      const made = project.addView(view.kind, newViewName(view));
+      if (view.kind === "canvas" || view.kind === "drawing" || view.kind === "diagram") {
+        project.madeView(made.id);
+      }
+      return made;
     }
   },
   "views.rename": {
     answer(project, view, name) {
-      const found = project.views.find((each) => each.id === view.id);
-      if (found === undefined) {
-        throw new Refused("not-found", `No view ${view.id} in this project`);
-      }
+      const found = project.viewNamed(view);
       found.name = name;
       project.changed();
       project.deliver("view.changed", { view: { ...found } });
+    }
+  },
+  "views.duplicate": { answer: duplicateView },
+  "views.setIcon": {
+    answer(project, view, icon) {
+      const { kind } = project.viewNamed(view);
+      if (kind === "separator" || kind === "subheader") {
+        throw new Refused("refused", `${view.id} divides the sidebar and has no room for an icon`);
+      }
+      if (icon !== null && !isProjectIconName(icon)) {
+        throw new Refused("refused", `${icon} is no icon a person picks from`);
+      }
+    }
+  },
+  "drawings.read": {
+    answer(project, view) {
+      project.viewNamed(view, "drawing");
+      const { rev, elements } = project.drawings.get(view.id) ?? EMPTY_DRAWING2;
+      return wire({ rev, elements: elements.map(extensionDrawingElementOf) });
+    }
+  },
+  "drawings.edit": { answer: editDrawing },
+  "diagrams.read": {
+    answer(project, view) {
+      project.viewNamed(view, "diagram");
+      return wire(project.diagrams.get(view.id) ?? EMPTY_DIAGRAM2);
+    }
+  },
+  "diagrams.write": {
+    held: (_project, _view, diagram) => assertFits(diagramLimitProblem(diagram)),
+    answer(project, view, diagram) {
+      project.viewNamed(view, "diagram");
+      const problem = diagramProblemIn(diagram);
+      if (problem !== null) {
+        throw new Refused("refused", problem);
+      }
+      const { rev } = project.diagrams.get(view.id) ?? EMPTY_DIAGRAM2;
+      if (diagram.rev !== rev) {
+        throw new Refused("conflict", `The diagram is at rev ${rev}, the write was based on ${diagram.rev}`);
+      }
+      project.diagrams.set(view.id, { ...wire(diagram), rev: rev + 1 });
+      return { rev: rev + 1 };
     }
   },
   "chats.list": {
@@ -9610,6 +12471,17 @@ function projectAreas(host) {
     },
     views: {
       ...areas.views,
+      remove: (view) => host.settle("views.remove", [view], () => {
+        host.projectId();
+        const { name } = host.viewNamed(view);
+        const title = name === "" ? "Remove this separator?" : `Remove \u201C${name}\u201D?`;
+        const body = `${host.name} asks to remove it. What runs in it stops.`;
+        if (!host.ask("confirm", title, ask(host.answers.confirm, { title, body }, true), body)) {
+          return false;
+        }
+        host.removeView(view.id);
+        return true;
+      }),
       open: (view) => host.openView(view.id),
       focus: (view) => void host.focused.push(view.id)
     },
@@ -11172,7 +14044,7 @@ class TestHost extends TestProject {
     const { confirm = true } = this.answers;
     return this.ask("confirm", title, typeof confirm === "function" ? confirm({ title, body }) : confirm, body);
   }
-  madeCanvas(id) {
+  madeView(id) {
     this.openView(id);
   }
   made(id) {
@@ -11205,6 +14077,33 @@ class TestHost extends TestProject {
     }
     this.edges.splice(0, this.edges.length, ...this.edges.filter((edge) => !gone.includes(edge.from) && !gone.includes(edge.to)));
     this.select([]);
+  }
+  removeView(id) {
+    const at = this.views.findIndex((view) => view.id === id);
+    this.views.splice(at, 1);
+    this.drawings.delete(id);
+    this.diagrams.delete(id);
+    for (const node of [...this.nodes.values()].filter((each) => each.viewId === id)) {
+      this.nodes.delete(node.id);
+      this.edges.splice(0, this.edges.length, ...this.edges.filter((edge) => edge.from !== node.id && edge.to !== node.id));
+      this.deliver("node.removed", { node: { id: node.id } });
+    }
+    for (const [textId, text] of [...this.texts]) {
+      if (text.viewId === id) {
+        this.texts.delete(textId);
+      }
+    }
+    this.changed();
+    this.deliver("view.removed", { view: { id } });
+    if (this.activeViewId !== id) {
+      return;
+    }
+    const opens = (view) => view.kind !== "separator" && view.kind !== "subheader";
+    const next = this.views.slice(at).find(opens) ?? this.views.filter(opens).at(-1);
+    this.activeViewId = null;
+    if (next !== undefined) {
+      this.openView(next.id);
+    }
   }
   select(ids) {
     this.selection = [...ids];

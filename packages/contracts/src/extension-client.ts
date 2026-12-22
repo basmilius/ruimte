@@ -19,6 +19,16 @@ export function nodeDataProblem(data: unknown): string | null {
         : null;
 }
 
+// The most text one note or canvas text takes from an extension, for the same reason.
+export const EXTENSION_CANVAS_TEXT_MAX_BYTES = 256 * 1024;
+
+/* Why `text` is more than a note or a canvas text takes, or null. */
+export function canvasTextProblem(text: string): string | null {
+    return new TextEncoder().encode(text).byteLength > EXTENSION_CANVAS_TEXT_MAX_BYTES
+        ? `The text on a canvas is at most ${EXTENSION_CANVAS_TEXT_MAX_BYTES} bytes`
+        : null;
+}
+
 // Paths `files.find` answers when an extension names no limit, and the most it ever answers.
 export const EXTENSION_FIND_DEFAULT_LIMIT = 1000;
 export const EXTENSION_FIND_MAX_LIMIT = 5000;
@@ -172,6 +182,7 @@ export const EXTENSION_CLIENT_PERMISSIONS: Readonly<Record<string, string>> = {
     // What only `client/` adds to an area of the project API.
     'agents.stream': 'agents.run',
     'canvas.remove': 'canvas.write',
+    'views.remove': 'views.write',
     useAgents: 'agents.status',
     useAgent: 'agents.status',
     useSubagents: 'agents.status',

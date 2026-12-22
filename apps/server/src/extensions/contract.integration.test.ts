@@ -26,6 +26,8 @@ import { HOLDS, projectContract, type ActionAnswers } from '../../../../extensio
 import { serverContract, serverProjectWorld, ID, type OpenServerWorld } from '../../../../extensions/poc/contract/contract/server.ts';
 import { extensionActionCall } from '../actions/context.ts';
 import { serverActions } from '../actions/server-actions-test-helpers.ts';
+import type { DiagramStore } from '../projects/diagram-store.ts';
+import type { DrawingStore } from '../projects/drawing-store.ts';
 import { markDrawnChat } from '../projects/drawn-chat.ts';
 import { projectOverlays } from '../projects/overlays.ts';
 import { projectLinks } from '../projects/project-file-test-helpers.ts';
@@ -64,6 +66,8 @@ beforeAll(async () => {
     const folder = join(root, 'project');
 
     mkdirSync(folder, { recursive: true });
+    // The files a scenario seeds are in memory, and a view of one is made by the machine's own action, which looks on the disk.
+    writeFileSync(join(folder, 'notes.md'), 'Hello');
     projects = new ProjectStore(join(root, 'daemon'), projectLinks(), projectOverlays(join(root, 'daemon')));
 
     const opened = await projects.openProject({ folder });
@@ -415,7 +419,9 @@ const openWorld: OpenServerWorld = async (permissions, { provenance, actions: sc
             }
         }),
         problems: () => problems,
-        databases: () => ({ connections: async () => HOLDS.connections, query: async () => HOLDS.rows })
+        databases: () => ({ connections: async () => HOLDS.connections, query: async () => HOLDS.rows }),
+        drawings: () => daemon.host.drawings as DrawingStore,
+        diagrams: () => daemon.host.diagrams as DiagramStore
     };
     const host: ExtensionHost = new ExtensionHost({
         store,

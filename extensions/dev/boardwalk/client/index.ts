@@ -153,7 +153,7 @@ const newBoard = defineAction({
             return;
         }
 
-        views.open(unwrap(await views.createCanvas(name.trim())));
+        views.open(unwrap(await views.create({ kind: 'canvas', name: name.trim() })));
     }
 });
 

@@ -6,7 +6,7 @@ import { EXTENSION_WEIGHING } from './extension-weighing.ts';
 import { isPersonOnlyAction } from './person-only.ts';
 
 // How many actions still wait for their call. A package that opens one lowers it; at zero the state itself goes.
-const PLANNED = 61;
+const PLANNED = 40;
 
 const ENTRIES = Object.entries(EXTENSION_WEIGHING);
 

@@ -124,6 +124,7 @@ const openWorld: OpenClientWorld = async (permissions, seed = {}) => {
             ...(seed.person === undefined
                 ? {}
                 : { confirm: true, prompt: seed.person.prompt, pick: seed.person.pick, overlays: { probe: () => seed.person?.overlay ?? null } }),
+            ...(seed.declines === undefined ? {} : { confirm: false }),
             ...(seed.server === undefined ? {} : { server: seed.server }),
             ...answersOf(seed.actions ?? {}),
             ...repositoryAnswers(seed.changed),

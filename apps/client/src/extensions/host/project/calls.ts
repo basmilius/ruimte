@@ -1,3 +1,4 @@
+import { ActionRefusal, type ActionInput, type ActionName, type ActionOutput } from '@ruimte/actions';
 import {
     extensionActionInputToWire,
     extensionActionOutputGap,
@@ -5,15 +6,18 @@ import {
     extensionArgsToJson,
     extensionCallAction,
     extensionCallAnswer,
+    extensionErrorCodeOf,
     extensionValueFromJson,
     type ExtensionResult
 } from '@ruimte/contracts';
 import type { ExtensionProjectCall, ExtensionProjectFunction } from '@ruimte/contracts/extension-project-calls';
-import { callScope, currentProjectId, untilAborted } from '@/extensions/host/project/scope';
+import { perform } from '@/action-port/perform';
+import { assertScope, callScope, currentProjectId, untilAborted } from '@/extensions/host/project/scope';
 import { Refused } from '@/extensions/host/refused';
 import { extensionRequest } from '@/extensions/machine-request';
 import type { Transport } from '@/transport';
 import { fireAndForget } from '@/transport-api/transport';
+import { diagramClient, drawingClient, projectClient } from '@/workspace/connections';
 import type * as PublicClient from '../../../../../../packages/extension/client';
 
 export type Settle = <Value>(what: string, run: () => Value | Promise<Value>) => Promise<ExtensionResult<Value>>;
@@ -71,6 +75,50 @@ export async function stoppable<Value>(link: Transport, signal: AbortSignal | un
         return await untilAborted(signal, () => work(runId));
     } finally {
         signal.removeEventListener('abort', stop);
+    }
+}
+
+/*
+ * Puts what this window holds in the files of the project, and answers once the machine has it: a view or a drawing made a
+ * moment ago is one the machine does not know, and its write would meet the edits still on their way.
+ */
+export async function windowSaved(): Promise<void> {
+    const scope = callScope();
+
+    try {
+        await Promise.all([drawingClient.flush(), diagramClient.flush()]);
+        await projectClient.flush();
+    } catch {
+        throw new Refused('unavailable', 'This window could not save the project first');
+    }
+
+    assertScope(scope);
+
+    const block = projectClient.wholeSaveBlock();
+
+    // A window that holds no project open has nothing of its own to save.
+    if (block !== null && block !== 'closed') {
+        throw new Refused('unavailable', 'This window could not save the project first');
+    }
+}
+
+/* A call on what this window may hold unsaved: the machine answers it once it has all of it. */
+export async function callMachineSaved(id: string, call: ExtensionProjectCall, args: readonly unknown[]): Promise<unknown> {
+    await windowSaved();
+
+    return callMachine(id, call, args);
+}
+
+/* An action of the client as the person at this window, who already answered or had nothing to answer, with its refusal in the words of the API. */
+export async function performed<Name extends ActionName>(action: Name, input: ActionInput<Name>): Promise<ActionOutput<Name>> {
+    try {
+        return await perform(action, input, { confirmed: true });
+    } catch (e) {
+        if (e instanceof ActionRefusal) {
+            throw new Refused(extensionErrorCodeOf(e.code), e.message);
+        }
+
+        throw e;
     }
 }
 

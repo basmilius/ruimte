@@ -1,32 +1,120 @@
-import type { ProjectCallHost, WindowCalls } from '@/extensions/host/project/calls';
+import { isDividerView, isHiddenView, isProjectIconName, MAX_PROJECT_VIEWS, type ProjectView } from '@ruimte/contracts';
+import i18next from 'i18next';
+import { askHost } from '@/extensions/host/host-dialog-state';
+import { callMachineSaved, performed, type ProjectCallHost, type WindowCalls } from '@/extensions/host/project/calls';
 import { currentProjectId } from '@/extensions/host/project/scope';
 import { Refused } from '@/extensions/host/refused';
 import { focusView } from '@/extensions/view-focus';
 import { useDocument } from '@/state/document';
 import type * as PublicClient from '../../../../../../packages/extension/client';
 
-export function viewsCalls(): WindowCalls<'views'> {
+type ViewRef = PublicClient.ViewRef;
+
+function viewNamed(view: ViewRef): ProjectView {
+    currentProjectId();
+
+    const found = useDocument.getState().views.find((each) => each.id === view.id);
+
+    if (found === undefined) {
+        throw new Refused('not-found', `No view ${view.id} in this project`);
+    }
+
+    return found;
+}
+
+/* The views this window makes itself, where a person sees them come; null for one the machine checks and writes. */
+function madeHere(view: PublicClient.NewView): string | null {
+    const document = useDocument.getState();
+
+    switch (view.kind) {
+        case 'canvas':
+            return document.addCanvasView(view.name);
+        case 'drawing':
+            return document.addDrawingView(view.name);
+        case 'diagram':
+            return document.addDiagramView(view.name);
+        case 'subheader':
+            return document.addSubheaderView(view.name);
+        case 'separator':
+            return document.addSeparatorView();
+        default:
+            return null;
+    }
+}
+
+export function viewsCalls({ id }: ProjectCallHost): WindowCalls<'views'> {
     return {
-        'views.createCanvas': (name) => {
+        // From this window rather than the machine, which has a change only once the window saved it.
+        'views.list': () => {
             currentProjectId();
 
-            return { id: useDocument.getState().addCanvasView(name) };
+            return useDocument
+                .getState()
+                .views.filter((view) => !isHiddenView(view))
+                .map((view) => ({ id: view.id, kind: view.kind, name: view.name ?? '' }));
         },
-        'views.rename': (view, name) => {
+        'views.create': (view) => {
             currentProjectId();
 
-            if (!useDocument.getState().views.some((each) => each.id === view.id)) {
-                throw new Refused('not-found', `No view ${view.id} in this project`);
+            if (useDocument.getState().views.length >= MAX_PROJECT_VIEWS) {
+                throw new Refused('limit', `A project holds at most ${MAX_PROJECT_VIEWS} views`);
             }
 
+            const made = madeHere(view);
+
+            return made === null ? (callMachineSaved(id, 'views.create', [view]) as Promise<ViewRef>) : { id: made };
+        },
+        'views.rename': (view, name) => {
+            viewNamed(view);
             useDocument.getState().renameView(view.id, name);
+        },
+        /*
+         * The machine makes it: a copy this window saved itself would count as a person setting the commands of the terminals
+         * in it, which approves them.
+         */
+        'views.duplicate': (view) => {
+            viewNamed(view);
+
+            return callMachineSaved(id, 'views.duplicate', [view]) as Promise<ViewRef>;
+        },
+        'views.setIcon': (view, icon) => {
+            if (isDividerView(viewNamed(view))) {
+                throw new Refused('refused', `${view.id} divides the sidebar and has no room for an icon`);
+            }
+
+            if (icon !== null && !isProjectIconName(icon)) {
+                throw new Refused('refused', `${icon} is no icon a person picks from`);
+            }
+
+            useDocument.getState().setViewIcon(view.id, icon === null ? null : { kind: 'lucide', value: icon });
         }
     };
 }
 
-/* What this window shows of the views, which needs no permission. */
-export function viewAreas({ whileLive }: ProjectCallHost): Pick<typeof PublicClient.views, 'open' | 'focus'> {
+/* What of the views only a window has: what it shows, which needs no permission, and a person who confirms. */
+export function viewAreas({ name, settle, whileLive, assertLive }: ProjectCallHost): Pick<typeof PublicClient.views, 'remove' | 'open' | 'focus'> {
     return {
+        remove: (view) =>
+            settle('views.remove', async () => {
+                const words = { view: viewNamed(view).name ?? '', extension: name };
+                const asked = await askHost({
+                    title: i18next.t(words.view === '' ? 'shell:extensions.removeView.divider' : 'shell:extensions.removeView.title', words),
+                    body: i18next.t('shell:extensions.removeView.body', words),
+                    danger: true
+                });
+
+                // A person who said yes to a load that went meanwhile removes nothing for it.
+                assertLive();
+
+                if (asked === null) {
+                    return false;
+                }
+
+                // As the person, who then has the moment to take it back they always have.
+                await performed('view.delete', { viewId: viewNamed(view).id });
+
+                return true;
+            }),
         open: whileLive((view) => useDocument.getState().setActiveView(view.id)),
         focus: whileLive((view) => focusView(view.id))
     };

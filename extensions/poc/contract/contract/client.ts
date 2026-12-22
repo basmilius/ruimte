@@ -103,6 +103,8 @@ export interface WorldSeed {
     limits?: ReturnType<typeof Client.useUsageLimits>;
     /* What a person answers: the text they type, the label they pick and what they close an overlay with. They say yes to a confirmation. */
     person?: { prompt: string; pick: string; overlay: Client.Json };
+    /* The person says no to every confirmation. */
+    declines?: true;
     /*
      * The save and open dialogs of the desktop app, answered as the person does: where they save, the file they pick, or
      * null for a canceled dialog. Without them the world has no dialog to save or pick with, as in a browser.
@@ -279,7 +281,8 @@ const CALLS: Readonly<Record<string, (api: typeof Client) => unknown>> = {
 
         return null;
     },
-    'canvas.remove': (api) => api.canvas.remove([REF])
+    'canvas.remove': (api) => api.canvas.remove([REF]),
+    'views.remove': (api) => api.views.remove({ id: 'view-1' })
 };
 const HOOKS = new Set(['useAgents', 'useAgent', 'useSubagents', 'useChat', 'useUsageLimits', 'useEditorSelection', 'Chat']);
 
@@ -833,7 +836,7 @@ export function clientContract(open: OpenClientWorld): void {
         test('opens a canvas it makes, so the note it makes next lands there', async () => {
             const world = await open({ ...ALL, 'views.write': 'Makes' });
             const { api, createElement: h } = world;
-            const made = await api.views.createCanvas('Next');
+            const made = await api.views.create({ kind: 'canvas', name: 'Next' });
 
             if (!made.ok) {
                 throw new Error(made.error.message);
@@ -2251,7 +2254,7 @@ export function clientContract(open: OpenClientWorld): void {
 
             await api.canvas.remove([file.value]);
 
-            const spare = await api.views.createCanvas('Spare');
+            const spare = await api.views.create({ kind: 'canvas', name: 'Spare' });
 
             if (!spare.ok) {
                 throw new Error('No canvas was made');
@@ -2281,6 +2284,30 @@ export function clientContract(open: OpenClientWorld): void {
             await api.canvas.createNote('Unheard');
 
             expect(heard).toHaveLength(told);
+        });
+
+        test('removes a view only once the person said yes, and tells what listens', async () => {
+            const permissions = { ...ALL, 'views.write': 'Removes', 'context.read': 'Lists' };
+            const views = [{ id: 'sketch', kind: 'drawing', name: 'Sketch' }];
+            const kept = await open(permissions, { views, declines: true });
+            const ids = async ({ api }: ClientWorld) => {
+                const listed = await api.views.list();
+
+                return listed.ok ? listed.value.map((view) => view.id) : listed.error.code;
+            };
+
+            expect(await kept.api.views.remove({ id: 'sketch' })).toStrictEqual({ ok: true, value: false });
+            expect(await ids(kept)).toEqual([SEED.view.id, 'sketch']);
+
+            const world = await open(permissions, { views });
+            const heard: string[] = [];
+            const stop = world.api.onEvent('view.removed', ({ view }) => void heard.push(view.id));
+
+            expect(await world.api.views.remove({ id: 'sketch' })).toStrictEqual({ ok: true, value: true });
+            expect(await ids(world)).toEqual([SEED.view.id]);
+            expect(heard).toEqual(['sketch']);
+            expect(await world.api.views.remove({ id: 'sketch' })).toMatchObject({ ok: false, error: { code: 'not-found' } });
+            stop();
         });
 
         test('asks an agent once, lists the chats of the machine and sends one a message, each through the machine', async () => {

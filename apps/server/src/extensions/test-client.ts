@@ -450,6 +450,23 @@ function projectAreas(host: TestHost): ProjectAreas {
         },
         views: {
             ...areas.views,
+            // In the words the client asks its person.
+            remove: (view: ViewRef) =>
+                host.settle('views.remove', [view], () => {
+                    host.projectId();
+
+                    const { name } = host.viewNamed(view);
+                    const title = name === '' ? 'Remove this separator?' : `Remove “${name}”?`;
+                    const body = `${host.name} asks to remove it. What runs in it stops.`;
+
+                    if (!host.ask('confirm', title, ask(host.answers.confirm, { title, body }, true), body)) {
+                        return false;
+                    }
+
+                    host.removeView(view.id);
+
+                    return true;
+                }),
             open: (view: ViewRef) => host.openView(view.id),
             focus: (view: ViewRef) => void host.focused.push(view.id)
         },

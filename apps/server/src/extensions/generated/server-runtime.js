@@ -44,8 +44,19 @@ var EXTENSION_PROJECT_CALLS = {
   "canvas.group": "canvas.write",
   "canvas.link": "canvas.write",
   "canvas.unlink": "canvas.write",
-  "views.createCanvas": "views.write",
+  "canvas.createText": "canvas.write",
+  "canvas.setColor": "canvas.write",
+  "canvas.duplicate": "canvas.write",
+  "canvas.moveToView": "canvas.write",
+  "views.list": "context.read",
+  "views.create": "views.write",
   "views.rename": "views.write",
+  "views.duplicate": "views.write",
+  "views.setIcon": "views.write",
+  "drawings.read": "context.read",
+  "drawings.edit": "canvas.write",
+  "diagrams.read": "context.read",
+  "diagrams.write": "canvas.write",
   "chats.list": "chats.read",
   "chats.read": "chats.read",
   "chats.send": "chats.send",
@@ -213,6 +224,7 @@ function extensionProjectCalls(run, names = EXTENSION_PROJECT_CALL_NAMES) {
 
 // packages/contracts/src/extension-client.ts
 var EXTENSION_NODE_DATA_MAX_BYTES = 256 * 1024;
+var EXTENSION_CANVAS_TEXT_MAX_BYTES = 256 * 1024;
 function fileExtensionsProblem(call, extensions) {
   const named = (each) => typeof each === "string" && each !== "" && !each.startsWith(".") && !/[\\/]/.test(each);
   return Array.isArray(extensions) && extensions.every(named) ? null : `${call} takes extensions without the dot, such as ts or md`;
@@ -221,6 +233,7 @@ var EXTENSION_CLIENT_PERMISSIONS = {
   ...Object.fromEntries(Object.entries(EXTENSION_PROJECT_CALLS).flatMap(([call, permission]) => permission === null ? [] : [[call, permission]])),
   "agents.stream": "agents.run",
   "canvas.remove": "canvas.write",
+  "views.remove": "views.write",
   useAgents: "agents.status",
   useAgent: "agents.status",
   useSubagents: "agents.status",

@@ -1498,6 +1498,11 @@
             "body_one": "{{extension}} vraagt om hem te verwijderen.",
             "body_other": "{{extension}} vraagt om ze te verwijderen."
         },
+        "removeView": {
+            "title": "“{{view}}” verwijderen?",
+            "divider": "Deze scheiding verwijderen?",
+            "body": "{{extension}} vraagt om hem te verwijderen. Wat erin draait, stopt."
+        },
         "stopRun": "{{title}} stoppen"
     },
     "capture": {

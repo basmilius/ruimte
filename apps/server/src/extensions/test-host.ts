@@ -304,7 +304,7 @@ export class TestHost extends TestProject {
     }
 
     /* Opened as it is made, as a person's new canvas is, so a node made next lands on it. */
-    override madeCanvas(id: string): void {
+    override madeView(id: string): void {
         this.openView(id);
     }
 
@@ -354,6 +354,43 @@ export class TestHost extends TestProject {
 
         this.edges.splice(0, this.edges.length, ...this.edges.filter((edge) => !gone.includes(edge.from) && !gone.includes(edge.to)));
         this.select([]);
+    }
+
+    /* Takes a view out of the project with all it holds, and shows the one under it, else the last one, where it was in front. */
+    removeView(id: string): void {
+        const at = this.views.findIndex((view) => view.id === id);
+
+        this.views.splice(at, 1);
+        this.drawings.delete(id);
+        this.diagrams.delete(id);
+
+        for (const node of [...this.nodes.values()].filter((each) => each.viewId === id)) {
+            this.nodes.delete(node.id);
+            this.edges.splice(0, this.edges.length, ...this.edges.filter((edge) => edge.from !== node.id && edge.to !== node.id));
+            this.deliver('node.removed', { node: { id: node.id } });
+        }
+
+        for (const [textId, text] of [...this.texts]) {
+            if (text.viewId === id) {
+                this.texts.delete(textId);
+            }
+        }
+
+        this.changed();
+        this.deliver('view.removed', { view: { id } });
+
+        if (this.activeViewId !== id) {
+            return;
+        }
+
+        const opens = (view: { kind: string }): boolean => view.kind !== 'separator' && view.kind !== 'subheader';
+        const next = this.views.slice(at).find(opens) ?? this.views.filter(opens).at(-1);
+
+        this.activeViewId = null;
+
+        if (next !== undefined) {
+            this.openView(next.id);
+        }
     }
 
     select(ids: readonly string[]): void {

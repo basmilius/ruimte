@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { ThemeScope } from '@adecore/ui';
-import { BYTES_CHUNK_MAX, EXTENSION_FILE_MAX_BYTES, type ExtensionManifest, type ProjectSummary } from '@ruimte/contracts';
+import { BYTES_CHUNK_MAX, EMPTY_DIAGRAM, EXTENSION_FILE_MAX_BYTES, type ExtensionManifest, type ProjectSummary } from '@ruimte/contracts';
 import type { PrintDocumentRequest, PrintDocumentResult, RenderDocumentRequest, RenderDocumentResult } from '@ruimte/desktop-bridge';
 import { act, Component, createElement, type ComponentType, type ReactNode } from 'react';
 import { base64Of } from '@/base64';
@@ -16,6 +16,7 @@ import { RenderStage } from '@/render/stage';
 import { defaultCanvases, focusedCanvas } from '@/state/canvas';
 import type { CanvasNode } from '@/state/canvas-model';
 import { currentEndpointId } from '@/state/current-endpoint';
+import { defaultDiagrams } from '@/state/diagram';
 import { useDocument } from '@/state/document';
 import { LOCAL_ENDPOINT_ID, useEndpoints, type Endpoint } from '@/state/endpoints';
 import { useContributions } from '@/state/extension-registry';
@@ -26,10 +27,13 @@ import { useTheme } from '@/state/theme';
 import { useToasts } from '@/state/toasts';
 import { useUi } from '@/state/ui';
 import { TransportError } from '@/transport';
+import type { Connection } from '@/workspace/connections';
+import { useWindow } from '@/workspace/window';
 import type { ClipboardContent } from '../../../../../packages/extension/client';
 import { clickOn, mount, until, type Mounted } from '../../../testing/dom';
 import { installDesktop, removeDesktop } from '../../../testing/dom-helpers';
 import { connectFakeMachine, FakeMachine } from '../../../testing/fake-machine';
+import { emptyCanvas } from '../../../testing/project-fixtures';
 import { loadsOf, outsideAct, TurnClock } from '../../../testing/render-stage';
 
 const PROJECT: ProjectSummary = {
@@ -636,6 +640,85 @@ describe('the client API', () => {
         useHostDialog.getState().request?.answer(null);
 
         expect(await removing).toEqual({ ok: true, value: false });
+    });
+
+    test('answers limit for a node on a canvas that is full, and leaves the canvas as it was', async () => {
+        const { api } = loaded({ 'canvas.write': 'Writes' });
+        const nodes = Array.from(
+            { length: 500 },
+            (_, index) => ({ id: `note-${index}`, kind: 'note', title: 'Note', x: 0, y: 0, w: 200, h: 120 }) as CanvasNode
+        );
+
+        useProject.setState({ current: PROJECT });
+        useDocument.setState({ views: [emptyCanvas('view-1', 'Plan')], activeViewId: 'view-1' });
+        defaultCanvases.of('view-1');
+        defaultCanvases.focus('view-1');
+        focusedCanvas().setState({ viewId: 'view-1', nodes: Object.fromEntries(nodes.map((node) => [node.id, node])), order: nodes.map((node) => node.id) });
+
+        expect(await api.canvas.createNote('One more')).toMatchObject({ ok: false, error: { code: 'limit' } });
+        expect(await api.canvas.duplicate({ id: 'note-1' })).toMatchObject({ ok: false, error: { code: 'limit' } });
+        expect(Object.keys(focusedCanvas().getState().nodes)).toHaveLength(500);
+    });
+
+    test('leaves a move that would change who sees the nodes to the person, and does not say which canvas is shared', async () => {
+        const { api } = loaded({ 'canvas.write': 'Writes' });
+        const node = { id: 'one', kind: 'note', title: 'One', x: 0, y: 0, w: 200, h: 120 } as CanvasNode;
+
+        useProject.setState({ current: PROJECT });
+        useDocument.setState({ views: [emptyCanvas('view-1', 'Plan'), emptyCanvas('view-2', 'Next')], activeViewId: 'view-1', shared: ['view-2'] });
+        defaultCanvases.of('view-1');
+        defaultCanvases.focus('view-1');
+        focusedCanvas().setState({ viewId: 'view-1', nodes: { one: node }, order: ['one'], edges: [] });
+
+        const moved = await api.canvas.moveToView([{ id: 'one' }], { id: 'view-2' });
+
+        expect(moved).toEqual({ ok: false, error: { code: 'refused', message: 'Only a person moves these between those two canvases' } });
+        expect(focusedCanvas().getState().nodes.one).toBeDefined();
+    });
+
+    test('writes a diagram on screen where the person can undo it, and over nothing they changed since the read', async () => {
+        const { api } = loaded({ 'canvas.write': 'Writes' });
+        const machine = new FakeMachine();
+        const flow = { rev: 3, title: 'Flow', direction: 'right' as const, nodes: [{ id: 'a', label: 'A' }], groups: [], edges: [] };
+        const diagram = defaultDiagrams.of('flow');
+        let saves = 0;
+
+        // As the diagram client saves what is on screen, which moves its rev along.
+        const flush = async (): Promise<void> => {
+            if (diagram.getState().content.nodes.length > 0) {
+                saves += 1;
+                diagram.setState({ rev: 3 + saves, dirty: false });
+            }
+        };
+
+        disconnect = connectFakeMachine(machine);
+        useWindow.getState().show({
+            kind: 'workspace',
+            workspace: {
+                connection: {
+                    endpointId: currentEndpointId(),
+                    transport: machine,
+                    projects: { flush: async () => undefined, wholeSaveBlock: () => null },
+                    drawings: { flush: async () => undefined },
+                    diagrams: { flush }
+                } as unknown as Connection
+            }
+        });
+        useProject.setState({ current: PROJECT });
+        diagram.getState().load('flow', { ...EMPTY_DIAGRAM, rev: 3 }, null);
+
+        expect(await api.diagrams.write({ id: 'flow' }, flow)).toEqual({ ok: true, value: { rev: 4 } });
+        expect(diagram.getState().content.nodes).toEqual(flow.nodes);
+        expect(machine.requests('extension.projectCall')).toEqual([]);
+
+        diagram.getState().undo();
+
+        expect(diagram.getState().content.nodes).toEqual([]);
+        expect(await api.diagrams.write({ id: 'flow' }, flow)).toMatchObject({ ok: false, error: { code: 'conflict' } });
+        expect(diagram.getState().content.nodes).toEqual([]);
+
+        defaultDiagrams.release('flow');
+        useWindow.getState().show({ kind: 'start' });
     });
 
     test('moves what an older version of a node stored up before it draws, and saves it with the version it is now', async () => {

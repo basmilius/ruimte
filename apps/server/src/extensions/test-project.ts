@@ -4,6 +4,7 @@
  */
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import type { DrawingElement } from '@adecore/drawing/protocol';
 import {
     EXTENSION_FIND_DEFAULT_LIMIT,
     EXTENSION_SEARCH_MAX_LIMIT,
@@ -13,7 +14,7 @@ import {
 } from '@ruimte/contracts/extension-client';
 import { extensionValueFromJson, extensionValueToJson } from '@ruimte/contracts/extension-project-calls';
 import { allowsProposed, extensionRunRefusal } from '@ruimte/contracts/extension-providers';
-import { CANVAS_GRID, DEFAULT_TITLES, groupFrame, NODE_SIZE } from '@ruimte/contracts/node-defaults';
+import { CANVAS_GRID, DEFAULT_TITLES, groupFrame, MAX_CANVAS_NODES, MAX_PROJECT_VIEWS, NODE_SIZE } from '@ruimte/contracts/node-defaults';
 import type * as PublicClient from '../../../../packages/extension/client';
 import type * as PublicTesting from '../../../../packages/extension/testing';
 import { findsFile, isClosedToExtensions } from './file-rules.ts';
@@ -124,6 +125,13 @@ function searchPattern(text: string, { regex, caseSensitive, wholeWord }: Pick<P
     }
 }
 
+/* A drawing as the machine keeps it, with the rev each element last changed or went at, which an edit is held against. */
+export interface TestDrawing {
+    rev: number;
+    elements: DrawingElement[];
+    changedAt: Map<string, number>;
+}
+
 /* Where a new node goes: its canvas, and the point it is centered on. */
 export interface Place {
     viewId: string;
@@ -150,6 +158,11 @@ export abstract class TestProject {
     readonly nodes = new Map<string, HostNode>();
     readonly chats = new Map<string, HostChat>();
     readonly edges: { from: string; to: string }[] = [];
+    // The loose texts of the canvases, by their id.
+    readonly texts = new Map<string, { viewId: string; text: string }>();
+    // What the drawings and diagrams hold, by the id of their view; one nobody wrote is not here.
+    readonly drawings = new Map<string, TestDrawing>();
+    readonly diagrams = new Map<string, PublicClient.Diagram>();
     readonly createdIds: string[] = [];
     readonly notes: string[] = [];
     readonly terminals: PublicTesting.TestTerminal[] = [];
@@ -267,8 +280,8 @@ export abstract class TestProject {
         return undefined;
     }
 
-    /* A canvas a call made, which a client opens as a person's own new one. */
-    madeCanvas(_id: string): void {}
+    /* A view a call made, which a client opens as a person's own new one. */
+    madeView(_id: string): void {}
 
     /* A node a call made, which a person's own click would leave selected. */
     protected made(_id: string): void {}
@@ -552,15 +565,32 @@ export abstract class TestProject {
         return this.placeNode(kind, viewId, bounds, { title: (DEFAULT_TITLES as Partial<Record<string, string>>)[kind] ?? '', ...details });
     }
 
-    private placeNode(kind: string, viewId: string, bounds: Bounds, details: Partial<HostNode>): { id: string } {
+    /* An id nothing of the project has. */
+    private freeId(kind: string): string {
         let id = `${kind}-${this.nextId}`;
 
-        while (this.nodes.has(id) || this.views.some((view) => view.id === id) || this.terminals.some((terminal) => terminal.id === id)) {
+        while (this.nodes.has(id) || this.texts.has(id) || this.views.some((view) => view.id === id) || this.terminals.some((terminal) => terminal.id === id)) {
             this.nextId += 1;
             id = `${kind}-${this.nextId}`;
         }
 
         this.nextId += 1;
+
+        return id;
+    }
+
+    /* Refuses once a canvas holds as many nodes as it may. */
+    assertRoom(viewId: string, adding = 1): void {
+        if ([...this.nodes.values()].filter((node) => node.viewId === viewId).length + adding > MAX_CANVAS_NODES) {
+            throw new Refused('limit', `A canvas holds at most ${MAX_CANVAS_NODES} nodes`);
+        }
+    }
+
+    placeNode(kind: string, viewId: string, bounds: Bounds, details: Partial<HostNode>): { id: string } {
+        this.assertRoom(viewId);
+
+        const id = this.freeId(kind);
+
         this.nodes.set(id, { id, kind, title: '', text: '', color: null, bounds, viewId, groupId: null, hidden: false, ...details });
         this.createdIds.push(id);
         this.changed();
@@ -604,7 +634,31 @@ export abstract class TestProject {
         return view;
     }
 
-    addView(kind: string, name: string): { id: string } {
+    addText(viewId: string, text: string): { id: string } {
+        const id = this.freeId('text');
+
+        this.texts.set(id, { viewId, text });
+        this.changed();
+
+        return { id };
+    }
+
+    /* The view of this id and, with one, of this kind. */
+    viewNamed(view: { id: string }, kind?: string): TestProject['views'][number] {
+        const found = this.views.find((each) => each.id === view.id && (kind === undefined || each.kind === kind));
+
+        if (found === undefined) {
+            throw new Refused('not-found', `No ${kind ?? 'view'} ${view.id} in this project`);
+        }
+
+        return found;
+    }
+
+    addView(kind: string, name: string, after?: string): { id: string } {
+        if (this.views.length >= MAX_PROJECT_VIEWS) {
+            throw new Refused('limit', `A project holds at most ${MAX_PROJECT_VIEWS} views`);
+        }
+
         let count = this.views.length + 1;
 
         while (this.views.some((view) => view.id === `view-${count}`)) {
@@ -613,7 +667,9 @@ export abstract class TestProject {
 
         const id = `view-${count}`;
 
-        this.views.push({ id, kind, name });
+        const above = this.views.findIndex((view) => view.id === after);
+
+        this.views.splice(above === -1 ? this.views.length : above + 1, 0, { id, kind, name });
         this.changed();
         this.deliver('view.added', { view: { id, kind, name } });
 

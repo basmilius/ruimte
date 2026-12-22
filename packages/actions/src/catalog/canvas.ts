@@ -30,8 +30,10 @@ import {
     OUTPUT_NODE_KINDS,
     worldPoint,
     LOCK_GESTURES,
-    PERSON_VOICE_AND_AGENT,
+    PERSON_VOICE_AGENT_AND_EXTENSION,
+    PERSON_VOICE_AND_EXTENSION,
     CLIENT_ACTORS,
+    CLIENT_ACTORS_AND_EXTENSION,
     PERSON_AND_AGENT,
     PERSON_AGENT_AND_EXTENSION,
     resumedSession,
@@ -113,7 +115,7 @@ export const CANVAS_ACTIONS = {
         agentDescription: 'Colors one node you made or have a line with; a note takes its paper from the color.',
         effect: 'shared',
         domain: 'canvas',
-        actors: PERSON_VOICE_AND_AGENT,
+        actors: PERSON_VOICE_AGENT_AND_EXTENSION,
         input: z.object({
             viewId,
             nodeId: nodeId.describe('The node, by id'),
@@ -238,7 +240,7 @@ export const CANVAS_ACTIONS = {
         description: 'Duplicates one node on the active canvas and selects the copy.',
         effect: 'shared',
         domain: 'canvas',
-        actors: CLIENT_ACTORS,
+        actors: CLIENT_ACTORS_AND_EXTENSION,
         input: z.object({ viewId, nodeId: z.string().min(1) }),
         output: z.object({
             viewId,
@@ -357,7 +359,7 @@ export const CANVAS_ACTIONS = {
         description: 'Adds a text element to the active canvas at a world position or near the middle of the screen. Without text it opens for typing.',
         effect: 'shared',
         domain: 'canvas',
-        actors: PERSON_AND_VOICE,
+        actors: PERSON_VOICE_AND_EXTENSION,
         input: z.object({ viewId, text: z.string().trim().min(1).nullable(), at: worldPoint.nullable() }),
         output: z.object({ viewId, view: viewName, textId: z.string().min(1) })
     },
@@ -387,7 +389,7 @@ export const CANVAS_ACTIONS = {
             'Moves nodes, texts and lines of a canvas, with everything the groups among them hold, to another canvas or to a new one made in the same change, keeping every id and session. Lines between what moves and what stays are removed, after confirmation.',
         effect: 'shared',
         domain: 'canvas',
-        actors: PERSON_AND_AGENT,
+        actors: PERSON_AGENT_AND_EXTENSION,
         input: z
             .object({
                 viewId,
@@ -399,8 +401,10 @@ export const CANVAS_ACTIONS = {
                 at: forActors(PERSON, worldPoint).describe(
                     'Where the top left corner of what moves lands on the target; without it, to the right of what is there'
                 ),
-                // A person confirms the lines that go; an agent, which cannot, says so up front.
-                dropLines: agentField(z.boolean()).describe('Removes the lines between what moves and what stays; without it a move that cuts one is refused')
+                // A person confirms the lines that go; an agent and an extension, which cannot, say so up front.
+                dropLines: forActors(AGENT_AND_EXTENSION, z.boolean()).describe(
+                    'Removes the lines between what moves and what stays; without it a move that cuts one is refused'
+                )
             })
             .refine((input) => (input.targetViewId === null) !== (input.newViewName === null), 'Name either a canvas or a new canvas'),
         output: z.object({

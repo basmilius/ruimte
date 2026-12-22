@@ -8,6 +8,7 @@ import { databaseCalls } from './database.ts';
 import { filesCalls } from './files.ts';
 import { gitCalls } from './git.ts';
 import { problemsCalls } from './problems.ts';
+import { diagramsCalls, drawingsCalls } from './sheets.ts';
 import { terminalsCalls } from './terminals.ts';
 import { viewsCalls } from './views.ts';
 import { worktreesCalls } from './worktrees.ts';
@@ -19,6 +20,8 @@ const HANDLERS: ProjectCallHandlers = {
     ...worktreesCalls,
     ...canvasCalls,
     ...viewsCalls,
+    ...drawingsCalls,
+    ...diagramsCalls,
     ...chatsCalls,
     ...agentsCalls,
     ...terminalsCalls,

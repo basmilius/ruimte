@@ -12,6 +12,8 @@ import type {
     ProjectContext,
     ProjectDatabase,
     ProjectDevices,
+    ProjectDiagrams,
+    ProjectDrawings,
     ProjectEvents,
     ProjectFiles,
     ProjectGit,
@@ -832,9 +834,16 @@ export const devices: ProjectDevices;
 export const terminals: ProjectTerminals;
 export const database: ProjectDatabase;
 export const context: ProjectContext;
+export const drawings: ProjectDrawings;
+export const diagrams: ProjectDiagrams;
 
 /** The views of the project in front. `open` and `focus` need no permission and only move what this window shows. */
 export const views: ProjectViews & {
+    /**
+     * Needs `views.write`. A person confirms first, and what runs in the view ends with it; the answer is false when they kept
+     * the view. They can still take it back for a moment.
+     */
+    remove(view: ViewRef): Promise<Result<boolean>>;
     open(view: ViewRef): void;
     /** Hands the keyboard to a view on screen: a chat's open question, or else its field to write in, or a terminal. */
     focus(view: ViewRef): void;

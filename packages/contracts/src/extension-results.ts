@@ -30,7 +30,7 @@ export function extensionErrorCodeOf(code: string): ExtensionErrorCode {
         return 'permission-denied';
     }
 
-    if (code === 'stale') {
+    if (code === 'stale' || code === 'rev-conflict') {
         return 'conflict';
     }
 
@@ -46,7 +46,7 @@ export function extensionErrorCodeOf(code: string): ExtensionErrorCode {
         return 'timeout';
     }
 
-    if (code === 'too-large') {
+    if (code === 'too-large' || code === 'canvas-full' || code === 'too-many-views') {
         return 'limit';
     }
 

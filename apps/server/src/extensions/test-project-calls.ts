@@ -3,7 +3,10 @@
  * host and the machine hold it, then answered by what the test scripted under the path of the call, or from the project in memory.
  * A call with no line here works too, on the answer a test gives it.
  */
+import { diagramProblemIn } from '@adecore/diagram/protocol';
+import { applyDrawingEdit } from '@adecore/drawing';
 import {
+    canvasTextProblem,
     EXTENSION_FILE_MAX_BYTES,
     EXTENSION_TEXT_MAX_BYTES,
     extensionActionOutputGap,
@@ -17,10 +20,13 @@ import { contextSelection } from '@ruimte/contracts/extension-context';
 import { extensionCallAction, extensionCallAnswer, extensionCallOutput, type ExtensionProjectCall } from '@ruimte/contracts/extension-project-calls';
 import { parseExtensionProjectArgs } from '@ruimte/contracts/extension-project-inputs';
 import { extensionChatFor } from '@ruimte/contracts/extension-results';
+import { diagramLimitProblem, drawingLimitProblem, extensionDrawingElementOf } from '@ruimte/contracts/extension-sheets';
+import { isProjectIconName } from '@ruimte/contracts/project-icons';
 import type * as Project from '../../../../packages/extension/project';
 import type { ProjectCallHandlers } from './calls/call.ts';
+import { newViewName } from './calls/view-name.ts';
 import { terminalProfileRefusal, terminalWriteRefusal } from './policy.ts';
-import { errorText, Refused, wire, type HostNode, type TestProject } from './test-project.ts';
+import { errorText, Refused, wire, type HostNode, type TestDrawing, type TestProject } from './test-project.ts';
 
 type Handled = Exclude<keyof ProjectCallHandlers, `problems.${string}` | 'files.watch'>;
 type ArgsOf<Name extends Handled> = ProjectCallHandlers[Name] extends (context: never, ...args: infer Args) => unknown ? Args : never;
@@ -39,6 +45,11 @@ interface TestCallRules<Args extends unknown[], Value> {
 
 type TestCalls = { [Name in Handled]?: TestCallRules<ArgsOf<Name>, ValueOf<Name>> };
 
+const EMPTY_DRAWING: TestDrawing = { rev: 0, elements: [], changedAt: new Map() };
+const EMPTY_DIAGRAM: Project.Diagram = { rev: 0, title: '', direction: 'right', nodes: [], groups: [], edges: [] };
+// What runs in these belongs to their id.
+const KEPT_TO_ONE: ReadonlySet<string> = new Set(['terminal', 'chat', 'design', 'extension', 'unknown']);
+const DUPLICATE_OFFSET = 32;
 const ARRANGE_GAP = 40;
 export const RUN_STOPPED = 'The run was stopped';
 
@@ -54,6 +65,158 @@ function assertNodeData(data: unknown): void {
     if (problem !== null) {
         throw new Refused('limit', problem);
     }
+}
+
+function assertFits(problem: string | null): void {
+    if (problem !== null) {
+        throw new Refused('limit', problem);
+    }
+}
+
+function assertCanvasText(text: string): void {
+    assertFits(canvasTextProblem(text));
+}
+
+/* What moves with these: every node a group among them holds, and what the groups in it hold in turn. */
+function withMembers(project: TestProject, ids: readonly string[]): Set<string> {
+    const going = new Set(ids);
+
+    // A group comes into the set before its members do, and a `Set` goes on over what it gains.
+    for (const id of going) {
+        for (const node of project.nodes.values()) {
+            if (node.groupId === id) {
+                going.add(node.id);
+            }
+        }
+    }
+
+    return going;
+}
+
+function moveToView(project: TestProject, items: readonly { id: string }[], view: Project.ViewRef, options?: { dropLines?: boolean }): void {
+    const viewOf = (id: string): string | undefined => (project.nodes.get(id) ?? project.texts.get(id))?.viewId;
+    const source = viewOf(items[0]!.id);
+    const missing = items.find((item) => source === undefined || viewOf(item.id) !== source);
+
+    if (missing !== undefined) {
+        throw new Refused('not-found', `No node ${missing.id} on a canvas of this project`);
+    }
+
+    if (!project.views.some((each) => each.id === view.id && each.kind === 'canvas')) {
+        throw new Refused('no-canvas', `${view.id} is no canvas of this project`);
+    }
+
+    if (source === view.id) {
+        throw new Refused('refused', `These already stand on ${view.id}`);
+    }
+
+    const going = withMembers(
+        project,
+        items.map((item) => item.id)
+    );
+    const nodes = [...going].filter((id) => project.nodes.has(id));
+    const kept = project.edges.filter((edge) => going.has(edge.from) === going.has(edge.to));
+
+    project.assertRoom(view.id, nodes.length);
+
+    if (kept.length < project.edges.length && options?.dropLines !== true) {
+        throw new Refused('refused', `This move cuts ${project.edges.length - kept.length} lines to what stays; pass dropLines to move without them`);
+    }
+
+    project.edges.splice(0, project.edges.length, ...kept);
+
+    for (const id of nodes) {
+        const { groupId } = project.nodes.get(id)!;
+
+        project.changeNode(id, { viewId: view.id, groupId: groupId !== null && going.has(groupId) ? groupId : null });
+    }
+
+    for (const id of going) {
+        const text = project.texts.get(id);
+
+        if (text !== undefined) {
+            text.viewId = view.id;
+        }
+    }
+
+    project.changed();
+}
+
+function duplicateView(project: TestProject, view: Project.ViewRef): Project.ViewRef {
+    const { kind, name } = project.viewNamed(view);
+
+    if (kind !== 'canvas' && kind !== 'drawing' && kind !== 'diagram') {
+        throw new Refused('refused', `${view.id} is a ${kind} view; only a canvas, a drawing or a diagram can be duplicated`);
+    }
+
+    const copy = project.addView(kind, `${name} copy`, view.id);
+    const drawing = project.drawings.get(view.id);
+    const diagram = project.diagrams.get(view.id);
+
+    if (drawing !== undefined) {
+        project.drawings.set(copy.id, { rev: 0, elements: structuredClone(drawing.elements), changedAt: new Map() });
+    }
+
+    if (diagram !== undefined) {
+        project.diagrams.set(copy.id, { ...structuredClone(diagram), rev: 0 });
+    }
+
+    const copies = new Map<string, string>();
+
+    for (const { id, ...node } of [...project.nodes.values()].filter((each) => each.viewId === view.id && each.kind !== 'design')) {
+        copies.set(id, project.placeNode(node.kind, copy.id, { ...node.bounds }, structuredClone({ ...node, viewId: copy.id, groupId: null })).id);
+    }
+
+    for (const [from, to] of copies) {
+        const groupId = copies.get(project.nodes.get(from)!.groupId ?? '');
+
+        if (groupId !== undefined) {
+            project.changeNode(to, { groupId });
+        }
+    }
+
+    for (const { from, to } of [...project.edges]) {
+        if (copies.has(from) && copies.has(to)) {
+            project.addEdge(copies.get(from)!, copies.get(to)!);
+        }
+    }
+
+    for (const text of [...project.texts.values()].filter((each) => each.viewId === view.id)) {
+        project.addText(copy.id, text.text);
+    }
+
+    return copy;
+}
+
+function editDrawing(project: TestProject, view: Project.ViewRef, { rev, ...edit }: Project.DrawingEdit): { rev: number; added: string[] } {
+    project.viewNamed(view, 'drawing');
+
+    const { rev: current, elements, changedAt } = project.drawings.get(view.id) ?? EMPTY_DRAWING;
+    const named = [...(edit.update ?? []).map((patch) => patch.id), ...(edit.remove ?? [])];
+
+    assertFits(drawingLimitProblem(elements.length, edit));
+
+    if (rev > current || named.some((id) => (changedAt.get(id) ?? 0) > rev)) {
+        throw new Refused('conflict', `What this edit names changed after rev ${rev}; the drawing is at ${current} now`);
+    }
+
+    let made = 0;
+    // The rev in it, so an id is never given twice, also where the element that had it went.
+    const applied = applyDrawingEdit(elements, edit, { id: () => `el-${current + 1}-${++made}`, seed: () => 1 });
+
+    if (!applied.ok) {
+        throw new Refused('refused', applied.problems[0]!.message);
+    }
+
+    const next = current + 1;
+
+    project.drawings.set(view.id, {
+        rev: next,
+        elements: applied.elements,
+        changedAt: new Map([...changedAt, ...[...named, ...applied.added].map((id) => [id, next] as const)])
+    });
+
+    return { rev: next, added: applied.added };
 }
 
 /* A test that gave no files answers each call itself, so a call nothing answers says so rather than that a file is missing. */
@@ -301,6 +464,7 @@ const CALLS: TestCalls = {
         answer: (project, options) => [...project.nodes.values()].flatMap(ownNode).filter((node) => options?.type === undefined || node.type === options.type)
     },
     'canvas.createNote': {
+        held: (_project, text) => assertCanvasText(text),
         answer(project, text, options) {
             const created = project.addNode('note', project.placeOf(options), {
                 ...(options?.title === undefined ? {} : { title: options.title }),
@@ -362,6 +526,7 @@ const CALLS: TestCalls = {
         }
     },
     'canvas.writeNote': {
+        held: (_project, _node, text) => assertCanvasText(text),
         answer(project, node, text) {
             if (project.nodeOnCanvas(node).kind !== 'note') {
                 throw new Refused('refused', `${node.id} is no note`);
@@ -433,26 +598,117 @@ const CALLS: TestCalls = {
             }
         }
     },
-    'views.createCanvas': {
-        answer(project, name) {
-            const view = project.addView('canvas', name);
+    'canvas.createText': {
+        held: (_project, text) => assertCanvasText(text),
+        answer: (project, text, options) => project.addText(project.placeOf(options).viewId, text)
+    },
+    'canvas.setColor': {
+        answer(project, node, color) {
+            if (project.nodeOnCanvas(node).kind === 'extension') {
+                throw new Refused('refused', `${node.id} draws its own look, so it takes no color`);
+            }
 
-            project.madeCanvas(view.id);
+            project.changeNode(node.id, { color });
+        }
+    },
+    'canvas.duplicate': {
+        answer(project, node) {
+            const { kind, viewId, title, text, color, bounds, path, url } = project.nodeOnCanvas(node);
 
-            return view;
+            if (KEPT_TO_ONE.has(kind)) {
+                throw new Refused('refused', `${node.id} is a ${kind} node, and what is in it goes with that node alone`);
+            }
+
+            return project.placeNode(
+                kind,
+                viewId,
+                { ...bounds, x: bounds.x + DUPLICATE_OFFSET, y: bounds.y + DUPLICATE_OFFSET },
+                { title, text, color, ...(path === undefined ? {} : { path }), ...(url === undefined ? {} : { url }) }
+            );
+        }
+    },
+    'canvas.moveToView': { answer: moveToView },
+    'views.list': { answer: (project) => project.views.map((view) => ({ ...view })) },
+    'views.create': {
+        answer(project, view) {
+            if (view.kind === 'file') {
+                project.readableInProject(view.path);
+
+                // Its view hands a file viewer the text, so it holds to the project as a read does.
+                if (project.files !== null) {
+                    project.fileAt(view.path);
+                }
+            }
+
+            const made = project.addView(view.kind, newViewName(view));
+
+            if (view.kind === 'canvas' || view.kind === 'drawing' || view.kind === 'diagram') {
+                project.madeView(made.id);
+            }
+
+            return made;
         }
     },
     'views.rename': {
         answer(project, view, name) {
-            const found = project.views.find((each) => each.id === view.id);
-
-            if (found === undefined) {
-                throw new Refused('not-found', `No view ${view.id} in this project`);
-            }
+            const found = project.viewNamed(view);
 
             found.name = name;
             project.changed();
             project.deliver('view.changed', { view: { ...found } });
+        }
+    },
+    'views.duplicate': { answer: duplicateView },
+    'views.setIcon': {
+        answer(project, view, icon) {
+            const { kind } = project.viewNamed(view);
+
+            if (kind === 'separator' || kind === 'subheader') {
+                throw new Refused('refused', `${view.id} divides the sidebar and has no room for an icon`);
+            }
+
+            if (icon !== null && !isProjectIconName(icon)) {
+                throw new Refused('refused', `${icon} is no icon a person picks from`);
+            }
+        }
+    },
+    'drawings.read': {
+        answer(project, view) {
+            project.viewNamed(view, 'drawing');
+
+            const { rev, elements } = project.drawings.get(view.id) ?? EMPTY_DRAWING;
+
+            return wire({ rev, elements: elements.map(extensionDrawingElementOf) });
+        }
+    },
+    'drawings.edit': { answer: editDrawing },
+    'diagrams.read': {
+        answer(project, view) {
+            project.viewNamed(view, 'diagram');
+
+            return wire(project.diagrams.get(view.id) ?? EMPTY_DIAGRAM);
+        }
+    },
+    'diagrams.write': {
+        held: (_project, _view, diagram) => assertFits(diagramLimitProblem(diagram)),
+        answer(project, view, diagram) {
+            project.viewNamed(view, 'diagram');
+
+            const problem = diagramProblemIn(diagram);
+
+            if (problem !== null) {
+                throw new Refused('refused', problem);
+            }
+
+            const { rev } = project.diagrams.get(view.id) ?? EMPTY_DIAGRAM;
+
+            if (diagram.rev !== rev) {
+                throw new Refused('conflict', `The diagram is at rev ${rev}, the write was based on ${diagram.rev}`);
+            }
+
+            project.diagrams.set(view.id, { ...wire<Project.Diagram>(diagram), rev: rev + 1 });
+
+            return { rev: rev + 1 };
         }
     },
     'chats.list': {

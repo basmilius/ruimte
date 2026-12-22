@@ -1,4 +1,6 @@
+import { DrawingEditSchema } from '@adecore/drawing';
 import { z } from 'zod';
+import { DiagramEdgeSchema, DiagramGroupSchema, DiagramMetaSchema, DiagramNodeSchema } from './diagram-host.ts';
 import { EXTENSION_ACTION_INPUTS } from './extension-actions.ts';
 import {
     EXTENSION_FIND_MAX_LIMIT,
@@ -20,6 +22,10 @@ import { NODE_ACCENT_NAMES } from './node-accents.ts';
 const RefSchema = z.object({ id: z.string().min(1) });
 const path = z.string().min(1);
 const name = z.string().trim().min(1).max(200);
+// As long as the actions of a view take a name (`MAX_TITLE_LENGTH` of `@ruimte/actions`).
+const viewName = z.string().trim().min(1).max(120);
+// How often a drawing or a diagram was written.
+const rev = z.number().int().nonnegative();
 const at = z.number().finite();
 const size = z.number().finite().positive();
 const place = { near: z.array(RefSchema).optional(), view: RefSchema.optional() };
@@ -116,8 +122,38 @@ const INPUTS: Readonly<Record<Exclude<ExtensionServerProjectCall, ExtensionActio
     'canvas.group': z.tuple([z.array(RefSchema)]),
     'canvas.link': z.tuple([RefSchema, RefSchema]),
     'canvas.unlink': z.tuple([RefSchema, RefSchema]),
-    'views.createCanvas': z.tuple([name]),
-    'views.rename': z.tuple([RefSchema, name]),
+    'canvas.createText': z.tuple([z.string().trim().min(1), z.object(place).optional()]),
+    'canvas.setColor': z.tuple([RefSchema, z.enum(NODE_ACCENT_NAMES).nullable()]),
+    'canvas.duplicate': z.tuple([RefSchema]),
+    // As many as `canvas.moveToView` of the actions takes in one go.
+    'canvas.moveToView': z.tuple([z.array(RefSchema).min(1).max(100), RefSchema, z.object({ dropLines: z.boolean().optional() }).optional()]),
+    'views.list': z.tuple([]),
+    'views.create': z.tuple([
+        z.discriminatedUnion('kind', [
+            z.object({ kind: z.enum(['canvas', 'drawing', 'diagram', 'subheader']), name: viewName }),
+            z.object({ kind: z.literal('separator') }),
+            z.object({ kind: z.literal('file'), path, name: viewName.optional() }),
+            z.object({ kind: z.literal('browser'), url: z.string().trim().min(1).max(8192), name: viewName.optional() }),
+            z.object({ kind: z.literal('database'), connection: RefSchema, table: path, schema: path.optional(), name: viewName.optional() })
+        ])
+    ]),
+    'views.rename': z.tuple([RefSchema, viewName]),
+    'views.duplicate': z.tuple([RefSchema]),
+    'views.setIcon': z.tuple([RefSchema, z.string().min(1).nullable()]),
+    'drawings.read': z.tuple([RefSchema]),
+    'drawings.edit': z.tuple([RefSchema, DrawingEditSchema.extend({ rev })]),
+    'diagrams.read': z.tuple([RefSchema]),
+    'diagrams.write': z.tuple([
+        RefSchema,
+        // Strict, so a misspelled field is told rather than dropped from the diagram.
+        z.strictObject({
+            rev,
+            ...DiagramMetaSchema.shape,
+            nodes: z.array(z.strictObject(DiagramNodeSchema.shape)),
+            groups: z.array(z.strictObject(DiagramGroupSchema.shape)),
+            edges: z.array(z.strictObject(DiagramEdgeSchema.shape))
+        })
+    ]),
     'chats.list': z.tuple([]),
     'chats.read': z.tuple([RefSchema, z.object({ since: z.number().int().nonnegative().optional() }).optional()]),
     'chats.send': z.tuple([RefSchema, z.string().min(1)]),

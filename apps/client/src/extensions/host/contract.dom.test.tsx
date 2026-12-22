@@ -35,6 +35,8 @@ import { useSnoozes } from '@/state/snooze';
 import { useTheme as useUiTheme } from '@/state/theme';
 import { useToasts } from '@/state/toasts';
 import { TransportError } from '@/transport';
+import type { Connection } from '@/workspace/connections';
+import { useWindow } from '@/workspace/window';
 import {
     clientContract,
     clientProjectWorld,
@@ -48,11 +50,13 @@ import {
 } from '../../../../../extensions/poc/contract/contract/client';
 import { worldFiles } from '../../../../../extensions/poc/contract/contract/files';
 import { HOLDS, projectContract, repositoryAnswers } from '../../../../../extensions/poc/contract/contract/project';
+import type { NewView } from '../../../../../packages/extension/project';
 import { chatInfoOf } from '../../../testing/chat-info';
 import { clickOn, mount, until, type Mounted } from '../../../testing/dom';
 import { installDesktop, removeDesktop } from '../../../testing/dom-helpers';
 import { connectFakeMachine, FakeMachine } from '../../../testing/fake-machine';
 import { fakeProvider } from '../../../testing/fake-provider';
+import { playedSheets } from '../../../testing/played-sheets';
 import { emptyCanvas } from '../../../testing/project-fixtures';
 import { outsideAct, TurnClock } from '../../../testing/render-stage';
 
@@ -74,6 +78,7 @@ afterEach(async () => {
     disconnect = null;
     stopAnswering?.();
     stopAnswering = null;
+    useWindow.getState().show({ kind: 'start' });
     forgetExtension(ID);
     removeDesktop();
     provideRender(exportDocument);
@@ -420,6 +425,39 @@ const openWorld: OpenClientWorld = async (permissions, seed = {}) => {
 
         return full === SEED.project.folder ? '' : full.slice(SEED.project.folder.length + 1);
     };
+    // A view the machine makes, which reaches the window as a change of the project does.
+    const putView = (view: ProjectView, after?: string): { id: string } => {
+        const { views } = useDocument.getState();
+        const at = after === undefined ? views.length : views.findIndex((each) => each.id === after) + 1;
+
+        useDocument.setState({ views: [...views.slice(0, at), view, ...views.slice(at)] });
+
+        return { id: view.id };
+    };
+    const machineViews = {
+        create(view: NewView): { id: string } {
+            if (view.kind === 'file' && files.kindOf(inFolder(view.path)) !== 'file') {
+                throw new TransportError('not-found', `${view.path} is not there`);
+            }
+
+            return putView({ id: crypto.randomUUID(), name: '', ...view } as ProjectView);
+        },
+        duplicate({ id }: { id: string }): { id: string } {
+            const view = useDocument
+                .getState()
+                .exportViews()
+                .find((each) => each.id === id)!;
+
+            if (view.kind !== 'canvas') {
+                throw new TransportError('refused', `${id} is no canvas`);
+            }
+
+            const nodes = view.nodes.map((node) => ({ ...node, id: crypto.randomUUID() }));
+
+            return putView({ ...view, id: crypto.randomUUID(), name: `${view.name} copy`, nodes }, id);
+        }
+    };
+    const kindOfView = (id: string): string | undefined => useDocument.getState().views.find((view) => view.id === id)?.kind;
     const projectAnswers: Record<string, ((...args: never[]) => unknown) | undefined> = {
         ...Object.fromEntries(
             Object.entries(repositoryAnswers(seed.changed)).map(([call, run]) => [
@@ -435,6 +473,9 @@ const openWorld: OpenClientWorld = async (permissions, seed = {}) => {
                 }
             ])
         ),
+        ...playedSheets(kindOfView, (code, message) => new TransportError(code, message)),
+        'views.create': machineViews.create,
+        'views.duplicate': machineViews.duplicate,
         'files.search': (text: string) => files.search(text),
         'files.createFolder': (path: string) => files.createFolder(inFolder(path)),
         'files.rename': (path: string, to: string) => files.rename(inFolder(path), inFolder(to)),
@@ -588,10 +629,25 @@ const openWorld: OpenClientWorld = async (permissions, seed = {}) => {
         return {};
     });
     disconnect = connectFakeMachine(machine);
+    // What the window holds goes to the machine before a call that needs it there, and this one holds nothing unsaved.
+    useWindow.getState().show({
+        kind: 'workspace',
+        workspace: {
+            connection: {
+                endpointId: currentEndpointId(),
+                transport: machine,
+                projects: { flush: async () => undefined, wholeSaveBlock: () => null, saveWhole: async () => ({ status: 'saved' }) },
+                drawings: { flush: async () => undefined },
+                diagrams: { flush: async () => undefined }
+            } as unknown as Connection
+        }
+    });
     // A person says yes to what the extension asks, as a test host answers by default, and types or picks what the seed says.
     const { person } = seed;
     const stopDialogs = useHostDialog.subscribe(({ request }) =>
-        request?.answer(request.choices !== undefined ? (person?.pick ?? '') : request.field !== undefined ? (person?.prompt ?? '') : '')
+        request?.answer(
+            seed.declines === true ? null : request.choices !== undefined ? (person?.pick ?? '') : request.field !== undefined ? (person?.prompt ?? '') : ''
+        )
     );
     const stopOverlays = useOverlays.subscribe(({ open }) => {
         for (const overlay of open.filter((each) => !each.closing)) {

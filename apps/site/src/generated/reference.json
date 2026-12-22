@@ -441,10 +441,16 @@
                 "code": "export interface ProjectDatabase {\n    connections(): Promise<Result<{ id: string; name: string }[]>>;\n    query(connection: DatabaseConnectionRef, sql: string): Promise<Result<{ columns: string[]; rows: DatabaseValue[][]; hasMore: boolean }>>;\n}"
             },
             {
+                "name": "NewView",
+                "kind": "type",
+                "doc": "A view `views.create` makes. A terminal and a chat have calls of their own, `terminals.open` and `agents.start`, each behind its own permission. A `file` is held to the project as `files.readText` is, and a `database` view shows the rows of one table.",
+                "code": "export type NewView =\n    | { kind: 'canvas' | 'drawing' | 'diagram' | 'subheader'; name: string }"
+            },
+            {
                 "name": "ProjectViews",
                 "kind": "interface",
-                "doc": "Needs `views.write`.",
-                "code": "export interface ProjectViews {\n    /** `client/` opens the canvas it makes, as a person's new canvas opens. */\n    createCanvas(name: string): Promise<Result<ViewRef>>;\n    rename(view: ViewRef, name: string): Promise<Result<void>>;\n}"
+                "doc": "The views of the project, each the person's own until they share it. Everything that changes one needs `views.write`.",
+                "code": "export interface ProjectViews {\n    /** Needs `context.read`. In the order of the sidebar, dividers included. */\n    list(): Promise<Result<ViewInfo[]>>;\n    /**\n     * At the end of the sidebar. `client/` opens a canvas, a drawing and a diagram it makes, as a person's new one opens. A project\n     * holds at most 100 views, and one more answers `limit`.\n     */\n    create(view: NewView): Promise<Result<ViewRef>>;\n    rename(view: ViewRef, name: string): Promise<Result<void>>;\n    /** A canvas, a drawing or a diagram with all it holds, right under the first and not opened. Any other kind answers `refused`. */\n    duplicate(view: ViewRef): Promise<Result<ViewRef>>;\n    /** A Lucide name from the set a person picks from, or null to take it off. Any other name and a divider answer `refused`. */\n    setIcon(view: ViewRef, icon: string | null): Promise<Result<void>>;\n}"
             },
             {
                 "name": "ContextSource",
@@ -477,16 +483,106 @@
                 "code": "export interface NodePatch<Data = Json> {\n    title?: string;\n    x?: number;\n    y?: number;\n    width?: number;\n    height?: number;\n    /**\n     * Takes the place of what a node of this extension's own held, as the setter of `useNodeData` does. More than 256 KB as\n     * JSON answers `limit`, since it lands in the project file a team commits. Any other node answers `refused`.\n     */\n    data?: Data;\n    /** The `dataVersion` the shape of `data` belongs to, so a client does not migrate it again; without one the node keeps the version it had. */\n    dataVersion?: number;\n}"
             },
             {
+                "name": "TextRef",
+                "kind": "interface",
+                "doc": "A loose text on a canvas, by the id `canvas.createText` answers.",
+                "code": "export interface TextRef {\n    id: string;\n}"
+            },
+            {
                 "name": "ProjectCanvas",
                 "kind": "interface",
-                "doc": "The canvases of the project. Everything that changes one needs `canvas.write`, and what makes a node answers `no-canvas` where there is no canvas for it. In `client/` a write lands in the canvas a person has open, where they can undo it; from `server/` a client that has the project open shows it at once.",
-                "code": "export interface ProjectCanvas {\n    /** Needs `context.read`. Every node on every canvas of the project, or on `view` alone. */\n    nodes(options?: { view?: ViewRef }): Promise<Result<NodeInfo[]>>;\n    /** Every node of this extension's own on the canvases of the project, of `type` only with one. Needs no permission. */\n    ownNodes<Data = Json>(options?: { type?: string }): Promise<Result<ExtensionNode<Data>[]>>;\n    createNote(text: string, options?: NodePlace & { title?: string; color?: NodeColor }): Promise<Result<NodeRef>>;\n    /** A file of the project, held to it as `files.readText` is. */\n    createFile(path: string, options?: NodePlace): Promise<Result<NodeRef>>;\n    createBrowser(url: string, options?: NodePlace): Promise<Result<NodeRef>>;\n    /**\n     * A node of this extension's own, by the id it gave `defineNode`. `client/` starts it with the title, the size and the data\n     * of that definition; `server/` does not know them, so there it takes what you give and the size of a plain node.\n     */\n    createNode<Data = Json>(type: string, options?: NodePlace & { data?: Data; dataVersion?: number; title?: string }): Promise<Result<NodeRef>>;\n    update<Data = Json>(node: NodeRef, patch: NodePatch<Data>): Promise<Result<void>>;\n    writeNote(node: NodeRef, text: string): Promise<Result<void>>;\n    /** Nodes of one canvas, which in `client/` is the one in front. */\n    arrange(nodes: NodeRef[], layout: 'row' | 'column' | 'grid'): Promise<Result<void>>;\n    /** A frame around nodes of one canvas, which in `client/` is the one in front. */\n    group(nodes: NodeRef[]): Promise<Result<NodeRef>>;\n    link(from: NodeRef, to: NodeRef): Promise<Result<void>>;\n    unlink(from: NodeRef, to: NodeRef): Promise<Result<void>>;\n}"
+                "doc": "The canvases of the project. Everything that changes one needs `canvas.write`, and what makes a node answers `no-canvas` where there is no canvas for it. In `client/` a write lands in the canvas a person has open, where they can undo it; from `server/` a client that has the project open shows it at once. A canvas holds at most 500 nodes, and one more answers `limit`.",
+                "code": "export interface ProjectCanvas {\n    /** Needs `context.read`. Every node on every canvas of the project, or on `view` alone. */\n    nodes(options?: { view?: ViewRef }): Promise<Result<NodeInfo[]>>;\n    /** Every node of this extension's own on the canvases of the project, of `type` only with one. Needs no permission. */\n    ownNodes<Data = Json>(options?: { type?: string }): Promise<Result<ExtensionNode<Data>[]>>;\n    createNote(text: string, options?: NodePlace & { title?: string; color?: NodeColor }): Promise<Result<NodeRef>>;\n    /** A file of the project, held to it as `files.readText` is. */\n    createFile(path: string, options?: NodePlace): Promise<Result<NodeRef>>;\n    createBrowser(url: string, options?: NodePlace): Promise<Result<NodeRef>>;\n    /**\n     * A node of this extension's own, by the id it gave `defineNode`. `client/` starts it with the title, the size and the data\n     * of that definition; `server/` does not know them, so there it takes what you give and the size of a plain node.\n     */\n    createNode<Data = Json>(type: string, options?: NodePlace & { data?: Data; dataVersion?: number; title?: string }): Promise<Result<NodeRef>>;\n    update<Data = Json>(node: NodeRef, patch: NodePatch<Data>): Promise<Result<void>>;\n    /** Takes the place of what the note said. More than 256 KB answers `limit`, here and in `createNote` and `createText`. */\n    writeNote(node: NodeRef, text: string): Promise<Result<void>>;\n    /** Text on the canvas itself, in no node. */\n    createText(text: string, options?: NodePlace): Promise<Result<TextRef>>;\n    /** Null takes the color off. A note takes its paper from it. A node of an extension draws its own look, so it answers `refused`. */\n    setColor(node: NodeRef, color: NodeColor | null): Promise<Result<void>>;\n    /**\n     * A copy a step down and to the right. The copy of a group is an empty frame. A chat, a terminal, a design and a node of an\n     * extension answer `refused`: `agents.start`, `terminals.open` and `createNode` make a new one.\n     */\n    duplicate(node: NodeRef): Promise<Result<NodeRef>>;\n    /**\n     * Moves nodes and texts of one canvas, at most 100 at a time, to another, with all the groups among them hold, keeping every id and session. A line\n     * to what stays behind is cut, so a move that cuts one answers `refused` until you pass `dropLines`. So does one a person has\n     * to make themselves, since it would change who sees the nodes.\n     */\n    moveToView(items: (NodeRef | TextRef)[], view: ViewRef, options?: { dropLines?: boolean }): Promise<Result<void>>;\n    /** Nodes of one canvas, which in `client/` is the one in front. */\n    arrange(nodes: NodeRef[], layout: 'row' | 'column' | 'grid'): Promise<Result<void>>;\n    /** A frame around nodes of one canvas, which in `client/` is the one in front. */\n    group(nodes: NodeRef[]): Promise<Result<NodeRef>>;\n    link(from: NodeRef, to: NodeRef): Promise<Result<void>>;\n    unlink(from: NodeRef, to: NodeRef): Promise<Result<void>>;\n}"
+            },
+            {
+                "name": "DrawingColor",
+                "kind": "type",
+                "doc": "A color of a drawing or a diagram by its name, so it follows the theme. `ink` is the color of text.",
+                "code": "export type DrawingColor = 'ink' | 'muted' | 'accent' | 'red' | 'orange' | 'yellow' | 'green' | 'blue' | 'purple' | 'pink';"
+            },
+            {
+                "name": "DrawingElementLook",
+                "kind": "interface",
+                "doc": "Where an element of a drawing stands and how it looks, for every kind. Coordinates are pixels at 100% zoom, y down.",
+                "code": "export interface DrawingElementLook {\n    /** The left top corner of its box. */\n    x: number;\n    y: number;\n    w: number;\n    h: number;\n    /** In radians around its center. */\n    angle?: number;\n    /** `ink` on a new element without one. */\n    stroke?: DrawingColor;\n    /** 2 on a new element without one. */\n    strokeWidth?: 1 | 2 | 4;\n    strokeStyle?: 'solid' | 'dashed' | 'dotted';\n    fill?: 'none' | 'solid' | 'hachure';\n    fillColor?: DrawingColor;\n    /** From straight, 0, to loose, 2. Without one it is 1. */\n    roughness?: 0 | 1 | 2;\n}"
+            },
+            {
+                "name": "DrawingElementText",
+                "kind": "interface",
+                "doc": "The words of a `text` or a `note`.",
+                "code": "export interface DrawingElementText {\n    text: string;\n    /** A whole number from 12 to 96, 20 on a new element without one. */\n    size?: number;\n    /** `hand` without one. */\n    font?: 'hand' | 'sans' | 'mono';\n    align?: 'left' | 'center' | 'right';\n}"
+            },
+            {
+                "name": "NewDrawingElement",
+                "kind": "type",
+                "doc": "An element `drawings.edit` adds. A `note` is a sheet of paper in `fillColor` with its text on it.",
+                "code": "export type NewDrawingElement = DrawingElementLook &\n    (\n        | { kind: 'rect'; radius?: number }\n        | { kind: 'diamond' | 'ellipse' }\n        /** At least two points, from `x` and `y`, whose bounds are the box. An arrow is a line with a head. */\n        | { kind: 'line'; points: [x: number, y: number][]; arrowStart?: boolean; arrowEnd?: boolean }\n        /** A stroke of a pen: at least one point, from `x` and `y`, each with an optional pressure from 0 to 1. */\n        | { kind: 'freehand'; points: [x: number, y: number, pressure?: number][] }\n        | ({ kind: 'text' | 'note' } & DrawingElementText)\n    );"
+            },
+            {
+                "name": "DrawingElement",
+                "kind": "type",
+                "doc": "An element of a drawing as `drawings.read` answers it.",
+                "code": "export type DrawingElement = NewDrawingElement & {\n    id: string;\n    /** The person locked it, so an edit that names it answers `refused`. */\n    locked?: boolean;\n};"
+            },
+            {
+                "name": "DrawingElementPatch",
+                "kind": "interface",
+                "doc": "What changes of one element; what it leaves out stays, and so does its kind. A field another kind has answers `refused`.",
+                "code": "export interface DrawingElementPatch extends Partial<DrawingElementLook>, Partial<DrawingElementText> {\n    id: string;\n    /** Of a `rect`. */\n    radius?: number;\n    /** Of a `line` or a `freehand`, whole. */\n    points?: [x: number, y: number, pressure?: number][];\n    /** Of a `line`. */\n    arrowStart?: boolean;\n    arrowEnd?: boolean;\n}"
+            },
+            {
+                "name": "Drawing",
+                "kind": "interface",
+                "doc": null,
+                "code": "export interface Drawing {\n    /** Goes up with every write. */\n    rev: number;\n    /** From back to front. */\n    elements: DrawingElement[];\n}"
+            },
+            {
+                "name": "DrawingEdit",
+                "kind": "interface",
+                "doc": "One edit of a drawing: all of it lands, or none. What is added goes on top, in the order given.",
+                "code": "export interface DrawingEdit {\n    /** The `rev` of the read this edit builds on. */\n    rev: number;\n    add?: NewDrawingElement[];\n    update?: DrawingElementPatch[];\n    /** The ids of the elements that go. */\n    remove?: string[];\n}"
+            },
+            {
+                "name": "ProjectDrawings",
+                "kind": "interface",
+                "doc": "The drawings of the project, by the view of kind `drawing` each one is. Any other view answers `not-found`.",
+                "code": "export interface ProjectDrawings {\n    /** Needs `context.read`. A drawing nobody drew in yet is at `rev` 0, without elements. */\n    read(view: ViewRef): Promise<Result<Drawing>>;\n    /**\n     * Needs `canvas.write`. Builds on the drawing as it is now, so what a person draws meanwhile stays. It answers `conflict` when\n     * an element it updates or removes changed after `rev`. `added` has the ids of the new elements in the order of `add`. More\n     * than 200 elements in one edit, 5000 in the drawing or 2 MB as JSON answers `limit`.\n     */\n    edit(view: ViewRef, edit: DrawingEdit): Promise<Result<{ rev: number; added: string[] }>>;\n}"
+            },
+            {
+                "name": "DiagramNode",
+                "kind": "interface",
+                "doc": null,
+                "code": "export interface DiagramNode {\n    id: string;\n    label: string;\n    /** A second line in smaller type. */\n    sub?: string;\n    /** `rect` without one. */\n    shape?: 'rect' | 'round' | 'pill' | 'diamond' | 'cylinder';\n    tone?: DrawingColor;\n    /** Where a person dragged it. Without one the layout places it, so leave it out of a node you add. */\n    pos?: [x: number, y: number];\n}"
+            },
+            {
+                "name": "DiagramGroup",
+                "kind": "interface",
+                "doc": "A box around nodes. A node is in one group at most, and a group holds no groups.",
+                "code": "export interface DiagramGroup {\n    /** Shares its namespace with the ids of the nodes. */\n    id: string;\n    label: string;\n    /** The ids of its nodes. */\n    wraps: string[];\n    tone?: DrawingColor;\n}"
+            },
+            {
+                "name": "DiagramEdge",
+                "kind": "interface",
+                "doc": null,
+                "code": "export interface DiagramEdge {\n    /** The ids of two nodes, never of a group. */\n    from: string;\n    to: string;\n    label?: string;\n    style?: 'solid' | 'dashed' | 'dotted';\n    tone?: DrawingColor;\n}"
+            },
+            {
+                "name": "Diagram",
+                "kind": "interface",
+                "doc": "What is connected to what. Ruimte computes the layout from it.",
+                "code": "export interface Diagram {\n    /** Goes up with every write. */\n    rev: number;\n    title: string;\n    /** Which way the arrows run. */\n    direction: 'right' | 'down';\n    nodes: DiagramNode[];\n    groups: DiagramGroup[];\n    edges: DiagramEdge[];\n}"
+            },
+            {
+                "name": "ProjectDiagrams",
+                "kind": "interface",
+                "doc": "The diagrams of the project, by the view of kind `diagram` each one is. Any other view answers `not-found`.",
+                "code": "export interface ProjectDiagrams {\n    /** Needs `context.read`. A diagram nobody wrote yet is at `rev` 0 and empty. */\n    read(view: ViewRef): Promise<Result<Diagram>>;\n    /**\n     * Needs `canvas.write`. Replaces the whole diagram, so pass on every `pos` you read. It answers `conflict` when the diagram\n     * moved on after `rev`, `limit` for more than 100 nodes, 120 edges or 2 MB as JSON, and `refused` for an id that is there\n     * twice or an edge or a group that names a node the diagram has not.\n     */\n    write(view: ViewRef, diagram: Diagram): Promise<Result<{ rev: number }>>;\n}"
             },
             {
                 "name": "ProjectApi",
                 "kind": "interface",
                 "doc": "What an extension does in one project, the same on both sides. In `client/` each area is an export of its own for the project in front; in `server/`, `inProject(project)` answers them for that project. A call without its permission answers `permission-denied`, and in `client/` one with no project open answers `no-project`.",
-                "code": "export interface ProjectApi {\n    files: ProjectFiles;\n    git: ProjectGit;\n    worktrees: ProjectWorktrees;\n    canvas: ProjectCanvas;\n    views: ProjectViews;\n    chats: ProjectChats;\n    agents: ProjectAgents;\n    launches: ProjectLaunches;\n    routines: ProjectRoutines;\n    artifacts: ProjectArtifacts;\n    terminals: ProjectTerminals;\n    browser: ProjectBrowser;\n    devices: ProjectDevices;\n    database: ProjectDatabase;\n    context: ProjectContext;\n}"
+                "code": "export interface ProjectApi {\n    files: ProjectFiles;\n    git: ProjectGit;\n    worktrees: ProjectWorktrees;\n    canvas: ProjectCanvas;\n    views: ProjectViews;\n    drawings: ProjectDrawings;\n    diagrams: ProjectDiagrams;\n    chats: ProjectChats;\n    agents: ProjectAgents;\n    launches: ProjectLaunches;\n    routines: ProjectRoutines;\n    artifacts: ProjectArtifacts;\n    terminals: ProjectTerminals;\n    browser: ProjectBrowser;\n    devices: ProjectDevices;\n    database: ProjectDatabase;\n    context: ProjectContext;\n}"
             },
             {
                 "name": "ProjectEvents",
@@ -1136,10 +1232,22 @@
                 "code": "export const context: ProjectContext;"
             },
             {
+                "name": "drawings",
+                "kind": "const",
+                "doc": null,
+                "code": "export const drawings: ProjectDrawings;"
+            },
+            {
+                "name": "diagrams",
+                "kind": "const",
+                "doc": null,
+                "code": "export const diagrams: ProjectDiagrams;"
+            },
+            {
                 "name": "views",
                 "kind": "const",
                 "doc": "The views of the project in front. `open` and `focus` need no permission and only move what this window shows.",
-                "code": "export const views: ProjectViews & {\n    open(view: ViewRef): void;\n    /** Hands the keyboard to a view on screen: a chat's open question, or else its field to write in, or a terminal. */\n    focus(view: ViewRef): void;\n};"
+                "code": "export const views: ProjectViews & {\n    /**\n     * Needs `views.write`. A person confirms first, and what runs in the view ends with it; the answer is false when they kept\n     * the view. They can still take it back for a moment.\n     */\n    remove(view: ViewRef): Promise<Result<boolean>>;\n    open(view: ViewRef): void;\n    /** Hands the keyboard to a view on screen: a chat's open question, or else its field to write in, or a terminal. */\n    focus(view: ViewRef): void;\n};"
             },
             {
                 "name": "agents",
@@ -1517,7 +1625,7 @@
                 "name": "TestHostAnswers",
                 "kind": "interface",
                 "doc": "What the machine and the person answer the client in a test: the calls of the project by their path, and what the person does in a dialog. The clipboard, storage and settings are the test host's own.",
-                "code": "export interface TestHostAnswers extends TestProjectAnswers {\n    /** How the person answers `host.confirm` and the questions before `canvas.remove` and `files.remove`. Yes by default. */\n    confirm?: boolean | ((options: { title: string; body: string }) => boolean);\n    /** Null, by default, is a dismissed prompt. */\n    prompt?: string | null | ((options: { title: string; placeholder?: string; initial?: string; masked?: boolean }) => string | null);\n    /** The label of the item the person picks, as `label` wrote it. Null, by default, is a dismissed picker. */\n    pick?: string | null | ((options: { title: string; labels: string[] }) => string | null);\n    /** The path of the folder the person picks for `host.pickFolder`; null is a closed picker. Unanswered, it answers `unavailable`, as in a browser. */\n    pickFolder?: string | null;\n    /**\n     * Where the person saves what `host.saveFile` hands the dialog, as a path; null is a canceled dialog. Unanswered, it\n     * answers `unavailable`, as in a browser.\n     */\n    saveFile?: string | null | ((file: { name: string; mime: string; size: number }) => string | null);\n    /** The file the person picks in the dialog of `host.pickFile`; null is a canceled dialog. Unanswered, it answers `unavailable`, as in a browser. */\n    pickFile?: PickedFile | null | ((options: { extensions: string[] }) => PickedFile | null);\n    /**\n     * The bytes of the document Ruimte makes for `host.render`, the PDF, PNG or SVG, or the HTML document in UTF-8, which\n     * the test host does not draw itself, handed the target and options as the extension gave them; throw\n     * `refusal(code, message)` for a render that fails, such as `timeout`. Unanswered, it answers `unavailable`, as in a\n     * browser. The permissions and the project folder are held first, as in Ruimte: a `node`, the `nodes` or a `view` is\n     * looked up in the host, `not-found` when it holds none, and asks what its kind reads, a canvas or `nodes` what each\n     * node on it reads too, and a kind or format that does not render, an SVG of a canvas with a node that is no drawing,\n     * diagram or group, or `nodes` of two canvases answers `unavailable` before this is asked.\n     */\n    render?(target: RenderTarget<unknown>, options: RenderOptions): Answer<Uint8Array>;\n    /**\n     * The person in the print dialog of `host.print`, handed the target and options as the extension gave them: return\n     * once they printed, or false for a dialog they closed. Throw `refusal(code, message)` for a print that fails. Unanswered, it answers `unavailable`, as in a browser. The permissions and the project folder are held first,\n     * as for `render`, and a node or a view of a kind that does not render to a `pdf` answers `unavailable` before this is\n     * asked.\n     */\n    print?(target: RenderTarget<unknown>, options: PrintOptions): Answer<boolean | void>;\n    /**\n     * What the clipboard does with a `host.copy`, which takes it by default, as the desktop app does. Throw\n     * `refusal('refused', ...)` for a window without focus or `refusal('unavailable', ...)` for one that cannot hold a format.\n     */\n    copy?(content: string | ClipboardContent): Answer<void>;\n    /** What an overlay closes with, by the id it gave `defineOverlay`. Null, by default, is a dismissed one. */\n    overlays?: Record<string, (params: never) => unknown>;\n    /**\n     * `server/` as `useServer` reaches it: methods that answer, or a test server from `createTestServer`, whose `storage` is\n     * then the `machine` storage of `useStorage`, as on one machine.\n     */\n    server?: Record<string, (...args: never[]) => unknown> | TestServer<unknown>;\n    /**\n     * The pieces of the answer, in order. An async iterable is read piece by piece: a throw after some pieces ends the\n     * stream with that failure, and `signal` aborts once the extension stops the stream, which then ends with `cancelled`.\n     */\n    'agents.stream'?(prompt: string, options: AgentRunOptions & { signal: AbortSignal }): Answer<string[]> | AsyncIterable<string>;\n    'usage.limits'?: ReturnType<typeof useUsageLimits>;\n}"
+                "code": "export interface TestHostAnswers extends TestProjectAnswers {\n    /** How the person answers `host.confirm` and the questions before `canvas.remove`, `views.remove` and `files.remove`. Yes by default. */\n    confirm?: boolean | ((options: { title: string; body: string }) => boolean);\n    /** Null, by default, is a dismissed prompt. */\n    prompt?: string | null | ((options: { title: string; placeholder?: string; initial?: string; masked?: boolean }) => string | null);\n    /** The label of the item the person picks, as `label` wrote it. Null, by default, is a dismissed picker. */\n    pick?: string | null | ((options: { title: string; labels: string[] }) => string | null);\n    /** The path of the folder the person picks for `host.pickFolder`; null is a closed picker. Unanswered, it answers `unavailable`, as in a browser. */\n    pickFolder?: string | null;\n    /**\n     * Where the person saves what `host.saveFile` hands the dialog, as a path; null is a canceled dialog. Unanswered, it\n     * answers `unavailable`, as in a browser.\n     */\n    saveFile?: string | null | ((file: { name: string; mime: string; size: number }) => string | null);\n    /** The file the person picks in the dialog of `host.pickFile`; null is a canceled dialog. Unanswered, it answers `unavailable`, as in a browser. */\n    pickFile?: PickedFile | null | ((options: { extensions: string[] }) => PickedFile | null);\n    /**\n     * The bytes of the document Ruimte makes for `host.render`, the PDF, PNG or SVG, or the HTML document in UTF-8, which\n     * the test host does not draw itself, handed the target and options as the extension gave them; throw\n     * `refusal(code, message)` for a render that fails, such as `timeout`. Unanswered, it answers `unavailable`, as in a\n     * browser. The permissions and the project folder are held first, as in Ruimte: a `node`, the `nodes` or a `view` is\n     * looked up in the host, `not-found` when it holds none, and asks what its kind reads, a canvas or `nodes` what each\n     * node on it reads too, and a kind or format that does not render, an SVG of a canvas with a node that is no drawing,\n     * diagram or group, or `nodes` of two canvases answers `unavailable` before this is asked.\n     */\n    render?(target: RenderTarget<unknown>, options: RenderOptions): Answer<Uint8Array>;\n    /**\n     * The person in the print dialog of `host.print`, handed the target and options as the extension gave them: return\n     * once they printed, or false for a dialog they closed. Throw `refusal(code, message)` for a print that fails. Unanswered, it answers `unavailable`, as in a browser. The permissions and the project folder are held first,\n     * as for `render`, and a node or a view of a kind that does not render to a `pdf` answers `unavailable` before this is\n     * asked.\n     */\n    print?(target: RenderTarget<unknown>, options: PrintOptions): Answer<boolean | void>;\n    /**\n     * What the clipboard does with a `host.copy`, which takes it by default, as the desktop app does. Throw\n     * `refusal('refused', ...)` for a window without focus or `refusal('unavailable', ...)` for one that cannot hold a format.\n     */\n    copy?(content: string | ClipboardContent): Answer<void>;\n    /** What an overlay closes with, by the id it gave `defineOverlay`. Null, by default, is a dismissed one. */\n    overlays?: Record<string, (params: never) => unknown>;\n    /**\n     * `server/` as `useServer` reaches it: methods that answer, or a test server from `createTestServer`, whose `storage` is\n     * then the `machine` storage of `useStorage`, as on one machine.\n     */\n    server?: Record<string, (...args: never[]) => unknown> | TestServer<unknown>;\n    /**\n     * The pieces of the answer, in order. An async iterable is read piece by piece: a throw after some pieces ends the\n     * stream with that failure, and `signal` aborts once the extension stops the stream, which then ends with `cancelled`.\n     */\n    'agents.stream'?(prompt: string, options: AgentRunOptions & { signal: AbortSignal }): Answer<string[]> | AsyncIterable<string>;\n    'usage.limits'?: ReturnType<typeof useUsageLimits>;\n}"
             },
             {
                 "name": "TestProjectOptions",

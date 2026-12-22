@@ -93,12 +93,23 @@ const ARGS: { readonly [Name in ExtensionProjectCall]: ArgsOf<Name> } = {
     'canvas.createNode': ['probe'],
     'canvas.update': [REF, { title: 'New' }],
     'canvas.writeNote': [REF, 'Hi'],
+    'canvas.createText': ['Hi'],
+    'canvas.setColor': [REF, 'blue'],
+    'canvas.duplicate': [REF],
+    'canvas.moveToView': [[REF], { id: 'view-1' }],
     'canvas.arrange': [[REF], 'row'],
     'canvas.group': [[REF]],
     'canvas.link': [REF, REF],
     'canvas.unlink': [REF, REF],
-    'views.createCanvas': ['New'],
+    'views.list': [],
+    'views.create': [{ kind: 'canvas', name: 'New' }],
     'views.rename': [{ id: 'view-1' }, 'New'],
+    'views.duplicate': [{ id: 'view-1' }],
+    'views.setIcon': [{ id: 'view-1' }, 'rocket'],
+    'drawings.read': [{ id: 'view-1' }],
+    'drawings.edit': [{ id: 'view-1' }, { rev: 0, remove: ['el-1'] }],
+    'diagrams.read': [{ id: 'view-1' }],
+    'diagrams.write': [{ id: 'view-1' }, { rev: 0, title: 'Flow', direction: 'right', nodes: [], groups: [], edges: [] }],
     'chats.list': [],
     'chats.read': [REF],
     'chats.send': [REF, 'Hi'],
@@ -359,6 +370,13 @@ function valueOf<Value>(result: Project.Result<Value>): Value {
     return result.value;
 }
 
+/* The code of a refusal, or null for an answer. */
+async function codeOf(answer: Promise<Project.Result<unknown>>): Promise<Project.ExtensionErrorCode | null> {
+    const result = await answer;
+
+    return result.ok ? null : result.error.code;
+}
+
 export function projectContract(open: OpenProjectWorld): void {
     describe('the project contract', () => {
         test('refuses every call of a project without its permission, before anything else', async () => {
@@ -507,18 +525,12 @@ export function projectContract(open: OpenProjectWorld): void {
 
             expect((await read(note.id))?.groupId).toBe(group.id);
 
-            const code = async (answer: Promise<Project.Result<unknown>>) => {
-                const result = await answer;
-
-                return result.ok ? null : result.error.code;
-            };
-
-            expect(await code(api.canvas.writeNote(page, 'Hi'))).toBe('refused');
-            expect(await code(api.canvas.update(note, { data: 1 }))).toBe('refused');
-            expect(await code(api.canvas.link(note, { id: 'gone' }))).toBe('not-found');
-            expect(await code(api.canvas.createNote('Hi', { near: [{ id: 'gone' }] }))).toBe('not-found');
-            expect(await code(api.canvas.createNote('Hi', { view: { id: 'gone' } }))).toBe('no-canvas');
-            expect(await code(api.canvas.nodes({ view: { id: 'gone' } }))).toBe('no-canvas');
+            expect(await codeOf(api.canvas.writeNote(page, 'Hi'))).toBe('refused');
+            expect(await codeOf(api.canvas.update(note, { data: 1 }))).toBe('refused');
+            expect(await codeOf(api.canvas.link(note, { id: 'gone' }))).toBe('not-found');
+            expect(await codeOf(api.canvas.createNote('Hi', { near: [{ id: 'gone' }] }))).toBe('not-found');
+            expect(await codeOf(api.canvas.createNote('Hi', { view: { id: 'gone' } }))).toBe('no-canvas');
+            expect(await codeOf(api.canvas.nodes({ view: { id: 'gone' } }))).toBe('no-canvas');
         });
 
         test('reads the nodes it names and those on the view it names, each once, and nothing when it names neither', async () => {
@@ -534,13 +546,170 @@ export function projectContract(open: OpenProjectWorld): void {
             expect(await ids({ view: { id: 'gone' } })).toEqual([]);
         });
 
-        test('makes a canvas and renames it, and none it does not find', async () => {
-            const { api } = await open(granted(['views.write', 'canvas.write', 'context.read']));
-            const made = valueOf(await api.views.createCanvas('Plan'));
+        test('writes text on a canvas, colors and copies a node and moves nodes to another canvas, and cuts no line without being told', async () => {
+            const { api, canvas } = await open(granted(['canvas.write', 'context.read', 'views.write']));
+            const place = { view: canvas };
+            const on = async (view: Project.ViewRef) => valueOf(await api.canvas.nodes({ view }));
+            const read = async (id: string, view = canvas) => (await on(view)).find((node) => node.id === id);
+            const note = valueOf(await api.canvas.createNote('Short', { ...place, title: 'Summary' }));
+            const page = valueOf(await api.canvas.createBrowser('https://ruimte.app/', { near: [note] }));
+            const own = valueOf(await api.canvas.createNode('probe', { ...place, data: { count: 1 } }));
+            const text = valueOf(await api.canvas.createText('Loose', place));
 
-            expect(await api.views.rename(made, 'Plans')).toEqual({ ok: true, value: undefined });
-            expect(await api.canvas.nodes({ view: made })).toEqual({ ok: true, value: [] });
-            expect(await api.views.rename({ id: 'gone' }, 'New')).toMatchObject({ ok: false, error: { code: 'not-found' } });
+            expect(await api.canvas.setColor(note, 'green')).toEqual({ ok: true, value: undefined });
+            expect(await read(note.id)).toMatchObject({ color: 'green' });
+
+            const copy = valueOf(await api.canvas.duplicate(note));
+
+            expect(await read(copy.id)).toMatchObject({ kind: 'note', title: 'Summary', color: 'green', linkedTo: [] });
+            expect((await read(copy.id))!.bounds.x).toBeGreaterThan((await read(note.id))!.bounds.x);
+            expect(await api.canvas.setColor(note, null)).toEqual({ ok: true, value: undefined });
+            expect(await read(note.id)).toMatchObject({ color: null });
+            expect(await codeOf(api.canvas.setColor(own, 'red'))).toBe('refused');
+            expect(await codeOf(api.canvas.setColor({ id: 'gone' }, 'red'))).toBe('not-found');
+            expect(await codeOf(api.canvas.duplicate(own))).toBe('refused');
+            expect(await codeOf(api.canvas.duplicate(REF))).toBe('refused');
+            expect(await codeOf(api.canvas.createText('x'.repeat(256 * 1024 + 1), place))).toBe('limit');
+            expect(await codeOf(api.canvas.writeNote(note, 'x'.repeat(256 * 1024 + 1)))).toBe('limit');
+
+            valueOf(await api.canvas.link(note, page));
+
+            const next = valueOf(await api.views.create({ kind: 'canvas', name: 'Next' }));
+
+            expect(await codeOf(api.canvas.moveToView([note, text], next))).toBe('refused');
+            expect(await on(next)).toEqual([]);
+            expect(await api.canvas.moveToView([note, text], next, { dropLines: true })).toEqual({ ok: true, value: undefined });
+            expect(await on(next)).toEqual([expect.objectContaining({ id: note.id, viewId: next.id, linkedTo: [] })]);
+            expect(await read(note.id)).toBeUndefined();
+            expect(await read(page.id)).toBeDefined();
+            expect(await codeOf(api.canvas.moveToView([note], next))).toBe('refused');
+            expect(await codeOf(api.canvas.moveToView([page, note], next))).toBe('not-found');
+            expect(await codeOf(api.canvas.moveToView([page], { id: 'gone' }))).toBe('no-canvas');
+        });
+
+        test('makes a view of each kind, lists them, renames, copies and marks one, and refuses what a view does not take', async () => {
+            const { api } = await open(granted(['views.write', 'canvas.write', 'context.read']), { files: { 'notes.md': 'Hello', '.git/config': 'x' } });
+            const before = valueOf(await api.views.list()).length;
+            const made: Project.ViewRef[] = [];
+            let noteId = '';
+            const views: Project.NewView[] = [
+                { kind: 'canvas', name: 'Plan' },
+                { kind: 'drawing', name: 'Sketch' },
+                { kind: 'diagram', name: 'Flow' },
+                { kind: 'subheader', name: 'Later' },
+                { kind: 'separator' },
+                { kind: 'file', path: 'notes.md' },
+                { kind: 'browser', url: 'https://ruimte.app/', name: 'Site' }
+            ];
+
+            for (const view of views) {
+                made.push(valueOf(await api.views.create(view)));
+
+                if (view.kind === 'canvas') {
+                    noteId = valueOf(await api.canvas.createNote('Hi', { view: made[0]!, title: 'Kept' })).id;
+                }
+            }
+
+            const [plan, , , , separator, file] = made as [
+                Project.ViewRef,
+                Project.ViewRef,
+                Project.ViewRef,
+                Project.ViewRef,
+                Project.ViewRef,
+                Project.ViewRef
+            ];
+            const listed = async () => valueOf(await api.views.list()).slice(before);
+
+            expect((await listed()).map(({ id, kind }) => ({ id, kind }))).toEqual(views.map(({ kind }, index) => ({ id: made[index]!.id, kind })));
+            expect(await api.views.rename(plan, 'Plans')).toEqual({ ok: true, value: undefined });
+
+            const copy = valueOf(await api.views.duplicate(plan));
+
+            expect((await listed()).slice(0, 2)).toEqual([
+                { id: plan.id, kind: 'canvas', name: 'Plans' },
+                { id: copy.id, kind: 'canvas', name: 'Plans copy' }
+            ]);
+
+            const copied = valueOf(await api.canvas.nodes({ view: copy }));
+
+            expect(copied).toEqual([expect.objectContaining({ kind: 'note', title: 'Kept', viewId: copy.id })]);
+            expect(copied[0]!.id).not.toBe(noteId);
+            expect(await api.views.setIcon(plan, 'rocket')).toEqual({ ok: true, value: undefined });
+            expect(await api.views.setIcon(plan, null)).toEqual({ ok: true, value: undefined });
+            expect(await codeOf(api.views.setIcon(plan, 'no-such-icon'))).toBe('refused');
+            expect(await codeOf(api.views.setIcon(separator, 'rocket'))).toBe('refused');
+            expect(await codeOf(api.views.duplicate(file))).toBe('refused');
+            expect(await codeOf(api.views.create({ kind: 'file', path: '.git/config' }))).toBe('refused');
+            expect(await codeOf(api.views.create({ kind: 'file', path: '../notes.md' }))).toBe('outside-project');
+            expect(await codeOf(api.views.create({ kind: 'file', path: 'gone.md' }))).toBe('not-found');
+
+            for (const answer of [api.views.rename({ id: 'gone' }, 'New'), api.views.duplicate({ id: 'gone' }), api.views.setIcon({ id: 'gone' }, null)]) {
+                expect(await codeOf(answer)).toBe('not-found');
+            }
+        });
+
+        test('draws in a drawing on top of the rev it read, all of an edit or none', async () => {
+            const { api, canvas } = await open(granted(['views.write', 'canvas.write', 'context.read']));
+            const drawing = valueOf(await api.views.create({ kind: 'drawing', name: 'Sketch' }));
+            const box = { kind: 'rect', x: 0, y: 0, w: 100, h: 60 } as const;
+
+            expect(await api.drawings.read(drawing)).toEqual({ ok: true, value: { rev: 0, elements: [] } });
+
+            const first = valueOf(await api.drawings.edit(drawing, { rev: 0, add: [box, { kind: 'text', x: 8, y: 8, w: 80, h: 24, text: 'Machine' }] }));
+            const [rect, label] = first.added as [string, string];
+
+            expect(first).toEqual({ rev: 1, added: [expect.any(String), expect.any(String)] });
+
+            const read = valueOf(await api.drawings.read(drawing));
+
+            expect(read).toMatchObject({
+                rev: 1,
+                elements: [
+                    { ...box, id: rect, stroke: 'ink', strokeWidth: 2 },
+                    { id: label, kind: 'text', text: 'Machine' }
+                ]
+            });
+            // What Ruimte keeps for its own drawing of an element is no part of the API.
+            expect(read.elements.flatMap((element) => Object.keys(element)).filter((key) => key === 'seed' || key === 'sized')).toEqual([]);
+            expect(await api.drawings.edit(drawing, { rev: 1, update: [{ id: rect, x: 40 }], remove: [label] })).toEqual({
+                ok: true,
+                value: { rev: 2, added: [] }
+            });
+            expect(await codeOf(api.drawings.edit(drawing, { rev: 1, update: [{ id: rect, x: 80 }] }))).toBe('conflict');
+            expect(await codeOf(api.drawings.edit(drawing, { rev: 2, add: [box], update: [{ id: rect, text: 'No text' }] }))).toBe('refused');
+            expect(await codeOf(api.drawings.edit(drawing, { rev: 2, add: Array.from({ length: 201 }, () => box) }))).toBe('limit');
+            expect(await api.drawings.read(drawing)).toMatchObject({ ok: true, value: { rev: 2, elements: [{ id: rect, x: 40 }] } });
+            expect(await codeOf(api.drawings.read(canvas))).toBe('not-found');
+            expect(await codeOf(api.drawings.edit(canvas, { rev: 0, add: [box] }))).toBe('not-found');
+        });
+
+        test('replaces a diagram at the rev it read, and refuses one that does not hold together', async () => {
+            const { api, canvas } = await open(granted(['views.write', 'canvas.write', 'context.read']));
+            const diagram = valueOf(await api.views.create({ kind: 'diagram', name: 'Flow' }));
+            const flow: Project.Diagram = {
+                rev: 0,
+                title: 'Flow',
+                direction: 'down',
+                nodes: [
+                    { id: 'client', label: 'Client', tone: 'accent' },
+                    { id: 'machine', label: 'Machine', sub: 'Bun', shape: 'round' }
+                ],
+                groups: [{ id: 'here', label: 'This computer', wraps: ['client', 'machine'] }],
+                edges: [{ from: 'client', to: 'machine', label: 'asks' }]
+            };
+
+            expect(await api.diagrams.read(diagram)).toMatchObject({ ok: true, value: { rev: 0, nodes: [], groups: [], edges: [] } });
+            expect(await api.diagrams.write(diagram, flow)).toEqual({ ok: true, value: { rev: 1 } });
+            expect(await api.diagrams.read(diagram)).toEqual({ ok: true, value: { ...flow, rev: 1 } });
+            expect(await codeOf(api.diagrams.write(diagram, flow))).toBe('conflict');
+            expect(await codeOf(api.diagrams.write(diagram, { ...flow, rev: 1, edges: [{ from: 'client', to: 'gone' }] }))).toBe('refused');
+
+            const many = Array.from({ length: 101 }, (_, index) => ({ id: `node-${index}`, label: 'One' }));
+
+            expect(await codeOf(api.diagrams.write(diagram, { ...flow, rev: 1, nodes: many, groups: [], edges: [] }))).toBe('limit');
+            expect(await api.diagrams.read(diagram)).toMatchObject({ ok: true, value: { rev: 1 } });
+            expect(await codeOf(api.diagrams.read(canvas))).toBe('not-found');
+            expect(await codeOf(api.diagrams.write(canvas, flow))).toBe('not-found');
         });
 
         test('hears each event the machine tells only with its permission', async () => {

@@ -25,6 +25,7 @@ const OTHER_KIND = 'reads nothing of another kind: a chat with terminals.read, a
 const STARTS = 'starts an agent as a node on the canvas in front, and as a view of its own with no canvas there';
 const OTHER_WINDOW = "shows what another window wrote to this computer's storage and to a setting";
 const NEW_CANVAS = 'opens a canvas it makes, so the note it makes next lands there';
+const REMOVES_VIEW = 'removes a view only once the person said yes, and tells what listens';
 const NEW_NOTE = 'makes a note the size and title of a note, centered beside its node on the grid, and selects it';
 const ON_SCREEN = 'reads what is on screen of the canvas, and whether a node is in view';
 const KEYBOARD = 'hands the keyboard to a view it names, and refuses a canvas overlay in a space it does not know';
@@ -95,7 +96,10 @@ const CHANGES_REPOSITORY = 'stages, commits, branches and fetches in a repositor
 const MOVES = 'searches the files of a project, makes a folder, and moves a file and removes it';
 const NODES = 'puts nodes on a canvas it names, reads them back and changes only what is there';
 const CONTEXT = 'reads the nodes it names and those on the view it names, each once, and nothing when it names neither';
-const CANVASES = 'makes a canvas and renames it, and none it does not find';
+const COPIES_AND_MOVES = 'writes text on a canvas, colors and copies a node and moves nodes to another canvas, and cuts no line without being told';
+const VIEWS = 'makes a view of each kind, lists them, renames, copies and marks one, and refuses what a view does not take';
+const DRAWS = 'draws in a drawing on top of the rev it read, all of an edit or none';
+const DIAGRAMS = 'replaces a diagram at the rev it read, and refuses one that does not hold together';
 const PROJECT_EVENTS = 'hears each event the machine tells only with its permission';
 const LEAVES = 'hears the window leave a project and go to one';
 
@@ -118,7 +122,19 @@ function sharedScenario(call: ExtensionProjectCall): string | undefined {
     }
 
     if (call.startsWith('views.')) {
-        return CANVASES;
+        return VIEWS;
+    }
+
+    if (call.startsWith('drawings.')) {
+        return DRAWS;
+    }
+
+    if (call.startsWith('diagrams.')) {
+        return DIAGRAMS;
+    }
+
+    if (call === 'canvas.createText' || call === 'canvas.setColor' || call === 'canvas.duplicate' || call === 'canvas.moveToView') {
+        return COPIES_AND_MOVES;
     }
 
     if (call === 'context.read') {
@@ -243,9 +259,10 @@ export const EXTENSION_API_SCENARIOS: Readonly<Partial<Record<ExtensionApiRow, E
     'client/call/terminals.open': { scenario: OWN_TERMINAL, refusal: REFUSES },
     'client/call/terminals.read': { scenario: OTHER_KIND, refusal: REFUSES },
     'client/call/terminals.write': { scenario: OWN_TERMINAL, refusal: REFUSES },
-    'client/call/views.createCanvas': { scenario: NEW_CANVAS, refusal: REFUSES },
+    'client/call/views.create': { scenario: NEW_CANVAS, refusal: REFUSES },
     'client/call/views.focus': { scenario: KEYBOARD },
     'client/call/views.open': { scenario: IN_FRONT },
+    'client/call/views.remove': { scenario: REMOVES_VIEW, refusal: REFUSES },
     'client/event/selection.changed': { scenario: EVENT },
     'client/event/agent.status': { scenario: FOLLOWS_AGENTS, refusal: FOLLOWS_AGENTS },
     'client/event/chat.turnFinished': { scenario: FOLLOWS_AGENTS, refusal: FOLLOWS_AGENTS },

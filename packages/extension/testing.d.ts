@@ -126,7 +126,7 @@ export interface TestSubagent {
  * a dialog. The clipboard, storage and settings are the test host's own.
  */
 export interface TestHostAnswers extends TestProjectAnswers {
-    /** How the person answers `host.confirm` and the questions before `canvas.remove` and `files.remove`. Yes by default. */
+    /** How the person answers `host.confirm` and the questions before `canvas.remove`, `views.remove` and `files.remove`. Yes by default. */
     confirm?: boolean | ((options: { title: string; body: string }) => boolean);
     /** Null, by default, is a dismissed prompt. */
     prompt?: string | null | ((options: { title: string; placeholder?: string; initial?: string; masked?: boolean }) => string | null);

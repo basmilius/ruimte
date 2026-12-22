@@ -12,6 +12,9 @@ describe('the error codes of an extension', () => {
         ['confirmation-declined', 'refused'],
         ['limit', 'limit'],
         ['too-large', 'limit'],
+        ['canvas-full', 'limit'],
+        ['too-many-views', 'limit'],
+        ['rev-conflict', 'conflict'],
         ['branch-exists', 'exists']
     ])('read %s as %s', (code, expected) => {
         expect(extensionErrorCodeOf(code)).toBe(expected as ExtensionErrorCode);

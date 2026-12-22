@@ -50,6 +50,10 @@ import { hostService, agentCallOf, type ServerActionCall, type ServerActionConte
 import { machineDevice } from './device-actions.ts';
 import { entryOf, routinesOf } from './routine-actions.ts';
 
+// How far a copy stands from its source, and the size of a text nobody styled, as the canvas of a client has them.
+const DUPLICATE_OFFSET = 32;
+const CANVAS_TEXT_SIZE = 18;
+
 /* The set is closed and short enough to print whole, unlike the Lucide names a view picks from. */
 export const COLOR_LINES: readonly string[] = [['colors', ...NODE_ACCENT_NAMES].join('\t')];
 
@@ -683,6 +687,51 @@ export const nodeActions: ActionHandlers<ServerActionContext> = {
             }
             const nodes = canvas.nodes.map((candidate) => (candidate.id === nodeId ? { ...candidate, ...patch } : candidate));
             return { content: withCanvas(content, { ...canvas, nodes }), result: { output } };
+        });
+    },
+    'node.duplicate': async ({ viewId, nodeId }, { actor, context }) => {
+        const { host, place } = context;
+        return host.projects.mutate(place.projectId, async (content) => {
+            const canvas = canvasNamed(content, viewId);
+            const [source] = nodesNamed(content, canvas, [nodeId], { cannot: 'there is no node to duplicate' });
+            // What runs in a node belongs to its id, and only the tools that start an agent or a shell make another one.
+            if (isUnknownNode(source!) || isChatNode(source!) || source!.kind === 'terminal') {
+                throw new ToolRefusal('not-duplicable', `${nodeId} is a ${source!.kind} node, and what is in it goes with that node alone`);
+            }
+            refuseOtherMachine(host, nodeId);
+            if (canvas.nodes.length + 1 > MAX_CANVAS_NODES) {
+                throw canvasFull(canvas, 1);
+            }
+            const id = newId(source!.kind, content);
+            const copy: ProjectNode = {
+                ...source!,
+                id,
+                x: source!.x + DUPLICATE_OFFSET,
+                y: source!.y + DUPLICATE_OFFSET,
+                resume: undefined,
+                ...(source!.kind === 'group' ? withMemberIds({}, []) : {})
+            };
+            const nodes = joinGroupUnder({ nodes: [...canvas.nodes, copy], texts: canvas.texts }, id);
+            await host.lineage.put({ projectId: place.projectId, nodeId: id, openedBy: actor.id, depth: 0, agent: false });
+            return {
+                content: withCanvas(content, { ...canvas, nodes }),
+                result: { output: { viewId: canvas.id, view: canvas.name, sourceNodeId: nodeId, nodeId: id, node: copy.title, kind: copy.kind } }
+            };
+        });
+    },
+    'canvasText.create': async ({ viewId, text, at }, { context }) => {
+        if (text === null) {
+            throw new ToolRefusal('bad-arguments', 'A text the machine adds needs its words; only a person on the canvas types them after');
+        }
+        return context.host.projects.mutate(context.place.projectId, (content) => {
+            const canvas = canvasNamed(content, viewId);
+            const id = newId('text', content);
+            const corner = at ?? placeFree(canvas.nodes, { w: 0, h: 0 }, null);
+            const added = { id, x: gridPoint(corner.x), y: gridPoint(corner.y), text, size: CANVAS_TEXT_SIZE };
+            return {
+                content: withCanvas(content, { ...canvas, texts: [...canvas.texts, added] }),
+                result: { output: { viewId: canvas.id, view: canvas.name, textId: id } }
+            };
         });
     },
     'group.create': async ({ viewId, nodeIds, label, color }, call) => {

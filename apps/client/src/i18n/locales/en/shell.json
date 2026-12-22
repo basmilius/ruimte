@@ -1498,6 +1498,11 @@
             "body_one": "{{extension}} asks to remove it.",
             "body_other": "{{extension}} asks to remove them."
         },
+        "removeView": {
+            "title": "Remove “{{view}}”?",
+            "divider": "Remove this separator?",
+            "body": "{{extension}} asks to remove it. What runs in it stops."
+        },
         "stopRun": "Stop {{title}}"
     },
     "capture": {

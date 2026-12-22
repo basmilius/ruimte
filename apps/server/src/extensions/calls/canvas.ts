@@ -1,9 +1,11 @@
-import { isUnknownNode, type ProjectCanvasView, type ProjectContent } from '@ruimte/contracts';
+import { canvasTextProblem, isUnknownNode, type ProjectCanvasView, type ProjectContent } from '@ruimte/contracts';
 import type { NodeColor, NodePlace, NodeRef } from '../../../../../packages/extension/project';
+import { placeBeside } from '../../canvas/placement.ts';
 import { assertNodeData, ownNodesOf } from '../extension-nodes.ts';
 import { canvasesOf, canvasHolding, nodeInfosOf } from '../node-info.ts';
 import { ExtensionRefusal } from '../refusal.ts';
 import { execute, folderOf, type ProjectCallContext, type ProjectCallHandlers } from './call.ts';
+import { assertProjectFile } from './project-file.ts';
 
 function contentOf(context: ProjectCallContext): Promise<ProjectContent> {
     folderOf(context);
@@ -13,6 +15,14 @@ function contentOf(context: ProjectCallContext): Promise<ProjectContent> {
 
 function notOnCanvas(nodeId: string): ExtensionRefusal {
     return new ExtensionRefusal('not-found', `No node ${nodeId} on a canvas of this project`);
+}
+
+function assertCanvasText(text: string): void {
+    const problem = canvasTextProblem(text);
+
+    if (problem !== null) {
+        throw new ExtensionRefusal('limit', problem);
+    }
 }
 
 function holding(content: ProjectContent, nodeId: string): ProjectCanvasView {
@@ -100,14 +110,63 @@ export const canvasCalls: ProjectCallHandlers<'canvas'> = {
         return canvases.filter((canvas) => view === undefined || canvas.id === view.id).flatMap(nodeInfosOf);
     },
     'canvas.ownNodes': async (context, options) => ownNodesOf(await contentOf(context), context.extension, options?.type),
-    'canvas.createNote': (context, text, options) => create(context, { kind: 'note', content: text, title: options?.title, color: options?.color }, options),
-    'canvas.createFile': async (context, path, options) => {
-        // Its node hands a file viewer the text, so it holds to the project as a read does.
-        const kind = await context.machine.files().check(context.projectId, path);
+    'canvas.createNote': async (context, text, options) => {
+        assertCanvasText(text);
 
-        if (kind !== 'file') {
-            throw new ExtensionRefusal(kind === 'missing' ? 'not-found' : 'refused', `${path} is ${kind === 'missing' ? 'not there' : 'a folder'}`);
+        return create(context, { kind: 'note', content: text, title: options?.title, color: options?.color }, options);
+    },
+    'canvas.createText': async (context, text, options) => {
+        assertCanvasText(text);
+
+        const { viewId, beside } = await placeOf(context, options);
+        const anchor = beside === undefined ? undefined : holding(await contentOf(context), beside).nodes.find((node) => node.id === beside);
+        const { textId } = await execute(context, 'canvasText.create', {
+            viewId,
+            text,
+            at: anchor === undefined ? null : placeBeside(anchor, { w: 0, h: 0 })
+        });
+
+        return { id: textId };
+    },
+    'canvas.setColor': async (context, { id }, color) => {
+        const canvas = holding(await contentOf(context), id);
+
+        // The action has another word for it, which reads as a node that is not there.
+        if (canvas.nodes.some((node) => node.id === id && isUnknownNode(node))) {
+            throw new ExtensionRefusal('refused', `${id} draws its own look, so it takes no color`);
         }
+
+        await execute(context, 'node.setColor', { viewId: canvas.id, nodeId: id, color });
+    },
+    'canvas.duplicate': async (context, { id }) => {
+        const { nodeId } = await execute(context, 'node.duplicate', { viewId: holding(await contentOf(context), id).id, nodeId: id });
+
+        return { id: nodeId };
+    },
+    'canvas.moveToView': async (context, items, view, options) => {
+        const content = await contentOf(context);
+        const [first] = items;
+        const canvases = canvasesOf(content);
+        const source = canvases.find((canvas) => [...canvas.nodes, ...canvas.texts].some((item) => item.id === first!.id));
+
+        if (source === undefined) {
+            throw notOnCanvas(first!.id);
+        }
+
+        if (!canvases.some((canvas) => canvas.id === view.id)) {
+            throw new ExtensionRefusal('no-canvas', `${view.id} is no canvas of this project`);
+        }
+
+        await execute(context, 'canvas.moveToView', {
+            viewId: source.id,
+            ids: items.map((item) => item.id),
+            targetViewId: view.id,
+            newViewName: null,
+            dropLines: options?.dropLines === true
+        });
+    },
+    'canvas.createFile': async (context, path, options) => {
+        await assertProjectFile(context, path);
 
         return create(context, { kind: 'file', path }, options);
     },
@@ -150,6 +209,8 @@ export const canvasCalls: ProjectCallHandlers<'canvas'> = {
         }
     },
     'canvas.writeNote': async (context, { id }, text) => {
+        assertCanvasText(text);
+
         await execute(context, 'node.update', { viewId: holding(await contentOf(context), id).id, nodeId: id, text, append: false });
     },
     'canvas.arrange': async (context, nodes, layout) => {

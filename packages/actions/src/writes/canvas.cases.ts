@@ -107,7 +107,7 @@ export const cases: WriteCases = {
         }
     },
     'node.setColor': {
-        actors: ['person', 'voice', 'agent'],
+        actors: ['person', 'voice', 'agent', 'extension'],
         input: { viewId: 'board', nodeId: 'note-1', color: 'teal' },
         refused: {
             'a paper only old notes have': { viewId: 'board', nodeId: 'note-1', color: 'gray' },
@@ -117,7 +117,7 @@ export const cases: WriteCases = {
         }
     },
     'node.duplicate': {
-        actors: ['person', 'voice', 'automation'],
+        actors: ['person', 'voice', 'automation', 'extension'],
         input: { viewId: 'board', nodeId: 'note-1' },
         refused: { 'an empty node': { viewId: 'board', nodeId: '' } }
     },
@@ -162,7 +162,7 @@ export const cases: WriteCases = {
         refused: { 'no view': {} }
     },
     'canvasText.create': {
-        actors: ['person', 'voice'],
+        actors: ['person', 'voice', 'extension'],
         input: { viewId: 'board', text: 'Phase two', at: null },
         refused: { 'blank text': { viewId: 'board', text: ' ', at: null }, 'no place at all': { viewId: 'board', text: 'Phase two' } }
     },
@@ -179,7 +179,7 @@ export const cases: WriteCases = {
         confirms: true
     },
     'canvas.moveToView': {
-        actors: ['person', 'agent'],
+        actors: ['person', 'agent', 'extension'],
         input: { viewId: 'board', ids: ['chat-1', 'note-1', 'text-1'], targetViewId: 'archive', newViewName: null },
         refused: {
             'nothing to move': { viewId: 'board', ids: [], targetViewId: 'archive', newViewName: null },
@@ -197,7 +197,7 @@ export const cases: WriteCases = {
             'a blank new name': { viewId: 'board', ids: ['chat-1'], targetViewId: null, newViewName: ' ' },
             'a new name past the title limit': { viewId: 'board', ids: ['chat-1'], targetViewId: null, newViewName: 'x'.repeat(MAX_TITLE_LENGTH + 1) }
         },
-        restricted: { dropLines: { value: true, actors: ['agent'] }, at: { value: { x: 40, y: 80 }, actors: ['person'] } },
+        restricted: { dropLines: { value: true, actors: ['agent', 'extension'] }, at: { value: { x: 40, y: 80 }, actors: ['person'] } },
         confirms: true
     },
     'canvas.setLocks': {

@@ -8,6 +8,8 @@ import type {
 } from '@ruimte/contracts/extension-project-calls';
 import type * as Project from '../../../../../packages/extension/project';
 import type { ServerProjectApi } from '../../../../../packages/extension/server';
+import type { DiagramStore } from '../../projects/diagram-store.ts';
+import type { DrawingStore } from '../../projects/drawing-store.ts';
 import type { ExtensionChatThread } from '../chat-changes.ts';
 import type { ExtensionNodesPort } from '../extension-nodes.ts';
 import type { ExtensionProblemsPort } from '../problems.ts';
@@ -76,6 +78,8 @@ export interface ProjectCallMachine {
     terminals(): ExtensionTerminalPort;
     problems(): ExtensionProblemsPort;
     databases(): ExtensionDatabasePort;
+    drawings(): Pick<DrawingStore, 'read' | 'edit'>;
+    diagrams(): Pick<DiagramStore, 'read' | 'write'>;
 }
 
 /* What an extension may do as the store held it once no change of what runs was under way. */

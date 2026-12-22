@@ -286,7 +286,9 @@ export function wireExtensions({ home, hostRole }: { home: string; hostRole: boo
         chats: () => chats,
         terminals: () => terminalPort,
         problems: () => problems,
-        databases: () => databases
+        databases: () => databases,
+        drawings: () => later.projects().drawings,
+        diagrams: () => later.projects().diagrams
     };
     // The projects a client has open, so each opening and each close is told once.
     const open = new Set<string>();

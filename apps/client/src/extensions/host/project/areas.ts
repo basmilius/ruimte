@@ -7,6 +7,7 @@ import { contextCalls } from '@/extensions/host/project/context';
 import { databaseCalls } from '@/extensions/host/project/database';
 import { fileAreas, filesCalls } from '@/extensions/host/project/files';
 import { gitCalls } from '@/extensions/host/project/git';
+import { diagramsCalls, drawingsCalls } from '@/extensions/host/project/sheets';
 import { terminalsCalls } from '@/extensions/host/project/terminals';
 import { viewAreas, viewsCalls } from '@/extensions/host/project/views';
 import type * as PublicClient from '../../../../../../packages/extension/client';
@@ -22,7 +23,9 @@ export function projectAreas(host: ProjectCallHost): ProjectAreas {
         ...filesCalls(host),
         ...gitCalls(),
         ...canvasCalls(host),
-        ...viewsCalls(),
+        ...viewsCalls(host),
+        ...drawingsCalls(host),
+        ...diagramsCalls(host),
         ...chatsCalls(host),
         ...agentsCalls(host),
         ...terminalsCalls(host),

@@ -8,6 +8,7 @@ import type { ServerActionContext } from './context.ts';
 export const PROJECT_WRITES: ReadonlySet<ActionName> = new Set<ActionName>([
     'view.create',
     'view.rename',
+    'view.duplicate',
     'view.setIcon',
     'view.setImage',
     'flag.set',
@@ -15,6 +16,8 @@ export const PROJECT_WRITES: ReadonlySet<ActionName> = new Set<ActionName>([
     'view.delete',
     'node.create',
     'node.createMany',
+    'node.duplicate',
+    'canvasText.create',
     'node.rename',
     'node.renameMany',
     'node.delete',

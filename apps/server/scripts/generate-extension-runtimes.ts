@@ -1,3 +1,4 @@
+import type { BunPlugin } from 'bun';
 /*
  * Bundles what an extension's own process runs, what `ruimte extension test` preloads, and the `server/` of every
  * built-in of the machine, each into a file the daemon carries as text: a compiled daemon has no source tree to import
@@ -31,15 +32,27 @@ function headed(text: string, from: string): string {
     return text.startsWith(PRAGMA) ? `${PRAGMA}${header}${text.slice(PRAGMA.length)}` : `${header}${text}`;
 }
 
+/*
+ * ADE CORE comes from npm or from its linked checkout, which brings a zod of its own. One zod and one name for each of its
+ * modules keep the bundle the same either way, so `--check` holds a commit made on a linked checkout too.
+ */
+const ONE_ZOD: BunPlugin = {
+    name: 'one-zod',
+    setup(build) {
+        build.onResolve({ filter: /^zod(\/|$)/ }, ({ path }) => ({ path: Bun.resolveSync(path, SOURCE) }));
+    }
+};
+const ADECORE_MODULE = /^\/\/ \S*?(?:adecore\/packages|node_modules\/@adecore)\/(\S+)$/gm;
+
 async function bundled(entry: string): Promise<string> {
-    const build = await Bun.build({ entrypoints: [join(SOURCE, entry)], target: 'bun', format: 'esm', external: EXTERNAL });
+    const build = await Bun.build({ entrypoints: [join(SOURCE, entry)], target: 'bun', format: 'esm', external: EXTERNAL, plugins: [ONE_ZOD] });
     const [output] = build.outputs;
 
     if (!build.success || output === undefined) {
         throw new Error(`${entry} did not bundle: ${build.logs.join('\n')}`);
     }
 
-    return headed(await output.text(), `apps/server/src/extensions/${entry}`);
+    return headed((await output.text()).replaceAll(ADECORE_MODULE, '// @adecore/$1'), `apps/server/src/extensions/${entry}`);
 }
 
 /* Every file of the built-ins by its path under `SOURCE`: one module per built-in, and the index that names them all. */

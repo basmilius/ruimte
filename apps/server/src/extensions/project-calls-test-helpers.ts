@@ -26,6 +26,8 @@ export function machineWith(ports: { readonly [Name in keyof Ports]?: Partial<Po
         chats: portOf('chats'),
         terminals: portOf('terminals'),
         problems: () => ({ drop: () => undefined, ...ports.problems }) as Ports['problems'],
-        databases: portOf('databases')
+        databases: portOf('databases'),
+        drawings: portOf('drawings'),
+        diagrams: portOf('diagrams')
     };
 }
