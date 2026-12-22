@@ -6423,9 +6423,10 @@ public struct ChatInfo: Codable, Sendable, Equatable {
     public let `resumeAt`: Double?
     public let `requests`: [ChatInfoRequestsItem]?
     public let `goal`: ChatInfoGoal?
+    public let `thinking`: ChatInfoThinking?
     public let `createdAt`: Double
 
-    public init(`chatId`: String, `provider`: String, `account`: String? = nil, `cwd`: String, `workdir`: String? = nil, `agentSessionId`: String?, `model`: String?, `selection`: ChatInfoSelection, `runtimeMode`: String, `effectiveRuntimeMode`: String? = nil, `permissionMode`: String? = nil, `status`: String, `running`: Bool, `activeTurnId`: String?, `slashCommands`: [String], `skills`: [String]? = nil, `queue`: [ChatInfoQueueItem]? = nil, `queuePaused`: Bool? = nil, `queueHeld`: ChatInfoQueueHeld? = nil, `background`: [ChatInfoBackgroundItem]? = nil, `delegating`: Bool? = nil, `usage`: ChatInfoUsage, `suggestedTitle`: String? = nil, `hidden`: Bool? = nil, `forkOf`: ChatInfoForkOf? = nil, `resumeAtReset`: Bool? = nil, `limit`: ChatInfoLimit? = nil, `resumeAt`: Double? = nil, `requests`: [ChatInfoRequestsItem]? = nil, `goal`: ChatInfoGoal? = nil, `createdAt`: Double) {
+    public init(`chatId`: String, `provider`: String, `account`: String? = nil, `cwd`: String, `workdir`: String? = nil, `agentSessionId`: String?, `model`: String?, `selection`: ChatInfoSelection, `runtimeMode`: String, `effectiveRuntimeMode`: String? = nil, `permissionMode`: String? = nil, `status`: String, `running`: Bool, `activeTurnId`: String?, `slashCommands`: [String], `skills`: [String]? = nil, `queue`: [ChatInfoQueueItem]? = nil, `queuePaused`: Bool? = nil, `queueHeld`: ChatInfoQueueHeld? = nil, `background`: [ChatInfoBackgroundItem]? = nil, `delegating`: Bool? = nil, `usage`: ChatInfoUsage, `suggestedTitle`: String? = nil, `hidden`: Bool? = nil, `forkOf`: ChatInfoForkOf? = nil, `resumeAtReset`: Bool? = nil, `limit`: ChatInfoLimit? = nil, `resumeAt`: Double? = nil, `requests`: [ChatInfoRequestsItem]? = nil, `goal`: ChatInfoGoal? = nil, `thinking`: ChatInfoThinking? = nil, `createdAt`: Double) {
         self.`chatId` = `chatId`
         self.`provider` = `provider`
         self.`account` = `account`
@@ -6456,6 +6457,7 @@ public struct ChatInfo: Codable, Sendable, Equatable {
         self.`resumeAt` = `resumeAt`
         self.`requests` = `requests`
         self.`goal` = `goal`
+        self.`thinking` = `thinking`
         self.`createdAt` = `createdAt`
     }
 
@@ -6491,6 +6493,7 @@ public struct ChatInfo: Codable, Sendable, Equatable {
         `resumeAt` = try container.decodeIfPresent(Double.self, forKey: .`resumeAt`)
         `requests` = try container.decodeIfPresent([ChatInfoRequestsItem].self, forKey: .`requests`)
         `goal` = try container.decodeIfPresent(ChatInfoGoal.self, forKey: .`goal`)
+        `thinking` = try container.decodeIfPresent(ChatInfoThinking.self, forKey: .`thinking`)
         `createdAt` = try container.decode(Double.self, forKey: .`createdAt`)
     }
 
@@ -6526,6 +6529,7 @@ public struct ChatInfo: Codable, Sendable, Equatable {
         try container.encodeIfPresent(`resumeAt`, forKey: .`resumeAt`)
         try container.encodeIfPresent(`requests`, forKey: .`requests`)
         try container.encodeIfPresent(`goal`, forKey: .`goal`)
+        try container.encodeIfPresent(`thinking`, forKey: .`thinking`)
         try container.encode(`createdAt`, forKey: .`createdAt`)
     }
 
@@ -6560,6 +6564,7 @@ public struct ChatInfo: Codable, Sendable, Equatable {
         case `resumeAt` = "resumeAt"
         case `requests` = "requests"
         case `goal` = "goal"
+        case `thinking` = "thinking"
         case `createdAt` = "createdAt"
     }
 }
@@ -7369,6 +7374,28 @@ public struct ChatInfoGoal: Codable, Sendable, Equatable {
     }
 }
 
+public struct ChatInfoThinking: Codable, Sendable, Equatable {
+    public let `tokens`: Int64
+
+    public init(`tokens`: Int64) {
+        self.`tokens` = `tokens`
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        `tokens` = try container.decode(Int64.self, forKey: .`tokens`)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(`tokens`, forKey: .`tokens`)
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case `tokens` = "tokens"
+    }
+}
+
 public enum ChatEvent: Codable, Sendable, Equatable {
     case `item`(ChatItemEvent)
     case `delta`(ChatDeltaEvent)
@@ -7494,27 +7521,32 @@ public struct ChatDeltaEvent: Codable, Sendable, Equatable {
 public struct ChatInfoEvent: Codable, Sendable, Equatable {
     public let `type`: String
     public let `info`: ChatInfo
+    public let `transient`: Bool?
 
-    public init(`type`: String = "info", `info`: ChatInfo) {
+    public init(`type`: String = "info", `info`: ChatInfo, `transient`: Bool? = nil) {
         self.`type` = `type`
         self.`info` = `info`
+        self.`transient` = `transient`
     }
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         `type` = try container.decode(String.self, forKey: .`type`)
         `info` = try container.decode(ChatInfo.self, forKey: .`info`)
+        `transient` = try container.decodeIfPresent(Bool.self, forKey: .`transient`)
     }
 
     public func encode(to encoder: Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
         try container.encode(`type`, forKey: .`type`)
         try container.encode(`info`, forKey: .`info`)
+        try container.encodeIfPresent(`transient`, forKey: .`transient`)
     }
 
     private enum CodingKeys: String, CodingKey {
         case `type` = "type"
         case `info` = "info"
+        case `transient` = "transient"
     }
 }
 

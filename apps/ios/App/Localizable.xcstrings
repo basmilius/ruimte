@@ -26391,6 +26391,17 @@
         }
       }
     },
+    "thinking, ~%@ tokens" : {
+      "comment" : "Follows how long a turn has worked so far. %@ is a compact number, like 12K",
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "denkt na, ~%@ tokens"
+          }
+        }
+      }
+    },
     "Thinking…" : {
       "localizations" : {
         "nl" : {

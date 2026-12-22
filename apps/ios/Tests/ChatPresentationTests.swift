@@ -171,6 +171,22 @@ final class ChatPresentationTests: XCTestCase {
         XCTAssertEqual(presentation.activityLabel, "Connection lost")
     }
 
+    @MainActor func testOnlyTheTurnThatThinksSaysHowFarItGot() {
+        let presentation = ChatPresentation()
+        let thinking = ChatWire.info([
+            "activeTurnId": .string("turn"), "thinking": .object(["tokens": .number(3_400)]),
+        ]).chatInfo
+        presentation.setConnected(true)
+        presentation.replace([], info: thinking)
+        XCTAssertEqual(presentation.thinkingTokens(turn: "turn"), 3_400)
+        XCTAssertNil(presentation.thinkingTokens(turn: "earlier"))
+        presentation.setConnected(false)
+        XCTAssertNil(presentation.thinkingTokens(turn: "turn"))
+        presentation.setConnected(true)
+        presentation.setInfo(ChatWire.info(["activeTurnId": .string("turn")]).chatInfo)
+        XCTAssertNil(presentation.thinkingTokens(turn: "turn"))
+    }
+
     @MainActor func testSnapshotReplacesOldRecordsAndUsesTurnStart() {
         let presentation = ChatPresentation()
         presentation.replace([item("old", "assistant").chatItem], info: nil)

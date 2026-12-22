@@ -11493,6 +11493,19 @@
               "status"
             ]
           },
+          "thinking": {
+            "type": "object",
+            "properties": {
+              "tokens": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              }
+            },
+            "required": [
+              "tokens"
+            ]
+          },
           "createdAt": {
             "type": "number"
           }
@@ -17934,6 +17947,19 @@
                         "status"
                       ]
                     },
+                    "thinking": {
+                      "type": "object",
+                      "properties": {
+                        "tokens": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        }
+                      },
+                      "required": [
+                        "tokens"
+                      ]
+                    },
                     "createdAt": {
                       "type": "number"
                     }
@@ -17953,6 +17979,10 @@
                     "usage",
                     "createdAt"
                   ]
+                },
+                "transient": {
+                  "type": "boolean",
+                  "const": true
                 }
               },
               "required": [
@@ -18622,6 +18652,19 @@
                       "required": [
                         "objective",
                         "status"
+                      ]
+                    },
+                    "thinking": {
+                      "type": "object",
+                      "properties": {
+                        "tokens": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        }
+                      },
+                      "required": [
+                        "tokens"
                       ]
                     },
                     "createdAt": {
@@ -23635,6 +23678,19 @@
           "status"
         ]
       },
+      "thinking": {
+        "type": "object",
+        "properties": {
+          "tokens": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": [
+          "tokens"
+        ]
+      },
       "createdAt": {
         "type": "number"
       }
@@ -24339,6 +24395,19 @@
                 "required": [
                   "objective",
                   "status"
+                ]
+              },
+              "thinking": {
+                "type": "object",
+                "properties": {
+                  "tokens": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
+                  }
+                },
+                "required": [
+                  "tokens"
                 ]
               },
               "createdAt": {
@@ -25187,6 +25256,19 @@
         "required": [
           "objective",
           "status"
+        ]
+      },
+      "thinking": {
+        "type": "object",
+        "properties": {
+          "tokens": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": [
+          "tokens"
         ]
       },
       "createdAt": {
@@ -26346,6 +26428,19 @@
             "required": [
               "objective",
               "status"
+            ]
+          },
+          "thinking": {
+            "type": "object",
+            "properties": {
+              "tokens": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              }
+            },
+            "required": [
+              "tokens"
             ]
           },
           "createdAt": {
@@ -29237,6 +29332,19 @@
               "required": [
                 "objective",
                 "status"
+              ]
+            },
+            "thinking": {
+              "type": "object",
+              "properties": {
+                "tokens": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                }
+              },
+              "required": [
+                "tokens"
               ]
             },
             "createdAt": {
@@ -91576,6 +91684,19 @@
                       "status"
                     ]
                   },
+                  "thinking": {
+                    "type": "object",
+                    "properties": {
+                      "tokens": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 9007199254740991
+                      }
+                    },
+                    "required": [
+                      "tokens"
+                    ]
+                  },
                   "createdAt": {
                     "type": "number"
                   }
@@ -91595,6 +91716,10 @@
                   "usage",
                   "createdAt"
                 ]
+              },
+              "transient": {
+                "type": "boolean",
+                "const": true
               }
             },
             "required": [
@@ -92264,6 +92389,19 @@
                     "required": [
                       "objective",
                       "status"
+                    ]
+                  },
+                  "thinking": {
+                    "type": "object",
+                    "properties": {
+                      "tokens": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 9007199254740991
+                      }
+                    },
+                    "required": [
+                      "tokens"
                     ]
                   },
                   "createdAt": {
@@ -94866,6 +95004,19 @@
             "required": [
               "objective",
               "status"
+            ]
+          },
+          "thinking": {
+            "type": "object",
+            "properties": {
+              "tokens": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              }
+            },
+            "required": [
+              "tokens"
             ]
           },
           "createdAt": {
