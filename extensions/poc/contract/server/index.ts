@@ -91,11 +91,14 @@ const api = defineServer({
 
         return 'printed';
     },
-    // The keys go back too: a Result crosses as JSON, which drops a key set to undefined.
     async send(projectId: string, chatId: string) {
-        const sent = await inProject({ id: projectId }).chats.send({ id: chatId }, 'Hello');
+        return inProject({ id: projectId }).chats.send({ id: chatId }, 'Hello');
+    },
+    // The keys go back too: a Result crosses as JSON, which drops a key set to undefined.
+    async compacts(projectId: string, chatId: string) {
+        const compacted = await inProject({ id: projectId }).chats.compact({ id: chatId });
 
-        return sent.ok ? { ok: true, keys: Object.keys(sent), value: String(sent.value) } : sent;
+        return compacted.ok ? { ok: true, keys: Object.keys(compacted), value: String(compacted.value) } : compacted;
     },
     async asks(projectId: string, prompt: string) {
         return inProject({ id: projectId }).agents.run(prompt);

@@ -234,7 +234,18 @@ describe('ExtensionHost', () => {
         const sent: unknown[] = [];
         const hosted = hostWith(
             { permissions: { 'chats.send': 'Pokes a chat' } },
-            { machine: machineWith({ projects: { projectOfNode: () => 'project' }, chats: { send: async (...args) => void sent.push(args) } }) }
+            {
+                machine: machineWith({
+                    projects: { projectOfNode: () => 'project' },
+                    chats: {
+                        send: async (...args) => {
+                            sent.push(args);
+
+                            return { turnId: 'turn-1', queued: false };
+                        }
+                    }
+                })
+            }
         );
         const child = await runningChild(hosted);
         const release = hosted.holdReads();

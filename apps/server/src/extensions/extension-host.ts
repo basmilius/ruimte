@@ -48,9 +48,9 @@ import {
 // Bun hands over the file's text, so a compiled daemon carries it.
 import runtimeSource from './generated/server-runtime.js' with { type: 'text' };
 import { askRefusal, eventRefusal, missingPermission, permissionsOf, startsWithMachine, terminalProfileRefusal } from './policy.ts';
-import { ExtensionProjectCalls, refuse } from './project-calls.ts';
+import { ExtensionProjectCalls } from './project-calls.ts';
 import { extensionProvenance } from './provenance.ts';
-import { ExtensionRefusal, extensionFailureOf } from './refusal.ts';
+import { ExtensionRefusal, extensionFailureOf, refuse } from './refusal.ts';
 import { ownValue, parseKeyValues } from './server-api.ts';
 import { isDamaged, manifestOfPack, type DamagedExtension, type ExtensionStore, type StoredExtension } from './store.ts';
 

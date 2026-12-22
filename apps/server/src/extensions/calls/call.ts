@@ -1,5 +1,5 @@
 import type { ActionInput, ActionName, ActionOutput } from '@ruimte/actions';
-import type { ContextSource, ExtensionManifest, ProjectContent, RuntimeMode } from '@ruimte/contracts';
+import type { ChatCheckpointDiff, ChatSearchResult, ContextSource, ExtensionManifest, Plan, ProjectContent, RuntimeMode } from '@ruimte/contracts';
 import type {
     ExtensionActionCall,
     ExtensionProjectCall,
@@ -33,12 +33,33 @@ export interface ExtensionChatStart {
     mode?: RuntimeMode | undefined;
 }
 
+/* What a call weighs before it changes a chat. */
+export interface ExtensionChatState {
+    working: boolean;
+    /* The extension that started it, by the machine's own record. */
+    startedBy: string | null;
+    forkOf: string | null;
+}
+
 /* The chats of the machine, as far as an extension reaches them. */
 export interface ExtensionChatsPort {
     /* Those of one project that a person sees, each with the status only `agents.status` may read. */
     list(projectId: string): Promise<(Project.ChatSummary & { status: Project.AgentStatus })[]>;
     read(chatId: string, since?: number): Promise<ExtensionChatThread>;
-    send(chatId: string, text: string): Promise<void>;
+    send(chatId: string, text: string): Promise<{ turnId: string; queued: boolean }>;
+    /* Loads the chat first, so what comes after it finds the chat in memory. */
+    state(chatId: string): Promise<ExtensionChatState>;
+    stop(chatId: string): void;
+    /* False for a message that no longer waits. */
+    unqueue(chatId: string, turnId: string): boolean;
+    configure(chatId: string, settings: { model?: string | undefined; effort?: string | undefined }): void;
+    compact(chatId: string): void;
+    fork(chatId: string, options: { turnId: string | null; title?: string | undefined }): Promise<{ nodeId: string }>;
+    summarize(chatId: string): Promise<{ turnId: string }>;
+    turnDiff(chatId: string, turnId: string): Promise<ChatCheckpointDiff | null>;
+    search(projectId: string, query: string, limit: number | undefined): Promise<ChatSearchResult>;
+    /* Oldest first. */
+    plans(chatId: string): Promise<Plan[]>;
     /* `check` throws once the extension was turned off, changed or removed since it was granted, so it runs after every await before the chat starts. */
     start(extensionId: string, start: ExtensionChatStart, check: () => void): Promise<{ nodeId: string }>;
     /* One prompt on a CLI of the person, in the folder of the project, with the answer whole. */
@@ -110,6 +131,8 @@ export interface ProjectCallContext {
     readonly machine: ProjectCallMachine;
     /* Counts a message to a chat from `server/`, or throws once the chat had enough of them this hour. */
     countSend(chatId: string): void;
+    /* The messages this extension sent since the machine started, by the turn each starts. */
+    readonly sent: { add(chatId: string, turnId: string): void; has(chatId: string, turnId: string): boolean };
 }
 
 type ServerOnlyFunction<Name extends ExtensionServerProjectCall> = Name extends `problems.${infer Call extends keyof ServerProjectApi['problems']}`

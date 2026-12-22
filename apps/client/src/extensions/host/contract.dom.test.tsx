@@ -49,7 +49,7 @@ import {
     type SeedNode
 } from '../../../../../extensions/poc/contract/contract/client';
 import { worldFiles } from '../../../../../extensions/poc/contract/contract/files';
-import { HOLDS, projectContract, repositoryAnswers } from '../../../../../extensions/poc/contract/contract/project';
+import { chatAnswers, HOLDS, projectContract, repositoryAnswers } from '../../../../../extensions/poc/contract/contract/project';
 import type { NewView } from '../../../../../packages/extension/project';
 import { chatInfoOf } from '../../../testing/chat-info';
 import { clickOn, mount, until, type Mounted } from '../../../testing/dom';
@@ -369,11 +369,6 @@ const openWorld: OpenClientWorld = async (permissions, seed = {}) => {
                 : []
         )
     }));
-    answer('chat.send', ({ chatId, text }) => {
-        sent.push({ chat: chatId, text });
-
-        return { queued: false };
-    });
     // The windows of a plan as the machine reports them, which the client reads down to what the API promises.
     answer('usage.limits', () => ({
         providers: (seed.limits ?? []).map((limit) => ({
@@ -458,6 +453,44 @@ const openWorld: OpenClientWorld = async (permissions, seed = {}) => {
             return putView({ ...view, id: crypto.randomUUID(), name: `${view.name} copy`, nodes }, id);
         }
     };
+    // The chats of the machine, which knows which of them this extension started and what it sent. One it started works.
+    const startedChats = new Set<string>();
+    const refusedChat = (chat: { id: string }): TransportError => new TransportError('refused', `${ID} may not do that to ${chat.id}`);
+    const whileIdle =
+        (run: () => unknown) =>
+        (chat: { id: string }): unknown => {
+            if (startedChats.has(chat.id)) {
+                throw refusedChat(chat);
+            }
+
+            return run();
+        };
+    const scriptedChats = chatAnswers();
+    const playedChats = {
+        ...scriptedChats,
+        'chats.send': (chat: { id: string }, text: string) => {
+            sent.push({ chat: chat.id, text });
+
+            return scriptedChats['chats.send']();
+        },
+        'chats.unqueue': (chat: { id: string }, turn: { id: string }) => {
+            if (sent.length === 0 || turn.id !== HOLDS.sent.turn.id) {
+                throw refusedChat(chat);
+            }
+
+            return true;
+        },
+        'chats.stop': (chat: { id: string }) => {
+            if (!startedChats.has(chat.id)) {
+                throw refusedChat(chat);
+            }
+
+            return true;
+        },
+        'chats.configure': whileIdle(scriptedChats['chats.configure']),
+        'chats.compact': whileIdle(scriptedChats['chats.compact']),
+        'chats.summarize': whileIdle(scriptedChats['chats.summarize'])
+    };
     const kindOfView = (id: string): string | undefined => useDocument.getState().views.find((view) => view.id === id)?.kind;
     const projectAnswers: Record<string, ((...args: never[]) => unknown) | undefined> = {
         ...Object.fromEntries(
@@ -474,6 +507,7 @@ const openWorld: OpenClientWorld = async (permissions, seed = {}) => {
                 }
             ])
         ),
+        ...playedChats,
         ...playedCanvas((code, message) => new TransportError(code, message)),
         ...playedSheets(kindOfView, (code, message) => new TransportError(code, message)),
         'views.create': machineViews.create,
@@ -529,6 +563,7 @@ const openWorld: OpenClientWorld = async (permissions, seed = {}) => {
         const nodeId = viewId === undefined ? 'chat-view' : 'chat-node';
 
         chats.set(nodeId, '');
+        startedChats.add(nodeId);
 
         return { nodeId };
     });

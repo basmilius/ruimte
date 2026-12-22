@@ -50767,6 +50767,7 @@
       "event": {
         "type": "string",
         "enum": [
+          "chat.turnFinished",
           "chat.event",
           "launch.status",
           "routine.finished",
@@ -50801,6 +50802,7 @@
       "event": {
         "type": "string",
         "enum": [
+          "chat.turnFinished",
           "chat.event",
           "launch.status",
           "routine.finished",

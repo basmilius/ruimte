@@ -116,6 +116,16 @@ var EXTENSION_PROJECT_CALLS = {
   "chats.read": "chats.read",
   "chats.send": "chats.send",
   "chats.inspect": "chats.read",
+  "chats.search": "chats.read",
+  "chats.turnDiff": "chats.read",
+  "chats.stop": "chats.control",
+  "chats.unqueue": "chats.control",
+  "chats.configure": "chats.control",
+  "chats.compact": "chats.control",
+  "chats.fork": "chats.control",
+  "chats.summarize": "chats.control",
+  "plans.list": "chats.read",
+  "plans.read": "chats.read",
   "agents.run": "agents.run",
   "agents.start": "agents.start",
   "launches.list": "launches.read",
@@ -8041,6 +8051,15 @@ class SendLimit {
     return null;
   }
 }
+function chatStopRefusal(id, chatId, startedBy) {
+  return startedBy === id ? null : { code: "refused", message: `${id} did not start the chat ${chatId}, so it cannot stop its turn` };
+}
+function chatUnqueueRefusal(id, chatId, sent) {
+  return sent ? null : { code: "refused", message: `${id} did not send that message to ${chatId}, so it cannot take it back` };
+}
+function chatWorkingRefusal(chatId, working) {
+  return working ? { code: "refused", message: `The chat ${chatId} is working; try again once its turn ended` } : null;
+}
 var SCHEDULE_NEEDS_CLOCK = "schedule needs the permission clock in manifest.json";
 var UNITS = { s: 1000, m: 60000, h: 3600000 };
 var MIN_EVERY_MS = 1e4;
@@ -8719,6 +8738,45 @@ function contextSelection(of) {
   const named = new Set(of.nodeIds ?? []);
   return (nodeId, viewId) => viewId === of.viewId || named.has(nodeId);
 }
+// packages/contracts/src/chat-search.ts
+var CHAT_SEARCH_MAX_HITS = 500;
+var ChatSearchPayloadSchema = object({
+  projectId: string2().min(1),
+  query: string2().min(1).max(256),
+  searchId: string2().min(1).max(64),
+  limit: number2().int().min(1).max(CHAT_SEARCH_MAX_HITS).optional()
+});
+var ChatSearchHitSchema = object({
+  chatId: string2().min(1),
+  itemId: string2().min(1),
+  author: _enum(["person", "agent"]),
+  snippet: string2(),
+  matchStart: number2().int().nonnegative(),
+  matchLength: number2().int().nonnegative(),
+  createdAt: number2()
+});
+var ChatSearchResultSchema = object({
+  hits: array(ChatSearchHitSchema),
+  chats: array(object({ chatId: string2().min(1), title: string2() })),
+  searched: number2().int().nonnegative(),
+  failed: array(object({ chatId: string2().min(1), title: string2(), reason: string2() })),
+  truncated: boolean2(),
+  cancelled: boolean2()
+});
+var ChatSearchCancelPayloadSchema = object({ searchId: string2().min(1).max(64) });
+var ChatExternalPayloadSchema = object({ projectId: string2().min(1) });
+var ChatExternalSessionSchema = object({
+  provider: AgentKindSchema,
+  account: ProviderAccountIdSchema.optional(),
+  sessionId: string2().min(1),
+  title: string2(),
+  updatedAt: number2(),
+  cwd: string2()
+});
+var ChatExternalResultSchema = object({
+  sessions: array(ChatExternalSessionSchema),
+  failed: array(object({ provider: AgentKindSchema, reason: string2() }))
+});
 
 // packages/contracts/src/device.ts
 var DeviceIdSchema = string2().min(1).max(256);
@@ -10998,6 +11056,22 @@ var INPUTS = {
   "chats.list": tuple([]),
   "chats.read": tuple([RefSchema2, object({ since: number2().int().nonnegative().optional() }).optional()]),
   "chats.send": tuple([RefSchema2, string2().min(1)]),
+  "chats.search": tuple([
+    string2().trim().min(1).max(256),
+    object({ limit: number2().int().positive().max(CHAT_SEARCH_MAX_HITS).optional() }).optional()
+  ]),
+  "chats.turnDiff": tuple([RefSchema2, RefSchema2]),
+  "chats.stop": tuple([RefSchema2]),
+  "chats.unqueue": tuple([RefSchema2, RefSchema2]),
+  "chats.configure": tuple([
+    RefSchema2,
+    strictObject({ model: string2().trim().min(1).max(200).optional(), effort: string2().trim().min(1).max(64).optional() }).refine(({ model, effort }) => model !== undefined || effort !== undefined, "name a model, an effort or both")
+  ]),
+  "chats.compact": tuple([RefSchema2]),
+  "chats.fork": tuple([RefSchema2, object({ after: RefSchema2.optional(), title: viewName.optional() }).optional()]),
+  "chats.summarize": tuple([RefSchema2]),
+  "plans.list": tuple([RefSchema2]),
+  "plans.read": tuple([RefSchema2, object({ plan: RefSchema2.optional() }).optional()]),
   "agents.run": tuple([string2().min(1), runOptions.optional()]),
   "agents.start": tuple([
     object({
@@ -11272,6 +11346,7 @@ class TestProject {
   views;
   nodes = new Map;
   chats = new Map;
+  sentTurns = [];
   edges = [];
   texts = new Map;
   drawings = new Map;
@@ -11876,6 +11951,21 @@ function threadText(project, id, kind) {
   }
   return node.text;
 }
+function assertAllowed(refused) {
+  if (refused !== null) {
+    throw new Refused(refused.code, refused.message);
+  }
+}
+function chatWorks(project, id) {
+  return (project.chats.get(id)?.status ?? project.nodes.get(id)?.agent?.status) === "running";
+}
+function assertIdle(project, { id }) {
+  assertAllowed(chatWorkingRefusal(id, chatWorks(project, id)));
+}
+function holdSummary(project, chat) {
+  assertIdle(project, chat);
+  project.countSend(chat.id);
+}
 function ownNode(node) {
   return node.extension === undefined ? [] : [
     {
@@ -12245,9 +12335,31 @@ var CALLS = {
     }
   },
   "chats.read": { answer: (project, chat) => ({ text: threadText(project, chat.id, "chat"), seq: 0, whole: true }) },
-  "chats.send": { held: (project, chat) => project.countSend(chat.id), shaped: () => {
-    return;
-  } },
+  "chats.send": {
+    held: (project, chat) => project.countSend(chat.id),
+    shaped(project, answer) {
+      const sent = answer ?? {
+        turn: { id: `turn-${project.sentTurns.length + 1}` },
+        queued: false
+      };
+      project.sentTurns.push(sent.turn);
+      return sent;
+    }
+  },
+  "chats.stop": {
+    held: (project, { id }) => assertAllowed(chatStopRefusal(project.id, id, project.chats.get(id)?.started === true ? project.id : null)),
+    answer(project, { id }) {
+      const working = chatWorks(project, id);
+      project.chats.get(id).status = "idle";
+      return working;
+    }
+  },
+  "chats.unqueue": {
+    held: (project, chat, turn) => assertAllowed(chatUnqueueRefusal(project.id, chat.id, project.sentTurns.some((sent) => sent.id === turn.id)))
+  },
+  "chats.configure": { held: assertIdle },
+  "chats.compact": { held: holdSummary },
+  "chats.summarize": { held: holdSummary },
   "agents.start": {
     answer(project, options = {}) {
       const { folder, hidden = false, provider = "claude", title = "Chat" } = options;
@@ -12256,10 +12368,12 @@ var CALLS = {
       }
       const place = folder !== undefined || hidden ? null : project.agentPlace(options);
       if (place === null) {
-        return project.addChatView(title, provider, hidden);
+        const view = project.addChatView(title, provider, hidden);
+        project.chats.get(view.id).started = true;
+        return view;
       }
       const created = project.addNode("chat", place, { title, agent: { provider, status: "running" } });
-      project.chats.set(created.id, { id: created.id, title, text: "", provider, status: "running" });
+      project.chats.set(created.id, { id: created.id, title, text: "", provider, status: "running", started: true });
       return created;
     }
   },

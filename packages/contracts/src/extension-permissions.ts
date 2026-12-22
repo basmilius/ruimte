@@ -105,6 +105,7 @@ export const EXTENSION_PERMISSIONS: readonly string[] = [
     'editor.read',
     'chats.read',
     'chats.send',
+    'chats.control',
     'agents.run',
     'agents.start',
     'agents.status',

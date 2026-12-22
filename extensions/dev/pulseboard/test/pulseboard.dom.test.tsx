@@ -98,8 +98,8 @@ describe('Pulseboard', () => {
         expect(view.text()).toContain('2 of 14 days reached the goal');
 
         await view.click('Fewer');
-        host.fire('chat.turnFinished', { chat: { id: 'chat-2' } });
-        host.fire('chat.turnFinished', { chat: { id: 'chat-2' } });
+        host.fire('chat.turnFinished', { chat: { id: 'chat-2' }, turn: { id: 'turn-1' }, end: 'done' });
+        host.fire('chat.turnFinished', { chat: { id: 'chat-2' }, turn: { id: 'turn-2' }, end: 'stopped' });
         await view.until(() => view.find('2 turns ended while this computer watched') !== null);
 
         expect(host.storage).toEqual({ computer: { finished: 2 }, project: { goal: 25 }, machine: { turns: 7 } });

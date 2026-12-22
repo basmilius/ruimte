@@ -83,34 +83,3 @@ test('tells every listener, also after one that throws', async () => {
 
     expect(heard).toEqual([OTHER.id]);
 });
-
-test('tells chat.turnFinished when a turn ends, and not when it waits on a person', async () => {
-    const key = endpointKey(currentEndpointId(), 'chat-1');
-    const finished: string[] = [];
-    const statuses: string[] = [];
-    const set = (status: string, activeTurnId: string | null): void =>
-        useChats.setState(
-            (state) => ({ statusByKey: { ...state.statusByKey, [key]: { info: { ...idleChatInfo('chat-1'), status, activeTurnId } } } }) as never
-        );
-    const stops = [
-        onClientEvent('chat.turnFinished', ({ chat }) => void finished.push(chat.id)),
-        onClientEvent('agent.status', ({ status }) => void statuses.push(status))
-    ];
-
-    await act(async () => {
-        set('running', 'turn-1');
-        set('needs-you', 'turn-1');
-        set('running', 'turn-1');
-    });
-
-    expect(finished).toEqual([]);
-
-    await act(async () => {
-        set('idle', null);
-        stops.forEach((stop) => stop());
-        useChats.setState({ statusByKey: {} });
-    });
-
-    expect(finished).toEqual(['chat-1']);
-    expect(statuses).toHaveLength(4);
-});

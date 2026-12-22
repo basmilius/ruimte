@@ -1,0 +1,112 @@
+import type { ChatCore } from '@adecore/agents/chat';
+import type { AgentLineageStore } from '@adecore/agents/coordination';
+import type { ChatInfo } from '@ruimte/contracts';
+import type { AgentHost } from '../agent-calls/host.ts';
+import { selectionForOpening } from '../agent-calls/model.ts';
+import type { AgentForkHost } from '../chat/fork.ts';
+import type { ProjectChatSearch } from '../chat/project-search.ts';
+import { openerOf } from '../opener.ts';
+import type { PlanStore } from '../plans/plan-store.ts';
+import type { ExtensionChatsPort } from './calls/call.ts';
+import { ExtensionRefusal } from './refusal.ts';
+
+interface ExtensionChatControlDeps {
+    chats: Pick<ChatCore, 'create' | 'hasStored' | 'get' | 'send' | 'cancel' | 'unqueue' | 'configure' | 'compact' | 'turnDiff'>;
+    lineage: Pick<AgentLineageStore, 'startedBy'>;
+    starts: Pick<AgentHost['starts'], 'provider'>;
+    forks: AgentForkHost | undefined;
+    summarize(chatId: string): Promise<{ turnId: string }>;
+    plans: Pick<PlanStore, 'read'>;
+    search: Pick<ProjectChatSearch, 'search'>;
+}
+
+/* A search of an extension stops by no id, and is no client's to stop. */
+const SEARCHER = 'extension';
+
+/*
+ * What an extension does to a chat beside reading it, on the chats as a person drives them. Which chat it may touch and when is
+ * weighed before, in `calls/chats.ts`; none of this touches the mode, the account, an approval or a question.
+ */
+export function extensionChatControl({
+    chats,
+    lineage,
+    starts,
+    forks,
+    summarize,
+    plans,
+    search
+}: ExtensionChatControlDeps): Omit<ExtensionChatsPort, 'list' | 'read' | 'start' | 'run'> {
+    const infoOf = (chatId: string): ChatInfo => {
+        const session = chats.get(chatId);
+
+        if (session === undefined) {
+            throw new ExtensionRefusal('not-found', `No chat ${chatId} runs on this machine`);
+        }
+
+        return session.info;
+    };
+    // A chat nobody opened since the machine started is on disk alone, and one that never was gets no empty record here.
+    const load = async (chatId: string): Promise<ChatInfo> => {
+        if (await chats.hasStored(chatId)) {
+            await chats.create({ chatId });
+        }
+
+        return infoOf(chatId);
+    };
+
+    return {
+        state: async (chatId) => {
+            // `activeTurnId` and not the core's `busy`, which leaves out a turn the CLI opened itself.
+            const { activeTurnId, forkOf } = await load(chatId);
+            const opener = lineage.startedBy(chatId);
+            const from = opener === null ? null : openerOf(opener);
+
+            return { working: activeTurnId !== null, startedBy: from?.kind === 'extension' ? from.id : null, forkOf: forkOf?.chatId ?? null };
+        },
+        send: async (chatId, text) => {
+            await load(chatId);
+
+            return chats.send(chatId, text);
+        },
+        stop: (chatId) => chats.cancel(chatId),
+        unqueue: (chatId, turnId) => {
+            const waiting = infoOf(chatId).queue?.find((message) => message.turnId === turnId);
+
+            if (waiting === undefined) {
+                return false;
+            }
+
+            chats.unqueue(chatId, waiting.id);
+
+            return true;
+        },
+        configure: (chatId, { model, effort }) => {
+            const { provider, selection } = infoOf(chatId);
+            const chosen = selectionForOpening(starts.provider(provider), true, model, effort, selection);
+
+            if (chosen !== undefined) {
+                chats.configure({ chatId, selection: chosen });
+            }
+        },
+        compact: (chatId) => chats.compact(chatId),
+        fork: async (chatId, { turnId, title }) => {
+            if (forks === undefined) {
+                throw new ExtensionRefusal('unavailable', 'This machine forks no chat');
+            }
+
+            // Without an opener, so it stands beside the original as one a person makes, under the original's mode.
+            return forks.fork({ chatId, turnId, ...(title === undefined ? {} : { title }) });
+        },
+        summarize,
+        turnDiff: (chatId, turnId) => {
+            if (chats.get(chatId)?.thread.get(turnId)?.kind !== 'turn') {
+                throw new ExtensionRefusal('not-found', `The chat ${chatId} has no turn ${turnId}`);
+            }
+
+            return chats.turnDiff(chatId, turnId);
+        },
+        search: (projectId, query, limit) =>
+            search.search({ projectId, query, searchId: crypto.randomUUID(), ...(limit === undefined ? {} : { limit }) }, SEARCHER),
+        plans: (chatId) => plans.read(chatId)
+    };
+}

@@ -86,8 +86,26 @@ describe('what an extension hears of a project', () => {
         expect(told).toEqual([
             { name: 'agent.status', payload: { project: PROJECT, node: { id: 'chat-1' }, status: 'running' } },
             { name: 'agent.status', payload: { project: PROJECT, node: { id: 'chat-1' }, status: 'idle' } },
-            { name: 'chat.turnFinished', payload: { project: PROJECT, chat: { id: 'chat-1' } } }
+            { name: 'chat.turnFinished', payload: { project: PROJECT, chat: { id: 'chat-1' }, turn: { id: 'turn-1' }, end: 'stopped' } }
         ]);
+    });
+
+    test('is how a turn ended, as its own item says it before the chat goes idle', () => {
+        const { events, told } = eventsOf();
+        const states = ['done', 'aborted', 'error'];
+
+        states.forEach((state, index) => {
+            const id = `turn-${index}`;
+
+            events.chatEvent(chat(info('running', id)));
+            events.chatEvent(chat({ type: 'item', item: { id, kind: 'turn', state: 'running' } }));
+            events.chatEvent(chat({ type: 'item', item: { id, kind: 'turn', state } }));
+            events.chatEvent(chat(info('idle', null)));
+        });
+
+        expect(told.flatMap(({ name, payload }) => (name === 'chat.turnFinished' ? [payload] : []))).toEqual(
+            ['done', 'stopped', 'failed'].map((end, index) => ({ project: PROJECT, chat: { id: 'chat-1' }, turn: { id: `turn-${index}` }, end }))
+        );
     });
 
     test('is a launch by its id and state, without the session it runs in or where, and a routine only once it ended', () => {

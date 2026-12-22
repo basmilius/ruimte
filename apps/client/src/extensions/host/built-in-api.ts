@@ -108,6 +108,7 @@ export const terminals = object('terminals');
 export const database = object('database');
 export const language = object('language');
 export const chats = object('chats');
+export const plans = object('plans');
 export const views = object('views');
 export const drawings = object('drawings');
 export const diagrams = object('diagrams');

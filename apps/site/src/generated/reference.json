@@ -75,6 +75,18 @@
                 "code": "export interface ArtifactVersionRef {\n    id: string;\n}"
             },
             {
+                "name": "TurnRef",
+                "kind": "interface",
+                "doc": "One turn of a chat, by the id `chats.send` answers and `chat.turnFinished` names.",
+                "code": "export interface TurnRef {\n    id: string;\n}"
+            },
+            {
+                "name": "PlanRef",
+                "kind": "interface",
+                "doc": "A plan of a chat, by the id `plans.list` answers.",
+                "code": "export interface PlanRef {\n    id: string;\n}"
+            },
+            {
                 "name": "DatabaseConnectionRef",
                 "kind": "interface",
                 "doc": "A database connection of the project, by the id `database.connections` answers.",
@@ -303,10 +315,58 @@
                 "code": "export interface ChatState {\n    id: string;\n    title: string;\n    provider: string;\n    model: string;\n    mode: string;\n    working: boolean;\n    queued: number;\n    waitsOn: 'approval' | 'question' | null;\n    subagents: number;\n    background: number;\n}"
             },
             {
+                "name": "ChatMatch",
+                "kind": "interface",
+                "doc": "A message of a chat that holds what `chats.search` looked for. `start` and `length` say where in `snippet`.",
+                "code": "export interface ChatMatch {\n    chat: NodeRef;\n    title: string;\n    /** The id of the item in the thread, as `chat.event` names it. */\n    item: string;\n    author: 'person' | 'agent';\n    snippet: string;\n    start: number;\n    length: number;\n    /** Epoch milliseconds. */\n    at: number;\n}"
+            },
+            {
+                "name": "FoundMessages",
+                "kind": "interface",
+                "doc": null,
+                "code": "export interface FoundMessages {\n    matches: ChatMatch[];\n    /** There were more than `limit`, or more than 20 in one chat. */\n    truncated: boolean;\n    /** The chats that could not be read, so what they hold is missing here. */\n    unread: NodeRef[];\n}"
+            },
+            {
+                "name": "TurnDiff",
+                "kind": "interface",
+                "doc": "What the files of a chat's folder became during a turn, against how they were when it started. `diff` is empty for a binary or very large file.",
+                "code": "export interface TurnDiff {\n    files: { path: string; change: 'added' | 'changed' | 'deleted'; added: number; deleted: number; diff: string }[];\n    truncated: boolean;\n}"
+            },
+            {
                 "name": "ProjectChats",
                 "kind": "interface",
-                "doc": "The chats of the project, on a canvas or as views of their own. `list`, `read` and `inspect` need `chats.read`, `send` needs `chats.send`.",
-                "code": "export interface ProjectChats {\n    list(): Promise<Result<ChatSummary[]>>;\n    /** The thread as text, as an agent reads it. With `since`, the `seq` of an earlier answer or of a `chat.event`, only what changed after it. */\n    read(chat: NodeRef, options?: { since?: number }): Promise<Result<ChatThread>>;\n    /** Wakes the chat. From `server/` at most 20 messages per chat per hour, past which it answers `limit`. */\n    send(chat: NodeRef, text: string): Promise<Result<void>>;\n    inspect(chat: NodeRef): Promise<Result<ChatState>>;\n}"
+                "doc": "The chats of the project, on a canvas or as views of their own. `list`, `read`, `inspect`, `search` and `turnDiff` need `chats.read`, `send` needs `chats.send`, and the rest `chats.control`. None of them changes what a chat may do without asking, answers its approvals or questions, or cuts into its turn, except that `stop` ends a turn of a chat this extension started.",
+                "code": "export interface ProjectChats {\n    list(): Promise<Result<ChatSummary[]>>;\n    /** The thread as text, as an agent reads it. With `since`, the `seq` of an earlier answer or of a `chat.event`, only what changed after it. */\n    read(chat: NodeRef, options?: { since?: number }): Promise<Result<ChatThread>>;\n    /**\n     * Wakes the chat, and answers the turn the message starts, which `chat.turnFinished` names once it ends. `queued` says that it\n     * waits for the turn before it. From `server/` at most 20 messages per chat per hour, past which it answers `limit`.\n     */\n    send(chat: NodeRef, text: string): Promise<Result<{ turn: TurnRef; queued: boolean }>>;\n    inspect(chat: NodeRef): Promise<Result<ChatState>>;\n    /** The messages of the person and the agents that hold `query`, over every chat of the project. At most `limit`, 200 without one. */\n    search(query: string, options?: { limit?: number }): Promise<Result<FoundMessages>>;\n    /** What a turn changed. Null for a turn without a record of that, such as one outside a git repository. */\n    turnDiff(chat: NodeRef, turn: TurnRef): Promise<Result<TurnDiff | null>>;\n    /**\n     * Ends the turn of a chat this extension started with `agents.start`, and answers `refused` for any other. False when the chat\n     * was in no turn. What waits in its queue goes on after it.\n     */\n    stop(chat: NodeRef): Promise<Result<boolean>>;\n    /**\n     * Takes back a message that still waits for the turn before it, by the turn `send` answered. False once that turn started.\n     * Answers `refused` for a message this extension did not send, or sent before the machine last started.\n     */\n    unqueue(chat: NodeRef, turn: TurnRef): Promise<Result<boolean>>;\n    /** The model and the reasoning effort of its next turns, both as the chat's CLI names them. Answers `refused` while the chat works. */\n    configure(chat: NodeRef, settings: { model?: string; effort?: string }): Promise<Result<void>>;\n    /** Has the agent sum up its conversation to make room, as `/compact` does. Answers `refused` while the chat works, and counts as a message of `send`. */\n    compact(chat: NodeRef): Promise<Result<void>>;\n    /**\n     * A copy of the chat beside it that goes on from its last finished turn, or from the turn in `after`, in the same folder and under\n     * the same mode. It is the person's: `stop` answers `refused` for it.\n     */\n    fork(chat: NodeRef, options?: { after?: TurnRef; title?: string }): Promise<Result<NodeRef>>;\n    /**\n     * Has a fork write what it did since it left `original`, which hears it with its next message. Answers `refused` for a chat that is no\n     * fork and while it works, and counts as a message of `send`.\n     */\n    summarize(fork: NodeRef): Promise<Result<{ turn: TurnRef; original: NodeRef }>>;\n}"
+            },
+            {
+                "name": "PlanSummary",
+                "kind": "interface",
+                "doc": "A plan an agent keeps in its chat, with how far it is: `done` of the `total` steps have an outcome.",
+                "code": "export interface PlanSummary {\n    id: string;\n    title: string;\n    kind: 'steps' | 'test';\n    done: number;\n    total: number;\n    /** Epoch milliseconds. */\n    createdAt: number;\n}"
+            },
+            {
+                "name": "PlanStepState",
+                "kind": "type",
+                "doc": null,
+                "code": "export type PlanStepState = 'open' | 'active' | 'done' | 'failed' | 'skipped' | 'blocked' | 'warning' | 'info';"
+            },
+            {
+                "name": "PlanItem",
+                "kind": "interface",
+                "doc": "A step, a section around steps or a text between them.",
+                "code": "export interface PlanItem {\n    id: string;\n    type: 'step' | 'section' | 'text';\n    title: string;\n    description: string | null;\n    /** Null for a section and a text. A step with steps under it has the state those make. */\n    state: PlanStepState | null;\n    note: string | null;\n    items: PlanItem[];\n}"
+            },
+            {
+                "name": "PlanInfo",
+                "kind": "interface",
+                "doc": null,
+                "code": "export interface PlanInfo extends PlanSummary {\n    summary: string | null;\n    /** The line about its progress the agent wrote under the title. */\n    status: string | null;\n    items: PlanItem[];\n}"
+            },
+            {
+                "name": "ProjectPlans",
+                "kind": "interface",
+                "doc": "The plans of the project's chats, which only their agent and the person write. Needs `chats.read`.",
+                "code": "export interface ProjectPlans {\n    /** The plans of a chat, oldest first. */\n    list(chat: NodeRef): Promise<Result<PlanSummary[]>>;\n    /** One plan whole: the newest without `plan`, or null when the chat has none. */\n    read(chat: NodeRef, options?: { plan?: PlanRef }): Promise<Result<PlanInfo | null>>;\n}"
             },
             {
                 "name": "AgentRunOptions",
@@ -660,13 +720,13 @@
                 "name": "ProjectApi",
                 "kind": "interface",
                 "doc": "What an extension does in one project, the same on both sides. In `client/` each area is an export of its own for the project in front; in `server/`, `inProject(project)` answers them for that project. A call without its permission answers `permission-denied`, and in `client/` one with no project open answers `no-project`.",
-                "code": "export interface ProjectApi {\n    files: ProjectFiles;\n    git: ProjectGit;\n    worktrees: ProjectWorktrees;\n    canvas: ProjectCanvas;\n    views: ProjectViews;\n    drawings: ProjectDrawings;\n    diagrams: ProjectDiagrams;\n    chats: ProjectChats;\n    agents: ProjectAgents;\n    launches: ProjectLaunches;\n    routines: ProjectRoutines;\n    artifacts: ProjectArtifacts;\n    terminals: ProjectTerminals;\n    browser: ProjectBrowser;\n    devices: ProjectDevices;\n    database: ProjectDatabase;\n    language: ProjectLanguage;\n    context: ProjectContext;\n}"
+                "code": "export interface ProjectApi {\n    files: ProjectFiles;\n    git: ProjectGit;\n    worktrees: ProjectWorktrees;\n    canvas: ProjectCanvas;\n    views: ProjectViews;\n    drawings: ProjectDrawings;\n    diagrams: ProjectDiagrams;\n    chats: ProjectChats;\n    plans: ProjectPlans;\n    agents: ProjectAgents;\n    launches: ProjectLaunches;\n    routines: ProjectRoutines;\n    artifacts: ProjectArtifacts;\n    terminals: ProjectTerminals;\n    browser: ProjectBrowser;\n    devices: ProjectDevices;\n    database: ProjectDatabase;\n    language: ProjectLanguage;\n    context: ProjectContext;\n}"
             },
             {
                 "name": "ProjectEvents",
                 "kind": "interface",
                 "doc": "What happens in a project, each naming what it is about by a ref. `client/` hears the project in front. `server/` hears every project of the machine, each event with its `project`. One that needs a permission the manifest does not ask for is never heard.",
-                "code": "export interface ProjectEvents {\n    /** In `server/` this needs `context.read`. */\n    'node.added': { node: NodeInfo };\n    /** In `server/` this needs `context.read`. */\n    'node.changed': { node: NodeInfo };\n    /** In `server/` this needs `context.read`. */\n    'node.removed': { node: NodeRef };\n    /** In `server/` this needs `context.read`. */\n    'view.added': { view: ViewInfo };\n    /** Its name changed, not what is on it. In `server/` this needs `context.read`. */\n    'view.changed': { view: ViewInfo };\n    /** In `server/` this needs `context.read`. */\n    'view.removed': { view: ViewRef };\n    /** The agent in a chat or a terminal changed what it is doing. Needs `agents.status`. */\n    'agent.status': { node: NodeRef; status: AgentStatus };\n    /** A chat's turn ended, which waiting on a person does not do. Needs `chats.read`. */\n    'chat.turnFinished': { chat: NodeRef };\n    /**\n     * Something new in a chat's thread: an `item` (a message, a tool call or another part) came or changed, an item's `text`\n     * grew, the chat's `info` (its status or model) changed, or a `reset` replaced its thread. `item` is the id of the item,\n     * null for `info` and `reset`. `chats.read` with `since` reads only what came after a `seq`. Needs `chats.read`.\n     */\n    'chat.event': { chat: NodeRef; seq: number; change: 'item' | 'text' | 'info' | 'reset'; item: string | null };\n    /** A launch started, came up, is being stopped or ended. `exitCode` is null until it ended. Needs `launches.read`. */\n    'launch.status': { launch: LaunchRef; state: 'starting' | 'running' | 'stopping' | 'exited'; exitCode: number | null };\n    /** A run of a routine ended. Needs `routines.read`. */\n    'routine.finished': { routine: RoutineRef; runId: string; state: 'done' | 'failed' };\n    /** A new version landed in the project's Output, also the first of an artifact. Needs `artifacts.read`. */\n    'artifact.published': { artifact: ArtifactRef; version: ArtifactVersionRef };\n    /**\n     * The working tree or the state of the project folder's repository changed. `paths` are relative to the project folder, null when\n     * the machine could not name them all or git's own state moved. Only while the project is open. Needs `git.read`.\n     */\n    'git.changed': { paths: string[] | null };\n    /** In `client/` the window went to this project; in `server/` its first client opened it, and this needs `projects.read`. */\n    'project.opened': { project: ProjectInfo };\n    /** In `client/` the window left this project; in `server/` its last client closed it, and this needs `projects.read`. */\n    'project.closed': { project: ProjectRef };\n}"
+                "code": "export interface ProjectEvents {\n    /** In `server/` this needs `context.read`. */\n    'node.added': { node: NodeInfo };\n    /** In `server/` this needs `context.read`. */\n    'node.changed': { node: NodeInfo };\n    /** In `server/` this needs `context.read`. */\n    'node.removed': { node: NodeRef };\n    /** In `server/` this needs `context.read`. */\n    'view.added': { view: ViewInfo };\n    /** Its name changed, not what is on it. In `server/` this needs `context.read`. */\n    'view.changed': { view: ViewInfo };\n    /** In `server/` this needs `context.read`. */\n    'view.removed': { view: ViewRef };\n    /** The agent in a chat or a terminal changed what it is doing. Needs `agents.status`. */\n    'agent.status': { node: NodeRef; status: AgentStatus };\n    /**\n     * A chat's turn ended, which waiting on a person does not do. `end` is `stopped` when someone cut it short and `failed` when it\n     * ran into an error or a limit. Needs `chats.read`.\n     */\n    'chat.turnFinished': { chat: NodeRef; turn: TurnRef; end: 'done' | 'stopped' | 'failed' };\n    /**\n     * Something new in a chat's thread: an `item` (a message, a tool call or another part) came or changed, an item's `text`\n     * grew, the chat's `info` (its status or model) changed, or a `reset` replaced its thread. `item` is the id of the item,\n     * null for `info` and `reset`. `chats.read` with `since` reads only what came after a `seq`. Needs `chats.read`.\n     */\n    'chat.event': { chat: NodeRef; seq: number; change: 'item' | 'text' | 'info' | 'reset'; item: string | null };\n    /** A launch started, came up, is being stopped or ended. `exitCode` is null until it ended. Needs `launches.read`. */\n    'launch.status': { launch: LaunchRef; state: 'starting' | 'running' | 'stopping' | 'exited'; exitCode: number | null };\n    /** A run of a routine ended. Needs `routines.read`. */\n    'routine.finished': { routine: RoutineRef; runId: string; state: 'done' | 'failed' };\n    /** A new version landed in the project's Output, also the first of an artifact. Needs `artifacts.read`. */\n    'artifact.published': { artifact: ArtifactRef; version: ArtifactVersionRef };\n    /**\n     * The working tree or the state of the project folder's repository changed. `paths` are relative to the project folder, null when\n     * the machine could not name them all or git's own state moved. Only while the project is open. Needs `git.read`.\n     */\n    'git.changed': { paths: string[] | null };\n    /** In `client/` the window went to this project; in `server/` its first client opened it, and this needs `projects.read`. */\n    'project.opened': { project: ProjectInfo };\n    /** In `client/` the window left this project; in `server/` its last client closed it, and this needs `projects.read`. */\n    'project.closed': { project: ProjectRef };\n}"
             }
         ]
     },
@@ -1262,6 +1322,12 @@
                 "code": "export const chats: ProjectChats;"
             },
             {
+                "name": "plans",
+                "kind": "const",
+                "doc": null,
+                "code": "export const plans: ProjectPlans;"
+            },
+            {
                 "name": "launches",
                 "kind": "const",
                 "doc": null,
@@ -1679,7 +1745,7 @@
                 "name": "ReshapedAnswers",
                 "kind": "interface",
                 "doc": "The calls whose answer a test writes in another shape than their type.",
-                "code": "interface ReshapedAnswers {\n    /** With `{ version: true }` a plain text answer reads as version `1`. */\n    'files.readText'?(path: string, options?: { version?: boolean }): Answer<string | VersionedText>;\n    /** The bytes of the file; more than 32 MiB answers `limit`. With `{ version: true }` plain bytes read as version `1`. */\n    'files.readBytes'?(path: string, options?: { version?: boolean }): Answer<Uint8Array | VersionedBytes>;\n    /** The version it wrote; `2` without one. */\n    'files.write'?(path: string, text: string, options?: WriteOptions): Answer<string | void>;\n    /** A copy of the bytes as they were handed over, and the version it wrote; `2` without one. More than 32 MiB answers `limit` before it is asked. */\n    'files.writeBytes'?(path: string, bytes: Uint8Array, options?: WriteBytesOptions): Answer<string | void>;\n    /** `signal` aborts once the extension lets go of the call, as the CLI on the machine stops then. */\n    'agents.run'?(prompt: string, options: AgentRunOptions & { signal: AbortSignal }): Answer<{ text: string }>;\n    'canvas.ownNodes'?(options?: { type?: string }): Answer<ExtensionNode[]>;\n    'canvas.createNode'?(type: string, options?: NodePlace & { data?: Json; dataVersion?: number; title?: string }): Answer<NodeRef>;\n    'canvas.update'?(node: NodeRef, patch: NodePatch): Answer<void>;\n}"
+                "code": "interface ReshapedAnswers {\n    /** With `{ version: true }` a plain text answer reads as version `1`. */\n    'files.readText'?(path: string, options?: { version?: boolean }): Answer<string | VersionedText>;\n    /** The bytes of the file; more than 32 MiB answers `limit`. With `{ version: true }` plain bytes read as version `1`. */\n    'files.readBytes'?(path: string, options?: { version?: boolean }): Answer<Uint8Array | VersionedBytes>;\n    /** The version it wrote; `2` without one. */\n    'files.write'?(path: string, text: string, options?: WriteOptions): Answer<string | void>;\n    /** A copy of the bytes as they were handed over, and the version it wrote; `2` without one. More than 32 MiB answers `limit` before it is asked. */\n    'files.writeBytes'?(path: string, bytes: Uint8Array, options?: WriteBytesOptions): Answer<string | void>;\n    /** `signal` aborts once the extension lets go of the call, as the CLI on the machine stops then. */\n    'agents.run'?(prompt: string, options: AgentRunOptions & { signal: AbortSignal }): Answer<{ text: string }>;\n    /** The turn the message starts; one of its own that starts at once without one. */\n    'chats.send'?(chat: NodeRef, text: string): Answer<{ turn: TurnRef; queued: boolean } | void>;\n    'canvas.ownNodes'?(options?: { type?: string }): Answer<ExtensionNode[]>;\n    'canvas.createNode'?(type: string, options?: NodePlace & { data?: Json; dataVersion?: number; title?: string }): Answer<NodeRef>;\n    'canvas.update'?(node: NodeRef, patch: NodePatch): Answer<void>;\n}"
             },
             {
                 "name": "PlainAnswers",

@@ -77,6 +77,16 @@ export const EXTENSION_PROJECT_CALLS: Readonly<Record<ExtensionProjectCall, stri
     'chats.read': 'chats.read',
     'chats.send': 'chats.send',
     'chats.inspect': 'chats.read',
+    'chats.search': 'chats.read',
+    'chats.turnDiff': 'chats.read',
+    'chats.stop': 'chats.control',
+    'chats.unqueue': 'chats.control',
+    'chats.configure': 'chats.control',
+    'chats.compact': 'chats.control',
+    'chats.fork': 'chats.control',
+    'chats.summarize': 'chats.control',
+    'plans.list': 'chats.read',
+    'plans.read': 'chats.read',
     'agents.run': 'agents.run',
     'agents.start': 'agents.start',
     'launches.list': 'launches.read',
@@ -193,6 +203,7 @@ export function isExtensionProjectEvent(name: string): name is ExtensionProjectE
 
 /* The events only the machine knows the moment of, which a client follows over `extension.watch`. */
 export const EXTENSION_MACHINE_EVENTS = [
+    'chat.turnFinished',
     'chat.event',
     'launch.status',
     'routine.finished',

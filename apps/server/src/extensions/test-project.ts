@@ -80,6 +80,8 @@ export interface HostChat {
     text: string;
     provider: string;
     status: PublicClient.AgentStatus;
+    /* Set for one `agents.start` started, the only kind `chats.stop` stops. */
+    started?: boolean;
 }
 
 /*
@@ -157,6 +159,8 @@ export abstract class TestProject {
     readonly views: PublicClient.ViewInfo[];
     readonly nodes = new Map<string, HostNode>();
     readonly chats = new Map<string, HostChat>();
+    // The turns of the messages `chats.send` sent, the only ones `chats.unqueue` takes back.
+    readonly sentTurns: { id: string }[] = [];
     readonly edges: { from: string; to: string }[] = [];
     // The loose texts of the canvases, by their id.
     readonly texts = new Map<string, PublicClient.CanvasText>();

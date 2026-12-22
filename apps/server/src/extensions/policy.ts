@@ -150,6 +150,43 @@ export class SendLimit {
     }
 }
 
+// Far more than wait in the queues of a machine, so what falls off started long ago.
+const MAX_SENT_TURNS = 1000;
+
+/* Which messages an extension sent, by the turn each starts. In memory, so none is its own after the machine starts again. */
+export class SentTurns {
+    private readonly turns = new Set<string>();
+
+    of(id: string): { add(chatId: string, turnId: string): void; has(chatId: string, turnId: string): boolean } {
+        const keyOf = (chatId: string, turnId: string): string => JSON.stringify([id, chatId, turnId]);
+
+        return {
+            add: (chatId, turnId) => {
+                this.turns.add(keyOf(chatId, turnId));
+
+                if (this.turns.size > MAX_SENT_TURNS) {
+                    this.turns.delete(this.turns.values().next().value!);
+                }
+            },
+            has: (chatId, turnId) => this.turns.has(keyOf(chatId, turnId))
+        };
+    }
+}
+
+/* Why an extension may not end the turn of a chat: anyone else started that chat, so its turn is theirs. */
+export function chatStopRefusal(id: string, chatId: string, startedBy: string | null): Refusal | null {
+    return startedBy === id ? null : { code: 'refused', message: `${id} did not start the chat ${chatId}, so it cannot stop its turn` };
+}
+
+export function chatUnqueueRefusal(id: string, chatId: string, sent: boolean): Refusal | null {
+    return sent ? null : { code: 'refused', message: `${id} did not send that message to ${chatId}, so it cannot take it back` };
+}
+
+/* Why nothing about a chat changes now: a turn runs in it, which only a person cuts into. */
+export function chatWorkingRefusal(chatId: string, working: boolean): Refusal | null {
+    return working ? { code: 'refused', message: `The chat ${chatId} is working; try again once its turn ended` } : null;
+}
+
 export const SCHEDULE_NEEDS_CLOCK = 'schedule needs the permission clock in manifest.json';
 
 const UNITS: Readonly<Record<string, number>> = { s: 1000, m: 60_000, h: 3_600_000 };

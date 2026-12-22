@@ -1,5 +1,6 @@
 import { DrawingEditSchema } from '@adecore/drawing';
 import { z } from 'zod';
+import { CHAT_SEARCH_MAX_HITS } from './chat-search.ts';
 import { DiagramEdgeSchema, DiagramGroupSchema, DiagramMetaSchema, DiagramNodeSchema } from './diagram-host.ts';
 import { EXTENSION_ACTION_INPUTS } from './extension-actions.ts';
 import {
@@ -167,6 +168,26 @@ const INPUTS: Readonly<Record<Exclude<ExtensionServerProjectCall, ExtensionActio
     'chats.list': z.tuple([]),
     'chats.read': z.tuple([RefSchema, z.object({ since: z.number().int().nonnegative().optional() }).optional()]),
     'chats.send': z.tuple([RefSchema, z.string().min(1)]),
+    // As long as `chat.search` takes a query, and as many hits as it gives.
+    'chats.search': z.tuple([
+        z.string().trim().min(1).max(256),
+        z.object({ limit: z.number().int().positive().max(CHAT_SEARCH_MAX_HITS).optional() }).optional()
+    ]),
+    'chats.turnDiff': z.tuple([RefSchema, RefSchema]),
+    'chats.stop': z.tuple([RefSchema]),
+    'chats.unqueue': z.tuple([RefSchema, RefSchema]),
+    // Strict, so a permission mode or an account an author hopes to set here is told rather than dropped.
+    'chats.configure': z.tuple([
+        RefSchema,
+        z
+            .strictObject({ model: z.string().trim().min(1).max(200).optional(), effort: z.string().trim().min(1).max(64).optional() })
+            .refine(({ model, effort }) => model !== undefined || effort !== undefined, 'name a model, an effort or both')
+    ]),
+    'chats.compact': z.tuple([RefSchema]),
+    'chats.fork': z.tuple([RefSchema, z.object({ after: RefSchema.optional(), title: viewName.optional() }).optional()]),
+    'chats.summarize': z.tuple([RefSchema]),
+    'plans.list': z.tuple([RefSchema]),
+    'plans.read': z.tuple([RefSchema, z.object({ plan: RefSchema.optional() }).optional()]),
     'agents.run': z.tuple([z.string().min(1), runOptions.optional()]),
     'agents.start': z.tuple([
         z

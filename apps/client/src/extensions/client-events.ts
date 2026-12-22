@@ -104,16 +104,8 @@ function start(): void {
                 continue;
             }
 
-            const before = previous.statusByKey[key]?.info;
-            const { id } = splitKey(key);
-
-            if (row.info.status !== before?.status) {
-                emit('agent.status', { node: { id }, status: extensionChatOf(row.info).status });
-            }
-
-            // The turn in flight ended, which waiting on a person does not do: it keeps its turn until it goes on.
-            if (before !== undefined && before.activeTurnId !== null && row.info.activeTurnId !== before.activeTurnId) {
-                emit('chat.turnFinished', { chat: { id } });
+            if (row.info.status !== previous.statusByKey[key]?.info.status) {
+                emit('agent.status', { node: { id: splitKey(key).id }, status: extensionChatOf(row.info).status });
             }
         }
     });

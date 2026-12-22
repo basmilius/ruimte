@@ -10,7 +10,7 @@ import { NODE_ACCENT_COLORS } from '@ruimte/contracts/node-accents';
 import { act } from 'react';
 import type * as Client from '../../../../packages/extension/client';
 import type * as Ui from '../../../../packages/extension/ui';
-import type { ActionAnswers, OpenProjectWorld } from './project';
+import { HOLDS, type ActionAnswers, type OpenProjectWorld } from './project';
 
 type Result<Value> = Client.Result<Value>;
 
@@ -235,7 +235,7 @@ export function clientProjectWorld(open: OpenClientWorld): OpenProjectWorld {
             actions,
             ...(files === undefined ? {} : { files }),
             ...(changed === undefined ? {} : { changed }),
-            nodes: [{ id: CHAT.id, kind: 'chat', title: 'Chat', text: 'The thread', agent: { provider: 'claude', doing: 'turn' } }]
+            nodes: [{ id: CHAT.id, kind: 'chat', title: 'Chat', text: 'The thread' }]
         });
         const heard: { name: string; payload: object }[] = [];
 
@@ -1065,24 +1065,19 @@ export function clientContract(open: OpenClientWorld): void {
             }
         });
 
-        test('hears agent.status only with agents.status and chat.turnFinished only with chats.read, and a module without them still loads', async () => {
+        test('hears agent.status only with agents.status, and a module without it still loads', async () => {
             const seed: WorldSeed = { nodes: [{ id: 'chat-1', kind: 'chat', title: 'Chat', text: '', agent: { provider: 'codex', doing: 'turn' } }] };
 
             for (const [permissions, heard] of [
                 [{}, []],
-                [{ 'agents.status': 'Shows' }, ['agent.status chat-1 idle']],
-                [{ 'chats.read': 'Reads' }, ['chat.turnFinished chat-1']],
-                [{ 'agents.status': 'Shows', 'chats.read': 'Reads' }, ['agent.status chat-1 idle', 'chat.turnFinished chat-1']]
+                [{ 'agents.status': 'Shows' }, ['chat-1 idle']]
             ] as const) {
                 const world = await open(permissions, seed);
                 const told: string[] = [];
-                const stops = [
-                    world.api.onEvent('agent.status', ({ node, status }) => void told.push(`agent.status ${node.id} ${status}`)),
-                    world.api.onEvent('chat.turnFinished', ({ chat }) => void told.push(`chat.turnFinished ${chat.id}`))
-                ];
+                const stop = world.api.onEvent('agent.status', ({ node, status }) => void told.push(`${node.id} ${status}`));
 
                 await world.finishTurn('chat-1');
-                stops.forEach((stop) => stop());
+                stop();
 
                 expect({ permissions, told }).toEqual({ permissions, told: [...heard] });
             }
@@ -2333,7 +2328,7 @@ export function clientContract(open: OpenClientWorld): void {
 
             expect(await world.api.agents.run('Hi')).toStrictEqual({ ok: true, value: { text: 'Hello there' } });
             expect(summaries(listed)).toEqual(['chat-1 claude none']);
-            expect(await world.api.chats.send({ id: 'chat-1' }, 'Go on')).toStrictEqual({ ok: true, value: undefined });
+            expect(await world.api.chats.send({ id: 'chat-1' }, 'Go on')).toStrictEqual({ ok: true, value: HOLDS.sent });
             expect(world.sent()).toEqual([{ chat: 'chat-1', text: 'Go on' }]);
 
             // What its agent is doing comes only with `agents.status`, as the agent of a node.

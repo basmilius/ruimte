@@ -50,7 +50,9 @@ defineAction({
     title: 'Ask for a test plan',
     icon: 'list-checks',
     slots: { emptyThread: true },
-    run: async ({ chat }) => unwrap(await chats.send(chat, TEST_PLAN))
+    run: async ({ chat }) => {
+        unwrap(await chats.send(chat, TEST_PLAN));
+    }
 });
 
 defineAction({

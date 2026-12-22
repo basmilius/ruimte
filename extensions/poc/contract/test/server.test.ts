@@ -1,5 +1,5 @@
 import { createTestServer } from '@ruimte/extension/testing';
-import { answersOf, HOLDS, projectContract, repositoryAnswers } from '../contract/project';
+import { answersOf, chatAnswers, HOLDS, projectContract, repositoryAnswers } from '../contract/project';
 import { serverContract, serverProjectWorld, type OpenServerWorld } from '../contract/server';
 import type { ContractServer } from '../server';
 
@@ -24,8 +24,7 @@ const openWorld: OpenServerWorld = async (permissions, { provenance, actions = {
             ...repositoryAnswers(changed),
             'database.connections': () => HOLDS.connections,
             'database.query': () => HOLDS.rows,
-            'agents.start': () => ({ id: 'chat-1' }),
-            'chats.send': () => undefined,
+            ...chatAnswers(),
             'agents.run': (prompt) => ({ text: `Answer to ${prompt}` }),
             'chats.list': () => [{ id: 'chat-1', provider: 'claude', status: 'idle', model: null, cwd: '/work' }],
             'chats.read': (_chat, { since } = {}) =>

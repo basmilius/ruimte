@@ -34,7 +34,7 @@ import { projectLinks } from '../projects/project-file-test-helpers.ts';
 import { ProjectStore } from '../projects/project-store.ts';
 import { bootTestDaemon, type TestDaemon } from '../testing/test-daemon.ts';
 import { ExtensionAgentProviders } from './agent-providers.ts';
-import type { ExtensionActionsPort, ProjectCallMachine } from './calls/call.ts';
+import type { ExtensionActionsPort, ExtensionChatsPort, ProjectCallMachine } from './calls/call.ts';
 import { extensionChatStarter } from './extension-chat.ts';
 import { ExtensionHost } from './extension-host.ts';
 import { extensionNodes } from './extension-nodes.ts';
@@ -317,6 +317,53 @@ function scriptedActions(scripted: ActionAnswers): ExtensionActionsPort {
     };
 }
 
+/* The chats of `HOLDS` as the machine's own chats, plans and search answer them. */
+const heldChats: Omit<ExtensionChatsPort, 'list' | 'read' | 'start' | 'run' | 'state'> = {
+    send: async () => ({ turnId: HOLDS.sent.turn.id, queued: HOLDS.sent.queued }),
+    stop: () => undefined,
+    unqueue: () => true,
+    configure: () => undefined,
+    compact: () => undefined,
+    fork: async () => ({ nodeId: HOLDS.fork.id }),
+    summarize: async () => ({ turnId: HOLDS.summarized.turn.id }),
+    turnDiff: async () => ({
+        ...HOLDS.turnDiff,
+        files: [
+            ...HOLDS.turnDiff.files.map(({ change: _change, ...file }) => ({ ...file, kind: 'update' as const })),
+            // Ruimte's own folder, which an extension never reads.
+            { path: '.ruimte/project.json', kind: 'update' as const, added: 1, deleted: 0, diff: '+{}\n' }
+        ]
+    }),
+    search: async () => ({
+        hits: HOLDS.found.matches.map(({ chat, item, author, snippet, start, length, at }) => ({
+            chatId: chat.id,
+            itemId: item,
+            author,
+            snippet,
+            matchStart: start,
+            matchLength: length,
+            createdAt: at
+        })),
+        chats: HOLDS.found.matches.map(({ chat, title }) => ({ chatId: chat.id, title })),
+        searched: 2,
+        failed: HOLDS.found.unread.map(({ id }) => ({ chatId: id, title: 'Gone', reason: 'Not readable' })),
+        truncated: HOLDS.found.truncated,
+        cancelled: false
+    }),
+    plans: async () => [
+        {
+            id: HOLDS.plan.id,
+            rev: 1,
+            createdAt: new Date(HOLDS.plan.createdAt).toISOString(),
+            meta: { title: HOLDS.plan.title, kind: 'steps', status: HOLDS.plan.status, checks: 'agent' },
+            items: [
+                { type: 'step', id: 'step-1', title: 'Read', state: 'done', note: 'Read it' },
+                { type: 'step', id: 'step-2', title: 'Write' }
+            ]
+        }
+    ]
+};
+
 /*
  * The machine's own host with `poc.contract` under these permissions, in a process of its own: packed and installed,
  * or linked as `ruimte extension dev` links it when its manifest uses a proposed part, which an install refuses.
@@ -376,6 +423,15 @@ const openWorld: OpenServerWorld = async (permissions, { provenance, actions: sc
         providers: { add: (provider) => void offered.set(provider.kind, provider), remove: (kind) => void offered.delete(kind), invalidate: () => undefined }
     });
     const actions = scriptedActions(scripted);
+    // A chat an extension started works from then on, and `chat-1` waits idle.
+    const startedChats = new Map<string, string>();
+    const startChat = extensionChatStarter({
+        host: daemon.host,
+        actions: serverActions,
+        folderOf: (id) => projects.index.folderOf(id),
+        projectOfFolder: (place) => projects.index.projectOfFolder(place),
+        markDrawn: (id, viewId, extensionId) => markDrawnChat(projects, id, viewId, extensionId)
+    });
     const machine: ProjectCallMachine = {
         projects: () => ({
             folderOf: (id) => projects.index.folderOf(id),
@@ -395,15 +451,16 @@ const openWorld: OpenServerWorld = async (permissions, { provenance, actions: sc
             list: async () => [{ id: 'chat-1', provider: 'claude', status: 'idle', model: null, cwd: '/work' }],
             read: async (_chat, since) =>
                 since === undefined ? { text: 'The thread', seq: 4, whole: true } : { text: `After ${since}`, seq: 4, whole: false },
-            send: async () => undefined,
-            start: extensionChatStarter({
-                host: daemon.host,
-                actions: serverActions,
-                folderOf: (id) => projects.index.folderOf(id),
-                projectOfFolder: (place) => projects.index.projectOfFolder(place),
-                markDrawn: (id, viewId, extensionId) => markDrawnChat(projects, id, viewId, extensionId)
-            }),
-            run: async (_folder, { prompt }) => ({ text: `Answer to ${prompt}` })
+            start: async (...args) => {
+                const started = await startChat(...args);
+
+                startedChats.set(started.nodeId, args[0]);
+
+                return started;
+            },
+            run: async (_folder, { prompt }) => ({ text: `Answer to ${prompt}` }),
+            ...heldChats,
+            state: async (chatId) => ({ working: startedChats.has(chatId), startedBy: startedChats.get(chatId) ?? null, forkOf: 'chat-0' })
         }),
         terminals: () => ({
             open: openTerminal,

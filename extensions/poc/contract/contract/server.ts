@@ -13,7 +13,7 @@ import { EXTENSION_PROJECT_EVENTS, extensionProjectCalls, type ExtensionProjectE
 import { projectSettingKey } from '@ruimte/contracts/extension-providers';
 import type * as Server from '../../../../packages/extension/server';
 import { carried, uncarried } from '../server/carry';
-import type { ActionAnswers, OpenProjectWorld } from './project';
+import { HOLDS, type ActionAnswers, type OpenProjectWorld } from './project';
 
 export const ID = 'poc.contract';
 
@@ -267,7 +267,16 @@ export function serverContract(open: OpenServerWorld): void {
             await expect(hidden.tool('echo', { text: 'Hi' }, 'chat-9')).rejects.toThrow(`No tool ${ID}/echo. tool_list says what there is`);
         });
 
-        test('sends a chat at most 20 messages an hour, each with value undefined', async () => {
+        test('answers a call that answers nothing with value undefined', async () => {
+            const world = await open({ 'chats.control': 'Compacts' });
+
+            expect(await world.call('compacts', world.project, 'chat-1')).toEqual({
+                ok: true,
+                value: { ok: true, keys: ['ok', 'value'], value: 'undefined' }
+            });
+        });
+
+        test('sends a chat at most 20 messages an hour, each with the turn it starts', async () => {
             const world = await open(SENDS);
             const sent: Server.Result<unknown>[] = [];
 
@@ -275,7 +284,7 @@ export function serverContract(open: OpenServerWorld): void {
                 sent.push(await world.call('send', world.project, 'chat-1'));
             }
 
-            expect(sent.slice(0, 20)).toEqual(Array.from({ length: 20 }, () => ({ ok: true, value: { ok: true, keys: ['ok', 'value'], value: 'undefined' } })));
+            expect(sent.slice(0, 20)).toEqual(Array.from({ length: 20 }, () => ({ ok: true, value: { ok: true, value: HOLDS.sent } })));
             expect(sent[20]).toEqual({
                 ok: true,
                 value: { ok: false, error: { code: 'limit', message: `${ID} sent chat-1 20 messages this hour and has to wait` } }

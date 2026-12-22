@@ -20,6 +20,7 @@ import type {
     ProjectInfo,
     ProjectLanguage,
     ProjectLaunches,
+    ProjectPlans,
     ProjectRoutines,
     ProjectTerminals,
     ProjectViews,
@@ -828,6 +829,7 @@ export const files: ProjectFiles & {
 export const git: ProjectGit;
 export const worktrees: ProjectWorktrees;
 export const chats: ProjectChats;
+export const plans: ProjectPlans;
 export const launches: ProjectLaunches;
 export const routines: ProjectRoutines;
 export const artifacts: ProjectArtifacts;

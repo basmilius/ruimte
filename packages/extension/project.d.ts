@@ -80,6 +80,16 @@ export interface ArtifactVersionRef {
     id: string;
 }
 
+/** One turn of a chat, by the id `chats.send` answers and `chat.turnFinished` names. */
+export interface TurnRef {
+    id: string;
+}
+
+/** A plan of a chat, by the id `plans.list` answers. */
+export interface PlanRef {
+    id: string;
+}
+
 /** A database connection of the project, by the id `database.connections` answers. */
 export interface DatabaseConnectionRef {
     id: string;
@@ -525,14 +535,117 @@ export interface ChatState {
     background: number;
 }
 
-/** The chats of the project, on a canvas or as views of their own. `list`, `read` and `inspect` need `chats.read`, `send` needs `chats.send`. */
+/** A message of a chat that holds what `chats.search` looked for. `start` and `length` say where in `snippet`. */
+export interface ChatMatch {
+    chat: NodeRef;
+    title: string;
+    /** The id of the item in the thread, as `chat.event` names it. */
+    item: string;
+    author: 'person' | 'agent';
+    snippet: string;
+    start: number;
+    length: number;
+    /** Epoch milliseconds. */
+    at: number;
+}
+
+export interface FoundMessages {
+    matches: ChatMatch[];
+    /** There were more than `limit`, or more than 20 in one chat. */
+    truncated: boolean;
+    /** The chats that could not be read, so what they hold is missing here. */
+    unread: NodeRef[];
+}
+
+/** What the files of a chat's folder became during a turn, against how they were when it started. `diff` is empty for a binary or very large file. */
+export interface TurnDiff {
+    files: { path: string; change: 'added' | 'changed' | 'deleted'; added: number; deleted: number; diff: string }[];
+    truncated: boolean;
+}
+
+/**
+ * The chats of the project, on a canvas or as views of their own. `list`, `read`, `inspect`, `search` and `turnDiff` need
+ * `chats.read`, `send` needs `chats.send`, and the rest `chats.control`. None of them changes what a chat may do without asking,
+ * answers its approvals or questions, or cuts into its turn, except that `stop` ends a turn of a chat this extension started.
+ */
 export interface ProjectChats {
     list(): Promise<Result<ChatSummary[]>>;
     /** The thread as text, as an agent reads it. With `since`, the `seq` of an earlier answer or of a `chat.event`, only what changed after it. */
     read(chat: NodeRef, options?: { since?: number }): Promise<Result<ChatThread>>;
-    /** Wakes the chat. From `server/` at most 20 messages per chat per hour, past which it answers `limit`. */
-    send(chat: NodeRef, text: string): Promise<Result<void>>;
+    /**
+     * Wakes the chat, and answers the turn the message starts, which `chat.turnFinished` names once it ends. `queued` says that it
+     * waits for the turn before it. From `server/` at most 20 messages per chat per hour, past which it answers `limit`.
+     */
+    send(chat: NodeRef, text: string): Promise<Result<{ turn: TurnRef; queued: boolean }>>;
     inspect(chat: NodeRef): Promise<Result<ChatState>>;
+    /** The messages of the person and the agents that hold `query`, over every chat of the project. At most `limit`, 200 without one. */
+    search(query: string, options?: { limit?: number }): Promise<Result<FoundMessages>>;
+    /** What a turn changed. Null for a turn without a record of that, such as one outside a git repository. */
+    turnDiff(chat: NodeRef, turn: TurnRef): Promise<Result<TurnDiff | null>>;
+    /**
+     * Ends the turn of a chat this extension started with `agents.start`, and answers `refused` for any other. False when the chat
+     * was in no turn. What waits in its queue goes on after it.
+     */
+    stop(chat: NodeRef): Promise<Result<boolean>>;
+    /**
+     * Takes back a message that still waits for the turn before it, by the turn `send` answered. False once that turn started.
+     * Answers `refused` for a message this extension did not send, or sent before the machine last started.
+     */
+    unqueue(chat: NodeRef, turn: TurnRef): Promise<Result<boolean>>;
+    /** The model and the reasoning effort of its next turns, both as the chat's CLI names them. Answers `refused` while the chat works. */
+    configure(chat: NodeRef, settings: { model?: string; effort?: string }): Promise<Result<void>>;
+    /** Has the agent sum up its conversation to make room, as `/compact` does. Answers `refused` while the chat works, and counts as a message of `send`. */
+    compact(chat: NodeRef): Promise<Result<void>>;
+    /**
+     * A copy of the chat beside it that goes on from its last finished turn, or from the turn in `after`, in the same folder and under
+     * the same mode. It is the person's: `stop` answers `refused` for it.
+     */
+    fork(chat: NodeRef, options?: { after?: TurnRef; title?: string }): Promise<Result<NodeRef>>;
+    /**
+     * Has a fork write what it did since it left `original`, which hears it with its next message. Answers `refused` for a chat that is no
+     * fork and while it works, and counts as a message of `send`.
+     */
+    summarize(fork: NodeRef): Promise<Result<{ turn: TurnRef; original: NodeRef }>>;
+}
+
+/** A plan an agent keeps in its chat, with how far it is: `done` of the `total` steps have an outcome. */
+export interface PlanSummary {
+    id: string;
+    title: string;
+    kind: 'steps' | 'test';
+    done: number;
+    total: number;
+    /** Epoch milliseconds. */
+    createdAt: number;
+}
+
+export type PlanStepState = 'open' | 'active' | 'done' | 'failed' | 'skipped' | 'blocked' | 'warning' | 'info';
+
+/** A step, a section around steps or a text between them. */
+export interface PlanItem {
+    id: string;
+    type: 'step' | 'section' | 'text';
+    title: string;
+    description: string | null;
+    /** Null for a section and a text. A step with steps under it has the state those make. */
+    state: PlanStepState | null;
+    note: string | null;
+    items: PlanItem[];
+}
+
+export interface PlanInfo extends PlanSummary {
+    summary: string | null;
+    /** The line about its progress the agent wrote under the title. */
+    status: string | null;
+    items: PlanItem[];
+}
+
+/** The plans of the project's chats, which only their agent and the person write. Needs `chats.read`. */
+export interface ProjectPlans {
+    /** The plans of a chat, oldest first. */
+    list(chat: NodeRef): Promise<Result<PlanSummary[]>>;
+    /** One plan whole: the newest without `plan`, or null when the chat has none. */
+    read(chat: NodeRef, options?: { plan?: PlanRef }): Promise<Result<PlanInfo | null>>;
 }
 
 /** What `agents.run` and `agents.stream` of `client/` take beside the prompt. */
@@ -1241,6 +1354,7 @@ export interface ProjectApi {
     drawings: ProjectDrawings;
     diagrams: ProjectDiagrams;
     chats: ProjectChats;
+    plans: ProjectPlans;
     agents: ProjectAgents;
     launches: ProjectLaunches;
     routines: ProjectRoutines;
@@ -1272,8 +1386,11 @@ export interface ProjectEvents {
     'view.removed': { view: ViewRef };
     /** The agent in a chat or a terminal changed what it is doing. Needs `agents.status`. */
     'agent.status': { node: NodeRef; status: AgentStatus };
-    /** A chat's turn ended, which waiting on a person does not do. Needs `chats.read`. */
-    'chat.turnFinished': { chat: NodeRef };
+    /**
+     * A chat's turn ended, which waiting on a person does not do. `end` is `stopped` when someone cut it short and `failed` when it
+     * ran into an error or a limit. Needs `chats.read`.
+     */
+    'chat.turnFinished': { chat: NodeRef; turn: TurnRef; end: 'done' | 'stopped' | 'failed' };
     /**
      * Something new in a chat's thread: an `item` (a message, a tool call or another part) came or changed, an item's `text`
      * grew, the chat's `info` (its status or model) changed, or a `reset` replaced its thread. `item` is the id of the item,

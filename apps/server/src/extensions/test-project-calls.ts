@@ -26,7 +26,7 @@ import { isProjectIconName } from '@ruimte/contracts/project-icons';
 import type * as Project from '../../../../packages/extension/project';
 import type { ProjectCallHandlers } from './calls/call.ts';
 import { newViewName } from './calls/view-name.ts';
-import { terminalProfileRefusal, terminalWriteRefusal } from './policy.ts';
+import { chatStopRefusal, chatUnqueueRefusal, chatWorkingRefusal, terminalProfileRefusal, terminalWriteRefusal, type Refusal } from './policy.ts';
 import { errorText, Refused, wire, type HostNode, type TestDrawing, type TestProject } from './test-project.ts';
 
 type Handled = Exclude<keyof ProjectCallHandlers, `problems.${string}` | 'files.watch'>;
@@ -283,6 +283,26 @@ function threadText(project: TestProject, id: string, kind: 'terminal' | 'chat')
     }
 
     return node.text;
+}
+
+function assertAllowed(refused: Refusal | null): void {
+    if (refused !== null) {
+        throw new Refused(refused.code, refused.message);
+    }
+}
+
+function chatWorks(project: TestProject, id: string): boolean {
+    return (project.chats.get(id)?.status ?? project.nodes.get(id)?.agent?.status) === 'running';
+}
+
+function assertIdle(project: TestProject, { id }: { id: string }): void {
+    assertAllowed(chatWorkingRefusal(id, chatWorks(project, id)));
+}
+
+/* A turn the extension has the agent take, which counts as a message of its own. */
+function holdSummary(project: TestProject, chat: { id: string }): void {
+    assertIdle(project, chat);
+    project.countSend(chat.id);
 }
 
 /* A node as `canvas.ownNodes` answers it: none for one that is not the extension's. */
@@ -734,7 +754,42 @@ const CALLS: TestCalls = {
     },
     // A test keeps no seq of a chat, so it reads the whole thread, as a machine does for a `since` it cannot answer.
     'chats.read': { answer: (project, chat) => ({ text: threadText(project, chat.id, 'chat'), seq: 0, whole: true }) },
-    'chats.send': { held: (project, chat) => project.countSend(chat.id), shaped: () => undefined },
+    'chats.send': {
+        held: (project, chat) => project.countSend(chat.id),
+        shaped(project, answer) {
+            const sent = (answer as { turn: Project.TurnRef; queued: boolean } | undefined) ?? {
+                turn: { id: `turn-${project.sentTurns.length + 1}` },
+                queued: false
+            };
+
+            project.sentTurns.push(sent.turn);
+
+            return sent;
+        }
+    },
+    'chats.stop': {
+        held: (project, { id }) => assertAllowed(chatStopRefusal(project.id, id, project.chats.get(id)?.started === true ? project.id : null)),
+        answer(project, { id }) {
+            const working = chatWorks(project, id);
+
+            project.chats.get(id)!.status = 'idle';
+
+            return working;
+        }
+    },
+    'chats.unqueue': {
+        held: (project, chat, turn) =>
+            assertAllowed(
+                chatUnqueueRefusal(
+                    project.id,
+                    chat.id,
+                    project.sentTurns.some((sent) => sent.id === turn.id)
+                )
+            )
+    },
+    'chats.configure': { held: assertIdle },
+    'chats.compact': { held: holdSummary },
+    'chats.summarize': { held: holdSummary },
     'agents.start': {
         answer(project, options = {}) {
             const { folder, hidden = false, provider = 'claude', title = 'Chat' } = options;
@@ -747,12 +802,16 @@ const CALLS: TestCalls = {
             const place = folder !== undefined || hidden ? null : project.agentPlace(options);
 
             if (place === null) {
-                return project.addChatView(title, provider, hidden);
+                const view = project.addChatView(title, provider, hidden);
+
+                project.chats.get(view.id)!.started = true;
+
+                return view;
             }
 
             const created = project.addNode('chat', place, { title, agent: { provider, status: 'running' } });
 
-            project.chats.set(created.id, { id: created.id, title, text: '', provider, status: 'running' });
+            project.chats.set(created.id, { id: created.id, title, text: '', provider, status: 'running', started: true });
 
             return created;
         }

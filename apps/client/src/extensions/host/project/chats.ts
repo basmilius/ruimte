@@ -1,9 +1,12 @@
 import { extensionChatFor, extensionChatOf } from '@ruimte/contracts';
-import type { ProjectCallHost, WindowCalls } from '@/extensions/host/project/calls';
+import { callMachine, type ProjectCallHost, type WindowCalls } from '@/extensions/host/project/calls';
 import { callScope, currentProjectId } from '@/extensions/host/project/scope';
 import { readChatThread } from '@/extensions/host/project/threads';
+import { Refused } from '@/extensions/host/refused';
 import { useDocument } from '@/state/document';
 import { nodeRefsOfView } from '@/state/view-nodes';
+import { machineAnswers } from '@/transport/features';
+import type { TurnRef } from '../../../../../../packages/extension/project';
 
 export function chatsCalls({ id, may }: ProjectCallHost): WindowCalls<'chats'> {
     return {
@@ -24,7 +27,21 @@ export function chatsCalls({ id, may }: ProjectCallHost): WindowCalls<'chats'> {
         },
         'chats.send': async (chat, text) => {
             currentProjectId();
-            await callScope().link.request('chat.send', { chatId: chat.id, text });
+
+            const { link } = callScope();
+
+            // Through the machine's own handler, which keeps that this extension sent it, so `chats.unqueue` knows it again.
+            if (machineAnswers(link.connection, 'extension.projectCall')) {
+                return (await callMachine(id, 'chats.send', [chat, text])) as { turn: TurnRef; queued: boolean };
+            }
+
+            const { turnId, queued } = await link.request('chat.send', { chatId: chat.id, text });
+
+            if (turnId === undefined) {
+                throw new Refused('unavailable', 'The message was sent, but this machine is too old to name its turn');
+            }
+
+            return { turn: { id: turnId }, queued };
         }
     };
 }

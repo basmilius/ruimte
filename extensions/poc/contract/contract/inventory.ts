@@ -37,7 +37,7 @@ const IN_FRONT = 'says nothing when it opens the view in front, and shows no fai
 const HEARS = 'hears a machine event only with its permission, and says why not in the log';
 const DEAF = 'hears no more of an event once it stops following it';
 const LOADS = 'answers what its module awaits as it loads, and keeps what it stored then';
-const SENDS = 'sends a chat at most 20 messages an hour, each with value undefined';
+const SENDS = 'sends a chat at most 20 messages an hour, each with the turn it starts';
 const NOT_ASKED = 'refuses what the manifest does not ask for, in the words of the machine';
 const CHAT = 'starts a chat a person sees with agents.start, and none without it';
 const TOOL = 'answers an agent through its tool with tools.provide, and has no tool without it';
@@ -83,7 +83,7 @@ const THROUGH_MACHINE = 'asks an agent once, lists the chats of the machine and 
 const SURFACE = 'reads the machine, the theme, the nodes, a chat and its words in a surface, and hears an event there and what server/ says';
 const AGENTS_AND_LIMITS = 'reads the agents of the canvas in front and the plan windows of the machine with their permission';
 const HOOK_REFUSED = 'fails a surface that calls a hook without its permission, in the words of Ruimte';
-const FOLLOWS_AGENTS = 'hears agent.status only with agents.status and chat.turnFinished only with chats.read, and a module without them still loads';
+const FOLLOWS_AGENTS = 'hears agent.status only with agents.status, and a module without it still loads';
 const SELECTS = 'reads what a person selected in the editor they were in last, until it closes, and nothing of a file it could not read';
 const REGISTERS = 'registers each surface, source and command where Ruimte keeps it, by the id it was given';
 const ASKS_PERSON = 'asks a person through the dialogs of Ruimte and an overlay of its own, and tells them what it did';
@@ -102,6 +102,8 @@ const TOGETHER = 'lines up and frames nodes of the canvas the first one is on, i
 const VIEWS = 'makes a view of each kind, lists them, renames, copies and marks one, and refuses what a view does not take';
 const DRAWS = 'draws in a drawing on top of the rev it read, all of an edit or none';
 const DIAGRAMS = 'replaces a diagram at the rev it read, and refuses one that does not hold together';
+const READS_CHATS = 'searches the chats of a project and reads what a turn changed and the plans of a chat';
+const STEERS = 'forks, sums up and configures a chat that is idle, and stops and takes back only what it started and sent itself';
 const PROJECT_EVENTS = 'hears each event the machine tells only with its permission';
 const LEAVES = 'hears the window leave a project and go to one';
 
@@ -145,6 +147,14 @@ function sharedScenario(call: ExtensionProjectCall): string | undefined {
 
     if (call === 'canvas.arrange' || call === 'canvas.group') {
         return TOGETHER;
+    }
+
+    if (EXTENSION_PROJECT_CALLS[call] === 'chats.control') {
+        return STEERS;
+    }
+
+    if (call === 'chats.search' || call === 'chats.turnDiff' || call.startsWith('plans.')) {
+        return READS_CHATS;
     }
 
     if (call === 'context.read') {
@@ -275,7 +285,6 @@ export const EXTENSION_API_SCENARIOS: Readonly<Partial<Record<ExtensionApiRow, E
     'client/call/views.remove': { scenario: REMOVES_VIEW, refusal: REFUSES },
     'client/event/selection.changed': { scenario: EVENT },
     'client/event/agent.status': { scenario: FOLLOWS_AGENTS, refusal: FOLLOWS_AGENTS },
-    'client/event/chat.turnFinished': { scenario: FOLLOWS_AGENTS, refusal: FOLLOWS_AGENTS },
     'client/hook/useActiveView': { scenario: NEW_CANVAS },
     'client/hook/useCanvasView': { scenario: ON_SCREEN },
     'client/hook/useInView': { scenario: ON_SCREEN },

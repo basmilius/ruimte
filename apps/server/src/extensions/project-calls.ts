@@ -13,8 +13,8 @@ import { parseExtensionProjectArgs } from '@ruimte/contracts/extension-project-i
 import type { ExtensionChatStart, ExtensionGrant, ProjectCallMachine, ServerCaller } from './calls/call.ts';
 import { projectCallHandler } from './calls/index.ts';
 import { assertProfile } from './calls/terminals.ts';
-import { actionRefusal, missingPermission, SendLimit, type Refusal } from './policy.ts';
-import { ExtensionRefusal } from './refusal.ts';
+import { actionRefusal, missingPermission, SendLimit, SentTurns } from './policy.ts';
+import { ExtensionRefusal, refuse } from './refusal.ts';
 import type { ExtensionTerminalOpen } from './terminals.ts';
 
 export interface ProjectCallsOptions {
@@ -33,12 +33,6 @@ export interface ProjectCallRequest {
     signal?: AbortSignal | undefined;
 }
 
-export function refuse(refusal: Refusal | null): void {
-    if (refusal !== null) {
-        throw new ExtensionRefusal(refusal.code, refusal.message);
-    }
-}
-
 /*
  * The calls of `ProjectApi` on the machine, each held to its permission and its arguments here, whichever side asked. A
  * client and `server/` run the same handler (`calls/`).
@@ -46,6 +40,7 @@ export function refuse(refusal: Refusal | null): void {
 export class ExtensionProjectCalls {
     private readonly options: ProjectCallsOptions;
     private readonly sends: SendLimit;
+    private readonly sent = new SentTurns();
 
     constructor(options: ProjectCallsOptions) {
         this.options = options;
@@ -97,7 +92,8 @@ export class ExtensionProjectCalls {
             grant,
             machine,
             // A loop of an extension and a chat runs in `server/`; what a client sends a person sees happen.
-            countSend: (chatId: string) => refuse(server === null ? null : this.sends.take(id, chatId))
+            countSend: (chatId: string) => refuse(server === null ? null : this.sends.take(id, chatId)),
+            sent: this.sent.of(id)
         };
 
         return extensionValueToJson(await handler(context, ...parsed.args));

@@ -4,7 +4,7 @@ import { createTestHost, createTestServer, refusal, type TestNode } from '@ruimt
 import * as ui from '@ruimte/extension/ui';
 import { createElement, useState } from 'react';
 import { clientContract, clientProjectWorld, NAME, SEED, type DefinedKind, type OpenClientWorld, type SeedAgent, type WorldSeed } from '../contract/client';
-import { answersOf, HOLDS, projectContract, repositoryAnswers } from '../contract/project';
+import { answersOf, chatAnswers, HOLDS, projectContract, repositoryAnswers } from '../contract/project';
 import type { ContractServer } from '../server';
 
 async function* streamOf(pieces: string[], end: WorldSeed['streamEnd'], signal: AbortSignal): AsyncGenerator<string> {
@@ -119,7 +119,12 @@ const openWorld: OpenClientWorld = async (permissions, seed = {}) => {
                 });
             },
             'chats.list': () => chats,
-            'chats.send': (chat, text) => void sent.push({ chat: chat.id, text }),
+            ...chatAnswers(),
+            'chats.send': (chat, text) => {
+                sent.push({ chat: chat.id, text });
+
+                return HOLDS.sent;
+            },
             ...(seed.limits === undefined ? {} : { 'usage.limits': seed.limits }),
             ...(seed.person === undefined
                 ? {}
@@ -196,7 +201,6 @@ const openWorld: OpenClientWorld = async (permissions, seed = {}) => {
         showChat: (id) => host.showChat(id),
         finishTurn: async (chatId) => {
             host.fire('agent.status', { node: { id: chatId }, status: 'idle' });
-            host.fire('chat.turnFinished', { chat: { id: chatId } });
         },
         notes: () => host.canvas.notes().map(({ title, text }) => ({ title, text })),
         links: () => host.canvas.links(),

@@ -29,6 +29,7 @@ import type {
     NodeRef,
     ProjectApi,
     Result,
+    TurnRef,
     VersionedBytes,
     VersionedText,
     ViewInfo,
@@ -73,6 +74,8 @@ interface ReshapedAnswers {
     'files.writeBytes'?(path: string, bytes: Uint8Array, options?: WriteBytesOptions): Answer<string | void>;
     /** `signal` aborts once the extension lets go of the call, as the CLI on the machine stops then. */
     'agents.run'?(prompt: string, options: AgentRunOptions & { signal: AbortSignal }): Answer<{ text: string }>;
+    /** The turn the message starts; one of its own that starts at once without one. */
+    'chats.send'?(chat: NodeRef, text: string): Answer<{ turn: TurnRef; queued: boolean } | void>;
     'canvas.ownNodes'?(options?: { type?: string }): Answer<ExtensionNode[]>;
     'canvas.createNode'?(type: string, options?: NodePlace & { data?: Json; dataVersion?: number; title?: string }): Answer<NodeRef>;
     'canvas.update'?(node: NodeRef, patch: NodePatch): Answer<void>;

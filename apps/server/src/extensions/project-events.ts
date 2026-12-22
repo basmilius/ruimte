@@ -41,6 +41,11 @@ interface ProjectEventsDeps {
 
 type EventPayload<Name extends ExtensionProjectEvent> = Omit<ServerEvents[Name], 'project'>;
 
+type TurnEnd = ProjectEvents['chat.turnFinished']['end'];
+
+// By the state of a turn item; one that still runs has no end.
+const TURN_ENDS: Readonly<Record<string, TurnEnd | undefined>> = { done: 'done', aborted: 'stopped', error: 'failed' };
+
 // The name this holds its git watches under, beside the clients that watch a status panel.
 const GIT_WATCHER = 'extension-events';
 
@@ -70,6 +75,7 @@ export class ExtensionProjectEvents {
     private readonly sinks = new ClientSinks((clientId) => this.detachAll(clientId));
     private readonly statuses = new Map<string, ExtensionAgentStatus>();
     private readonly turns = new Map<string, string | null>();
+    private readonly settled = new Map<string, { id: string; end: TurnEnd }>();
     // The folder followed for each project whose git someone follows.
     private readonly repositories = new Map<string, string>();
     private gitHeard = false;
@@ -163,6 +169,10 @@ export class ExtensionProjectEvents {
         }
 
         if (change.type !== 'info' && change.type !== 'reset') {
+            if (change.type === 'item') {
+                this.turnSettled(chatId, change.item);
+            }
+
             return;
         }
 
@@ -174,7 +184,24 @@ export class ExtensionProjectEvents {
 
         // The turn in flight ended, which waiting on a person does not do: it keeps its turn until it goes on.
         if (turn !== null && turn !== activeTurnId) {
-            this.emit('chat.turnFinished', projectId, { chat: { id: chatId } });
+            const settled = this.settled.get(chatId);
+
+            // A thread that was cleared under its turn says nothing of how it ended, which is a stop.
+            this.emit('chat.turnFinished', projectId, {
+                chat: { id: chatId },
+                turn: { id: turn },
+                end: settled?.id === turn ? settled.end : 'stopped'
+            });
+            this.settled.delete(chatId);
+        }
+    }
+
+    /* How a turn ended stands on its own item, which the chat sends before the info that says no turn runs. */
+    private turnSettled(chatId: string, item: { kind?: unknown; id?: unknown; state?: unknown } | undefined): void {
+        const end = item?.kind === 'turn' && typeof item.state === 'string' ? TURN_ENDS[item.state] : undefined;
+
+        if (end !== undefined && item?.id === this.turns.get(chatId)) {
+            this.settled.set(chatId, { id: item?.id as string, end });
         }
     }
 
@@ -206,6 +233,7 @@ export class ExtensionProjectEvents {
     forget(nodeId: string): void {
         this.statuses.delete(nodeId);
         this.turns.delete(nodeId);
+        this.settled.delete(nodeId);
     }
 
     /* Not the session it runs in nor where: its output is `launches.read`'s to give. */

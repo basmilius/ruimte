@@ -52,6 +52,7 @@ export interface ProjectSeed {
 export type OpenProjectWorld = (permissions: Record<string, string>, seed?: ProjectSeed) => Promise<ProjectWorld>;
 
 const REF: Project.NodeRef = { id: 'chat-1' };
+const TURN: Project.TurnRef = { id: 'turn-1' };
 const AT: Project.TextPosition = { line: 3, column: 7 };
 
 // An overload answers its last form, which for a read is the one that asks for the version.
@@ -117,6 +118,16 @@ const ARGS: { readonly [Name in ExtensionProjectCall]: ArgsOf<Name> } = {
     'chats.read': [REF],
     'chats.send': [REF, 'Hi'],
     'chats.inspect': [REF],
+    'chats.search': ['hello', { limit: 5 }],
+    'chats.turnDiff': [REF, TURN],
+    'chats.stop': [REF],
+    'chats.unqueue': [REF, TURN],
+    'chats.configure': [REF, { model: 'sonnet' }],
+    'chats.compact': [REF],
+    'chats.fork': [REF, { after: TURN }],
+    'chats.summarize': [REF],
+    'plans.list': [REF],
+    'plans.read': [REF, { plan: { id: 'plan-1' } }],
     'agents.run': ['Hi'],
     'agents.start': [{ prompt: 'Hi' }],
     'launches.list': [],
@@ -342,8 +353,38 @@ export const HOLDS = {
     branch: { commit: 'abc1234' },
     worktree: { branch: 'topic', path: '/work/worktrees/topic', created: true },
     connections: [{ id: 'main', name: 'Main' }],
-    rows: { columns: ['one'], rows: [[1]], hasMore: false }
+    rows: { columns: ['one'], rows: [[1]], hasMore: false },
+    found: {
+        matches: [{ chat: REF, title: 'Import', item: 'item-1', author: 'agent', snippet: 'Say hello', start: 4, length: 5, at: 1000 }],
+        truncated: false,
+        unread: [{ id: 'chat-9' }]
+    },
+    turnDiff: { files: [{ path: 'notes.md', change: 'changed', added: 1, deleted: 1, diff: '@@ -1 +1 @@\n-Hi\n+Hello\n' }], truncated: false },
+    plan: {
+        id: 'plan-1',
+        title: 'Import',
+        kind: 'steps',
+        done: 1,
+        total: 2,
+        createdAt: 1000,
+        summary: null,
+        status: 'Halfway',
+        items: [
+            { id: 'step-1', type: 'step', title: 'Read', description: null, state: 'done', note: 'Read it', items: [] },
+            { id: 'step-2', type: 'step', title: 'Write', description: null, state: 'open', note: null, items: [] }
+        ]
+    },
+    // `chat-1` is a fork of `chat-0`, and what is sent to it waits for the turn before it.
+    sent: { turn: { id: 'turn-2' }, queued: true },
+    fork: { id: 'chat-fork' },
+    summarized: { turn: { id: 'turn-3' }, original: { id: 'chat-0' } }
 } satisfies {
+    found: ValueOf<'chats.search'>;
+    turnDiff: ValueOf<'chats.turnDiff'>;
+    plan: ValueOf<'plans.read'>;
+    sent: ValueOf<'chats.send'>;
+    fork: ValueOf<'chats.fork'>;
+    summarized: ValueOf<'chats.summarize'>;
     status: ValueOf<'git.status'>;
     diff: ValueOf<'git.diff'>;
     log: ValueOf<'git.log'>;
@@ -378,7 +419,7 @@ const EVENTS: { readonly [Name in ExtensionProjectEvent]: Project.ProjectEvents[
     'view.changed': { view: { id: 'view-9', kind: 'canvas', name: 'Ten', icon: 'rocket' } },
     'view.removed': { view: { id: 'view-9' } },
     'agent.status': { node: REF, status: 'idle' },
-    'chat.turnFinished': { chat: REF },
+    'chat.turnFinished': { chat: REF, turn: TURN, end: 'done' },
     'chat.event': { chat: REF, seq: 4, change: 'item', item: 'item-1' },
     'launch.status': { launch: { id: 'web' }, state: 'running', exitCode: null },
     'routine.finished': { routine: { id: 'nightly' }, runId: 'run-1', state: 'done' },
@@ -387,6 +428,24 @@ const EVENTS: { readonly [Name in ExtensionProjectEvent]: Project.ProjectEvents[
     'project.opened': { project: { id: 'project-9', name: 'Nine', folder: '/work/nine' } },
     'project.closed': { project: { id: 'project-9' } }
 };
+
+/* The chats of `HOLDS` as a test host takes them, once it held each call to what the extension may do. */
+export function chatAnswers() {
+    const { items: _items, summary: _summary, status: _status, ...summary } = HOLDS.plan;
+
+    return {
+        'chats.search': () => HOLDS.found,
+        'chats.turnDiff': () => HOLDS.turnDiff,
+        'chats.send': () => HOLDS.sent,
+        'chats.unqueue': () => true,
+        'chats.configure': () => undefined,
+        'chats.compact': () => undefined,
+        'chats.fork': () => HOLDS.fork,
+        'chats.summarize': () => HOLDS.summarized,
+        'plans.list': () => [summary],
+        'plans.read': () => HOLDS.plan
+    } satisfies TestProjectAnswers;
+}
 
 /* The repository of `HOLDS` as a test host takes it, which tells `changed` of each write. */
 export function repositoryAnswers(changed: ProjectSeed['changed'] = () => undefined): TestProjectAnswers {
@@ -849,6 +908,39 @@ export function projectContract(open: OpenProjectWorld): void {
             expect(await api.diagrams.read(diagram)).toMatchObject({ ok: true, value: { rev: 1 } });
             expect(await codeOf(api.diagrams.read(canvas))).toBe('not-found');
             expect(await codeOf(api.diagrams.write(canvas, flow))).toBe('not-found');
+        });
+
+        test('searches the chats of a project and reads what a turn changed and the plans of a chat', async () => {
+            const { api } = await open(granted(['chats.read']));
+            const { items: _items, summary: _summary, status: _status, ...summary } = HOLDS.plan;
+
+            expect(await api.chats.search('hello')).toEqual({ ok: true, value: HOLDS.found });
+            expect(await api.chats.turnDiff(REF, TURN)).toEqual({ ok: true, value: HOLDS.turnDiff });
+            expect(await api.plans.list(REF)).toEqual({ ok: true, value: [summary] });
+            expect(await api.plans.read(REF)).toEqual({ ok: true, value: HOLDS.plan });
+        });
+
+        test('forks, sums up and configures a chat that is idle, and stops and takes back only what it started and sent itself', async () => {
+            const { api, canvas } = await open(granted(['chats.send', 'chats.control', 'agents.start']));
+
+            expect(await api.chats.configure(REF, { model: 'sonnet', effort: 'high' })).toEqual({ ok: true, value: undefined });
+            expect(await api.chats.compact(REF)).toEqual({ ok: true, value: undefined });
+            expect(await api.chats.fork(REF, { after: TURN })).toEqual({ ok: true, value: HOLDS.fork });
+            expect(await api.chats.summarize(REF)).toEqual({ ok: true, value: HOLDS.summarized });
+
+            const { turn } = valueOf(await api.chats.send(REF, 'Go on'));
+
+            expect(await codeOf(api.chats.unqueue(REF, { id: 'turn-9' }))).toBe('refused');
+            expect(await api.chats.unqueue(REF, turn)).toEqual({ ok: true, value: true });
+            expect(await codeOf(api.chats.stop(REF))).toBe('refused');
+
+            // A chat it started works, so nothing about it changes until its turn ended.
+            const own = valueOf(await api.agents.start({ prompt: 'Hi', view: canvas }));
+
+            expect(await codeOf(api.chats.configure(own, { model: 'sonnet' }))).toBe('refused');
+            expect(await codeOf(api.chats.compact(own))).toBe('refused');
+            expect(await codeOf(api.chats.summarize(own))).toBe('refused');
+            expect(await api.chats.stop(own)).toEqual({ ok: true, value: true });
         });
 
         test('hears each event the machine tells only with its permission', async () => {

@@ -3,12 +3,14 @@ import { basename, join } from 'node:path';
 import { renderTranscript } from '@adecore/agents/context';
 import { CustomLanguageServerInputSchema, extensionChatOf, type ExtensionActionName, type ExtensionTerminalProfile } from '@ruimte/contracts';
 import { extensionActionCall } from '../actions/context.ts';
+import { projectChatSearch } from '../chat/project-search.ts';
 import type { ChatDocument } from '../context/context-store.ts';
 import { errorText } from '../error-text.ts';
 import { ExtensionAgentProviders } from '../extensions/agent-providers.ts';
 import type { ExtensionActionsPort, ExtensionChatsPort, ExtensionDatabasePort, ExtensionProjectsPort, ProjectCallMachine } from '../extensions/calls/call.ts';
 import { ChatChanges, type ExtensionChatThread } from '../extensions/chat-changes.ts';
 import { extensionChatStarter } from '../extensions/extension-chat.ts';
+import { extensionChatControl } from '../extensions/extension-chats.ts';
 import { ExtensionHost, type ExtensionProject } from '../extensions/extension-host.ts';
 import { extensionNodes } from '../extensions/extension-nodes.ts';
 import { linuxArchOf } from '../extensions/linux-runtime.ts';
@@ -94,6 +96,7 @@ type ExtensionsLater = Later<
         | 'launches'
         | 'stores'
         | 'network'
+        | 'work'
     >
 >;
 
@@ -247,16 +250,23 @@ export function wireExtensions({ home, hostRole }: { home: string; hostRole: boo
             });
         }
     };
-    const chats: ExtensionChatsPort = {
+    const chats = (): ExtensionChatsPort => ({
         list: async (projectId) =>
             (await later.agents().chats.list()).filter((info) => info.hidden !== true && projectOfNode(info.chatId) === projectId).map(extensionChatOf),
         read: readChat,
-        send: async (chatId, text) => {
-            await later.agents().chats.send(chatId, text);
-        },
         start: startChat,
-        run: (folder, options, signal) => runExtensionPrompt(later.providers().providers, folder, options, signal)
-    };
+        run: (folder, options, signal) => runExtensionPrompt(later.providers().providers, folder, options, signal),
+        ...extensionChatControl({
+            chats: later.agents().chats,
+            lineage: later.stores().lineage,
+            starts: later.agentHost().starts,
+            forks: later.agentHost().forks,
+            summarize: (chatId) => later.work().summaries.summarize(chatId),
+            plans: later.agents().plans,
+            // The call was held to the project it names before it came here.
+            search: projectChatSearch(index(), later.agents().chats, async () => true)
+        })
+    });
     const databases: ExtensionDatabasePort = {
         connections: async (place) => (await later.databases().agents.list(place)).map(({ id, name }) => ({ id, name })),
         query: async (projectId, connection, sql) => {
@@ -282,7 +292,7 @@ export function wireExtensions({ home, hostRole }: { home: string; hostRole: boo
                 folderOf: (projectId) => index().folderOf(projectId),
                 mutate: (projectId, apply) => later.projects().store.mutate(projectId, apply)
             }),
-        chats: () => chats,
+        chats,
         terminals: () => terminalPort,
         problems: () => problems,
         databases: () => databases,
