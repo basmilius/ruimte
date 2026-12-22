@@ -68,7 +68,7 @@ Both come from the machine, so a window that did not load your client part offer
 
 ## Running an agent
 
-`agents.run` runs one hidden prompt on one of the person's own CLIs and answers the text whole. `agents.stream` gives the same answer in pieces as the CLI writes them. Both need `agents.run`, and both answer a `Result` ([When a call fails](/docs/extensions/machine#when-a-call-fails)). A stream that fails ends with a piece whose `ok` is false.
+`agents.run` runs one hidden prompt on one of the person's own CLIs and answers the text whole. `agents.stream` gives the same answer in pieces as the CLI writes them. Both need `agents.run`, and both answer a `Result` ([When a call fails](/docs/extensions/project#when-a-call-fails)). A stream that fails ends with a piece whose `ok` is false.
 
 ```ts
 const answer = await agents.run('Summarize these notes', {

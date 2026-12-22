@@ -135,10 +135,7 @@ A call of the project answers what you put under its name in `answers`, such as 
 ```ts
 const host = await createTestHost({
     answers: {
-        'launches.start': ({ id }) => ({
-            id,
-            name: 'Web'
-        })
+        'launches.read': ({ id }) => `${id} listens on 5173`
     }
 });
 ```
@@ -199,6 +196,24 @@ The page needs `@happy-dom/global-registrator`, which a new project already has:
 ```bash
 bun add -d @happy-dom/global-registrator
 ```
+
+## Another language
+
+A test host reads your `locales/` in English. Start it with `language`, or let the person pick another halfway with `setLanguage`. `say` gives a title as the person reads it:
+
+```ts
+const host = await createTestHost({
+    language: 'nl'
+});
+
+expect(host.say({ t: 'summarize' })).toBe('Vat samen');
+
+host.setLanguage('en');
+
+expect(host.say({ t: 'summarize' })).toBe('Summarize');
+```
+
+`createTestServer` takes `language` and has `say` too.
 
 ## The server part
 
@@ -345,7 +360,8 @@ bun run pack
 
 - a client part that imports from `server/`, or a server part that imports from `client/`,
 - an icon that is not an SVG of at most 64 KB at `assets/icon.svg`,
-- a theme whose tokens or stylesheet break the rules in [Themes](/docs/extensions/themes).
+- a theme whose tokens or stylesheet break the rules in [Themes](/docs/extensions/themes),
+- a file in `locales/` that is no JSON, or that translates something [the manifest](/docs/extensions/settings#words) does not have.
 
 Imports of `@ruimte/extension` and React become what Ruimte supplies, so they add nothing to the pack.
 

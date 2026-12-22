@@ -159,20 +159,20 @@ defineExtensionSettings({
         group: 'workspace',
         after: 'views',
         icon: 'paw-print',
-        label: 'section.label',
-        description: 'section.description',
+        label: { t: 'section.label' },
+        description: { t: 'section.description' },
         search: [
             {
                 id: 'pets.enabled',
-                label: 'search.enabled.label',
-                description: 'search.enabled.description'
+                label: { t: 'search.enabled.label' },
+                description: { t: 'search.enabled.description' }
             }
         ]
     }
 });
 ```
 
-`group` is `workspace` or `ai`. `after` names the section of Ruimte it follows; without it, or when Ruimte has no section of that id, it goes at the end of its group. `icon` is a Lucide name, and your mark without one. `label`, `description` and the words of each `search` row are keys of your `locales/`, and a row leads to the `SettingsRow` of your page with that `searchId`.
+`group` is `workspace` or `ai`. `after` names the section of Ruimte it follows; without it, or when Ruimte has no section of that id, it goes at the end of its group. `icon` is a Lucide name, and your mark without one. A `search` row leads to the `SettingsRow` of your page with that `searchId`.
 
 For now Ruimte gives a section only to the extensions it ships itself. For any other extension the same call puts the page under Settings, Extensions, as without `section`, and `ruimte extension dev` says so once. The test host shows the page under Extensions too.
 
@@ -297,4 +297,32 @@ const { t, format } = useLocale();
 return <span>{t('notes', { count: 3 })}</span>;
 ```
 
-`useLocale` is a hook, so it works in a component. The `title` of a `define*` call, such as a panel's, an action's or a node's, is shown as you wrote it, in every language. Give it the name of your extension or a word that needs no translation, and put the words that do in the surface itself. [A section of its own](#a-section-of-its-own) is the one place that reads keys instead: its `label`, `description` and `search` rows.
+`useLocale` is a hook, so it works in a component. Outside one, name the key as `{ t: 'key' }` and Ruimte looks it up. Every `title` of a `define*` call takes one, and so does every label, placeholder, confirm text and toast:
+
+```ts
+defineAction({
+    id: 'summarize',
+    title: { t: 'summarize' },
+    slots: { canvasMenu: true },
+    run: () => host.notify({ t: 'notes', values: { count: 3 } })
+});
+```
+
+`values` fills in each `{{name}}` of the word. When the person picks another language, Ruimte looks the titles up again. A plain string is shown as you wrote it, in every language. A key you have in no language shows as itself, so a misspelled one stands out.
+
+The manifest stays in English. Translate its `description` and the reasons of its permissions in the same files, under `manifest`:
+
+```json
+{
+    "manifest": {
+        "description": "Vat je notities samen",
+        "permissions": {
+            "canvas.write": "Zet de samenvatting als notitie op het canvas"
+        }
+    }
+}
+```
+
+A person reads those before they install, in Settings and in the store. `ruimte extension pack` stops at a file that is no JSON, at a reason for a permission the manifest does not ask for, and at a text longer than the manifest allows.
+
+What an agent or a model reads stays a plain string, such as the description of a tool, and so do the title of a problem source and what your own functions answer. The iPhone app shows the English titles.

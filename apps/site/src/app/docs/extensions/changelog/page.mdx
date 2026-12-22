@@ -16,12 +16,15 @@ This is the shape API 1 is meant to keep. An extension from an earlier preview h
 
 ### One set of calls for a project
 
-- What an extension does in a project is the same on both sides: `files`, `git`, `worktrees`, `canvas`, `views`, `drawings`, `diagrams`, `chats`, `agents`, `launches`, `routines`, `artifacts`, `terminals`, `browser`, `devices`, `database`, `plans`, `language`, `processes`, `usage`, `providers` and `context`, with the same arguments, answers and permissions. In the client each is an import for the project in front. In the server part, `inProject(project)` answers them. See [The project and the machine](/docs/extensions/machine).
+- What an extension does in a project is the same on both sides: `files`, `git`, `worktrees`, `canvas`, `views`, `drawings`, `diagrams`, `chats`, `agents`, `launches`, `routines`, `artifacts`, `terminals`, `browser`, `devices`, `database`, `plans`, `language`, `processes`, `usage`, `providers` and `context`, with the same arguments, answers and permissions. In the client each is an import for the project in front. In the server part, `inProject(project)` answers them. See [The project](/docs/extensions/project).
 - That gives the server part `git`, `database`, `context`, `views` and every node on a canvas, also with no window open.
 - `inProject(project)` takes the place of `machine.run` and of the project as an argument: `machine.run(project, 'launch.start', { launch })` is `inProject(project).launches.start(launch)`, and `files.readText(project, path)` is `inProject(project).files.readText(path)`. `problems` and `projectSettings` moved there too.
 - `projects.list()` in the server part answers the open projects, with `projects.read`.
 - Every call takes what it is about first, then what it needs, then its options. `launches.start(launch)`, `launches.edit(launch, { name })`, `chats.inspect(chat)`, `browser.navigate(node, url)`, `devices.tap(node, { x, y })`, `artifacts.publish(files, { key })`, `agents.run(prompt, { context })`, `agents.stream(prompt, { signal })`, `canvas.createNote(text, { title })` and `git.diff(path, { staged })` took one object before.
-- `launches.list`, `routines.list`, `artifacts.list` and `devices.list` answer the list itself.
+- `launches.list`, `routines.list`, `artifacts.list` and `devices.list` answer the list itself. `launches.read` answers the text.
+- A call that only does something answers nothing: `launches.start`, `restart`, `stop` and `edit`, `routines.pause`, `resume` and `edit`, and everything that drives a browser or a device. `launches.create` and `routines.create` answer the ref of what they made.
+- `launches.create` and `routines.create` take only the fields of their `kind`, and the types refuse any other.
+- `artifacts.publish` takes a file as `text` or as `bytes`, where it took `base64`.
 - `canvas.nodes` reads every node of the project with `context.read`, on both sides. `canvas.ownNodes` reads the nodes of your own types with their data.
 - `canvas.remove` and `host.print` answer `true`, or `false` when the person kept the nodes or closed the dialog. Both answered `refused`.
 - `database.connections` answers the connections of the project also before a person opened a database view.
@@ -45,8 +48,9 @@ This is the shape API 1 is meant to keep. An extension from an earlier preview h
 - An event names what it is about by a ref: `node.removed` and `agent.status` tell `node`, `view.opened` tells `view` or null, `chat.turnFinished` and `chat.event` tell `chat`, and `launch.status` tells `launch`.
 - `useProject` answers the `folder` too, null for Chats. `useActiveView` answers null while no view is open.
 - `run` of `defineAgentTool` gets `{ caller, project }`: `caller` is the agent's node as a ref, and `project` the project it works in, with its `id`, `name` and `folder`.
-- `browser.navigate`, `back`, `forward` and `reload` answer `{ node }`. Read where the page stands with `browser.inspect`.
-- `browser.screenshot` and `devices.screenshot` answer the picture as `png`, its bytes, in place of a `path` no call could read. On a machine of 0.32.0-beta.13 they answer `unavailable`.
+- A node names its `view`, its `group` and the nodes it is `linkedTo` by refs. They were `viewId`, `groupId` and a list of ids.
+- `browser.navigate`, `back`, `forward` and `reload` say nothing of the page. Read where it stands with `browser.inspect`.
+- `browser.screenshot` answers the bytes of a PNG, or null when nobody has the page open. `devices.screenshot` answers them as `png` with the `width` and `height`. Both gave a `path` no call could read. On a machine of 0.32.0-beta.13 they answer `unavailable`.
 
 ### Storage
 
@@ -66,20 +70,21 @@ This is the shape API 1 is meant to keep. An extension from an earlier preview h
 
 ### Canvases, views, drawings and diagrams
 
-- `views.create({ kind: 'canvas', name })` takes the place of `views.createCanvas(name)`. It also makes a drawing, a diagram, a file, a page, a database table, a separator and a heading. See [Views](/docs/extensions/machine#views).
+- `views.create({ kind: 'canvas', name })` takes the place of `views.createCanvas(name)`. It also makes a drawing, a diagram, a file, a page, a database table, a separator and a heading. See [Views](/docs/extensions/project#views).
 - `views.duplicate`, `views.setIcon` and `views.remove` are new with `views.write`, and `views.list` with `context.read`. `views.remove` is in the client alone, where it asks the person first.
-- `canvas.createText`, `canvas.updateText`, `canvas.setColor`, `canvas.duplicate` and `canvas.moveToView` are new with `canvas.write`, and `canvas.texts` with `context.read`. See [The canvas](/docs/extensions/machine#the-canvas).
-- `canvas.arrange` and `canvas.group` work on any canvas of the project in the client too. They took only the one in front. `canvas.arrange` starts at the left top of the box the nodes stand in, on both sides, where the client started at the first node.
+- `canvas.update` also changes the `color` of a node.
+- `canvas.createText`, `canvas.updateText`, `canvas.duplicate` and `canvas.moveToView` are new with `canvas.write`, and `canvas.texts` with `context.read`. See [The canvas](/docs/extensions/project#the-canvas).
+- `canvas.arrange` and `canvas.group` work on any canvas of the project in the client too. They took only the one in front. Nodes on two canvases answer `refused` and nothing moves, where the ones elsewhere were left out without a word. `canvas.arrange` starts at the left top of the box the nodes stand in, on both sides, where the client started at the first node.
 - `canvas.remove` also takes texts, and answers `not-found` when nothing you name is on the canvas in front. It answered `true`.
 - A view tells its `icon` in `views.list`, `useViews`, a slot's context and the events. A separator has an empty `name` on both sides.
-- `drawings.read` and `diagrams.read` need `context.read`, `drawings.edit` and `diagrams.write` need `canvas.write`. See [Drawings and diagrams](/docs/extensions/machine#drawings-and-diagrams).
+- `drawings.read` and `diagrams.read` need `context.read`, `drawings.edit` and `diagrams.write` need `canvas.write`. See [Drawings and diagrams](/docs/extensions/project#drawings-and-diagrams).
 - A canvas takes at most 500 nodes from an extension, a project 100 views, and a note 256 KB. More answers `limit`.
 
 ### Git, worktrees and the editor
 
 - `git.refs`, `git.blob` and `git.compare` read branches, a file as a commit holds it, and what differs between two branches, with `git.read`.
-- `git.stage`, `git.unstage`, `git.commit`, `git.createBranch` and `git.fetch` need the new permission `git.write`. See [Git](/docs/extensions/machine#git).
-- `worktrees.list` and `worktrees.diff` need `worktrees.read`, and `worktrees.create` needs `worktrees.write`. See [Worktrees](/docs/extensions/machine#worktrees).
+- `git.stage`, `git.unstage`, `git.commit`, `git.createBranch` and `git.fetch` need the new permission `git.write`. See [Git](/docs/extensions/project#git).
+- `worktrees.list` and `worktrees.diff` need `worktrees.read`, and `worktrees.create` needs `worktrees.write`. See [Worktrees](/docs/extensions/project#worktrees).
 - `useEditorSelection` reads what a person selected in the editor, with `editor.read`. `editorToolbar` and `editorMenu` tell the same `selection`. See [The selection in the editor](/docs/extensions/surfaces#the-selection-in-the-editor).
 
 ### Chats, plans and routines
@@ -88,14 +93,14 @@ This is the shape API 1 is meant to keep. An extension from an earlier preview h
 - `chats.search`, `chats.turnDiff`, `plans.list` and `plans.read` are new with `chats.read`.
 - `chats.stop`, `chats.unqueue`, `chats.configure`, `chats.compact`, `chats.fork` and `chats.summarize` need the new permission `chats.control`. See [Steering a chat](/docs/extensions/chats-and-agents#steering-a-chat).
 - `agents.stream` works in the server part too.
-- `routines.create` and `routines.edit` need the new permission `routines.write`. A routine runs only once the person approved it. See [What the machine runs](/docs/extensions/machine#what-the-machine-runs).
+- `routines.create` and `routines.edit` need the new permission `routines.write`. A routine runs only once the person approved it. See [Routines](/docs/extensions/machine#routines).
 
 ### Terminals, browsers, devices, databases and code
 
 - `terminals.stop` ends what runs in a terminal your extension opened, and `browser.stop` ends a load.
 - `devices.record` films the screen with `devices.read`. With `devices.control` an extension can also start a device, swipe, type, press buttons, install and close apps, open links, and change settings and permissions. See [Devices](/docs/extensions/machine#devices).
 - `database.tables` and `database.describe` read how a database is built.
-- `language` asks the language servers about the code, with the new permission `language.read`. See [What the code means](/docs/extensions/machine#what-the-code-means).
+- `language` asks the language servers about the code, with the new permission `language.read`. See [What the code means](/docs/extensions/project#what-the-code-means).
 
 ### Usage, processes and notifications
 
@@ -119,9 +124,15 @@ This is the shape API 1 is meant to keep. An extension from an earlier preview h
 - `onDispose` runs once Ruimte lets go of your extension, on both sides.
 - `defineLanguageServer` is `languageServers.add`. `defineReference` and `defineSlashCommand` are in `server/` alone.
 
+### Words in more than one language
+
+- Every `title`, label, placeholder and confirm text takes a key of `locales/` as `{ t: 'key' }`, beside a plain string. Ruimte looks it up in the language of the person, and again when they pick another.
+- `manifest.description` and `manifest.permissions.<permission>` in a file of `locales/` translate those texts of the manifest. See [Words](/docs/extensions/settings#words).
+- The `label`, `description` and `search` rows of a settings `section` are such texts too. A plain string there was a key, so write `{ t: 'key' }`.
+
 ### What an installed extension can use
 
-- `problemSources`, `references`, `slashCommands` and `projectSettings` are no longer proposed parts. A manifest that still names them under `proposed` keeps working.
+- `terminalProfiles`, `launchSources`, `notificationChannels`, `languages`, `editorDecorations`, `problemSources`, `references`, `slashCommands` and `projectSettings` are no longer proposed parts. A manifest that still names them under `proposed` keeps working.
 - `viewAccessory`, `canvasFloors`, `charts` and `agentsUi` are proposed parts now, since each may still change.
 - `@ruimte/extension/ui` lists the components it has, the ones in [the reference](/docs/extensions/reference/ui). `format` of `useLocale` is `LocaleFormat`, with what it promises.
 - A person can approve every launch of your source at once, on the card that asks for the first one.
@@ -132,7 +143,8 @@ This is the shape API 1 is meant to keep. An extension from an earlier preview h
 - `answers` of both hosts names a call by its path and gets the arguments your extension gave: `'launches.start': (launch) => ...`, where it was `answers['machine.run']`.
 - Without an answer, both hosts answer from the project you seed: its canvases, views, files, terminals and chats. `createTestHost` takes `files` too.
 - `files` of the test server takes bytes, `nodes` holds what `canvas.ownNodes` reads, and both hosts have `dispose()`.
-- An answer under `chats.read` gets the ref and answers `{ text, seq, whole }`. One for a screenshot gives `png`.
+- An answer under `chats.read` gets the ref and answers `{ text, seq, whole }`. One for `browser.screenshot` answers the bytes.
+- `language`, `setLanguage` and `say` test [another language](/docs/extensions/testing#another-language).
 
 ### What to change
 
@@ -142,6 +154,7 @@ This is the shape API 1 is meant to keep. An extension from an earlier preview h
 4. In `defineAgentTool`, read `caller.id` where you read `caller`.
 5. In the server part, put `inProject(project)` before each call that named its project, and follow `agent.status` where you followed `chat.status` or `session.status`. A module that followed `view.changed` for the view in front follows `view.opened`.
 6. Read the `value` of `canvas.remove` and `host.print` where you read the code `refused`.
+7. Wrap the keys of a settings `section` in `{ t: 'key' }`.
 
 ## 1.0, preview, an export menu, a progress toast and a saved file shown (December 2026)
 

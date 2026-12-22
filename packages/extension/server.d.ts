@@ -267,8 +267,8 @@ export interface Notification {
 
 /**
  * Needs `notificationChannels.provide`, and the id under `provides.notificationChannels` in the manifest. A channel shows under
- * Settings, Notifications of the app on this computer and is off until a person turns it on. Ruimte decides when: `deliver` runs when a phone would get the push, so it waits while
- * the person is at a desktop and skips what they read or snoozed there. The channel only delivers. One that throws or
+ * Settings, Notifications of the app on this computer and is off until a person turns it on.
+ * Ruimte decides when: `deliver` runs when a phone would get the push, so it waits while the person is at a desktop and skips what they read or snoozed there. The channel only delivers. One that throws or
  * does not settle in time loses that one notification, with a line in the extension's log. Throws for an id the
  * manifest does not list.
  */

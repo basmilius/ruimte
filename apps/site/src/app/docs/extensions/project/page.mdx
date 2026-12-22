@@ -1,0 +1,463 @@
+export const metadata = { title: 'The project' };
+
+# The project
+
+<p className="lead">What an extension reads and changes in a project: its canvases, views, files, git, databases and code.</p>
+
+The client part and the server part have the same calls, with the same arguments, answers and permissions. In the client they work on the project in front, and each area is an import. The server part names the project first:
+
+```ts
+import { canvas } from '@ruimte/extension/client';
+
+const note = await canvas.createNote('Ready to ship');
+```
+
+```ts
+import { inProject } from '@ruimte/extension/server';
+
+const { canvas } = inProject(project);
+const note = await canvas.createNote('Ready to ship');
+```
+
+This page covers `canvas`, `views`, `drawings`, `diagrams`, `files`, `git`, `worktrees`, `database`, `language` and `context`. [What runs on the machine](/docs/extensions/machine) covers `launches`, `routines`, `artifacts`, `browser`, `devices`, `terminals`, `processes`, `usage` and `providers`, and [Chats and agents](/docs/extensions/chats-and-agents) covers `chats`, `plans` and `agents`. The examples use the imports of the client. [The reference](/docs/extensions/reference/project) lists every call.
+
+## How a call reads
+
+A call takes what it is about first, then what it needs, then `options`. A node, view, chat or launch goes by a ref, `{ id }`. Everything a call answers that has an id of its own is such a ref too, so you can hand a `NodeInfo` to any call that takes a node, and its `view` to any call that takes a view.
+
+A call that only does something answers nothing, as a `Result<void>`. One that makes something answers its ref. One that changes something takes the ref and a patch, and what the patch leaves out stays.
+
+What only a window can do is in the client alone: `files.open`, `canvas.select`, `canvas.reveal`, `canvas.remove`, `views.remove`, `views.open` and `views.focus`.
+
+Reading what is on screen with a hook needs no permission. The rest names its permission below.
+
+## When a call fails
+
+A call that can fail answers a `Result`. Check `ok` before you read `value`:
+
+```ts
+const readme = await files.readText('README.md');
+
+if (!readme.ok) {
+    host.notify(readme.error.message, {
+        tone: 'error'
+    });
+
+    return;
+}
+
+render(readme.value);
+```
+
+`error.code` says why, so you can act on one reason and report the rest:
+
+| Code | Why |
+| --- | --- |
+| `permission-denied` | The manifest does not ask for the permission. |
+| `no-project` | No project with a folder is open. |
+| `no-canvas` | There is no canvas to put a node on. In the client that is the one in front. |
+| `not-found` | The node, file, chat or launch is not there. |
+| `outside-project` | A path leaves the project folder. |
+| `exists` | A file, folder or branch with that name is already there. |
+| `conflict` | The file changed while you read or wrote it. Read it again. |
+| `refused` | The machine said no, such as a launch the person did not approve yet. |
+| `limit` | Too many calls in a while, such as a 21st `chats.send` to one chat within an hour, or more than one call takes. |
+| `timeout` | No answer in time. |
+| `unavailable` | The machine, your server part or this window cannot do it, such as a PDF in a browser. |
+| `cancelled` | The `signal` you passed stopped the call. |
+| `failed` | Anything else; `message` says what. |
+
+Where a failure ends the work, such as in the `run` of an action, `unwrap` gives the value or throws the error with its `code` on it. An action shows the person what it throws:
+
+```ts
+import { files, unwrap } from '@ruimte/extension/client';
+
+const text = unwrap(await files.readText('README.md'));
+```
+
+A call throws only for an argument of the wrong shape or a registration Ruimte cannot take, which are mistakes in your code. A dialog the person dismissed answers `null`, and `canvas.remove`, `files.remove` and `host.print` answer `false` when the person kept the nodes or the file, or closed the print dialog. Hooks such as `useNodes`, the `define*` functions and `host.notify` and `host.openUrl` answer no Result. While `ruimte extension dev` runs, every failed call also shows in its terminal.
+
+## What is on screen
+
+```ts
+const selection = useSelection();
+const terminals = useNodes((node) => node.kind === 'terminal');
+const project = useProject();
+```
+
+`useProject` answers the project's `id`, `name` and `folder`, with a null `folder` for Chats, which has none. `useActiveView` answers null while no view is open. `useNode`, `useViews`, `useMachine` and `useTheme` read the rest. [Events](/docs/extensions/events) tells you when any of it changes.
+
+A node tells its `kind`, `title`, `color` and `bounds`, the `view` it stands on, the `group` it is in and the nodes it is `linkedTo`, the last three as refs. A chat's or a terminal's node carries its `agent` only with `agents.status`, wherever a node reaches you: these hooks, the context of a slot and an event.
+
+A node's `color` is one of Ruimte's accents, or `null` for none. `nodeColorValue(color)` gives the `#rrggbb` it is drawn in.
+
+`useCanvasView` reads what a person sees of the canvas: the `visible` area in canvas coordinates, the `zoom`, and the `gesture` under way (`none`, `move` or `line`). It draws again only when what you select changes, so select the one value you need:
+
+```ts
+const aiming = useCanvasView((view) => view.gesture === 'line');
+```
+
+`useInView(node)` says whether a node is on screen, or close enough to come in at the next move. Skip work for a node that is not.
+
+## The canvas
+
+With `canvas.write`:
+
+```ts
+const note = await canvas.createNote(text, {
+    title: 'Summary',
+    near: selection
+});
+
+if (note.ok) {
+    await canvas.link(selection[0], note.value);
+    await canvas.arrange(selection, 'grid');
+}
+```
+
+`canvas` also creates file, browser and your own nodes, groups and moves nodes, and links and unlinks them. A new node goes on the canvas of `near`, on the `view` you name, or else on the canvas in front. The server part has no canvas in front, so there it goes on the first canvas of the project.
+
+`canvas.nodes` reads every node of the project with `context.read`, or those of one `view`. `canvas.ownNodes` reads the nodes of your own types with their data, and needs no permission.
+
+`canvas.update` changes the title, the place, the size and the color of a node, and the data of a node of your own:
+
+```ts
+await canvas.update(note.value, {
+    title: 'Done',
+    color: 'green'
+});
+```
+
+A `color` of `null` takes the color off. A node of an extension draws its own look, so it answers `refused` for a color.
+
+`canvas.arrange` and `canvas.group` take nodes of one canvas, in front or not. Nodes on two canvases answer `refused` and nothing moves. `canvas.arrange` starts at the left top of the box the nodes stand in.
+
+`canvas.createText` puts text on the canvas itself, in no node. `canvas.texts` reads those texts with `context.read`, and `canvas.updateText` changes the words, the place or the color of one:
+
+```ts
+const texts = unwrap(await canvas.texts({ view: plan }));
+const heading = texts.find((each) => each.text === 'Draft');
+
+if (heading) {
+    await canvas.updateText(heading, {
+        text: 'Final',
+        color: 'green'
+    });
+}
+```
+
+`canvas.duplicate` makes a copy beside the first. A chat and a terminal have no copy, since what runs in them belongs to that one node, so both answer `refused`. So does a node of an extension; make a new one with `canvas.createNode`.
+
+`canvas.moveToView` moves nodes and texts of one canvas to another and keeps what runs in them. A line to a node that stays behind is cut. The call answers `refused` until you say that is fine:
+
+```ts
+const archive = unwrap(
+    await views.create({
+        kind: 'canvas',
+        name: 'Archive'
+    })
+);
+
+unwrap(
+    await canvas.moveToView(selection, archive, {
+        dropLines: true
+    })
+);
+```
+
+A move that changes who sees the nodes is the person's to make, so that one answers `refused` too.
+
+A canvas holds at most 500 nodes, and a note or a text at most 256 KB. More answers `limit`.
+
+`canvas.remove` removes nodes and texts of the canvas in front. It asks the person first and answers `false` when they keep them, and `not-found` when none of them is on that canvas. `select` and `reveal` need no permission.
+
+## Views
+
+With `views.write`, `views.create` makes a canvas, a drawing, a diagram, a file, a page, a database table, or a separator or a heading in the sidebar:
+
+```ts
+const plan = await views.create({
+    kind: 'canvas',
+    name: 'Plan'
+});
+const readme = await views.create({
+    kind: 'file',
+    path: 'README.md'
+});
+```
+
+In the client a new canvas, drawing or diagram opens. The others wait in the sidebar until you call `views.open`. A terminal and a chat have calls of their own, `terminals.open` and `agents.start`. A project holds at most 100 views, and one more answers `limit`.
+
+`views.rename` and `views.setIcon` change a view. `views.duplicate` copies a canvas, a drawing or a diagram with what it holds. A command in a terminal of the copy waits for the person's approval, as a new one does. In the client, `views.remove` asks the person first and answers `false` when they keep the view.
+
+`views.list` reads the views in the order of the sidebar, with `context.read`: the `id`, `kind`, `name` and `icon` of each. `icon` is null for a view that wears the mark of its kind, and a separator has an empty `name`. In a surface, `useViews` does without a permission.
+
+`views.open` needs nothing. Neither does `views.focus`, which hands the keyboard to a chat or terminal on screen: a chat's open question, or else the field to write in.
+
+## Drawings and diagrams
+
+A drawing and a diagram are each a view, and you name them by it. Read one with `context.read` and change it with `canvas.write`. Every read answers a `rev`, and a write takes the `rev` it builds on.
+
+`drawings.edit` adds, changes and removes elements in one step:
+
+```ts
+const sketch = unwrap(await drawings.read(view));
+const { added } = unwrap(
+    await drawings.edit(view, {
+        rev: sketch.rev,
+        add: [
+            {
+                kind: 'rect',
+                x: 0,
+                y: 0,
+                w: 200,
+                h: 80,
+                fill: 'hachure'
+            },
+            {
+                kind: 'text',
+                x: 24,
+                y: 28,
+                w: 150,
+                h: 24,
+                text: 'Machine'
+            }
+        ]
+    })
+);
+```
+
+What the person draws meanwhile stays. The edit answers `conflict` only when an element it changes or removes changed after `rev`, and then nothing of it lands. An element the person locked answers `refused`. [The reference](/docs/extensions/reference/project) has the fields of each kind.
+
+A diagram says what is connected to what, and Ruimte lays it out. `diagrams.write` replaces all of it, and answers `conflict` when it moved on after `rev`:
+
+```ts
+const flow = unwrap(await diagrams.read(view));
+
+await diagrams.write(view, {
+    ...flow,
+    nodes: [
+        ...flow.nodes,
+        {
+            id: 'queue',
+            label: 'Queue'
+        }
+    ],
+    edges: [
+        ...flow.edges,
+        {
+            from: 'client',
+            to: 'queue'
+        }
+    ]
+});
+```
+
+Pass on the `pos` of the nodes you read, which is where the person dragged them. A person undoes your write as they undo their own.
+
+## Files
+
+Paths are relative to the project folder. A path outside it answers `outside-project`, also one that leads out through a symlink. Every call answers `refused` for a path in `.git` or `.ruimte`, also through a symlink that leads there.
+
+```ts
+const readme = await files.readText('README.md');
+const watching = await files.watch('src', ({ paths }) => refresh(paths));
+
+if (watching.ok) {
+    stopLater(watching.value);
+}
+```
+
+`files.readText`, `readBytes`, `list`, `find`, `search` and `watch` need `files.read`. `write`, `writeBytes`, `createFolder`, `rename` and `remove` need `files.write`. `open` shows a file of the project in the editor without either, since it checks the path and reads nothing.
+
+### Read and write
+
+`readBytes` and `writeBytes` move a file of up to 32 MiB as a `Uint8Array`, such as a PDF or a picture. `readText` and `write` take at most 2 MB of text. More answers `limit`. A write makes the folders it needs.
+
+`write` puts text over what is there. `writeBytes` makes only a new file, so a name that is there answers `exists`. With `replace: true` it swaps the file that is there for the new one in one step:
+
+```ts
+const pdf = await files.readBytes('export/report.pdf');
+
+if (pdf.ok) {
+    await files.writeBytes('export/report-copy.pdf', pdf.value, {
+        replace: true
+    });
+}
+```
+
+The file takes the new name only once every byte is there. A file that changes while its bytes are read or written answers `conflict` and stays as it was. A batch can start every `writeBytes` at once, for instance with `Promise.all`. Ruimte writes two at a time and the rest wait their turn.
+
+To change a file only if nobody else did since you read it, read it with `{ version: true }` and hand that version to `write` or `writeBytes`. The write answers `conflict` and leaves the file alone when it changed in between. Every write answers the version it wrote, for the next one:
+
+```ts
+const read = await files.readText('notes.md', {
+    version: true
+});
+
+if (read.ok) {
+    const written = await files.write('notes.md', `${read.value.text}\nOne more line`, {
+        version: read.value.version
+    });
+
+    if (!written.ok && written.error.code === 'conflict') {
+        // Read it again and redo the change.
+    }
+}
+```
+
+### Find and search
+
+`files.find` lists the files of the project a person keeps, sorted: what git does not ignore, or outside a repository what a walk finds. Narrow it with `folder`, `extensions` and `globs`, with each extension written without the dot, as everywhere in the API. It answers at most `limit` paths, 1000 unless you name another and 5000 at most, and says with `truncated` that there were more:
+
+```ts
+const found = await files.find({
+    folder: 'src',
+    extensions: ['ts', 'tsx']
+});
+```
+
+`files.search` answers the lines that hold a text, in the files `find` lists and with the same filters. Each match has its `path`, `line`, `column` and `length`, counted from 1, and the `text` of the line. Case does not count unless you pass `caseSensitive`. `wholeWord` and `regex` narrow it too. It answers at most 200 matches and sets `truncated` when there may be more:
+
+```ts
+const todos = await files.search('TODO', {
+    extensions: ['ts'],
+    caseSensitive: true
+});
+```
+
+### Move and remove
+
+`files.createFolder` makes a folder with the ones above it. `files.rename` moves a file or folder to another path in the project. Both answer `exists` for a name that is taken, and a move changes no import in your code.
+
+`files.remove` moves a file or folder to the trash of the machine, and answers `refused` on a machine that has none. In the client Ruimte asks the person first, and the call answers `false` when they keep it. The server part asks nobody:
+
+```ts
+await files.createFolder('docs/archive');
+await files.rename('docs/plan.md', 'docs/archive/plan.md');
+
+const removed = await files.remove('docs/draft.md');
+```
+
+### Watch
+
+`files.watch` answers how to stop once the machine follows the path. It follows a file through its folder, so it still hears a save that replaces the file. The listener gets the `paths` that changed under what it follows, or `null` when Ruimte could not name them all, so read everything again then.
+
+A machine of an earlier release answers `unavailable` for a call it does not have.
+
+## Git
+
+`git.status`, `diff`, `log`, `refs`, `blob` and `compare` need `git.read`:
+
+```ts
+const status = await git.status();
+const diff = await git.diff('src/app.ts');
+const log = await git.log({
+    limit: 5
+});
+```
+
+`repository` is a folder of the project, the project folder by default, held to it past every symlink. `git.diff` reads one file of the working tree, or of the index with `staged: true`. `git.log` answers the newest commits first, each with `at` in milliseconds.
+
+`git.refs` lists the local and remote branches. `git.blob` reads a text file as a commit, branch or tag holds it. `git.compare` tells what differs between two of them, by default what the second added since they parted, with the commits only one side has:
+
+```ts
+const before = await git.blob('src/app.ts', {
+    at: 'main'
+});
+const compared = await git.compare('main', 'feat/search');
+```
+
+With `git.write`, an extension stages, commits, makes a branch and fetches:
+
+```ts
+await git.stage(['src/app.ts']);
+
+const commit = await git.commit('feat: search in files');
+
+if (!commit.ok) {
+    host.notify(commit.error.message, {
+        tone: 'error'
+    });
+}
+```
+
+`git.commit` commits everything that is staged, also what the person or an agent staged. The hooks of the repository run as they do for a commit in the Git panel, and a hook that stops it answers `refused` with what it said. `git.createBranch` makes a branch and leaves the checkout on its own. The paths of `stage` and `unstage` are relative to the root of the repository, as `git.status` answers them.
+
+An extension cannot push, pull, check out, merge, rebase, stash, discard changes or delete a branch. A person or an agent may be at work on what those change.
+
+## Worktrees
+
+`worktrees.list` and `worktrees.diff` need `worktrees.read`, and `worktrees.create` needs `worktrees.write`:
+
+```ts
+const created = await worktrees.create('feat/search', {
+    base: 'main'
+});
+const listed = await worktrees.list();
+
+if (listed.ok && listed.value.length > 0) {
+    const diff = await worktrees.diff(listed.value[0]);
+}
+```
+
+`list` answers each worktree with its `branch`, its `path` on the machine, the chats and terminals that work in it as `nodes`, and how much changed. `diff` reads what it changed since the branch it was made from, with what is not committed. A worktree is mostly outside the project folder, where `files` does not reach.
+
+`create` answers the worktree a branch already has, with `created: false`. Merging and removing a worktree is for the person.
+
+## Databases
+
+With `database.read`, an extension runs one `SELECT` or `WITH` statement on a read-only session, as an agent does:
+
+```ts
+const connections = await database.connections();
+const [connection] = connections.ok ? connections.value : [];
+
+if (connection !== undefined) {
+    const result = await database.query(connection, 'select count(*) from orders');
+
+    if (result.ok) {
+        render(result.value.rows);
+    }
+}
+```
+
+A cell is a string, number, boolean or null. A large number, a decimal or a date comes as the text the database writes for it. Two kinds of cell come as an object:
+
+| Cell | Shape |
+| --- | --- |
+| Bytes | `{ kind: 'binary', hex, length? }`: the bytes as hex, cut off when there are many. `length` counts all of them, and is there only when `hex` is cut off. |
+| A long text | `{ kind: 'longText', preview, length }`: the start of the text, with the `length` of the whole. |
+
+A query answers at most 500 rows. `hasMore` says whether there were more.
+
+`database.tables(connection)` lists the schemas and the tables and views, with an estimate of the rows where the server has one. `database.describe(connection, 'orders')` answers how one table is built: its columns, primary key, indexes and foreign keys. Both take a `schema` in their options.
+
+## What the code means
+
+With `language.read`, an extension asks the language servers of the project. They read a file as an editor has it, unsaved edits included:
+
+```ts
+const found = await language.references('src/cart.ts', {
+    line: 12,
+    column: 17
+});
+
+if (found.ok) {
+    host.notify(`Used in ${found.value.locations.length} places`);
+}
+```
+
+| Call | Answers |
+| --- | --- |
+| `diagnostics(path)` | What the servers find in one file now. |
+| `problems()` | What is known of the whole project, at most 500. `checked` is false until the person checked the project, which no call starts. |
+| `hover(path, at)` | The type and documentation of a name, as markdown. |
+| `definition(path, at)`, `references(path, at)` | Where a name is. `outside` counts places outside the project folder, such as in a library, and says no more about them. |
+| `symbols(path)` | The classes, functions and other names in a file, in reading order. |
+
+Lines and columns count from 1. `servers` in an answer says which language servers Ruimte asked. A server the person did not install does not answer, and its `message` says why.
+
+## Context
+
+With `context.read`, `context.read({ nodes })` answers what an agent would read of those nodes along a line, such as a note's text, a file or a terminal's screen. `{ view }` reads every node on a canvas.

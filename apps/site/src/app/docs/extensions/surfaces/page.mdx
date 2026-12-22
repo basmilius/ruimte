@@ -138,7 +138,7 @@ const rename = defineOverlay<{ name: string }, string>({
 const name = await rename.open({ name: 'Draft' });
 ```
 
-For a plain question, `host.confirm`, `host.prompt` and `host.pick` ask through Ruimte's own dialogs. To save a file or read one the person picks, `host.saveFile` and `host.pickFile` open the system's dialogs ([Files on this computer](/docs/extensions/machine#files-on-this-computer)).
+For a plain question, `host.confirm`, `host.prompt` and `host.pick` ask through Ruimte's own dialogs. To save a file or read one the person picks, `host.saveFile` and `host.pickFile` open the system's dialogs ([Files on this computer](/docs/extensions/host#files-on-this-computer)).
 
 ## The clipboard
 
@@ -282,7 +282,7 @@ defineLanguage({
 
 A file whose language Ruimte already knows keeps it, and so does a language Ruimte has a grammar for. A grammar stays loaded until the window reloads, so reload after you change one.
 
-This is a [proposed part](/docs/extensions/manifest#proposed-parts): name `languages` under `proposed`, list the id under `provides.languages` and ask for `languages.provide`, the permission a language server of yours takes too. In a test, `host.languageOf(path)` answers the id of your language for a file.
+List the id under `provides.languages` and ask for `languages.provide`. A language server takes a permission of its own, `languageServers.provide`. In a test, `host.languageOf(path)` answers the id of your language for a file.
 
 ## Marks in the editor's margin
 
@@ -308,13 +308,13 @@ coverage.refresh();
 
 A mark is all an extension adds inside the editor. It can [read the selection](#the-selection-in-the-editor), but it does not change the text or the selection, show a hover or add a key. That is a choice and not a gap to wait for, so a plugin written for another editor that needs those has no way in.
 
-Ruimte calls `provide` when a file opens in an editor, and again for every open file after `refresh()`. A mark names a `line`, counted from 1, an optional `endLine` and a `kind`. The kind is one of `info`, `success`, `warning`, `error` and `muted`, and Ruimte picks the color, so a mark fits both themes. A mark with any other kind or a line below 1 is left out, and a file shows at most 2000 marks of one decoration.
+Ruimte calls `provide` when a file opens in an editor, and again for every open file after `refresh()`. A mark names a `line`, counted from 1, an optional `endLine` and a `kind`. The kind is one of `info`, `success`, `warning`, `error` and `muted`, and Ruimte picks the color, so a mark fits both themes. A mark with any other kind or on a line the file does not have is left out, and a file shows at most 2000 marks of one decoration.
 
 A decoration only reads. `provide` gets the file's `path`, `name` and `extension`, never its text or the selection, and nothing it answers changes the file. Read the text yourself with `files` when you need it. A mark has no hover text yet.
 
 Marks keep their lines while a person types and move with the text. They are yours to refresh after a save, for example from a `files.watch`.
 
-This is a [proposed part](/docs/extensions/manifest#proposed-parts): name `editorDecorations` under `proposed`, list the id under `provides.editorDecorations` and ask for `editorDecorations.provide`. In a test, `host.openEditor(path)` opens a file as an editor would, and its `decorations()` are what the margin shows.
+List the id under `provides.editorDecorations` and ask for `editorDecorations.provide`. In a test, `host.openEditor(path)` opens a file as an editor would, and its `decorations()` are what the margin shows.
 
 ## The selection in the editor
 

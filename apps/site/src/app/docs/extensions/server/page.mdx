@@ -79,7 +79,7 @@ onEvent('launch.status', ({ launch, state }) => log.info(`${launch.id} is ${stat
 
 ## Working in a project
 
-`inProject(project)` answers what an extension does in one project: the same areas and calls as [the client](/docs/extensions/machine) has for the project in front. It works for every project the machine knows, whether a client has it open or not. Hand it the `project` of an event, of a provider's context, or one of `projects.list()`:
+`inProject(project)` answers what an extension does in one project: the same areas and calls as [the client](/docs/extensions/project) has for the project in front. It works for every project the machine knows, whether a client has it open or not. Hand it the `project` of an event, of a provider's context, or one of `projects.list()`:
 
 ```ts
 import { inProject, projects, unwrap } from '@ruimte/extension/server';
@@ -121,7 +121,7 @@ if (watching.ok) {
 
 `watch` follows one file, or everything under a folder. It also tells of a file that is not there yet, once someone writes it, and hands the listener the paths that changed, relative to the project folder, or `null` when Ruimte could not name them all. Ruimte lets go of every watch when the server part stops.
 
-`find` lists the files a person keeps and `search` finds text in them, as the client's do, and `readBytes` reads a file that is no text. With `files.write` as well, `write` and `writeBytes` change a file or make one with its folders, `createFolder` and `rename` arrange them, and `remove` moves one to the trash without asking the person. Nothing in `.git` or `.ruimte` is read, listed, searched, followed, written, moved or removed, also through a symlink that leads there. Each read takes `{ version: true }` and each write `{ version }`, which answers `conflict` when the file is no longer the one you read. [Files and git](/docs/extensions/machine#files-and-git) has the details.
+`find` lists the files a person keeps and `search` finds text in them, as the client's do, and `readBytes` reads a file that is no text. With `files.write` as well, `write` and `writeBytes` change a file or make one with its folders, `createFolder` and `rename` arrange them, and `remove` moves one to the trash without asking the person. Nothing in `.git` or `.ruimte` is read, listed, searched, followed, written, moved or removed, also through a symlink that leads there. Each read takes `{ version: true }` and each write `{ version }`, which answers `conflict` when the file is no longer the one you read. [Files](/docs/extensions/project#files) has the details.
 
 ## Storage and secrets
 
@@ -204,7 +204,7 @@ const chat = await agents.start({
 });
 ```
 
-A `chat.event` says which item changed under which `seq`, and `chats.read(chat, { since: seq })` reads only what came or changed after it ([Reading and waking chats](/docs/extensions/chats-and-agents#reading-and-waking-chats)). Every call here answers a `Result`, as in [the client](/docs/extensions/machine#when-a-call-fails). `defineAgentTool` is described in [Chats and agents](/docs/extensions/chats-and-agents#tools-for-agents).
+A `chat.event` says which item changed under which `seq`, and `chats.read(chat, { since: seq })` reads only what came or changed after it ([Reading and waking chats](/docs/extensions/chats-and-agents#reading-and-waking-chats)). Every call here answers a `Result`, as in [the client](/docs/extensions/project#when-a-call-fails). `defineAgentTool` is described in [Chats and agents](/docs/extensions/chats-and-agents#tools-for-agents).
 
 ## Terminals
 
@@ -224,7 +224,7 @@ if (opened.ok) {
 
 ## Terminal profiles
 
-A terminal profile is a kind of terminal your extension adds to the menu of a new terminal. It is a [proposed part](/docs/extensions/manifest#proposed-parts): name `terminalProfiles` under `proposed`, list the id under `provides.terminalProfiles` and ask for `terminalProfiles.provide`.
+A terminal profile is a kind of terminal your extension adds to the menu of a new terminal. List its id under `provides.terminalProfiles` and ask for `terminalProfiles.provide`.
 
 ```ts
 defineTerminalProfile({
@@ -247,7 +247,7 @@ Your extension describes the program and Ruimte runs it. The terminal, its scrol
 
 - The menu lists a profile from the manifest, so it shows before the server part ran, under the extension's name. Once the server part runs, the row takes the profile's `title` and `icon`.
 - Picking a profile starts the server part and calls `spawn`. `project` is the project the terminal is in, and `cwd` the folder the terminal starts in.
-- `available` hides a profile in a project where it has nothing to open. Ruimte asks it only while the server part runs, and again when a person picks the profile.
+- `available` hides a profile in a project where it has nothing to open. Ruimte asks it only while the server part runs, and again when a person picks the profile. The menu shows a profile that gives no answer within 2 seconds.
 - `cwd` in what `spawn` answers stays inside the project folder or one of its worktrees.
 - `defineTerminalProfile` throws for an id the manifest does not list, so call it as the module loads.
 
@@ -255,7 +255,7 @@ A terminal a person opened with your profile is theirs: `terminals.write` refuse
 
 ## Launch sources
 
-A launch source lists launches Ruimte finds for a project, such as the services of a compose file or the scripts of a build tool. They show in the launch menu under the title of the source, beside the launches a person made, and agents see them in `launch_list`. It is a [proposed part](/docs/extensions/manifest#proposed-parts): name `launchSources` under `proposed`, list the id under `provides.launchSources` and ask for `launchSources.provide`.
+A launch source lists launches Ruimte finds for a project, such as the services of a compose file or the scripts of a build tool. They show in the launch menu under the title of the source, beside the launches a person made, and agents see them in `launch_list`. List its id under `provides.launchSources` and ask for `launchSources.provide`.
 
 ```ts
 defineLaunchSource({
@@ -295,6 +295,7 @@ Your extension describes each launch and Ruimte runs it, so its terminal, status
 - **`watch` is optional.** Call `changed` when the list should be read again. Without it the menu shows what the source listed last, until a start or a reopened project reads it again.
 - A launch is `service` or `task`, and its `id` is lowercase letters, digits and dashes. Among the launches of a project its id is `<extension id>:<source id>:<id>`, which is what `launch.status` and the `launches` calls name it by.
 - `port` tells Ruimte when a service is up. `cwd` in `spawn` stays inside the project folder or one of its worktrees.
+- A `list` that throws or takes over 10 seconds lists nothing, and your log says why.
 - A source lists at most 64 launches, and nothing of them is written to a project file. A launch is gone once its source stops listing it, or the extension is turned off.
 - `defineLaunchSource` throws for an id the manifest does not list, so call it as the module loads.
 
@@ -504,7 +505,7 @@ With a window open, `host.notify` in the client part shows a toast instead.
 
 ## Notification channels
 
-A notification channel delivers what Ruimte tells a person about their agents somewhere else, such as a chat room or a pager. It is a [proposed part](/docs/extensions/manifest#proposed-parts): name `notificationChannels` under `proposed`, list the id under `provides.notificationChannels` and ask for `notificationChannels.provide`.
+A notification channel delivers what Ruimte tells a person about their agents somewhere else, such as a chat room or a pager. List its id under `provides.notificationChannels` and ask for `notificationChannels.provide`.
 
 ```ts
 defineNotificationChannel({

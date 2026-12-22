@@ -135,13 +135,12 @@ export function definePaletteSource(source: {
 /** Opens a changed file with these extensions, without the dot, such as `md`, in your component, with Ruimte's own diff one click away. */
 export function defineDiffViewer(viewer: { id: string; title: Text; extensions: string[]; component: LazyComponent<{ file: FileInfo; diff: string }> }): void;
 /**
- * A language of your own: the files it covers and the TextMate grammar the editor and the viewer color them with, so a
- * language pack is more than a language server. `id` is what a language server of yours names under `languages`, in
+ * Needs `languages.provide`, and the id under `provides.languages` in the manifest. A language of your own: the files it covers and
+ * the TextMate grammar the editor and the viewer color them with, so a language pack is more than a language server. `id` is what a language server of yours names under `languages`, in
  * lowercase letters, digits and dashes. `extensions` are without the dot and `filenames` are whole names, such as
  * `Lintelfile`. `grammar` is the path of a JSON file in your pack, at most 512 KB, read when the first such file opens.
  * A language Ruimte knows itself keeps its own grammar, and of two extensions with one id the first colors the files. A
- * grammar that cannot be read leaves a file without colors, with the reason in the log. Needs `languages.provide`, and the
- * id under `provides.languages` in the manifest.
+ * grammar that cannot be read leaves a file without colors, with the reason in the log.
  */
 export function defineLanguage(language: { id: string; name: string; extensions: string[]; filenames?: string[]; grammar: string }): void;
 /** A mark in the margin of the editor, on one line or on every line up to `endLine`. Lines count from 1. */
@@ -153,12 +152,11 @@ export interface EditorDecoration {
 }
 
 /**
- * Marks in the margin of the editor, such as coverage or what a linter found. Ruimte asks `provide` for a file when it
- * opens in an editor, and again for every open file after `refresh()`. You are told which file, never its text, and
+ * Needs `editorDecorations.provide`, and the id under `provides.editorDecorations` in the manifest. Marks in the margin of the
+ * editor, such as coverage or what a linter found. Ruimte asks `provide` for a file when it opens in an editor, and again for every open file after `refresh()`. You are told which file, never its text, and
  * change nothing in it; `useEditorSelection` tells what is selected. At most 2000 marks per file. A mark on a line the
  * file does not have or of a kind Ruimte does not know is left out, and a `provide` that throws leaves the file without
- * your marks, with the reason in the log. Needs `editorDecorations.provide`, and the id under
- * `provides.editorDecorations` in the manifest.
+ * your marks, with the reason in the log.
  */
 export function defineEditorDecoration(decoration: { id: string; provide(file: FileInfo): EditorDecoration[] | Promise<EditorDecoration[]> }): {
     /** The marks changed: Ruimte asks `provide` again for every file that is open in an editor. */

@@ -130,7 +130,7 @@ export function exportPdf(path: string, theme: 'light' | 'dark', to: 'dialog' | 
 }
 ```
 
-When the person cancels the save dialog, `saved.value` is `null`. That is their choice, so say nothing: the toast goes away by itself. After a save it says "Saved export.pdf", with a button that shows the file in Finder, Explorer or Files. [Progress and where a save went](/docs/extensions/machine#progress-and-where-a-save-went) has the rest. A failed render tells you why: a diagram that cannot be drawn, a picture outside the project, or `unavailable` in a browser. Show that reason in the dialog, so the person can fix the file and try again.
+When the person cancels the save dialog, `saved.value` is `null`. That is their choice, so say nothing: the toast goes away by itself. After a save it says "Saved export.pdf", with a button that shows the file in Finder, Explorer or Files. [Progress and where a save went](/docs/extensions/host#progress-and-where-a-save-went) has the rest. A failed render tells you why: a diagram that cannot be drawn, a picture outside the project, or `unavailable` in a browser. Show that reason in the dialog, so the person can fix the file and try again.
 
 ## Copy a node as an image
 

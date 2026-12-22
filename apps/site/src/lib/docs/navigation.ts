@@ -118,8 +118,10 @@ export const SECTIONS: readonly NavigationSection[] = [
             {
                 title: 'Work with Ruimte',
                 pages: [
-                    { title: 'The project and the machine', href: '/docs/extensions/machine' },
+                    { title: 'The project', href: '/docs/extensions/project' },
+                    { title: 'What runs on the machine', href: '/docs/extensions/machine' },
                     { title: 'Chats and agents', href: '/docs/extensions/chats-and-agents' },
+                    { title: 'Dialogs, saving and rendering', href: '/docs/extensions/host' },
                     { title: 'The server part', href: '/docs/extensions/server' }
                 ]
             },
