@@ -19,6 +19,15 @@ extension ProviderAccountList {
         (limits?.providers ?? []).first { ($0.account?.id ?? $0.kind) == id }
     }
 
+    /// Whether a window of the account was spent when the machine last read it and has not reset since: the rule the
+    /// machine passes a project's default account over by. One never read counts as having room.
+    public static func isAtLimit(_ limits: UsageLimits?, account id: String, now: Date = .now) -> Bool {
+        let nowMs = now.timeIntervalSince1970 * 1000
+        return (limitsEntry(limits, account: id)?.windows ?? []).contains { window in
+            window.used >= 1 && (window.resetsAt.map { Double($0) > nowMs } ?? true)
+        }
+    }
+
     public static func sessionWindow(_ limits: UsageLimits?, account id: String) -> AccountSessionWindow? {
         let windows = limitsEntry(limits, account: id)?.windows ?? []
         guard let session = windows.first(where: { $0.kind == .session }) else { return nil }

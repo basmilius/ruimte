@@ -4127,6 +4127,26 @@
         }
       }
     },
+    "At its usage limit" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Op de verbruikslimiet"
+          }
+        }
+      }
+    },
+    "This account was at its usage limit when the machine last checked." : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dit account zat op de verbruikslimiet toen de machine het laatst keek."
+          }
+        }
+      }
+    },
     "This address is on the project's machine, which this browser cannot open." : {
       "localizations" : {
         "nl" : {

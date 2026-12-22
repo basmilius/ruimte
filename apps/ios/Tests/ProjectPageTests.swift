@@ -157,6 +157,11 @@ final class NewViewTests: XCTestCase {
         XCTAssertEqual(chat.text("name"), "Claude Code")
         XCTAssertEqual(chat["node"], .object(["provider": .string("claude"), "providerFixed": .bool(true)]))
         XCTAssertNil(chat["titleSource"])
+        let onAccount = NewViewFactory.view(kind: "chat", agent: (kind: "claude", name: "Claude Code"), account: "work")
+        XCTAssertEqual(
+            onAccount["node"],
+            .object(["provider": .string("claude"), "providerFixed": .bool(true), "account": .string("work")]))
+        XCTAssertEqual(NewViewFactory.view(kind: "terminal", account: "work")["node"], .object([:]))
         XCTAssertEqual(NewViewFactory.view(kind: "canvas").list("nodes"), [])
         XCTAssertEqual(NewViewFactory.view(kind: "terminal")["node"], .object([:]))
         XCTAssertEqual(NewViewFactory.view(kind: "browser")["url"], .string(""))
