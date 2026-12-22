@@ -92,7 +92,7 @@ describe('Trackline on the machine', () => {
     });
 
     test('marks an issue as worked on while its chat runs, only with agents.status', async () => {
-        const chat = { id: 'chat-1' };
+        const chat = { project: { id: 'project-1' }, node: { id: 'chat-1' } };
         const working = async (server: Awaited<ReturnType<typeof connected>>) => {
             const issues = await server.call('issues');
 
@@ -101,13 +101,13 @@ describe('Trackline on the machine', () => {
         const allowed = await connected({ storage: { chats: { 'TRK-101': 'chat-1' } } });
         const refused = await connected({ storage: { chats: { 'TRK-101': 'chat-1' } }, manifest: { permissions: WITHOUT_STATUS } });
 
-        allowed.fire('chat.status', { chat, status: 'running' });
-        refused.fire('chat.status', { chat, status: 'running' });
+        allowed.fire('agent.status', { ...chat, status: 'running' });
+        refused.fire('agent.status', { ...chat, status: 'running' });
 
         expect(await working(allowed)).toBe(true);
         expect(await working(refused)).toBe(false);
 
-        allowed.fire('chat.status', { chat, status: 'idle' });
+        allowed.fire('agent.status', { ...chat, status: 'idle' });
 
         expect(await working(allowed)).toBe(false);
         expect(allowed.emitted).toEqual([{ name: 'issues.changed' }, { name: 'issues.changed' }]);

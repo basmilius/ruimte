@@ -35,10 +35,10 @@ describe('Harbor on the machine', () => {
 
         server.setProjectSetting('service', 'api');
 
-        expect(await server.call('openShell', 'project-1')).toEqual({ ok: true, value: { id: 'terminal-1' } });
+        expect(await server.call('openShell', 'project-1')).toEqual({ ok: true, value: { id: 'view-2' } });
         expect(server.terminals).toEqual([
             {
-                id: 'terminal-1',
+                id: 'view-2',
                 openedBy: 'extension',
                 needsYou: false,
                 profile: 'service-shell',
@@ -69,8 +69,8 @@ describe('Harbor on the machine', () => {
     test('types into no terminal a person opened, and into none the machine does not know', async () => {
         const server = await createTestServer<HarborServer>({ terminals: [{ id: 'shell-1' }] });
 
-        expect(await server.call('type', 'shell-1', 'rm -rf .\n')).toEqual({ ok: true, value: NOT_OPENED });
-        expect(await server.call('type', 'elsewhere', 'ls\n')).toMatchObject({ ok: true, value: { code: 'refused' } });
+        expect(await server.call('type', 'project-1', 'shell-1', 'rm -rf .\n')).toEqual({ ok: true, value: NOT_OPENED });
+        expect(await server.call('type', 'project-1', 'elsewhere', 'ls\n')).toMatchObject({ ok: true, value: { code: 'refused' } });
         expect(server.terminals[0]?.written).toEqual([]);
         expect(server.logs).toContain(`terminals.write answered refused: ${NOT_OPENED.message}`);
     });
@@ -86,9 +86,9 @@ describe('Harbor on the machine', () => {
             shell.needsYou = true;
         }
 
-        expect(await server.call('type', 'terminal-1', 'y\n')).toEqual({
+        expect(await server.call('type', 'project-1', 'view-2', 'y\n')).toEqual({
             ok: true,
-            value: { code: 'refused', message: 'An agent in the terminal terminal-1 waits for the person, so nothing is typed into it' }
+            value: { code: 'refused', message: 'An agent in the terminal view-2 waits for the person, so nothing is typed into it' }
         });
         expect(shell?.written).toHaveLength(1);
     });
@@ -101,7 +101,7 @@ describe('Harbor on the machine', () => {
             ok: false,
             error: { code: 'failed', message: 'dev.harbor did not ask for the permission terminals.control in its manifest' }
         });
-        expect(await server.call('type', 'shell-1', 'ls\n')).toEqual({
+        expect(await server.call('type', 'project-1', 'shell-1', 'ls\n')).toEqual({
             ok: true,
             value: { code: 'permission-denied', message: 'dev.harbor did not ask for the permission terminals.control in its manifest' }
         });
@@ -138,8 +138,8 @@ describe('Harbor on the machine', () => {
             }
         ]);
         expect(server.asked.map((ask) => [ask.method, ask.args])).toEqual([
-            ['files.readText', [{ id: 'project-1' }, 'harbor.yaml']],
-            ['files.watch', [{ id: 'project-1' }, 'harbor.yaml']]
+            ['files.readText', ['harbor.yaml']],
+            ['files.watch', ['harbor.yaml']]
         ]);
     });
 

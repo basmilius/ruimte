@@ -54,17 +54,17 @@ describe('Pulseboard', () => {
                 background: 0
             };
         };
-        const { host } = await hostWith({ answers: { 'machine.run': { 'chat.inspect': inspect } } });
+        const { host } = await hostWith({ answers: { 'chats.inspect': inspect } });
         const card = await host.render(host.card('now'));
 
         await card.until(() => card.find('Report waits for your approval') !== null);
 
         // Only the one that waits is asked about.
-        expect(asked).toEqual([{ chat: { id: 'chat-3' } }]);
+        expect(asked).toEqual([{ id: 'chat-3' }]);
 
         const refused = await hostWith({
             manifest: { permissions: { 'agents.status': 'Shows agents' } },
-            answers: { 'machine.run': { 'chat.inspect': inspect } }
+            answers: { 'chats.inspect': inspect }
         });
         const plain = await refused.host.render(refused.host.card('now'));
 
@@ -79,11 +79,11 @@ describe('Pulseboard', () => {
     });
 
     test('draws the activity with its charts, what the machine counted and the plan windows', async () => {
-        const { host } = await hostWith({}, { chatTurns: 7, terminalTurns: 2 });
+        const { host } = await hostWith({}, { turns: 9 });
         const view = await host.render(host.view('activity'));
 
         expect(view.text()).toContain('1 of 3 agents work');
-        expect(view.text()).toContain('This machine started 7 turns in chats and 2 in terminals');
+        expect(view.text()).toContain('This machine started 9 turns');
         expect(view.text()).toContain('5 of 14 days reached the goal');
         expect(view.text()).toContain('claude, 5h: 42%');
         expect(view.container.querySelector('svg[aria-label="Turns a day over the last two weeks"], svg[role="img"]')).not.toBeNull();
@@ -91,7 +91,7 @@ describe('Pulseboard', () => {
     });
 
     test('keeps the goal with the project, the ended turns on this computer and the counts on the machine', async () => {
-        const { host } = await hostWith({ storage: { project: { goal: 30 } } }, { chatTurns: 7 });
+        const { host } = await hostWith({ storage: { project: { goal: 30 } } }, { turns: 7 });
         const view = await host.render(host.view('activity'));
 
         expect(view.text()).toContain('Goal for this project: 30 turns a day');
@@ -102,7 +102,7 @@ describe('Pulseboard', () => {
         host.fire('chat.turnFinished', { chat: { id: 'chat-2' } });
         await view.until(() => view.find('2 turns ended while this computer watched') !== null);
 
-        expect(host.storage).toEqual({ computer: { finished: 2 }, project: { goal: 25 }, machine: { chatTurns: 7 } });
+        expect(host.storage).toEqual({ computer: { finished: 2 }, project: { goal: 25 }, machine: { turns: 7 } });
     });
 
     test('opens the activity from its command', async () => {
@@ -115,8 +115,8 @@ describe('Pulseboard', () => {
     });
 
     test('says by voice what the machine and this computer counted', async () => {
-        const { host } = await hostWith({ storage: { computer: { finished: 4 } } }, { chatTurns: 7, terminalTurns: 2 });
+        const { host } = await hostWith({ storage: { computer: { finished: 4 } } }, { turns: 9 });
 
-        expect(await voice(host).run({})).toBe('The machine started 7 turns in chats and 2 in terminals. 4 ended while this computer watched.');
+        expect(await voice(host).run({})).toBe('The machine started 9 turns. 4 ended while this computer watched.');
     });
 });

@@ -31,7 +31,7 @@ async function devicesNow(): Promise<string[]> {
         return [listed.error.message];
     }
 
-    return listed.value.devices.length === 0 ? ['No device on this machine.'] : listed.value.devices.map((device) => `${device.name}: ${device.state}`);
+    return listed.value.length === 0 ? ['No device on this machine.'] : listed.value.map((device) => `${device.name}: ${device.state}`);
 }
 
 export default function BeaconPanel() {
@@ -44,8 +44,7 @@ export default function BeaconPanel() {
         stop.current = new AbortController();
         setExplained('');
 
-        const pieces = agents.stream({
-            prompt: 'Explain how to fix each of these findings, shortest fix first.',
+        const pieces = agents.stream('Explain how to fix each of these findings, shortest fix first.', {
             context: report.findings.map((finding) => `${finding.severity}: ${finding.text}`),
             signal: stop.current.signal
         });

@@ -1,11 +1,10 @@
 import {
     defineProblemSource,
     defineServer,
-    files,
+    inProject,
     languageServers,
     log,
     onEvent,
-    problems,
     schedule,
     type FileProblems,
     type ProjectRef
@@ -42,18 +41,19 @@ function isChecked(path: string): boolean {
 }
 
 async function sourceFiles(project: ProjectRef): Promise<string[]> {
-    const found = await files.find(project, { extensions: CHECKED, limit: 5000 });
+    const found = await inProject(project).files.find({ extensions: CHECKED, limit: 5000 });
 
     return found.ok ? found.value.paths.filter(isChecked).slice(0, MAX_FILES) : [];
 }
 
 /* Checks the files it is given, or all of them, and reports only what changed of what it said before. */
 async function checkOnce(project: ProjectRef, followed: Following, only: Set<string> | 'all'): Promise<void> {
+    const { files, problems } = inProject(project);
     const paths = only === 'all' ? await sourceFiles(project) : [...only].filter(isChecked);
     const found: FileProblems[] = [];
 
     for (const path of paths) {
-        const read = await files.readText(project, path);
+        const read = await files.readText(path);
 
         found.push({ path, problems: read.ok ? problemsIn(read.value) : [] });
     }
@@ -62,7 +62,7 @@ async function checkOnce(project: ProjectRef, followed: Following, only: Set<str
     // A report with no problems takes back what was said of a file that is clean now, or gone.
     const gone = only === 'all' ? [...followed.reported.keys()].filter((path) => !checked.has(path)).map((path) => ({ path, problems: [] })) : [];
     const changed = [...found.filter((file) => file.problems.length > 0 || followed.reported.has(file.path)), ...gone];
-    const reported = await problems.report(project, SOURCE, changed);
+    const reported = await problems.report(SOURCE, changed);
 
     if (!reported.ok) {
         log.error(`Lintel could not report what it found: ${reported.error.message}`);
@@ -124,8 +124,8 @@ onEvent('project.opened', ({ project }) => {
     const followed: Following = { folder: project.folder, reported: new Map(), stopWatching: () => undefined, checking: null, changed: null };
 
     following.set(project.id, followed);
-    void files
-        .watch(project, '.', (change) => void check(project.id, change.paths))
+    void inProject(project)
+        .files.watch('.', (change) => void check(project.id, change.paths))
         .then((watching) => {
             if (!watching.ok) {
                 log.error(`Lintel does not follow the files of ${project.name}: ${watching.error.message}`);
@@ -141,7 +141,7 @@ onEvent('project.opened', ({ project }) => {
 onEvent('project.closed', ({ project }) => {
     following.get(project.id)?.stopWatching();
     following.delete(project.id);
-    void problems.clear(project, SOURCE);
+    void inProject(project).problems.clear(SOURCE);
 });
 
 // A change the watch missed, such as one on a disk that reports none, is found within five minutes.
@@ -181,7 +181,7 @@ const api = defineServer({
         }
 
         const [projectId, followed] = open;
-        const read = await files.readText({ id: projectId }, at.slice(followed.folder.length + 1));
+        const read = await inProject({ id: projectId }).files.readText(at.slice(followed.folder.length + 1));
 
         return (read.ok ? problemsIn(read.value) : []).map((problem) => ({ line: problem.line, severity: problem.severity }));
     },

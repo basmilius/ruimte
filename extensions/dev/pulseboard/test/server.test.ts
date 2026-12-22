@@ -2,22 +2,23 @@ import { describe, expect, test } from 'bun:test';
 import { createTestServer } from '@ruimte/extension/testing';
 import type { PulseboardServer } from '../server';
 
+const PROJECT = { id: 'project-1' };
 const CHAT = { id: 'chat-1' };
 
 describe('Pulseboard on the machine', () => {
     test('counts a turn each time a chat or a terminal starts to work, once however often it is said', async () => {
-        const server = await createTestServer<PulseboardServer>({ storage: { chatTurns: 5 } });
+        const server = await createTestServer<PulseboardServer>({ storage: { turns: 5 } });
 
-        server.fire('chat.status', { chat: CHAT, status: 'running' });
-        server.fire('chat.status', { chat: CHAT, status: 'running' });
-        server.fire('chat.status', { chat: { id: 'chat-2' }, status: 'running' });
-        server.fire('chat.status', { chat: CHAT, status: 'idle' });
-        server.fire('chat.status', { chat: CHAT, status: 'running' });
-        server.fire('session.status', { node: { id: 'terminal-1' }, status: 'running' });
-        server.fire('session.status', { node: { id: 'terminal-1' }, status: 'needsYou' });
+        server.fire('agent.status', { project: PROJECT, node: CHAT, status: 'running' });
+        server.fire('agent.status', { project: PROJECT, node: CHAT, status: 'running' });
+        server.fire('agent.status', { project: PROJECT, node: { id: 'chat-2' }, status: 'running' });
+        server.fire('agent.status', { project: PROJECT, node: CHAT, status: 'idle' });
+        server.fire('agent.status', { project: PROJECT, node: CHAT, status: 'running' });
+        server.fire('agent.status', { project: PROJECT, node: { id: 'terminal-1' }, status: 'running' });
+        server.fire('agent.status', { project: PROJECT, node: { id: 'terminal-1' }, status: 'needsYou' });
 
-        expect(await server.call('counts')).toEqual({ ok: true, value: { chats: 8, terminals: 1 } });
-        expect(server.storage).toEqual({ chatTurns: 8, terminalTurns: 1 });
+        expect(await server.call('turns')).toEqual({ ok: true, value: 9 });
+        expect(server.storage).toEqual({ turns: 9 });
     });
 
     test('counts only what its manifest lets it follow', async () => {
@@ -25,11 +26,10 @@ describe('Pulseboard on the machine', () => {
             manifest: { permissions: { 'chats.read': 'Shows', 'notificationChannels.provide': 'Lists' } }
         });
 
-        server.fire('chat.status', { chat: CHAT, status: 'running' });
-        server.fire('session.status', { node: { id: 'terminal-1' }, status: 'running' });
+        server.fire('agent.status', { project: PROJECT, node: CHAT, status: 'running' });
 
-        expect(await server.call('counts')).toEqual({ ok: true, value: { chats: 0, terminals: 0 } });
-        expect(server.logs).toContain('session.status needs the permission agents.status in manifest.json');
+        expect(await server.call('turns')).toEqual({ ok: true, value: 0 });
+        expect(server.logs).toContain('agent.status needs the permission agents.status in manifest.json');
     });
 
     test('keeps what Ruimte told the person through its channel, newest first and at most twenty', async () => {

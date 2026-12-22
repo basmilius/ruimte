@@ -28,22 +28,20 @@ async function hostWith(options: TestHostOptions = {}, page: typeof PAGE | null 
         ...options,
         answers: {
             server,
-            'agents.run': ({ context }) => ({ text: `${context?.length ?? 0} things to fix, the labels first.` }),
-            'machine.run': {
-                'browser.inspect': ({ node }) => ({ node, open: page !== null, page, error: null }),
-                'browser.screenshot': ({ node }) => ({ node, open: true, page, error: null, png: PNG }),
-                'device.inspect': ({ node }) => ({ node, device: DEVICE, present: true, state: 'booted', screen: null, buttons: [], can: CAN }),
-                'device.screenshot': ({ node }) => ({ node, png: PNG, width: 1206, height: 2622 }),
-                'device.list': () => ({ devices: [{ ...DEVICE, id: 'phone', state: 'booted' }] }),
-                'artifact.publish': (input) => {
-                    published.push(input);
+            'agents.run': (_prompt, { context }) => ({ text: `${context?.length ?? 0} things to fix, the labels first.` }),
+            'browser.inspect': (node) => ({ node, open: page !== null, page, error: null }),
+            'browser.screenshot': (node) => ({ node, open: true, page, error: null, png: PNG }),
+            'devices.inspect': (node) => ({ node, device: DEVICE, present: true, state: 'booted', screen: null, buttons: [], can: CAN }),
+            'devices.screenshot': (node) => ({ node, png: PNG, width: 1206, height: 2622 }),
+            'devices.list': () => [{ ...DEVICE, id: 'phone', state: 'booted' }],
+            'artifacts.publish': (files, { title, key } = {}) => {
+                published.push({ files, title, key, kind: 'report' });
 
-                    return {
-                        artifact: { id: 'artifact-1', title: input.title ?? '', kind: 'report', key: input.key ?? null, createdAt: 0 },
-                        version: { id: 'v1', number: 1 },
-                        existing: false
-                    };
-                }
+                return {
+                    artifact: { id: 'artifact-1', title: title ?? '', kind: 'report', key: key ?? null, createdAt: 0 },
+                    version: { id: 'v1', number: 1 },
+                    existing: false
+                };
             },
             ...options.answers
         }
@@ -185,7 +183,7 @@ describe('Beacon', () => {
     test('opens its panel from the menu of a browser, with the last report and an answer that streams until it is stopped', async () => {
         const { host } = await hostWith({
             answers: {
-                'agents.stream': async function* ({ signal }) {
+                'agents.stream': async function* (_prompt, { signal }) {
                     yield 'Label the field. ';
                     yield 'Show the refusal.';
                     await new Promise((resolve) => signal.addEventListener('abort', resolve));

@@ -13,9 +13,8 @@ export default function ActivityView() {
     const limits = useUsageLimits();
     const [finished] = useStorage('finished', 0, 'computer');
     const [goal, setGoal] = useStorage(GOAL, 20, 'project');
-    // Written by `server/` as it counts, under the same keys.
-    const [chatTurns] = useStorage('chatTurns', 0, 'machine');
-    const [terminalTurns] = useStorage('terminalTurns', 0, 'machine');
+    // Written by `server/` as it counts, under the same key.
+    const [turns] = useStorage('turns', 0, 'machine');
     // Filled by the notification channel of `server/`, once a person turned it on in Settings.
     const [told] = useStorage<Told[]>('told', [], 'machine');
     const working = agents.filter((agent) => agent.status === 'running').length;
@@ -27,9 +26,7 @@ export default function ActivityView() {
                 <span>
                     {working} of {agents.length} agents work
                 </span>
-                <span>
-                    This machine started {chatTurns} turns in chats and {terminalTurns} in terminals
-                </span>
+                <span>This machine started {turns} turns</span>
                 <span>{finished} turns ended while this computer watched</span>
             </section>
             <section style={{ display: 'flex', alignItems: 'center', gap: 8 }}>

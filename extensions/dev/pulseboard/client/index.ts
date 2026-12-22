@@ -31,12 +31,12 @@ defineVoiceAction({
     description: 'Says how many turns the agents of this machine started, and how many ended while this computer watched',
     run: async () => {
         const ended = await finished();
-        const counts = await getServer<PulseboardServer>().counts();
+        const started = await getServer<PulseboardServer>().turns();
 
-        if (!counts.ok) {
+        if (!started.ok) {
             return `${ended} turns ended here. The machine could not say how many it started.`;
         }
 
-        return `The machine started ${counts.value.chats} turns in chats and ${counts.value.terminals} in terminals. ${ended} ended while this computer watched.`;
+        return `The machine started ${started.value} turns. ${ended} ended while this computer watched.`;
     }
 });

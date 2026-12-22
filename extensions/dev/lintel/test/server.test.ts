@@ -72,7 +72,7 @@ describe('Lintel on the machine', () => {
 
         const reads = server.asked.slice(asked).filter((ask) => ask.method === 'files.readText' || ask.method === 'files.find');
 
-        expect(reads.map((ask) => [ask.method, ask.args[1]])).toEqual([['files.readText', 'src/clean.ts']]);
+        expect(reads.map((ask) => [ask.method, ask.args[0]])).toEqual([['files.readText', 'src/clean.ts']]);
         expect(await server.call('found', PROJECT.id)).toEqual({ ok: true, value: { files: 3, problems: 4 } });
     });
 

@@ -4,11 +4,9 @@ import {
     defineServer,
     defineTerminalProfile,
     emit,
-    files,
+    inProject,
     log,
     onEvent,
-    projectSettings,
-    terminals,
     type LaunchRef,
     type ProjectRef,
     unwrap,
@@ -25,7 +23,7 @@ export const MACHINE_SOURCE = 'compose-machine';
 export const SERVICE_SETTING = 'service';
 
 async function serviceOf(projectId: string): Promise<Service> {
-    return serviceNamed(unwrap(await projectSettings.get<string>({ id: projectId }, SERVICE_SETTING)));
+    return serviceNamed(unwrap(await inProject({ id: projectId }).projectSettings.get<string>(SERVICE_SETTING)));
 }
 
 /* What a person reads first in a shell Harbor opened: which service it stands in. */
@@ -46,7 +44,7 @@ defineTerminalProfile({
 });
 
 async function composeOf(project: ProjectRef): Promise<{ services: ComposeService[]; fingerprint: string } | null> {
-    const read = await files.readText(project, COMPOSE_FILE);
+    const read = await inProject(project).files.readText(COMPOSE_FILE);
 
     return read.ok ? { services: servicesIn(read.value), fingerprint: await fingerprintOf(read.value) } : null;
 }
@@ -76,7 +74,7 @@ defineLaunchSource({
         }));
     },
     async watch(project, changed) {
-        const watching = await files.watch(project, COMPOSE_FILE, changed);
+        const watching = await inProject(project).files.watch(COMPOSE_FILE, changed);
 
         if (!watching.ok) {
             log.error(`Harbor does not follow ${COMPOSE_FILE}: ${watching.error.message}`);
@@ -87,7 +85,7 @@ defineLaunchSource({
 });
 
 async function machineOf(project: ProjectRef): Promise<{ machine: ComposeMachine; fingerprint: string } | null> {
-    const read = await files.readText(project, COMPOSE_FILE);
+    const read = await inProject(project).files.readText(COMPOSE_FILE);
     const machine = read.ok ? machineIn(read.value) : null;
 
     return read.ok && machine !== null ? { machine, fingerprint: await fingerprintOf(read.value) } : null;
@@ -178,7 +176,8 @@ const api = defineServer({
     /* A shell in the project's service as a view of its own, with its first command typed. */
     async openShell(projectId: string) {
         const service = await serviceOf(projectId);
-        const opened = await terminals.open({ project: { id: projectId }, profile: SHELL_PROFILE, title: `Harbor: ${service.name}` });
+        const { terminals } = inProject({ id: projectId });
+        const opened = await terminals.open({ profile: SHELL_PROFILE, title: `Harbor: ${service.name}` });
 
         if (!opened.ok) {
             throw new Error(opened.error.message);
@@ -193,8 +192,8 @@ const api = defineServer({
         return opened.value;
     },
     /* Types into any terminal it is handed, which the machine only lets through for one Harbor opened. */
-    async type(terminalId: string, text: string) {
-        const typed = await terminals.write({ id: terminalId }, text);
+    async type(projectId: string, terminalId: string, text: string) {
+        const typed = await inProject({ id: projectId }).terminals.write({ id: terminalId }, text);
 
         return typed.ok ? null : typed.error;
     }

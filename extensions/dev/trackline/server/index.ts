@@ -158,16 +158,16 @@ schedule({
     }
 });
 
-onEvent('chat.status', ({ chat, status }) => {
-    const before = working.has(chat.id);
+onEvent('agent.status', ({ node, status }) => {
+    const before = working.has(node.id);
 
     if (status === 'running') {
-        working.add(chat.id);
+        working.add(node.id);
     } else {
-        working.delete(chat.id);
+        working.delete(node.id);
     }
 
-    if (before !== working.has(chat.id)) {
+    if (before !== working.has(node.id)) {
         emit<TracklineEvents>('issues.changed');
     }
 });

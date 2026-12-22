@@ -72,8 +72,7 @@ async function summaryOf(findings: readonly Finding[]): Promise<string | null> {
         return null;
     }
 
-    const answer = await agents.run({
-        prompt: 'Sum up these findings of a QA check in two lines, for the person who fixes them.',
+    const answer = await agents.run('Sum up these findings of a QA check in two lines, for the person who fixes them.', {
         context: findings.map((finding) => `${finding.severity}: ${finding.text}`)
     });
 
@@ -98,7 +97,7 @@ async function keep(title: string, subject: string, state: string[], findings: F
                   { name: PICTURE, base64: base64Of(picture) }
               ];
     // One artifact per subject, so a second check is a new version of the same report.
-    const published = unwrap(await artifacts.publish({ files, title, kind: 'report', key: keyOf(subject) }));
+    const published = unwrap(await artifacts.publish(files, { title, kind: 'report', key: keyOf(subject) }));
     const report = { title, subject, findings, summary, artifact: published.artifact.id };
 
     unwrap(await storage.computer.set(LAST, report));
@@ -109,27 +108,27 @@ async function keep(title: string, subject: string, state: string[], findings: F
 }
 
 export async function checkPage(node: NodeInfo): Promise<LastReport> {
-    const { page } = unwrap(await browser.inspect({ node }));
+    const { page } = unwrap(await browser.inspect(node));
 
     if (page === null) {
         throw new Error('Open the page in this browser first');
     }
 
     const findings = unwrap(await getServer<BeaconServer>().findings(page.url));
-    const shot = unwrap(await browser.screenshot({ node }));
+    const shot = unwrap(await browser.screenshot(node));
 
     return keep(`Beacon: ${page.title || page.url}`, page.url, [`Title: ${page.title}`], findings, shot.png);
 }
 
 export async function checkDevice(node: NodeInfo): Promise<LastReport> {
-    const state = unwrap(await devices.inspect({ node }));
+    const state = unwrap(await devices.inspect(node));
 
     if (!state.present || state.state !== 'booted') {
         throw new Error(`${state.device.name} is not running`);
     }
 
     const findings = unwrap(await getServer<BeaconServer>().deviceFindings());
-    const shot = unwrap(await devices.screenshot({ node }));
+    const shot = unwrap(await devices.screenshot(node));
 
     return keep(`Beacon: ${state.device.name}`, state.device.name, [`${state.device.platform} ${state.device.runtime}`], findings, shot.png);
 }

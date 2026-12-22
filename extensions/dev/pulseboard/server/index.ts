@@ -2,8 +2,7 @@ import { defineNotificationChannel, defineServer, onEvent, storage, unwrap } fro
 import { HISTORY } from './service';
 
 /* The keys the client reads as `machine` storage, so a count shows without a call. */
-export const CHAT_TURNS = 'chatTurns';
-export const TERMINAL_TURNS = 'terminalTurns';
+export const TURNS = 'turns';
 export const TOLD = 'told';
 
 /* What Ruimte told the person through Pulseboard, as the view lists it. */
@@ -20,7 +19,7 @@ const running = new Set<string>();
 // One write at a time: two events in a row would otherwise both read the same count.
 let counted: Promise<void> = Promise.resolve();
 
-function count(key: string, id: string, isRunning: boolean): void {
+function count(id: string, isRunning: boolean): void {
     if (!isRunning) {
         running.delete(id);
 
@@ -33,12 +32,11 @@ function count(key: string, id: string, isRunning: boolean): void {
 
     running.add(id);
     counted = counted.then(async () => {
-        unwrap(await storage.machine.set(key, (unwrap(await storage.machine.get<number>(key)) ?? 0) + 1));
+        unwrap(await storage.machine.set(TURNS, (unwrap(await storage.machine.get<number>(TURNS)) ?? 0) + 1));
     });
 }
 
-onEvent('chat.status', ({ chat, status }) => count(CHAT_TURNS, chat.id, status === 'running'));
-onEvent('session.status', ({ node, status }) => count(TERMINAL_TURNS, node.id, status === 'running'));
+onEvent('agent.status', ({ node, status }) => count(node.id, status === 'running'));
 
 // Pulseboard reaches nobody outside Ruimte: its channel is the list itself, newest first.
 defineNotificationChannel({
@@ -57,11 +55,11 @@ const api = defineServer({
     async history() {
         return HISTORY;
     },
-    /* The turns this machine saw start, once every count so far is written. */
-    async counts() {
+    /* The turns this machine saw start, in chats and terminals, once every count so far is written. */
+    async turns() {
         await counted;
 
-        return { chats: unwrap(await storage.machine.get<number>(CHAT_TURNS)) ?? 0, terminals: unwrap(await storage.machine.get<number>(TERMINAL_TURNS)) ?? 0 };
+        return unwrap(await storage.machine.get<number>(TURNS)) ?? 0;
     }
 });
 
