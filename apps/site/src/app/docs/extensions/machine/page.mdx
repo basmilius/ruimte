@@ -19,9 +19,9 @@ const { canvas } = inProject(project);
 const note = await canvas.createNote('Ready to ship');
 ```
 
-The areas are `files`, `git`, `worktrees`, `canvas`, `views`, `chats`, `agents`, `launches`, `routines`, `artifacts`, `terminals`, `browser`, `devices`, `database` and `context`. The examples below use the imports of the client. [The reference](/docs/extensions/reference/project) lists every call.
+The areas are `files`, `git`, `worktrees`, `canvas`, `views`, `drawings`, `diagrams`, `chats`, `plans`, `agents`, `launches`, `routines`, `artifacts`, `terminals`, `browser`, `devices`, `database`, `language`, `processes`, `usage`, `providers` and `context`. The examples below use the imports of the client. [The reference](/docs/extensions/reference/project) lists every call.
 
-A call takes what it is about first, then what it needs, then `options`. What only a window can do is in the client alone: `files.open`, `canvas.select`, `canvas.reveal`, `canvas.remove`, `views.open`, `views.focus` and `agents.stream`.
+A call takes what it is about first, then what it needs, then `options`. What only a window can do is in the client alone: `files.open`, `canvas.select`, `canvas.reveal`, `canvas.remove`, `views.remove`, `views.open` and `views.focus`.
 
 Reading what is on screen with a hook needs no permission. The rest names its permission below.
 
@@ -360,6 +360,33 @@ A cell is a string, number, boolean or null. A large number, a decimal or a date
 
 A query answers at most 500 rows. `hasMore` says whether there were more.
 
+`database.tables(connection)` lists the schemas and the tables and views, with an estimate of the rows where the server has one. `database.describe(connection, 'orders')` answers how one table is built: its columns, primary key, indexes and foreign keys. Both take a `schema` in their options.
+
+## What the code means
+
+With `language.read`, an extension asks the language servers of the project. They read a file as an editor has it, unsaved edits included:
+
+```ts
+const found = await language.references('src/cart.ts', {
+    line: 12,
+    column: 17
+});
+
+if (found.ok) {
+    host.notify(`Used in ${found.value.locations.length} places`);
+}
+```
+
+| Call | Answers |
+| --- | --- |
+| `diagnostics(path)` | What the servers find in one file now. |
+| `problems()` | What is known of the whole project, at most 500. `checked` is false until the person checked the project, which no call starts. |
+| `hover(path, at)` | The type and documentation of a name, as markdown. |
+| `definition(path, at)`, `references(path, at)` | Where a name is. `outside` counts places outside the project folder, such as in a library, and says no more about them. |
+| `symbols(path)` | The classes, functions and other names in a file, in reading order. |
+
+Lines and columns count from 1. `servers` in an answer says which language servers Ruimte asked. A server the person did not install does not answer, and its `message` says why.
+
 ## What the machine runs
 
 A launch, routine or piece of Output goes by a ref, `{ id }`, with the id its `list` answers, as in `launches.start({ id: 'web' })`. So do the members of a group launch and a version of Output that `artifacts.read` names. Each call answers a `Result` with a typed `value`.
@@ -367,12 +394,12 @@ A launch, routine or piece of Output goes by a ref, `{ id }`, with the id its `l
 | Object | Calls | Permissions |
 | --- | --- | --- |
 | `launches` | `list`, `read`, `start`, `restart`, `stop`, `create`, `edit` | `launches.read` to read, `launches.write` for `create` and `edit`, `launches.run` for the rest |
-| `routines` | `list`, `run`, `pause`, `resume` | `routines.read` to list, `routines.run` for the rest |
+| `routines` | `list`, `create`, `edit`, `run`, `pause`, `resume` | `routines.read` to list, `routines.write` for `create` and `edit`, `routines.run` for the rest |
 | `artifacts` | `list`, `read`, `publish` | `artifacts.read` to read, `artifacts.write` to publish |
-| `browser` | `inspect`, `navigate`, `back`, `forward`, `reload`, `screenshot` | `browser.read` for `inspect` and `screenshot`, `browser.control` for the rest |
-| `devices` | `list`, `inspect`, `screenshot`, `tap`, `launch` | `devices.read` for `list`, `inspect` and `screenshot`, `devices.control` for `tap` and `launch` |
+| `browser` | `inspect`, `navigate`, `back`, `forward`, `reload`, `stop`, `screenshot` | `browser.read` for `inspect` and `screenshot`, `browser.control` for the rest |
+| `devices` | `list`, `inspect`, `screenshot`, `record`, and [what operates one](#devices) | `devices.read` for these four, `devices.control` for the rest |
 
-`navigate`, `back`, `forward` and `reload` answer the node they drove, and nothing of the page: where it stands is `inspect`'s, with `browser.read`, so `browser.control` alone reads nothing of what a person browses. `browser.screenshot` and `devices.screenshot` answer the picture itself as `png`, the bytes of a PNG, which you can publish to Output with `artifacts.publish` or hand to `host.copy`.
+`navigate`, `back`, `forward`, `reload` and `stop` answer the node they drove, and nothing of the page: where it stands is `inspect`'s, with `browser.read`, so `browser.control` alone reads nothing of what a person browses. `browser.screenshot` and `devices.screenshot` answer the picture itself as `png`, the bytes of a PNG, which you can publish to Output with `artifacts.publish` or hand to `host.copy`.
 
 `launches.create` adds a launch to the person's own launches, and `launches.edit` changes one. Neither approves anything. The launch starts only after the person approved it from the launch menu, and `launches.start` answers `refused` until then:
 
@@ -386,6 +413,24 @@ const added = await launches.create({
 ```
 
 Each launch in `launches.list` has a `source`: the title of the [launch source](/docs/extensions/server#launch-sources) that lists it, or `null` for a launch of the project's own files. A launch of a source cannot be edited.
+
+`routines.create` adds a routine to the person's own, and `routines.edit` changes one, also one the person made. A new routine waits, and so does one whose schedule or work you changed, until the person approves it on that machine. The card shows them the whole prompt or command, when it runs, in which mode, and that your extension added it:
+
+```ts
+const added = await routines.create({
+    title: 'Morning triage',
+    kind: 'agent',
+    prompt: 'Sort the new issues by what they block.',
+    provider: 'claude',
+    schedule: {
+        kind: 'weekly',
+        days: [1, 2, 3, 4, 5],
+        time: '08:30'
+    }
+});
+```
+
+A routine of the kind `agent` needs a `prompt` and a `provider`, one of the kind `command` a `command`, and one of the kind `launch` a `launch`. An agent runs in `supervised` unless you name a `mode`. Times are on the clock of the machine.
 
 A browser or device takes the node it is on:
 
@@ -417,6 +462,26 @@ const published = await artifacts.publish(
 
 The same `key` adds a new version to the same artifact. Pass a `requestId` of your own when you may retry, and the retry lands once.
 
+### Devices
+
+With `devices.control`, an extension operates the simulator, emulator or phone in a device node:
+
+- `start` boots a simulator or an emulator. `ready` is false when it was still starting after two minutes.
+- `tap`, `swipe`, `button` and `type` do what a finger and a keyboard do. Points are pixels of the last `screenshot`.
+- `launch`, `terminate`, `install` and `open` work on apps and links, `media` adds pictures and videos to the photos, and `setClipboard` fills the clipboard. No call reads the clipboard. `install` and `media` take files of the project.
+- `set` changes the appearance, text size, status bar, battery and location, `permission` what an app may use, `push` sends an app a push, and `biometric` answers Face ID or a fingerprint.
+
+```ts
+await devices.set(node, {
+    appearance: 'dark',
+    statusBar: 'clean'
+});
+
+const film = await devices.record(node, 10);
+```
+
+Every one of them answers `refused` while an agent operates the device or the person took it over, and for something the device cannot do, such as Face ID on Android. `record` needs `devices.read` alone, films 1 to 60 seconds and answers the bytes as `mp4`.
+
 ## Terminals
 
 `terminals.read(node)` answers what a terminal shows, with `terminals.read`.
@@ -435,7 +500,9 @@ if (opened.ok) {
 }
 ```
 
-An extension types only into a terminal it opened itself. The machine writes down who opened a terminal when it makes it, and goes by that record alone. `write` answers `refused` for every other terminal, also one a person opened with your profile. It answers `refused` in your own terminal as well while an agent there waits for the person, since that answer is theirs.
+`terminals.stop(terminal)`, also with `terminals.control`, ends the shell and everything running in it. The terminal stays on the canvas and its screen is gone. It answers `false` when nothing ran.
+
+An extension types only into a terminal it opened itself, and stops no other either. The machine writes down who opened a terminal when it makes it, and goes by that record alone. `write` answers `refused` for every other terminal, also one a person opened with your profile. It answers `refused` in your own terminal as well while an agent there waits for the person, since that answer is theirs.
 
 ## Context
 
@@ -655,4 +722,23 @@ While the dialog is open, the 30 seconds to print stop, and the person gets 15 m
 
 ## Usage
 
-With `usage.read`, `useUsageLimits()` reads how much of each plan window the person used, from 0 to 1.
+With `usage.read`, `useUsageLimits()` reads how much of each plan window the person used, from 0 to 1. `usage.limits()` answers the same outside a component and in the server part.
+
+`usage.summary()` counts tokens and costs per model over the last seven days, or from one day to another:
+
+```ts
+const month = await usage.summary({
+    from: '2026-12-01',
+    to: '2026-12-31'
+});
+```
+
+It counts every project on the machine, and `project` is the share of this one. No other project is named, and no account. A cost is in US dollars at list price, and `null` for a model without a known price.
+
+`providers.list()` answers the CLIs installed on the machine with their models, which is what `provider` and `model` take in other calls. It needs no permission.
+
+## Processes
+
+With `processes.read`, `processes.list()` answers what the terminals and chats of the project run, with the processor and memory each takes, and the same two for the machine as a whole. A process has its number and name only: no command line, folder or environment, since those can hold a secret. The processor counts since the reading before, so it is `null` in the first one.
+
+`processes.alerts()` answers what the machine warns the person about, such as an agent that went silent or a process that takes much memory. Ending a process is for the person.

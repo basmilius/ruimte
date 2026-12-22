@@ -193,6 +193,37 @@ if (state.ok && state.value.waitsOn === 'approval') {
 }
 ```
 
+`chats.search(query)` finds messages over every chat of the project, and `chats.turnDiff(chat, turn)` what a turn changed in the files. `plans.list(chat)` and `plans.read(chat)` read the plans an agent keeps, with the state of each step. All of these need `chats.read`.
+
+## Steering a chat
+
+`chats.send` answers the turn your message starts, and `chat.turnFinished` names that turn once it ends. `queued` is true while the message waits for the turn before it:
+
+```ts
+const sent = await chats.send(chat, 'Run the tests again');
+
+onEvent('chat.turnFinished', ({ turn, end }) => {
+    if (sent.ok && turn.id === sent.value.turn.id && end === 'done') {
+        host.notify('The tests ran');
+    }
+});
+```
+
+With `chats.control` an extension steers a chat:
+
+| Call | What it does |
+| --- | --- |
+| `stop(chat)` | Ends the turn of a chat your extension started with `agents.start`. Every other chat answers `refused`, also a fork you made. |
+| `unqueue(chat, turn)` | Takes back a message you sent while it still waits. It answers `refused` for a message of anyone else, and for one from before the machine last started. |
+| `configure(chat, { model, effort })` | Sets the model and reasoning effort of the next turns. |
+| `compact(chat)` | Has the agent sum up its conversation to make room. |
+| `fork(chat, { after })` | Copies the chat up to its last finished turn, or the turn you name. |
+| `summarize(fork)` | Has a fork tell the chat it came from what it did. |
+
+`configure`, `compact` and `summarize` answer `refused` while the chat works. From the server part, `compact` and `summarize` count toward the 20 messages per chat per hour of `chats.send`. No call changes the permission mode or the account of a chat, or answers a question or an approval.
+
+## Following agents
+
 `useAgent(node)` reads one agent closely, also with `agents.status`. It takes a node, or a chat or terminal open as a view of its own, and answers `null` where no agent runs, such as a terminal whose command is no agent:
 
 ```tsx

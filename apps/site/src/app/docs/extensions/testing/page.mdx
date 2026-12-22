@@ -147,6 +147,8 @@ Without an answer, the calls of the canvas, views, drawings, diagrams, files, te
 
 `createTestHost` throws for an option or an answer it does not know, so a misspelled name fails the test at once instead of leaving a call unanswered.
 
+Give `usage.limits` of a test host as a value rather than a function, since `useUsageLimits` reads it too.
+
 `agents.stream` takes a list of pieces, or an async generator for a stream that fails halfway or waits. A throw after some pieces ends the stream with that failure. The `signal` it gets aborts once your extension stops the stream, which then ends with `cancelled`, as in Ruimte:
 
 ```ts
@@ -231,7 +233,7 @@ test('pokes a chat at most 20 times an hour', async () => {
 
 Storage and secrets live in memory, `clock.advance('5m')` runs every `schedule` that falls due, and `fire` hands a machine event to `onEvent` only with its permission. A call checks its arguments as the machine does and throws for one of the wrong shape. `machine.dataFolder` is a fresh folder of each test server's own, removed once the tests are done. `emitted` lists what `emit` said; an `emit` without a payload has none there, as a client hears it.
 
-A test server opens terminals itself. `terminals` lists each one with the profile it runs, what that profile's `spawn` described and what `terminals.write` typed into it. Give `terminals` in the options for one a person opened, which refuses a write, and set `needsYou` on one for an agent that waits. `profile(id)` asks a terminal profile what the machine asks it:
+A test server opens terminals itself. `terminals` lists each one with the profile it runs, what that profile's `spawn` described and what `terminals.write` typed into it, and `stopped` after `terminals.stop`. `asked` lists every call to the machine with what it answered, which is where a test reads what `notifications.send` sent. Give `terminals` in the options for one a person opened, which refuses a write, and set `needsYou` on one for an agent that waits. `profile(id)` asks a terminal profile what the machine asks it:
 
 ```ts
 const machine = await createTestServer<typeof server>();

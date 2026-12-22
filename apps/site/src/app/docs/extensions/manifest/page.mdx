@@ -135,16 +135,19 @@ Reading what is on screen needs no permission. Everything else does, and the API
 | `git.write` | Stage and unstage files, commit, make a branch and fetch. |
 | `worktrees.read` | List the worktrees of the project and read what each changed. |
 | `worktrees.write` | Make a worktree. |
-| `database.read` | Run one read-only `SELECT` or `WITH` statement on a project's database. |
+| `database.read` | List the tables of a project's database, read how each is built, and run read-only `SELECT` and `WITH` statements. |
+| `language.read` | Read what the language servers know of the project's code: errors, types, symbols and where a name is defined and used. |
 | `context.read` | Read what an agent would read of nodes and views, list every node, text and view of the project, read its drawings and diagrams, and hear in the server part when a node or a view comes, changes or goes. |
-| `chats.read` | List chats, read their threads and see what each runs on and whether it waits, also with `useChat` and the events `chat.turnFinished` and `chat.event`. |
+| `chats.read` | List chats, read and search their threads and plans, read what a turn changed, and see what each runs on and whether it waits, also with `useChat` and the events `chat.turnFinished` and `chat.event`. |
 | `chats.send` | Send a message to a chat, which wakes it. |
+| `chats.control` | Fork, compact and summarize a chat, set its model, take back a message the extension queued, and stop a chat the extension started. |
 | `agents.run` | Run a hidden prompt on one of the person's CLIs. |
 | `agents.start` | Start a chat a person sees. |
 | `agents.status` | Read what every agent is doing, also the `agent` of a node, the `status` of a chat and the event `agent.status`. |
 | `tools.provide` | Offer agents a tool. |
 | `agentProviders.provide` | Offer an agent of your own in the model pickers, which Ruimte starts for a chat. |
-| `usage.read` | Read how much of their plans the person used. |
+| `usage.read` | Read how much of their plans the person used, and the tokens and costs per model. |
+| `processes.read` | Read what the terminals and chats of the project run, how much of the computer they take, and which of them the machine warns about. |
 | `launches.read` | List and read launches, and hear what they are doing. |
 | `launches.run` | Start, restart and stop launches. |
 | `launches.write` | Add and change launches, which wait for the person's approval. |
@@ -152,6 +155,7 @@ Reading what is on screen needs no permission. Everything else does, and the API
 | `problemSources.provide` | Report problems that show with the editor's own. |
 | `machineSources.provide` | List places where Ruimte can start a machine, each started only after the person approved what runs. |
 | `notificationChannels.provide` | Deliver what Ruimte tells the person about their agents, once they turned the channel on. |
+| `notifications.send` | Show the person a system notification from the server part, at most 10 an hour. |
 | `uiSources.provide` | Give the blocks an agent writes in a chat live data to draw. |
 | `references.provide` | Offer things after `#` in a chat from the machine. |
 | `slashCommands.provide` | Offer commands after `/` in a chat from the machine. |
@@ -162,14 +166,15 @@ Reading what is on screen needs no permission. Everything else does, and the API
 | `languageServers.provide` | Add a language server, a program that starts without asking. |
 | `routines.read` | List routines, and hear when a run ends. |
 | `routines.run` | Run, pause and resume routines. |
+| `routines.write` | Add and change routines, which wait for the person's approval. |
 | `artifacts.read` | List and read what is in Output, and hear of a new version. |
 | `artifacts.write` | Publish to Output. |
 | `browser.read` | Read the page of any browser node of the project, and take a picture of it. |
-| `browser.control` | Drive any browser node of the project: navigate, go back and forward, reload. It reads nothing of the page. |
-| `devices.read` | List the simulators and phones, read their state and take a picture of the screen. |
-| `devices.control` | Operate a simulator or phone: tap and launch apps. |
+| `browser.control` | Drive any browser node of the project: navigate, go back and forward, reload, stop a load. It reads nothing of the page. |
+| `devices.read` | List the simulators and phones, read their state, and take a picture or a film of the screen. |
+| `devices.control` | Operate a simulator or phone: start it, tap, swipe, type, install and open apps, and change its settings. |
 | `terminals.read` | Read a terminal's screen. |
-| `terminals.control` | Open a terminal, and type into one the extension opened itself. |
+| `terminals.control` | Open a terminal, and type into or stop one the extension opened itself. |
 | `terminalProfiles.provide` | Add a kind of terminal to the menu of a new terminal. |
 | `clock` | Run work on a clock of its own. |
 | `net:<host>` | Let a `frame` surface reach that host over HTTPS, such as `net:api.example.com`. |

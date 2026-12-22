@@ -16,7 +16,7 @@ This is the shape API 1 is meant to keep. An extension from an earlier preview h
 
 ### One set of calls for a project
 
-- What an extension does in a project is the same on both sides: `files`, `git`, `worktrees`, `canvas`, `views`, `drawings`, `diagrams`, `chats`, `agents`, `launches`, `routines`, `artifacts`, `terminals`, `browser`, `devices`, `database` and `context`, with the same arguments, answers and permissions. In the client each is an import for the project in front. In the server part, `inProject(project)` answers them. See [The project and the machine](/docs/extensions/machine).
+- What an extension does in a project is the same on both sides: `files`, `git`, `worktrees`, `canvas`, `views`, `drawings`, `diagrams`, `chats`, `agents`, `launches`, `routines`, `artifacts`, `terminals`, `browser`, `devices`, `database`, `plans`, `language`, `processes`, `usage`, `providers` and `context`, with the same arguments, answers and permissions. In the client each is an import for the project in front. In the server part, `inProject(project)` answers them. See [The project and the machine](/docs/extensions/machine).
 - That gives the server part `git`, `database`, `context`, `views` and every node on a canvas, also with no window open.
 - `inProject(project)` takes the place of `machine.run` and of the project as an argument: `machine.run(project, 'launch.start', { launch })` is `inProject(project).launches.start(launch)`, and `files.readText(project, path)` is `inProject(project).files.readText(path)`. `problems` and `projectSettings` moved there too.
 - `projects.list()` in the server part answers the open projects, with `projects.read`.
@@ -81,6 +81,27 @@ This is the shape API 1 is meant to keep. An extension from an earlier preview h
 - `git.stage`, `git.unstage`, `git.commit`, `git.createBranch` and `git.fetch` need the new permission `git.write`. See [Git](/docs/extensions/machine#git).
 - `worktrees.list` and `worktrees.diff` need `worktrees.read`, and `worktrees.create` needs `worktrees.write`. See [Worktrees](/docs/extensions/machine#worktrees).
 - `useEditorSelection` reads what a person selected in the editor, with `editor.read`. `editorToolbar` and `editorMenu` tell the same `selection`. See [The selection in the editor](/docs/extensions/surfaces#the-selection-in-the-editor).
+
+### Chats, plans and routines
+
+- `chats.send` answers `{ turn, queued }`, where it answered nothing, and `chat.turnFinished` names its `turn` and how it ended as `end`: `done`, `stopped` or `failed`.
+- `chats.search`, `chats.turnDiff`, `plans.list` and `plans.read` are new with `chats.read`.
+- `chats.stop`, `chats.unqueue`, `chats.configure`, `chats.compact`, `chats.fork` and `chats.summarize` need the new permission `chats.control`. See [Steering a chat](/docs/extensions/chats-and-agents#steering-a-chat).
+- `agents.stream` works in the server part too.
+- `routines.create` and `routines.edit` need the new permission `routines.write`. A routine runs only once the person approved it. See [What the machine runs](/docs/extensions/machine#what-the-machine-runs).
+
+### Terminals, browsers, devices, databases and code
+
+- `terminals.stop` ends what runs in a terminal your extension opened, and `browser.stop` ends a load.
+- `devices.record` films the screen with `devices.read`. With `devices.control` an extension can also start a device, swipe, type, press buttons, install and close apps, open links, and change settings and permissions. See [Devices](/docs/extensions/machine#devices).
+- `database.tables` and `database.describe` read how a database is built.
+- `language` asks the language servers about the code, with the new permission `language.read`. See [What the code means](/docs/extensions/machine#what-the-code-means).
+
+### Usage, processes and notifications
+
+- `usage.summary` and `usage.limits` read tokens, costs and plan windows on both sides, with `usage.read`. `providers.list` names the installed CLIs and their models and needs no permission.
+- `processes.list` and `processes.alerts` need the new permission `processes.read`. See [Processes](/docs/extensions/machine#processes).
+- `notifications.send` in the server part shows a system notification, with the new permission of the same name. See [Telling the person](/docs/extensions/server#telling-the-person).
 
 ### Permissions
 

@@ -96,7 +96,7 @@ for (const project of unwrap(await projects.list())) {
 
 `projects.list()` needs `projects.read` and answers the projects a client has open. `inProject` asks the machine nothing, so a call in a project the machine does not know answers `not-found`.
 
-Two areas are the server part's own: `problems`, for a [problem source](#problems), and `projectSettings`, which reads what a person chose in [the settings of the project](/docs/extensions/settings).
+Three areas are the server part's own: `problems`, for a [problem source](#problems), `notifications`, to [tell the person something](#telling-the-person), and `projectSettings`, which reads what a person chose in [the settings of the project](/docs/extensions/settings).
 
 A few answers depend on having no window. A new node without `near` or `view` goes on the first canvas of the project. A chat or a terminal without them becomes a view of its own. `chats.send` answers `limit` past 20 messages per chat per hour, so a loop with a chat ends on its own.
 
@@ -194,7 +194,7 @@ On Windows a stop ends the process at once, and `onDispose` does not run.
 
 ## Agents and chats
 
-`agents.run` runs a hidden prompt, and `agents.start` a chat a person sees. `view` and `near` say where the chat goes:
+`agents.run` runs a hidden prompt, `agents.stream` does the same and hands you the answer in pieces, and `agents.start` starts a chat a person sees. A loop over `agents.stream` that breaks off stops the CLI. `view` and `near` say where the chat goes:
 
 ```ts
 const { agents } = inProject(project);
@@ -208,7 +208,7 @@ A `chat.event` says which item changed under which `seq`, and `chats.read(chat, 
 
 ## Terminals
 
-`terminals.read`, `terminals.open` and `terminals.write` work as in [the client](/docs/extensions/machine#terminals), with the same permissions. With `near` the terminal stands beside that node on its canvas, and without it the terminal is a view of its own:
+`terminals.read`, `terminals.open`, `terminals.write` and `terminals.stop` work as in [the client](/docs/extensions/machine#terminals), with the same permissions. With `near` the terminal stands beside that node on its canvas, and without it the terminal is a view of its own:
 
 ```ts
 const { terminals } = inProject(project);
@@ -483,6 +483,24 @@ The agent reads it in a block as `@Query("extension", { source: "acme.builds/che
 - The answer is JSON of at most 32 KB. Rows as an array of records draw in a Table or a Chart. A larger answer, a throw and a read that takes too long show in the block as a read that failed.
 - The components stay Ruimte's. To draw something of your own in a chat, use [`defineMarkdownBlock`](/docs/extensions/chats-and-agents).
 - `defineUiSource` throws for an id the manifest does not list, so call it as the module loads.
+
+## Telling the person
+
+`notifications.send` shows a system notification in every window or app connected to the machine, with the permission `notifications.send`. A click opens a view of the project, or a node on one of its canvases:
+
+```ts
+const { notifications } = inProject(project);
+
+await notifications.send({
+    title: 'The nightly build broke',
+    body: 'Two tests fail on main.',
+    opens: node
+});
+```
+
+Ruimte puts the name of your extension before the title, so this one reads "Builds: The nightly build broke". An extension sends at most 10 an hour over all projects, and the next one answers `limit`. The machine keeps that count, so starting your server part again does not reset it. Nothing shows during a person's quiet hours, while they turned alerts off, or while they are looking at that node. No phone gets it, and Ruimte does not keep a notification that did not show, so write what has to last in a note.
+
+With a window open, `host.notify` in the client part shows a toast instead.
 
 ## Notification channels
 

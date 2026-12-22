@@ -66,7 +66,7 @@ Both parts of an extension hear these. The client hears the project in front. Th
 | `view.changed` | `view` | A view gets another name or icon | `context.read` in the server part |
 | `view.removed` | `view` | A view is gone | `context.read` in the server part |
 | `agent.status` | `node`, `status` | The agent in a chat or terminal changes what it is doing | `agents.status` |
-| `chat.turnFinished` | `chat` | An AI chat finishes a turn | `chats.read` |
+| `chat.turnFinished` | `chat`, `turn`, `end` | A turn of an AI chat ends: `done`, `stopped` when someone cut it short, or `failed` on an error or a limit | `chats.read` |
 | `chat.event` | `chat`, `seq`, `change`, `item` | Something new in a chat's thread. `change` is `item`, `text`, `info` or `reset` | `chats.read` |
 | `launch.status` | `launch`, `state`, `exitCode` | A launch starts, comes up, is being stopped or ends | `launches.read` |
 | `routine.finished` | `routine`, `runId`, `state` | A run of a routine ends, `done` or `failed` | `routines.read` |
