@@ -64,6 +64,8 @@ export interface ExtensionChatsPort {
     start(extensionId: string, start: ExtensionChatStart, check: () => void): Promise<{ nodeId: string }>;
     /* One prompt on a CLI of the person, in the folder of the project, with the answer whole. */
     run(folder: string, options: { prompt: string; provider?: string | undefined }, signal: AbortSignal): Promise<{ text: string }>;
+    /* The same prompt with the answer in pieces as the CLI writes them. Settles once the CLI is done or `signal` stopped it. */
+    stream(folder: string, options: { prompt: string; provider?: string | undefined }, chunk: (text: string) => void, signal: AbortSignal): Promise<void>;
 }
 
 export interface ExtensionDatabasePort {
@@ -116,6 +118,8 @@ export interface ExtensionGrant {
 /* What a call of `server/` has beside one of a client: the process that asked, which hears its watches and defined its sources. */
 export interface ServerCaller {
     fileChanged(watch: number, paths: string[] | null): void;
+    /* What a CLI wrote in a run of `agents.stream`, by the number the run was asked under. */
+    agentPiece(run: number, text: string): void;
     /* The title a problem source gave itself, or undefined for one its module never defined. */
     problemSource(id: string): string | undefined;
 }
@@ -149,6 +153,8 @@ interface ReshapedHandlers {
     'files.readBytes': Handler<[path: string, options?: { version?: boolean }], Uint8Array | Project.VersionedBytes>;
     // The number the process follows the watch under, which `files.unwatch` ends.
     'files.watch': Handler<[path: string, watch: number], null>;
+    // The number the process reads the pieces under.
+    'agents.stream': Handler<[prompt: string, options: Omit<Project.AgentRunOptions, 'signal'>, run: number], null>;
 }
 
 type HandlerOf<Name extends ExtensionServerProjectCall> = Name extends keyof ReshapedHandlers

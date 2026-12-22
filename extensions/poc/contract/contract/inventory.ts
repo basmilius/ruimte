@@ -39,6 +39,7 @@ const DEAF = 'hears no more of an event once it stops following it';
 const LOADS = 'answers what its module awaits as it loads, and keeps what it stored then';
 const SENDS = 'sends a chat at most 20 messages an hour, each with the turn it starts';
 const NOT_ASKED = 'refuses what the manifest does not ask for, in the words of the machine';
+const STREAMS = 'reads the answer of an agent in pieces, ends with why it failed, and stops the CLI once nobody reads on';
 const CHAT = 'starts a chat a person sees with agents.start, and none without it';
 const TOOL = 'answers an agent through its tool with tools.provide, and has no tool without it';
 const ASKS = 'asks an agent and lists the chats, each only with its permission';
@@ -328,6 +329,7 @@ export const EXTENSION_API_SCENARIOS: Readonly<Partial<Record<ExtensionApiRow, E
     'manifest/contribution/proposed': { scenario: 'does not load with a proposed part as an extension a person installed' },
     'manifest/contribution/provides': { scenario: DEFINES },
     'server/call/agents.run': { scenario: ASKS, refusal: ASKS },
+    'server/call/agents.stream': { scenario: STREAMS, refusal: STREAMS },
     'server/call/agents.start': { scenario: CHAT, refusal: CHAT },
     'server/call/chats.list': { scenario: ASKS, refusal: ASKS },
     'server/call/chats.read': { scenario: ASKS, refusal: ASKS },

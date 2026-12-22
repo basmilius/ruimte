@@ -287,6 +287,7 @@ export const EXTENSION_API_INVENTORY = {
     'manifest/contribution/version': {},
     'server/call/agents.run': { permission: 'agents.run' },
     'server/call/agents.start': { permission: 'agents.start' },
+    'server/call/agents.stream': { permission: 'agents.run' },
     'server/call/artifacts.list': { permission: 'artifacts.read' },
     'server/call/artifacts.publish': { permission: 'artifacts.write' },
     'server/call/artifacts.read': { permission: 'artifacts.read' },

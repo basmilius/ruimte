@@ -29,7 +29,8 @@ import {
     type UiSourceDescription
 } from './descriptions.ts';
 import { askRefusal, eventRefusal, problemSourceRefusal, SendLimit, type Refusal } from './policy.ts';
-import { callHandler, cancelledAsk, createServerApi, MissingHandler, type KeyValues, type ServerCore, type ServerMessage } from './server-api.ts';
+import { callHandler, createServerApi, MissingHandler, type KeyValues, type ServerCore, type ServerMessage } from './server-api.ts';
+import { cancelledAsk } from './server-project.ts';
 import { loadFresh } from './test-loader.ts';
 import { ownNode, runTestCall, untilAborted } from './test-project-calls.ts';
 import { errorText, Refused, TestProject } from './test-project.ts';
@@ -38,6 +39,7 @@ type Result<Value> = PublicServer.Result<Value>;
 type Json = PublicServer.Json;
 type Ask = PublicTesting.TestAsk;
 type Answers = PublicTesting.TestServerAnswers;
+type ProblemCall = keyof typeof EXTENSION_SERVER_PROJECT_CALLS & `problems.${string}`;
 const DURATION_UNITS: Readonly<Record<string, number>> = { ms: 1, s: 1000, m: 60_000, h: 3_600_000 };
 
 export function refusal(code: PublicServer.ExtensionErrorCode, message: string): Error {
@@ -328,8 +330,8 @@ class TestMachine extends TestProject {
         if (method === 'project') {
             const [projectId, call, given] = args as [string, string, unknown[]];
             const values = given.map(extensionValueFromJson);
-            // The number a watch asks under is the pipe's own.
-            const recorded = call === 'files.watch' ? values.slice(0, 1) : values;
+            // The number a watch or a stream asks under is the pipe's own.
+            const recorded = call === 'files.watch' || call === 'agents.stream' ? values.slice(0, -1) : values;
             const result = await this.settled({ method: call as Ask['method'], project: { id: projectId }, args: recorded }, () =>
                 this.answerProject(projectId, call, values, signal)
             );
@@ -396,8 +398,12 @@ class TestMachine extends TestProject {
             throw new Refused('not-found', `No project ${projectId} on this machine`);
         }
 
+        if (call === 'agents.stream') {
+            return untilAborted(signal, (stop) => this.streamPieces(args, stop));
+        }
+
         if (!known) {
-            return this.answerProblems(call as keyof typeof EXTENSION_SERVER_PROJECT_CALLS, args);
+            return this.answerProblems(call as ProblemCall, args);
         }
 
         if (call !== 'files.watch') {
@@ -412,6 +418,30 @@ class TestMachine extends TestProject {
         );
 
         return undefined;
+    }
+
+    /* The pieces a test gave, one by one, until the extension stops reading. */
+    private async streamPieces(args: unknown[], signal: AbortSignal): Promise<undefined> {
+        const parsed = parseExtensionProjectArgs('agents.stream', args);
+
+        if (!parsed.ok) {
+            throw new TypeError(parsed.message);
+        }
+
+        const [prompt, options, run] = parsed.args as [string, PublicServer.AgentRunOptions, number];
+        const answer = this.answers['agents.stream'];
+
+        if (answer === undefined) {
+            throw new Refused('unavailable', 'Nothing answers agents.stream in this test. Give it under answers');
+        }
+
+        for await (const text of await answer(prompt, { ...options, signal })) {
+            if (signal.aborted) {
+                return;
+            }
+
+            this.core.agentPiece(run, text);
+        }
     }
 
     private async answerMachine(method: string, args: unknown[]): Promise<unknown> {
@@ -434,7 +464,7 @@ class TestMachine extends TestProject {
         return wire(await answer(...wire<unknown[]>(args)));
     }
 
-    private answerProblems(call: keyof typeof EXTENSION_SERVER_PROJECT_CALLS, args: unknown[]): unknown {
+    private answerProblems(call: ProblemCall, args: unknown[]): unknown {
         const parsed = parseExtensionProjectArgs(call, args);
 
         if (!parsed.ok) {

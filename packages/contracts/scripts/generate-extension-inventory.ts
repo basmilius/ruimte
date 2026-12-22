@@ -94,7 +94,8 @@ export function rowsOf(side: 'client' | 'server', declarations: string): Invento
         }
 
         const documented = permissionIn(doc);
-        const opened = interfaces.get(/^export interface (\w+) \{$/.exec(line)?.[1] ?? '') ?? /^export const (\w+): (?:\w+ & )?\{$/.exec(line)?.[1];
+        const opened =
+            interfaces.get(/^export interface (\w+)(?: extends \w+)? \{$/.exec(line)?.[1] ?? '') ?? /^export const (\w+): (?:\w+ & )?\{$/.exec(line)?.[1];
         const openInner = area !== null && inner === null ? /^ {4}(\w+): \{$/.exec(line) : null;
         const indent = area === null ? '' : inner === null ? '    ' : '        ';
         const name = area === null ? /^export function (\w+)/.exec(line)?.[1] : new RegExp(`^${indent}(\\w+)[(<]`).exec(line)?.[1];

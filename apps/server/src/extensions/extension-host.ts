@@ -1753,6 +1753,11 @@ export class ExtensionHost {
                     running.child.stdin.write(`${JSON.stringify({ type: 'fileChanged', watch, paths })}\n`);
                 }
             },
+            agentPiece: (run, text) => {
+                if (this.running.get(id) === running) {
+                    running.child.stdin.write(`${JSON.stringify({ type: 'agentPiece', run, text })}\n`);
+                }
+            },
             problemSource: (source) => running.problemSources.get(source)?.title
         };
     }

@@ -132,6 +132,7 @@ var EXTENSION_PROJECT_CALLS = {
 };
 var EXTENSION_PROJECT_CALL_NAMES = Object.keys(EXTENSION_PROJECT_CALLS);
 var EXTENSION_SERVER_PROJECT_CALLS = {
+  "agents.stream": "agents.run",
   "problems.report": "problemSources.provide",
   "problems.clear": "problemSources.provide"
 };
@@ -484,6 +485,9 @@ function everyMs(every) {
 }
 
 // apps/server/src/extensions/server-project.ts
+function cancelledAsk() {
+  return { ok: false, error: { code: "cancelled", message: "The call was stopped" } };
+}
 function heldBack({ id, permissions }, call, args) {
   if (call === "files.find") {
     const { extensions } = args[0] ?? {};
@@ -509,6 +513,8 @@ function heldBack({ id, permissions }, call, args) {
 function createInProject(options) {
   const watches = new Map;
   let nextWatch = 1;
+  const runs = new Map;
+  let nextRun = 1;
   const call = async (projectId, name, given) => {
     const { args, signal } = extensionCallSignal(given);
     const held = heldBack(options, name, args);
@@ -536,6 +542,56 @@ function createInProject(options) {
       }
     };
   };
+  async function* streamAgent(projectId, prompt, { signal, ...given } = {}) {
+    const run = nextRun;
+    const pieces = [];
+    const stop = new AbortController;
+    const abort = () => stop.abort();
+    let wake = () => {
+      return;
+    };
+    let done = false;
+    nextRun += 1;
+    if (signal?.aborted === true) {
+      abort();
+    }
+    signal?.addEventListener("abort", abort, { once: true });
+    runs.set(run, (text) => {
+      pieces.push(text);
+      wake();
+    });
+    const finished = options.ask("project", [projectId, "agents.stream", extensionArgsToJson([prompt, given, run])], stop.signal).finally(() => {
+      done = true;
+      wake();
+    });
+    finished.catch(() => {
+      return;
+    });
+    try {
+      while (!stop.signal.aborted && (!done || pieces.length > 0)) {
+        const text = pieces.shift();
+        if (text !== undefined) {
+          yield { ok: true, value: { text } };
+        } else {
+          await new Promise((resolve) => {
+            wake = resolve;
+          });
+        }
+      }
+      const outcome = await finished;
+      if (stop.signal.aborted) {
+        yield cancelledAsk();
+      } else if (!outcome.ok) {
+        yield outcome;
+      }
+    } finally {
+      signal?.removeEventListener("abort", abort);
+      runs.delete(run);
+      if (!done) {
+        abort();
+      }
+    }
+  }
   return {
     inProject({ id: projectId }) {
       const areas = extensionProjectCalls((name, args) => call(projectId, name, args), [...EXTENSION_PROJECT_CALL_NAMES, ...Object.keys(EXTENSION_SERVER_PROJECT_CALLS)]);
@@ -545,10 +601,15 @@ function createInProject(options) {
           ...areas.files,
           watch: (path, listener) => watchFiles(projectId, path, listener)
         },
+        agents: {
+          ...areas.agents,
+          stream: (prompt, given) => streamAgent(projectId, prompt, given)
+        },
         projectSettings: { get: (key) => options.storage.get(projectSettingKey(projectId, key)) }
       };
     },
-    fileChanged: (watch, paths) => watches.get(watch)?.({ paths })
+    fileChanged: (watch, paths) => watches.get(watch)?.({ paths }),
+    agentPiece: (run, text) => runs.get(run)?.(text)
   };
 }
 
@@ -565,9 +626,6 @@ function parseKeyValues(text) {
   } catch {
     return null;
   }
-}
-function cancelledAsk() {
-  return { ok: false, error: { code: "cancelled", message: "The call was stopped" } };
 }
 function ownValue(values, key) {
   return Object.hasOwn(values, key) ? values[key] : undefined;
@@ -850,6 +908,7 @@ ${project.id}`;
       }
     },
     fileChanged: project.fileChanged,
+    agentPiece: project.agentPiece,
     async dispose() {
       await Promise.all(disposers.map(async (dispose) => {
         try {
@@ -1071,6 +1130,8 @@ function handle(message) {
     loaded.then(() => core.abortMachineStart(message.run));
   } else if (message.type === "fileChanged") {
     core.fileChanged(message.watch, message.paths ?? null);
+  } else if (message.type === "agentPiece") {
+    core.agentPiece(message.run, message.text);
   } else if (message.type === "nodeContext") {
     answer(message.id, async () => {
       await loaded;

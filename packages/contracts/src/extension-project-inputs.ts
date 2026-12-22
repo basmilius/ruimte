@@ -189,6 +189,7 @@ const INPUTS: Readonly<Record<Exclude<ExtensionServerProjectCall, ExtensionActio
     'plans.list': z.tuple([RefSchema]),
     'plans.read': z.tuple([RefSchema, z.object({ plan: RefSchema.optional() }).optional()]),
     'agents.run': z.tuple([z.string().min(1), runOptions.optional()]),
+    'agents.stream': z.tuple([z.string().min(1), runOptions, z.number().int()]),
     'agents.start': z.tuple([
         z
             .object({

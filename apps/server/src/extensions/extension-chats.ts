@@ -35,7 +35,7 @@ export function extensionChatControl({
     summarize,
     plans,
     search
-}: ExtensionChatControlDeps): Omit<ExtensionChatsPort, 'list' | 'read' | 'start' | 'run'> {
+}: ExtensionChatControlDeps): Omit<ExtensionChatsPort, 'list' | 'read' | 'start' | 'run' | 'stream'> {
     const infoOf = (chatId: string): ChatInfo => {
         const session = chats.get(chatId);
 

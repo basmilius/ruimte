@@ -28,7 +28,7 @@ import { ExtensionTerminals, extensionTerminalOpener, insideProject, type Extens
 import { ExtensionUiSources } from '../extensions/ui-sources.ts';
 import { listSearchableFiles } from '../fs/search.ts';
 import { trashPath } from '../fs/trash.ts';
-import { runExtensionPrompt, type ExtensionHandlerDeps } from '../handlers/extensions.ts';
+import { runExtensionPrompt, streamServerPrompt, type ExtensionHandlerDeps } from '../handlers/extensions.ts';
 import { HostFolders } from '../host-role.ts';
 import { LaunchSources } from '../launches/sources.ts';
 import { HEADLESS_TERMINAL } from '../outbox/start-agent.ts';
@@ -256,6 +256,7 @@ export function wireExtensions({ home, hostRole }: { home: string; hostRole: boo
         read: readChat,
         start: startChat,
         run: (folder, options, signal) => runExtensionPrompt(later.providers().providers, folder, options, signal),
+        stream: (folder, options, chunk, signal) => streamServerPrompt(later.providers().providers, folder, options, chunk, signal),
         ...extensionChatControl({
             chats: later.agents().chats,
             lineage: later.stores().lineage,

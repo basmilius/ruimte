@@ -149,6 +149,8 @@ export const EXTENSION_PROJECT_CALL_NAMES = Object.keys(EXTENSION_PROJECT_CALLS)
 
 /* What only `inProject()` of `server/` has beside `ProjectApi` and the machine answers. */
 export const EXTENSION_SERVER_PROJECT_CALLS = {
+    // A client has it too, through a request of its own.
+    'agents.stream': 'agents.run',
     'problems.report': 'problemSources.provide',
     'problems.clear': 'problemSources.provide'
 } as const;

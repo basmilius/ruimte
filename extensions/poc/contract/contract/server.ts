@@ -83,6 +83,8 @@ export interface ServerWorld {
     projectIs(open: boolean): void;
     /* What the problem sources hold of `project` now: per source and file, the message of each problem. */
     problems(): Promise<{ source: string; path: string; messages: string[] }[]>;
+    /* How many runs of `agents.stream` the machine was told to stop before their CLI was done. */
+    streamsStopped(): Promise<number>;
     /* Writes a text file of `project`, by its path in the folder, as a person saving it would. */
     writeFile(path: string, text: string): Promise<void>;
 }
@@ -99,6 +101,34 @@ export interface WorldManifest {
 }
 
 export type OpenServerWorld = (permissions: Record<string, string>, manifest?: WorldManifest) => Promise<ServerWorld>;
+
+/* What the CLI of a world writes for `agents.stream`: two pieces, or after the first one a failure for `Break` and nothing until it is stopped for `Wait`. */
+export async function* playedAgent(prompt: string, signal: AbortSignal, stopped: () => void): AsyncGenerator<string> {
+    const { promise, resolve } = Promise.withResolvers<void>();
+
+    signal.addEventListener(
+        'abort',
+        () => {
+            stopped();
+            resolve();
+        },
+        { once: true }
+    );
+
+    yield 'First';
+
+    if (prompt === 'Break') {
+        throw new Error('Broke');
+    }
+
+    if (prompt === 'Wait') {
+        await promise;
+
+        return;
+    }
+
+    yield 'Second';
+}
 
 /* A world of `server/` as the scenarios both sides share take it (`project.ts`): each call goes through the probe's own process. */
 export function serverProjectWorld(open: OpenServerWorld): OpenProjectWorld {
@@ -265,6 +295,24 @@ export function serverContract(open: OpenServerWorld): void {
 
             expect(await offered.tool('echo', { text: 'Hi' }, 'chat-9')).toBe(`Hi, for chat-9 in ${offered.project}`);
             await expect(hidden.tool('echo', { text: 'Hi' }, 'chat-9')).rejects.toThrow(`No tool ${ID}/echo. tool_list says what there is`);
+        });
+
+        test('reads the answer of an agent in pieces, ends with why it failed, and stops the CLI once nobody reads on', async () => {
+            const world = await open({ 'agents.run': 'Asks' });
+            const refused = await open({});
+            const read = (prompt: string, options = {}) => world.call('streams', world.project, prompt, options);
+
+            expect(await read('Hi')).toEqual({ ok: true, value: ['First', 'Second'] });
+            expect(await read('Break')).toEqual({ ok: true, value: ['First', 'failed: Broke'] });
+            expect(await world.streamsStopped()).toBe(0);
+            expect(await read('Wait', { take: 1 })).toEqual({ ok: true, value: ['First'] });
+            expect(await world.streamsStopped()).toBe(1);
+            expect(await read('Wait', { abortAfter: 1 })).toEqual({ ok: true, value: ['First', 'cancelled: The call was stopped'] });
+            expect(await world.streamsStopped()).toBe(2);
+            expect(await refused.call('streams', refused.project, 'Hi')).toEqual({
+                ok: true,
+                value: [`permission-denied: ${ID} did not ask for the permission agents.run in its manifest`]
+            });
         });
 
         test('answers a call that answers nothing with value undefined', async () => {

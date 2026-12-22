@@ -141,6 +141,96 @@ export async function runExtensionPrompt(
     return { text: result.stdout };
 }
 
+/* The same process read as it writes, each piece handed to `chunk`, for `agents.stream` of a client and of `server/`. A run that was stopped ends without a word. */
+async function streamExtensionPrompt(
+    providers: ProviderRegistry,
+    folder: string,
+    options: { prompt: string; provider?: string | undefined },
+    stop: StreamStop,
+    chunk: (text: string) => void
+): Promise<void> {
+    const provider = await oneShotProvider(
+        providers,
+        options.provider === undefined ? {} : { provider: options.provider as ChatProvider['kind'] },
+        'answer an extension'
+    );
+    const run = oneShotRun(provider, options.prompt);
+
+    if (run === null) {
+        throw new ExtensionRefusal('unavailable', `${provider.name} cannot answer a single prompt`);
+    }
+
+    if (stop.stopped) {
+        return;
+    }
+
+    const child = Bun.spawn([cliExecutable(provider), ...run.args], {
+        cwd: folder,
+        ...(run.env === undefined ? {} : { env: { ...process.env, ...run.env } }),
+        stdin: run.stdin === undefined ? 'ignore' : new TextEncoder().encode(run.stdin),
+        stdout: 'pipe',
+        stderr: 'pipe'
+    });
+    const stderr = tailOf(child.stderr, STDERR_TAIL_CHARS).catch(() => '');
+    const decoder = new TextDecoder();
+    let timedOut = false;
+    // Whoever asked has no deadline of its own, so the run gets the one `extension.agentRun` has.
+    const timer = setTimeout(() => {
+        timedOut = true;
+        child.kill();
+    }, AGENT_RUN_TIMEOUT_MS);
+
+    stop.started(child);
+
+    try {
+        for await (const piece of child.stdout) {
+            chunk(decoder.decode(piece, { stream: true }));
+        }
+
+        await child.exited;
+    } finally {
+        clearTimeout(timer);
+
+        // A read that broke off leaves the process running otherwise.
+        if (child.exitCode === null && child.signalCode === null) {
+            child.kill();
+        }
+    }
+
+    if (timedOut) {
+        throw new ExtensionRefusal('timeout', `${provider.name} did not answer within ${AGENT_RUN_TIMEOUT_MS / 1000} seconds`);
+    }
+
+    // A CLI that is not signed in prints nothing and exits with a code. One that was stopped has none.
+    if (child.exitCode !== null && child.exitCode !== 0) {
+        throw new ExtensionRefusal('failed', `${provider.name} did not answer: ${(await stderr).trim()}`);
+    }
+}
+
+/* The stream of a run `server/` asked for, which stops with the signal of its ask. */
+export async function streamServerPrompt(
+    providers: ProviderRegistry,
+    folder: string,
+    options: { prompt: string; provider?: string | undefined },
+    chunk: (text: string) => void,
+    signal: AbortSignal
+): Promise<void> {
+    const stop = new StreamStop();
+    const kill = (): void => stop.kill();
+
+    if (signal.aborted) {
+        return;
+    }
+
+    signal.addEventListener('abort', kill, { once: true });
+
+    try {
+        await streamExtensionPrompt(providers, folder, options, stop, chunk);
+    } finally {
+        signal.removeEventListener('abort', kill);
+    }
+}
+
 /*
  * A list and a call are for any client let in. What changes what runs on this machine takes its owner. A request an
  * extension makes fails under an `ExtensionErrorCode`, which its client hands it as a Result.
@@ -292,77 +382,17 @@ function registerExtensionCalls(dispatcher: Pick<Dispatcher, 'register'>, host: 
         try {
             await permitted(host, payload.id, 'agents.run');
 
-            return await streamAgent(payload, stop, (text) => {
+            await streamExtensionPrompt(deps.providers, deps.folderOf(payload.projectId) ?? homedir(), payload, stop, (text) => {
                 if (client.closed !== true) {
                     sendEvent(client, 'extension.agentChunk', { runId: payload.runId, text });
                 }
             });
+
+            return {};
         } finally {
             streams.release(client.id, payload.runId, stop);
         }
     });
-
-    const streamAgent = async (
-        payload: { runId: string; prompt: string; projectId: string; provider?: string | undefined },
-        stop: StreamStop,
-        chunk: (text: string) => void
-    ): Promise<Record<string, never>> => {
-        const options = payload.provider === undefined ? {} : { provider: payload.provider as ChatProvider['kind'] };
-        const provider = await oneShotProvider(deps.providers, options, 'answer an extension');
-        const run = oneShotRun(provider, payload.prompt);
-
-        if (run === null) {
-            throw new ExtensionRefusal('unavailable', `${provider.name} cannot answer a single prompt`);
-        }
-
-        if (stop.stopped) {
-            return {};
-        }
-
-        const child = Bun.spawn([cliExecutable(provider), ...run.args], {
-            cwd: deps.folderOf(payload.projectId) ?? homedir(),
-            ...(run.env === undefined ? {} : { env: { ...process.env, ...run.env } }),
-            stdin: run.stdin === undefined ? 'ignore' : new TextEncoder().encode(run.stdin),
-            stdout: 'pipe',
-            stderr: 'pipe'
-        });
-        const stderr = tailOf(child.stderr, STDERR_TAIL_CHARS).catch(() => '');
-        const decoder = new TextDecoder();
-        let timedOut = false;
-        // This request has no deadline on the client, so the run gets the one `extension.agentRun` has.
-        const timer = setTimeout(() => {
-            timedOut = true;
-            child.kill();
-        }, AGENT_RUN_TIMEOUT_MS);
-
-        stop.started(child);
-
-        try {
-            for await (const piece of child.stdout) {
-                chunk(decoder.decode(piece, { stream: true }));
-            }
-
-            await child.exited;
-        } finally {
-            clearTimeout(timer);
-
-            // A read that broke off leaves the process running otherwise.
-            if (child.exitCode === null && child.signalCode === null) {
-                child.kill();
-            }
-        }
-
-        if (timedOut) {
-            throw new ExtensionRefusal('timeout', `${provider.name} did not answer within ${AGENT_RUN_TIMEOUT_MS / 1000} seconds`);
-        }
-
-        // A CLI that is not signed in prints nothing and exits with a code. One stopped through `agentStop` has none.
-        if (child.exitCode !== null && child.exitCode !== 0) {
-            throw new ExtensionRefusal('failed', `${provider.name} did not answer: ${(await stderr).trim()}`);
-        }
-
-        return {};
-    };
 
     // Any other call of `ProjectApi`, which the client's window does not answer itself.
     dispatcher.register('extension.projectCall', async ({ id, projectId, call, args, runId }, client) => {

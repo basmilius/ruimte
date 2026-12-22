@@ -418,6 +418,8 @@ export function createTestHost(options?: TestHostOptions): Promise<TestHost>;
 
 /** What the machine answers `server/` in a test: the calls of `inProject` by their path, and those of the machine itself. */
 export interface TestServerAnswers extends TestProjectAnswers {
+    /** The pieces of the answer, as {@link TestHostAnswers} takes them. */
+    'agents.stream'?(prompt: string, options: AgentRunOptions & { signal: AbortSignal }): Answer<string[]> | AsyncIterable<string>;
     /** The project of the test alone by default. */
     'projects.list'?(): Answer<ProjectInfo[]>;
     /** What `machine.linuxRuntime` answers, with `arch` as `server/` gave it. */
@@ -467,7 +469,7 @@ export interface TestServerOptions {
 /** A call of `server/` to the machine, with what it was answered. */
 export interface TestAsk {
     /** Its path, such as `canvas.createNote`, `problems.report` or `projects.list`. */
-    method: CallPath | 'problems.report' | 'problems.clear' | 'projects.list' | 'languageServers.add' | 'machine.linuxRuntime';
+    method: CallPath | 'agents.stream' | 'problems.report' | 'problems.clear' | 'projects.list' | 'languageServers.add' | 'machine.linuxRuntime';
     /** The project a call of `inProject` was in, null for one of the machine itself. */
     project: ProjectRef | null;
     args: Json[];

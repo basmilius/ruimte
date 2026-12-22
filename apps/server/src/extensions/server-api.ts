@@ -92,6 +92,8 @@ export interface ServerCore {
     expandCommand(name: string, args: string, project: PublicServer.ProjectInfo): unknown;
     /* A file or folder `files.watch` follows changed, by the number the watch asked under; null paths when the machine could not name them. */
     fileChanged(watch: number, paths: string[] | null): void;
+    /* What a CLI wrote in a run of `agents.stream`, by the number it was asked under; one that ended hears nothing more. */
+    agentPiece(run: number, text: string): void;
     /* Runs every `onDispose` listener and settles once all did, a throw of one logged. */
     dispose(): Promise<void>;
 }
@@ -138,11 +140,6 @@ export function parseKeyValues(text: string): Record<string, unknown> | null {
     } catch {
         return null;
     }
-}
-
-/* What an ask answers once its `signal` stopped it, on the process of `server/` and the test server alike. */
-export function cancelledAsk(): Result<never> {
-    return { ok: false, error: { code: 'cancelled', message: 'The call was stopped' } };
 }
 
 /* Only a key that was written: `constructor` or `__proto__` would otherwise answer with what every object has. */
@@ -494,6 +491,7 @@ export function createServerApi(options: ServerApiOptions): ServerCore {
             }
         },
         fileChanged: project.fileChanged,
+        agentPiece: project.agentPiece,
         async dispose() {
             await Promise.all(
                 disposers.map(async (dispose) => {

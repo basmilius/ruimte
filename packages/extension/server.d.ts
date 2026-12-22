@@ -1,4 +1,4 @@
-import type { Json, NodeRef, ProjectApi, ProjectEvents, ProjectRef, Result } from './project';
+import type { AgentRunOptions, Json, NodeRef, ProjectAgents, ProjectApi, ProjectEvents, ProjectRef, Result } from './project';
 
 export * from './project';
 
@@ -8,8 +8,17 @@ export interface ProjectInfo extends ProjectRef {
     folder: string;
 }
 
+export interface ServerProjectAgents extends ProjectAgents {
+    /**
+     * Needs `agents.run`. The same as `run`, in pieces as the CLI writes them. A failure is the last piece, and so is `cancelled`
+     * once `signal` aborts, with no piece of text after it. The CLI stops once you stop reading.
+     */
+    stream(prompt: string, options?: AgentRunOptions): AsyncIterable<Result<{ text: string }>>;
+}
+
 /** The project API on this machine, with what only `server/` has. */
 export interface ServerProjectApi extends ProjectApi {
+    agents: ServerProjectAgents;
     problems: ProjectProblems;
     projectSettings: ProjectSettings;
 }

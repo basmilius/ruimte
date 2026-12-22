@@ -10,7 +10,6 @@ import { join } from 'node:path';
 import type * as PublicServer from '../../../../packages/extension/server';
 import {
     callHandler,
-    cancelledAsk,
     createServerApi,
     MissingHandler,
     ownValue,
@@ -20,6 +19,7 @@ import {
     type MachineSourceAsk,
     type ReferenceAsk
 } from './server-api.ts';
+import { cancelledAsk } from './server-project.ts';
 
 type Result<Value> = PublicServer.Result<Value>;
 
@@ -228,6 +228,7 @@ interface Incoming {
     watch: number;
     paths?: string[] | null;
     run: number;
+    text: string;
     input: unknown;
     // The daemon answers under a code of `ExtensionErrorCode`, or `invalid-input` for an argument of the wrong shape.
     result?: unknown;
@@ -310,6 +311,8 @@ function handle(message: Incoming): void {
         void loaded.then(() => core.abortMachineStart(message.run));
     } else if (message.type === 'fileChanged') {
         core.fileChanged(message.watch, message.paths ?? null);
+    } else if (message.type === 'agentPiece') {
+        core.agentPiece(message.run, message.text);
     } else if (message.type === 'nodeContext') {
         void answer(message.id, async () => {
             await loaded;

@@ -23,7 +23,7 @@ import {
 import { extensionActionOutputToWire } from '@ruimte/contracts/extension-client';
 import { worldFiles } from '../../../../extensions/poc/contract/contract/files.ts';
 import { HOLDS, projectContract, type ActionAnswers } from '../../../../extensions/poc/contract/contract/project.ts';
-import { serverContract, serverProjectWorld, ID, type OpenServerWorld } from '../../../../extensions/poc/contract/contract/server.ts';
+import { playedAgent, serverContract, serverProjectWorld, ID, type OpenServerWorld } from '../../../../extensions/poc/contract/contract/server.ts';
 import { extensionActionCall } from '../actions/context.ts';
 import { serverActions } from '../actions/server-actions-test-helpers.ts';
 import type { DiagramStore } from '../projects/diagram-store.ts';
@@ -318,7 +318,7 @@ function scriptedActions(scripted: ActionAnswers): ExtensionActionsPort {
 }
 
 /* The chats of `HOLDS` as the machine's own chats, plans and search answer them. */
-const heldChats: Omit<ExtensionChatsPort, 'list' | 'read' | 'start' | 'run' | 'state'> = {
+const heldChats: Omit<ExtensionChatsPort, 'list' | 'read' | 'start' | 'run' | 'stream' | 'state'> = {
     send: async () => ({ turnId: HOLDS.sent.turn.id, queued: HOLDS.sent.queued }),
     stop: () => undefined,
     unqueue: () => true,
@@ -423,6 +423,7 @@ const openWorld: OpenServerWorld = async (permissions, { provenance, actions: sc
         providers: { add: (provider) => void offered.set(provider.kind, provider), remove: (kind) => void offered.delete(kind), invalidate: () => undefined }
     });
     const actions = scriptedActions(scripted);
+    let stoppedStreams = 0;
     // A chat an extension started works from then on, and `chat-1` waits idle.
     const startedChats = new Map<string, string>();
     const startChat = extensionChatStarter({
@@ -459,6 +460,11 @@ const openWorld: OpenServerWorld = async (permissions, { provenance, actions: sc
                 return started;
             },
             run: async (_folder, { prompt }) => ({ text: `Answer to ${prompt}` }),
+            stream: async (_folder, { prompt }, chunk, signal) => {
+                for await (const text of playedAgent(prompt, signal, () => (stoppedStreams += 1))) {
+                    chunk(text);
+                }
+            },
             ...heldChats,
             state: async (chatId) => ({ working: startedChats.has(chatId), startedBy: startedChats.get(chatId) ?? null, forkOf: 'chat-0' })
         }),
@@ -541,6 +547,7 @@ const openWorld: OpenServerWorld = async (permissions, { provenance, actions: sc
             return host.runAgentTool(`${ID}/${id}`, input, { caller, projectId });
         },
         emitted: async () => emitted,
+        streamsStopped: async () => stoppedStreams,
         personTerminal,
         typed: async (terminal) => (daemon.sessions.get(terminal) === undefined ? '' : daemon.adapter.forSession(terminal).typed),
         variable: async (terminal, name) => daemon.adapter.forSession(terminal).options.env[name],

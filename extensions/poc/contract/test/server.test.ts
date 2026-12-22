@@ -1,11 +1,12 @@
 import { createTestServer } from '@ruimte/extension/testing';
 import { answersOf, chatAnswers, HOLDS, projectContract, repositoryAnswers } from '../contract/project';
-import { serverContract, serverProjectWorld, type OpenServerWorld } from '../contract/server';
+import { playedAgent, serverContract, serverProjectWorld, type OpenServerWorld } from '../contract/server';
 import type { ContractServer } from '../server';
 
 const PERSON_TERMINAL = 'shell-1';
 
 const openWorld: OpenServerWorld = async (permissions, { provenance, actions = {}, changed, ...manifest } = {}) => {
+    let stopped = 0;
     const server = await createTestServer<ContractServer>({
         manifest: { permissions, ...manifest },
         ...(provenance === undefined ? {} : { provenance }),
@@ -26,6 +27,7 @@ const openWorld: OpenServerWorld = async (permissions, { provenance, actions = {
             'database.query': () => HOLDS.rows,
             ...chatAnswers(),
             'agents.run': (prompt) => ({ text: `Answer to ${prompt}` }),
+            'agents.stream': (prompt, { signal }) => playedAgent(prompt, signal, () => (stopped += 1)),
             'chats.list': () => [{ id: 'chat-1', provider: 'claude', status: 'idle', model: null, cwd: '/work' }],
             'chats.read': (_chat, { since } = {}) =>
                 since === undefined ? { text: 'The thread', seq: 4, whole: true } : { text: `After ${since}`, seq: 4, whole: false },
@@ -127,6 +129,7 @@ const openWorld: OpenServerWorld = async (permissions, { provenance, actions = {
             server.problems.flatMap(({ source, files }) =>
                 files.map((file) => ({ source, path: file.path, messages: file.problems.map((problem) => problem.message) }))
             ),
+        streamsStopped: async () => stopped,
         writeFile: async (path, text) => server.writeFile(path, text)
     };
 };

@@ -103,6 +103,23 @@ const api = defineServer({
     async asks(projectId: string, prompt: string) {
         return inProject({ id: projectId }).agents.run(prompt);
     },
+    // Stops reading once it has `take` pieces, or stops the run through its signal once it has `abortAfter`.
+    async streams(projectId: string, prompt: string, { take = Infinity, abortAfter = Infinity }: { take?: number; abortAfter?: number } = {}) {
+        const stop = new AbortController();
+        const pieces: string[] = [];
+
+        for await (const piece of inProject({ id: projectId }).agents.stream(prompt, { signal: stop.signal })) {
+            pieces.push(piece.ok ? piece.value.text : `${piece.error.code}: ${piece.error.message}`);
+
+            if (pieces.length === abortAfter) {
+                stop.abort();
+            } else if (pieces.length >= take) {
+                break;
+            }
+        }
+
+        return pieces;
+    },
     async listsChats(projectId: string) {
         const listed = await inProject({ id: projectId }).chats.list();
 

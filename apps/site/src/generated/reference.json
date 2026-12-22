@@ -1423,10 +1423,16 @@
                 "code": "export interface ProjectInfo extends ProjectRef {\n    name: string;\n    folder: string;\n}"
             },
             {
+                "name": "ServerProjectAgents",
+                "kind": "interface",
+                "doc": null,
+                "code": "export interface ServerProjectAgents extends ProjectAgents {\n    /**\n     * Needs `agents.run`. The same as `run`, in pieces as the CLI writes them. A failure is the last piece, and so is `cancelled`\n     * once `signal` aborts, with no piece of text after it. The CLI stops once you stop reading.\n     */\n    stream(prompt: string, options?: AgentRunOptions): AsyncIterable<Result<{ text: string }>>;\n}"
+            },
+            {
                 "name": "ServerProjectApi",
                 "kind": "interface",
                 "doc": "The project API on this machine, with what only `server/` has.",
-                "code": "export interface ServerProjectApi extends ProjectApi {\n    problems: ProjectProblems;\n    projectSettings: ProjectSettings;\n}"
+                "code": "export interface ServerProjectApi extends ProjectApi {\n    agents: ServerProjectAgents;\n    problems: ProjectProblems;\n    projectSettings: ProjectSettings;\n}"
             },
             {
                 "name": "projects",
@@ -1853,7 +1859,7 @@
                 "name": "TestServerAnswers",
                 "kind": "interface",
                 "doc": "What the machine answers `server/` in a test: the calls of `inProject` by their path, and those of the machine itself.",
-                "code": "export interface TestServerAnswers extends TestProjectAnswers {\n    /** The project of the test alone by default. */\n    'projects.list'?(): Answer<ProjectInfo[]>;\n    /** What `machine.linuxRuntime` answers, with `arch` as `server/` gave it. */\n    'machine.linuxRuntime'?(options: { arch?: LinuxArch }): Answer<LinuxRuntime>;\n}"
+                "code": "export interface TestServerAnswers extends TestProjectAnswers {\n    /** The pieces of the answer, as {@link TestHostAnswers} takes them. */\n    'agents.stream'?(prompt: string, options: AgentRunOptions & { signal: AbortSignal }): Answer<string[]> | AsyncIterable<string>;\n    /** The project of the test alone by default. */\n    'projects.list'?(): Answer<ProjectInfo[]>;\n    /** What `machine.linuxRuntime` answers, with `arch` as `server/` gave it. */\n    'machine.linuxRuntime'?(options: { arch?: LinuxArch }): Answer<LinuxRuntime>;\n}"
             },
             {
                 "name": "TestTerminal",
@@ -1871,7 +1877,7 @@
                 "name": "TestAsk",
                 "kind": "interface",
                 "doc": "A call of `server/` to the machine, with what it was answered.",
-                "code": "export interface TestAsk {\n    /** Its path, such as `canvas.createNote`, `problems.report` or `projects.list`. */\n    method: CallPath | 'problems.report' | 'problems.clear' | 'projects.list' | 'languageServers.add' | 'machine.linuxRuntime';\n    /** The project a call of `inProject` was in, null for one of the machine itself. */\n    project: ProjectRef | null;\n    args: Json[];\n    result: Result<unknown>;\n}"
+                "code": "export interface TestAsk {\n    /** Its path, such as `canvas.createNote`, `problems.report` or `projects.list`. */\n    method: CallPath | 'agents.stream' | 'problems.report' | 'problems.clear' | 'projects.list' | 'languageServers.add' | 'machine.linuxRuntime';\n    /** The project a call of `inProject` was in, null for one of the machine itself. */\n    project: ProjectRef | null;\n    args: Json[];\n    result: Result<unknown>;\n}"
             },
             {
                 "name": "Method",
