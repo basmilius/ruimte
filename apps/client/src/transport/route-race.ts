@@ -4,8 +4,12 @@ import type { SignalRoute } from '../transport-api/transport';
 import type { LinkOpener } from './link-transport';
 import type { Signaling, SignalingOpener } from './signaling';
 
-/* How long the doors on the local network have to themselves before the broker is asked as well. */
-export const LAN_HEAD_START_MS = 1_000;
+/*
+ * How long the doors on the local network have to themselves before the broker is asked as well. Away from
+ * that network every attempt waits this out, and a door slower than this costs nothing: the route only carries
+ * the signals, and ICE finds the local path whichever one that was.
+ */
+export const LAN_HEAD_START_MS = 300;
 
 /* How long a machine's doors are left alone after an attempt through one of them came to nothing. */
 const LAN_SKIP_MS = 5 * 60_000;
