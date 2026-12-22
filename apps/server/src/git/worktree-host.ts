@@ -49,8 +49,11 @@ export interface CheckoutHost {
 /* A merge as an agent asks for it. */
 export type AgentMerge = Omit<WorktreeMergePayload, 'actionId' | 'stopAgent' | 'commitFirst' | 'into' | 'remove'>;
 
-/* A worktree of one of a project's repositories: `repo` is the label the git panel shows, `main` its main checkout. */
-export type RepoWorktree = Worktree & { repo: string; main: string };
+/*
+ * A worktree of one of a project's repositories: `repo` is the label the git panel shows, `main` its main checkout, and
+ * `outside` says the repository is one a person added from outside the project folder.
+ */
+export type RepoWorktree = Worktree & { repo: string; main: string; outside?: boolean };
 
 export interface WorktreeHost {
     /* The worktrees of every repository of a project folder; refused with `not-a-repo` when it holds none. */
@@ -142,7 +145,14 @@ async function everyWorktree(worktrees: Worktrees, folder: string): Promise<Repo
         }
 
         mains.add(checkout.main);
-        found.push(...(await worktrees.list(repo.path, { inspect: true })).map((worktree) => ({ ...worktree, repo: repo.label, main: checkout.main })));
+        found.push(
+            ...(await worktrees.list(repo.path, { inspect: true })).map((worktree) => ({
+                ...worktree,
+                repo: repo.label,
+                main: checkout.main,
+                ...(repo.outside === true ? { outside: true } : {})
+            }))
+        );
     }
 
     return found;

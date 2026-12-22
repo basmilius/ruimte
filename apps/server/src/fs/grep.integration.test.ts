@@ -272,6 +272,39 @@ describe('grepFiles without ripgrep', () => {
         }
     });
 
+    test('passes by .git and .ruimte in any case once their state is closed, with and without ripgrep', async () => {
+        await mkdir(join(root, 'nested', '.git'), { recursive: true });
+        await mkdir(join(root, '.ruimte'), { recursive: true });
+        await writeFile(join(root, 'nested', '.git', 'config'), 'session token\n');
+        await writeFile(join(root, '.ruimte', 'project.json'), '{ "session": 1 }\n');
+
+        const closed = async () => {
+            forgetSearchCache();
+
+            const { matches } = await grepFiles(root, 'session', { stateClosed: true });
+
+            return [...new Set(matches.map((match) => match.path))].sort();
+        };
+        const found = ['src/notes.md', 'src/session.ts'];
+
+        expect(await closed()).toEqual(found);
+
+        const path = process.env.PATH;
+
+        try {
+            process.env.PATH = '';
+            expect(await closed()).toEqual(found);
+        } finally {
+            process.env.PATH = path;
+        }
+    });
+
+    test('counts only the files it accepts toward its limit', async () => {
+        const result = await grepFiles(root, 'session', { limit: 1, accepts: (path) => path.endsWith('.md') });
+
+        expect(result.matches.map((match) => match.path)).toEqual(['src/notes.md']);
+    });
+
     test('a whole word is whole in every script', async () => {
         await writeFile(join(root, 'src', 'cafe.md'), ['caféteria', 'een café', ''].join('\n'));
         const result = await grepFiles(root, 'café', { wholeWord: true });

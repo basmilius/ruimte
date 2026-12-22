@@ -5,6 +5,7 @@ import {
     LEAVE_NOTHING_OUT,
     READ_ONLY_GIT,
     git,
+    gitOrThrow,
     leavingOut,
     runGit,
     streamCommand,
@@ -363,6 +364,30 @@ function operand(value: string | undefined, what: string): string {
         throw new GitError('git-failed', `A branch or ref never starts with a dash: ${text}`);
     }
     return text;
+}
+
+/*
+ * Makes a branch at `start`, or at HEAD without one, and leaves the checkout on the branch it is on: nothing that works
+ * there ends up on another branch. Answers the commit the branch is at.
+ */
+export async function makeBranch(cwd: string, name: string, start: string | undefined): Promise<string> {
+    const top = await toplevel(cwd);
+    const branch = operand(name, 'a name for the branch');
+    const from = start === undefined ? 'HEAD' : operand(start, 'a branch to start from');
+
+    if ((await verifyRev(`refs/heads/${branch}`, top)) !== null) {
+        throw new GitError('branch-exists', `${branch} is already a branch of this repository.`);
+    }
+
+    const commit = await verifyRev(`${from}^{commit}`, top);
+
+    if (commit === null) {
+        throw new GitError('ref-not-found', `${from} does not name a commit in this repository.`);
+    }
+
+    await gitOrThrow(['branch', '--end-of-options', branch, from], top);
+
+    return commit;
 }
 
 /*

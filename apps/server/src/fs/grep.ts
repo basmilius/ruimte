@@ -25,6 +25,10 @@ export interface GrepOptions {
     budget?: (stop: () => void) => () => void;
     /* The machine's own state, which no name, line or context of a result may come from. */
     policy?: MachineHomePolicy;
+    /* Passes by `.git` and `.ruimte`, by name and by where a name really leads. */
+    stateClosed?: boolean;
+    /* The files of the folder to search, by their path in it. One it turns down never counts toward the limit. */
+    accepts?: (path: string) => boolean;
 }
 
 type GrepErrorCode = 'invalid-query';
@@ -116,7 +120,8 @@ async function searchWithRipgrep(
     cwd: string,
     query: string,
     options: GrepOptions,
-    limit: number
+    limit: number,
+    searched: (path: string) => boolean
 ): Promise<{ files: CollectedFile[]; truncated: boolean }> {
     const args = [
         binary,
@@ -162,7 +167,7 @@ async function searchWithRipgrep(
             close();
             // Searching `.` prefixes every path with it, and nothing else on the wire carries that.
             const path = data.path?.text?.replace(/^\.\//, '');
-            current = path === undefined ? null : { path, hits: [] };
+            current = path === undefined || !searched(path) ? null : { path, hits: [] };
             return;
         }
         if (event.type === 'end') {
@@ -240,11 +245,11 @@ function startBudget(stop: () => void): () => void {
 /* The same search without ripgrep: over the file list `fs.search` already keeps, on a worker that
    is terminated when its time is up. Slower on a large tree, and the only way a machine without the
    binary searches at all. */
-async function searchInJs(root: SearchRoot, query: string, options: GrepOptions, limit: number): Promise<FsGrepResult> {
+async function searchInJs(root: SearchRoot, query: string, options: GrepOptions, limit: number, searched: (path: string) => boolean): Promise<FsGrepResult> {
     const pattern = toRegExp(query, options);
     const listed = await listSearchableFiles(root.cwd);
     const walkTruncated = listed.truncated;
-    const paths = listed.files.filter((path) => isOpenName(root, path));
+    const paths = listed.files.filter(searched);
     const matches: FsGrepMatch[] = [];
     const worker = new Worker(WORKER_URL);
     return new Promise<FsGrepResult>((resolve, reject) => {
@@ -293,21 +298,22 @@ export async function grepFiles(cwd: string, query: string, options: GrepOptions
     const limit = Math.min(options.limit ?? FS_GREP_MAX_RESULTS, FS_GREP_MAX_RESULTS);
     // The pattern is checked here as well, so a broken regex fails the same way on both paths.
     toRegExp(trimmed, options);
-    const root = await searchRoot(cwd, options.policy ?? NO_MACHINE_HOME);
+    const root = await searchRoot(cwd, options.policy ?? NO_MACHINE_HOME, options.stateClosed === true);
+    const searched = (path: string): boolean => isOpenName(root, path) && options.accepts?.(path) !== false;
     // The PATH as it is now: Bun's own lookup keeps the one the process started with.
     const binary = Bun.which('rg', { PATH: process.env.PATH ?? '' });
     // Below a folder that holds the home every name is judged before it is read, which only the search without ripgrep can.
     if (binary === null || holdsMachineHome(root.policy, root.cwd) || holdsMachineHome(root.policy, root.realCwd)) {
-        return searchInJs(root, trimmed, options, limit);
+        return searchInJs(root, trimmed, options, limit, searched);
     }
     let found: { files: CollectedFile[]; truncated: boolean };
     try {
-        found = await searchWithRipgrep(binary, root.cwd, trimmed, options, limit);
+        found = await searchWithRipgrep(binary, root.cwd, trimmed, options, limit, searched);
     } catch (e) {
         if (e instanceof GrepError) {
             throw e;
         }
-        return searchInJs(root, trimmed, options, limit);
+        return searchInJs(root, trimmed, options, limit, searched);
     }
     return grepResult(await confirmed(root, found.files), found.truncated);
 }

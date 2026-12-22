@@ -53,15 +53,16 @@ export async function compareBranches(
     from: string,
     to: string,
     mode: GitCompareMode,
-    leftOut: LeftOut = LEAVE_NOTHING_OUT
+    leftOut: LeftOut = LEAVE_NOTHING_OUT,
+    pageSize = PAGE_SIZE
 ): Promise<GitCompareResult> {
     const top = await toplevel(cwd);
     const [fromCommit, toCommit] = await Promise.all([pinCommit(top, from), pinCommit(top, to)]);
     const baseCommit = mode === 'merge-base' ? await mergeBaseOf(top, fromCommit, toCommit) : fromCommit;
     const [diff, left, right] = await Promise.all([
         diffCommits(top, baseCommit, toCommit, leftOut),
-        readRangeLog(top, toCommit, fromCommit, 0, PAGE_SIZE),
-        readRangeLog(top, fromCommit, toCommit, 0, PAGE_SIZE)
+        readRangeLog(top, toCommit, fromCommit, 0, pageSize),
+        readRangeLog(top, fromCommit, toCommit, 0, pageSize)
     ]);
 
     return { from, to, fromCommit, toCommit, baseCommit, mode, diff, left, right };
