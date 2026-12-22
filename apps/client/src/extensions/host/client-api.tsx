@@ -516,6 +516,16 @@ function renderedWithinLimit(bytes: Uint8Array): Uint8Array {
     return bytes;
 }
 
+/*
+ * The SVG with the fonts its text is set in. Here and not in the kinds, so a canvas carries each font once however many
+ * drawings it holds.
+ */
+async function withFonts(svg: Uint8Array): Promise<Uint8Array> {
+    const { embedSvgFonts } = await import('@/svg-fonts');
+
+    return new TextEncoder().encode(await embedSvgFonts(new TextDecoder().decode(svg)));
+}
+
 /* A PNG is twice as sharp as its layout unless the call says otherwise, so it still reads dropped into a document. */
 const RENDER_DEFAULT_SCALE = 2;
 
@@ -1228,18 +1238,18 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
                     warnUnsaved(extension, scope.endpointId, path);
                 }
 
-                return renderedWithinLimit(
-                    await exporter.export({
-                        ...common,
-                        subject,
-                        format: known,
-                        scale: options.scale ?? RENDER_DEFAULT_SCALE,
-                        projectId: scope.projectId,
-                        endpointId: scope.endpointId,
-                        ...(options.width === undefined ? {} : { width: options.width }),
-                        ...(options.title === undefined ? {} : { title: options.title })
-                    })
-                );
+                const bytes = await exporter.export({
+                    ...common,
+                    subject,
+                    format: known,
+                    scale: options.scale ?? RENDER_DEFAULT_SCALE,
+                    projectId: scope.projectId,
+                    endpointId: scope.endpointId,
+                    ...(options.width === undefined ? {} : { width: options.width }),
+                    ...(options.title === undefined ? {} : { title: options.title })
+                });
+
+                return renderedWithinLimit(known === 'svg' ? await withFonts(bytes) : bytes);
             }
 
             // Only a drawing or a diagram renders to SVG, which `renderUnavailable` already refused.

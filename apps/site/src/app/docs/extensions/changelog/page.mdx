@@ -15,6 +15,12 @@ API version `1` is a preview. It goes to a small group of invited developers fir
 - An older Ruimte ignores the slot, `toast` and `announce`, and hands `run` no toast. An extension that also runs there calls `toast?.done()`, and says the result with `host.notify` where there is no toast.
 - An extension needs no change.
 
+## 1, preview, fonts inside an SVG (December 2026)
+
+- `host.render` with `format: 'svg'` puts the fonts of the text inside the SVG, so it looks the same outside Ruimte and in an `<img>`. Only what the text uses goes in, about 30 to 65 KB for a font with Latin text. A system font is still only named, and an app that ignores fonts inside an SVG shows another one.
+- A drawing names the interface or editor font the person picked for text set in it, as its PNG does.
+- An extension needs no change.
+
 ## 1, preview, a file as a document and one side of the theme (December 2026)
 
 - `FileDocument` in `@ruimte/extension/client` draws a file of the project as `host.render` draws a `{ file }`, in a surface or in a component you render. It needs `files.read`.
