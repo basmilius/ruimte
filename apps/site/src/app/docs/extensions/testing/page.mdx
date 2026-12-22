@@ -77,6 +77,20 @@ const host = await createTestHost({
 });
 ```
 
+`host.toasts` lists each toast of `host.busy`, as it is now. `state` is `busy` while the work runs, `done` or `failed` after its outcome, and `closed` when the work ended without one. `text` is what the outcome says. `announced` and `reveal` say that `host.saveFile` wrote it and that it has the button that shows the file:
+
+```ts
+expect(host.toasts).toEqual([
+    {
+        title: 'Exporting…',
+        state: 'done',
+        text: 'Saved notes.pdf',
+        announced: true,
+        reveal: true
+    }
+]);
+```
+
 `answers.render` stands in for what Ruimte makes for `host.render`. It gets the target and options your extension passed and returns the bytes of the PDF, PNG or SVG. For `format: 'html'` it returns the bytes of the document, since only Ruimte draws one. To answer a failure, such as `timeout`, throw `refusal(code, message)`. The test host checks the permissions and the project folder first, as Ruimte does. A `node`, `nodes` or `view` has to be one the host holds, else the call answers `not-found`, and a kind or format Ruimte does not render answers `unavailable` before `answers.render` is asked. For a canvas or `nodes`, the host asks the permissions of every node on it, and answers `unavailable` for an SVG with a node that is no drawing, diagram or group, or for nodes of two canvases. Without `answers.render`, the call answers `unavailable`:
 
 ```ts
