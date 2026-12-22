@@ -309,6 +309,12 @@ export interface SlotContexts {
     lineMenu: { from: NodeInfo; to: NodeInfo };
     viewToolbar: {};
     viewMenu: { target: { id: string; kind: string } };
+    /**
+     * The export menu in the dock of an open drawing or diagram, below Copy and Save as PNG and SVG. `target` is that view
+     * as a whole, also while a part of the drawing is selected, so say in the title what is exported. Nothing shows there
+     * while the view is empty.
+     */
+    exportMenu: { target: { id: string; kind: 'drawing' | 'diagram' } };
     panelHeader: { panel: string };
     commandPalette: { nodes: NodeInfo[] };
     projectMenu: {};

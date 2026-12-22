@@ -25,6 +25,7 @@ export const EXTENSION_SLOT_NAMES = [
     'lineMenu',
     'viewToolbar',
     'viewMenu',
+    'exportMenu',
     'panelHeader',
     'commandPalette',
     'projectMenu',
