@@ -96,6 +96,11 @@ export function terminalWriteRefusal(id: string, nodeId: string, record: Termina
     return null;
 }
 
+/* Why an extension may not end a terminal: by the same record, and an agent that waits in its own holds nothing back, since an end answers nothing. */
+export function terminalStopRefusal(id: string, nodeId: string, record: TerminalRecord | null): Refusal | null {
+    return record?.openedBy === id ? null : { code: 'refused', message: `${id} did not open the terminal ${nodeId}, so it cannot stop it` };
+}
+
 type ProvidingManifest = Pick<ExtensionManifest, 'id' | 'permissions' | 'provides' | 'proposed'>;
 
 /* Why an extension may not act for one thing of a kind it supplies: without the permission, or an id its manifest may not supply here. */

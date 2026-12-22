@@ -206,6 +206,7 @@ const INPUTS: Readonly<Record<Exclude<ExtensionServerProjectCall, ExtensionActio
     'terminals.read': z.tuple([RefSchema]),
     'terminals.open': z.tuple([z.object({ near: place.near, profile: provided.optional(), title: name.optional(), cwd: path.optional() }).optional()]),
     'terminals.write': z.tuple([RefSchema, z.string().min(1).max(EXTENSION_TERMINAL_TEXT_MAX)]),
+    'terminals.stop': z.tuple([RefSchema]),
     'database.connections': z.tuple([]),
     'database.query': z.tuple([RefSchema, z.string().min(1)]),
     'context.read': z.tuple([z.object({ nodes: z.array(RefSchema).max(100).optional(), view: RefSchema.optional() })]),

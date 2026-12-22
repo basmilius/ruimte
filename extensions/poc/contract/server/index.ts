@@ -230,6 +230,9 @@ const terminalApi = defineServer({
 
         return typed.ok ? { ok: true, keys: Object.keys(typed), value: String(typed.value) } : typed;
     },
+    async stopsTerminal(projectId: string, terminalId: string) {
+        return inProject({ id: projectId }).terminals.stop({ id: terminalId });
+    },
     async reads(projectId: string, terminalId: string) {
         return inProject({ id: projectId }).terminals.read({ id: terminalId });
     }

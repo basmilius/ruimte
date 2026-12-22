@@ -81,6 +81,8 @@ export interface ExtensionTerminalPort {
     /* Types into a terminal, or refuses with what the machine itself keeps of who opened it. */
     write(extensionId: string, nodeId: string, text: string): Promise<void>;
     read(nodeId: string): Promise<string>;
+    /* Ends the shell of a terminal, false when none ran, or refuses as `write` does. */
+    stop(extensionId: string, nodeId: string): Promise<boolean>;
 }
 
 interface TerminalOpenerDeps {

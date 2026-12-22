@@ -1,6 +1,8 @@
 import { beforeEach, describe, expect, test } from 'bun:test';
 import { narrowerMode } from '@adecore/agents/providers';
 import type { Routine, RoutineEntry, RoutineMadeBy, RoutineRunNowResult, RuntimeMode } from '@ruimte/contracts';
+import { extensionActionCall } from '../actions/context.ts';
+import { routineActions } from '../actions/routine-actions.ts';
 import type { AgentHost } from '../agent-calls/host.ts';
 import { ProviderRegistry } from '../providers/registry.ts';
 import { agentRoutines } from '../routines/agent-host.ts';
@@ -208,6 +210,15 @@ describe('the routine tools', () => {
     test('names an external MCP client as the maker by the name it is read by, not by its actor id', async () => {
         await host.routines!.save('p1', report, 'supervised', 'external-cred-1', false, 'MCP · Hosted bot');
         expect(saves[0]!.madeBy).toEqual({ chatId: 'external-cred-1', title: 'MCP · Hosted bot', at: 1_000 });
+    });
+
+    test("an extension's routine keeps the mode it names, since the person reads it before the first run, and says which extension made it", async () => {
+        const { actor, context } = extensionActionCall(host, { projectId: 'p1', folder: '/tmp/p1', standing: 'outside', canvasId: null }, 'acme.board');
+        const input = { title: 'Fixer', kind: 'agent', schedule: report.schedule, prompt: 'Fix.', provider: 'claude', mode: 'full-access' } as const;
+
+        await routineActions['routine.create']!(input, { actor, context } as never);
+
+        expect(saves[0]).toMatchObject({ routine: { mode: 'full-access' }, madeBy: { chatId: 'extension:acme.board' }, shared: false });
     });
 
     test('an id that is taken gets a number, and shared puts a new routine in the shared file', async () => {

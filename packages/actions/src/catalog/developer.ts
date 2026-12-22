@@ -722,8 +722,8 @@ export const DEVELOPER_ACTIONS = {
             'Adds a routine to the project that starts an agent, a command or a launch at a set time; it never runs until a person approves it on this machine as it stands.',
         effect: 'shared',
         domain: 'developer',
-        // An agent's save never approves; a person saves and approves through Routines in the app.
-        actors: PERSON_AND_AGENT,
+        // The save of an agent or an extension never approves; a person saves and approves through Routines in the app.
+        actors: PERSON_AGENT_AND_EXTENSION,
         input: z.object({
             title: routineTitle,
             schedule: routineSchedule,
@@ -737,7 +737,7 @@ export const DEVELOPER_ACTIONS = {
         description: 'Changes fields of a routine of the project; a change that touches what it runs or when waits on a person to approve it again.',
         effect: 'shared',
         domain: 'developer',
-        actors: PERSON_AND_AGENT,
+        actors: PERSON_AGENT_AND_EXTENSION,
         input: z.object({ routineId, ...optionalFields(routineFields) }),
         output: routineSaved
     },

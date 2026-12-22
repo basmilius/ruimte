@@ -1,5 +1,5 @@
 import { messageOf } from '@adecore/ui';
-import { isExternalActor, type RoutineEntry } from '@ruimte/contracts';
+import { EXTENSION_ACTOR_PREFIX, isExternalActor, type RoutineEntry } from '@ruimte/contracts';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { refreshRoutines } from '@/routines/routine-list';
@@ -13,7 +13,7 @@ export function useRoutineApproval(endpointId: string, entry: RoutineEntry) {
     const origin =
         madeBy === undefined
             ? t(entry.shared ? 'approval.fromOutside' : 'approval.fromOutsidePrivate')
-            : isExternalActor(madeBy.chatId) && madeBy.title !== undefined
+            : (isExternalActor(madeBy.chatId) || madeBy.chatId.startsWith(EXTENSION_ACTOR_PREFIX)) && madeBy.title !== undefined
               ? t('approval.byClient', { title: madeBy.title })
               : t('approval.byAgent', { title: madeBy.title ?? t('approval.anAgent') });
     const answer = (type: 'routine.approve' | 'routine.decline'): void => {

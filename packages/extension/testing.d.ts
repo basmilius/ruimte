@@ -429,12 +429,14 @@ export interface TestServerAnswers extends TestProjectAnswers {
 /** A terminal of the machine of a test. */
 export interface TestTerminal {
     id: string;
-    /** `extension` for one `terminals.open` opened, the only kind `terminals.write` types into. */
+    /** `extension` for one `terminals.open` opened, the only kind `terminals.write` types into and `terminals.stop` ends. */
     openedBy: 'extension' | 'person';
     /** Set it to true for an agent in the terminal that waits for the person, which refuses a write. */
     needsYou: boolean;
     /** What `terminals.write` typed, in order. */
     written: string[];
+    /** Whether its shell ended, as after `terminals.stop`. Nothing is typed into it then. */
+    stopped?: boolean;
     /** The terminal profile it runs, by id. */
     profile?: string;
     /** What that profile's `spawn` described when the terminal opened, in a test server. */

@@ -17,7 +17,7 @@ import { linuxArchOf } from '../extensions/linux-runtime.ts';
 import { runMachineAction, outputOf } from '../extensions/machine-actions.ts';
 import { MachineSources, reachEnv } from '../extensions/machine-sources.ts';
 import { NotificationChannels } from '../extensions/notification-channels.ts';
-import { terminalWriteRefusal } from '../extensions/policy.ts';
+import { terminalStopRefusal, terminalWriteRefusal } from '../extensions/policy.ts';
 import { ExtensionProblems } from '../extensions/problems.ts';
 import { ExtensionProjectEvents } from '../extensions/project-events.ts';
 import { extensionProjectFiles, type ExtensionFilesPort } from '../extensions/project-files.ts';
@@ -190,6 +190,24 @@ export function wireExtensions({ home, hostRole }: { home: string; hostRole: boo
 
             // Without a client, so the text sizes the terminal to nobody's window.
             sessions.write(nodeId, text);
+        },
+        stop: async (id, nodeId) => {
+            const { sessions } = later.agents();
+            const refused = terminalStopRefusal(id, nodeId, terminals.get(nodeId));
+
+            if (refused !== null) {
+                throw new ExtensionRefusal(refused.code, refused.message);
+            }
+
+            if (sessions.live(nodeId) === undefined) {
+                return false;
+            }
+
+            // As a person's stop does, so what the terminal held is let go of first.
+            await later.stores().lifecycle.emit('closed', nodeId);
+            await sessions.kill(nodeId);
+
+            return true;
         }
     };
     const projectOf = async (projectId: string): Promise<ExtensionProject> => {

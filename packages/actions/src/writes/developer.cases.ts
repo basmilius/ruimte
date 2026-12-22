@@ -243,7 +243,7 @@ export const cases: WriteCases = {
         refused: { 'an empty launch': { launch: '' } }
     },
     'routine.create': {
-        actors: ['person', 'agent'],
+        actors: ['person', 'agent', 'extension'],
         input: routine,
         refused: {
             'a blank title': { ...routine, title: ' ' },
@@ -253,7 +253,7 @@ export const cases: WriteCases = {
         }
     },
     'routine.edit': {
-        actors: ['person', 'agent'],
+        actors: ['person', 'agent', 'extension'],
         input: { routineId: 'weekly-report', title: 'Monday report' },
         refused: {
             'no routine': { title: 'Monday report' },

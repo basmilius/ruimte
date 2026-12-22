@@ -515,6 +515,17 @@ export function serverContract(open: OpenServerWorld): void {
             expect(await world.typed(shell)).toBe('');
         });
 
+        test('stops a terminal it opened itself, once, and none a person opened', async () => {
+            const world = await open(TERMINALS, PROFILE);
+            const shell = terminalOf(await world.call('opensPlain', world.project));
+
+            expect(await world.call('stopsTerminal', world.project, shell)).toEqual({ ok: true, value: { ok: true, value: true } });
+            expect(await world.call('stopsTerminal', world.project, shell)).toEqual({ ok: true, value: { ok: true, value: false } });
+            expect(await world.call('stopsTerminal', world.project, world.personTerminal)).toEqual(
+                refusedWith(`${ID} did not open the terminal ${world.personTerminal}, so it cannot stop it`)
+            );
+        });
+
         test('opens, types into and reads a terminal each only with its permission', async () => {
             const allowed = await open({ 'terminals.read': 'Reads' });
             const refused = await open({});
@@ -523,6 +534,7 @@ export function serverContract(open: OpenServerWorld): void {
             expect(await refused.call('reads', refused.project, refused.personTerminal)).toEqual(denied('terminals.read'));
             expect(await refused.call('opensPlain', refused.project)).toEqual(denied('terminals.control'));
             expect(await refused.call('types', refused.project, refused.personTerminal, 'ls\n')).toEqual(denied('terminals.control'));
+            expect(await refused.call('stopsTerminal', refused.project, refused.personTerminal)).toEqual(denied('terminals.control'));
         });
 
         test('defines a terminal profile only when its manifest asks for it, names it as proposed and lists it', async () => {

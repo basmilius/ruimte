@@ -59,6 +59,9 @@ export function fileExtensionsProblem(call: string, extensions: unknown): string
     return Array.isArray(extensions) && extensions.every(named) ? null : `${call} takes extensions without the dot, such as ts or md`;
 }
 
+/* Before the id of an extension where the machine writes down who acted, such as the maker of a routine. */
+export const EXTENSION_ACTOR_PREFIX = 'extension:';
+
 // The prefixes of the actions whose launch, routine or artifact a machine of 0.32.0-beta.13 takes as a bare id, in the field of that name.
 const ID_ON_THE_WIRE: readonly string[] = ['launch', 'routine', 'artifact'];
 

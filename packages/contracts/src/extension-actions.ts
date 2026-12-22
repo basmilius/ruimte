@@ -1,6 +1,8 @@
+import { AgentKindSchema, RuntimeModeSchema } from '@adecore/agent-contracts';
 import { z } from 'zod';
 import { ARTIFACT_LIMITS, ArtifactKeySchema, ArtifactRequestIdSchema, KnownArtifactKindSchema } from './artifact.ts';
 import { DeviceAppearanceSchema, DevicePermissionDecisionSchema, DevicePermissionSchema, DeviceStatusBarSchema, DeviceTextSizeSchema } from './device.ts';
+import { ROUTINE_LIMITS, RoutinePerRunSchema, RoutineScheduleSchema } from './routine.ts';
 
 /*
  * What an extension gives each action of the machine it may call, and what it reads back: the `MachineActions` of
@@ -29,6 +31,19 @@ const launchRunInput = {
     members: z.array(IdOrRefSchema).min(1).optional()
 };
 const routineInput = z.object({ routine: IdOrRefSchema });
+const routineTitle = z.string().trim().min(1).max(ROUTINE_LIMITS.title);
+// What an extension gives a routine it adds or changes. Which file it lives in stays a person's.
+const routineRunInput = {
+    prompt: z.string().trim().min(1).max(ROUTINE_LIMITS.prompt).optional(),
+    provider: AgentKindSchema.optional(),
+    model: z.string().trim().min(1).optional(),
+    mode: RuntimeModeSchema.optional(),
+    perRun: RoutinePerRunSchema.optional(),
+    command: z.string().trim().min(1).max(ROUTINE_LIMITS.prompt).optional(),
+    cwd: z.string().trim().min(1).optional(),
+    launch: IdOrRefSchema.optional(),
+    key: ArtifactKeySchema.optional()
+};
 const deviceApp = z.string().trim().min(1).max(256);
 const devicePoint = z.object({ x: z.number().min(0), y: z.number().min(0) });
 const projectPath = z.string().min(1).max(4096);
@@ -55,6 +70,8 @@ export const EXTENSION_ACTION_INPUTS = {
     'routine.run': routineInput,
     'routine.pause': routineInput,
     'routine.resume': routineInput,
+    'routine.create': z.object({ title: routineTitle, schedule: RoutineScheduleSchema, kind: z.enum(['agent', 'command', 'launch']), ...routineRunInput }),
+    'routine.edit': routineInput.extend({ title: routineTitle.optional(), schedule: RoutineScheduleSchema.optional(), ...routineRunInput }),
     'artifact.list': z.object({}),
     'artifact.read': z.object({ artifact: IdOrRefSchema, version: IdOrRefSchema.optional(), file: z.number().int().nonnegative().optional() }),
     'artifact.publish': z.object({
@@ -317,6 +334,8 @@ export interface ExtensionActionOutputs {
     'routine.run': { id: string; title: string; runId: string };
     'routine.pause': { id: string; title: string };
     'routine.resume': { id: string; title: string };
+    'routine.create': { id: string; title: string };
+    'routine.edit': { id: string; title: string };
     'artifact.list': { artifacts: ExtensionArtifactSummary[] };
     'artifact.read': {
         artifact: ExtensionArtifactInfo;

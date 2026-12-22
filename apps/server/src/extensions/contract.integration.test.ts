@@ -42,7 +42,7 @@ import { findsFile, isClosedToExtensions } from './file-rules.ts';
 import { linuxArchOf } from './linux-runtime.ts';
 import { outputOf } from './machine-actions.ts';
 import { buildExtension, packExtension } from './pack.ts';
-import { terminalWriteRefusal } from './policy.ts';
+import { terminalStopRefusal, terminalWriteRefusal } from './policy.ts';
 import { ExtensionProblems } from './problems.ts';
 import type { ExtensionFilesPort } from './project-files.ts';
 import type { ExtensionGitPort } from './project-git.ts';
@@ -479,6 +479,21 @@ const openWorld: OpenServerWorld = async (permissions, { provenance, actions: sc
                 }
 
                 daemon.sessions.write(nodeId, text);
+            },
+            stop: async (id, nodeId) => {
+                const refused = terminalStopRefusal(id, nodeId, records.get(nodeId));
+
+                if (refused !== null) {
+                    throw new ExtensionRefusal(refused.code, refused.message);
+                }
+
+                if (daemon.sessions.live(nodeId) === undefined) {
+                    return false;
+                }
+
+                await daemon.sessions.kill(nodeId);
+
+                return true;
             }
         }),
         problems: () => problems,

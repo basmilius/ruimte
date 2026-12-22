@@ -49,7 +49,8 @@ const OWN_NODES = 'reads its own nodes of a project with no window open, and cha
 const RELOADS = 'asks server/ again for what .use() kept after reload, an event it reloads on, and the connection coming back';
 const SECRET = 'keeps a secret apart from what it stores, and writes what it logs';
 const UNWRAPS = 'unwraps an answer to its value, and a refusal to a throw that keeps its code';
-const OWN_TERMINAL = 'opens a terminal on the canvas in front, and types only into a terminal it opened itself';
+const OWN_TERMINAL = 'opens a terminal on the canvas in front, and types into and stops only a terminal it opened itself';
+const STOPS_TERMINAL = 'stops a terminal it opened itself, once, and none a person opened';
 const PROFILE = 'opens a terminal with its profile, and types only into a terminal it opened itself';
 const EACH_TERMINAL = 'opens, types into and reads a terminal each only with its permission';
 const RENDERS = 'prints HTML and a component of its own to PDF, in the theme and on the page asked for';
@@ -280,6 +281,7 @@ export const EXTENSION_API_SCENARIOS: Readonly<Partial<Record<ExtensionApiRow, E
     'client/call/terminals.open': { scenario: OWN_TERMINAL, refusal: REFUSES },
     'client/call/terminals.read': { scenario: OTHER_KIND, refusal: REFUSES },
     'client/call/terminals.write': { scenario: OWN_TERMINAL, refusal: REFUSES },
+    'client/call/terminals.stop': { scenario: OWN_TERMINAL, refusal: REFUSES },
     'client/call/views.create': { scenario: NEW_CANVAS, refusal: REFUSES },
     'client/call/views.focus': { scenario: KEYBOARD },
     'client/call/views.open': { scenario: IN_FRONT },
@@ -395,6 +397,7 @@ export const EXTENSION_API_SCENARIOS: Readonly<Partial<Record<ExtensionApiRow, E
     'server/call/terminals.open': { scenario: PROFILE, refusal: EACH_TERMINAL },
     'server/call/terminals.read': { scenario: EACH_TERMINAL, refusal: EACH_TERMINAL },
     'server/call/terminals.write': { scenario: PROFILE, refusal: EACH_TERMINAL },
+    'server/call/terminals.stop': { scenario: STOPS_TERMINAL, refusal: EACH_TERMINAL },
     'server/call/unwrap': { scenario: UNWRAPS },
     'server/event/chat.event': { scenario: HEARS, refusal: HEARS },
     'server/provider/defineAgentTool': { scenario: TOOL, refusal: TOOL },

@@ -229,6 +229,23 @@ describe('Routines', () => {
         expect(machine.requests('routine.approve')[0]).toEqual({ projectId: 'project-atlas', routineId: 'changelog', digest: 'digest-changelog' });
     });
 
+    test('a routine an extension made says which one, what it asks the agent and in which mode before a person approves it', async () => {
+        const madeBy = { chatId: 'extension:dev.harbor', title: 'Harbor', at: 0 };
+
+        routines = [
+            { ...HELD, held: 'agent', shared: false, madeBy, routine: { ...HELD.routine, prompt: 'Read the harbor logs.', mode: 'full-access' } as never }
+        ];
+        await openStage();
+        await act(async () => machine.emit('routine.changed', { projectId: 'project-atlas' }));
+        await until(() => document.body.querySelector('article[aria-label="Weekly changelog draft"]') !== null);
+
+        const card = document.body.querySelector('article[aria-label="Weekly changelog draft"]')?.textContent;
+
+        expect(card).toContain('Added by Harbor');
+        expect(card).toContain('Read the harbor logs.');
+        expect(card).toContain('Full access');
+    });
+
     test("what waits in another project shows beside this project's week, so the clock's dot is never unexplained", async () => {
         routines = [MORNING, { ...HELD, projectId: 'project-other', projectName: 'Other' }];
         await openStage();

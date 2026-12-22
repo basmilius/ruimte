@@ -26,7 +26,15 @@ import { isProjectIconName } from '@ruimte/contracts/project-icons';
 import type * as Project from '../../../../packages/extension/project';
 import type { ProjectCallHandlers } from './calls/call.ts';
 import { newViewName } from './calls/view-name.ts';
-import { chatStopRefusal, chatUnqueueRefusal, chatWorkingRefusal, terminalProfileRefusal, terminalWriteRefusal, type Refusal } from './policy.ts';
+import {
+    chatStopRefusal,
+    chatUnqueueRefusal,
+    chatWorkingRefusal,
+    terminalProfileRefusal,
+    terminalStopRefusal,
+    terminalWriteRefusal,
+    type Refusal
+} from './policy.ts';
 import { errorText, Refused, wire, type HostNode, type TestDrawing, type TestProject } from './test-project.ts';
 
 type Handled = Exclude<keyof ProjectCallHandlers, `problems.${string}` | 'files.watch'>;
@@ -289,6 +297,13 @@ function assertAllowed(refused: Refusal | null): void {
     if (refused !== null) {
         throw new Refused(refused.code, refused.message);
     }
+}
+
+/* A terminal of the test beside what the machine would keep of who opened it. */
+function terminalOf(project: TestProject, id: string) {
+    const terminal = project.terminals.find((candidate) => candidate.id === id);
+
+    return { terminal, record: terminal === undefined ? null : { openedBy: terminal.openedBy === 'extension' ? project.id : undefined } };
 }
 
 function chatWorks(project: TestProject, id: string): boolean {
@@ -849,15 +864,30 @@ const CALLS: TestCalls = {
     },
     'terminals.write': {
         answer(project, { id }, text) {
-            const terminal = project.terminals.find((candidate) => candidate.id === id);
-            const record = terminal === undefined ? null : { openedBy: terminal.openedBy === 'extension' ? project.id : undefined };
-            const refused = terminalWriteRefusal(project.id, id, record, terminal?.needsYou === true);
+            const { terminal, record } = terminalOf(project, id);
 
-            if (refused !== null) {
-                throw new Refused(refused.code, refused.message);
+            assertAllowed(terminalWriteRefusal(project.id, id, record, terminal?.needsYou === true));
+
+            if (terminal?.stopped === true) {
+                throw new Refused('unavailable', `The terminal ${id} does not run`);
             }
 
             terminal?.written.push(text);
+        }
+    },
+    'terminals.stop': {
+        answer(project, { id }) {
+            const { terminal, record } = terminalOf(project, id);
+
+            assertAllowed(terminalStopRefusal(project.id, id, record));
+
+            if (terminal === undefined || terminal.stopped === true) {
+                return false;
+            }
+
+            terminal.stopped = true;
+
+            return true;
         }
     },
     'context.read': {

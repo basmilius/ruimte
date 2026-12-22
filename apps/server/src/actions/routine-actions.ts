@@ -147,7 +147,8 @@ async function routineFrom(context: ServerActionContext, caller: string, id: str
 
 async function saved(context: ServerActionContext, caller: string, routine: Routine, shared: boolean) {
     const title = context.external === undefined ? undefined : externalActorTitle(context.external);
-    const mode = callerMode({ caller, host: context.host, external: context.external });
+    // An extension has no mode of its own to narrow to. What it names is on the card the person approves the routine from.
+    const mode = context.extension === true ? 'full-access' : callerMode({ caller, host: context.host, external: context.external });
     const result = await routinesOf(context).save(context.place.projectId, routine, mode, caller, shared, title);
     const kept = result.routine;
     return {

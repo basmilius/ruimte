@@ -103,7 +103,15 @@ function ApprovalCard({ endpointId, entry, grouped }: { endpointId: string; entr
             </span>
             <span className="text-xs text-text-faint">{scheduleWords(entry.routine.schedule)}</span>
             <span className="text-xs text-text-muted">{origin}</span>
-            <span className={`truncate text-xs text-text-muted ${entry.routine.kind === 'command' ? 'font-mono' : ''}`}>{what}</span>
+            {entry.routine.kind !== 'command' && <span className="text-xs break-words text-text-muted">{what}</span>}
+            {/* Whole, since a person approves what it says, and the end of a cut-off line is where a surprise would hide. */}
+            {entry.routine.kind !== 'launch' && (
+                <p
+                    className={`max-h-32 overflow-y-auto text-xs break-words whitespace-pre-wrap text-text ${entry.routine.kind === 'command' ? 'font-mono' : ''}`}
+                >
+                    {entry.routine.kind === 'command' ? entry.routine.command : entry.routine.prompt}
+                </p>
+            )}
             {failure !== null && <FormError className="break-words">{failure}</FormError>}
             <span className="mt-1 flex items-center justify-end gap-1.5">
                 <Button size="sm" disabled={busy} onClick={decline}>

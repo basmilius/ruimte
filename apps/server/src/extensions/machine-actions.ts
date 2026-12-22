@@ -96,6 +96,10 @@ function withMemberIds<Input extends { members?: { id: string }[] | undefined }>
     return { ...input, ...(members === undefined ? {} : { members: members.map((member) => member.id) }) };
 }
 
+function withLaunchId<Input extends { launch?: { id: string } | undefined }>({ launch, ...input }: Input) {
+    return { ...input, ...(launch === undefined ? {} : { launch: launch.id }) };
+}
+
 /* Whether a place an answer names is one `files` reads: absolute outside the project folder, else relative to it. */
 function inProject({ path }: { path: string }): boolean {
     return !isAbsolute(path) && !path.startsWith('../') && !isClosedToExtensions(path);
@@ -154,6 +158,9 @@ const MACHINE_ACTIONS: { [Name in Exclude<ExtensionActionName, 'artifact.publish
     }),
     'routine.pause': entry('routine.pause', { input: routineInput, output: routineNamed }),
     'routine.resume': entry('routine.resume', { input: routineInput, output: routineNamed }),
+    // Never `shared`, as for a launch.
+    'routine.create': entry('routine.create', { input: withLaunchId, output: routineNamed }),
+    'routine.edit': entry('routine.edit', { input: ({ routine, ...change }) => ({ ...withLaunchId(change), routineId: routine.id }), output: routineNamed }),
     'artifact.list': entry('artifact.list', {
         input: () => ({}),
         output: ({ artifacts }) => ({

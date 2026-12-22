@@ -405,6 +405,18 @@
                 "code": "export interface RoutineSummary {\n    id: string;\n    title: string;\n    kind: 'agent' | 'command' | 'launch';\n    approved: boolean;\n    paused: boolean;\n    /** Epoch milliseconds of its next run, or null when none is due. */\n    next: number | null;\n    lastRun: { state: 'skipped' | 'starting' | 'running' | 'needsYou' | 'limit' | 'done' | 'failed'; at: number } | null;\n}"
             },
             {
+                "name": "RoutineSchedule",
+                "kind": "type",
+                "doc": "When a routine runs, on the clock of the machine. `time`, `from` and `to` are `HH:MM`, `date` is `YYYY-MM-DD`, and `days` counts from 1 for Monday to 7 for Sunday. `every` is in minutes, a multiple of 15 up to 720. A `cron` expression has five fields and runs at most every 15 minutes.",
+                "code": "export type RoutineSchedule =\n    | { kind: 'once'; date: string; time: string }"
+            },
+            {
+                "name": "RoutineFields",
+                "kind": "interface",
+                "doc": "What a routine an extension adds or changes runs. A field of another kind than the routine's answers `refused`.",
+                "code": "export interface RoutineFields {\n    /** What the agent of every run is asked. */\n    prompt?: string;\n    /** The CLI of the agent, such as `claude`. */\n    provider?: string;\n    /** The default of the CLI without one. */\n    model?: string;\n    /** `supervised` without one. */\n    mode?: AgentMode;\n    /** `new`, the default, starts every run in a chat of its own; `continue` sends every run to one chat. */\n    perRun?: 'new' | 'continue';\n    /** What a shell runs. */\n    command?: string;\n    /** A folder of the project for the command; the project folder without one. */\n    cwd?: string;\n    /** It starts only while a person approved that launch too. */\n    launch?: LaunchRef;\n    /** The key in Output that every run adds a version to; made from the title without one. */\n    key?: string;\n}"
+            },
+            {
                 "name": "ArtifactFileInfo",
                 "kind": "interface",
                 "doc": null,
@@ -449,8 +461,8 @@
             {
                 "name": "ProjectRoutines",
                 "kind": "interface",
-                "doc": "`list` needs `routines.read`, the rest `routines.run`.",
-                "code": "export interface ProjectRoutines {\n    list(): Promise<Result<RoutineSummary[]>>;\n    run(routine: RoutineRef): Promise<Result<{ id: string; title: string; runId: string }>>;\n    pause(routine: RoutineRef): Promise<Result<{ id: string; title: string }>>;\n    resume(routine: RoutineRef): Promise<Result<{ id: string; title: string }>>;\n}"
+                "doc": "`list` needs `routines.read`, `create` and `edit` need `routines.write`, the rest `routines.run`.",
+                "code": "export interface ProjectRoutines {\n    list(): Promise<Result<RoutineSummary[]>>;\n    run(routine: RoutineRef): Promise<Result<{ id: string; title: string; runId: string }>>;\n    pause(routine: RoutineRef): Promise<Result<{ id: string; title: string }>>;\n    resume(routine: RoutineRef): Promise<Result<{ id: string; title: string }>>;\n    /**\n     * Adds a routine to this person's own routines. It runs only after a person approved it on this machine, who reads what it\n     * runs, when and in which mode. An `agent` needs `prompt` and `provider`, a `command` needs `command`, a `launch` needs `launch`.\n     */\n    create(\n        routine: { title: string; schedule: RoutineSchedule; kind: 'agent' | 'command' | 'launch' } & RoutineFields\n    ): Promise<Result<{ id: string; title: string }>>;\n    /** Changes a routine of the project, also one the person made. A change to what it runs or when waits for a person's approval again. */\n    edit(routine: RoutineRef, change: { title?: string; schedule?: RoutineSchedule } & RoutineFields): Promise<Result<{ id: string; title: string }>>;\n}"
             },
             {
                 "name": "ArtifactContents",
@@ -498,7 +510,7 @@
                 "name": "ProjectTerminals",
                 "kind": "interface",
                 "doc": null,
-                "code": "export interface ProjectTerminals {\n    /** Needs `terminals.read`. What the terminal shows now. */\n    read(terminal: NodeRef): Promise<Result<string>>;\n    /** Needs `terminals.control`. Opens a terminal and starts it, so `write` reaches it at once. */\n    open(options?: OpenTerminal): Promise<Result<NodeRef>>;\n    /**\n     * Needs `terminals.control`. Types `text` as it is, so end a line with `\\n` to run it. Answers `refused` for a terminal this\n     * extension did not open itself, and while an agent in it waits for the person.\n     */\n    write(terminal: NodeRef, text: string): Promise<Result<void>>;\n}"
+                "code": "export interface ProjectTerminals {\n    /** Needs `terminals.read`. What the terminal shows now. */\n    read(terminal: NodeRef): Promise<Result<string>>;\n    /** Needs `terminals.control`. Opens a terminal and starts it, so `write` reaches it at once. */\n    open(options?: OpenTerminal): Promise<Result<NodeRef>>;\n    /**\n     * Needs `terminals.control`. Types `text` as it is, so end a line with `\\n` to run it. Answers `refused` for a terminal this\n     * extension did not open itself, and while an agent in it waits for the person.\n     */\n    write(terminal: NodeRef, text: string): Promise<Result<void>>;\n    /**\n     * Needs `terminals.control`. Ends the shell and everything running in it, false when none ran. The terminal stays, and its\n     * screen is gone. Answers `refused` for a terminal this extension did not open itself.\n     */\n    stop(terminal: NodeRef): Promise<Result<boolean>>;\n}"
             },
             {
                 "name": "DatabaseValue",
@@ -1865,7 +1877,7 @@
                 "name": "TestTerminal",
                 "kind": "interface",
                 "doc": "A terminal of the machine of a test.",
-                "code": "export interface TestTerminal {\n    id: string;\n    /** `extension` for one `terminals.open` opened, the only kind `terminals.write` types into. */\n    openedBy: 'extension' | 'person';\n    /** Set it to true for an agent in the terminal that waits for the person, which refuses a write. */\n    needsYou: boolean;\n    /** What `terminals.write` typed, in order. */\n    written: string[];\n    /** The terminal profile it runs, by id. */\n    profile?: string;\n    /** What that profile's `spawn` described when the terminal opened, in a test server. */\n    spawn?: SpawnDescription;\n    title?: string;\n    cwd?: string;\n}"
+                "code": "export interface TestTerminal {\n    id: string;\n    /** `extension` for one `terminals.open` opened, the only kind `terminals.write` types into and `terminals.stop` ends. */\n    openedBy: 'extension' | 'person';\n    /** Set it to true for an agent in the terminal that waits for the person, which refuses a write. */\n    needsYou: boolean;\n    /** What `terminals.write` typed, in order. */\n    written: string[];\n    /** Whether its shell ended, as after `terminals.stop`. Nothing is typed into it then. */\n    stopped?: boolean;\n    /** The terminal profile it runs, by id. */\n    profile?: string;\n    /** What that profile's `spawn` described when the terminal opened, in a test server. */\n    spawn?: SpawnDescription;\n    title?: string;\n    cwd?: string;\n}"
             },
             {
                 "name": "TestServerOptions",

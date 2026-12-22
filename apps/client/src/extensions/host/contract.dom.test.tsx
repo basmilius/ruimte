@@ -325,6 +325,7 @@ const openWorld: OpenClientWorld = async (permissions, seed = {}) => {
     const stops = new Map<string, () => void>();
     const opened = new Set<string>();
     const typed: { terminal: string; text: string }[] = [];
+    const stopped = new Set<string>();
     const asked = Promise.withResolvers<void>();
     const start = Promise.withResolvers<void>();
     // A chat the machine runs, with or without a node, as `extension.chatRead` finds it.
@@ -508,6 +509,17 @@ const openWorld: OpenClientWorld = async (permissions, seed = {}) => {
             ])
         ),
         ...playedChats,
+        'terminals.stop': ({ id }: { id: string }) => {
+            if (!opened.has(id)) {
+                throw new TransportError('refused', `poc.contract did not open the terminal ${id}, so it cannot stop it`);
+            }
+
+            const ran = !stopped.has(id);
+
+            stopped.add(id);
+
+            return ran;
+        },
         ...playedCanvas((code, message) => new TransportError(code, message)),
         ...playedSheets(kindOfView, (code, message) => new TransportError(code, message)),
         'views.create': machineViews.create,

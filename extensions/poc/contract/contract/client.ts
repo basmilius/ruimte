@@ -556,7 +556,7 @@ export function clientContract(open: OpenClientWorld): void {
             expect(await api.chats.read({ id: 'shell-1' })).toMatchObject({ ok: false });
         });
 
-        test('opens a terminal on the canvas in front, and types only into a terminal it opened itself', async () => {
+        test('opens a terminal on the canvas in front, and types into and stops only a terminal it opened itself', async () => {
             const world = await open(
                 { 'terminals.control': 'Opens and types' },
                 { nodes: [{ id: 'shell-1', kind: 'terminal', title: 'Shell', text: 'The screen' }] }
@@ -574,6 +574,12 @@ export function clientContract(open: OpenClientWorld): void {
                 error: { code: 'refused', message: 'poc.contract did not open the terminal shell-1, so it cannot type into it' }
             });
             expect(world.typed()).toHaveLength(1);
+            expect(await world.api.terminals.stop({ id: 'shell-1' })).toStrictEqual({
+                ok: false,
+                error: { code: 'refused', message: 'poc.contract did not open the terminal shell-1, so it cannot stop it' }
+            });
+            expect(await world.api.terminals.stop(terminal)).toStrictEqual({ ok: true, value: true });
+            expect(await world.api.terminals.stop(terminal)).toStrictEqual({ ok: true, value: false });
         });
 
         test('starts an agent as a node on the canvas in front, and as a view of its own with no canvas there', async () => {

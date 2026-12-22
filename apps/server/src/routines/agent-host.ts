@@ -27,13 +27,13 @@ export interface RoutineAgentHost {
  */
 export function agentRoutines(
     routines: Pick<Routines, 'list' | 'saveByAgent' | 'pause' | 'resume' | 'runNow'>,
-    titleOf: (id: string) => string | null,
+    titleOf: (id: string) => string | null | Promise<string | null>,
     now: () => number = Date.now
 ): RoutineAgentHost {
     return {
         list: (projectId) => routines.list(projectId),
         save: async (projectId, routine, ceiling, caller, shared, title) => {
-            const madeBy = { chatId: caller, title: title ?? titleOf(caller) ?? caller, at: now() };
+            const madeBy = { chatId: caller, title: title ?? (await titleOf(caller)) ?? caller, at: now() };
             const saved = await routines.saveByAgent(projectId, routine, ceiling, madeBy, shared);
             return { routine: saved.routine, shared: saved.shared };
         },

@@ -725,6 +725,39 @@ export interface RoutineSummary {
     lastRun: { state: 'skipped' | 'starting' | 'running' | 'needsYou' | 'limit' | 'done' | 'failed'; at: number } | null;
 }
 
+/**
+ * When a routine runs, on the clock of the machine. `time`, `from` and `to` are `HH:MM`, `date` is `YYYY-MM-DD`, and `days` counts
+ * from 1 for Monday to 7 for Sunday. `every` is in minutes, a multiple of 15 up to 720. A `cron` expression has five fields and runs
+ * at most every 15 minutes.
+ */
+export type RoutineSchedule =
+    | { kind: 'once'; date: string; time: string }
+    | { kind: 'weekly'; days: number[]; time: string }
+    | { kind: 'interval'; days: number[]; every: number; from: string; to: string }
+    | { kind: 'cron'; expression: string };
+
+/** What a routine an extension adds or changes runs. A field of another kind than the routine's answers `refused`. */
+export interface RoutineFields {
+    /** What the agent of every run is asked. */
+    prompt?: string;
+    /** The CLI of the agent, such as `claude`. */
+    provider?: string;
+    /** The default of the CLI without one. */
+    model?: string;
+    /** `supervised` without one. */
+    mode?: AgentMode;
+    /** `new`, the default, starts every run in a chat of its own; `continue` sends every run to one chat. */
+    perRun?: 'new' | 'continue';
+    /** What a shell runs. */
+    command?: string;
+    /** A folder of the project for the command; the project folder without one. */
+    cwd?: string;
+    /** It starts only while a person approved that launch too. */
+    launch?: LaunchRef;
+    /** The key in Output that every run adds a version to; made from the title without one. */
+    key?: string;
+}
+
 export interface ArtifactFileInfo {
     name: string;
     mime: string;
@@ -789,12 +822,21 @@ export interface ProjectLaunches {
     edit(launch: LaunchRef, change: { name?: string } & LaunchFields): Promise<Result<{ id: string; name: string }>>;
 }
 
-/** `list` needs `routines.read`, the rest `routines.run`. */
+/** `list` needs `routines.read`, `create` and `edit` need `routines.write`, the rest `routines.run`. */
 export interface ProjectRoutines {
     list(): Promise<Result<RoutineSummary[]>>;
     run(routine: RoutineRef): Promise<Result<{ id: string; title: string; runId: string }>>;
     pause(routine: RoutineRef): Promise<Result<{ id: string; title: string }>>;
     resume(routine: RoutineRef): Promise<Result<{ id: string; title: string }>>;
+    /**
+     * Adds a routine to this person's own routines. It runs only after a person approved it on this machine, who reads what it
+     * runs, when and in which mode. An `agent` needs `prompt` and `provider`, a `command` needs `command`, a `launch` needs `launch`.
+     */
+    create(
+        routine: { title: string; schedule: RoutineSchedule; kind: 'agent' | 'command' | 'launch' } & RoutineFields
+    ): Promise<Result<{ id: string; title: string }>>;
+    /** Changes a routine of the project, also one the person made. A change to what it runs or when waits for a person's approval again. */
+    edit(routine: RoutineRef, change: { title?: string; schedule?: RoutineSchedule } & RoutineFields): Promise<Result<{ id: string; title: string }>>;
 }
 
 /** One file of a version in Output, by its place among the files of that version. */
@@ -920,6 +962,11 @@ export interface ProjectTerminals {
      * extension did not open itself, and while an agent in it waits for the person.
      */
     write(terminal: NodeRef, text: string): Promise<Result<void>>;
+    /**
+     * Needs `terminals.control`. Ends the shell and everything running in it, false when none ran. The terminal stays, and its
+     * screen is gone. Answers `refused` for a terminal this extension did not open itself.
+     */
+    stop(terminal: NodeRef): Promise<Result<boolean>>;
 }
 
 /**

@@ -1,6 +1,6 @@
 import { terminalProfileRefusal } from '../policy.ts';
 import { ExtensionRefusal } from '../refusal.ts';
-import { assertInProject, type ExtensionGrant, type ProjectCallHandlers } from './call.ts';
+import { assertInProject, type ExtensionGrant, type ProjectCallContext, type ProjectCallHandlers } from './call.ts';
 
 /* Refuses a profile the manifest may not supply here. */
 export function assertProfile(extension: string, grant: ExtensionGrant, profile: string): void {
@@ -12,6 +12,13 @@ export function assertProfile(extension: string, grant: ExtensionGrant, profile:
 
     if (refused !== null) {
         throw new ExtensionRefusal(refused.code, refused.message);
+    }
+}
+
+/* One of another project is none here; one that is nowhere is no terminal the extension opened, which the port says. */
+function assertNotElsewhere(context: ProjectCallContext, terminal: string): void {
+    if (context.machine.projects().projectOfNode(terminal) !== null) {
+        assertInProject(context, 'terminal', terminal);
     }
 }
 
@@ -34,11 +41,13 @@ export const terminalsCalls: ProjectCallHandlers<'terminals'> = {
     },
     // Typed only into a terminal this extension opened, which the port decides on the machine's own record.
     'terminals.write': async (context, terminal, text) => {
-        // One of another project is none here; one that is nowhere is no terminal it opened, which the port says.
-        if (context.machine.projects().projectOfNode(terminal.id) !== null) {
-            assertInProject(context, 'terminal', terminal.id);
-        }
+        assertNotElsewhere(context, terminal.id);
 
         await context.machine.terminals().write(context.extension, terminal.id, text);
+    },
+    'terminals.stop': async (context, terminal) => {
+        assertNotElsewhere(context, terminal.id);
+
+        return context.machine.terminals().stop(context.extension, terminal.id);
     }
 };
