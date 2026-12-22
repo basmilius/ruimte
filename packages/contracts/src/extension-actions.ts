@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { ARTIFACT_LIMITS, ArtifactKeySchema, ArtifactRequestIdSchema, KnownArtifactKindSchema } from './artifact.ts';
+import { DeviceAppearanceSchema, DevicePermissionDecisionSchema, DevicePermissionSchema, DeviceStatusBarSchema, DeviceTextSizeSchema } from './device.ts';
 
 /*
  * What an extension gives each action of the machine it may call, and what it reads back: the `MachineActions` of
@@ -28,6 +29,12 @@ const launchRunInput = {
     members: z.array(IdOrRefSchema).min(1).optional()
 };
 const routineInput = z.object({ routine: IdOrRefSchema });
+const deviceApp = z.string().trim().min(1).max(256);
+const devicePoint = z.object({ x: z.number().min(0), y: z.number().min(0) });
+const projectPath = z.string().min(1).max(4096);
+const databaseInput = z.object({ connection: RefSchema, schema: z.string().min(1).optional() });
+const languageInput = z.object({ path: projectPath });
+const languagePlace = { at: z.object({ line: z.number().int().min(1), column: z.number().int().min(1) }) };
 const publishedName = z.string().min(1).max(ARTIFACT_LIMITS.fileNameLength);
 // A file an extension publishes goes in the call itself: it has no upload route of its own.
 const PublishedTextSchema = z.object({ name: publishedName, text: z.string() });
@@ -65,12 +72,56 @@ export const EXTENSION_ACTION_INPUTS = {
     'browser.back': nodeInput,
     'browser.forward': nodeInput,
     'browser.reload': nodeInput.extend({ hard: z.boolean().optional() }),
+    'browser.stop': nodeInput,
     'browser.screenshot': nodeInput,
     'device.list': z.object({}),
     'device.inspect': nodeInput,
     'device.screenshot': nodeInput,
     'device.tap': nodeInput.extend({ x: z.number().min(0), y: z.number().min(0) }),
-    'device.launch': nodeInput.extend({ app: z.string().trim().min(1).max(256) }),
+    'device.launch': nodeInput.extend({ app: deviceApp }),
+    'device.swipe': nodeInput.extend({ from: devicePoint, to: devicePoint, ms: z.number().int().min(50).max(5000).optional() }),
+    'device.button': nodeInput.extend({ button: z.string().min(1) }),
+    'device.type': nodeInput.extend({ text: z.string().min(1).max(2000) }),
+    'device.set': nodeInput.extend({
+        settings: z
+            .object({
+                appearance: DeviceAppearanceSchema.optional(),
+                textSize: DeviceTextSizeSchema.optional(),
+                statusBar: DeviceStatusBarSchema.optional(),
+                battery: z.object({ level: z.number().int().min(0).max(100), charging: z.boolean().optional() }).optional(),
+                location: z
+                    .object({ latitude: z.number().min(-90).max(90), longitude: z.number().min(-180).max(180) })
+                    .nullable()
+                    .optional()
+            })
+            .refine((settings) => Object.values(settings).some((value) => value !== undefined), 'it needs at least one setting to change')
+    }),
+    'device.open': nodeInput.extend({ url: z.string().trim().min(1).max(2048) }),
+    'device.permission': nodeInput.extend({
+        app: deviceApp,
+        decision: DevicePermissionDecisionSchema,
+        permission: DevicePermissionSchema.optional()
+    }),
+    'device.push': nodeInput.extend({ app: deviceApp, text: z.string().min(1).max(16_384) }),
+    'device.biometric': nodeInput.extend({
+        event: z.enum(['enroll', 'unenroll', 'match', 'nomatch']),
+        sensor: z.enum(['face', 'finger']).optional()
+    }),
+    // Text is not optional as it is for an agent: a read would hand over what a person copied.
+    'device.clipboard': nodeInput.extend({ text: z.string().max(1_048_576) }),
+    'device.record': nodeInput.extend({ seconds: z.number().int().min(1).max(60) }),
+    'device.install': nodeInput.extend({ path: projectPath }),
+    'device.media': nodeInput.extend({ paths: z.array(projectPath).min(1).max(20) }),
+    'device.terminate': nodeInput.extend({ app: deviceApp }),
+    'device.start': nodeInput,
+    'database.tables': databaseInput,
+    'database.describe': databaseInput.extend({ table: z.string().min(1) }),
+    'language.diagnostics': languageInput,
+    'language.hover': languageInput.extend(languagePlace),
+    'language.definition': languageInput.extend(languagePlace),
+    'language.references': languageInput.extend(languagePlace),
+    'language.symbols': languageInput,
+    'language.problems': z.object({}),
     'chat.inspect': z.object({ chat: IdOrRefSchema }),
     'worktree.list': z.object({}),
     'worktree.diff': z.object({ branch: z.string().trim().min(1), repository: z.string().min(1).nullish() })
@@ -192,6 +243,66 @@ export interface ExtensionWorktreeInfo {
     ahead: number;
 }
 
+export interface ExtensionDatabaseTables {
+    schemas: string[];
+    tables: { schema: string; name: string; kind: string; rowEstimate: number | null }[];
+}
+
+export interface ExtensionDatabaseTable {
+    schema: string;
+    name: string;
+    kind: string;
+    columns: { name: string; type: string; nullable: boolean; defaultValue: string | null; autoIncrement: boolean; generated: boolean }[];
+    primaryKey: string[];
+    indexes: { name: string; columns: string[]; unique: boolean; primary: boolean }[];
+    foreignKeys: {
+        name: string | null;
+        columns: string[];
+        references: { schema: string; table: string; columns: string[] };
+        onUpdate: string | null;
+        onDelete: string | null;
+    }[];
+}
+
+export interface ExtensionLanguageServer {
+    kind: string;
+    state: string;
+    message: string | null;
+}
+
+interface LanguageRange {
+    line: number;
+    column: number;
+    endLine: number;
+    endColumn: number;
+}
+
+export interface ExtensionLanguageLocation extends LanguageRange {
+    path: string;
+}
+
+/* `outside` counts the places outside the project folder, which are named nowhere. */
+export interface ExtensionLanguageLocations {
+    servers: ExtensionLanguageServer[];
+    locations: ExtensionLanguageLocation[];
+    outside: number;
+}
+
+export interface ExtensionFoundProblem extends ExtensionLanguageLocation {
+    severity: 'error' | 'warning' | 'information' | 'hint';
+    server: string;
+    source: string | null;
+    code: string | null;
+    message: string;
+}
+
+export interface ExtensionLanguageSymbol extends LanguageRange {
+    name: string;
+    kind: string;
+    detail: string | null;
+    depth: number;
+}
+
 export interface ExtensionActionOutputs {
     'worktree.list': { worktrees: ExtensionWorktreeInfo[] };
     'worktree.diff': { branch: string; from: string | null; files: { path: string; diff: string; added: number; deleted: number; binary: boolean }[] };
@@ -220,6 +331,7 @@ export interface ExtensionActionOutputs {
     'browser.back': { node: NodeRef };
     'browser.forward': { node: NodeRef };
     'browser.reload': { node: NodeRef };
+    'browser.stop': { node: NodeRef };
     // The picture crosses as base64, which `extensionActionOutputOf` makes bytes again for the extension.
     'browser.screenshot': ExtensionBrowserState & { png: string | null };
     'device.list': { devices: (ExtensionDeviceInfo & { id: string; state: 'booted' | 'shutdown' | 'transitioning' })[] };
@@ -227,6 +339,29 @@ export interface ExtensionActionOutputs {
     'device.screenshot': { node: NodeRef; png: string; width: number; height: number };
     'device.tap': { node: NodeRef };
     'device.launch': { node: NodeRef };
+    'device.swipe': { node: NodeRef };
+    'device.button': { node: NodeRef };
+    'device.type': { node: NodeRef };
+    'device.set': { node: NodeRef };
+    'device.open': { node: NodeRef };
+    'device.permission': { node: NodeRef };
+    'device.push': { node: NodeRef };
+    'device.biometric': { node: NodeRef };
+    'device.clipboard': { node: NodeRef };
+    // As the picture of a screenshot: base64 on the wire, bytes for the extension.
+    'device.record': { node: NodeRef; mp4: string };
+    'device.install': { node: NodeRef };
+    'device.media': { node: NodeRef };
+    'device.terminate': { node: NodeRef };
+    'device.start': { node: NodeRef; state: 'booted' | 'shutdown' | 'transitioning'; ready: boolean };
+    'database.tables': ExtensionDatabaseTables;
+    'database.describe': ExtensionDatabaseTable;
+    'language.diagnostics': { servers: ExtensionLanguageServer[]; problems: ExtensionFoundProblem[] };
+    'language.hover': { servers: ExtensionLanguageServer[]; text: string | null };
+    'language.definition': ExtensionLanguageLocations;
+    'language.references': ExtensionLanguageLocations;
+    'language.symbols': { servers: ExtensionLanguageServer[]; symbols: ExtensionLanguageSymbol[] };
+    'language.problems': { problems: ExtensionFoundProblem[]; truncated: boolean; checked: boolean };
     'chat.inspect': ExtensionChatState;
 }
 

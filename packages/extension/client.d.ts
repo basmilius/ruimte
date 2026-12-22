@@ -18,6 +18,7 @@ import type {
     ProjectFiles,
     ProjectGit,
     ProjectInfo,
+    ProjectLanguage,
     ProjectLaunches,
     ProjectRoutines,
     ProjectTerminals,
@@ -834,6 +835,7 @@ export const browser: ProjectBrowser;
 export const devices: ProjectDevices;
 export const terminals: ProjectTerminals;
 export const database: ProjectDatabase;
+export const language: ProjectLanguage;
 export const context: ProjectContext;
 export const drawings: ProjectDrawings;
 export const diagrams: ProjectDiagrams;

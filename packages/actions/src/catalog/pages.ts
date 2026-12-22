@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { PERSON_VOICE_AND_AGENT, operatedView, browserNode, browserOutcome, PERSON_VOICE_AGENT_AND_EXTENSION, PERSON_AGENT_AND_EXTENSION } from './fields.ts';
+import { operatedView, browserNode, browserOutcome, PERSON_VOICE_AGENT_AND_EXTENSION, PERSON_AGENT_AND_EXTENSION } from './fields.ts';
 
 export const PAGES_ACTIONS = {
     'browser.inspect': {
@@ -59,7 +59,7 @@ export const PAGES_ACTIONS = {
         description: 'Ends a load that is still running, leaving the page as far as it got.',
         effect: 'external',
         domain: 'pages',
-        actors: PERSON_VOICE_AND_AGENT,
+        actors: PERSON_VOICE_AGENT_AND_EXTENSION,
         input: z.object({ nodeId: browserNode, viewId: operatedView }),
         output: browserOutcome
     },

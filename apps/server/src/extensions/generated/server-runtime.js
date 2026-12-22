@@ -87,14 +87,37 @@ var EXTENSION_PROJECT_CALLS = {
   "browser.back": "browser.control",
   "browser.forward": "browser.control",
   "browser.reload": "browser.control",
+  "browser.stop": "browser.control",
   "browser.screenshot": "browser.read",
   "devices.list": "devices.read",
   "devices.inspect": "devices.read",
   "devices.screenshot": "devices.read",
+  "devices.record": "devices.read",
+  "devices.start": "devices.control",
   "devices.tap": "devices.control",
+  "devices.swipe": "devices.control",
+  "devices.button": "devices.control",
+  "devices.type": "devices.control",
+  "devices.set": "devices.control",
+  "devices.open": "devices.control",
+  "devices.permission": "devices.control",
+  "devices.push": "devices.control",
+  "devices.biometric": "devices.control",
+  "devices.setClipboard": "devices.control",
+  "devices.install": "devices.control",
+  "devices.media": "devices.control",
   "devices.launch": "devices.control",
+  "devices.terminate": "devices.control",
   "database.connections": "database.read",
+  "database.tables": "database.read",
+  "database.describe": "database.read",
   "database.query": "database.read",
+  "language.diagnostics": "language.read",
+  "language.problems": "language.read",
+  "language.hover": "language.read",
+  "language.definition": "language.read",
+  "language.references": "language.read",
+  "language.symbols": "language.read",
   "context.read": "context.read"
 };
 var EXTENSION_PROJECT_CALL_NAMES = Object.keys(EXTENSION_PROJECT_CALLS);
@@ -130,6 +153,8 @@ var EXTENSION_PROJECT_EVENTS = {
 var onLaunch = (launch) => ({ launch });
 var onRoutine = (routine) => ({ routine });
 var onNode = (node) => ({ node });
+var inFile = (path) => ({ path });
+var atPlace = (path, at) => ({ path, at });
 var CALL_ACTIONS = {
   "worktrees.list": { action: "worktree.list", input: () => ({}), answer: "worktrees" },
   "worktrees.diff": { action: "worktree.diff", input: (worktree) => worktree },
@@ -153,12 +178,38 @@ var CALL_ACTIONS = {
   "browser.back": { action: "browser.back", input: onNode },
   "browser.forward": { action: "browser.forward", input: onNode },
   "browser.reload": { action: "browser.reload", input: (node, options) => ({ ...options, node }) },
+  "browser.stop": { action: "browser.stop", input: onNode },
   "browser.screenshot": { action: "browser.screenshot", input: onNode },
   "devices.list": { action: "device.list", input: () => ({}), answer: "devices" },
   "devices.inspect": { action: "device.inspect", input: onNode },
   "devices.screenshot": { action: "device.screenshot", input: onNode },
   "devices.tap": { action: "device.tap", input: (node, at) => ({ ...at, node }) },
-  "devices.launch": { action: "device.launch", input: (node, app) => ({ node, app }) }
+  "devices.record": { action: "device.record", input: (node, seconds) => ({ node, seconds }) },
+  "devices.start": { action: "device.start", input: onNode },
+  "devices.swipe": { action: "device.swipe", input: (node, from, to, options) => ({ ...options, node, from, to }) },
+  "devices.button": { action: "device.button", input: (node, button) => ({ node, button }) },
+  "devices.type": { action: "device.type", input: (node, text) => ({ node, text }) },
+  "devices.set": { action: "device.set", input: (node, settings) => ({ node, settings }) },
+  "devices.open": { action: "device.open", input: (node, url) => ({ node, url }) },
+  "devices.permission": {
+    action: "device.permission",
+    input: (node, app, decision, permission) => ({ node, app, decision, permission })
+  },
+  "devices.push": { action: "device.push", input: (node, app, text) => ({ node, app, text }) },
+  "devices.biometric": { action: "device.biometric", input: (node, event, options) => ({ ...options, node, event }) },
+  "devices.setClipboard": { action: "device.clipboard", input: (node, text) => ({ node, text }) },
+  "devices.install": { action: "device.install", input: (node, path) => ({ node, path }) },
+  "devices.media": { action: "device.media", input: (node, paths) => ({ node, paths }) },
+  "devices.launch": { action: "device.launch", input: (node, app) => ({ node, app }) },
+  "devices.terminate": { action: "device.terminate", input: (node, app) => ({ node, app }) },
+  "database.tables": { action: "database.tables", input: (connection, options) => ({ ...options, connection }) },
+  "database.describe": { action: "database.describe", input: (connection, table, options) => ({ ...options, connection, table }) },
+  "language.diagnostics": { action: "language.diagnostics", input: inFile },
+  "language.problems": { action: "language.problems", input: () => ({}) },
+  "language.hover": { action: "language.hover", input: atPlace },
+  "language.definition": { action: "language.definition", input: atPlace },
+  "language.references": { action: "language.references", input: atPlace },
+  "language.symbols": { action: "language.symbols", input: inFile }
 };
 var EXTENSION_ACTION_CALLS = Object.keys(CALL_ACTIONS);
 var BYTES_KEY = "$bytes";

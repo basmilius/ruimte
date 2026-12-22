@@ -724,11 +724,32 @@ export interface ProjectBrowser {
     back(node: NodeRef): Promise<Result<{ node: NodeRef }>>;
     forward(node: NodeRef): Promise<Result<{ node: NodeRef }>>;
     reload(node: NodeRef, options?: { hard?: boolean }): Promise<Result<{ node: NodeRef }>>;
+    /** Ends a load that still runs, with the page as far as it got. */
+    stop(node: NodeRef): Promise<Result<{ node: NodeRef }>>;
     /** `png` is the picture of the page, or null when nobody has the page open. */
     screenshot(node: NodeRef): Promise<Result<BrowserState & { png: Uint8Array | null }>>;
 }
 
-/** The device in a device node. `list`, `inspect` and `screenshot` need `devices.read`, `tap` and `launch` `devices.control`. */
+/** A permission of an app on a device. */
+export type DevicePermission = 'camera' | 'microphone' | 'photos' | 'contacts' | 'calendar' | 'reminders' | 'location' | 'motion' | 'media-library' | 'faceid';
+
+/** What `devices.set` changes of what a device shows; what it leaves out stays. */
+export interface DeviceSettings {
+    appearance?: 'light' | 'dark';
+    textSize?: 'small' | 'default' | 'large' | 'extra-large';
+    /** `clean` shows a full battery and a fixed time, for a picture of an app. */
+    statusBar?: 'clean' | 'default';
+    /** `level` in whole percent. */
+    battery?: { level: number; charging?: boolean };
+    /** Null takes a simulated location away. */
+    location?: { latitude: number; longitude: number } | null;
+}
+
+/**
+ * The device in a device node. `list`, `inspect`, `screenshot` and `record` need `devices.read`, the rest `devices.control`.
+ * Every call with `devices.control` answers `refused` while an agent operates the device or the person took it over, and so does
+ * one the device has no tool for, such as Face ID on Android.
+ */
 export interface ProjectDevices {
     /** Every device of the machine, also one no node shows. */
     list(): Promise<Result<(DeviceInfo & { id: string; state: 'booted' | 'shutdown' | 'transitioning' })[]>>;
@@ -737,8 +758,34 @@ export interface ProjectDevices {
     screenshot(node: NodeRef): Promise<Result<{ node: NodeRef; png: Uint8Array; width: number; height: number }>>;
     /** A pixel of the last shot, counted from its top-left corner. */
     tap(node: NodeRef, at: { x: number; y: number }): Promise<Result<{ node: NodeRef }>>;
-    /** `app` is a bundle id on iOS or a package name on Android. */
+    /** Films the screen for 1 to 60 seconds and answers once it is done. A video over 32 MB answers `limit`. */
+    record(node: NodeRef, seconds: number): Promise<Result<{ node: NodeRef; mp4: Uint8Array }>>;
+    /** Boots a simulator or an emulator. `ready` is false when it was still starting after two minutes. A phone answers `refused`. */
+    start(node: NodeRef): Promise<Result<{ node: NodeRef; state: 'booted' | 'shutdown' | 'transitioning'; ready: boolean }>>;
+    /** From one pixel of the last shot to another, in `ms` milliseconds from 50 to 5000, 300 without it. */
+    swipe(node: NodeRef, from: { x: number; y: number }, to: { x: number; y: number }, options?: { ms?: number }): Promise<Result<{ node: NodeRef }>>;
+    /** One of the `buttons` `inspect` answers. */
+    button(node: NodeRef, button: string): Promise<Result<{ node: NodeRef }>>;
+    /** Types into what has the focus, at most 2000 characters. A newline is Return. */
+    type(node: NodeRef, text: string): Promise<Result<{ node: NodeRef }>>;
+    set(node: NodeRef, settings: DeviceSettings): Promise<Result<{ node: NodeRef }>>;
+    /** Opens a link or an app scheme. */
+    open(node: NodeRef, url: string): Promise<Result<{ node: NodeRef }>>;
+    /** One permission of an app, or all of them without `permission`. */
+    permission(node: NodeRef, app: string, decision: 'grant' | 'revoke' | 'reset', permission?: DevicePermission): Promise<Result<{ node: NodeRef }>>;
+    /** A push to an app on a simulator, with `text` as its alert. */
+    push(node: NodeRef, app: string, text: string): Promise<Result<{ node: NodeRef }>>;
+    /** Enrolls Face ID or a fingerprint, or answers a check. `sensor` is the one of the platform without it: a face on iOS, a finger on Android. */
+    biometric(node: NodeRef, event: 'enroll' | 'unenroll' | 'match' | 'nomatch', options?: { sensor?: 'face' | 'finger' }): Promise<Result<{ node: NodeRef }>>;
+    /** Puts text on the clipboard of the device. No call reads it, since it may hold what the person copied. */
+    setClipboard(node: NodeRef, text: string): Promise<Result<{ node: NodeRef }>>;
+    /** Installs an app from the project, such as an `.app` folder or an `.apk`, held to it as `files.readBytes` is. */
+    install(node: NodeRef, path: string): Promise<Result<{ node: NodeRef }>>;
+    /** Adds up to 20 pictures and videos of the project to the photos of the device, held to it as `files.readBytes` is. */
+    media(node: NodeRef, paths: string[]): Promise<Result<{ node: NodeRef }>>;
+    /** `app` is a bundle id on iOS or a package name on Android, here and in every call that takes one. */
     launch(node: NodeRef, app: string): Promise<Result<{ node: NodeRef }>>;
+    terminate(node: NodeRef, app: string): Promise<Result<{ node: NodeRef }>>;
 }
 
 export interface OpenTerminal {
@@ -774,10 +821,106 @@ export type DatabaseValue =
     | { kind: 'binary'; hex: string; length?: number }
     | { kind: 'longText'; preview: string; length: number };
 
-/** Needs `database.read`. One SELECT or WITH statement on a read-only session, as for an agent. */
+/** The schemas of a connection and the tables and views of one of them, or of all where the connection names no database. */
+export interface DatabaseTables {
+    schemas: string[];
+    /** `kind` is such as `table` or `view`. `rowEstimate` is what the server guesses, null where it does not. */
+    tables: { schema: string; name: string; kind: string; rowEstimate: number | null }[];
+}
+
+export interface DatabaseTable {
+    schema: string;
+    name: string;
+    kind: string;
+    /** `type` as the server writes it, and `defaultValue` as SQL. */
+    columns: { name: string; type: string; nullable: boolean; defaultValue: string | null; autoIncrement: boolean; generated: boolean }[];
+    primaryKey: string[];
+    indexes: { name: string; columns: string[]; unique: boolean; primary: boolean }[];
+    foreignKeys: {
+        name: string | null;
+        columns: string[];
+        references: { schema: string; table: string; columns: string[] };
+        onUpdate: string | null;
+        onDelete: string | null;
+    }[];
+}
+
+/** Needs `database.read`. Every call runs on a read-only session, on the connections the person lets agents use. */
 export interface ProjectDatabase {
     connections(): Promise<Result<{ id: string; name: string }[]>>;
+    tables(connection: DatabaseConnectionRef, options?: { schema?: string }): Promise<Result<DatabaseTables>>;
+    /** A table or a view, in `schema` or in the database the connection names. */
+    describe(connection: DatabaseConnectionRef, table: string, options?: { schema?: string }): Promise<Result<DatabaseTable>>;
+    /** One SELECT or WITH statement. */
     query(connection: DatabaseConnectionRef, sql: string): Promise<Result<{ columns: string[]; rows: DatabaseValue[][]; hasMore: boolean }>>;
+}
+
+/** A place in a file, with lines and columns from 1. A column counts characters. */
+export interface TextPosition {
+    line: number;
+    column: number;
+}
+
+/** A stretch of a file of the project, by its path in the folder. */
+export interface CodeLocation extends TextPosition {
+    path: string;
+    endLine: number;
+    endColumn: number;
+}
+
+/** A language server that was asked, such as `typescript`. `state` is `ready` for one that answered; `message` says why another did not. */
+export interface LanguageServerInfo {
+    kind: string;
+    state: string;
+    message: string | null;
+}
+
+/** An error, a warning or a hint in a file. `server` found it, and `source` is what it names as its own, such as `eslint`. */
+export interface CodeProblem extends CodeLocation {
+    severity: 'error' | 'warning' | 'information' | 'hint';
+    server: string;
+    source: string | null;
+    code: string | null;
+    message: string;
+}
+
+export interface CodeSymbol extends TextPosition {
+    endLine: number;
+    endColumn: number;
+    name: string;
+    /** Such as `class`, `method` or `enum-member`. */
+    kind: string;
+    detail: string | null;
+    /** 0 at the top of the file, 1 inside that. The list is in reading order. */
+    depth: number;
+}
+
+/** Where a name is. `outside` counts the places outside the project folder, such as in a library, which are named nowhere. */
+export interface CodeLocations {
+    servers: LanguageServerInfo[];
+    locations: CodeLocation[];
+    outside: number;
+}
+
+/**
+ * What the language servers of the project know of its code. Needs `language.read`. A file is held to the project as
+ * `files.readText` is, and read as an editor has it, unsaved edits included. A server the person did not install never answers.
+ */
+export interface ProjectLanguage {
+    /** What the servers find in one file now. */
+    diagnostics(path: string): Promise<Result<{ servers: LanguageServerInfo[]; problems: CodeProblem[] }>>;
+    /**
+     * What is known of the whole project, at most 500, `truncated` past that: the last check of the servers that run and what
+     * extensions reported. `checked` is false until the person ran that check, which no call starts. Answers `not-found` when
+     * nothing reports for the whole project.
+     */
+    problems(): Promise<Result<{ problems: CodeProblem[]; truncated: boolean; checked: boolean }>>;
+    /** The type and the documentation of the name there, as markdown; null where there is none. */
+    hover(path: string, at: TextPosition): Promise<Result<{ servers: LanguageServerInfo[]; text: string | null }>>;
+    definition(path: string, at: TextPosition): Promise<Result<CodeLocations>>;
+    /** Every use, the definition included. */
+    references(path: string, at: TextPosition): Promise<Result<CodeLocations>>;
+    symbols(path: string): Promise<Result<{ servers: LanguageServerInfo[]; symbols: CodeSymbol[] }>>;
 }
 
 /**
@@ -1106,6 +1249,7 @@ export interface ProjectApi {
     browser: ProjectBrowser;
     devices: ProjectDevices;
     database: ProjectDatabase;
+    language: ProjectLanguage;
     context: ProjectContext;
 }
 

@@ -52,6 +52,7 @@ export interface ProjectSeed {
 export type OpenProjectWorld = (permissions: Record<string, string>, seed?: ProjectSeed) => Promise<ProjectWorld>;
 
 const REF: Project.NodeRef = { id: 'chat-1' };
+const AT: Project.TextPosition = { line: 3, column: 7 };
 
 // An overload answers its last form, which for a read is the one that asks for the version.
 type ArgsOf<Name extends ExtensionProjectCall> = Name extends 'files.readText' | 'files.readBytes'
@@ -140,14 +141,37 @@ const ARGS: { readonly [Name in ExtensionProjectCall]: ArgsOf<Name> } = {
     'browser.back': [REF],
     'browser.forward': [REF],
     'browser.reload': [REF, { hard: true }],
+    'browser.stop': [REF],
     'browser.screenshot': [REF],
     'devices.list': [],
     'devices.inspect': [REF],
     'devices.screenshot': [REF],
     'devices.tap': [REF, { x: 1, y: 1 }],
     'devices.launch': [REF, 'app.ruimte'],
+    'devices.record': [REF, 5],
+    'devices.start': [REF],
+    'devices.swipe': [REF, { x: 1, y: 400 }, { x: 1, y: 100 }, { ms: 200 }],
+    'devices.button': [REF, 'home'],
+    'devices.type': [REF, 'Hi'],
+    'devices.set': [REF, { appearance: 'dark', battery: { level: 20 }, location: null }],
+    'devices.open': [REF, 'https://ruimte.app'],
+    'devices.permission': [REF, 'app.ruimte', 'grant', 'camera'],
+    'devices.push': [REF, 'app.ruimte', 'Done'],
+    'devices.biometric': [REF, 'match', { sensor: 'face' }],
+    'devices.setClipboard': [REF, 'Hi'],
+    'devices.install': [REF, 'build/App.app'],
+    'devices.media': [REF, ['logo.png']],
+    'devices.terminate': [REF, 'app.ruimte'],
     'database.connections': [],
+    'database.tables': [{ id: 'main' }, { schema: 'shop' }],
+    'database.describe': [{ id: 'main' }, 'orders', { schema: 'shop' }],
     'database.query': [{ id: 'main' }, 'select 1'],
+    'language.diagnostics': ['src/total.ts'],
+    'language.problems': [],
+    'language.hover': ['src/total.ts', AT],
+    'language.definition': ['src/total.ts', AT],
+    'language.references': ['src/total.ts', AT],
+    'language.symbols': ['src/total.ts'],
     'context.read': [{ nodes: [REF] }]
 };
 
@@ -171,6 +195,9 @@ const PAGE: Project.BrowserState = {
 const PHONE: Project.DeviceInfo = { name: 'iPhone', platform: 'ios', kind: 'simulator', runtime: 'iOS 27' };
 // The first bytes of a PNG, which cross the wire as base64 and reach the extension as bytes again.
 const PNG = new Uint8Array([137, 80, 78, 71]);
+const TYPESCRIPT: Project.LanguageServerInfo = { kind: 'typescript', state: 'ready', message: null };
+const SPAN: Project.CodeLocation = { path: 'src/total.ts', ...AT, endLine: 3, endColumn: 12 };
+const PROBLEM: Project.CodeProblem = { ...SPAN, severity: 'error', server: 'typescript', source: 'ts', code: '2322', message: 'No number' };
 
 /* What each call that is an action of the machine answers, in the shape the API promises. */
 const ANSWERS: { readonly [Name in ExtensionActionCall]: ValueOf<Name> } = {
@@ -206,6 +233,7 @@ const ANSWERS: { readonly [Name in ExtensionActionCall]: ValueOf<Name> } = {
     'browser.back': { node: REF },
     'browser.forward': { node: REF },
     'browser.reload': { node: REF },
+    'browser.stop': { node: REF },
     'browser.screenshot': { ...PAGE, png: PNG },
     'devices.list': [{ ...PHONE, id: 'phone-1', state: 'booted' }],
     'devices.inspect': {
@@ -220,6 +248,47 @@ const ANSWERS: { readonly [Name in ExtensionActionCall]: ValueOf<Name> } = {
     'devices.screenshot': { node: REF, png: PNG, width: 390, height: 844 },
     'devices.tap': { node: REF },
     'devices.launch': { node: REF },
+    'devices.record': { node: REF, mp4: new Uint8Array([0, 0, 0, 24, 102, 116, 121, 112]) },
+    'devices.start': { node: REF, state: 'booted', ready: true },
+    'devices.swipe': { node: REF },
+    'devices.button': { node: REF },
+    'devices.type': { node: REF },
+    'devices.set': { node: REF },
+    'devices.open': { node: REF },
+    'devices.permission': { node: REF },
+    'devices.push': { node: REF },
+    'devices.biometric': { node: REF },
+    'devices.setClipboard': { node: REF },
+    'devices.install': { node: REF },
+    'devices.media': { node: REF },
+    'devices.terminate': { node: REF },
+    'database.tables': { schemas: ['shop'], tables: [{ schema: 'shop', name: 'orders', kind: 'table', rowEstimate: 12 }] },
+    'database.describe': {
+        schema: 'shop',
+        name: 'orders',
+        kind: 'table',
+        columns: [{ name: 'id', type: 'int', nullable: false, defaultValue: null, autoIncrement: true, generated: false }],
+        primaryKey: ['id'],
+        indexes: [{ name: 'PRIMARY', columns: ['id'], unique: true, primary: true }],
+        foreignKeys: [
+            {
+                name: 'orders_customer',
+                columns: ['customer_id'],
+                references: { schema: 'shop', table: 'customers', columns: ['id'] },
+                onUpdate: null,
+                onDelete: 'CASCADE'
+            }
+        ]
+    },
+    'language.diagnostics': { servers: [TYPESCRIPT], problems: [PROBLEM] },
+    'language.problems': { problems: [PROBLEM], truncated: false, checked: true },
+    'language.hover': { servers: [TYPESCRIPT], text: 'const total: number' },
+    'language.definition': { servers: [TYPESCRIPT], locations: [SPAN], outside: 1 },
+    'language.references': { servers: [TYPESCRIPT], locations: [SPAN], outside: 0 },
+    'language.symbols': {
+        servers: [TYPESCRIPT],
+        symbols: [{ name: 'total', kind: 'constant', detail: null, depth: 0, line: 3, column: 7, endLine: 3, endColumn: 12 }]
+    },
     'worktrees.list': [{ branch: 'topic', repository: null, path: '/work/worktrees/topic', nodes: [REF], from: 'main', changed: 1, untracked: 0, ahead: 2 }],
     'worktrees.diff': {
         branch: 'topic',

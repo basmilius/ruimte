@@ -47,7 +47,7 @@ const COMPUTER = closed('Operating another app asks the person for each app, and
 const MACHINE = closed('Account, identity and who reaches the machine are never open to an extension.');
 const PROCESSES = closed('What happens to a process is for the person to decide.');
 const TOOLS = closed('Would have another extension work under permissions this one did not ask for.');
-const LANGUAGE_REST = closed('Beyond the five reads of `language`, which are what an editor shows of a file.');
+const LANGUAGE_REST = closed('Beyond the reads of `language`, which are what an editor shows of a file.');
 
 export const EXTENSION_WEIGHING: Readonly<Record<ActionName, ExtensionWeighing>> = {
     'workspace.inspect': covered('useActiveView'),
@@ -241,17 +241,17 @@ export const EXTENSION_WEIGHING: Readonly<Record<ActionName, ExtensionWeighing>>
 
     'database.request': closed('Carries what a person changes in a database view, writes included.'),
     'database.list': open('database.connections', 'database.read'),
-    'database.tables': planned('database.tables', 'database.read'),
-    'database.describe': planned('database.describe', 'database.read'),
+    'database.tables': open('database.tables', 'database.read'),
+    'database.describe': open('database.describe', 'database.read'),
     'database.query': open('database.query', 'database.read'),
     'database.execute': closed('Writes data nothing brings back.'),
 
-    'language.diagnostics': planned('language.problems', 'language.read'),
-    'language.hover': planned('language.hover', 'language.read'),
-    'language.definition': planned('language.definition', 'language.read'),
-    'language.references': planned('language.references', 'language.read'),
-    'language.symbols': planned('language.symbols', 'language.read'),
-    'language.problems': planned('language.problems', 'language.read'),
+    'language.diagnostics': open('language.diagnostics', 'language.read'),
+    'language.hover': open('language.hover', 'language.read'),
+    'language.definition': open('language.definition', 'language.read'),
+    'language.references': open('language.references', 'language.read'),
+    'language.symbols': open('language.symbols', 'language.read'),
+    'language.problems': open('language.problems', 'language.read'),
     'language.supertypes': LANGUAGE_REST,
     'language.subtypes': LANGUAGE_REST,
     'language.sql': LANGUAGE_REST,
@@ -300,7 +300,7 @@ export const EXTENSION_WEIGHING: Readonly<Record<ActionName, ExtensionWeighing>>
     'browser.back': open('browser.back', 'browser.control'),
     'browser.forward': open('browser.forward', 'browser.control'),
     'browser.reload': open('browser.reload', 'browser.control'),
-    'browser.stop': planned('browser.stop', 'browser.control'),
+    'browser.stop': open('browser.stop', 'browser.control'),
     'browser.screenshot': open('browser.screenshot', 'browser.read'),
 
     'computer.answerApproval': COMPUTER,
@@ -323,21 +323,22 @@ export const EXTENSION_WEIGHING: Readonly<Record<ActionName, ExtensionWeighing>>
     'device.list': open('devices.list', 'devices.read'),
     'device.screenshot': open('devices.screenshot', 'devices.read'),
     'device.tap': open('devices.tap', 'devices.control'),
-    'device.swipe': planned('devices.swipe', 'devices.control'),
-    'device.button': planned('devices.button', 'devices.control'),
-    'device.type': planned('devices.type', 'devices.control'),
+    'device.swipe': open('devices.swipe', 'devices.control'),
+    'device.button': open('devices.button', 'devices.control'),
+    'device.type': open('devices.type', 'devices.control'),
     'device.launch': open('devices.launch', 'devices.control'),
-    'device.set': planned('devices.set', 'devices.control'),
-    'device.open': planned('devices.open', 'devices.control'),
-    'device.permission': planned('devices.permission', 'devices.control'),
-    'device.push': planned('devices.push', 'devices.control'),
-    'device.biometric': planned('devices.biometric', 'devices.control'),
-    'device.clipboard': planned('devices.clipboard', 'devices.control'),
-    'device.record': planned('devices.record', 'devices.read'),
-    'device.install': planned('devices.install', 'devices.control'),
-    'device.media': planned('devices.media', 'devices.control'),
-    'device.terminate': planned('devices.terminate', 'devices.control'),
-    'device.start': planned('devices.start', 'devices.control'),
+    'device.set': open('devices.set', 'devices.control'),
+    'device.open': open('devices.open', 'devices.control'),
+    'device.permission': open('devices.permission', 'devices.control'),
+    'device.push': open('devices.push', 'devices.control'),
+    'device.biometric': open('devices.biometric', 'devices.control'),
+    // Only the write: a device's clipboard holds what a person copied, so no call reads it.
+    'device.clipboard': open('devices.setClipboard', 'devices.control'),
+    'device.record': open('devices.record', 'devices.read'),
+    'device.install': open('devices.install', 'devices.control'),
+    'device.media': open('devices.media', 'devices.control'),
+    'device.terminate': open('devices.terminate', 'devices.control'),
+    'device.start': open('devices.start', 'devices.control'),
     'device.control': closed('Takes a device over from the agent that operates it, which only the person does.'),
 
     'process.list': planned('processes.list', 'processes.read'),

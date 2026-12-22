@@ -101,14 +101,37 @@ export const EXTENSION_PROJECT_CALLS: Readonly<Record<ExtensionProjectCall, stri
     'browser.back': 'browser.control',
     'browser.forward': 'browser.control',
     'browser.reload': 'browser.control',
+    'browser.stop': 'browser.control',
     'browser.screenshot': 'browser.read',
     'devices.list': 'devices.read',
     'devices.inspect': 'devices.read',
     'devices.screenshot': 'devices.read',
+    'devices.record': 'devices.read',
+    'devices.start': 'devices.control',
     'devices.tap': 'devices.control',
+    'devices.swipe': 'devices.control',
+    'devices.button': 'devices.control',
+    'devices.type': 'devices.control',
+    'devices.set': 'devices.control',
+    'devices.open': 'devices.control',
+    'devices.permission': 'devices.control',
+    'devices.push': 'devices.control',
+    'devices.biometric': 'devices.control',
+    'devices.setClipboard': 'devices.control',
+    'devices.install': 'devices.control',
+    'devices.media': 'devices.control',
     'devices.launch': 'devices.control',
+    'devices.terminate': 'devices.control',
     'database.connections': 'database.read',
+    'database.tables': 'database.read',
+    'database.describe': 'database.read',
     'database.query': 'database.read',
+    'language.diagnostics': 'language.read',
+    'language.problems': 'language.read',
+    'language.hover': 'language.read',
+    'language.definition': 'language.read',
+    'language.references': 'language.read',
+    'language.symbols': 'language.read',
     'context.read': 'context.read'
 };
 
@@ -191,6 +214,8 @@ interface CallAction {
 const onLaunch = (launch: Ref) => ({ launch });
 const onRoutine = (routine: Ref) => ({ routine });
 const onNode = (node: Ref) => ({ node });
+const inFile = (path: string) => ({ path });
+const atPlace = (path: string, at: object) => ({ path, at });
 
 /* The calls that are one of the machine's actions, and how its arguments become the input of that action. */
 const CALL_ACTIONS = {
@@ -216,12 +241,38 @@ const CALL_ACTIONS = {
     'browser.back': { action: 'browser.back', input: onNode },
     'browser.forward': { action: 'browser.forward', input: onNode },
     'browser.reload': { action: 'browser.reload', input: (node: Ref, options?: object) => ({ ...options, node }) },
+    'browser.stop': { action: 'browser.stop', input: onNode },
     'browser.screenshot': { action: 'browser.screenshot', input: onNode },
     'devices.list': { action: 'device.list', input: () => ({}), answer: 'devices' },
     'devices.inspect': { action: 'device.inspect', input: onNode },
     'devices.screenshot': { action: 'device.screenshot', input: onNode },
     'devices.tap': { action: 'device.tap', input: (node: Ref, at?: object) => ({ ...at, node }) },
-    'devices.launch': { action: 'device.launch', input: (node: Ref, app: string) => ({ node, app }) }
+    'devices.record': { action: 'device.record', input: (node: Ref, seconds: number) => ({ node, seconds }) },
+    'devices.start': { action: 'device.start', input: onNode },
+    'devices.swipe': { action: 'device.swipe', input: (node: Ref, from: object, to: object, options?: object) => ({ ...options, node, from, to }) },
+    'devices.button': { action: 'device.button', input: (node: Ref, button: string) => ({ node, button }) },
+    'devices.type': { action: 'device.type', input: (node: Ref, text: string) => ({ node, text }) },
+    'devices.set': { action: 'device.set', input: (node: Ref, settings: object) => ({ node, settings }) },
+    'devices.open': { action: 'device.open', input: (node: Ref, url: string) => ({ node, url }) },
+    'devices.permission': {
+        action: 'device.permission',
+        input: (node: Ref, app: string, decision: string, permission?: string) => ({ node, app, decision, permission })
+    },
+    'devices.push': { action: 'device.push', input: (node: Ref, app: string, text: string) => ({ node, app, text }) },
+    'devices.biometric': { action: 'device.biometric', input: (node: Ref, event: string, options?: object) => ({ ...options, node, event }) },
+    'devices.setClipboard': { action: 'device.clipboard', input: (node: Ref, text: string) => ({ node, text }) },
+    'devices.install': { action: 'device.install', input: (node: Ref, path: string) => ({ node, path }) },
+    'devices.media': { action: 'device.media', input: (node: Ref, paths: string[]) => ({ node, paths }) },
+    'devices.launch': { action: 'device.launch', input: (node: Ref, app: string) => ({ node, app }) },
+    'devices.terminate': { action: 'device.terminate', input: (node: Ref, app: string) => ({ node, app }) },
+    'database.tables': { action: 'database.tables', input: (connection: Ref, options?: object) => ({ ...options, connection }) },
+    'database.describe': { action: 'database.describe', input: (connection: Ref, table: string, options?: object) => ({ ...options, connection, table }) },
+    'language.diagnostics': { action: 'language.diagnostics', input: inFile },
+    'language.problems': { action: 'language.problems', input: () => ({}) },
+    'language.hover': { action: 'language.hover', input: atPlace },
+    'language.definition': { action: 'language.definition', input: atPlace },
+    'language.references': { action: 'language.references', input: atPlace },
+    'language.symbols': { action: 'language.symbols', input: inFile }
 } as const satisfies Partial<Record<ExtensionProjectCall, CallAction>>;
 
 export type ExtensionActionCall = keyof typeof CALL_ACTIONS;

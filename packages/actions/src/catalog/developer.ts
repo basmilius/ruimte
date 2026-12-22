@@ -33,6 +33,7 @@ import { z } from 'zod';
 import {
     PERSON_AND_VOICE,
     AGENT,
+    AGENT_AND_EXTENSION,
     PERSON_AND_AGENT,
     PERSON,
     databaseConnection,
@@ -869,7 +870,7 @@ export const DEVELOPER_ACTIONS = {
         description: 'Lists the schemas of a database connection and the tables and views of one of them, with the row count the server estimates.',
         effect: 'read',
         domain: 'developer',
-        actors: PERSON_AND_AGENT,
+        actors: PERSON_AGENT_AND_EXTENSION,
         input: z.object({
             connection: databaseConnection,
             schema: databaseSchema.describe("The schema whose tables to list; without it the connection's own database, or every schema when it has none")
@@ -885,7 +886,7 @@ export const DEVELOPER_ACTIONS = {
         description: 'Describes a table or view of a database connection: its columns, primary key, indexes and foreign keys.',
         effect: 'read',
         domain: 'developer',
-        actors: PERSON_AND_AGENT,
+        actors: PERSON_AGENT_AND_EXTENSION,
         input: z.object({
             connection: databaseConnection,
             table: z.string().min(1).describe('The table or view, by name'),
@@ -969,7 +970,7 @@ export const DEVELOPER_ACTIONS = {
             "Reads what the project's language servers find in one file: errors, warnings, information and hints, each with where it sits and which server found it.",
         effect: 'read',
         domain: 'developer',
-        actors: AGENT,
+        actors: AGENT_AND_EXTENSION,
         input: z.object({ path: languagePath }),
         output: z.object({
             ...languageHead,
@@ -989,7 +990,7 @@ export const DEVELOPER_ACTIONS = {
         description: "Reads what the project's language servers say of the name at a place in a file: its type, signature and documentation.",
         effect: 'read',
         domain: 'developer',
-        actors: AGENT,
+        actors: AGENT_AND_EXTENSION,
         input: z.object({ path: languagePath, line: languageLine, column: languageColumn }),
         output: z.object({ ...languageHead, contents: z.string().nullable() })
     },
@@ -998,7 +999,7 @@ export const DEVELOPER_ACTIONS = {
         description: 'Finds where the name at a place in a file is defined, as the language servers of the project know it.',
         effect: 'read',
         domain: 'developer',
-        actors: AGENT,
+        actors: AGENT_AND_EXTENSION,
         input: z.object({ path: languagePath, line: languageLine, column: languageColumn }),
         output: z.object({ ...languageHead, locations: z.array(languageSpan) })
     },
@@ -1007,7 +1008,7 @@ export const DEVELOPER_ACTIONS = {
         description: 'Finds every place the name at a place in a file is used, its definition included, as the language servers of the project know it.',
         effect: 'read',
         domain: 'developer',
-        actors: AGENT,
+        actors: AGENT_AND_EXTENSION,
         input: z.object({ path: languagePath, line: languageLine, column: languageColumn }),
         output: z.object({ ...languageHead, locations: z.array(languageSpan) })
     },
@@ -1016,7 +1017,7 @@ export const DEVELOPER_ACTIONS = {
         description: 'Lists what a file defines, such as classes, functions, tables and columns, nested as the language servers of the project see them.',
         effect: 'read',
         domain: 'developer',
-        actors: AGENT,
+        actors: AGENT_AND_EXTENSION,
         input: z.object({ path: languagePath }),
         output: z.object({
             ...languageHead,
@@ -1040,7 +1041,7 @@ export const DEVELOPER_ACTIONS = {
             "Reads what the last whole-project check of the project's running language servers found in every file, also files nobody has open. It starts no check; a person does from the Problems panel.",
         effect: 'read',
         domain: 'developer',
-        actors: AGENT,
+        actors: AGENT_AND_EXTENSION,
         input: z.object({
             path: languagePath.nullable().describe('A file whose servers are started first; without it only servers already running are read')
         }),

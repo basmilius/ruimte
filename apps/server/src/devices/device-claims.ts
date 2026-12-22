@@ -18,15 +18,21 @@ export class DeviceClaims {
     /* Claims the device for `caller`, or refuses when another agent holds it; the refusal names nothing of that agent. */
     take(caller: string, device: Target): void {
         const key = claimKey(device);
-        const holder = this.holders.get(key);
 
-        if (holder !== undefined && holder !== caller) {
+        if (this.holders.get(key) !== caller) {
+            this.assertFree(device);
+        }
+
+        this.holders.set(key, caller);
+    }
+
+    /* Refuses while an agent holds the device, for an extension, which operates one without claiming it. */
+    assertFree(device: Target): void {
+        if (this.holders.has(claimKey(device))) {
             throw new CodedError('device-in-use', `Another agent operates ${device.name} right now, and a device takes one agent at a time`, [
                 'note\tPick another device with device_list, or wait until that agent is done and call again'
             ]);
         }
-
-        this.holders.set(key, caller);
     }
 
     release(caller: string): void {

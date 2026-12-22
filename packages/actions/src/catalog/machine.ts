@@ -26,6 +26,7 @@ import { MAX_KEY_COMBOS, MAX_TYPED_LENGTH } from '../limits.ts';
 import {
     PERSON_AND_VOICE,
     AGENT,
+    AGENT_AND_EXTENSION,
     PERSON_AND_AGENT,
     PERSON,
     usageDay,
@@ -403,7 +404,7 @@ export const MACHINE_ACTIONS = {
         description: 'Presses on the screen of a device at one pixel of its last shot, moves to another and lets go there.',
         effect: 'external',
         domain: 'machine',
-        actors: PERSON_AND_AGENT,
+        actors: PERSON_AGENT_AND_EXTENSION,
         input: z.object({
             nodeId: deviceNode,
             fromX: devicePixel,
@@ -419,7 +420,7 @@ export const MACHINE_ACTIONS = {
         description: 'Presses one of the buttons a device announces, such as home or lock.',
         effect: 'external',
         domain: 'machine',
-        actors: PERSON_AND_AGENT,
+        actors: PERSON_AGENT_AND_EXTENSION,
         input: z.object({
             nodeId: deviceNode,
             button: z.string().min(1).describe('A button the device announces, as device.inspect lists them')
@@ -431,7 +432,7 @@ export const MACHINE_ACTIONS = {
         description: 'Types text into whatever has the focus on a device.',
         effect: 'external',
         domain: 'machine',
-        actors: PERSON_AND_AGENT,
+        actors: PERSON_AGENT_AND_EXTENSION,
         input: z.object({
             nodeId: deviceNode,
             text: z.string().min(1).max(2000).describe('The text to type; a newline is Return and a tab is Tab')
@@ -455,7 +456,7 @@ export const MACHINE_ACTIONS = {
         description: 'Changes what a device shows: its appearance, text size, status bar, battery and simulated location.',
         effect: 'external',
         domain: 'machine',
-        actors: PERSON_AND_AGENT,
+        actors: PERSON_AGENT_AND_EXTENSION,
         input: z.object({
             nodeId: deviceNode,
             appearance: DeviceAppearanceSchema.nullish(),
@@ -474,7 +475,7 @@ export const MACHINE_ACTIONS = {
         description: 'Opens a link or an app scheme on a device.',
         effect: 'external',
         domain: 'machine',
-        actors: PERSON_AND_AGENT,
+        actors: PERSON_AGENT_AND_EXTENSION,
         input: z.object({ nodeId: deviceNode, url: z.string().trim().min(1).max(2048) }),
         output: deviceDone
     },
@@ -483,7 +484,7 @@ export const MACHINE_ACTIONS = {
         description: 'Grants, revokes or resets one permission of an app on a device, or all of them.',
         effect: 'external',
         domain: 'machine',
-        actors: PERSON_AND_AGENT,
+        actors: PERSON_AGENT_AND_EXTENSION,
         input: z.object({
             nodeId: deviceNode,
             app: deviceApp,
@@ -497,7 +498,7 @@ export const MACHINE_ACTIONS = {
         description: 'Sends a local push notification to an app on a simulator.',
         effect: 'external',
         domain: 'machine',
-        actors: PERSON_AND_AGENT,
+        actors: PERSON_AGENT_AND_EXTENSION,
         input: z.object({ nodeId: deviceNode, app: deviceApp, payload: z.string().min(1).max(16_384).describe('The alert text') }),
         output: deviceDone
     },
@@ -506,7 +507,7 @@ export const MACHINE_ACTIONS = {
         description: 'Enrolls Face ID or Touch ID on a simulator, or answers a check with a match or no match.',
         effect: 'external',
         domain: 'machine',
-        actors: PERSON_AND_AGENT,
+        actors: PERSON_AGENT_AND_EXTENSION,
         input: z.object({
             nodeId: deviceNode,
             event: z.enum(['enroll', 'unenroll', 'match', 'nomatch']),
@@ -519,7 +520,8 @@ export const MACHINE_ACTIONS = {
         description: 'Reads the clipboard of a device, or puts text on it.',
         effect: 'external',
         domain: 'machine',
-        actors: PERSON_AND_AGENT,
+        // An extension's call always carries text: reading would hand it what a person copied.
+        actors: PERSON_AGENT_AND_EXTENSION,
         input: z.object({
             nodeId: deviceNode,
             text: z.string().max(1_048_576).nullish().describe('What to put on it; without it the clipboard is read')
@@ -531,7 +533,7 @@ export const MACHINE_ACTIONS = {
         description: 'Records the screen of a device for some seconds and answers where the video is.',
         effect: 'read',
         domain: 'machine',
-        actors: PERSON_AND_AGENT,
+        actors: PERSON_AGENT_AND_EXTENSION,
         input: z.object({ nodeId: deviceNode, seconds: z.number().int().min(1).max(60) }),
         // On this machine, outside the project folder.
         output: deviceDone.extend({ path: z.string() })
@@ -541,7 +543,7 @@ export const MACHINE_ACTIONS = {
         description: 'Installs an app bundle from a file the agent may hand over on a device.',
         effect: 'external',
         domain: 'machine',
-        actors: AGENT,
+        actors: AGENT_AND_EXTENSION,
         input: z.object({ nodeId: deviceNode, path: devicePath }),
         output: deviceDone
     },
@@ -550,7 +552,7 @@ export const MACHINE_ACTIONS = {
         description: 'Adds pictures and videos the agent may hand over to the photos of a device.',
         effect: 'external',
         domain: 'machine',
-        actors: AGENT,
+        actors: AGENT_AND_EXTENSION,
         input: z.object({ nodeId: deviceNode, paths: z.array(devicePath).min(1).max(20) }),
         output: deviceDone
     },
@@ -559,7 +561,7 @@ export const MACHINE_ACTIONS = {
         description: 'Stops an app that runs on a device.',
         effect: 'external',
         domain: 'machine',
-        actors: PERSON_AND_AGENT,
+        actors: PERSON_AGENT_AND_EXTENSION,
         input: z.object({ nodeId: deviceNode, app: deviceApp }),
         output: deviceDone
     },
@@ -569,7 +571,7 @@ export const MACHINE_ACTIONS = {
             'Starts a simulator or an emulator for the person, as its start in the side panel does, and claims it for the agent; a phone has no start.',
         effect: 'external',
         domain: 'machine',
-        actors: PERSON_AND_AGENT,
+        actors: PERSON_AGENT_AND_EXTENSION,
         input: z.object({ nodeId: deviceNode }),
         output: deviceDone.extend({ state: DeviceStateSchema, ready: z.boolean() })
     },

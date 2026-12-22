@@ -140,14 +140,37 @@ var EXTENSION_PROJECT_CALLS = {
   "browser.back": "browser.control",
   "browser.forward": "browser.control",
   "browser.reload": "browser.control",
+  "browser.stop": "browser.control",
   "browser.screenshot": "browser.read",
   "devices.list": "devices.read",
   "devices.inspect": "devices.read",
   "devices.screenshot": "devices.read",
+  "devices.record": "devices.read",
+  "devices.start": "devices.control",
   "devices.tap": "devices.control",
+  "devices.swipe": "devices.control",
+  "devices.button": "devices.control",
+  "devices.type": "devices.control",
+  "devices.set": "devices.control",
+  "devices.open": "devices.control",
+  "devices.permission": "devices.control",
+  "devices.push": "devices.control",
+  "devices.biometric": "devices.control",
+  "devices.setClipboard": "devices.control",
+  "devices.install": "devices.control",
+  "devices.media": "devices.control",
   "devices.launch": "devices.control",
+  "devices.terminate": "devices.control",
   "database.connections": "database.read",
+  "database.tables": "database.read",
+  "database.describe": "database.read",
   "database.query": "database.read",
+  "language.diagnostics": "language.read",
+  "language.problems": "language.read",
+  "language.hover": "language.read",
+  "language.definition": "language.read",
+  "language.references": "language.read",
+  "language.symbols": "language.read",
   "context.read": "context.read"
 };
 var EXTENSION_PROJECT_CALL_NAMES = Object.keys(EXTENSION_PROJECT_CALLS);
@@ -189,6 +212,8 @@ function isExtensionProjectEvent(name) {
 var onLaunch = (launch) => ({ launch });
 var onRoutine = (routine) => ({ routine });
 var onNode = (node) => ({ node });
+var inFile = (path) => ({ path });
+var atPlace = (path, at) => ({ path, at });
 var CALL_ACTIONS = {
   "worktrees.list": { action: "worktree.list", input: () => ({}), answer: "worktrees" },
   "worktrees.diff": { action: "worktree.diff", input: (worktree) => worktree },
@@ -212,12 +237,38 @@ var CALL_ACTIONS = {
   "browser.back": { action: "browser.back", input: onNode },
   "browser.forward": { action: "browser.forward", input: onNode },
   "browser.reload": { action: "browser.reload", input: (node, options) => ({ ...options, node }) },
+  "browser.stop": { action: "browser.stop", input: onNode },
   "browser.screenshot": { action: "browser.screenshot", input: onNode },
   "devices.list": { action: "device.list", input: () => ({}), answer: "devices" },
   "devices.inspect": { action: "device.inspect", input: onNode },
   "devices.screenshot": { action: "device.screenshot", input: onNode },
   "devices.tap": { action: "device.tap", input: (node, at) => ({ ...at, node }) },
-  "devices.launch": { action: "device.launch", input: (node, app) => ({ node, app }) }
+  "devices.record": { action: "device.record", input: (node, seconds) => ({ node, seconds }) },
+  "devices.start": { action: "device.start", input: onNode },
+  "devices.swipe": { action: "device.swipe", input: (node, from, to, options) => ({ ...options, node, from, to }) },
+  "devices.button": { action: "device.button", input: (node, button) => ({ node, button }) },
+  "devices.type": { action: "device.type", input: (node, text) => ({ node, text }) },
+  "devices.set": { action: "device.set", input: (node, settings) => ({ node, settings }) },
+  "devices.open": { action: "device.open", input: (node, url) => ({ node, url }) },
+  "devices.permission": {
+    action: "device.permission",
+    input: (node, app, decision, permission) => ({ node, app, decision, permission })
+  },
+  "devices.push": { action: "device.push", input: (node, app, text) => ({ node, app, text }) },
+  "devices.biometric": { action: "device.biometric", input: (node, event, options) => ({ ...options, node, event }) },
+  "devices.setClipboard": { action: "device.clipboard", input: (node, text) => ({ node, text }) },
+  "devices.install": { action: "device.install", input: (node, path) => ({ node, path }) },
+  "devices.media": { action: "device.media", input: (node, paths) => ({ node, paths }) },
+  "devices.launch": { action: "device.launch", input: (node, app) => ({ node, app }) },
+  "devices.terminate": { action: "device.terminate", input: (node, app) => ({ node, app }) },
+  "database.tables": { action: "database.tables", input: (connection, options) => ({ ...options, connection }) },
+  "database.describe": { action: "database.describe", input: (connection, table, options) => ({ ...options, connection, table }) },
+  "language.diagnostics": { action: "language.diagnostics", input: inFile },
+  "language.problems": { action: "language.problems", input: () => ({}) },
+  "language.hover": { action: "language.hover", input: atPlace },
+  "language.definition": { action: "language.definition", input: atPlace },
+  "language.references": { action: "language.references", input: atPlace },
+  "language.symbols": { action: "language.symbols", input: inFile }
 };
 var EXTENSION_ACTION_CALLS = Object.keys(CALL_ACTIONS);
 function isExtensionActionCall(call) {
@@ -388,9 +439,13 @@ function fileExtensionsProblem(call, extensions) {
   const named = (each) => typeof each === "string" && each !== "" && !each.startsWith(".") && !/[\\/]/.test(each);
   return Array.isArray(extensions) && extensions.every(named) ? null : `${call} takes extensions without the dot, such as ts or md`;
 }
-var PICTURE_ACTIONS = ["browser.screenshot", "device.screenshot"];
+var BYTES_FIELDS = { "browser.screenshot": "png", "device.screenshot": "png", "device.record": "mp4" };
+function extensionActionBytesField(action) {
+  return Object.hasOwn(BYTES_FIELDS, action) ? BYTES_FIELDS[action] ?? null : null;
+}
 function extensionActionOutputGap(action, output) {
-  if (!PICTURE_ACTIONS.includes(action) || typeof output !== "object" || output === null || "png" in output) {
+  const field = extensionActionBytesField(action);
+  if (field === null || typeof output !== "object" || output === null || field in output) {
     return null;
   }
   return `This machine answers ${action} without the picture; update Ruimte on it`;
@@ -414,14 +469,13 @@ function extensionActionOutputOf(action, output) {
   if (action === "launch.list") {
     return withEachLaunch(output, (launch) => ({ source: null, ...withMembers(launch, (each) => typeof each === "string" ? { id: each } : each) }));
   }
-  if (!PICTURE_ACTIONS.includes(action)) {
+  const field = extensionActionBytesField(action);
+  if (field === null) {
     return output;
   }
-  const { path: _path, ...picture } = output;
-  if (typeof picture.png !== "string") {
-    return picture;
-  }
-  return { ...picture, png: Uint8Array.from(atob(picture.png), (char) => char.charCodeAt(0)) };
+  const { path: _path, ...rest } = output;
+  const base64 = rest[field];
+  return typeof base64 === "string" ? { ...rest, [field]: Uint8Array.from(atob(base64), (char) => char.charCodeAt(0)) } : rest;
 }
 function extensionActionOutputToWire(action, output) {
   if (typeof output !== "object" || output === null) {
@@ -430,14 +484,16 @@ function extensionActionOutputToWire(action, output) {
   if (action === "launch.list") {
     return withEachLaunch(output, (launch) => withMembers(launch, (each) => typeof each === "object" && each !== null && "id" in each ? each.id : each));
   }
-  if (!("png" in output) || !(output.png instanceof Uint8Array)) {
+  const field = extensionActionBytesField(action);
+  const bytes = field === null ? undefined : output[field];
+  if (field === null || !(bytes instanceof Uint8Array)) {
     return output;
   }
   let binary = "";
-  for (const byte of output.png) {
+  for (const byte of bytes) {
     binary += String.fromCharCode(byte);
   }
-  return { ...output, png: btoa(binary) };
+  return { ...output, [field]: btoa(binary) };
 }
 var EXTENSION_CLIENT_PERMISSIONS = {
   ...Object.fromEntries(Object.entries(EXTENSION_PROJECT_CALLS).flatMap(([call, permission]) => permission === null ? [] : [[call, permission]])),
@@ -10693,6 +10749,12 @@ var launchRunInput = {
   members: array(IdOrRefSchema).min(1).optional()
 };
 var routineInput = object({ routine: IdOrRefSchema });
+var deviceApp = string2().trim().min(1).max(256);
+var devicePoint = object({ x: number2().min(0), y: number2().min(0) });
+var projectPath = string2().min(1).max(4096);
+var databaseInput = object({ connection: RefSchema, schema: string2().min(1).optional() });
+var languageInput = object({ path: projectPath });
+var languagePlace = { at: object({ line: number2().int().min(1), column: number2().int().min(1) }) };
 var publishedName = string2().min(1).max(ARTIFACT_LIMITS.fileNameLength);
 var PublishedTextSchema = object({ name: publishedName, text: string2() });
 var PublishedBytesSchema = object({ name: publishedName, base64: base642() });
@@ -10723,12 +10785,50 @@ var EXTENSION_ACTION_INPUTS = {
   "browser.back": nodeInput,
   "browser.forward": nodeInput,
   "browser.reload": nodeInput.extend({ hard: boolean2().optional() }),
+  "browser.stop": nodeInput,
   "browser.screenshot": nodeInput,
   "device.list": object({}),
   "device.inspect": nodeInput,
   "device.screenshot": nodeInput,
   "device.tap": nodeInput.extend({ x: number2().min(0), y: number2().min(0) }),
-  "device.launch": nodeInput.extend({ app: string2().trim().min(1).max(256) }),
+  "device.launch": nodeInput.extend({ app: deviceApp }),
+  "device.swipe": nodeInput.extend({ from: devicePoint, to: devicePoint, ms: number2().int().min(50).max(5000).optional() }),
+  "device.button": nodeInput.extend({ button: string2().min(1) }),
+  "device.type": nodeInput.extend({ text: string2().min(1).max(2000) }),
+  "device.set": nodeInput.extend({
+    settings: object({
+      appearance: DeviceAppearanceSchema.optional(),
+      textSize: DeviceTextSizeSchema.optional(),
+      statusBar: DeviceStatusBarSchema.optional(),
+      battery: object({ level: number2().int().min(0).max(100), charging: boolean2().optional() }).optional(),
+      location: object({ latitude: number2().min(-90).max(90), longitude: number2().min(-180).max(180) }).nullable().optional()
+    }).refine((settings) => Object.values(settings).some((value) => value !== undefined), "it needs at least one setting to change")
+  }),
+  "device.open": nodeInput.extend({ url: string2().trim().min(1).max(2048) }),
+  "device.permission": nodeInput.extend({
+    app: deviceApp,
+    decision: DevicePermissionDecisionSchema,
+    permission: DevicePermissionSchema.optional()
+  }),
+  "device.push": nodeInput.extend({ app: deviceApp, text: string2().min(1).max(16384) }),
+  "device.biometric": nodeInput.extend({
+    event: _enum(["enroll", "unenroll", "match", "nomatch"]),
+    sensor: _enum(["face", "finger"]).optional()
+  }),
+  "device.clipboard": nodeInput.extend({ text: string2().max(1048576) }),
+  "device.record": nodeInput.extend({ seconds: number2().int().min(1).max(60) }),
+  "device.install": nodeInput.extend({ path: projectPath }),
+  "device.media": nodeInput.extend({ paths: array(projectPath).min(1).max(20) }),
+  "device.terminate": nodeInput.extend({ app: deviceApp }),
+  "device.start": nodeInput,
+  "database.tables": databaseInput,
+  "database.describe": databaseInput.extend({ table: string2().min(1) }),
+  "language.diagnostics": languageInput,
+  "language.hover": languageInput.extend(languagePlace),
+  "language.definition": languageInput.extend(languagePlace),
+  "language.references": languageInput.extend(languagePlace),
+  "language.symbols": languageInput,
+  "language.problems": object({}),
   "chat.inspect": object({ chat: IdOrRefSchema }),
   "worktree.list": object({}),
   "worktree.diff": object({ branch: string2().trim().min(1), repository: string2().min(1).nullish() })

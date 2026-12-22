@@ -95,11 +95,18 @@ export function extensionActionInputToWire(action: string, input: unknown): unkn
     return wire;
 }
 
-const PICTURE_ACTIONS: readonly string[] = ['browser.screenshot', 'device.screenshot'];
+/* The field of an action's output that holds a picture or a video, which crosses JSON as base64. */
+const BYTES_FIELDS: Readonly<Record<string, string>> = { 'browser.screenshot': 'png', 'device.screenshot': 'png', 'device.record': 'mp4' };
+
+export function extensionActionBytesField(action: string): string | null {
+    return Object.hasOwn(BYTES_FIELDS, action) ? (BYTES_FIELDS[action] ?? null) : null;
+}
 
 /* Why an action's output lacks what this API promises: a machine of 0.32.0-beta.13 answers a screenshot with a path on it, not the picture. */
 export function extensionActionOutputGap(action: string, output: unknown): string | null {
-    if (!PICTURE_ACTIONS.includes(action) || typeof output !== 'object' || output === null || 'png' in output) {
+    const field = extensionActionBytesField(action);
+
+    if (field === null || typeof output !== 'object' || output === null || field in output) {
         return null;
     }
 
@@ -137,17 +144,16 @@ export function extensionActionOutputOf(action: string, output: unknown): unknow
         return withEachLaunch(output, (launch) => ({ source: null, ...withMembers(launch, (each) => (typeof each === 'string' ? { id: each } : each)) }));
     }
 
-    if (!PICTURE_ACTIONS.includes(action)) {
+    const field = extensionActionBytesField(action);
+
+    if (field === null) {
         return output;
     }
 
-    const { path: _path, ...picture } = output as { path?: unknown; png?: unknown };
+    const { path: _path, ...rest } = output as Record<string, unknown>;
+    const base64 = rest[field];
 
-    if (typeof picture.png !== 'string') {
-        return picture;
-    }
-
-    return { ...picture, png: Uint8Array.from(atob(picture.png), (char) => char.charCodeAt(0)) };
+    return typeof base64 === 'string' ? { ...rest, [field]: Uint8Array.from(atob(base64), (char) => char.charCodeAt(0)) } : rest;
 }
 
 /* The other way, for a test host whose author answers as an extension reads it, so it crosses JSON as a machine sends it. */
@@ -160,17 +166,20 @@ export function extensionActionOutputToWire(action: string, output: unknown): un
         return withEachLaunch(output, (launch) => withMembers(launch, (each) => (typeof each === 'object' && each !== null && 'id' in each ? each.id : each)));
     }
 
-    if (!('png' in output) || !(output.png instanceof Uint8Array)) {
+    const field = extensionActionBytesField(action);
+    const bytes = field === null ? undefined : (output as Record<string, unknown>)[field];
+
+    if (field === null || !(bytes instanceof Uint8Array)) {
         return output;
     }
 
     let binary = '';
 
-    for (const byte of output.png) {
+    for (const byte of bytes) {
         binary += String.fromCharCode(byte);
     }
 
-    return { ...output, png: btoa(binary) };
+    return { ...output, [field]: btoa(binary) };
 }
 
 /*

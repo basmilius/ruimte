@@ -3,6 +3,8 @@ import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import type { DeviceInfo, ProjectContent, ProjectEdge, ProjectNode } from '@ruimte/contracts';
+import { extensionActionCall } from '../actions/context.ts';
+import { serverActions } from '../actions/server-actions-test-helpers.ts';
 import type { AgentHost } from '../agent-calls/host.ts';
 import { ManualTimers } from '../computer/computer-test-helpers.ts';
 import { DEVICE_READY_WAIT_MS, DeviceDriver } from '../devices/agent-driver.ts';
@@ -338,6 +340,27 @@ describe('device tools', () => {
         (host.devices as DeviceDriver).nodeClosed('chat-1');
         expect((await run('device_shot', { device: 'sim-1' }, 'chat-2'))[0]).toStartWith('shot\t');
         expect((await run('device_shot', { device: 'sim-1' }))[0]).toStartWith('refused\tdevice-in-use\t');
+    });
+
+    test('lets an extension look at a device an agent holds, drive it only once it is free, and hold it for no one', async () => {
+        const place = { projectId: 'p1', folder: projectFolder, standing: 'outside', canvasId: null } as const;
+        const extension = () => extensionActionCall(host, place, 'acme.phones');
+        const tap = { nodeId: 'phone-1', x: 1, y: 1 };
+        await run('device_shot', { device: 'phone-1' });
+
+        expect(await serverActions.execute('device.screenshot', { nodeId: 'phone-1' }, extension())).toMatchObject({ status: 'completed' });
+        for (const [action, input] of [
+            ['device.tap', tap],
+            ['device.clipboard', { nodeId: 'phone-1', text: 'hi' }],
+            ['device.start', { nodeId: 'phone-1' }]
+        ] as const) {
+            expect(await serverActions.execute(action, input, extension())).toMatchObject({ status: 'failed', error: { code: 'device-in-use' } });
+        }
+        expect(backend.source.inputs).toEqual([]);
+
+        (host.devices as DeviceDriver).nodeClosed('chat-1');
+        expect(await serverActions.execute('device.tap', tap, extension())).toMatchObject({ status: 'completed' });
+        expect((await run('device_shot', { device: 'phone-1' }, 'chat-2'))[0]).toStartWith('shot\t');
     });
 
     test('refuses a node that points at no device yet', async () => {

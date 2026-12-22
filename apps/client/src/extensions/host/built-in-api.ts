@@ -106,6 +106,7 @@ export const browser = object('browser');
 export const devices = object('devices');
 export const terminals = object('terminals');
 export const database = object('database');
+export const language = object('language');
 export const chats = object('chats');
 export const views = object('views');
 export const drawings = object('drawings');

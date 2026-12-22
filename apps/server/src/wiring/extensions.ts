@@ -239,13 +239,12 @@ export function wireExtensions({ home, hostRole }: { home: string; hostRole: boo
             const call = actionCall(id, projectId);
 
             // The host let through only a name of `EXTENSION_ACTIONS`.
-            return runMachineAction(
-                action as ExtensionActionName,
-                input,
-                async (name, translated) => outputOf(await later.actions().execute(name, translated, call)),
-                (files) => later.artifacts().artifacts.publishFor(projectId, files),
-                async (path) => new Uint8Array(await readFile(path))
-            );
+            return runMachineAction(action as ExtensionActionName, input, {
+                execute: async (name, translated) => outputOf(await later.actions().execute(name, translated, call)),
+                publish: (files) => later.artifacts().artifacts.publishFor(projectId, files),
+                readCapture: async (path) => new Uint8Array(await readFile(path)),
+                checkFile: (path) => projectFiles().check(projectId, path)
+            });
         }
     };
     const chats: ExtensionChatsPort = {
