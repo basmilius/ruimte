@@ -44,6 +44,12 @@ describe('the channel table of @ruimte/desktop-bridge/ipc', () => {
         expect(sorted(channels(PRELOAD, /\bon\(\s*'([^']+)'/g))).toEqual(sorted(Object.keys(IPC_EVENT)));
     });
 
+    test('shows a saved file and a capture through the one channel that checks who wrote it', () => {
+        expect(PRELOAD.match(/reveal: \(path\) => invoke\('save-stream:reveal', path\)/g)).toHaveLength(2);
+        expect(MAIN.join('\n').match(/shell\.showItemInFolder\(/g)).toHaveLength(2);
+        expect(MAIN.join('\n')).toContain('written.reveal(event.sender, path, (own) => shell.showItemInFolder(own))');
+    });
+
     test('names every event channel in the main process, which sends it', () => {
         const text = MAIN.join('\n');
         const sentByTheShell = ['menu:run'];

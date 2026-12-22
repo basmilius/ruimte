@@ -30,10 +30,12 @@ struct NewChatAccountPicker: View {
                 Text("Automatic").tag("")
                 ForEach(entries) { entry in
                     let reason = model.unavailable(entry, project: project)
+                    // A spent account still starts, since the machine's numbers may be older than its reset.
+                    let note = reason ?? (model.isAtLimit(entry) ? String(localized: "At its usage limit") : nil)
                     let text = label(of: entry)
                     HStack {
                         AccountDot(color: entry.color)
-                        Text(reason.map { "\(text) · \($0)" } ?? text)
+                        Text(note.map { "\(text) · \($0)" } ?? text)
                     }
                     .tag(entry.id).disabled(reason != nil)
                 }
@@ -45,6 +47,9 @@ struct NewChatAccountPicker: View {
             if let picked = model.choices[provider], let entry = entries.first(where: { $0.id == picked }) {
                 if let reason = model.unavailable(entry, project: project) {
                     Text(reason).font(.caption).foregroundStyle(MobileStyle.statusError)
+                } else if model.isAtLimit(entry) {
+                    Text("This account was at its usage limit when the machine last checked.")
+                        .font(.caption).foregroundStyle(MobileStyle.statusError)
                 } else if entry.state == "failed" {
                     Text(entry.message ?? String(localized: "Unavailable"))
                         .font(.caption).foregroundStyle(MobileStyle.muted)

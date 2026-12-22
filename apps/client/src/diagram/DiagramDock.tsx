@@ -39,6 +39,7 @@ export function DiagramDock() {
 
             <DockExportHistory
                 viewId={viewId}
+                kind="diagram"
                 empty={empty}
                 canUndo={canUndo}
                 canRedo={canRedo}

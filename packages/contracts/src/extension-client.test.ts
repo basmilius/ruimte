@@ -156,6 +156,15 @@ describe('a file an extension saves or picks', () => {
         expect(saveFileProblem({ name: 'image (1).svg', bytes: new Uint8Array(), mime: 'image/svg+xml' })).toBeNull();
     });
 
+    test('announces a save only on a toast the caller knows', () => {
+        const own = { done: () => undefined, fail: () => undefined };
+        const file = { name: 'report.pdf', bytes, mime: 'application/pdf' };
+
+        expect(saveFileProblem({ ...file, announce: undefined })).toBeNull();
+        expect(saveFileProblem({ ...file, announce: own }, (toast) => toast === own)).toBeNull();
+        expect(saveFileProblem({ ...file, announce: { ...own } }, (toast) => toast === own)).toStartWith('saveFile: announce ');
+    });
+
     test('takes a name of up to 200 bytes in UTF-8, counted in bytes and not in characters', () => {
         const file = (name: string) => ({ name, bytes, mime: 'text/plain' });
 
@@ -181,6 +190,7 @@ describe('a file an extension saves or picks', () => {
         [{ name: 'report.pdf', bytes: 'abc', mime: 'application/pdf' }, 'bytes'],
         [{ name: 'report.pdf', bytes, mime: 'pdf' }, 'mime'],
         [{ name: 'report.pdf', bytes }, 'mime'],
+        [{ name: 'report.pdf', bytes, mime: 'application/pdf', announce: true }, 'announce'],
         [null, 'name']
     ])('refuses %p for its %s', (file, part) => {
         expect(saveFileProblem(file)).toStartWith(`saveFile: ${part} `);

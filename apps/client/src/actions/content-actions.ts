@@ -50,14 +50,19 @@ function diagramExport() {
     return import('@/diagram/export');
 }
 
+/* An SVG leaves this page, so it takes the fonts its text is set in along. */
+async function withFonts(svg: string): Promise<string> {
+    return (await import('@/svg-fonts')).embedSvgFonts(svg);
+}
+
 const LIVE_MACHINE: ContentMachine = {
     writeText: copyTextOrRefuse,
     writePng: (png) => writeClipboardItem({ 'image/png': png }),
     save: async (blob, name, mime) => (await drawingExport()).download(blob, name, mime),
     drawingPng: async (store) => (await drawingExport()).drawingPng(store),
-    drawingSvg: async (store) => (await drawingExport()).drawingSvg(store),
+    drawingSvg: async (store) => withFonts((await drawingExport()).drawingSvg(store)),
     diagramPng: async (store) => (await diagramExport()).diagramPng(store),
-    diagramSvg: async (store) => (await diagramExport()).diagramSvg(store)
+    diagramSvg: async (store) => withFonts((await diagramExport()).diagramSvg(store))
 };
 
 /* Past this the words of a note are cut; the rest stays in the note. */

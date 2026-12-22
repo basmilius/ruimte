@@ -760,6 +760,7 @@ describe('ProjectStore', () => {
         let running = 2;
         links.launches = {
             opened: (id) => calls.push(`opened:${id}`),
+            holdsChanged: () => undefined,
             running: () => running,
             end: async (id) => {
                 calls.push(`end:${id}`);
@@ -775,6 +776,24 @@ describe('ProjectStore', () => {
         expect(store.closing('c1', projectId)).toEqual({ sessions: 3, otherClients: 0 });
         expect(await store.closeProject(projectId, 'c1')).toEqual({ ended: 3, otherClients: 0 });
         expect(calls).toEqual([`opened:${projectId}`, `end:${projectId}`]);
+    });
+
+    test('the launches hear a client that opened, let go of or closed a project once its hold changed', async () => {
+        const { projectId } = (await store.openProject({ folder })).summary;
+        const heard: Array<[string, string[]]> = [];
+        links.launches = { ...links.launches, holdsChanged: (clientId) => heard.push([clientId, store.holdersOf(projectId)]) };
+
+        store.hold('c1', projectId, { startsLaunches: false });
+        store.hold('c2', projectId);
+        store.letGo('c1', projectId);
+        await store.closeProject(projectId, 'c2');
+
+        expect(heard).toEqual([
+            ['c1', ['c1']],
+            ['c2', ['c1', 'c2']],
+            ['c1', ['c2']],
+            ['c2', []]
+        ]);
     });
 
     test('the language servers of a project end with the last client out and stay while another has it open', async () => {

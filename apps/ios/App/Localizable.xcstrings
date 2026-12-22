@@ -1,6 +1,16 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "%@ changed since this card asked. Start it again to see what it runs now." : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ is veranderd sinds deze kaart het vroeg. Start het opnieuw om te zien wat het nu draait."
+          }
+        }
+      }
+    },
     "%@ name" : {
       "comment" : "Placeholder of a new view's name; %@ is its kind, such as Canvas",
       "localizations" : {
@@ -75,6 +85,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%1$@ laat je apparaten zijn sites niet openen. Ga in Ruimte op %2$@ naar Instellingen, Account, kies de machine en zet Je apparaten sites hier laten openen aan."
+          }
+        }
+      }
+    },
+    "%@ starts these once you approve them:" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ start deze zodra je ze goedkeurt:"
           }
         }
       }
@@ -393,6 +413,16 @@
         }
       }
     },
+    "A change to a command, folder or variable asks again." : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Een wijziging van een commando, map of variabele vraagt het opnieuw."
+          }
+        }
+      }
+    },
     "A notification when an agent asks something, and a Live Activity while agents work. Quiet while you sit at your Mac." : {
       "localizations" : {
         "en" : {
@@ -628,6 +658,46 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "App"
+          }
+        }
+      }
+    },
+    "Approve and restart" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Goedkeuren en herstarten"
+          }
+        }
+      }
+    },
+    "Approve and start" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Goedkeuren en starten"
+          }
+        }
+      }
+    },
+    "Approve launch" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Launch goedkeuren"
+          }
+        }
+      }
+    },
+    "Approving…" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Goedkeuren…"
           }
         }
       }
@@ -1000,6 +1070,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Kosten in %@"
+          }
+        }
+      }
+    },
+    "Could not ask to launch %@. Too many approvals are waiting on this machine. Answer one first." : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kon niet vragen om %@ te starten. Er wachten te veel goedkeuringen op deze machine. Beantwoord er eerst een."
           }
         }
       }
@@ -1392,6 +1472,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Hij draait dan niet meer op %@. Wat hij opleverde blijft in Output."
+          }
+        }
+      }
+    },
+    "It runs only once you approve it:" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Het draait pas als je het goedkeurt:"
           }
         }
       }
@@ -2524,6 +2614,16 @@
         }
       }
     },
+    "Review %@" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ bekijken"
+          }
+        }
+      }
+    },
     "Review changes" : {
       "localizations" : {
         "en" : {
@@ -2586,6 +2686,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Routine · %@"
+          }
+        }
+      }
+    },
+    "Run %@ on this machine?" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ op deze machine draaien?"
           }
         }
       }
@@ -2733,6 +2843,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Views en nodes zoeken"
+          }
+        }
+      }
+    },
+    "Secret, kept on this machine" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Secret, bewaard op deze machine"
           }
         }
       }
@@ -3112,6 +3232,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Dit kan niet ongedaan worden gemaakt."
+          }
+        }
+      }
+    },
+    "This card is gone or was answered elsewhere." : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Deze kaart is weg of elders beantwoord."
           }
         }
       }
@@ -4003,6 +4133,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Uit in dit project"
+          }
+        }
+      }
+    },
+    "At its usage limit" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Op de verbruikslimiet"
+          }
+        }
+      }
+    },
+    "This account was at its usage limit when the machine last checked." : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dit account zat op de verbruikslimiet toen de machine het laatst keek."
           }
         }
       }
@@ -25045,13 +25195,35 @@
         }
       }
     },
+    "Sub-agent paused" : {
+      "comment" : "A child agent stopped on a usage limit",
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sub-agent gepauzeerd"
+          }
+        }
+      }
+    },
     "Sub-agent waiting" : {
-      "comment" : "A child agent waits on a person or on a limit",
+      "comment" : "A child agent waits on a person",
       "localizations" : {
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Sub-agent wacht"
+          }
+        }
+      }
+    },
+    "Sub-agent: %@" : {
+      "comment" : "%@ is the title of the task a child agent works on",
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sub-agent: %@"
           }
         }
       }
@@ -26267,6 +26439,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Dun"
+          }
+        }
+      }
+    },
+    "thinking, ~%@ tokens" : {
+      "comment" : "Follows how long a turn has worked so far. %@ is a compact number, like 12K",
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "denkt na, ~%@ tokens"
           }
         }
       }

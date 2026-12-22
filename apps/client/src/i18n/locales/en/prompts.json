@@ -74,5 +74,19 @@
         "expired": "Already answered or expired",
         "terminalOnly": "Answer it in the terminal.",
         "notConnected": "Not connected to the machine"
+    },
+    "launchApproval": {
+        "heading": "Run {{name}} on this machine?",
+        "headingUnnamed": "Run this launch on this machine?",
+        "body": "It runs only once you approve it:",
+        "group": "{{name}} starts these once you approve them:",
+        "again": "A change to a command, folder or variable asks again.",
+        "changed": "{{name}} changed since this card asked. Start it again to see what it runs now.",
+        "gone": "This card is gone or was answered elsewhere.",
+        "confirm": "Approve and start",
+        "confirmRestart": "Approve and restart",
+        "confirming": "Approving…",
+        "decline": "Not now",
+        "owner": "Launches"
     }
 }

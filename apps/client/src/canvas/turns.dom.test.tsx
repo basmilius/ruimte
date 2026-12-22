@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, expect, test } from 'bun:test';
 import type { ProjectCanvasView, ProjectNode } from '@ruimte/contracts';
 import { act } from 'react';
+import { NODES_AT_ONCE } from '@/canvas/turns';
 import { canvasOfNode } from '@/state/canvas';
 import { openCanvasPage, type CanvasPage } from '../../testing/canvas-page';
 import { FakeMachine } from '../../testing/fake-machine';
@@ -74,4 +75,63 @@ test('a canvas that opens fills its bodies a few per frame, nearest the middle o
     await nextFrame();
 
     expect(plated()).toEqual([]);
+});
+
+/* One more than a canvas opens in one go. */
+const NOTES: ProjectNode[] = Array.from({ length: NODES_AT_ONCE + 1 }, (_, i) => ({
+    id: `note-${i}`,
+    kind: 'note',
+    title: `Note ${i}`,
+    x: (i % 10) * 100,
+    y: Math.floor(i / 10) * 100,
+    w: 80,
+    h: 80,
+    body: ''
+}));
+
+/* The nodes drawn so far; one that waits is a sheet without a header. */
+function drawn(): string[] {
+    return [...canvas.page.host.querySelectorAll<HTMLElement>('[data-node-id]')]
+        .filter((node) => node.querySelector('[data-node-header]') !== null)
+        .map((node) => node.dataset.nodeId!);
+}
+
+async function openNotes(count: number): Promise<void> {
+    await canvas.close();
+    frames = [];
+    canvas = await openCanvasPage(machine, [{ ...MAIN, nodes: NOTES.slice(0, count) }], NOTES[0]!.id);
+    await act(async () => {
+        canvasOfNode(NOTES[0]!.id)!.getState().setViewport({ w: 1280, h: 800 });
+        canvasOfNode(NOTES[0]!.id)!.getState().setCamera({ x: 0, y: 0, zoom: 1 });
+    });
+}
+
+test('a canvas with many nodes puts every node in its place at once and draws them a few per frame', async () => {
+    await openNotes(NOTES.length);
+
+    expect(canvas.page.host.querySelectorAll('[data-node-id]')).toHaveLength(NOTES.length);
+    expect(drawn()).toEqual([]);
+
+    await nextFrame();
+
+    expect(drawn()).toHaveLength(12);
+
+    for (let i = 0; i < 3; i += 1) {
+        await nextFrame();
+    }
+
+    expect(drawn()).toHaveLength(NOTES.length);
+});
+
+test('a node a person works in is drawn without waiting for its turn', async () => {
+    await openNotes(NOTES.length);
+    await act(async () => canvasOfNode('note-40')!.getState().activateNode('note-40'));
+
+    expect(drawn()).toEqual(['note-40']);
+});
+
+test('a canvas with few nodes draws them all at once', async () => {
+    await openNotes(NODES_AT_ONCE);
+
+    expect(drawn()).toHaveLength(NODES_AT_ONCE);
 });

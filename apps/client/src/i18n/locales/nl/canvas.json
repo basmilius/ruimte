@@ -132,6 +132,7 @@
     },
     "promptStack": {
         "goToNode": "Naar de node",
+        "goToLaunches": "Launches tonen",
         "previous": "Vorige prompt",
         "next": "Volgende prompt",
         "position": "{{index}} van {{count}}",

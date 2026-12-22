@@ -354,17 +354,17 @@ function tight(points: readonly Point[], blocked: readonly Bounds[]): number {
         const low = vertical ? Math.min(from.y, to.y) : Math.min(from.x, to.x);
         const high = vertical ? Math.max(from.y, to.y) : Math.max(from.x, to.x);
         const beside = vertical ? from.x : from.y;
-        const near = blocked.some((box) => {
-            const [alongMin, alongMax] = vertical ? [box.minY, box.maxY] : [box.minX, box.maxX];
-            const [besideMin, besideMax] = vertical ? [box.minX, box.maxX] : [box.minY, box.maxY];
-            if (alongMax <= low || alongMin >= high) {
-                return false;
+        for (const box of blocked) {
+            if ((vertical ? box.maxY : box.maxX) <= low || (vertical ? box.minY : box.minX) >= high) {
+                continue;
             }
+            const besideMin = vertical ? box.minX : box.minY;
+            const besideMax = vertical ? box.maxX : box.maxY;
             const room = beside < besideMin ? besideMin - beside : beside > besideMax ? beside - besideMax : 0;
-            return room > 0 && room < TIGHT;
-        });
-        if (near) {
-            count++;
+            if (room > 0 && room < TIGHT) {
+                count++;
+                break;
+            }
         }
     }
     return count;
@@ -526,24 +526,51 @@ function clearRail(middle: number, from: Point, to: Point, blocked: readonly Bou
     const minLane = vertical ? Math.min(from.x, to.x) : Math.min(from.y, to.y);
     const maxLane = vertical ? Math.max(from.x, to.x) : Math.max(from.y, to.y);
     const corridor = blocked.filter((box) => (vertical ? box.minX < maxLane && box.maxX > minLane : box.minY < maxLane && box.maxY > minLane));
+    // How far the leg out of either end runs before a node stops it; the rail has to lie within both.
+    const open: Window = { min: -Infinity, max: Infinity };
+    narrowToOpen(open, from, corridor, vertical);
+    narrowToOpen(open, to, corridor, vertical);
     const clear = (rail: number): boolean => {
-        const turn = vertical ? { x: from.x, y: rail } : { x: rail, y: from.y };
-        const back = vertical ? { x: to.x, y: rail } : { x: rail, y: to.y };
-        return !corridor.some((box) => crosses(from, turn, box) || crosses(turn, back, box) || crosses(back, to, box));
+        if (rail < open.min || rail > open.max) {
+            return false;
+        }
+        for (const box of corridor) {
+            if ((vertical ? rail > box.minY && rail < box.maxY : rail > box.minX && rail < box.maxX) && hasRoom(box)) {
+                return false;
+            }
+        }
+        return true;
     };
+    const free = window.min > window.max;
     // The middle of the two ends, kept out of the piece either one keeps straight.
-    const preferred = window.min > window.max ? middle : Math.min(Math.max(middle, window.min), window.max);
+    const preferred = free ? middle : Math.min(Math.max(middle, window.min), window.max);
     if (clear(preferred)) {
         return preferred;
     }
-    // Two rails as far from the middle go to the lower one, so the order of the nodes never picks the route.
-    const candidates = [
-        ...corridor.flatMap((box) => (vertical ? [box.minY, box.maxY] : [box.minX, box.maxX])),
-        ...[window.min, window.max].filter((edge) => Number.isFinite(edge))
-    ]
-        .filter((rail) => window.min > window.max || (rail >= window.min && rail <= window.max))
-        .sort((one, other) => Math.abs(one - preferred) - Math.abs(other - preferred) || one - other);
-    const chosen = candidates.find(clear);
+    let chosen: number | undefined;
+    let lowest = preferred;
+    let highest = preferred;
+    const consider = (rail: number): void => {
+        if (!free && (rail < window.min || rail > window.max)) {
+            return;
+        }
+        lowest = Math.min(lowest, rail);
+        highest = Math.max(highest, rail);
+        // Two rails as far from the middle go to the lower one, so the order of the nodes never picks the route.
+        const nearer = chosen === undefined ? 1 : Math.abs(chosen - preferred) - Math.abs(rail - preferred) || chosen - rail;
+        if (nearer > 0 && clear(rail)) {
+            chosen = rail;
+        }
+    };
+    for (const box of corridor) {
+        consider(vertical ? box.minY : box.minX);
+        consider(vertical ? box.maxY : box.maxX);
+    }
+    for (const edge of [window.min, window.max]) {
+        if (Number.isFinite(edge)) {
+            consider(edge);
+        }
+    }
 
     if (influence !== null) {
         let lowRail = preferred;
@@ -554,15 +581,8 @@ function clearRail(middle: number, from: Point, to: Point, blocked: readonly Bou
             lowRail = window.min > window.max ? preferred - spread : Math.max(window.min, preferred - spread);
             highRail = window.min > window.max ? preferred + spread : Math.min(window.max, preferred + spread);
         } else {
-            for (const rail of candidates) {
-                if (rail < lowRail) {
-                    lowRail = rail;
-                }
-
-                if (rail > highRail) {
-                    highRail = rail;
-                }
-            }
+            lowRail = lowest;
+            highRail = highest;
         }
 
         const minRail = Math.min(lowRail, vertical ? from.y : from.x, vertical ? to.y : to.x);
@@ -576,6 +596,34 @@ function clearRail(middle: number, from: Point, to: Point, blocked: readonly Bou
     }
 
     return chosen ?? preferred;
+}
+
+function hasRoom(box: Bounds): boolean {
+    return box.maxX > box.minX && box.maxY > box.minY;
+}
+
+/* Keeps `open` to the rails a straight leg out of `end` reaches without running through a node. */
+function narrowToOpen(open: Window, end: Point, corridor: readonly Bounds[], vertical: boolean): void {
+    const lane = vertical ? end.x : end.y;
+    const rail = vertical ? end.y : end.x;
+
+    for (const box of corridor) {
+        if ((vertical ? lane <= box.minX || lane >= box.maxX : lane <= box.minY || lane >= box.maxY) || !hasRoom(box)) {
+            continue;
+        }
+
+        const low = vertical ? box.minY : box.minX;
+        const high = vertical ? box.maxY : box.maxX;
+
+        // An end inside a node satisfies both, which leaves no rail at all.
+        if (rail > low) {
+            open.min = Math.max(open.min, high);
+        }
+
+        if (rail < high) {
+            open.max = Math.min(open.max, low);
+        }
+    }
 }
 
 /* The nearer side to pass a bundle of blocking nodes on, a step clear of the lane the two ends share. */
@@ -628,35 +676,33 @@ function routeAround(from: Point, fromSide: Side, to: Point, toSide: Side, block
         return null;
     }
 
+    const width = xs.length;
     const height = ys.length;
-    const vertexAt = (point: Point): number => xs.indexOf(point.x) * height + ys.indexOf(point.y);
-    const pointAt = (vertex: number): Point => ({ x: xs[Math.floor(vertex / height)]!, y: ys[vertex % height]! });
+    const startColumn = xs.indexOf(start.x);
+    const startRow = ys.indexOf(start.y);
+    const goalColumn = xs.indexOf(goal.x);
+    const goalRow = ys.indexOf(goal.y);
     // A stub that ends inside the other one has no lane to start or finish on.
-    if (!xs.includes(start.x) || !ys.includes(start.y) || !xs.includes(goal.x) || !ys.includes(goal.y)) {
+    if (startColumn === -1 || startRow === -1 || goalColumn === -1 || goalRow === -1) {
         return null;
     }
-    const startVertex = vertexAt(start);
-    const goalVertex = vertexAt(goal);
+    const startVertex = startColumn * height + startRow;
+    const goalVertex = goalColumn * height + goalRow;
     const fromNormal = SIDE_NORMAL[fromSide];
     const toNormal = SIDE_NORMAL[toSide];
+    const shut = closedSteps(xs, ys, near);
 
     /* A state is a vertex reached along an axis, so a route that has to turn to carry on pays for it
        here and not once for the whole vertex. */
-    const axisOf = (state: number): number => state % 2;
-    const stateAt = (vertex: number, axis: number): number => vertex * 2 + axis;
-    const total = xs.length * height * 2;
+    const total = width * height * 2;
     const cost = new Float64Array(total).fill(Infinity);
     const cameFrom = new Int32Array(total).fill(-1);
     const done = new Uint8Array(total);
-    const estimate = (vertex: number): number => {
-        const point = pointAt(vertex);
-        return Math.abs(point.x - goal.x) + Math.abs(point.y - goal.y);
-    };
 
     const frontier: Frontier = { states: [], scores: [] };
-    const first = stateAt(startVertex, isVertical(fromSide) ? 1 : 0);
+    const first = startVertex * 2 + (isVertical(fromSide) ? 1 : 0);
     cost[first] = 0;
-    pushState(frontier, first, estimate(startVertex));
+    pushState(frontier, first, Math.abs(start.x - goal.x) + Math.abs(start.y - goal.y));
 
     while (frontier.states.length > 0) {
         const state = popState(frontier);
@@ -664,25 +710,37 @@ function routeAround(from: Point, fromSide: Side, to: Point, toSide: Side, block
             continue;
         }
         done[state] = 1;
-        const vertex = Math.floor(state / 2);
+        const vertex = state >> 1;
         if (vertex === goalVertex) {
-            return [from, ...trace(cameFrom, state, pointAt), to];
+            return [from, ...trace(cameFrom, state, xs, ys), to];
         }
-        const point = pointAt(vertex);
-        const column = Math.floor(vertex / height);
-        const row = vertex % height;
-        for (const [dx, dy, axis] of [
-            [-1, 0, 0],
-            [1, 0, 0],
-            [0, -1, 1],
-            [0, 1, 1]
-        ] as const) {
+        const column = Math.trunc(vertex / height);
+        const row = vertex - column * height;
+        const x = xs[column]!;
+        const y = ys[row]!;
+        const reached = cost[state]!;
+        const arrivedOn = state & 1;
+        // Left, right, up, down: the order decides between two routes that cost the same.
+        for (let step = 0; step < 4; step++) {
+            const axis = step >> 1;
+            const forward = (step & 1) === 1;
+            const direction = forward ? 1 : -1;
+            const dx = axis === 0 ? direction : 0;
+            const dy = axis === 0 ? 0 : direction;
             const nextColumn = column + dx;
             const nextRow = row + dy;
-            if (nextColumn < 0 || nextColumn >= xs.length || nextRow < 0 || nextRow >= height) {
+            if (nextColumn < 0 || nextColumn >= width || nextRow < 0 || nextRow >= height) {
                 continue;
             }
             const nextVertex = nextColumn * height + nextRow;
+            // A step is kept by the vertex it starts from on the lower side.
+            if (shut[(forward ? vertex : nextVertex) * 2 + axis] === 1) {
+                continue;
+            }
+            const next = nextVertex * 2 + axis;
+            if (done[next] === 1) {
+                continue;
+            }
             /* No turning back along a stub: the leg next to a node's border misses it, so without this
                a route leaves its port and runs straight back along that border. */
             if (
@@ -691,41 +749,88 @@ function routeAround(from: Point, fromSide: Side, to: Point, toSide: Side, block
             ) {
                 continue;
             }
-            const next = stateAt(nextVertex, axis);
-            if (done[next] === 1) {
-                continue;
-            }
-            const nextPoint = pointAt(nextVertex);
-            const walked = cost[state]! + Math.abs(nextPoint.x - point.x) + Math.abs(nextPoint.y - point.y) + (axis === axisOf(state) ? 0 : BEND_COST);
+            const nextX = xs[nextColumn]!;
+            const nextY = ys[nextRow]!;
+            const walked = reached + Math.abs(nextX - x) + Math.abs(nextY - y) + (axis === arrivedOn ? 0 : BEND_COST);
 
             if (walked >= cost[next]!) {
                 continue;
             }
 
-            if (near.some((box) => crosses(point, nextPoint, box))) {
-                continue;
-            }
-
             cost[next] = walked;
             cameFrom[next] = state;
-            pushState(frontier, next, walked + estimate(nextVertex));
+            pushState(frontier, next, walked + (Math.abs(nextX - goal.x) + Math.abs(nextY - goal.y)));
         }
     }
     return null;
 }
 
+/*
+ * The steps between two neighboring lanes that run through a node, by the vertex on the lower side and
+ * the axis of the step. A node closes one block of the lattice, so marking those once is far less work
+ * than asking every node about every step the search takes.
+ */
+function closedSteps(xs: readonly number[], ys: readonly number[], near: readonly Bounds[]): Uint8Array {
+    const height = ys.length;
+    const shut = new Uint8Array(xs.length * height * 2);
+
+    for (const box of near) {
+        if (box.maxX <= box.minX || box.maxY <= box.minY) {
+            continue;
+        }
+
+        for (let column = 0; column < xs.length && xs[column]! < box.maxX; column++) {
+            const inColumn = xs[column]! > box.minX;
+            const towardsNext = column + 1 < xs.length && xs[column + 1]! > box.minX;
+
+            if (!inColumn && !towardsNext) {
+                continue;
+            }
+
+            for (let row = 0; row < height && ys[row]! < box.maxY; row++) {
+                const state = (column * height + row) * 2;
+
+                if (towardsNext && ys[row]! > box.minY) {
+                    shut[state] = 1;
+                }
+
+                if (inColumn && row + 1 < height && ys[row + 1]! > box.minY) {
+                    shut[state + 1] = 1;
+                }
+            }
+        }
+    }
+
+    return shut;
+}
+
 /* The coordinates a route may turn on: the two ends and the sides of every node, in order, since the
    search walks them as neighbors. */
 function lanes(seeds: readonly number[], blocked: readonly Bounds[], horizontal: boolean, low: number, high: number): number[] {
-    return [...new Set([...seeds, ...blocked.flatMap((box) => (horizontal ? [box.minX, box.maxX] : [box.minY, box.maxY]))])]
-        .filter((lane) => lane >= low && lane <= high)
-        .sort((one, other) => one - other);
+    const found: number[] = [];
+    const add = (lane: number): void => {
+        if (lane >= low && lane <= high && !found.includes(lane)) {
+            found.push(lane);
+        }
+    };
+
+    for (const seed of seeds) {
+        add(seed);
+    }
+
+    for (const box of blocked) {
+        add(horizontal ? box.minX : box.minY);
+        add(horizontal ? box.maxX : box.maxY);
+    }
+
+    return found.sort((one, other) => one - other);
 }
 
-function trace(cameFrom: Int32Array, state: number, pointAt: (vertex: number) => Point): Point[] {
+function trace(cameFrom: Int32Array, state: number, xs: readonly number[], ys: readonly number[]): Point[] {
     const points: Point[] = [];
     for (let step = state; step !== -1; step = cameFrom[step]!) {
-        points.push(pointAt(Math.floor(step / 2)));
+        const vertex = step >> 1;
+        points.push({ x: xs[Math.trunc(vertex / ys.length)]!, y: ys[vertex % ys.length]! });
     }
     return points.reverse();
 }
@@ -735,46 +840,46 @@ interface Frontier {
     scores: number[];
 }
 
-function pushState(frontier: Frontier, state: number, score: number): void {
-    frontier.states.push(state);
-    frontier.scores.push(score);
-    for (let child = frontier.states.length - 1; child > 0;) {
-        const parent = Math.floor((child - 1) / 2);
-        if (frontier.scores[parent]! <= frontier.scores[child]!) {
-            return;
+/* Two scores that are equal keep the order the heap had, so the route between equals stays the same one. */
+function pushState({ states, scores }: Frontier, state: number, score: number): void {
+    let child = states.length;
+    states.push(state);
+    scores.push(score);
+    while (child > 0) {
+        const parent = (child - 1) >> 1;
+        if (scores[parent]! <= score) {
+            break;
         }
-        swapStates(frontier, parent, child);
+        states[child] = states[parent]!;
+        scores[child] = scores[parent]!;
         child = parent;
     }
+    states[child] = state;
+    scores[child] = score;
 }
 
-function popState(frontier: Frontier): number {
-    const top = frontier.states[0]!;
-    const last = frontier.states.length - 1;
-    swapStates(frontier, 0, last);
-    frontier.states.pop();
-    frontier.scores.pop();
-    for (let parent = 0; ;) {
-        const left = parent * 2 + 1;
+function popState({ states, scores }: Frontier): number {
+    const top = states[0]!;
+    const state = states.pop()!;
+    const score = scores.pop()!;
+    const count = states.length;
+    if (count === 0) {
+        return top;
+    }
+    let parent = 0;
+    for (let left = 1; left < count; left = parent * 2 + 1) {
         const right = left + 1;
-        let smallest = parent;
-        if (left < frontier.states.length && frontier.scores[left]! < frontier.scores[smallest]!) {
-            smallest = left;
+        const smallest = right < count && scores[right]! < scores[left]! ? right : left;
+        if (scores[smallest]! >= score) {
+            break;
         }
-        if (right < frontier.states.length && frontier.scores[right]! < frontier.scores[smallest]!) {
-            smallest = right;
-        }
-        if (smallest === parent) {
-            return top;
-        }
-        swapStates(frontier, parent, smallest);
+        states[parent] = states[smallest]!;
+        scores[parent] = scores[smallest]!;
         parent = smallest;
     }
-}
-
-function swapStates(frontier: Frontier, one: number, other: number): void {
-    [frontier.states[one], frontier.states[other]] = [frontier.states[other]!, frontier.states[one]!];
-    [frontier.scores[one], frontier.scores[other]] = [frontier.scores[other]!, frontier.scores[one]!];
+    states[parent] = state;
+    scores[parent] = score;
+    return top;
 }
 
 function isClear(points: readonly Point[], blocked: readonly Bounds[]): boolean {

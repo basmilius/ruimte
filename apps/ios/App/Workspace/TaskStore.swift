@@ -61,13 +61,18 @@ final class TaskStore {
         Set(tasks.values.filter { $0.status == .open }.map(\.parentId))
     }
 
-    /// By parent id, the child of an open task that waits on a person or stopped on a limit, the oldest task first.
-    /// Read from the child's own state; the parent's status stays as its machine reports it.
-    func waitingChildren(waits: (String) -> Bool) -> [String: String] {
+    /// By parent id, the child of an open task that holds it still: one that waits on a person before one paused on a
+    /// limit, the oldest task first, as the desktop's `childWaitOf` picks it. Read from the child's own state; the
+    /// parent's status stays as its machine reports it.
+    func waitingChildren(waits: (String) -> Bool) -> [String: WaitingChild] {
         let open = tasks.values.filter { $0.status == .open }.sorted { $0.createdAt < $1.createdAt }
-        var result: [String: String] = [:]
-        for task in open where result[task.parentId] == nil {
-            if waits(task.childId) || task.paused != nil { result[task.parentId] = task.childId }
+        var result: [String: WaitingChild] = [:]
+        for task in open where result[task.parentId]?.reason != .person {
+            if waits(task.childId) {
+                result[task.parentId] = WaitingChild(id: task.childId, title: task.title, reason: .person)
+            } else if task.paused != nil && result[task.parentId] == nil {
+                result[task.parentId] = WaitingChild(id: task.childId, title: task.title, reason: .limit)
+            }
         }
         return result
     }
@@ -85,6 +90,22 @@ final class TaskStore {
         else { return }
         setProjectTasks(projectID, result.tasks)
     }
+}
+
+/// A child agent of an open task that holds its parent still, and why.
+struct WaitingChild: Equatable, Hashable {
+    enum Reason: Equatable, Hashable {
+        /// A question or an approval of its own waits on a person.
+        case person
+        /// Its last turn stopped on a limit, which no answer of a person settles; the desktop shows it as paused and
+        /// counts no wait for it.
+        case limit
+    }
+
+    let id: String
+    /// The task's title, which names the child where its parent stands.
+    let title: String
+    let reason: Reason
 }
 
 /// How a state of agent work looks wherever it is drawn: the sub-agent list, a task's mark and a subagent row.

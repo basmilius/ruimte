@@ -218,6 +218,7 @@ export function DrawingDock() {
 
             <DockExportHistory
                 viewId={viewId}
+                kind="drawing"
                 empty={empty}
                 canUndo={canUndo}
                 canRedo={canRedo}

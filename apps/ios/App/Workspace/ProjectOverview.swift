@@ -147,7 +147,10 @@ enum ProjectOverview {
             for id in [view.id] + view.nodes.map(\.id) where !id.isEmpty {
                 let status = attention.statuses[id]
                 // A child that waits by its own status is counted as itself, so its parent is not counted again.
-                let childWaits = attention.waitingChildren[id].map { attention.statuses[$0] != .needsYou } ?? false
+                // A child paused on a limit waits on no answer, so it counts no wait, as on the desktop.
+                let childWaits =
+                    attention.waitingChildren[id].map { $0.reason == .person && attention.statuses[$0.id] != .needsYou }
+                    ?? false
                 if (status == .needsYou || childWaits) && !snoozed.contains(id) { activity.needsYou += 1 }
                 if status == .running || attention.delegating.contains(id) { activity.working += 1 }
             }

@@ -116,6 +116,38 @@ import XCTest
         XCTAssertFalse(model.needsAccountChoice(provider: "claude"))
     }
 
+    func testAnAccountAtItsLimitIsMarkedAndStillChosenOnPurpose() async {
+        let machine = AccountFlowMachine()
+        machine.features.insert("usage.limits")
+        let reset = Int64(Date.now.timeIntervalSince1970 * 1000) + 86_400_000
+        machine.limits = .object([
+            "providers": .array([
+                .object([
+                    "kind": .string("claude"), "plan": .string("max"), "checkedAt": .number(1),
+                    "source": .string("probe"), "cost": .null, "unavailable": .null,
+                    "windows": .array([
+                        .object([
+                            "id": .string("weekly"), "kind": .string("weekly"), "label": .string("Weekly"),
+                            "used": .number(1), "resetsAt": .number(Double(reset)), "durationMs": .null,
+                        ])
+                    ]),
+                ])
+            ])
+        ])
+        let model = NewChatModel(client: machine, machineID: "mac")
+        await model.load()
+        let entries = model.accounts?.accounts(of: "claude") ?? []
+        XCTAssertEqual(entries.filter(model.isAtLimit).map(\.id), ["claude"])
+        XCTAssertTrue(model.needsAccountChoice(provider: "claude"))
+        model.choose("claude", provider: "claude")
+        await record(
+            "account-picker-at-limit",
+            view: NewChatAccountSheet(model: model, provider: "claude", connected: true, start: {}, close: {}),
+            width: 390)
+        let account = try? await model.prepare(provider: "claude")
+        XCTAssertEqual(account, "claude")
+    }
+
     func testANewerAccountReadWinsWhenAnOlderReplyArrivesLast() async {
         let machine = AccountFlowMachine()
         let model = NewChatModel(client: machine, machineID: "mac")
@@ -205,6 +237,7 @@ import XCTest
     var silentLogins: [String] = []
     var refuseSave = false
     var holdList = false
+    var limits: JSONValue?
     var listHeld: (() -> Void)?
     private var release: CheckedContinuation<Void, Never>?
     var accounts: [String: JSONValue] = [
@@ -260,6 +293,7 @@ import XCTest
         case .projectNewChat:
             return .object(["summary": ProjectRowWire.summary("chats", scratch: true), "viewId": .string("chat")])
         case .accountsRefresh: return snapshot
+        case .usageLimits: return limits ?? .object(["providers": .array([])])
         default: return .object([:])
         }
     }

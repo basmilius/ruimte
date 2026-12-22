@@ -199,21 +199,28 @@ struct ChatActivityChips: View {
             ForEach(items, id: \.id) { item in
                 let task = task(of: item)
                 let word = ChatSubagents.statusWord(item, task: task)
+                let waiting = ChatSubagents.childWaiting(item, attention: model.presentation.agentSources?.attention)
                 // No running time, as for a workflow's agents: a row that changes every second rebuilds the open menu,
                 // which scrolls it back to the top.
                 let time = item.status == .running ? nil : ChatSubagents.entryTime(item, task: task, now: .now)
-                let detail = [word.title, time].compactMap { $0 }.joined(separator: " · ")
+                let detail = ChatSubagents.menuDetail(item, task: task, waiting: waiting, time: time)
+                let asks = ChatSubagents.asksPerson(item, task: task, waiting: waiting)
                 Button {
-                    model.presentation.conversationRequest = SubagentCrumb(item)
+                    // One that waits on the person opens what it asks, as the note in the thread does.
+                    if asks, let child = item.childId {
+                        model.presentation.promptRequest = child
+                    } else {
+                        model.presentation.conversationRequest = SubagentCrumb(item)
+                    }
                 } label: {
                     Label {
                         Text(ChatSubagents.title(item))
                         if !detail.isEmpty { Text(detail) }
                     } icon: {
-                        Image(lucide: Self.icon(word), size: 16)
+                        Image(lucide: asks ? "message-circle-question-mark" : Self.icon(word), size: 16)
                     }
                 }
-                .disabled(!ChatSubagents.canOpen(item))
+                .disabled(!asks && !ChatSubagents.canOpen(item))
             }
         }
         // No stop here: a chip's menu is opened in passing and a stop was too easy to hit. The list and a sub-agent's

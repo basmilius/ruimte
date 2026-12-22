@@ -44,6 +44,27 @@ describe('the SVG of a drawing', () => {
         expect(drawingSvg(store, [note])).toContain('stroke="var(--draw-edge-yellow)"');
     });
 
+    test('names the interface font the person picked, in which its lines are measured', () => {
+        scope.getComputedStyle = () => ({ color: '', getPropertyValue: (name: string) => (name === '--font-sans' ? '"Inter Variable", sans-serif' : '') });
+
+        const text: DrawingElement = {
+            kind: 'text',
+            id: 't',
+            x: 0,
+            y: 0,
+            w: 80,
+            h: 24,
+            stroke: 'ink',
+            strokeWidth: 1,
+            seed: 1,
+            text: 'Hi',
+            size: 20,
+            font: 'sans'
+        };
+
+        expect(drawingSvg(store, [text])).toContain('font-family="&quot;Inter Variable&quot;, sans-serif"');
+    });
+
     test('rotates a translated element around its own center', () => {
         const element: DrawingElement = {
             kind: 'rect',

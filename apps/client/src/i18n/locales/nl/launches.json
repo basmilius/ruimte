@@ -30,7 +30,6 @@
     "approve": {
         "title": "Een commando uit het projectbestand uitvoeren?",
         "description": "Deze launch draait pas op deze machine als je hem goedkeurt.",
-        "cancel": "Annuleren",
         "confirm": "Starten"
     },
     "busy": {
@@ -155,5 +154,9 @@
         "show": "Apparaat tonen",
         "pick": "Apparaat tonen…",
         "none": "Geen apparaten op deze machine"
+    },
+    "approval": {
+        "noCard": "Kon niet vragen om {{name}} te starten",
+        "noCardDescription": "Er wachten te veel goedkeuringen op deze machine. Beantwoord er eerst een."
     }
 }

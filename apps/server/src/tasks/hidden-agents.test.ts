@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, spyOn, test } from 'bun:test';
 import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { ManualClock } from '@adecore/agents/testing';
+import { fakeClaude, ManualClock, type FakeCli } from '@adecore/agents/testing';
 import { MAX_OPENED_PER_CALLER } from '../agent-calls/depth.ts';
 import { projectOverlays } from '../projects/overlays.ts';
 import { projectLinks } from '../projects/project-file-test-helpers.ts';
@@ -15,6 +15,7 @@ let folder: string;
 let projectId: string;
 let store: ProjectStore;
 let daemons: TestDaemon[];
+let slowPromptRead: ReturnType<typeof Promise.withResolvers<void>>;
 
 beforeEach(async () => {
     root = await mkdtemp(join(tmpdir(), 'ruimte-hidden-agents-'));
@@ -30,6 +31,7 @@ beforeEach(async () => {
         views: [{ kind: 'chat', id: 'chat-lead', name: 'Lead', node: { provider: 'claude' } }]
     });
     daemons = [];
+    slowPromptRead = Promise.withResolvers<void>();
 });
 
 afterEach(async () => {
@@ -40,8 +42,24 @@ afterEach(async () => {
     await rm(root, { recursive: true, force: true });
 });
 
+/* The fake, which also says when it read the prompt that keeps its turn open. */
+const claudeCli: FakeCli = (io) => {
+    const program = fakeClaude(io);
+
+    return {
+        onLine: (line) => {
+            program.onLine(line);
+            const frame = JSON.parse(line) as { type?: string; message?: { content?: Array<{ text?: string }> } };
+
+            if (frame.type === 'user' && frame.message?.content?.[0]?.text?.split('\n').includes('slow')) {
+                slowPromptRead.resolve();
+            }
+        }
+    };
+};
+
 async function boot(): Promise<TestDaemon> {
-    const daemon = await bootTestDaemon({ home, store, clock: new ManualClock(), installed: ['claude', 'codex'] });
+    const daemon = await bootTestDaemon({ home, store, clock: new ManualClock(), installed: ['claude', 'codex'], claudeCli });
     daemons.push(daemon);
     return daemon;
 }
@@ -239,7 +257,8 @@ test('a hidden agent accepts a follow-up task from its parent', async () => {
 async function workingOnMenus(daemon: TestDaemon): Promise<{ childId: string; taskId: string }> {
     const lines = await invokeTool(daemon, 'chat-lead', 'agent_start', { cli: 'claude', task: 'Menus', prompt: 'slow' });
     const [childId = '', , , , , taskId = ''] = lines[0]!.split('\t');
-    await daemon.until(() => turnsOf(daemon, childId).some((turn) => turn.state === 'running' && turn.deliveryPending !== true));
+    // The turn is running before its CLI is up, and a correction sent then waits for the end of a turn that never comes.
+    await slowPromptRead.promise;
 
     return { childId, taskId };
 }

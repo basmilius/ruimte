@@ -366,7 +366,7 @@ struct WorkspacePage: View {
                     navigation.showingFiles = true
                 }
                 pill(gitPillTitle, icon: "git-branch", id: "project.git") { navigation.showingGit = true }
-                pill(String(localized: "Launches"), icon: "rocket", id: "project.launches") {
+                pill(launchesPillTitle, icon: "rocket", id: "project.launches") {
                     navigation.showingLaunches = true
                 }
                 if let showRoutines {
@@ -395,6 +395,12 @@ struct WorkspacePage: View {
     private var gitPillTitle: String {
         guard let changed = gitLine?.changed, changed > 0 else { return String(localized: "Git") }
         return "\(String(localized: "Git")) · \(changed.formatted())"
+    }
+
+    private var launchesPillTitle: String {
+        let waiting = workspace.session.proposals.launchCards(ofProject: workspace.projectID).count
+        guard waiting > 0 else { return String(localized: "Launches") }
+        return "\(String(localized: "Launches")) · \(waiting.formatted())"
     }
 
     private func pill(_ title: String, icon: String, id: String, action: @escaping () -> Void) -> some View {

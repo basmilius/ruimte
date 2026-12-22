@@ -26,7 +26,7 @@ import { useSessions } from '@/state/sessions';
 import { useSnoozes } from '@/state/snooze';
 import { useToasts } from '@/state/toasts';
 import { TransportError } from '@/transport';
-import { clientContract, NAME, SEED, type ContractScreen, type SeedNode } from '../../../../../extensions/poc/contract/contract/client';
+import { clientContract, NAME, SEED, type ClientWorld, type ContractScreen, type SeedNode } from '../../../../../extensions/poc/contract/contract/client';
 import { chatInfoOf } from '../../../testing/chat-info';
 import { clickOn, mount, until, type Mounted } from '../../../testing/dom';
 import { installDesktop, removeDesktop } from '../../../testing/dom-helpers';
@@ -41,6 +41,7 @@ let disconnect: (() => void) | null = null;
 let stopAnswering: (() => void) | null = null;
 let stopFocus: (() => void) | null = null;
 let restoreClipboard: (() => void) | null = null;
+let stopToasts: (() => void) | null = null;
 
 afterEach(async () => {
     for (const mounted of mounts.splice(0)) {
@@ -56,6 +57,8 @@ afterEach(async () => {
     provideRender(exportDocument);
     restoreClipboard?.();
     restoreClipboard = null;
+    stopToasts?.();
+    stopToasts = null;
     delete document.documentElement.dataset.theme;
     useChats.setState({ byKey: {}, statusByKey: {}, activityByKey: {} });
     useSessions.setState({ byKey: {} });
@@ -246,6 +249,26 @@ clientContract(async (permissions, seed = {}) => {
     const machine = new FakeMachine();
     const stored = new Map<string, unknown>();
     const before = useToasts.getState().toasts.length;
+    // What a person saw of each toast that began as progress, by its id in the store.
+    const toasts: (ReturnType<ClientWorld['toasts']>[number] & { id: string })[] = [];
+    stopToasts?.();
+    stopToasts = useToasts.subscribe(({ toasts: shown }) => {
+        for (const { id, title, kind } of shown) {
+            if (kind === 'progress' && !toasts.some((toast) => toast.id === id)) {
+                toasts.push({ id, title, state: 'busy', text: null, reveal: false });
+            }
+        }
+
+        for (const toast of toasts) {
+            const now = shown.find(({ id }) => id === toast.id);
+
+            if (now === undefined) {
+                toast.state = toast.state === 'busy' ? 'closed' : toast.state;
+            } else if (now.kind !== 'progress') {
+                Object.assign(toast, { state: now.kind === 'success' ? 'done' : 'failed', text: now.title, reveal: now.action !== undefined });
+            }
+        }
+    });
     const nodes = [{ ...SEED.node, text: '' }, ...(seed.nodes ?? []).flatMap((node) => (node.kind === 'extension' ? [] : [node]))];
     const stops = new Map<string, () => void>();
     const asked = Promise.withResolvers<void>();
@@ -429,7 +452,8 @@ clientContract(async (permissions, seed = {}) => {
 
                 return save ?? '';
             },
-            abort: async () => void pieces.splice(0)
+            abort: async () => void pieces.splice(0),
+            reveal: async () => true
         };
         shell.openFile = async () => (pick === null ? null : { kind: 'file', name: pick.name, path: pick.path ?? '', bytes: pick.bytes });
     }
@@ -572,6 +596,7 @@ clientContract(async (permissions, seed = {}) => {
                 .edges.map((edge) => ({ from: edge.from, to: edge.to })),
         focused: () => [...focused],
         saved: () => [...saved],
+        toasts: () => toasts.map(({ id: _id, ...toast }) => toast),
         copied: async () =>
             Promise.all(
                 copies.map(async (entry) => ({

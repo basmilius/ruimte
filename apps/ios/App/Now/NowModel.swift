@@ -18,6 +18,9 @@ final class NowModel {
     @ObservationIgnored private lazy var entriesMemo = ObservedMemo { [unowned self] in
         NowBoard.entries(inputsMemo.value)
     }
+    @ObservationIgnored private lazy var attentionKeysMemo = ObservedMemo { [unowned self] in
+        NowBoard.attentionKeys(inputsMemo.value, entries: entriesMemo.value)
+    }
     @ObservationIgnored private lazy var activityMemo = ObservedMemo { [unowned self] in buildActivity() }
 
     func reconcile(runtime: AppRuntime) {
@@ -79,14 +82,14 @@ final class NowModel {
         guard let session = feeds[entry.target.machineID]?.session else { return }
         await answers.send(
             .chatApprove,
-            payload: request.approvePayload(chatID: entry.target.itemID, decision: decision, message: message),
+            payload: request.approvePayload(chatID: entry.requestChatID, decision: decision, message: message),
             key: NowAnswers.key(machineID: entry.target.machineID, requestID: request.requestID), client: session.rpc)
     }
 
     func answer(_ entry: ProjectViewEntry, _ request: NowRequest, with answers: [String: String]) async {
         guard let session = feeds[entry.target.machineID]?.session else { return }
         await self.answers.send(
-            .chatAnswer, payload: request.answerPayload(chatID: entry.target.itemID, answers: answers),
+            .chatAnswer, payload: request.answerPayload(chatID: entry.requestChatID, answers: answers),
             key: NowAnswers.key(machineID: entry.target.machineID, requestID: request.requestID), client: session.rpc)
     }
 
@@ -155,6 +158,7 @@ final class NowModel {
     }
 
     var entries: [ProjectViewEntry] { entriesMemo.value }
+    var attentionKeys: Set<String> { attentionKeysMemo.value }
     /// Whether any machine answered yet, which tells an empty Now from one still connecting.
     var loaded: Bool { feeds.values.contains(where: \.loaded) }
 
@@ -186,7 +190,9 @@ final class ObservedMemo<Value> {
     var value: Value {
         _ = revision
         if let cached { return cached }
-        let built = withObservationTracking { build() } onChange: { [weak self] in
+        let built = withObservationTracking {
+            build()
+        } onChange: { [weak self] in
             // Called from the `willSet` of what changed, on the thread that changes it.
             if Thread.isMainThread {
                 MainActor.assumeIsolated { self?.invalidate() }

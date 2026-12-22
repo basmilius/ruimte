@@ -90,7 +90,8 @@ enum LaunchPhase: String, Equatable {
 
     var label: String {
         switch self {
-        case .idle: String(localized: "launch.phase.idle", defaultValue: "Idle", comment: "A launch that is not running")
+        case .idle:
+            String(localized: "launch.phase.idle", defaultValue: "Idle", comment: "A launch that is not running")
         case .held: String(localized: "needs approval")
         case .starting: String(localized: "starting")
         case .running: String(localized: "Running")
@@ -125,12 +126,38 @@ extension LaunchHeld: Identifiable {
     public var id: String { launchId }
 }
 
+extension LaunchHeld {
+    /// The value that stands for a secret the machine keeps, as `LAUNCH_SECRET_REFERENCE` in the contracts.
+    static let secretReference = "ruimte:secret"
+
+    var label: String { name ?? launchId }
+}
+
+extension LaunchApproval: Identifiable {
+    public var id: String { requestId }
+
+    var heading: String { String(localized: "Run \(VisibleText.of(name)) on this machine?") }
+    var isGroup: Bool { LaunchLogic.startsGroup(launchId, held: held) }
+    var answerPayload: JSONValue { .object(["requestId": .string(requestId)]) }
+}
+
+extension LaunchApprovals {
+    /// A card this app cannot read stays out alone, so it never blanks the others.
+    var cards: [LaunchApproval] {
+        (approvals.arrayValue ?? []).compactMap { try? $0.decoded(as: LaunchApproval.self) }
+    }
+}
+
 enum LaunchAsk: Equatable, Identifiable {
+    /// The card a held start raised, which a yes answers.
+    case card(LaunchApproval)
+    /// A machine from before the cards: a yes sends the start again with `approve`.
     case held(launchID: String, restart: Bool, held: [LaunchHeld], replace: Bool)
     case busy(launchID: String, restart: Bool, holder: String, port: Int, approve: Bool)
 
     var id: String {
         switch self {
+        case .card(let card): "card:\(card.requestId)"
         case .held(let launchID, _, _, _): "held:\(launchID)"
         case .busy(let launchID, _, _, _, _): "busy:\(launchID)"
         }
@@ -141,7 +168,8 @@ enum LaunchLogic {
     static func views(document: LaunchBook, statuses: [String: LaunchStatus]) -> [String: LaunchView] {
         var views: [String: LaunchView] = [:]
         for launch in document.launches where !launch.isGroup {
-            views[launch.id] = single(launch, status: statuses[launch.id], approved: document.approved.contains(launch.id))
+            views[launch.id] = single(
+                launch, status: statuses[launch.id], approved: document.approved.contains(launch.id))
         }
         for launch in document.launches where launch.isGroup {
             let members = launch.members.compactMap { views[$0] }
@@ -199,6 +227,11 @@ enum LaunchLogic {
         return ids.contains { statuses[$0]?.live == true }
     }
 
+    /// Whether a start runs other launches than the one it names, so each needs its own name.
+    static func startsGroup(_ launchID: String, held: [LaunchHeld]) -> Bool {
+        held.count > 1 || held.contains { $0.launchId != launchID }
+    }
+
     private static func trimmingSlashes(_ path: String) -> String {
         var path = path
         while path.hasSuffix("/") { path.removeLast() }
@@ -228,7 +261,9 @@ enum LaunchLogic {
         var sections: [LaunchSection] = []
         if !loose.isEmpty { sections.append(LaunchSection(label: nil, launches: loose)) }
         for repo in repos {
-            if let found = byRepo[repo.path] { sections.append(LaunchSection(label: repo.name ?? repo.label, launches: found)) }
+            if let found = byRepo[repo.path] {
+                sections.append(LaunchSection(label: repo.name ?? repo.label, launches: found))
+            }
         }
         if sections.count == 1 { return [LaunchSection(label: nil, launches: sections[0].launches)] }
         return sections
