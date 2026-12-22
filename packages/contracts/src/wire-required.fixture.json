@@ -263,6 +263,7 @@
     "event extension.machineChanged #/properties/candidate/properties/held/properties/programs/items": ["command","cwd"],
     "event extension.machineChanged #/properties/candidate/properties/source": ["extension","id","title"],
     "event extension.message #": ["id","name"],
+    "event extension.notification #": ["body","id","name","projectId","title","viewId"],
     "event extension.projectEvent #": ["id","name","payload","projectId"],
     "event extension.storageChanged #": ["id","key"],
     "event fs.changed #": ["paths","root"],

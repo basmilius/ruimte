@@ -402,8 +402,8 @@ describe('the client API', () => {
         extension.dev = true;
         disconnect = connectFakeMachine(machine);
         useProject.setState({ current: PROJECT });
-        machine.answer('chat.send', ({ text }) => {
-            throw new TransportError(text === '' ? 'bad-request' : 'forbidden', 'No');
+        machine.answer('extension.projectCall', ({ args }) => {
+            throw new TransportError(args[1] === '' ? 'bad-request' : 'forbidden', 'No');
         });
 
         expect(await api.chats.send({ id: 'chat-1' }, 'Hello')).toEqual({ ok: false, error: { code: 'permission-denied', message: 'No' } });
