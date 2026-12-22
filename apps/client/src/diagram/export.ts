@@ -4,10 +4,17 @@ import type { StoreApi } from 'zustand';
 import { readCanvasBackground, readFontStacks, readPalette, readPaper } from '@/canvas-model/drawing-palette';
 import type { DiagramState } from '@/state/diagram';
 import { useProject } from '@/state/project';
+import { embedSvgFonts } from '@/svg-fonts';
 
 type DiagramSource = Pick<StoreApi<DiagramState>, 'getState'>;
 
 const PNG_SCALE = 2;
+
+/*
+ * What a browser gets to read the fonts a picture carries. It loads the first with the picture, and the subset of a
+ * letter outside it, such as a Polish or a Cyrillic one, only once that letter was drawn, with no event to wait for.
+ */
+const FONTS_MS = 100;
 
 /*
  * Everything a picture of a diagram depends on, named: the graph and its layout, the element whose theme the colors are
@@ -48,7 +55,10 @@ export function diagramPng(store: DiagramSource): Promise<Blob | null> {
 
 export async function paintDiagramPng(picture: DiagramPicture): Promise<Blob | null> {
     const scale = picture.scale ?? PNG_SCALE;
-    const url = URL.createObjectURL(new Blob([paintDiagramSvg(picture)], { type: 'image/svg+xml' }));
+    // An `<img>` reaches no font of the page, so the picture brings its own.
+    const named = paintDiagramSvg(picture);
+    const svg = await embedSvgFonts(named);
+    const url = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml' }));
     try {
         const image = new Image();
         image.src = url;
@@ -64,6 +74,11 @@ export async function paintDiagramPng(picture: DiagramPicture): Promise<Blob | n
             return null;
         }
         ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
+        if (svg !== named) {
+            await new Promise((resolve) => setTimeout(resolve, FONTS_MS));
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
+        }
         return await new Promise((resolve) => canvas.toBlob((blob) => resolve(blob), 'image/png'));
     } finally {
         URL.revokeObjectURL(url);
