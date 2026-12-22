@@ -14,6 +14,23 @@ import i18next from 'i18next';
 import type { ClientKey } from '@/endpoint/client-key';
 import { closeQuietly, withAccess, type SignalingOpener } from './signaling';
 
+/*
+ * How long a socket nobody uses stays open. Longer than the pause between two attempts at a machine that is
+ * away (at most 10 s, and a second for its doors), so retrying it does not announce the key every time: the
+ * broker allows ten announcements at once and one per 6 s after that, for all machines of this client together.
+ */
+export const BROKER_IDLE_MS = 15_000;
+
+/* How long a socket that sat idle has to answer. The network may have changed under it without a close. */
+export const BROKER_REUSE_ANSWER_MS = 3_000;
+
+type After = (ms: number, run: () => void) => () => void;
+
+function systemAfter(ms: number, run: () => void): () => void {
+    const timer = setTimeout(run, ms);
+    return () => clearTimeout(timer);
+}
+
 interface Member {
     ready(iceServers: IceServer[]): void;
     relayed(frame: BrokerRelayed): void;
@@ -28,6 +45,14 @@ interface Shared {
     /* What the broker handed out for this key, once it answered `ice`; null while the question is out. */
     ice: { servers: IceServer[]; expiresAt: number | null } | null;
     iceRequestId: string | null;
+    /* False once the broker refused to hand out servers, since the next attempt has to ask again. */
+    reusable: boolean;
+    /* Until when the socket waits for another attempt; null while one is on it. */
+    idleUntil: number | null;
+    /* True from the moment an idle socket is used again until the broker says something on it. */
+    unproven: boolean;
+    cancelTimer: (() => void) | null;
+    lose(reason: string): void;
 }
 
 interface BrokerMembership {
@@ -43,19 +68,21 @@ function secondsOf(ms: number): number {
  * One socket per broker for every attempt this page makes at once. The broker lets a key hold one
  * socket and replaces the older one when it announces again, and this client signs in with one key
  * for every machine, so two machines coming up together would otherwise knock each other off. The
- * socket closes when the last attempt leaves it, which is the moment its channel is in.
+ * socket closes `BROKER_IDLE_MS` after the last attempt left it.
  */
 export class BrokerSockets {
     private readonly open = new Map<string, Shared>();
     private readonly createSocket: (url: string) => WebSocket;
+    private readonly after: After;
 
-    constructor(createSocket: (url: string) => WebSocket = (url) => new WebSocket(url)) {
+    constructor(createSocket: (url: string) => WebSocket = (url) => new WebSocket(url), after: After = systemAfter) {
         this.createSocket = createSocket;
+        this.after = after;
     }
 
     join(url: string, key: ClientKey, member: Member): BrokerMembership {
         const id = `${url} ${key.publicKey}`;
-        const joined = this.open.get(id) ?? this.connect(id, url, key);
+        const joined = this.reuse(id) ?? this.connect(id, url, key);
         if (joined) {
             joined.members.add(member);
             if (joined.peer.isReady) {
@@ -65,20 +92,65 @@ export class BrokerSockets {
                 } else if (joined.iceRequestId === null) {
                     // Credentials that lapsed while the socket stayed open are asked for again; the member waits for the answer.
                     joined.iceRequestId = joined.peer.ice();
+                    this.awaitAnswer(url, joined);
                 }
             }
         } else {
             queueMicrotask(() => member.lost(i18next.t('machines:broker.badUrl', { url })));
         }
         return {
-            relay: (to, envelope) => joined?.peer.relay(to, envelope) ?? Promise.resolve(null),
+            relay: (to, envelope) => {
+                if (!joined) {
+                    return Promise.resolve(null);
+                }
+                this.awaitAnswer(url, joined);
+                return joined.peer.relay(to, envelope);
+            },
             leave: () => {
                 if (!joined || !joined.members.delete(member) || joined.members.size > 0) {
                     return;
                 }
-                this.drop(id, joined);
+                this.rest(id, joined);
             }
         };
+    }
+
+    /* The open socket, unless it idled past its time: a laptop that slept stops the timer, not the clock. */
+    private reuse(id: string): Shared | null {
+        const shared = this.open.get(id);
+        if (!shared) {
+            return null;
+        }
+        if (shared.idleUntil === null) {
+            return shared;
+        }
+        if (shared.idleUntil <= Date.now()) {
+            this.drop(id, shared);
+            return null;
+        }
+        shared.cancelTimer?.();
+        shared.cancelTimer = null;
+        shared.idleUntil = null;
+        shared.unproven = true;
+        return shared;
+    }
+
+    private rest(id: string, shared: Shared): void {
+        if (this.open.get(id) !== shared) {
+            return;
+        }
+        if (!shared.peer.isReady || shared.ice === null || !shared.reusable || shared.unproven) {
+            this.drop(id, shared);
+            return;
+        }
+        shared.idleUntil = Date.now() + BROKER_IDLE_MS;
+        shared.cancelTimer = this.after(BROKER_IDLE_MS, () => this.drop(id, shared));
+    }
+
+    private awaitAnswer(url: string, shared: Shared): void {
+        if (shared.unproven && shared.cancelTimer === null) {
+            shared.cancelTimer = this.after(BROKER_REUSE_ANSWER_MS, () => shared.lose(i18next.t('machines:broker.unreachable', { host: brokerHostOf(url) })));
+        }
     }
 
     private connect(id: string, url: string, key: ClientKey): Shared | null {
@@ -119,6 +191,7 @@ export class BrokerSockets {
                 },
                 ice: (frame) => {
                     if (frame.id === shared.iceRequestId) {
+                        shared.reusable = true;
                         settleIce(frame.servers, frame.expiresAt);
                     }
                 },
@@ -130,11 +203,13 @@ export class BrokerSockets {
                 refused: (frame) => {
                     if (frame.id !== undefined && frame.id === shared.iceRequestId) {
                         // A broker that could not hand out servers still signals; the attempt goes on with STUN alone.
+                        shared.reusable = false;
                         settleIce([], null);
                         return;
                     }
                     if (frame.type === 'error' && frame.code === 'bad-frame' && frame.id === undefined && shared.iceRequestId !== null) {
                         // A broker from before `ice` refuses the frame without its id and keeps the socket.
+                        shared.reusable = false;
                         settleIce([], null);
                         return;
                     }
@@ -154,10 +229,28 @@ export class BrokerSockets {
                 failed: (reason) => lose(reason)
             }
         });
-        const shared: Shared = { socket, peer, members, ice: null, iceRequestId: null };
+        const shared: Shared = {
+            socket,
+            peer,
+            members,
+            ice: null,
+            iceRequestId: null,
+            reusable: true,
+            idleUntil: null,
+            unproven: false,
+            cancelTimer: null,
+            lose
+        };
         this.open.set(id, shared);
         socket.onopen = () => peer.start();
-        socket.onmessage = (message) => void peer.receive(String(message.data));
+        socket.onmessage = (message) => {
+            if (shared.unproven) {
+                shared.unproven = false;
+                shared.cancelTimer?.();
+                shared.cancelTimer = null;
+            }
+            void peer.receive(String(message.data));
+        };
         socket.onclose = () => lose(i18next.t('machines:broker.unreachable', { host }));
         socket.onerror = () => {};
         return shared;
@@ -167,6 +260,8 @@ export class BrokerSockets {
         if (this.open.get(id) === shared) {
             this.open.delete(id);
         }
+        shared.cancelTimer?.();
+        shared.cancelTimer = null;
         closeQuietly(shared.socket);
     }
 }

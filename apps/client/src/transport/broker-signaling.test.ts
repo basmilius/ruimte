@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, setSystemTime, test } from 'bu
 import { BrokerPeerFrameSchema, brokerHelloMessage, signalMessage, type BrokerPeerFrame, type SignalAccess, type SignalEnvelope } from '@ruimte/pulsar';
 import type { ClientKey } from '@/endpoint/client-key';
 import { FakeSocket, newKey, verifies } from '../../testing/fake-socket';
-import { BrokerSockets, brokerSignaling } from './broker-signaling';
+import { BROKER_IDLE_MS, BROKER_REUSE_ANSWER_MS, BrokerSockets, brokerSignaling } from './broker-signaling';
 import type { Signal, SignalingEvents } from './signaling';
 
 const BROKER_URL = 'wss://broker.example.com';
@@ -17,11 +17,24 @@ function setup(access?: (key: ClientKey) => Promise<SignalAccess>) {
     const client = newKey();
     const machine = newKey();
     const sockets: FakeSocket<BrokerPeerFrame>[] = [];
+    const timers = new Set<{ ms: number; run: () => void }>();
+    const after = (ms: number, run: () => void) => {
+        const timer = { ms, run };
+        timers.add(timer);
+        return () => void timers.delete(timer);
+    };
+    /* Runs the timers that were set for this long. */
+    const pass = (ms: number): void => {
+        for (const timer of [...timers].filter((each) => each.ms === ms)) {
+            timers.delete(timer);
+            timer.run();
+        }
+    };
     const brokers = new BrokerSockets(() => {
         const socket = new FakeSocket((frame) => BrokerPeerFrameSchema.parse(JSON.parse(frame)));
         sockets.push(socket);
         return socket as unknown as WebSocket;
-    });
+    }, after);
     const key: ClientKey = { publicKey: client.publicKey, sign: async (message) => client.sign(message) };
     const open = brokerSignaling({
         brokerUrl: BROKER_URL,
@@ -64,7 +77,7 @@ function setup(access?: (key: ClientKey) => Promise<SignalAccess>) {
         envelope,
         signature: signer.sign(signalMessage(machine.publicKey, client.publicKey, envelope))
     });
-    return { client, machine, sockets, attempt, announce, answerFrom };
+    return { client, machine, sockets, attempt, announce, answerFrom, pass };
 }
 
 describe('brokerSignaling', () => {
@@ -72,7 +85,7 @@ describe('brokerSignaling', () => {
     afterEach(() => setSystemTime());
 
     test('announces the client key, signs the offer for the machine, and passes on an answer the machine signed', async () => {
-        const { client, machine, attempt, announce, answerFrom } = setup();
+        const { client, machine, attempt, announce, answerFrom, pass } = setup();
         const { signaling, log } = attempt('attempt-0001');
         const socket = await announce();
         expect(socket.sent[0]).toEqual({ type: 'hello', role: 'client', publicKey: client.publicKey });
@@ -95,6 +108,7 @@ describe('brokerSignaling', () => {
         expect(log.failures).toEqual([]);
 
         signaling.close();
+        pass(BROKER_IDLE_MS);
         expect(socket.closed).toBe(true);
     });
 
@@ -106,7 +120,6 @@ describe('brokerSignaling', () => {
         await settle();
         expect(log.signals).toEqual([]);
         expect(log.failures).toEqual(['A connection request claims to come from the machine but cannot be verified']);
-        expect(socket.closed).toBe(true);
     });
 
     test('a machine that is not on the broker is said in so many words', async () => {
@@ -167,10 +180,13 @@ describe('brokerSignaling', () => {
         expect(two.log.iceServers).toEqual([[]]);
         expect(two.log.failures).toEqual([]);
         expect(oldSocket.closed).toBe(false);
+        // The next attempt asks for servers again, on a socket of its own.
+        two.signaling.close();
+        expect(oldSocket.closed).toBe(true);
     });
 
-    test('two attempts share one broker socket, which closes when the last one leaves', async () => {
-        const { sockets, attempt, announce } = setup();
+    test('two attempts share one broker socket, which closes once it sat idle after the last one left', async () => {
+        const { sockets, attempt, announce, pass } = setup();
         const first = attempt('attempt-0001');
         const second = attempt('attempt-0002');
         const socket = await announce();
@@ -179,7 +195,63 @@ describe('brokerSignaling', () => {
         first.signaling.close();
         expect(socket.closed).toBe(false);
         second.signaling.close();
+        expect(socket.closed).toBe(false);
+        pass(BROKER_IDLE_MS);
         expect(socket.closed).toBe(true);
+    });
+
+    test('retries of a machine that is away announce the key once', async () => {
+        const { sockets, attempt, announce, pass } = setup();
+        for (let i = 0; i < 12; i++) {
+            const { signaling, log } = attempt(`attempt-${i}`);
+            const socket = i === 0 ? await announce() : sockets[0]!;
+            await settle();
+            expect(log.ready).toBe(1);
+            signaling.send({ kind: 'offer', sdp: 'v=0' });
+            await settle();
+            const relay = socket.sent.at(-1) as Extract<BrokerPeerFrame, { type: 'relay' }>;
+            socket.deliver({ type: 'error', code: 'not-connected', message: 'Nobody with that key is connected', id: relay.id });
+            await settle();
+            expect(log.failures).toHaveLength(1);
+            // The broker answered, so nothing waits for it any more.
+            pass(BROKER_REUSE_ANSWER_MS);
+            expect(socket.closed).toBe(false);
+        }
+        expect(sockets).toHaveLength(1);
+        expect(sockets[0]!.sent.filter((frame) => frame.type === 'hello' || frame.type === 'ice')).toHaveLength(2);
+    });
+
+    test('an idle socket that went dead costs an attempt a few seconds, and the next one opens another', async () => {
+        const { sockets, attempt, announce, pass } = setup();
+        const first = attempt('attempt-0001');
+        const socket = await announce();
+        first.signaling.close();
+
+        const second = attempt('attempt-0002');
+        await settle();
+        second.signaling.send({ kind: 'offer', sdp: 'v=0' });
+        await settle();
+        expect(second.log.failures).toEqual([]);
+        pass(BROKER_REUSE_ANSWER_MS);
+        expect(second.log.failures).toEqual(['Could not reach the connection service at broker.example.com']);
+        expect(socket.closed).toBe(true);
+
+        attempt('attempt-0003');
+        await settle();
+        expect(sockets).toHaveLength(2);
+    });
+
+    test('a socket whose idle time passed while the timers stood still is not used again', async () => {
+        const { sockets, attempt, announce } = setup();
+        const first = attempt('attempt-0001');
+        const socket = await announce();
+        first.signaling.close();
+        setSystemTime(NOW + BROKER_IDLE_MS);
+
+        attempt('attempt-0002');
+        await settle();
+        expect(socket.closed).toBe(true);
+        expect(sockets).toHaveLength(2);
     });
 
     test('a broker socket that drops fails every attempt on it, and a replaced one says the broker refused', async () => {
