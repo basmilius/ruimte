@@ -914,6 +914,11 @@ async function scripted(project: TestProject, call: string, args: unknown[], sig
         return undefined;
     }
 
+    // A test host gives the windows as the value `useUsageLimits` reads too.
+    if (call === 'usage.limits' && typeof answer !== 'function') {
+        return { value: wire(answer) };
+    }
+
     // The signal crosses as it is, which JSON would drop.
     const handed = call === 'agents.run' ? [args[0], { ...wire<object>(args[1] ?? {}), signal }] : wire<unknown[]>(args);
     let given: unknown;

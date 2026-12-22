@@ -488,6 +488,7 @@ public enum WireEvent: String, CaseIterable, Sendable {
     case `extensionChanged` = "extension.changed"
     case `extensionMachineChanged` = "extension.machineChanged"
     case `extensionMessage` = "extension.message"
+    case `extensionNotification` = "extension.notification"
     case `extensionProjectEvent` = "extension.projectEvent"
     case `extensionStorageChanged` = "extension.storageChanged"
     case `fsChanged` = "fs.changed"

@@ -147,6 +147,15 @@ export class ProcessMonitor {
         };
     }
 
+    /* What runs now, for whoever asks once and follows nothing. Reads the table at most as often as an open panel does. */
+    reading(): ProcessesSampleEvent | null {
+        if (this.latest === null || Date.now() - this.latest.at >= FINE_INTERVAL_MS) {
+            this.sampleNow(false);
+        }
+
+        return this.latest === null ? null : this.sampleFor(this.latest, 'ruimte', 'cpu', null, null, false);
+    }
+
     unfollow(clientId: string): void {
         if (!this.followers.delete(clientId) || this.followers.size > 0) {
             return;

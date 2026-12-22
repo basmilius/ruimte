@@ -21,8 +21,11 @@ import type {
     ProjectLanguage,
     ProjectLaunches,
     ProjectPlans,
+    ProjectProcesses,
+    ProjectProviders,
     ProjectRoutines,
     ProjectTerminals,
+    ProjectUsage,
     ProjectViews,
     ProjectWorktrees,
     Result,
@@ -830,6 +833,9 @@ export const git: ProjectGit;
 export const worktrees: ProjectWorktrees;
 export const chats: ProjectChats;
 export const plans: ProjectPlans;
+export const processes: ProjectProcesses;
+export const usage: ProjectUsage;
+export const providers: ProjectProviders;
 export const launches: ProjectLaunches;
 export const routines: ProjectRoutines;
 export const artifacts: ProjectArtifacts;

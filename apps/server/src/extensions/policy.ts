@@ -127,8 +127,11 @@ export function problemSourceRefusal(manifest: ProvidingManifest, source: string
 
 // A loop of an extension and a chat costs the person's plan, so a chat stops listening well before that hurts.
 export const MAX_SENDS_PER_HOUR = 20;
+// A person who is told more often than this turns the extension off.
+export const MAX_NOTIFICATIONS_PER_HOUR = 10;
 const HOUR_MS = 3_600_000;
 
+/* What an extension sent this hour. The daemon counts, so an extension whose process starts again is no further. */
 export class SendLimit {
     private readonly sends = new Map<string, number[]>();
     private readonly now: () => number;
@@ -137,21 +140,28 @@ export class SendLimit {
         this.now = now;
     }
 
-    /* Counts a send, or refuses one past the limit without counting it. */
+    /* Counts a message to a chat, or refuses one past the limit without counting it. */
     take(id: string, chatId: string): Refusal | null {
+        return this.counted(`${id}:${chatId}`, MAX_SENDS_PER_HOUR)
+            ? null
+            : { code: 'limit', message: `${id} sent ${chatId} ${MAX_SENDS_PER_HOUR} messages this hour and has to wait` };
+    }
+
+    /* Counts a notification to the person, whichever project it is about. */
+    takeNotification(id: string): Refusal | null {
+        return this.counted(id, MAX_NOTIFICATIONS_PER_HOUR)
+            ? null
+            : { code: 'limit', message: `${id} sent ${MAX_NOTIFICATIONS_PER_HOUR} notifications this hour and has to wait` };
+    }
+
+    private counted(key: string, max: number): boolean {
         const now = this.now();
-        const key = `${id}:${chatId}`;
         const recent = (this.sends.get(key) ?? []).filter((at) => now - at < HOUR_MS);
+        const fits = recent.length < max;
 
-        if (recent.length >= MAX_SENDS_PER_HOUR) {
-            this.sends.set(key, recent);
+        this.sends.set(key, fits ? [...recent, now] : recent);
 
-            return { code: 'limit', message: `${id} sent ${chatId} ${MAX_SENDS_PER_HOUR} messages this hour and has to wait` };
-        }
-
-        this.sends.set(key, [...recent, now]);
-
-        return null;
+        return fits;
     }
 }
 

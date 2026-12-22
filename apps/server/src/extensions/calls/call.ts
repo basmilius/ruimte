@@ -1,5 +1,19 @@
 import type { ActionInput, ActionName, ActionOutput } from '@ruimte/actions';
-import type { ChatCheckpointDiff, ChatSearchResult, ContextSource, ExtensionManifest, Plan, ProjectContent, RuntimeMode } from '@ruimte/contracts';
+import type {
+    ChatCheckpointDiff,
+    ChatSearchResult,
+    ContextSource,
+    ExtensionManifest,
+    ExtensionNotificationEvent,
+    Plan,
+    ProcessAlert,
+    ProcessesSampleEvent,
+    ProjectContent,
+    ProviderInfo,
+    RuntimeMode,
+    UsageLimitsSnapshot,
+    UsageSummaryResult
+} from '@ruimte/contracts';
 import type {
     ExtensionActionCall,
     ExtensionProjectCall,
@@ -73,6 +87,21 @@ export interface ExtensionDatabasePort {
     query(projectId: string, connection: string, sql: string): Promise<{ columns: string[]; rows: Project.DatabaseValue[][]; hasMore: boolean }>;
 }
 
+export interface ExtensionProcessesPort {
+    /* The process table as it is now, or null on a machine that cannot read one. */
+    reading(): ProcessesSampleEvent | null;
+    alerts(): ProcessAlert[];
+}
+
+/* What the CLIs of the machine used and which ones it has. */
+export interface ExtensionUsagePort {
+    /* The day it is on this machine, as `YYYY-MM-DD`. */
+    today(): string;
+    summary(from: string, to: string): Promise<UsageSummaryResult>;
+    limits(): UsageLimitsSnapshot;
+    providers(): Promise<ProviderInfo[]>;
+}
+
 export interface ExtensionProjectsPort {
     /* The folder of a project this machine knows, or null. */
     folderOf(projectId: string): string | null;
@@ -101,6 +130,8 @@ export interface ProjectCallMachine {
     terminals(): ExtensionTerminalPort;
     problems(): ExtensionProblemsPort;
     databases(): ExtensionDatabasePort;
+    processes(): ExtensionProcessesPort;
+    usage(): ExtensionUsagePort;
     drawings(): Pick<DrawingStore, 'read' | 'edit'>;
     diagrams(): Pick<DiagramStore, 'read' | 'write'>;
 }
@@ -120,6 +151,8 @@ export interface ServerCaller {
     fileChanged(watch: number, paths: string[] | null): void;
     /* What a CLI wrote in a run of `agents.stream`, by the number the run was asked under. */
     agentPiece(run: number, text: string): void;
+    /* Shows a notification in every client of the machine, under the name of the extension. */
+    notify(notification: Omit<ExtensionNotificationEvent, 'id' | 'name'>): void;
     /* The title a problem source gave itself, or undefined for one its module never defined. */
     problemSource(id: string): string | undefined;
 }
@@ -135,13 +168,17 @@ export interface ProjectCallContext {
     readonly machine: ProjectCallMachine;
     /* Counts a message to a chat from `server/`, or throws once the chat had enough of them this hour. */
     countSend(chatId: string): void;
+    /* Counts a notification, or throws once the extension sent enough of them this hour. */
+    countNotification(): void;
     /* The messages this extension sent since the machine started, by the turn each starts. */
     readonly sent: { add(chatId: string, turnId: string): void; has(chatId: string, turnId: string): boolean };
 }
 
 type ServerOnlyFunction<Name extends ExtensionServerProjectCall> = Name extends `problems.${infer Call extends keyof ServerProjectApi['problems']}`
     ? ServerProjectApi['problems'][Call]
-    : never;
+    : Name extends 'notifications.send'
+      ? ServerProjectApi['notifications']['send']
+      : never;
 type CallFunction<Name extends ExtensionServerProjectCall> = Name extends ExtensionProjectCall ? ExtensionProjectFunction<Name> : ServerOnlyFunction<Name>;
 type ValueOf<Answer> = Answer extends Promise<Project.Result<infer Value>> ? Value : never;
 

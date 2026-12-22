@@ -93,6 +93,7 @@ export class ExtensionProjectCalls {
             machine,
             // A loop of an extension and a chat runs in `server/`; what a client sends a person sees happen.
             countSend: (chatId: string) => refuse(server === null ? null : this.sends.take(id, chatId)),
+            countNotification: () => refuse(this.sends.takeNotification(id)),
             sent: this.sent.of(id)
         };
 

@@ -207,9 +207,15 @@ const INPUTS: Readonly<Record<Exclude<ExtensionServerProjectCall, ExtensionActio
     'terminals.open': z.tuple([z.object({ near: place.near, profile: provided.optional(), title: name.optional(), cwd: path.optional() }).optional()]),
     'terminals.write': z.tuple([RefSchema, z.string().min(1).max(EXTENSION_TERMINAL_TEXT_MAX)]),
     'terminals.stop': z.tuple([RefSchema]),
+    'processes.list': z.tuple([z.object({ limit: z.number().int().min(1).max(20).optional() }).optional()]),
+    'processes.alerts': z.tuple([]),
+    'usage.summary': z.tuple([z.object({ from: z.iso.date().optional(), to: z.iso.date().optional() }).optional()]),
+    'usage.limits': z.tuple([]),
+    'providers.list': z.tuple([]),
     'database.connections': z.tuple([]),
     'database.query': z.tuple([RefSchema, z.string().min(1)]),
     'context.read': z.tuple([z.object({ nodes: z.array(RefSchema).max(100).optional(), view: RefSchema.optional() })]),
+    'notifications.send': z.tuple([z.object({ title: z.string().trim().min(1).max(100), body: z.string().trim().min(1).max(300), opens: RefSchema })]),
     // Without a bound: a linter that finds too much made no mistake in its call, so the machine answers `limit`.
     'problems.report': z.tuple([provided, z.array(ExtensionFileProblemsSchema.extend({ problems: z.array(ExtensionProblemSchema) }))]),
     'problems.clear': z.tuple([provided])

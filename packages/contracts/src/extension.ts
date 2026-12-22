@@ -224,6 +224,22 @@ export const ExtensionStorageSetPayloadSchema = z.object({ id: ExtensionIdSchema
 /* A key a client, another window or the extension's `server/` wrote, to every client, so a surface that reads it never keeps an older value. */
 export const ExtensionStorageChangedEventSchema = z.object({ id: ExtensionIdSchema, key: z.string().min(1).max(256), value: z.unknown().optional() });
 
+/*
+ * What an extension's `server/` tells the person, to every client of the machine. `name` is the extension's own from its
+ * manifest, which a client shows beside the title, so a notification never passes for one of Ruimte.
+ */
+export const ExtensionNotificationEventSchema = z.object({
+    id: ExtensionIdSchema,
+    name: z.string(),
+    projectId: z.string().min(1),
+    viewId: z.string().min(1),
+    // Absent for one that opens the view itself.
+    nodeId: z.string().min(1).optional(),
+    title: z.string(),
+    body: z.string()
+});
+export type ExtensionNotificationEvent = z.infer<typeof ExtensionNotificationEventSchema>;
+
 // The extension a client asks for, whose permission the machine checks as the client does. A client of 0.32.0-beta.13 names none.
 const AskingExtensionSchema = ExtensionIdSchema.optional();
 
@@ -565,6 +581,7 @@ export const EXTENSION_EVENT_SCHEMAS = {
     'extension.changed': EmptySchema,
     'extension.message': ExtensionMessageEventSchema,
     'extension.agentChunk': ExtensionAgentChunkEventSchema,
+    'extension.notification': ExtensionNotificationEventSchema,
     'extension.storageChanged': ExtensionStorageChangedEventSchema,
     'extension.projectEvent': ExtensionProjectEventEventSchema
 } as const;

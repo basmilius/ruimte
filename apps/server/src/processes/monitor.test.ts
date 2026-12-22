@@ -1,4 +1,4 @@
-import { describe, expect, test } from 'bun:test';
+import { afterEach, describe, expect, setSystemTime, test } from 'bun:test';
 import { FINE_POINTS } from '@ruimte/contracts';
 import type { SessionEvent } from '../wire.ts';
 import { COARSE_INTERVAL_MS, ProcessMonitor } from './monitor.ts';
@@ -151,6 +151,29 @@ describe('the tempo and the series', () => {
 
     test('a platform without a sampler says so', () => {
         expect(monitorWith(null).follow('a', { scope: 'ruimte', sort: 'cpu' }).supported).toBe(false);
+    });
+});
+
+describe('a single reading', () => {
+    afterEach(() => {
+        setSystemTime();
+    });
+
+    test('measures again once the last sample is as old as a panel lets it get, and not before', () => {
+        const sampler = new FakeSampler();
+        const monitor = monitorWith(sampler);
+        setSystemTime(sampler.at);
+        const first = monitor.reading();
+        sampler.advance(1000);
+        setSystemTime(sampler.at);
+        expect(monitor.reading()?.at).toBe(first!.at);
+        sampler.advance(1000);
+        setSystemTime(sampler.at);
+        expect(monitor.reading()?.at).toBe(first!.at + 2000);
+    });
+
+    test('is nothing on a machine that cannot measure', () => {
+        expect(monitorWith(null).reading()).toBeNull();
     });
 });
 

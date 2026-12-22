@@ -12,7 +12,7 @@ import { useSettings } from '@/state/settings';
 import { useSnoozes } from '@/state/snooze';
 import type { Transport } from '@/transport-api/transport';
 import { chatInfoOf } from '../../testing/chat-info';
-import { notifyRequested, startAgentNotifications } from './notifications';
+import { notifyFromExtension, notifyRequested, startAgentNotifications } from './notifications';
 import { setSoundPorts } from './sounds';
 
 beforeEach(() => {
@@ -613,6 +613,36 @@ test('an alert someone asked for sounds in the pack of its own project', async (
         expect(claimed).toEqual([`ruimte-requested-${endpointId}-node-It is live.`]);
     } finally {
         restoreSound();
+        stage.stop();
+    }
+});
+
+test('a notification of an extension wears its name, and stays away in quiet hours or while alerts are off', async () => {
+    const stage = soundStage([{ kind: 'terminal', id: 'build' }]);
+    const before = useSettings.getState();
+    const notice = { id: 'acme.builds', name: 'Builds', projectId: 'atlas', viewId: 'view', nodeId: 'node', title: 'Ruimte needs an update', body: 'Now.' };
+    const at = new Date(2026, 11, 22, 12, 0).getTime();
+    const tell = async (body: string): Promise<void> => {
+        notifyFromExtension(currentEndpointId(), { ...notice, body }, at);
+        await settled();
+    };
+
+    try {
+        useSettings.setState({ notifyEvents: EVERY_EVENT, quietHoursOn: false });
+        await tell('Shown.');
+        useSettings.setState({ quietHoursOn: true, quietHoursDays: [1, 2, 3, 4, 5, 6, 7], quietHoursStart: '11:00', quietHoursEnd: '13:00' });
+        await tell('Quiet.');
+        useSettings.setState({ quietHoursOn: false, notifyEvents: { ...EVERY_EVENT, alert: false } });
+        await tell('Off.');
+
+        expect(stage.shown).toEqual([{ title: 'Builds: Ruimte needs an update', options: { body: 'Shown.', silent: true } }]);
+    } finally {
+        useSettings.setState({
+            quietHoursOn: before.quietHoursOn,
+            quietHoursDays: before.quietHoursDays,
+            quietHoursStart: before.quietHoursStart,
+            quietHoursEnd: before.quietHoursEnd
+        });
         stage.stop();
     }
 });

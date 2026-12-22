@@ -4,7 +4,7 @@ import { createTestHost, createTestServer, refusal, type TestNode } from '@ruimt
 import * as ui from '@ruimte/extension/ui';
 import { createElement, useState } from 'react';
 import { clientContract, clientProjectWorld, NAME, SEED, type DefinedKind, type OpenClientWorld, type SeedAgent, type WorldSeed } from '../contract/client';
-import { answersOf, chatAnswers, HOLDS, projectContract, repositoryAnswers } from '../contract/project';
+import { answersOf, chatAnswers, HOLDS, machineAnswers, projectContract, repositoryAnswers } from '../contract/project';
 import type { ContractServer } from '../server';
 
 async function* streamOf(pieces: string[], end: WorldSeed['streamEnd'], signal: AbortSignal): AsyncGenerator<string> {
@@ -120,12 +120,12 @@ const openWorld: OpenClientWorld = async (permissions, seed = {}) => {
             },
             'chats.list': () => chats,
             ...chatAnswers(),
+            ...machineAnswers(),
             'chats.send': (chat, text) => {
                 sent.push({ chat: chat.id, text });
 
                 return HOLDS.sent;
             },
-            ...(seed.limits === undefined ? {} : { 'usage.limits': seed.limits }),
             ...(seed.person === undefined
                 ? {}
                 : { confirm: true, prompt: seed.person.prompt, pick: seed.person.pick, overlays: { probe: () => seed.person?.overlay ?? null } }),
@@ -133,6 +133,8 @@ const openWorld: OpenClientWorld = async (permissions, seed = {}) => {
             ...(seed.server === undefined ? {} : { server: seed.server }),
             ...answersOf(seed.actions ?? {}),
             ...repositoryAnswers(seed.changed),
+            // A value rather than a function, so it comes after what the answers of the project say of it.
+            'usage.limits': seed.limits ?? HOLDS.limits,
             'database.connections': () => HOLDS.connections,
             'database.query': () => HOLDS.rows,
             ...(seed.dialogs === undefined ? {} : { saveFile: seed.dialogs.save, pickFile: seed.dialogs.pick }),

@@ -99611,6 +99611,45 @@
       "name"
     ]
   },
+  "event.extension.notification": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string",
+        "pattern": "^[a-z0-9][a-z0-9-]*\\.[a-z0-9][a-z0-9-]*$"
+      },
+      "name": {
+        "type": "string"
+      },
+      "projectId": {
+        "type": "string",
+        "minLength": 1
+      },
+      "viewId": {
+        "type": "string",
+        "minLength": 1
+      },
+      "nodeId": {
+        "type": "string",
+        "minLength": 1
+      },
+      "title": {
+        "type": "string"
+      },
+      "body": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "id",
+      "name",
+      "projectId",
+      "viewId",
+      "title",
+      "body"
+    ]
+  },
   "event.extension.projectEvent": {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "type": "object",

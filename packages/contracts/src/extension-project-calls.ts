@@ -109,6 +109,12 @@ export const EXTENSION_PROJECT_CALLS: Readonly<Record<ExtensionProjectCall, stri
     'terminals.open': 'terminals.control',
     'terminals.write': 'terminals.control',
     'terminals.stop': 'terminals.control',
+    'processes.list': 'processes.read',
+    'processes.alerts': 'processes.read',
+    'usage.summary': 'usage.read',
+    'usage.limits': 'usage.read',
+    // The names of the CLIs and their models, as `useProviders` gives a client.
+    'providers.list': null,
     'browser.inspect': 'browser.read',
     'browser.navigate': 'browser.control',
     'browser.back': 'browser.control',
@@ -154,6 +160,7 @@ export const EXTENSION_PROJECT_CALL_NAMES = Object.keys(EXTENSION_PROJECT_CALLS)
 export const EXTENSION_SERVER_PROJECT_CALLS = {
     // A client has it too, through a request of its own.
     'agents.stream': 'agents.run',
+    'notifications.send': 'notifications.send',
     'problems.report': 'problemSources.provide',
     'problems.clear': 'problemSources.provide'
 } as const;

@@ -5,9 +5,6 @@ import { ACTION_DEFINITIONS, ACTION_NAMES } from './catalog.ts';
 import { EXTENSION_WEIGHING } from './extension-weighing.ts';
 import { isPersonOnlyAction } from './person-only.ts';
 
-// How many actions still wait for their call. A package that opens one lowers it; at zero the state itself goes.
-const PLANNED = 4;
-
 const ENTRIES = Object.entries(EXTENSION_WEIGHING);
 
 /* The permission of a call or hook on every side that has it, null for none; empty for one the API does not have. */
@@ -58,12 +55,5 @@ describe('what an extension gets of each action', () => {
 
     test('says in one sentence why an action stays closed', () => {
         expect(ENTRIES.filter(([, entry]) => entry.state === 'closed' && !/^[A-Z`].{20,}\.$/.test(entry.why))).toEqual([]);
-    });
-
-    test('counts what waits for a call that is not built yet', () => {
-        const waiting = ENTRIES.flatMap(([name, entry]) => (entry.state === 'planned' ? [`${name}: ${entry.call}`] : []));
-
-        expect(ENTRIES.filter(([, entry]) => entry.state === 'planned' && permissionsOf(entry.call).length > 0)).toEqual([]);
-        expect({ left: waiting.length, waiting }).toEqual({ left: PLANNED, waiting: expect.any(Array) });
     });
 });

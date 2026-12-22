@@ -66,6 +66,33 @@ export function notifyRequested(endpointId: string, alert: EventMap['push.notifi
         .catch((e: unknown) => console.warn('An alert was not announced', e));
 }
 
+/*
+ * What an extension's `server/` tells the person, always under the name of the extension. Nobody asked for it, so unlike a
+ * requested alert it stays away in quiet hours, and nothing brings it back when they end.
+ */
+export function notifyFromExtension(endpointId: string, notice: EventMap['extension.notification'], now: number): void {
+    const settings = useSettings.getState();
+    const { id, name, projectId, viewId, nodeId, title, body } = notice;
+    const seen = endpointId === currentEndpointId() && seenNodeIds().has(nodeId ?? viewId);
+
+    if (!mayNotify() || !settings.notifyEvents.alert || clientQuietState(settings, now).quiet || seen) {
+        return;
+    }
+
+    void claimAnnouncement(`ruimte-extension-${endpointId}-${id}-${nodeId ?? viewId}-${title}-${body}`)
+        .then((claimed) => {
+            if (!claimed) {
+                return;
+            }
+
+            raiseNotification(`${name}: ${title}`, { body, silent: true }, () => {
+                void openSidebarTarget({ endpointId, projectId, viewId, nodeId });
+            });
+            playEventSound('alert', { endpointId, projectId });
+        })
+        .catch((e: unknown) => console.warn('A notification of an extension was not shown', e));
+}
+
 /* The sound an event makes in the project this window shows, or null for none. */
 function soundHere(event: SoundEvent): SoundChoice | null {
     const { current, currentEndpointId: endpointId } = useProject.getState();
@@ -270,7 +297,11 @@ export function startAgentNotifications(now: () => number = Date.now): () => voi
     const offSettings = useSettings.subscribe(check);
     const offSnoozes = useSnoozes.subscribe(check);
     const offPush = watchEveryMachine((endpointId, transport) => transport.on('push.notification', (alert) => notifyRequested(endpointId, alert)));
+    const offExtensions = watchEveryMachine((endpointId, transport) =>
+        transport.on('extension.notification', (notice) => notifyFromExtension(endpointId, notice, now()))
+    );
     return () => {
+        offExtensions();
         window.removeEventListener('pointerdown', askOnce);
         offPush();
         offSessions();

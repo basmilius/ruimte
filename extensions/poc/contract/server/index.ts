@@ -463,6 +463,9 @@ const providerApi = defineServer({
 
         return answer.ok ? { ok: true, keys: Object.keys(answer), value: String(answer.value) } : answer;
     },
+    async notifies(projectId: string, title: string, opens: string) {
+        return inProject({ id: projectId }).notifications.send({ title, body: 'Look at it', opens: { id: opens } });
+    },
     async clears(projectId: string, source: string) {
         return inProject({ id: projectId }).problems.clear(source);
     },

@@ -95,6 +95,11 @@ var EXTENSION_PROJECT_CALLS = {
   "terminals.open": "terminals.control",
   "terminals.write": "terminals.control",
   "terminals.stop": "terminals.control",
+  "processes.list": "processes.read",
+  "processes.alerts": "processes.read",
+  "usage.summary": "usage.read",
+  "usage.limits": "usage.read",
+  "providers.list": null,
   "browser.inspect": "browser.read",
   "browser.navigate": "browser.control",
   "browser.back": "browser.control",
@@ -136,6 +141,7 @@ var EXTENSION_PROJECT_CALLS = {
 var EXTENSION_PROJECT_CALL_NAMES = Object.keys(EXTENSION_PROJECT_CALLS);
 var EXTENSION_SERVER_PROJECT_CALLS = {
   "agents.stream": "agents.run",
+  "notifications.send": "notifications.send",
   "problems.report": "problemSources.provide",
   "problems.clear": "problemSources.provide"
 };

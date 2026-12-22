@@ -1015,6 +1015,76 @@ export interface ProjectDatabase {
     query(connection: DatabaseConnectionRef, sql: string): Promise<Result<{ columns: string[]; rows: DatabaseValue[][]; hasMore: boolean }>>;
 }
 
+/** What runs under one terminal or chat of the project. */
+export interface NodeProcesses {
+    node: NodeRef;
+    /** Percent of one core, so above 100 for work on several. Null when nothing of it could be read yet. */
+    cpu: number | null;
+    /** Bytes. */
+    memory: number | null;
+    /** The busiest ones. */
+    processes: { pid: number; name: string; cpu: number | null; memory: number | null }[];
+    /** How many more run than `processes` holds. */
+    more: number;
+}
+
+/** What the machine warns the person of about a terminal or a chat. */
+export interface ProcessAlert {
+    node: NodeRef;
+    /**
+     * `silent`: an agent at work wrote nothing for long. `busy-after-turn`: it still computes after its turn. `memory`: a process
+     * takes much memory. `agent-gone`: the agent is no longer there. `orphan`: a process stayed behind after its terminal.
+     */
+    kind: 'silent' | 'busy-after-turn' | 'memory' | 'agent-gone' | 'orphan';
+    process: string | null;
+    /** Epoch milliseconds. */
+    since: number;
+    /** Percent of one core for `busy-after-turn`, bytes for `memory`. */
+    value: number | null;
+}
+
+/** Needs `processes.read`. No call signals a process: that is the person's. */
+export interface ProjectProcesses {
+    /**
+     * The machine as a whole and what the terminals and chats of the project run, with at most `limit` processes of each, 5 without
+     * it and 20 at most. `cpu` counts since the reading before, so it is null in the first one. The machine measures at most once in
+     * two seconds. Answers `unavailable` on a machine that cannot measure.
+     */
+    list(options?: {
+        limit?: number;
+    }): Promise<Result<{ at: number; cpu: number | null; memoryUsed: number | null; memoryTotal: number; nodes: NodeProcesses[] }>>;
+    alerts(): Promise<Result<ProcessAlert[]>>;
+}
+
+export interface UsageSummary {
+    from: string;
+    to: string;
+    tokens: number;
+    /** US dollars at list price, over the models with a known price. Null when none has one. */
+    costUsd: number | null;
+    sessions: number;
+    /** The most used first. */
+    models: { provider: string; model: string; tokens: number; costUsd: number | null }[];
+    /** The share of the project, or null when nothing was used in it. */
+    project: { tokens: number; costUsd: number } | null;
+}
+
+/** Needs `usage.read`. What the CLIs on the machine used, over every project, and never by which account. */
+export interface ProjectUsage {
+    /** From one day to another as `YYYY-MM-DD` on the clock of the machine, both included. The last seven days without them. */
+    summary(options?: { from?: string; to?: string }): Promise<Result<UsageSummary>>;
+    /** The plan windows as the CLIs last reported them. `used` runs from 0 to 1, `resetsAt` is in epoch milliseconds. */
+    limits(): Promise<Result<{ provider: string; plan: string | null; windows: { label: string; used: number; resetsAt: number | null }[] }[]>>;
+}
+
+export interface ProjectProviders {
+    /**
+     * The CLIs installed on the machine with their models: what `provider` and `model` of the other calls take. Needs no permission,
+     * since it holds names and nothing of what runs.
+     */
+    list(): Promise<Result<{ id: string; name: string; models: { id: string; name: string }[] }[]>>;
+}
+
 /** A place in a file, with lines and columns from 1. A column counts characters. */
 export interface TextPosition {
     line: number;
@@ -1412,6 +1482,9 @@ export interface ProjectApi {
     database: ProjectDatabase;
     language: ProjectLanguage;
     context: ProjectContext;
+    processes: ProjectProcesses;
+    usage: ProjectUsage;
+    providers: ProjectProviders;
 }
 
 /**

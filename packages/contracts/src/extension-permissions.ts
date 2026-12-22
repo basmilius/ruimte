@@ -91,6 +91,7 @@ export const EXTENSION_PERMISSIONS: readonly string[] = [
     'problemSources.provide',
     'machineSources.provide',
     'notificationChannels.provide',
+    'notifications.send',
     'uiSources.provide',
     'references.provide',
     'slashCommands.provide',
@@ -114,6 +115,7 @@ export const EXTENSION_PERMISSIONS: readonly string[] = [
     'agents.status',
     'agentProviders.provide',
     'tools.provide',
+    'processes.read',
     'usage.read',
     'clock'
 ];

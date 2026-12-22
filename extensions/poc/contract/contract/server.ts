@@ -83,6 +83,8 @@ export interface ServerWorld {
     projectIs(open: boolean): void;
     /* What the problem sources hold of `project` now: per source and file, the message of each problem. */
     problems(): Promise<{ source: string; path: string; messages: string[] }[]>;
+    /* The notifications that went out to the clients, each with the view or node a click opens. */
+    notified(): Promise<{ title: string; body: string; opens: string }[]>;
     /* How many runs of `agents.stream` the machine was told to stop before their CLI was done. */
     streamsStopped(): Promise<number>;
     /* Writes a text file of `project`, by its path in the folder, as a person saving it would. */
@@ -295,6 +297,32 @@ export function serverContract(open: OpenServerWorld): void {
 
             expect(await offered.tool('echo', { text: 'Hi' }, 'chat-9')).toBe(`Hi, for chat-9 in ${offered.project}`);
             await expect(hidden.tool('echo', { text: 'Hi' }, 'chat-9')).rejects.toThrow(`No tool ${ID}/echo. tool_list says what there is`);
+        });
+
+        test('sends a notification about a view or a node of the project, ten an hour whatever its process does', async () => {
+            const world = await open({ 'notifications.send': 'Tells' });
+            const refused = await open({});
+            const send = (title: string, opens: string) => world.call('notifies', world.project, title, opens);
+            const code = async (answer: ReturnType<typeof send>) => ((await answer) as { value: { error: { code: string } } }).value.error.code;
+
+            expect(await send('View', 'probe-view')).toMatchObject({ value: { ok: true } });
+            expect(await send('Node', 'chat-1')).toMatchObject({ value: { ok: true } });
+            // A refused one does not count.
+            expect(await code(send('Nowhere', 'gone'))).toBe('not-found');
+
+            for (let sent = 2; sent < 10; sent++) {
+                expect(await send(`More ${sent}`, 'chat-1')).toMatchObject({ value: { ok: true } });
+            }
+
+            await world.stopProcess();
+
+            expect(await code(send('Too many', 'chat-1'))).toBe('limit');
+            expect((await world.notified()).slice(0, 2)).toEqual([
+                { title: 'View', body: 'Look at it', opens: 'probe-view' },
+                { title: 'Node', body: 'Look at it', opens: 'chat-1' }
+            ]);
+            expect(await world.notified()).toHaveLength(10);
+            expect(await refused.call('notifies', refused.project, 'View', 'probe-view')).toEqual(denied('notifications.send'));
         });
 
         test('reads the answer of an agent in pieces, ends with why it failed, and stops the CLI once nobody reads on', async () => {

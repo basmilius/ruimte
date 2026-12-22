@@ -402,6 +402,10 @@ class TestMachine extends TestProject {
             return untilAborted(signal, (stop) => this.streamPieces(args, stop));
         }
 
+        if (call === 'notifications.send') {
+            return this.answerNotification(args);
+        }
+
         if (!known) {
             return this.answerProblems(call as ProblemCall, args);
         }
@@ -462,6 +466,29 @@ class TestMachine extends TestProject {
         }
 
         return wire(await answer(...wire<unknown[]>(args)));
+    }
+
+    /* Held as the machine holds it. What was sent is in `asked` of the test. */
+    private answerNotification(args: unknown[]): undefined {
+        const parsed = parseExtensionProjectArgs('notifications.send', args);
+
+        if (!parsed.ok) {
+            throw new TypeError(parsed.message);
+        }
+
+        const [{ opens }] = parsed.args as Parameters<PublicServer.ProjectNotifications['send']>;
+
+        if (!this.nodes.has(opens.id) && !this.views.some((view) => view.id === opens.id)) {
+            throw new Refused('not-found', `No view or node ${opens.id} in this project`);
+        }
+
+        const limited = this.sends.takeNotification(this.id);
+
+        if (limited !== null) {
+            throw new Refused(limited.code, limited.message);
+        }
+
+        return undefined;
     }
 
     private answerProblems(call: ProblemCall, args: unknown[]): unknown {

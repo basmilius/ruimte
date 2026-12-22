@@ -39,6 +39,7 @@ const DEAF = 'hears no more of an event once it stops following it';
 const LOADS = 'answers what its module awaits as it loads, and keeps what it stored then';
 const SENDS = 'sends a chat at most 20 messages an hour, each with the turn it starts';
 const NOT_ASKED = 'refuses what the manifest does not ask for, in the words of the machine';
+const NOTIFIES = 'sends a notification about a view or a node of the project, ten an hour whatever its process does';
 const STREAMS = 'reads the answer of an agent in pieces, ends with why it failed, and stops the CLI once nobody reads on';
 const CHAT = 'starts a chat a person sees with agents.start, and none without it';
 const TOOL = 'answers an agent through its tool with tools.provide, and has no tool without it';
@@ -104,6 +105,7 @@ const TOGETHER = 'lines up and frames nodes of the canvas the first one is on, i
 const VIEWS = 'makes a view of each kind, lists them, renames, copies and marks one, and refuses what a view does not take';
 const DRAWS = 'draws in a drawing on top of the rev it read, all of an edit or none';
 const DIAGRAMS = 'replaces a diagram at the rev it read, and refuses one that does not hold together';
+const RUNS_AND_USED = 'reads what runs in the project, what the CLIs of the machine used and which ones it has';
 const READS_CHATS = 'searches the chats of a project and reads what a turn changed and the plans of a chat';
 const STEERS = 'forks, sums up and configures a chat that is idle, and stops and takes back only what it started and sent itself';
 const PROJECT_EVENTS = 'hears each event the machine tells only with its permission';
@@ -125,6 +127,10 @@ function sharedScenario(call: ExtensionProjectCall): string | undefined {
 
     if (call.startsWith('git.') || call.startsWith('database.')) {
         return READS_PROJECT;
+    }
+
+    if (call.startsWith('processes.') || call.startsWith('usage.') || call === 'providers.list') {
+        return RUNS_AND_USED;
     }
 
     if (call.startsWith('views.')) {
@@ -332,6 +338,7 @@ export const EXTENSION_API_SCENARIOS: Readonly<Partial<Record<ExtensionApiRow, E
     'manifest/contribution/provides': { scenario: DEFINES },
     'server/call/agents.run': { scenario: ASKS, refusal: ASKS },
     'server/call/agents.stream': { scenario: STREAMS, refusal: STREAMS },
+    'server/call/notifications.send': { scenario: NOTIFIES, refusal: NOTIFIES },
     'server/call/agents.start': { scenario: CHAT, refusal: CHAT },
     'server/call/chats.list': { scenario: ASKS, refusal: ASKS },
     'server/call/chats.read': { scenario: ASKS, refusal: ASKS },

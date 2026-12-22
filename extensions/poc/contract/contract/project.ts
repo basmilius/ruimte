@@ -188,7 +188,12 @@ const ARGS: { readonly [Name in ExtensionProjectCall]: ArgsOf<Name> } = {
     'language.definition': ['src/total.ts', AT],
     'language.references': ['src/total.ts', AT],
     'language.symbols': ['src/total.ts'],
-    'context.read': [{ nodes: [REF] }]
+    'context.read': [{ nodes: [REF] }],
+    'processes.list': [{ limit: 1 }],
+    'processes.alerts': [],
+    'usage.summary': [{ from: '2026-12-01', to: '2026-12-02' }],
+    'usage.limits': [],
+    'providers.list': []
 };
 
 function ask(api: Project.ProjectApi, call: string, args: readonly unknown[] = ARGS[call as ExtensionProjectCall]): Promise<Project.Result<unknown>> {
@@ -384,8 +389,35 @@ export const HOLDS = {
     // `chat-1` is a fork of `chat-0`, and what is sent to it waits for the turn before it.
     sent: { turn: { id: 'turn-2' }, queued: true },
     fork: { id: 'chat-fork' },
-    summarized: { turn: { id: 'turn-3' }, original: { id: 'chat-0' } }
+    summarized: { turn: { id: 'turn-3' }, original: { id: 'chat-0' } },
+    processes: {
+        at: 1000,
+        cpu: 12.5,
+        memoryUsed: 4096,
+        memoryTotal: 8192,
+        nodes: [{ node: REF, cpu: 50, memory: 2048, processes: [{ pid: 200, name: 'claude', cpu: 40, memory: 1024 }], more: 1 }]
+    },
+    alerts: [{ node: REF, kind: 'memory', process: 'claude', since: 1000, value: 2048 }],
+    usage: {
+        from: '2026-12-01',
+        to: '2026-12-02',
+        tokens: 30,
+        costUsd: 0.5,
+        sessions: 2,
+        models: [
+            { provider: 'claude', model: 'sonnet', tokens: 20, costUsd: 0.5 },
+            { provider: 'codex', model: 'unpriced', tokens: 10, costUsd: null }
+        ],
+        project: { tokens: 20, costUsd: 0.5 }
+    },
+    limits: [{ provider: 'claude', plan: 'max', windows: [{ label: '5 hours', used: 0.25, resetsAt: 2000 }] }],
+    providers: [{ id: 'claude', name: 'Claude', models: [{ id: 'sonnet', name: 'Sonnet' }] }]
 } satisfies {
+    processes: ValueOf<'processes.list'>;
+    alerts: ValueOf<'processes.alerts'>;
+    usage: ValueOf<'usage.summary'>;
+    limits: ValueOf<'usage.limits'>;
+    providers: ValueOf<'providers.list'>;
     found: ValueOf<'chats.search'>;
     turnDiff: ValueOf<'chats.turnDiff'>;
     plan: ValueOf<'plans.read'>;
@@ -451,6 +483,17 @@ export function chatAnswers() {
         'chats.summarize': () => HOLDS.summarized,
         'plans.list': () => [summary],
         'plans.read': () => HOLDS.plan
+    } satisfies TestProjectAnswers;
+}
+
+/* What runs on the machine of `HOLDS` and what it used, as a test host takes them. */
+export function machineAnswers() {
+    return {
+        'processes.list': () => HOLDS.processes,
+        'processes.alerts': () => HOLDS.alerts,
+        'usage.summary': () => HOLDS.usage,
+        'usage.limits': () => HOLDS.limits,
+        'providers.list': () => HOLDS.providers
     } satisfies TestProjectAnswers;
 }
 
@@ -925,6 +968,16 @@ export function projectContract(open: OpenProjectWorld): void {
             expect(await api.chats.turnDiff(REF, TURN)).toEqual({ ok: true, value: HOLDS.turnDiff });
             expect(await api.plans.list(REF)).toEqual({ ok: true, value: [summary] });
             expect(await api.plans.read(REF)).toEqual({ ok: true, value: HOLDS.plan });
+        });
+
+        test('reads what runs in the project, what the CLIs of the machine used and which ones it has', async () => {
+            const { api } = await open(granted(['processes.read', 'usage.read']));
+
+            expect(await api.processes.list({ limit: 1 })).toEqual({ ok: true, value: HOLDS.processes });
+            expect(await api.processes.alerts()).toEqual({ ok: true, value: HOLDS.alerts });
+            expect(await api.usage.summary({ from: '2026-12-01', to: '2026-12-02' })).toEqual({ ok: true, value: HOLDS.usage });
+            expect(await api.usage.limits()).toEqual({ ok: true, value: HOLDS.limits });
+            expect(await api.providers.list()).toEqual({ ok: true, value: HOLDS.providers });
         });
 
         test('forks, sums up and configures a chat that is idle, and stops and takes back only what it started and sent itself', async () => {

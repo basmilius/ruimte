@@ -244,8 +244,7 @@ const PERSON_ANSWERS = Object.keys({
     print: true,
     overlays: true,
     server: true,
-    'agents.stream': true,
-    'usage.limits': true
+    'agents.stream': true
 } satisfies Record<Exclude<keyof PublicTesting.TestHostAnswers, keyof PublicTesting.TestProjectAnswers>, true>);
 
 // A watch answers with a listener of the extension, so `changeFile` drives it.

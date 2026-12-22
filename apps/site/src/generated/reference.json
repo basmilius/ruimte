@@ -537,6 +537,42 @@
                 "code": "export interface ProjectDatabase {\n    connections(): Promise<Result<{ id: string; name: string }[]>>;\n    tables(connection: DatabaseConnectionRef, options?: { schema?: string }): Promise<Result<DatabaseTables>>;\n    /** A table or a view, in `schema` or in the database the connection names. */\n    describe(connection: DatabaseConnectionRef, table: string, options?: { schema?: string }): Promise<Result<DatabaseTable>>;\n    /** One SELECT or WITH statement. */\n    query(connection: DatabaseConnectionRef, sql: string): Promise<Result<{ columns: string[]; rows: DatabaseValue[][]; hasMore: boolean }>>;\n}"
             },
             {
+                "name": "NodeProcesses",
+                "kind": "interface",
+                "doc": "What runs under one terminal or chat of the project.",
+                "code": "export interface NodeProcesses {\n    node: NodeRef;\n    /** Percent of one core, so above 100 for work on several. Null when nothing of it could be read yet. */\n    cpu: number | null;\n    /** Bytes. */\n    memory: number | null;\n    /** The busiest ones. */\n    processes: { pid: number; name: string; cpu: number | null; memory: number | null }[];\n    /** How many more run than `processes` holds. */\n    more: number;\n}"
+            },
+            {
+                "name": "ProcessAlert",
+                "kind": "interface",
+                "doc": "What the machine warns the person of about a terminal or a chat.",
+                "code": "export interface ProcessAlert {\n    node: NodeRef;\n    /**\n     * `silent`: an agent at work wrote nothing for long. `busy-after-turn`: it still computes after its turn. `memory`: a process\n     * takes much memory. `agent-gone`: the agent is no longer there. `orphan`: a process stayed behind after its terminal.\n     */\n    kind: 'silent' | 'busy-after-turn' | 'memory' | 'agent-gone' | 'orphan';\n    process: string | null;\n    /** Epoch milliseconds. */\n    since: number;\n    /** Percent of one core for `busy-after-turn`, bytes for `memory`. */\n    value: number | null;\n}"
+            },
+            {
+                "name": "ProjectProcesses",
+                "kind": "interface",
+                "doc": "Needs `processes.read`. No call signals a process: that is the person's.",
+                "code": "export interface ProjectProcesses {\n    /**\n     * The machine as a whole and what the terminals and chats of the project run, with at most `limit` processes of each, 5 without\n     * it and 20 at most. `cpu` counts since the reading before, so it is null in the first one. The machine measures at most once in\n     * two seconds. Answers `unavailable` on a machine that cannot measure.\n     */\n    list(options?: {\n        limit?: number;\n    }): Promise<Result<{ at: number; cpu: number | null; memoryUsed: number | null; memoryTotal: number; nodes: NodeProcesses[] }>>;\n    alerts(): Promise<Result<ProcessAlert[]>>;\n}"
+            },
+            {
+                "name": "UsageSummary",
+                "kind": "interface",
+                "doc": null,
+                "code": "export interface UsageSummary {\n    from: string;\n    to: string;\n    tokens: number;\n    /** US dollars at list price, over the models with a known price. Null when none has one. */\n    costUsd: number | null;\n    sessions: number;\n    /** The most used first. */\n    models: { provider: string; model: string; tokens: number; costUsd: number | null }[];\n    /** The share of the project, or null when nothing was used in it. */\n    project: { tokens: number; costUsd: number } | null;\n}"
+            },
+            {
+                "name": "ProjectUsage",
+                "kind": "interface",
+                "doc": "Needs `usage.read`. What the CLIs on the machine used, over every project, and never by which account.",
+                "code": "export interface ProjectUsage {\n    /** From one day to another as `YYYY-MM-DD` on the clock of the machine, both included. The last seven days without them. */\n    summary(options?: { from?: string; to?: string }): Promise<Result<UsageSummary>>;\n    /** The plan windows as the CLIs last reported them. `used` runs from 0 to 1, `resetsAt` is in epoch milliseconds. */\n    limits(): Promise<Result<{ provider: string; plan: string | null; windows: { label: string; used: number; resetsAt: number | null }[] }[]>>;\n}"
+            },
+            {
+                "name": "ProjectProviders",
+                "kind": "interface",
+                "doc": null,
+                "code": "export interface ProjectProviders {\n    /**\n     * The CLIs installed on the machine with their models: what `provider` and `model` of the other calls take. Needs no permission,\n     * since it holds names and nothing of what runs.\n     */\n    list(): Promise<Result<{ id: string; name: string; models: { id: string; name: string }[] }[]>>;\n}"
+            },
+            {
                 "name": "TextPosition",
                 "kind": "interface",
                 "doc": "A place in a file, with lines and columns from 1. A column counts characters.",
@@ -732,7 +768,7 @@
                 "name": "ProjectApi",
                 "kind": "interface",
                 "doc": "What an extension does in one project, the same on both sides. In `client/` each area is an export of its own for the project in front; in `server/`, `inProject(project)` answers them for that project. A call without its permission answers `permission-denied`, and in `client/` one with no project open answers `no-project`.",
-                "code": "export interface ProjectApi {\n    files: ProjectFiles;\n    git: ProjectGit;\n    worktrees: ProjectWorktrees;\n    canvas: ProjectCanvas;\n    views: ProjectViews;\n    drawings: ProjectDrawings;\n    diagrams: ProjectDiagrams;\n    chats: ProjectChats;\n    plans: ProjectPlans;\n    agents: ProjectAgents;\n    launches: ProjectLaunches;\n    routines: ProjectRoutines;\n    artifacts: ProjectArtifacts;\n    terminals: ProjectTerminals;\n    browser: ProjectBrowser;\n    devices: ProjectDevices;\n    database: ProjectDatabase;\n    language: ProjectLanguage;\n    context: ProjectContext;\n}"
+                "code": "export interface ProjectApi {\n    files: ProjectFiles;\n    git: ProjectGit;\n    worktrees: ProjectWorktrees;\n    canvas: ProjectCanvas;\n    views: ProjectViews;\n    drawings: ProjectDrawings;\n    diagrams: ProjectDiagrams;\n    chats: ProjectChats;\n    plans: ProjectPlans;\n    agents: ProjectAgents;\n    launches: ProjectLaunches;\n    routines: ProjectRoutines;\n    artifacts: ProjectArtifacts;\n    terminals: ProjectTerminals;\n    browser: ProjectBrowser;\n    devices: ProjectDevices;\n    database: ProjectDatabase;\n    language: ProjectLanguage;\n    context: ProjectContext;\n    processes: ProjectProcesses;\n    usage: ProjectUsage;\n    providers: ProjectProviders;\n}"
             },
             {
                 "name": "ProjectEvents",
@@ -1340,6 +1376,24 @@
                 "code": "export const plans: ProjectPlans;"
             },
             {
+                "name": "processes",
+                "kind": "const",
+                "doc": null,
+                "code": "export const processes: ProjectProcesses;"
+            },
+            {
+                "name": "usage",
+                "kind": "const",
+                "doc": null,
+                "code": "export const usage: ProjectUsage;"
+            },
+            {
+                "name": "providers",
+                "kind": "const",
+                "doc": null,
+                "code": "export const providers: ProjectProviders;"
+            },
+            {
                 "name": "launches",
                 "kind": "const",
                 "doc": null,
@@ -1441,10 +1495,16 @@
                 "code": "export interface ServerProjectAgents extends ProjectAgents {\n    /**\n     * Needs `agents.run`. The same as `run`, in pieces as the CLI writes them. A failure is the last piece, and so is `cancelled`\n     * once `signal` aborts, with no piece of text after it. The CLI stops once you stop reading.\n     */\n    stream(prompt: string, options?: AgentRunOptions): AsyncIterable<Result<{ text: string }>>;\n}"
             },
             {
+                "name": "ProjectNotifications",
+                "kind": "interface",
+                "doc": null,
+                "code": "export interface ProjectNotifications {\n    /**\n     * Needs `notifications.send`. A system notification in every client of this machine, as `Title of the extension: title`\n     * with `body` under it. A click goes to `opens`, a view of the project or a node on one of its canvases. At most 10 an hour\n     * per extension, past which it answers `limit`; a person's quiet hours and notification settings hold for it, and no\n     * phone gets one.\n     */\n    send(notification: { title: string; body: string; opens: ViewRef | NodeRef }): Promise<Result<void>>;\n}"
+            },
+            {
                 "name": "ServerProjectApi",
                 "kind": "interface",
                 "doc": "The project API on this machine, with what only `server/` has.",
-                "code": "export interface ServerProjectApi extends ProjectApi {\n    agents: ServerProjectAgents;\n    problems: ProjectProblems;\n    projectSettings: ProjectSettings;\n}"
+                "code": "export interface ServerProjectApi extends ProjectApi {\n    agents: ServerProjectAgents;\n    notifications: ProjectNotifications;\n    problems: ProjectProblems;\n    projectSettings: ProjectSettings;\n}"
             },
             {
                 "name": "projects",
@@ -1793,7 +1853,7 @@
                 "name": "TestHostAnswers",
                 "kind": "interface",
                 "doc": "What the machine and the person answer the client in a test: the calls of the project by their path, and what the person does in a dialog. The clipboard, storage and settings are the test host's own.",
-                "code": "export interface TestHostAnswers extends TestProjectAnswers {\n    /** How the person answers `host.confirm` and the questions before `canvas.remove`, `views.remove` and `files.remove`. Yes by default. */\n    confirm?: boolean | ((options: { title: string; body: string }) => boolean);\n    /** Null, by default, is a dismissed prompt. */\n    prompt?: string | null | ((options: { title: string; placeholder?: string; initial?: string; masked?: boolean }) => string | null);\n    /** The label of the item the person picks, as `label` wrote it. Null, by default, is a dismissed picker. */\n    pick?: string | null | ((options: { title: string; labels: string[] }) => string | null);\n    /** The path of the folder the person picks for `host.pickFolder`; null is a closed picker. Unanswered, it answers `unavailable`, as in a browser. */\n    pickFolder?: string | null;\n    /**\n     * Where the person saves what `host.saveFile` hands the dialog, as a path; null is a canceled dialog. Unanswered, it\n     * answers `unavailable`, as in a browser.\n     */\n    saveFile?: string | null | ((file: { name: string; mime: string; size: number }) => string | null);\n    /** The file the person picks in the dialog of `host.pickFile`; null is a canceled dialog. Unanswered, it answers `unavailable`, as in a browser. */\n    pickFile?: PickedFile | null | ((options: { extensions: string[] }) => PickedFile | null);\n    /**\n     * The bytes of the document Ruimte makes for `host.render`, the PDF, PNG or SVG, or the HTML document in UTF-8, which\n     * the test host does not draw itself, handed the target and options as the extension gave them; throw\n     * `refusal(code, message)` for a render that fails, such as `timeout`. Unanswered, it answers `unavailable`, as in a\n     * browser. The permissions and the project folder are held first, as in Ruimte: a `node`, the `nodes` or a `view` is\n     * looked up in the host, `not-found` when it holds none, and asks what its kind reads, a canvas or `nodes` what each\n     * node on it reads too, and a kind or format that does not render, an SVG of a canvas with a node that is no drawing,\n     * diagram or group, or `nodes` of two canvases answers `unavailable` before this is asked.\n     */\n    render?(target: RenderTarget<unknown>, options: RenderOptions): Answer<Uint8Array>;\n    /**\n     * The person in the print dialog of `host.print`, handed the target and options as the extension gave them: return\n     * once they printed, or false for a dialog they closed. Throw `refusal(code, message)` for a print that fails. Unanswered, it answers `unavailable`, as in a browser. The permissions and the project folder are held first,\n     * as for `render`, and a node or a view of a kind that does not render to a `pdf` answers `unavailable` before this is\n     * asked.\n     */\n    print?(target: RenderTarget<unknown>, options: PrintOptions): Answer<boolean | void>;\n    /**\n     * What the clipboard does with a `host.copy`, which takes it by default, as the desktop app does. Throw\n     * `refusal('refused', ...)` for a window without focus or `refusal('unavailable', ...)` for one that cannot hold a format.\n     */\n    copy?(content: string | ClipboardContent): Answer<void>;\n    /** What an overlay closes with, by the id it gave `defineOverlay`. Null, by default, is a dismissed one. */\n    overlays?: Record<string, (params: never) => unknown>;\n    /**\n     * `server/` as `useServer` reaches it: methods that answer, or a test server from `createTestServer`, whose `storage` is\n     * then the `machine` storage of `useStorage`, as on one machine.\n     */\n    server?: Record<string, (...args: never[]) => unknown> | TestServer<unknown>;\n    /**\n     * The pieces of the answer, in order. An async iterable is read piece by piece: a throw after some pieces ends the\n     * stream with that failure, and `signal` aborts once the extension stops the stream, which then ends with `cancelled`.\n     */\n    'agents.stream'?(prompt: string, options: AgentRunOptions & { signal: AbortSignal }): Answer<string[]> | AsyncIterable<string>;\n    'usage.limits'?: ReturnType<typeof useUsageLimits>;\n}"
+                "code": "export interface TestHostAnswers extends Omit<TestProjectAnswers, 'usage.limits'> {\n    /** How the person answers `host.confirm` and the questions before `canvas.remove`, `views.remove` and `files.remove`. Yes by default. */\n    confirm?: boolean | ((options: { title: string; body: string }) => boolean);\n    /** Null, by default, is a dismissed prompt. */\n    prompt?: string | null | ((options: { title: string; placeholder?: string; initial?: string; masked?: boolean }) => string | null);\n    /** The label of the item the person picks, as `label` wrote it. Null, by default, is a dismissed picker. */\n    pick?: string | null | ((options: { title: string; labels: string[] }) => string | null);\n    /** The path of the folder the person picks for `host.pickFolder`; null is a closed picker. Unanswered, it answers `unavailable`, as in a browser. */\n    pickFolder?: string | null;\n    /**\n     * Where the person saves what `host.saveFile` hands the dialog, as a path; null is a canceled dialog. Unanswered, it\n     * answers `unavailable`, as in a browser.\n     */\n    saveFile?: string | null | ((file: { name: string; mime: string; size: number }) => string | null);\n    /** The file the person picks in the dialog of `host.pickFile`; null is a canceled dialog. Unanswered, it answers `unavailable`, as in a browser. */\n    pickFile?: PickedFile | null | ((options: { extensions: string[] }) => PickedFile | null);\n    /**\n     * The bytes of the document Ruimte makes for `host.render`, the PDF, PNG or SVG, or the HTML document in UTF-8, which\n     * the test host does not draw itself, handed the target and options as the extension gave them; throw\n     * `refusal(code, message)` for a render that fails, such as `timeout`. Unanswered, it answers `unavailable`, as in a\n     * browser. The permissions and the project folder are held first, as in Ruimte: a `node`, the `nodes` or a `view` is\n     * looked up in the host, `not-found` when it holds none, and asks what its kind reads, a canvas or `nodes` what each\n     * node on it reads too, and a kind or format that does not render, an SVG of a canvas with a node that is no drawing,\n     * diagram or group, or `nodes` of two canvases answers `unavailable` before this is asked.\n     */\n    render?(target: RenderTarget<unknown>, options: RenderOptions): Answer<Uint8Array>;\n    /**\n     * The person in the print dialog of `host.print`, handed the target and options as the extension gave them: return\n     * once they printed, or false for a dialog they closed. Throw `refusal(code, message)` for a print that fails. Unanswered, it answers `unavailable`, as in a browser. The permissions and the project folder are held first,\n     * as for `render`, and a node or a view of a kind that does not render to a `pdf` answers `unavailable` before this is\n     * asked.\n     */\n    print?(target: RenderTarget<unknown>, options: PrintOptions): Answer<boolean | void>;\n    /**\n     * What the clipboard does with a `host.copy`, which takes it by default, as the desktop app does. Throw\n     * `refusal('refused', ...)` for a window without focus or `refusal('unavailable', ...)` for one that cannot hold a format.\n     */\n    copy?(content: string | ClipboardContent): Answer<void>;\n    /** What an overlay closes with, by the id it gave `defineOverlay`. Null, by default, is a dismissed one. */\n    overlays?: Record<string, (params: never) => unknown>;\n    /**\n     * `server/` as `useServer` reaches it: methods that answer, or a test server from `createTestServer`, whose `storage` is\n     * then the `machine` storage of `useStorage`, as on one machine.\n     */\n    server?: Record<string, (...args: never[]) => unknown> | TestServer<unknown>;\n    /**\n     * The pieces of the answer, in order. An async iterable is read piece by piece: a throw after some pieces ends the\n     * stream with that failure, and `signal` aborts once the extension stops the stream, which then ends with `cancelled`.\n     */\n    'agents.stream'?(prompt: string, options: AgentRunOptions & { signal: AbortSignal }): Answer<string[]> | AsyncIterable<string>;\n    /** The plan windows, as `useUsageLimits` and `usage.limits` both read them. */\n    'usage.limits'?: ReturnType<typeof useUsageLimits>;\n}"
             },
             {
                 "name": "TestProjectOptions",
@@ -1889,7 +1949,7 @@
                 "name": "TestAsk",
                 "kind": "interface",
                 "doc": "A call of `server/` to the machine, with what it was answered.",
-                "code": "export interface TestAsk {\n    /** Its path, such as `canvas.createNote`, `problems.report` or `projects.list`. */\n    method: CallPath | 'agents.stream' | 'problems.report' | 'problems.clear' | 'projects.list' | 'languageServers.add' | 'machine.linuxRuntime';\n    /** The project a call of `inProject` was in, null for one of the machine itself. */\n    project: ProjectRef | null;\n    args: Json[];\n    result: Result<unknown>;\n}"
+                "code": "export interface TestAsk {\n    /** Its path, such as `canvas.createNote`, `problems.report` or `projects.list`. */\n    method:\n        | CallPath\n        | 'agents.stream'\n        | 'notifications.send'\n        | 'problems.report'\n        | 'problems.clear'\n        | 'projects.list'\n        | 'languageServers.add'\n        | 'machine.linuxRuntime';\n    /** The project a call of `inProject` was in, null for one of the machine itself. */\n    project: ProjectRef | null;\n    args: Json[];\n    result: Result<unknown>;\n}"
             },
             {
                 "name": "Method",

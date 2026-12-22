@@ -7,7 +7,14 @@ import { projectChatSearch } from '../chat/project-search.ts';
 import type { ChatDocument } from '../context/context-store.ts';
 import { errorText } from '../error-text.ts';
 import { ExtensionAgentProviders } from '../extensions/agent-providers.ts';
-import type { ExtensionActionsPort, ExtensionChatsPort, ExtensionDatabasePort, ExtensionProjectsPort, ProjectCallMachine } from '../extensions/calls/call.ts';
+import type {
+    ExtensionActionsPort,
+    ExtensionChatsPort,
+    ExtensionDatabasePort,
+    ExtensionProjectsPort,
+    ExtensionUsagePort,
+    ProjectCallMachine
+} from '../extensions/calls/call.ts';
 import { ChatChanges, type ExtensionChatThread } from '../extensions/chat-changes.ts';
 import { extensionChatStarter } from '../extensions/extension-chat.ts';
 import { extensionChatControl } from '../extensions/extension-chats.ts';
@@ -95,6 +102,8 @@ type ExtensionsLater = Later<
         | 'machine'
         | 'launches'
         | 'stores'
+        | 'processes'
+        | 'usage'
         | 'network'
         | 'work'
     >
@@ -301,6 +310,17 @@ export function wireExtensions({ home, hostRole }: { home: string; hostRole: boo
             };
         }
     };
+    const usage: ExtensionUsagePort = {
+        today: () => {
+            const now = new Date();
+
+            return [now.getFullYear(), now.getMonth() + 1, now.getDate()].map((part) => String(part).padStart(2, '0')).join('-');
+        },
+        summary: (from, to) =>
+            later.usage().usage.summary({ from, to, resolution: 'day', timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC' }),
+        limits: () => later.usage().limits.snapshot(),
+        providers: () => later.providers().providers.current()
+    };
     const machine: ProjectCallMachine = {
         projects: () => projects,
         actions: () => actions,
@@ -315,6 +335,8 @@ export function wireExtensions({ home, hostRole }: { home: string; hostRole: boo
         terminals: () => terminalPort,
         problems: () => problems,
         databases: () => databases,
+        processes: () => later.processes().processes,
+        usage: () => usage,
         drawings: () => later.projects().drawings,
         diagrams: () => later.projects().diagrams
     };

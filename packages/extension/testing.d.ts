@@ -129,7 +129,7 @@ export interface TestSubagent {
  * What the machine and the person answer the client in a test: the calls of the project by their path, and what the person does in
  * a dialog. The clipboard, storage and settings are the test host's own.
  */
-export interface TestHostAnswers extends TestProjectAnswers {
+export interface TestHostAnswers extends Omit<TestProjectAnswers, 'usage.limits'> {
     /** How the person answers `host.confirm` and the questions before `canvas.remove`, `views.remove` and `files.remove`. Yes by default. */
     confirm?: boolean | ((options: { title: string; body: string }) => boolean);
     /** Null, by default, is a dismissed prompt. */
@@ -179,6 +179,7 @@ export interface TestHostAnswers extends TestProjectAnswers {
      * stream with that failure, and `signal` aborts once the extension stops the stream, which then ends with `cancelled`.
      */
     'agents.stream'?(prompt: string, options: AgentRunOptions & { signal: AbortSignal }): Answer<string[]> | AsyncIterable<string>;
+    /** The plan windows, as `useUsageLimits` and `usage.limits` both read them. */
     'usage.limits'?: ReturnType<typeof useUsageLimits>;
 }
 
@@ -471,7 +472,15 @@ export interface TestServerOptions {
 /** A call of `server/` to the machine, with what it was answered. */
 export interface TestAsk {
     /** Its path, such as `canvas.createNote`, `problems.report` or `projects.list`. */
-    method: CallPath | 'agents.stream' | 'problems.report' | 'problems.clear' | 'projects.list' | 'languageServers.add' | 'machine.linuxRuntime';
+    method:
+        | CallPath
+        | 'agents.stream'
+        | 'notifications.send'
+        | 'problems.report'
+        | 'problems.clear'
+        | 'projects.list'
+        | 'languageServers.add'
+        | 'machine.linuxRuntime';
     /** The project a call of `inProject` was in, null for one of the machine itself. */
     project: ProjectRef | null;
     args: Json[];

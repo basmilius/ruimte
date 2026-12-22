@@ -7,10 +7,13 @@ import { contextCalls } from './context.ts';
 import { databaseCalls } from './database.ts';
 import { filesCalls } from './files.ts';
 import { gitCalls } from './git.ts';
+import { notificationsCalls } from './notifications.ts';
 import { plansCalls } from './plans.ts';
 import { problemsCalls } from './problems.ts';
+import { processesCalls } from './processes.ts';
 import { diagramsCalls, drawingsCalls } from './sheets.ts';
 import { terminalsCalls } from './terminals.ts';
+import { providersCalls, usageCalls } from './usage.ts';
 import { viewsCalls } from './views.ts';
 import { worktreesCalls } from './worktrees.ts';
 
@@ -25,10 +28,14 @@ const HANDLERS: ProjectCallHandlers = {
     ...diagramsCalls,
     ...chatsCalls,
     ...plansCalls,
+    ...processesCalls,
+    ...usageCalls,
+    ...providersCalls,
     ...agentsCalls,
     ...terminalsCalls,
     ...databaseCalls,
     ...contextCalls,
+    ...notificationsCalls,
     ...problemsCalls
 };
 

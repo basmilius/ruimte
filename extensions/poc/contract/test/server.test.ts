@@ -1,5 +1,5 @@
 import { createTestServer } from '@ruimte/extension/testing';
-import { answersOf, chatAnswers, HOLDS, projectContract, repositoryAnswers } from '../contract/project';
+import { answersOf, chatAnswers, HOLDS, machineAnswers, projectContract, repositoryAnswers } from '../contract/project';
 import { playedAgent, serverContract, serverProjectWorld, type OpenServerWorld } from '../contract/server';
 import type { ContractServer } from '../server';
 
@@ -26,6 +26,7 @@ const openWorld: OpenServerWorld = async (permissions, { provenance, actions = {
             'database.connections': () => HOLDS.connections,
             'database.query': () => HOLDS.rows,
             ...chatAnswers(),
+            ...machineAnswers(),
             'agents.run': (prompt) => ({ text: `Answer to ${prompt}` }),
             'agents.stream': (prompt, { signal }) => playedAgent(prompt, signal, () => (stopped += 1)),
             'chats.list': () => [{ id: 'chat-1', provider: 'claude', status: 'idle', model: null, cwd: '/work' }],
@@ -50,6 +51,12 @@ const openWorld: OpenServerWorld = async (permissions, { provenance, actions = {
         tool: (id, input, caller) => server.tool(id).run(input, { caller: { id: caller } }),
         logs: async () => server.logs,
         emitted: async () => server.emitted,
+        notified: async () =>
+            server.asked.flatMap(({ method, args, result }) => {
+                const [sent] = args as { title: string; body: string; opens: { id: string } }[];
+
+                return method === 'notifications.send' && result.ok && sent !== undefined ? [{ ...sent, opens: sent.opens.id }] : [];
+            }),
         personTerminal: PERSON_TERMINAL,
         typed: async (id) => terminal(id)?.written.join('') ?? '',
         variable: async (id, name) => terminal(id)?.spawn?.env?.[name],

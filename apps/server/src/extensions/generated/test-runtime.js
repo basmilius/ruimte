@@ -148,6 +148,11 @@ var EXTENSION_PROJECT_CALLS = {
   "terminals.open": "terminals.control",
   "terminals.write": "terminals.control",
   "terminals.stop": "terminals.control",
+  "processes.list": "processes.read",
+  "processes.alerts": "processes.read",
+  "usage.summary": "usage.read",
+  "usage.limits": "usage.read",
+  "providers.list": null,
   "browser.inspect": "browser.read",
   "browser.navigate": "browser.control",
   "browser.back": "browser.control",
@@ -189,6 +194,7 @@ var EXTENSION_PROJECT_CALLS = {
 var EXTENSION_PROJECT_CALL_NAMES = Object.keys(EXTENSION_PROJECT_CALLS);
 var EXTENSION_SERVER_PROJECT_CALLS = {
   "agents.stream": "agents.run",
+  "notifications.send": "notifications.send",
   "problems.report": "problemSources.provide",
   "problems.clear": "problemSources.provide"
 };
@@ -9154,6 +9160,7 @@ function problemSourceRefusal(manifest, source, proposedAllowed) {
   return providedRefusal(manifest, "problemSources", "problem source", source, proposedAllowed);
 }
 var MAX_SENDS_PER_HOUR = 20;
+var MAX_NOTIFICATIONS_PER_HOUR = 10;
 var HOUR_MS = 3600000;
 
 class SendLimit {
@@ -9163,15 +9170,17 @@ class SendLimit {
     this.now = now;
   }
   take(id, chatId) {
+    return this.counted(`${id}:${chatId}`, MAX_SENDS_PER_HOUR) ? null : { code: "limit", message: `${id} sent ${chatId} ${MAX_SENDS_PER_HOUR} messages this hour and has to wait` };
+  }
+  takeNotification(id) {
+    return this.counted(id, MAX_NOTIFICATIONS_PER_HOUR) ? null : { code: "limit", message: `${id} sent ${MAX_NOTIFICATIONS_PER_HOUR} notifications this hour and has to wait` };
+  }
+  counted(key, max) {
     const now = this.now();
-    const key = `${id}:${chatId}`;
     const recent = (this.sends.get(key) ?? []).filter((at) => now - at < HOUR_MS);
-    if (recent.length >= MAX_SENDS_PER_HOUR) {
-      this.sends.set(key, recent);
-      return { code: "limit", message: `${id} sent ${chatId} ${MAX_SENDS_PER_HOUR} messages this hour and has to wait` };
-    }
-    this.sends.set(key, [...recent, now]);
-    return null;
+    const fits = recent.length < max;
+    this.sends.set(key, fits ? [...recent, now] : recent);
+    return fits;
   }
 }
 function chatStopRefusal(id, chatId, startedBy) {
@@ -12581,9 +12590,15 @@ var INPUTS = {
   "terminals.open": tuple([object({ near: place2.near, profile: provided.optional(), title: name.optional(), cwd: path.optional() }).optional()]),
   "terminals.write": tuple([RefSchema2, string2().min(1).max(EXTENSION_TERMINAL_TEXT_MAX)]),
   "terminals.stop": tuple([RefSchema2]),
+  "processes.list": tuple([object({ limit: number2().int().min(1).max(20).optional() }).optional()]),
+  "processes.alerts": tuple([]),
+  "usage.summary": tuple([object({ from: exports_iso.date().optional(), to: exports_iso.date().optional() }).optional()]),
+  "usage.limits": tuple([]),
+  "providers.list": tuple([]),
   "database.connections": tuple([]),
   "database.query": tuple([RefSchema2, string2().min(1)]),
   "context.read": tuple([object({ nodes: array(RefSchema2).max(100).optional(), view: RefSchema2.optional() })]),
+  "notifications.send": tuple([object({ title: string2().trim().min(1).max(100), body: string2().trim().min(1).max(300), opens: RefSchema2 })]),
   "problems.report": tuple([provided, array(ExtensionFileProblemsSchema.extend({ problems: array(ExtensionProblemSchema) }))]),
   "problems.clear": tuple([provided])
 };
@@ -13935,6 +13950,9 @@ async function scripted(project, call, args, signal) {
   const answer = project.answers[call];
   if (answer === undefined) {
     return;
+  }
+  if (call === "usage.limits" && typeof answer !== "function") {
+    return { value: wire(answer) };
   }
   const handed = call === "agents.run" ? [args[0], { ...wire(args[1] ?? {}), signal }] : wire(args);
   let given;
@@ -15377,6 +15395,9 @@ class TestMachine extends TestProject {
     if (call === "agents.stream") {
       return untilAborted(signal, (stop) => this.streamPieces(args, stop));
     }
+    if (call === "notifications.send") {
+      return this.answerNotification(args);
+    }
     if (!known) {
       return this.answerProblems(call, args);
     }
@@ -15417,6 +15438,21 @@ class TestMachine extends TestProject {
       throw new Refused("unavailable", `Nothing answers ${method} in this test. Give it under answers`);
     }
     return wire2(await answer(...wire2(args)));
+  }
+  answerNotification(args) {
+    const parsed = parseExtensionProjectArgs("notifications.send", args);
+    if (!parsed.ok) {
+      throw new TypeError(parsed.message);
+    }
+    const [{ opens }] = parsed.args;
+    if (!this.nodes.has(opens.id) && !this.views.some((view) => view.id === opens.id)) {
+      throw new Refused("not-found", `No view or node ${opens.id} in this project`);
+    }
+    const limited = this.sends.takeNotification(this.id);
+    if (limited !== null) {
+      throw new Refused(limited.code, limited.message);
+    }
+    return;
   }
   answerProblems(call, args) {
     const parsed = parseExtensionProjectArgs(call, args);
@@ -16367,8 +16403,7 @@ var PERSON_ANSWERS = Object.keys({
   print: true,
   overlays: true,
   server: true,
-  "agents.stream": true,
-  "usage.limits": true
+  "agents.stream": true
 });
 var ANSWERS = [...PERSON_ANSWERS, ...EXTENSION_PROJECT_CALL_NAMES.filter((call) => call !== "files.watch")];
 function assertKnownOptions(options) {

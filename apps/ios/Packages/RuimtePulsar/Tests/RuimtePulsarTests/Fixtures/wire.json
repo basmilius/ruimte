@@ -576,6 +576,7 @@
     "extension.changed",
     "extension.machineChanged",
     "extension.message",
+    "extension.notification",
     "extension.projectEvent",
     "extension.storageChanged",
     "fs.changed",

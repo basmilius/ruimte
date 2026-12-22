@@ -1,4 +1,4 @@
-import type { AgentRunOptions, Json, NodeRef, ProjectAgents, ProjectApi, ProjectEvents, ProjectRef, Result } from './project';
+import type { AgentRunOptions, Json, NodeRef, ProjectAgents, ProjectApi, ProjectEvents, ProjectRef, Result, ViewRef } from './project';
 
 export * from './project';
 
@@ -16,9 +16,20 @@ export interface ServerProjectAgents extends ProjectAgents {
     stream(prompt: string, options?: AgentRunOptions): AsyncIterable<Result<{ text: string }>>;
 }
 
+export interface ProjectNotifications {
+    /**
+     * Needs `notifications.send`. A system notification in every client of this machine, as `Title of the extension: title`
+     * with `body` under it. A click goes to `opens`, a view of the project or a node on one of its canvases. At most 10 an hour
+     * per extension, past which it answers `limit`; a person's quiet hours and notification settings hold for it, and no
+     * phone gets one.
+     */
+    send(notification: { title: string; body: string; opens: ViewRef | NodeRef }): Promise<Result<void>>;
+}
+
 /** The project API on this machine, with what only `server/` has. */
 export interface ServerProjectApi extends ProjectApi {
     agents: ServerProjectAgents;
+    notifications: ProjectNotifications;
     problems: ProjectProblems;
     projectSettings: ProjectSettings;
 }

@@ -7,6 +7,7 @@ import { ManualClock } from '@adecore/agents/testing';
 import {
     EXTENSION_FIND_DEFAULT_LIMIT,
     ExtensionMessageEventSchema,
+    ExtensionNotificationEventSchema,
     extensionAgentKind,
     extensionProjectPath,
     ProjectViewSchema,
@@ -41,6 +42,7 @@ import { extensionNodes } from './extension-nodes.ts';
 import { findsFile, isClosedToExtensions } from './file-rules.ts';
 import { linuxArchOf } from './linux-runtime.ts';
 import { outputOf } from './machine-actions.ts';
+import { heldProcesses, heldUsage } from './machine-readings-test-helpers.ts';
 import { buildExtension, packExtension } from './pack.ts';
 import { terminalStopRefusal, terminalWriteRefusal } from './policy.ts';
 import { ExtensionProblems } from './problems.ts';
@@ -498,6 +500,8 @@ const openWorld: OpenServerWorld = async (permissions, { provenance, actions: sc
         }),
         problems: () => problems,
         databases: () => ({ connections: async () => HOLDS.connections, query: async () => HOLDS.rows }),
+        processes: () => heldProcesses(projectId),
+        usage: () => heldUsage(projectId),
         drawings: () => daemon.host.drawings as DrawingStore,
         diagrams: () => daemon.host.diagrams as DiagramStore
     };
@@ -519,6 +523,7 @@ const openWorld: OpenServerWorld = async (permissions, { provenance, actions: sc
         agentsDescribed: () => agentDescribed.resolve()
     });
     const emitted: { name: string; payload?: unknown }[] = [];
+    const notified: { title: string; body: string; opens: string }[] = [];
 
     // As a client hears it: the event crosses as JSON and is read by its schema.
     host.subscribe(`contract-${worlds}`, ({ event, payload }) => {
@@ -526,6 +531,10 @@ const openWorld: OpenServerWorld = async (permissions, { provenance, actions: sc
             const { name, payload: said } = ExtensionMessageEventSchema.parse(JSON.parse(JSON.stringify(payload)));
 
             emitted.push(said === undefined ? { name } : { name, payload: said });
+        } else if (event === 'extension.notification') {
+            const { title, body, viewId, nodeId } = ExtensionNotificationEventSchema.parse(JSON.parse(JSON.stringify(payload)));
+
+            notified.push({ title, body, opens: nodeId ?? viewId });
         }
     });
     hosts.push(host);
@@ -562,6 +571,7 @@ const openWorld: OpenServerWorld = async (permissions, { provenance, actions: sc
             return host.runAgentTool(`${ID}/${id}`, input, { caller, projectId });
         },
         emitted: async () => emitted,
+        notified: async () => notified,
         streamsStopped: async () => stoppedStreams,
         personTerminal,
         typed: async (terminal) => (daemon.sessions.get(terminal) === undefined ? '' : daemon.adapter.forSession(terminal).typed),

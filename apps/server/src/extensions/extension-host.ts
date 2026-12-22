@@ -1758,6 +1758,7 @@ export class ExtensionHost {
                     running.child.stdin.write(`${JSON.stringify({ type: 'agentPiece', run, text })}\n`);
                 }
             },
+            notify: (notification) => this.sinks.emit({ event: 'extension.notification', payload: { id, name: running.manifest.name, ...notification } }),
             problemSource: (source) => running.problemSources.get(source)?.title
         };
     }

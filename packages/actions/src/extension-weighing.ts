@@ -10,9 +10,7 @@ export type ExtensionWeighing =
     /* Another call of the API gives an extension the same. */
     | { state: 'covered'; call: string }
     /* A person, Voice or an agent runs it, and an extension does not. */
-    | { state: 'closed'; why: string }
-    /* Opens in API 1.0 as this call, which is not built yet. Several actions may wait for one call. */
-    | { state: 'planned'; call: string; permission: string };
+    | { state: 'closed'; why: string };
 
 function open(call: string, permission: string | null): ExtensionWeighing {
     return { state: 'open', call, permission };
@@ -24,10 +22,6 @@ function covered(call: string): ExtensionWeighing {
 
 function closed(why: string): ExtensionWeighing {
     return { state: 'closed', why };
-}
-
-function planned(call: string, permission: string): ExtensionWeighing {
-    return { state: 'planned', call, permission };
 }
 
 const OWN_WINDOW = closed('Arranges the window of the person, who alone decides what stands where in it.');
@@ -341,8 +335,8 @@ export const EXTENSION_WEIGHING: Readonly<Record<ActionName, ExtensionWeighing>>
     'device.start': open('devices.start', 'devices.control'),
     'device.control': closed('Takes a device over from the agent that operates it, which only the person does.'),
 
-    'process.list': planned('processes.list', 'processes.read'),
-    'process.alerts': planned('processes.alerts', 'processes.read'),
+    'process.list': open('processes.list', 'processes.read'),
+    'process.alerts': open('processes.alerts', 'processes.read'),
     'process.dismissAlert': PROCESSES,
     'process.signal': PROCESSES,
 
@@ -351,9 +345,9 @@ export const EXTENSION_WEIGHING: Readonly<Record<ActionName, ExtensionWeighing>>
     'machine.setStartFolder': MACHINE,
     'machine.revokeAccess': MACHINE,
 
-    'provider.catalog': planned('providers.list', 'usage.read'),
+    'provider.catalog': closed('Lists agents the person may still install, in Settings; `providers.list` names the ones that are here.'),
     'provider.versions': closed('Which version of a CLI runs here and when it is updated is for the person, in Settings.'),
-    'provider.limits': covered('useUsageLimits'),
-    'usage.summary': planned('usage.summary', 'usage.read'),
-    'usage.limits': open('useUsageLimits', 'usage.read')
+    'provider.limits': covered('usage.limits'),
+    'usage.summary': open('usage.summary', 'usage.read'),
+    'usage.limits': open('usage.limits', 'usage.read')
 };
