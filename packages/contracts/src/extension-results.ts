@@ -34,6 +34,10 @@ export function extensionErrorCodeOf(code: string): ExtensionErrorCode {
         return 'conflict';
     }
 
+    if (code.endsWith('-exists')) {
+        return 'exists';
+    }
+
     if (code === 'not-connected' || code === 'unknown-request' || code === 'closed' || code === 'extension-unknown') {
         return 'unavailable';
     }

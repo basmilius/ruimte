@@ -1,6 +1,13 @@
 import { z } from 'zod';
 import { EXTENSION_ACTION_INPUTS } from './extension-actions.ts';
-import { EXTENSION_FIND_MAX_LIMIT, fileExtensionsProblem, isUint8Array, EXTENSION_TERMINAL_TEXT_MAX, writeBytesProblem } from './extension-client.ts';
+import {
+    EXTENSION_FIND_MAX_LIMIT,
+    EXTENSION_SEARCH_MAX_LIMIT,
+    fileExtensionsProblem,
+    isUint8Array,
+    EXTENSION_TERMINAL_TEXT_MAX,
+    writeBytesProblem
+} from './extension-client.ts';
 import { ExtensionFileProblemsSchema, ExtensionProblemSchema } from './extension-problems.ts';
 import { extensionCallAction, type ExtensionActionCall, type ExtensionServerProjectCall } from './extension-project-calls.ts';
 import { NODE_ACCENT_NAMES } from './node-accents.ts';
@@ -21,6 +28,15 @@ const mode = z.enum(['supervised', 'auto-accept-edits', 'auto', 'full-access']);
 const runOptions = z.object({ context: z.array(z.string()).optional(), provider: z.string().min(1).optional() });
 const versioned = z.object({ version: z.boolean().optional() });
 const repository = path.optional();
+const inRepository = z.object({ repository }).optional();
+const revision = z.string().min(1).max(1024);
+const gitPaths = z.array(path).min(1).max(1000);
+// Which files a look goes over, for `files.find` and `files.search` alike.
+const picked = {
+    folder: path.optional(),
+    globs: z.array(z.string().min(1).max(512)).max(50).optional(),
+    extensions: z.array(z.string().min(1).max(64)).max(50).optional()
+};
 // The same ids a manifest lists under `provides`.
 const provided = z.string().regex(/^[a-z0-9][a-z0-9-]{0,63}$/);
 
@@ -34,17 +50,43 @@ const INPUTS: Readonly<Record<Exclude<ExtensionServerProjectCall, ExtensionActio
     'files.find': z.tuple([
         z
             .object({
-                folder: path.optional(),
-                globs: z.array(z.string().min(1).max(512)).max(50).optional(),
-                extensions: z.array(z.string().min(1).max(64)).max(50).optional(),
+                ...picked,
                 limit: z.number().int().positive().max(EXTENSION_FIND_MAX_LIMIT).optional()
             })
             .optional()
     ]),
+    'files.search': z.tuple([
+        z.string().trim().min(1),
+        z
+            .object({
+                ...picked,
+                regex: z.boolean().optional(),
+                caseSensitive: z.boolean().optional(),
+                wholeWord: z.boolean().optional(),
+                limit: z.number().int().positive().max(EXTENSION_SEARCH_MAX_LIMIT).optional()
+            })
+            .optional()
+    ]),
+    'files.createFolder': z.tuple([path]),
+    'files.rename': z.tuple([path, path]),
+    'files.remove': z.tuple([path]),
     'files.watch': z.tuple([path, z.unknown().optional()]),
     'git.status': z.tuple([z.object({ repository }).optional()]),
     'git.diff': z.tuple([path, z.object({ repository, staged: z.boolean().optional() }).optional()]),
     'git.log': z.tuple([z.object({ repository, limit: z.number().int().positive().max(1000).optional() }).optional()]),
+    'git.refs': z.tuple([inRepository]),
+    'git.blob': z.tuple([path, z.object({ repository, at: revision.optional() }).optional()]),
+    'git.compare': z.tuple([
+        revision,
+        revision,
+        z.object({ repository, tips: z.boolean().optional(), limit: z.number().int().positive().max(1000).optional() }).optional()
+    ]),
+    'git.stage': z.tuple([gitPaths, inRepository]),
+    'git.unstage': z.tuple([gitPaths, inRepository]),
+    'git.commit': z.tuple([z.string().trim().min(1), inRepository]),
+    'git.createBranch': z.tuple([revision, z.object({ repository, from: revision.optional() }).optional()]),
+    'git.fetch': z.tuple([inRepository]),
+    'worktrees.create': z.tuple([revision, z.object({ repository, base: revision.optional() }).optional()]),
     'canvas.nodes': z.tuple([z.object({ view: RefSchema.optional() }).optional()]),
     'canvas.ownNodes': z.tuple([z.object({ type: z.string().min(1).optional() }).optional()]),
     'canvas.createNote': z.tuple([
@@ -110,7 +152,8 @@ function problemOf(call: string, args: readonly unknown[]): string | null {
         return writeBytesProblem(args[1], args[2]);
     }
 
-    const { extensions } = (call === 'files.find' ? (args[0] as { extensions?: unknown } | undefined) : undefined) ?? {};
+    const options = call === 'files.find' ? args[0] : call === 'files.search' ? args[1] : undefined;
+    const { extensions } = (options as { extensions?: unknown } | null | undefined) ?? {};
 
     return extensions === undefined ? null : fileExtensionsProblem(call, extensions);
 }

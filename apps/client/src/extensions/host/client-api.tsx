@@ -77,6 +77,7 @@ import { useCanvasViewOf, useNodeInView } from '@/extensions/canvas-view';
 import { onExtensionEvent } from '@/extensions/client-events';
 import { sendDevLog } from '@/extensions/dev-log';
 import { DevReport } from '@/extensions/DevReport';
+import { useSelectionInFront } from '@/extensions/editor-selection';
 import { ExtensionGlyph } from '@/extensions/ExtensionTile';
 import { addFileIcons } from '@/extensions/file-icons';
 import { openBusyToast, type OpenBusyToast } from '@/extensions/host/busy-toast';
@@ -778,7 +779,10 @@ function hasPermission(extension: LoadedExtension, permission: string): boolean 
 }
 
 /* A hook has no Result to answer, so a missing permission fails the surface that draws it. */
-function hookPermission(extension: LoadedExtension, hook: 'useAgents' | 'useAgent' | 'useSubagents' | 'useUsageLimits' | 'useChat' | 'Chat'): void {
+function hookPermission(
+    extension: LoadedExtension,
+    hook: 'useAgents' | 'useAgent' | 'useSubagents' | 'useUsageLimits' | 'useChat' | 'useEditorSelection' | 'Chat'
+): void {
     const permission = extensionCallPermission(hook);
 
     if (permission !== null && !hasPermission(extension, permission)) {
@@ -796,9 +800,22 @@ function eventRefusal(extension: LoadedExtension, event: string): string | null 
     return permission === null || hasPermission(extension, permission) ? null : missingPermissionMessage(extension.manifest.name, permission);
 }
 
-/* What an extension reads of the nodes in a value: their agent only with `agents.status`. */
+/* What an extension reads of a value: the agent of a node in it only with `agents.status`. */
 function readableBy<Value>(extension: LoadedExtension, value: Value): Value {
     return hasPermission(extension, 'agents.status') ? value : withoutAgents(value);
+}
+
+/* The same of what a slot tells, where an editor adds its selection for those with `editor.read`. */
+function toldTo<Context>(extension: LoadedExtension, context: Context): Context {
+    const readable = readableBy(extension, context);
+
+    if (typeof readable !== 'object' || readable === null || !('selection' in readable) || hasPermission(extension, 'editor.read')) {
+        return readable;
+    }
+
+    const { selection: _selection, ...told } = readable;
+
+    return told as Context;
 }
 
 const NEW_NODE_SIZE = { width: 420, height: 300 };
@@ -1238,7 +1255,7 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
                 slot === true
                     ? true
                     : (context: object) => {
-                          const answer = (slot as (context: object) => boolean | { icon?: string })(readableBy(extension, context));
+                          const answer = (slot as (context: object) => boolean | { icon?: string })(toldTo(extension, context));
 
                           return typeof answer === 'object' && answer.icon !== undefined ? { ...answer, icon: iconOf(answer.icon, extension) } : answer;
                       }
@@ -1800,7 +1817,7 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
                 ...(action.icon === undefined ? {} : { icon: iconOf(action.icon, extension) }),
                 ...(action.shortcut === undefined ? {} : { shortcut: action.shortcut }),
                 slots: slotsOf(action.slots ?? {}),
-                run: (context: object) => action.run(readableBy(extension, context) as never),
+                run: (context: object) => action.run(toldTo(extension, context) as never),
                 onFailure: reportFailure(action.id)
             };
 
@@ -1828,7 +1845,7 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
                 ...(menu.icon === undefined ? {} : { icon: iconOf(menu.icon, extension) }),
                 slots: slotsOf(menu.slots as PublicSlots),
                 // An item is a handle this host made, a separator or a plain row, whatever the slot.
-                items: (typeof items === 'function' ? (context: object) => items(readableBy(extension, context) as never) : items) as SlotEntry['items'],
+                items: (typeof items === 'function' ? (context: object) => items(toldTo(extension, context) as never) : items) as SlotEntry['items'],
                 onFailure: reportFailure(menu.id)
             });
         },
@@ -1847,7 +1864,7 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
                 title: widget.id,
                 slots: slotsOf(widget.slots as PublicSlots),
                 component: function ExtensionWidget(props: { context: object; nodeId?: string | undefined }) {
-                    return <Body {...props} context={readableBy(extension, props.context)} />;
+                    return <Body {...props} context={toldTo(extension, props.context)} />;
                 },
                 onFailure: reportFailure(widget.id)
             });
@@ -2007,6 +2024,11 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
                 extensionNow,
                 selection.map((id) => nodeInfoIn(sources, id))
             );
+        },
+        useEditorSelection() {
+            hookPermission(useExtension(), 'useEditorSelection');
+
+            return useSelectionInFront();
         },
         useSetting<Value>(key: string): Value {
             const extensionNow = useExtension();

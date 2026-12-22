@@ -11,12 +11,17 @@ import {
     extensionProjectPath,
     ProjectViewSchema,
     type ExtensionActionName,
+    type GitBlobResult,
+    type GitCompareResult,
     type GitDiffResult,
     type GitLogResult,
+    type GitRefsResult,
     type GitStatus,
-    type ProjectContent
+    type ProjectContent,
+    type Worktree
 } from '@ruimte/contracts';
 import { extensionActionOutputToWire } from '@ruimte/contracts/extension-client';
+import { worldFiles } from '../../../../extensions/poc/contract/contract/files.ts';
 import { HOLDS, projectContract, type ActionAnswers } from '../../../../extensions/poc/contract/contract/project.ts';
 import { serverContract, serverProjectWorld, ID, type OpenServerWorld } from '../../../../extensions/poc/contract/contract/server.ts';
 import { extensionActionCall } from '../actions/context.ts';
@@ -38,6 +43,7 @@ import { buildExtension, packExtension } from './pack.ts';
 import { terminalWriteRefusal } from './policy.ts';
 import { ExtensionProblems } from './problems.ts';
 import type { ExtensionFilesPort } from './project-files.ts';
+import type { ExtensionGitPort } from './project-git.ts';
 import { ExtensionRefusal, extensionFailureOf } from './refusal.ts';
 import { ExtensionStore } from './store.ts';
 import { ExtensionTerminals, extensionTerminalOpener } from './terminals.ts';
@@ -142,6 +148,8 @@ function memoryFiles(folder: string): { port: ExtensionFilesPort; write(path: st
         return store(key, contents);
     };
 
+    const moves = worldFiles(texts, (code, message) => new ExtensionRefusal(code, message));
+
     return {
         port: {
             readText: async (_projectId, path) => {
@@ -166,6 +174,10 @@ function memoryFiles(folder: string): { port: ExtensionFilesPort; write(path: st
 
                 return { paths: matched.slice(0, limit), truncated: matched.length > limit };
             },
+            search: async (_projectId, text) => moves.search(text),
+            createFolder: async (_projectId, path) => moves.createFolder(placed(path)),
+            rename: async (_projectId, path, to) => moves.rename(placed(path), placed(to)),
+            remove: async (_projectId, path) => moves.remove(placed(path)),
             list: async (_projectId, listed) => {
                 const key = readable(listed);
                 const under = key === '' ? '' : `${key}/`;
@@ -194,6 +206,67 @@ function memoryFiles(folder: string): { port: ExtensionFilesPort; write(path: st
             }
         },
         write: (path, text) => void store(path, new TextEncoder().encode(text))
+    };
+}
+
+// As git writes an author date, in seconds.
+const inSeconds = <Value extends { at: number }>(value: Value): Value => ({ ...value, at: value.at / 1000 });
+
+/* The repository of `HOLDS` in the shapes git's own reads give it, which tells `changed` of each write. */
+function repositoryOf(changed: (call: string, what: unknown) => void): ExtensionGitPort {
+    const { onlyInFrom, onlyInTo, files, ...compared } = HOLDS.compare;
+    const side = ({ commits }: typeof onlyInTo) => ({ commits: commits.map(inSeconds), next: null });
+    // Held to the project as the machine's own port holds it, before git runs.
+    const write = (repository: string, call: string, what: unknown): void => {
+        if (extensionProjectPath(projectFolder, repository) === null) {
+            throw new ExtensionRefusal('outside-project', `${repository} is outside the project folder`);
+        }
+
+        changed(call, what);
+    };
+
+    return {
+        status: async () => ({ ...HOLDS.status, repo: HOLDS.status.repository }) as unknown as GitStatus,
+        diff: async () => HOLDS.diff as unknown as GitDiffResult,
+        log: async () => ({ commits: HOLDS.log.map(inSeconds), cursor: null }) as unknown as GitLogResult,
+        refs: async () =>
+            ({
+                refs: HOLDS.refs.map(({ default: isDefault, inWorktree, ...ref }) => ({
+                    ...inSeconds(ref),
+                    isDefault,
+                    ...(inWorktree ? { worktree: '/work/worktrees/topic' } : {})
+                }))
+            }) as unknown as GitRefsResult,
+        blob: async () => HOLDS.blob as unknown as GitBlobResult,
+        compare: async () =>
+            ({
+                fromCommit: compared.from,
+                toCommit: compared.to,
+                baseCommit: compared.base,
+                diff: { files, truncated: compared.truncated },
+                left: side(onlyInFrom),
+                right: side(onlyInTo)
+            }) as unknown as GitCompareResult,
+        stage: async (_folder, repository, paths) => write(repository, 'git.stage', paths),
+        unstage: async (_folder, repository, paths) => write(repository, 'git.unstage', paths),
+        async commit(_folder, repository, message) {
+            write(repository, 'git.commit', message);
+
+            return HOLDS.commit;
+        },
+        fetch: async (_folder, repository) => write(repository, 'git.fetch', undefined),
+        async createBranch(_folder, repository, name) {
+            write(repository, 'git.createBranch', name);
+
+            return HOLDS.branch.commit;
+        },
+        async createWorktree(_place, repository, branch) {
+            const { created, ...worktree } = HOLDS.worktree;
+
+            write(repository, 'worktrees.create', branch);
+
+            return { worktree: worktree as unknown as Worktree, created };
+        }
     };
 }
 
@@ -245,7 +318,7 @@ function scriptedActions(scripted: ActionAnswers): ExtensionActionsPort {
  * or linked as `ruimte extension dev` links it when its manifest uses a proposed part, which an install refuses.
  * Its terminals are sessions of the daemon on fake PTYs, opened and typed into by the machine's own rules.
  */
-const openWorld: OpenServerWorld = async (permissions, { provenance, actions: scripted = {}, ...provided } = {}) => {
+const openWorld: OpenServerWorld = async (permissions, { provenance, actions: scripted = {}, changed = () => undefined, ...provided } = {}) => {
     worlds += 1;
 
     const folder = join(root, `probe-${worlds}`);
@@ -308,12 +381,7 @@ const openWorld: OpenServerWorld = async (permissions, { provenance, actions: sc
         }),
         actions: () => actions,
         files: () => files.port,
-        git: () => ({
-            status: async () => ({ ...HOLDS.status, repo: HOLDS.status.repository }) as unknown as GitStatus,
-            diff: async () => HOLDS.diff as unknown as GitDiffResult,
-            // As git writes an author date, in seconds.
-            log: async () => ({ commits: HOLDS.log.map((commit) => ({ ...commit, at: commit.at / 1000 })), cursor: null }) as unknown as GitLogResult
-        }),
+        git: () => repositoryOf(changed),
         nodes: () =>
             extensionNodes({
                 folderOf: (id) => projects.index.folderOf(id),

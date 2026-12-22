@@ -25,6 +25,7 @@ import { ExtensionStore } from '../extensions/store.ts';
 import { ExtensionTerminals, extensionTerminalOpener, insideProject, type ExtensionTerminalPort } from '../extensions/terminals.ts';
 import { ExtensionUiSources } from '../extensions/ui-sources.ts';
 import { listSearchableFiles } from '../fs/search.ts';
+import { trashPath } from '../fs/trash.ts';
 import { runExtensionPrompt, type ExtensionHandlerDeps } from '../handlers/extensions.ts';
 import { HostFolders } from '../host-role.ts';
 import { LaunchSources } from '../launches/sources.ts';
@@ -206,14 +207,15 @@ export function wireExtensions({ home, hostRole }: { home: string; hostRole: boo
             folderOf: (projectId) => hostFolders?.get(projectId)?.folder ?? index().folderOf(projectId),
             machineHome: later.machine().machineHome,
             watcher: later.git().folders,
-            listFiles: listSearchableFiles
+            listFiles: listSearchableFiles,
+            trash: trashPath
         });
 
         return files;
     };
     let git: ExtensionGitPort | null = null;
     const projectGit = (): ExtensionGitPort => {
-        git ??= extensionProjectGit({ machineHome: later.machine().machineHome, statuses: later.git().statuses });
+        git ??= extensionProjectGit({ machineHome: later.machine().machineHome, statuses: later.git().statuses, worktrees: later.git().worktrees });
 
         return git;
     };

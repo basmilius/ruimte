@@ -40,7 +40,16 @@ export interface ProjectWorld {
     heard(): Promise<{ name: string; payload: object }[]>;
 }
 
-export type OpenProjectWorld = (permissions: Record<string, string>, seed?: { actions?: ActionAnswers }) => Promise<ProjectWorld>;
+/* What a scenario puts in the project and hears back of it, beside the actions the machine answers. */
+export interface ProjectSeed {
+    actions?: ActionAnswers;
+    /* The text of each file of the project, by its path in the folder. */
+    files?: Record<string, string>;
+    /* Told of each write to the repository, with what the call named first. */
+    changed?(call: string, what: unknown): void;
+}
+
+export type OpenProjectWorld = (permissions: Record<string, string>, seed?: ProjectSeed) => Promise<ProjectWorld>;
 
 const REF: Project.NodeRef = { id: 'chat-1' };
 
@@ -57,10 +66,25 @@ const ARGS: { readonly [Name in ExtensionProjectCall]: ArgsOf<Name> } = {
     'files.writeBytes': ['logo.png', new Uint8Array([1])],
     'files.list': ['.'],
     'files.find': [{ extensions: ['md'] }],
+    'files.search': ['hello', { extensions: ['md'] }],
+    'files.createFolder': ['drafts'],
+    'files.rename': ['notes.md', 'drafts/notes.md'],
+    'files.remove': ['notes.md'],
     'files.watch': ['notes.md', () => undefined],
     'git.status': [],
     'git.diff': ['notes.md'],
     'git.log': [{ limit: 5 }],
+    'git.refs': [{ repository: '.' }],
+    'git.blob': ['notes.md', { at: 'HEAD' }],
+    'git.compare': ['main', 'topic', { limit: 5 }],
+    'git.stage': [['notes.md']],
+    'git.unstage': [['notes.md']],
+    'git.commit': ['Say hello'],
+    'git.createBranch': ['topic', { from: 'main' }],
+    'git.fetch': [{ repository: '.' }],
+    'worktrees.list': [],
+    'worktrees.diff': [{ branch: 'topic', repository: null }],
+    'worktrees.create': ['topic', { base: 'main' }],
     'canvas.nodes': [],
     'canvas.ownNodes': [{ type: 'probe' }],
     'canvas.createNote': ['Hi'],
@@ -183,6 +207,12 @@ const ANSWERS: { readonly [Name in ExtensionActionCall]: ValueOf<Name> } = {
     'devices.screenshot': { node: REF, png: PNG, width: 390, height: 844 },
     'devices.tap': { node: REF },
     'devices.launch': { node: REF },
+    'worktrees.list': [{ branch: 'topic', repository: null, path: '/work/worktrees/topic', nodes: [REF], from: 'main', changed: 1, untracked: 0, ahead: 2 }],
+    'worktrees.diff': {
+        branch: 'topic',
+        from: 'main',
+        files: [{ path: 'notes.md', diff: '@@ -1 +1 @@\n-Hi\n+Hello\n', added: 1, deleted: 1, binary: false }]
+    },
     'chats.inspect': {
         id: 'chat-1',
         title: 'Import',
@@ -212,12 +242,35 @@ export const HOLDS = {
     diff: { path: 'notes.md', diff: '@@ -1 +1 @@\n-Hi\n+Hello\n', added: 1, deleted: 1, binary: false, kind: null },
     // A second after the epoch, which git writes as 1 and an extension reads in milliseconds.
     log: [{ hash: 'abc1234', shortHash: 'abc', subject: 'Say hello', author: 'Ada', at: 1000, refs: ['main'] }],
+    refs: [
+        { name: 'main', kind: 'local', current: true, default: true, commit: 'abc1234', at: 1000, inWorktree: false },
+        { name: 'topic', kind: 'local', current: false, default: false, commit: 'def5678', at: 2000, inWorktree: true }
+    ],
+    blob: { commit: 'abc1234', path: 'notes.md', text: 'Hi\n', symlink: false },
+    compare: {
+        from: 'abc1234',
+        to: 'def5678',
+        base: 'abc1234',
+        files: [{ path: 'notes.md', diff: '@@ -1 +1 @@\n-Hi\n+Hello\n', added: 1, deleted: 1, binary: false, kind: null }],
+        truncated: false,
+        onlyInFrom: { commits: [], truncated: false },
+        onlyInTo: { commits: [{ hash: 'def5678', shortHash: 'def', subject: 'Say hello', author: 'Ada', at: 2000, refs: ['topic'] }], truncated: false }
+    },
+    commit: { hash: 'def5678' },
+    branch: { commit: 'abc1234' },
+    worktree: { branch: 'topic', path: '/work/worktrees/topic', created: true },
     connections: [{ id: 'main', name: 'Main' }],
     rows: { columns: ['one'], rows: [[1]], hasMore: false }
 } satisfies {
     status: ValueOf<'git.status'>;
     diff: ValueOf<'git.diff'>;
     log: ValueOf<'git.log'>;
+    refs: ValueOf<'git.refs'>;
+    blob: ValueOf<'git.blob'>;
+    compare: ValueOf<'git.compare'>;
+    commit: ValueOf<'git.commit'>;
+    branch: ValueOf<'git.createBranch'>;
+    worktree: ValueOf<'worktrees.create'>;
     connections: ValueOf<'database.connections'>;
     rows: ValueOf<'database.query'>;
 };
@@ -252,6 +305,36 @@ const EVENTS: { readonly [Name in ExtensionProjectEvent]: Project.ProjectEvents[
     'project.opened': { project: { id: 'project-9', name: 'Nine', folder: '/work/nine' } },
     'project.closed': { project: { id: 'project-9' } }
 };
+
+/* The repository of `HOLDS` as a test host takes it, which tells `changed` of each write. */
+export function repositoryAnswers(changed: ProjectSeed['changed'] = () => undefined): TestProjectAnswers {
+    return {
+        'git.status': () => HOLDS.status,
+        'git.diff': () => HOLDS.diff,
+        'git.log': () => HOLDS.log,
+        'git.refs': () => HOLDS.refs,
+        'git.blob': () => HOLDS.blob,
+        'git.compare': () => HOLDS.compare,
+        'git.stage': (paths) => changed('git.stage', paths),
+        'git.unstage': (paths) => changed('git.unstage', paths),
+        'git.commit': (message) => {
+            changed('git.commit', message);
+
+            return HOLDS.commit;
+        },
+        'git.createBranch': (name) => {
+            changed('git.createBranch', name);
+
+            return HOLDS.branch;
+        },
+        'git.fetch': () => changed('git.fetch', undefined),
+        'worktrees.create': (branch) => {
+            changed('worktrees.create', branch);
+
+            return HOLDS.worktree;
+        }
+    };
+}
 
 /* The same answers by the call of each action, which is how a test host takes them. */
 export function answersOf(actions: ActionAnswers): Pick<TestProjectAnswers, ExtensionActionCall & keyof TestProjectAnswers> {
@@ -333,8 +416,57 @@ export function projectContract(open: OpenProjectWorld): void {
             expect(await api.git.status()).toEqual({ ok: true, value: HOLDS.status });
             expect(await api.git.diff('notes.md')).toEqual({ ok: true, value: HOLDS.diff });
             expect(await api.git.log()).toEqual({ ok: true, value: HOLDS.log });
+            expect(await api.git.refs()).toEqual({ ok: true, value: HOLDS.refs });
+            expect(await api.git.blob('notes.md')).toEqual({ ok: true, value: HOLDS.blob });
+            expect(await api.git.compare('main', 'topic')).toEqual({ ok: true, value: HOLDS.compare });
             expect(await api.database.connections()).toEqual({ ok: true, value: HOLDS.connections });
             expect(await api.database.query({ id: 'main' }, 'select 1')).toEqual({ ok: true, value: HOLDS.rows });
+        });
+
+        test('stages, commits, branches and fetches in a repository, and makes a worktree of it', async () => {
+            const changed: [string, unknown][] = [];
+            const { api } = await open(granted(['git.write', 'worktrees.write']), { changed: (call, what) => void changed.push([call, what]) });
+
+            expect(await api.git.stage(['notes.md', 'a.md'])).toEqual({ ok: true, value: undefined });
+            expect(await api.git.unstage(['a.md'])).toEqual({ ok: true, value: undefined });
+            expect(await api.git.commit('Say hello')).toEqual({ ok: true, value: HOLDS.commit });
+            expect(await api.git.createBranch('topic', { from: 'main' })).toEqual({ ok: true, value: HOLDS.branch });
+            expect(await api.git.fetch()).toEqual({ ok: true, value: undefined });
+            expect(await api.worktrees.create('topic')).toEqual({ ok: true, value: HOLDS.worktree });
+            expect(changed).toEqual([
+                ['git.stage', ['notes.md', 'a.md']],
+                ['git.unstage', ['a.md']],
+                ['git.commit', 'Say hello'],
+                ['git.createBranch', 'topic'],
+                ['git.fetch', undefined],
+                ['worktrees.create', 'topic']
+            ]);
+            expect(await api.git.stage(['notes.md'], { repository: '../other' })).toMatchObject({ ok: false, error: { code: 'outside-project' } });
+            expect(changed).toHaveLength(6);
+        });
+
+        test('searches the files of a project, makes a folder, and moves a file and removes it', async () => {
+            const { api } = await open(granted(['files.read', 'files.write']), {
+                files: { 'notes.md': 'First\nSay hello', 'taken.md': 'Taken', '.git/config': 'hello' }
+            });
+            const found = (path: string) => ({
+                ok: true as const,
+                value: { matches: [{ path, line: 2, column: 5, length: 5, text: 'Say hello' }], truncated: false }
+            });
+            const refused = (code: string) => ({ ok: false, error: { code } });
+
+            expect(await api.files.search('hello')).toEqual(found('notes.md'));
+            expect(await api.files.createFolder('drafts')).toEqual({ ok: true, value: undefined });
+            expect(await api.files.createFolder('drafts')).toMatchObject(refused('exists'));
+            expect(await api.files.rename('notes.md', 'taken.md')).toMatchObject(refused('exists'));
+            expect(await api.files.rename('notes.md', '.git/notes.md')).toMatchObject(refused('refused'));
+            expect(await api.files.rename('notes.md', '../notes.md')).toMatchObject(refused('outside-project'));
+            expect(await api.files.rename('notes.md', 'drafts/kept.md')).toEqual({ ok: true, value: undefined });
+            expect(await api.files.search('hello')).toEqual(found('drafts/kept.md'));
+            expect(await api.files.remove('.git/config')).toMatchObject(refused('refused'));
+            expect(await api.files.remove('drafts/kept.md')).toEqual({ ok: true, value: true });
+            expect(await api.files.remove('drafts/kept.md')).toMatchObject(refused('not-found'));
+            expect(await api.files.search('hello')).toEqual({ ok: true, value: { matches: [], truncated: false } });
         });
 
         test('puts nodes on a canvas it names, reads them back and changes only what is there', async () => {

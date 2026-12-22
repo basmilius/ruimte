@@ -49,6 +49,7 @@ import {
     revision,
     forActors,
     PERSON_VOICE_AND_AGENT,
+    PERSON_VOICE_AGENT_AND_EXTENSION,
     routineId,
     optionalFields,
     launchName,
@@ -467,7 +468,7 @@ export const DEVELOPER_ACTIONS = {
             'Lists the worktrees of every repository: branch, path, nodes, from, changed, new, commits, and the repository when there are several',
         effect: 'read',
         domain: 'developer',
-        actors: PERSON_VOICE_AND_AGENT,
+        actors: PERSON_VOICE_AGENT_AND_EXTENSION,
         input: z.object({}),
         output: z.object({
             worktrees: z.array(
@@ -493,7 +494,7 @@ export const DEVELOPER_ACTIONS = {
         agentDescription: 'Prints what a worktree changed since the branch it was made from, uncommitted and new files included',
         effect: 'read',
         domain: 'developer',
-        actors: PERSON_VOICE_AND_AGENT,
+        actors: PERSON_VOICE_AGENT_AND_EXTENSION,
         input: z.object({ branch: worktreeBranch, repo: worktreeRepo }),
         output: z.object({
             branch: z.string(),

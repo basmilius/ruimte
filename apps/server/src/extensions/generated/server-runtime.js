@@ -13,10 +13,25 @@ var EXTENSION_PROJECT_CALLS = {
   "files.writeBytes": "files.write",
   "files.list": "files.read",
   "files.find": "files.read",
+  "files.search": "files.read",
+  "files.createFolder": "files.write",
+  "files.rename": "files.write",
+  "files.remove": "files.write",
   "files.watch": "files.read",
   "git.status": "git.read",
   "git.diff": "git.read",
   "git.log": "git.read",
+  "git.refs": "git.read",
+  "git.blob": "git.read",
+  "git.compare": "git.read",
+  "git.stage": "git.write",
+  "git.unstage": "git.write",
+  "git.commit": "git.write",
+  "git.createBranch": "git.write",
+  "git.fetch": "git.write",
+  "worktrees.list": "worktrees.read",
+  "worktrees.diff": "worktrees.read",
+  "worktrees.create": "worktrees.write",
   "canvas.nodes": "context.read",
   "canvas.ownNodes": null,
   "canvas.createNote": "canvas.write",
@@ -103,6 +118,8 @@ var onLaunch = (launch) => ({ launch });
 var onRoutine = (routine) => ({ routine });
 var onNode = (node) => ({ node });
 var CALL_ACTIONS = {
+  "worktrees.list": { action: "worktree.list", input: () => ({}), answer: "worktrees" },
+  "worktrees.diff": { action: "worktree.diff", input: (worktree) => worktree },
   "chats.inspect": { action: "chat.inspect", input: (chat) => ({ chat }) },
   "launches.list": { action: "launch.list", input: () => ({}), answer: "launches" },
   "launches.read": { action: "launch.read", input: (launch, options) => ({ ...options, launch }) },
@@ -209,6 +226,7 @@ var EXTENSION_CLIENT_PERMISSIONS = {
   useSubagents: "agents.status",
   useChat: "chats.read",
   useUsageLimits: "usage.read",
+  useEditorSelection: "editor.read",
   Chat: "agents.start",
   FileDocument: "files.read"
 };

@@ -17,6 +17,15 @@ export const filesCalls: ProjectCallHandlers<'files'> = {
         machine.files().writeBytes(projectId, path, bytes, { replace: options?.replace, version: options?.version }),
     'files.list': ({ machine, projectId }, folder) => machine.files().list(projectId, folder),
     'files.find': ({ machine, projectId }, options) => machine.files().find(projectId, options ?? {}),
+    'files.search': ({ machine, projectId }, text, options) => machine.files().search(projectId, text, options ?? {}),
+    'files.createFolder': ({ machine, projectId }, path) => machine.files().createFolder(projectId, path),
+    'files.rename': ({ machine, projectId }, path, to) => machine.files().rename(projectId, path, to),
+    // The client asked its person before this; `server/` has nobody to ask, and the trash gives it back.
+    'files.remove': async ({ machine, projectId }, path) => {
+        await machine.files().remove(projectId, path);
+
+        return true;
+    },
     'files.watch': async ({ extension, machine, projectId, server, grant }, path, watch) => {
         if (server === null) {
             throw new ExtensionRefusal('unavailable', 'A client follows files over a watch of its own');

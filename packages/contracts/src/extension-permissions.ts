@@ -30,7 +30,9 @@ export const EXTENSION_ACTIONS: Readonly<Record<ExtensionActionName, string>> = 
     'device.screenshot': 'devices.read',
     'device.tap': 'devices.control',
     'device.launch': 'devices.control',
-    'chat.inspect': 'chats.read'
+    'chat.inspect': 'chats.read',
+    'worktree.list': 'worktrees.read',
+    'worktree.diff': 'worktrees.read'
 };
 
 /*
@@ -73,6 +75,10 @@ export const EXTENSION_PERMISSIONS: readonly string[] = [
     'files.read',
     'files.write',
     'git.read',
+    'git.write',
+    'worktrees.read',
+    'worktrees.write',
+    'editor.read',
     'chats.read',
     'chats.send',
     'agents.run',

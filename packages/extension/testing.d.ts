@@ -6,6 +6,7 @@ import type {
     ClipboardContent,
     ContextOf,
     EditorDecoration,
+    EditorSelection,
     PickedFile,
     PrintOptions,
     RenderOptions,
@@ -125,7 +126,7 @@ export interface TestSubagent {
  * a dialog. The clipboard, storage and settings are the test host's own.
  */
 export interface TestHostAnswers extends TestProjectAnswers {
-    /** How the person answers `host.confirm` and the question before `canvas.remove`. Yes by default. */
+    /** How the person answers `host.confirm` and the questions before `canvas.remove` and `files.remove`. Yes by default. */
     confirm?: boolean | ((options: { title: string; body: string }) => boolean);
     /** Null, by default, is a dismissed prompt. */
     prompt?: string | null | ((options: { title: string; placeholder?: string; initial?: string; masked?: boolean }) => string | null);
@@ -285,6 +286,9 @@ export interface TestEditorDecoration {
     kind: EditorDecoration['kind'];
 }
 
+/** What a person selects in an editor a test opened: a caret on `line` unless it says more. A test gives the `text`, which is empty without it. */
+export type TestSelection = Pick<EditorSelection, 'line'> & Partial<Omit<EditorSelection, 'path'>>;
+
 export interface TestHost {
     /** What the extension defined, in order, with the object each `define*` was given. */
     definitions: { kind: string; definition: TestDefinition }[];
@@ -302,9 +306,10 @@ export interface TestHost {
     /**
      * A file of the project opening in an editor, which asks every `defineEditorDecoration` for its marks, and again after a
      * `refresh()`. `decorations()` is what the margin shows now; wait for an answer with `until` of a screen, or a turn of the
-     * event loop. `close()` is the editor going, after which nothing asks for that file.
+     * event loop. `select()` is the person selecting in it, which `useEditorSelection` reads from the editor they were in last.
+     * `close()` is the editor going, after which nothing asks for that file.
      */
-    openEditor(path: string): { decorations(): TestEditorDecoration[]; close(): void };
+    openEditor(path: string): { decorations(): TestEditorDecoration[]; select(selection: TestSelection): void; close(): void };
     /** What every slot tells at this place, filled with the project, view, machine and theme, and the selection where the place tells it. A `{ id }` of a node of the project becomes its `NodeInfo`. */
     context<Place extends SlotName>(place: Place, extra?: Partial<Record<keyof SlotContexts[Place], unknown>>): ContextOf<Place>;
     /** How an action, menu or widget shows at this place, or null where it does not. An unknown place throws. */

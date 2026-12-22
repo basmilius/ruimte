@@ -84,6 +84,7 @@ function publicHost(host: TestHost, api: ClientApi): PublicTesting.TestHost {
             const name = full.slice(Math.max(full.lastIndexOf('/'), full.lastIndexOf('\\')) + 1);
             const dot = name.lastIndexOf('.');
             const file = { path: full, name, extension: dot <= 0 ? '' : name.slice(dot + 1).toLowerCase() };
+            const editor = host.enterEditor(path);
             let marks: PublicTesting.TestEditorDecoration[] = [];
             let asked = 0;
             let open = true;
@@ -116,8 +117,10 @@ function publicHost(host: TestHost, api: ClientApi): PublicTesting.TestHost {
 
             return {
                 decorations: () => marks.map((mark) => ({ ...mark })),
+                select: (selection) => editor.select(selection),
                 close() {
                     open = false;
+                    editor.close();
                     host.editors.delete(ask);
                 }
             };

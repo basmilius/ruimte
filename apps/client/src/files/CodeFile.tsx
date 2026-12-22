@@ -12,6 +12,7 @@ import { ReviewBar, ReviewLayer } from '@/editor-ai/ReviewLayer';
 import { useAgentChanges } from '@/editor-ai/use-agent-changes';
 import { useConflictResolution } from '@/editor-ai/use-conflict-resolution';
 import { useEditorDecorations } from '@/extensions/editor-decorations';
+import { useEditorSelectionSource } from '@/extensions/editor-selection';
 import { useFileLanguage } from '@/extensions/languages';
 import { DraftBar, EditorNotice } from '@/files/DraftBar';
 import { EditorStatusBar } from '@/files/EditorStatusBar';
@@ -325,6 +326,7 @@ export function CodeFile({ path, read, toolbarExtra, onEditor, frame }: CodeFile
     const gitBase = useGitBase(path, read.text);
     useChangeMarks(editor, gitBase);
     useEditorDecorations(editor, path);
+    useEditorSelectionSource(editor, path, surface);
     const agentChanges = useAgentChanges(editor, path, plain ? undefined : fileLanguage);
     const conflict = useConflictResolution(editor, path);
     const folder = useProject((s) => s.current?.folder ?? null);

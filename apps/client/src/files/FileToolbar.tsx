@@ -3,6 +3,7 @@ import { Columns2, MoreHorizontal, Rows2, type LucideIcon } from 'lucide-react';
 import { useContext, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
+import { useFileSelection } from '@/extensions/editor-selection';
 import { fileInfoOf } from '@/extensions/file-info';
 import { SlotRow } from '@/extensions/SlotSurfaces';
 import { FileMenuRowsContext, useFileActions, type FileActions } from '@/files/file-actions';
@@ -129,7 +130,13 @@ function useMenuRows(): ReactNode {
 function EditorSlot() {
     const actions = useFileActions();
 
-    return actions ? <SlotRow place="editorToolbar" context={{ file: fileInfoOf(actions.path) }} /> : null;
+    return actions ? <EditorSlotRow path={actions.path} /> : null;
+}
+
+function EditorSlotRow({ path }: { path: string }) {
+    const selection = useFileSelection(path);
+
+    return <SlotRow place="editorToolbar" context={{ file: fileInfoOf(path), selection }} />;
 }
 
 function FileMenuRows({ actions }: { actions: FileActions }) {

@@ -234,6 +234,39 @@ export interface FoundFiles {
     truncated: boolean;
 }
 
+/** What `files.search` takes beside the text: which files, as `files.find` picks them, and how the text matches. */
+export interface SearchFiles {
+    /** The folder of the project to look under; the project folder by default. */
+    folder?: string;
+    /** Globs, such as `*.md` or `src/**`, of which a path relative to the project folder matches one. */
+    globs?: string[];
+    /** Extensions without the dot, such as `ts` or `d.ts`, of which a file ends in one. One with the dot throws. */
+    extensions?: string[];
+    /** Reads the text as a regular expression. One that is not valid answers `refused`. */
+    regex?: boolean;
+    caseSensitive?: boolean;
+    wholeWord?: boolean;
+    /** Matches, not files: 200 by default and at most. */
+    limit?: number;
+}
+
+/** A line that matches. Lines and columns count from 1. */
+export interface TextMatch {
+    /** Relative to the project folder, with `/` between names. */
+    path: string;
+    line: number;
+    column: number;
+    length: number;
+    /** The line, cut off when it is very long. */
+    text: string;
+}
+
+export interface FoundText {
+    matches: TextMatch[];
+    /** `limit` stopped the search, or the project is larger than Ruimte walks, so a line may match that is not here. */
+    truncated: boolean;
+}
+
 export interface FileChange {
     /** What changed under the path a watch follows, relative to the project folder; null when the machine could not name it all. */
     paths: string[] | null;
@@ -241,8 +274,8 @@ export interface FileChange {
 
 /**
  * The files of the project. Only its folder, so a path outside it answers `outside-project`, also through a symlink that leads
- * out. Needs `files.read` or `files.write`. Nothing in `.git` or `.ruimte` is read, listed, followed or written, also through a
- * symlink that leads there, which answers `refused`. A write makes a file that is not there with its folders. One read or write
+ * out. Needs `files.read` to look and `files.write` to change. Nothing in `.git` or `.ruimte` is read, listed, searched, followed,
+ * written, moved or removed, also through a symlink that leads there, which answers `refused`. A write makes a file that is not there with its folders. One read or write
  * of bytes carries at most 32 MiB, one of text 2 MiB, past which it answers `limit`.
  */
 export interface ProjectFiles {
@@ -263,6 +296,20 @@ export interface ProjectFiles {
     list(folder: string): Promise<Result<FileEntry[]>>;
     /** The files of the project a person keeps: what git does not ignore, or outside a repository what a walk finds. */
     find(options?: FindFiles): Promise<Result<FoundFiles>>;
+    /** Needs `files.read`. The lines that hold `text`, in the files `find` lists. Case does not count unless `caseSensitive` says so. */
+    search(text: string, options?: SearchFiles): Promise<Result<FoundText>>;
+    /** Needs `files.write`. Makes a folder, with the ones above it. A name that is taken answers `exists`. */
+    createFolder(path: string): Promise<Result<void>>;
+    /**
+     * Needs `files.write`. Moves a file or folder to another path in the project, making the folders above it. A name that is taken
+     * answers `exists` and nothing is replaced. It changes no import: a language server's edits are for a rename a person makes.
+     */
+    rename(path: string, to: string): Promise<Result<void>>;
+    /**
+     * Needs `files.write`. Moves a file or folder to the trash of the machine, and answers `refused` where it has none. In `client/`
+     * Ruimte asks the person first, and answers false when they keep it. `server/` asks nobody and answers true.
+     */
+    remove(path: string): Promise<Result<boolean>>;
     /**
      * Calls back when the file or anything under the folder changes, with what changed. Answers how to stop once the
      * machine follows it, or why it does not. A file is followed through its folder, so a save that replaces it is heard.
@@ -314,13 +361,137 @@ export interface GitCommit {
     refs: string[];
 }
 
-/** Needs `git.read`. `repository` is a folder in the project, the project folder by default, also past any symlink. */
+export interface GitRef {
+    /** Such as `main`, or `origin/main` for a branch of a remote. */
+    name: string;
+    kind: 'local' | 'remote';
+    /** The checkout is on it. */
+    current: boolean;
+    /** The branch the repository starts others from, such as `main`. */
+    default: boolean;
+    /** The commit it is at, or null when git named none. */
+    commit: string | null;
+    /** Epoch milliseconds of that commit. */
+    at: number;
+    /** Another worktree is on it, so this checkout cannot be. */
+    inWorktree: boolean;
+}
+
+export interface GitBlob {
+    /** The commit it was read from, in full. */
+    commit: string;
+    path: string;
+    /** The text of the file, or where it points for a symlink. */
+    text: string;
+    symlink: boolean;
+}
+
+/** The commits only one side of a comparison has, the newest first. */
+export interface GitSide {
+    commits: GitCommit[];
+    /** There are more than `limit`. */
+    truncated: boolean;
+}
+
+export interface GitComparison {
+    /** The commits both names were at when it was read, so a branch that moves meanwhile changes nothing in the answer. */
+    from: string;
+    to: string;
+    /** The commit `files` starts from: the common ancestor, or `from` when the tips are compared. */
+    base: string;
+    files: GitFileDiff[];
+    /** More files differ than `files` holds. */
+    truncated: boolean;
+    onlyInFrom: GitSide;
+    onlyInTo: GitSide;
+}
+
+/**
+ * The repository of the project. Looking needs `git.read`, and `stage`, `unstage`, `commit`, `createBranch` and `fetch` need
+ * `git.write`. `repository` is a folder in the project, the project folder by default, also past any symlink. A path is relative
+ * to the root of that repository, as `status` answers it. Nothing here pushes, moves the checkout to another branch, brings
+ * branches together or throws work away: a person or an agent may be at work there.
+ */
 export interface ProjectGit {
     status(options?: { repository?: string }): Promise<Result<GitStatus>>;
     /** What changed in one file of the working tree, or in the index with `staged`. */
     diff(path: string, options?: { repository?: string; staged?: boolean }): Promise<Result<GitFileDiff>>;
     /** The newest commits first, 30 by default. */
     log(options?: { repository?: string; limit?: number }): Promise<Result<GitCommit[]>>;
+    /** The branches, the newest first: the local ones, then those of remotes as they were last fetched. 200 at most. */
+    refs(options?: { repository?: string }): Promise<Result<GitRef[]>>;
+    /**
+     * A text file as a commit holds it, whatever is on disk now. `at` is a branch, a tag or a commit, `HEAD` by default. A path the
+     * commit does not have answers `not-found`, a file over 512 KiB `limit`, and a folder, a submodule or a file that is no text
+     * `refused`.
+     */
+    blob(path: string, options?: { repository?: string; at?: string }): Promise<Result<GitBlob>>;
+    /**
+     * What differs between two branches, tags or commits, read without touching the checkout. By default what `to` adds since the
+     * two parted; `tips` holds the one against the other. `limit` is how many commits of each side, 30 by default.
+     */
+    compare(from: string, to: string, options?: { repository?: string; tips?: boolean; limit?: number }): Promise<Result<GitComparison>>;
+    /** Needs `git.write`. Puts the changes of these files in the index, a file that is gone too. */
+    stage(paths: string[], options?: { repository?: string }): Promise<Result<void>>;
+    /** Needs `git.write`. Takes the changes of these files out of the index. The files stay as they are. */
+    unstage(paths: string[], options?: { repository?: string }): Promise<Result<void>>;
+    /**
+     * Needs `git.write`. Commits what is staged, whoever staged it, and answers the new commit. It is the commit of the Git panel: the hooks
+     * of the repository run, it is signed when git is set up to, and a hook that refuses answers `refused` with what it said.
+     * `signal` ends it and its hooks.
+     */
+    commit(message: string, options?: { repository?: string; signal?: AbortSignal }): Promise<Result<{ hash: string }>>;
+    /**
+     * Needs `git.write`. Makes a branch at `from`, or at the commit the checkout is on, and answers that commit. The checkout stays
+     * on its own branch. A name that is taken answers `exists`.
+     */
+    createBranch(name: string, options?: { repository?: string; from?: string }): Promise<Result<{ commit: string }>>;
+    /** Needs `git.write`. Fetches from the remote of the checkout and drops the remote branches that are gone there. Changes no file and no local branch. */
+    fetch(options?: { repository?: string; signal?: AbortSignal }): Promise<Result<void>>;
+}
+
+/** A worktree by its branch. */
+export interface WorktreeRef {
+    branch: string;
+    /** As `worktrees.list` names it. Only where the project has several repositories. */
+    repository?: string | null;
+}
+
+export interface WorktreeInfo extends WorktreeRef {
+    /** The name of its repository in the Git panel, or null when the project has one. */
+    repository: string | null;
+    /** Absolute on the machine, mostly outside the project folder, where `files` does not reach; null when the folder is gone. */
+    path: string | null;
+    /** The chats and terminals that work in it. */
+    nodes: NodeRef[];
+    /** The branch it was made from, or null for one made outside Ruimte. */
+    from: string | null;
+    /** Files changed and not committed, new files, and commits its branch has over `from`. */
+    changed: number;
+    untracked: number;
+    ahead: number;
+}
+
+export interface WorktreeDiff {
+    branch: string;
+    from: string | null;
+    files: Omit<GitFileDiff, 'kind'>[];
+}
+
+/**
+ * The git worktrees of the project, where agents work beside one another. `list` and `diff` need `worktrees.read`, `create` needs
+ * `worktrees.write`. Merging and removing one is for the person.
+ */
+export interface ProjectWorktrees {
+    /** Those of every repository of the project. Answers `refused` when it has none. */
+    list(): Promise<Result<WorktreeInfo[]>>;
+    /** What a worktree changed since the branch it was made from, with what is not committed and new files. */
+    diff(worktree: WorktreeRef): Promise<Result<WorktreeDiff>>;
+    /**
+     * Makes a worktree of `repository`, a folder in the project and the project folder by default. A new branch starts at `base`, or at
+     * the commit the checkout is on. For a branch that has a worktree it answers that one, with `created` false.
+     */
+    create(branch: string, options?: { base?: string; repository?: string }): Promise<Result<{ branch: string; path: string; created: boolean }>>;
 }
 
 /** A chat's thread as `chats.read` answers it. */
@@ -701,6 +872,7 @@ export interface ProjectCanvas {
 export interface ProjectApi {
     files: ProjectFiles;
     git: ProjectGit;
+    worktrees: ProjectWorktrees;
     canvas: ProjectCanvas;
     views: ProjectViews;
     chats: ProjectChats;

@@ -291,6 +291,8 @@ export interface Contributions {
     projectSettings: readonly ProjectSettingsContribution[];
     languages: readonly LanguageContribution[];
     editorDecorations: readonly EditorDecorationContribution[];
+    // The extensions that may read the selection of an editor, so one is followed only while there is one.
+    editorReaders: readonly { id: string }[];
 }
 
 type ContributionKind = keyof Contributions;
@@ -317,7 +319,8 @@ export const useContributions = create<Contributions>(() => ({
     extensionSchemas: [],
     projectSettings: [],
     languages: [],
-    editorDecorations: []
+    editorDecorations: [],
+    editorReaders: []
 }));
 
 /* Whether a stored entry is an extension's: every Ruimte keeps it as an unknown kind, so it survives one without the extension. */

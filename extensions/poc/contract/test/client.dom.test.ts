@@ -4,7 +4,7 @@ import { createTestHost, createTestServer, refusal, type TestNode } from '@ruimt
 import * as ui from '@ruimte/extension/ui';
 import { createElement, useState } from 'react';
 import { clientContract, clientProjectWorld, NAME, SEED, type DefinedKind, type OpenClientWorld, type SeedAgent, type WorldSeed } from '../contract/client';
-import { answersOf, HOLDS, projectContract } from '../contract/project';
+import { answersOf, HOLDS, projectContract, repositoryAnswers } from '../contract/project';
 import type { ContractServer } from '../server';
 
 async function* streamOf(pieces: string[], end: WorldSeed['streamEnd'], signal: AbortSignal): AsyncGenerator<string> {
@@ -45,17 +45,6 @@ function dialogOf(printer: NonNullable<WorldSeed['printer']>): () => boolean {
         }
 
         return printer.dialog !== 'cancel';
-    };
-}
-
-/* The text of each file of the seed, and `not-found` for any other, as the machine answers a read. */
-function filesOf(files: Record<string, string>): (path: string) => string {
-    return (path) => {
-        if (!Object.hasOwn(files, path)) {
-            throw refusal('not-found', `${path} is not there`);
-        }
-
-        return files[path]!;
     };
 }
 
@@ -109,6 +98,7 @@ const openWorld: OpenClientWorld = async (permissions, seed = {}) => {
         },
         ...(seed.provenance === undefined ? {} : { provenance: seed.provenance }),
         project: { ...SEED.project, views, nodes: [SEED.node, ...nodes] },
+        ...(seed.files === undefined ? {} : { files: seed.files }),
         machine: SEED.machine,
         ...(seed.providers === undefined ? {} : { providers: seed.providers }),
         ...(seed.visible === undefined ? {} : { canvas: { visible: seed.visible } }),
@@ -136,15 +126,12 @@ const openWorld: OpenClientWorld = async (permissions, seed = {}) => {
                 : { confirm: true, prompt: seed.person.prompt, pick: seed.person.pick, overlays: { probe: () => seed.person?.overlay ?? null } }),
             ...(seed.server === undefined ? {} : { server: seed.server }),
             ...answersOf(seed.actions ?? {}),
-            'git.status': () => HOLDS.status,
-            'git.diff': () => HOLDS.diff,
-            'git.log': () => HOLDS.log,
+            ...repositoryAnswers(seed.changed),
             'database.connections': () => HOLDS.connections,
             'database.query': () => HOLDS.rows,
             ...(seed.dialogs === undefined ? {} : { saveFile: seed.dialogs.save, pickFile: seed.dialogs.pick }),
             ...(seed.printer === undefined && seed.htmlDocument === undefined ? {} : { render: printerOf(seed.printer, seed.htmlDocument) }),
             ...(seed.printer === undefined ? {} : { print: dialogOf(seed.printer) }),
-            ...(seed.files === undefined ? {} : { 'files.readText': filesOf(seed.files) }),
             ...(seed.clipboard === undefined
                 ? {}
                 : {
@@ -232,6 +219,14 @@ const openWorld: OpenClientWorld = async (permissions, seed = {}) => {
             const editor = host.openEditor(path);
 
             return {
+                async select(from, to) {
+                    const lines = (seed.files?.[path] ?? '').split('\n').slice(from.line - 1, to.line);
+                    const text = lines
+                        .map((line, index) => line.slice(index === 0 ? from.column - 1 : 0, index === lines.length - 1 ? to.column - 1 : undefined))
+                        .join('\n');
+
+                    editor.select({ ...from, endLine: to.line, endColumn: to.column, text });
+                },
                 marks: () => editor.decorations().map(({ line, endLine, kind }) => ({ line, endLine, kind })),
                 close: async () => editor.close()
             };

@@ -200,6 +200,20 @@ const MACHINE_ACTIONS: { [Name in Exclude<ExtensionActionName, 'artifact.publish
             subagents: output.subagents.length,
             background: output.tasks.length
         })
+    }),
+    'worktree.list': entry('worktree.list', {
+        input: () => ({}),
+        output: ({ worktrees }) => ({
+            worktrees: worktrees.map(({ repo, nodes, ...worktree }) => ({ ...worktree, repository: repo ?? null, nodes: nodes.map((id) => ({ id })) }))
+        })
+    }),
+    'worktree.diff': entry('worktree.diff', {
+        input: ({ branch, repository }) => ({ branch, repo: repository ?? null }),
+        output: ({ branch, from, files }) => ({
+            branch,
+            from,
+            files: files.map(({ omitted, ...file }) => ({ ...file, binary: omitted === 'binary' }))
+        })
     })
 };
 

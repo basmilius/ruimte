@@ -10,11 +10,13 @@ import { gitCalls } from './git.ts';
 import { problemsCalls } from './problems.ts';
 import { terminalsCalls } from './terminals.ts';
 import { viewsCalls } from './views.ts';
+import { worktreesCalls } from './worktrees.ts';
 
 /* Every call the machine answers itself, for `server/` and a client alike. The calls that are an action of the machine have no handler here. */
 const HANDLERS: ProjectCallHandlers = {
     ...filesCalls,
     ...gitCalls,
+    ...worktreesCalls,
     ...canvasCalls,
     ...viewsCalls,
     ...chatsCalls,

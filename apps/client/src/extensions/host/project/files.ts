@@ -1,10 +1,12 @@
 import { EXTENSION_FILE_MAX_BYTES, fileTooLargeMessage, relativeTo } from '@ruimte/contracts';
+import i18next from 'i18next';
 import { folderWatches } from '@/controllers/fs-watch';
-import type { ProjectCallHost, WindowCalls } from '@/extensions/host/project/calls';
+import { askHost } from '@/extensions/host/host-dialog-state';
+import { callMachine, type ProjectCallHost, type WindowCalls } from '@/extensions/host/project/calls';
 import { assertBoundedFiles, assertScope, callScope, currentProjectId, inProject, projectFolder, readInProject } from '@/extensions/host/project/scope';
 import { Refused } from '@/extensions/host/refused';
 import { extensionRequest } from '@/extensions/machine-request';
-import { dirnameOf, isUnderFolder } from '@/paths/file-path';
+import { basenameOf, dirnameOf, isUnderFolder } from '@/paths/file-path';
 import { openFileLink } from '@/surface/panels/file-links';
 import { TransportError, type Transport } from '@/transport';
 import { FileBytesError, readFileWithin, type FileBytes } from '@/transport-api/file-bytes';
@@ -61,7 +63,7 @@ async function readWholeFile(link: Transport, read: { path: string; within: stri
     }
 }
 
-export function filesCalls({ id, assertLive, checkOnMachine, readOnMachine }: ProjectCallHost): WindowCalls<'files'> {
+export function filesCalls({ id, name, assertLive, checkOnMachine, readOnMachine }: ProjectCallHost): WindowCalls<'files'> {
     // Every piece goes to the machine the call began on, and a window that moved meanwhile ends it.
     const stillOn = (scope: ReturnType<typeof callScope>) => (): void => {
         assertScope(scope);
@@ -162,6 +164,28 @@ export function filesCalls({ id, assertLive, checkOnMachine, readOnMachine }: Pr
                 id,
                 projectId: currentProjectId()
             });
+        },
+        'files.remove': async (path) => {
+            const scope = callScope();
+
+            // Judged first, so a person is asked only about something that can go.
+            if ((await checkOnMachine(scope.link, path)).kind === 'missing') {
+                throw new Refused('not-found', `${path} is not there`);
+            }
+
+            stillOn(scope)();
+
+            const words = { name: basenameOf(path), path, extension: name };
+            const asked = await askHost({
+                title: i18next.t('shell:extensions.removeFile.title', words),
+                body: i18next.t('shell:extensions.removeFile.body', words),
+                danger: true
+            });
+
+            // A yes given in another project, or to a load that went meanwhile, removes nothing.
+            stillOn(scope)();
+
+            return asked !== null && (await callMachine(id, 'files.remove', [path])) === true;
         },
         'files.list': async (folder) => {
             const { link } = callScope();

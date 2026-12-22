@@ -1,11 +1,11 @@
 import { createTestServer } from '@ruimte/extension/testing';
-import { answersOf, HOLDS, projectContract } from '../contract/project';
+import { answersOf, HOLDS, projectContract, repositoryAnswers } from '../contract/project';
 import { serverContract, serverProjectWorld, type OpenServerWorld } from '../contract/server';
 import type { ContractServer } from '../server';
 
 const PERSON_TERMINAL = 'shell-1';
 
-const openWorld: OpenServerWorld = async (permissions, { provenance, actions = {}, ...manifest } = {}) => {
+const openWorld: OpenServerWorld = async (permissions, { provenance, actions = {}, changed, ...manifest } = {}) => {
     const server = await createTestServer<ContractServer>({
         manifest: { permissions, ...manifest },
         ...(provenance === undefined ? {} : { provenance }),
@@ -21,9 +21,7 @@ const openWorld: OpenServerWorld = async (permissions, { provenance, actions = {
         nodes: [{ id: 'probe-1', type: 'probe', title: 'Probe', data: { count: 1 }, view: { id: 'probe-view' } }],
         answers: {
             ...answersOf(actions),
-            'git.status': () => HOLDS.status,
-            'git.diff': () => HOLDS.diff,
-            'git.log': () => HOLDS.log,
+            ...repositoryAnswers(changed),
             'database.connections': () => HOLDS.connections,
             'database.query': () => HOLDS.rows,
             'agents.start': () => ({ id: 'chat-1' }),

@@ -327,7 +327,7 @@ export const agentReads = z.array(nodeId).nullable().describe('Nodes the new age
 export const drawnLine = z.object({ edgeId: z.string().nullable(), from: nodeId, to: nodeId });
 export const canvasLine = z.object({ edgeId: z.string(), from: nodeId, to: nodeId, label: z.string().nullable() });
 export const worktreeBranch = z.string().min(1).describe('The branch of the worktree');
-export const worktreeRepo = agentField(z.string().min(1)).describe(
+export const worktreeRepo = forActors(AGENT_AND_EXTENSION, z.string().min(1)).describe(
     'The repository of the worktree as worktree list names it; without it every repository is looked in'
 );
 

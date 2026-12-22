@@ -26,7 +26,9 @@ async function worktreesOf(context: ServerActionContext): Promise<{ content: Pro
                 throw e;
             })
     ]);
-    return { content, worktrees };
+
+    // A repository outside the project folder was added for the person's agents; an extension's project ends at its folder.
+    return { content, worktrees: context.extension === true ? worktrees.filter((worktree) => worktree.outside !== true) : worktrees };
 }
 
 /*

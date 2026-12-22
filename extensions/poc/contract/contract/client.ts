@@ -81,6 +81,8 @@ export interface WorldSeed {
     server?: Record<string, (...args: never[]) => unknown>;
     /* What the machine answers an action it runs for the extension, by the action's name, in the shape the API promises. */
     actions?: ActionAnswers;
+    /* Told of each write to the repository, with what the call named first. */
+    changed?(call: string, what: unknown): void;
     /* The pieces `agents.stream` answers. */
     stream?: string[];
     /* What the run does after its pieces: fail with this message, or wait until it is stopped. It ends by default. */
@@ -192,7 +194,12 @@ export interface ClientWorld {
      * A file of the project opening in an editor. `marks` is what the extension's decorations show in its margin now, and
      * `close` is the editor going.
      */
-    openEditor(path: string): Promise<{ marks(): { line: number; endLine: number; kind: string }[]; close(): Promise<void> }>;
+    openEditor(path: string): Promise<{
+        marks(): { line: number; endLine: number; kind: string }[];
+        /* The person selecting from one place to another in its text, which `files` of the seed holds. Both count from 1. */
+        select(from: { line: number; column: number }, to: { line: number; column: number }): Promise<void>;
+        close(): Promise<void>;
+    }>;
     /* A person choosing a value for a field of that section. */
     chooseProjectSetting(key: string, value: boolean | string): Promise<void>;
     /* The ids of what this extension registered with one define function, where Ruimte keeps it. */
@@ -221,9 +228,11 @@ export type OpenClientWorld = (permissions: Record<string, string>, seed?: World
 
 /* A world of the client as the scenarios both sides share take it (`project.ts`). */
 export function clientProjectWorld(open: OpenClientWorld): OpenProjectWorld {
-    return async (permissions, { actions = {} } = {}) => {
+    return async (permissions, { actions = {}, files, changed } = {}) => {
         const world = await open(permissions, {
             actions,
+            ...(files === undefined ? {} : { files }),
+            ...(changed === undefined ? {} : { changed }),
             nodes: [{ id: CHAT.id, kind: 'chat', title: 'Chat', text: 'The thread', agent: { provider: 'claude', doing: 'turn' } }]
         });
         const heard: { name: string; payload: object }[] = [];
@@ -272,7 +281,7 @@ const CALLS: Readonly<Record<string, (api: typeof Client) => unknown>> = {
     },
     'canvas.remove': (api) => api.canvas.remove([REF])
 };
-const HOOKS = new Set(['useAgents', 'useAgent', 'useSubagents', 'useChat', 'useUsageLimits', 'Chat']);
+const HOOKS = new Set(['useAgents', 'useAgent', 'useSubagents', 'useChat', 'useUsageLimits', 'useEditorSelection', 'Chat']);
 
 /* Each hook of the permission table, called as a surface calls it. */
 const HOOK_CALLS: Readonly<Record<string, (api: typeof Client) => unknown>> = {
@@ -281,6 +290,7 @@ const HOOK_CALLS: Readonly<Record<string, (api: typeof Client) => unknown>> = {
     useSubagents: (api) => api.useSubagents(REF),
     useChat: (api) => api.useChat({ id: 'chat-1' }),
     useUsageLimits: (api) => api.useUsageLimits(),
+    useEditorSelection: (api) => api.useEditorSelection(),
     // A component, which a surface draws; called as a function it runs in the surface that calls it.
     Chat: (api) => api.Chat({ chat: CHAT })
 };
@@ -1450,6 +1460,78 @@ export function clientContract(open: OpenClientWorld): void {
 
                 expect(() => world.api.defineEditorDecoration(decoration)).toThrow(refused);
                 expect((await world.openEditor('src/app.ts')).marks()).toEqual([]);
+            }
+        });
+
+        test('reads what a person selected in the editor they were in last, until it closes, and nothing of a file it could not read', async () => {
+            const world = await open(
+                { 'editor.read': 'Explains what you select' },
+                { files: { 'src/app.ts': 'export {};\nconst a = 1;\n', 'notes.md': 'Hi', '.git/config': 'secret' } }
+            );
+            const drawn: (Client.EditorSelection | null)[] = [];
+            const Selected = () => {
+                const selection = world.api.useEditorSelection();
+
+                if (drawn.at(-1) !== selection) {
+                    drawn.push(selection);
+                }
+
+                return world.createElement('p', null, JSON.stringify(selection));
+            };
+            const screen = await world.render(Selected);
+            const shows = (selection: Client.EditorSelection | null) => screen.until(() => screen.text() === JSON.stringify(selection));
+
+            expect(screen.text()).toBe('null');
+
+            const app = await world.openEditor('src/app.ts');
+
+            await app.select({ line: 1, column: 8 }, { line: 2, column: 6 });
+
+            const selected = { path: 'src/app.ts', line: 1, column: 8, endLine: 2, endColumn: 6, text: '{};\nconst' };
+
+            await shows(selected);
+
+            const count = drawn.length;
+
+            await app.select({ line: 1, column: 8 }, { line: 2, column: 6 });
+
+            expect(drawn).toHaveLength(count);
+
+            const notes = await world.openEditor('notes.md');
+
+            await notes.select({ line: 1, column: 1 }, { line: 1, column: 3 });
+            await shows({ path: 'notes.md', line: 1, column: 1, endLine: 1, endColumn: 3, text: 'Hi' });
+            await (await world.openEditor('.git/config')).select({ line: 1, column: 1 }, { line: 1, column: 7 });
+
+            expect(screen.text()).not.toContain('secret');
+
+            await notes.close();
+
+            expect(screen.text()).not.toContain('"Hi"');
+        });
+
+        test('tells a slot of an editor what is selected there only with editor.read', async () => {
+            const selection = { path: 'src/app.ts', line: 1, column: 1, endLine: 1, endColumn: 7, text: 'export' };
+
+            for (const [permissions, told] of [
+                [{ 'editor.read': 'Explains what you select' }, { selection }],
+                [{}, {}]
+            ] as const) {
+                const world = await open(permissions);
+                const ran: object[] = [];
+
+                world.api.defineAction({
+                    id: 'explain',
+                    title: 'Explain',
+                    slots: { editorToolbar: true, editorMenu: true },
+                    run: (context) => void ran.push('selection' in context ? { selection: context.selection } : {})
+                });
+
+                for (const place of ['editorToolbar', 'editorMenu'] as const) {
+                    await world.run('explain', place, { ...SLOT_CONTEXTS[place], selection });
+                }
+
+                expect(ran).toEqual([told, told]);
             }
         });
 

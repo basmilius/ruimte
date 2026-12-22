@@ -94,14 +94,20 @@ export interface WorldManifest {
     provenance?: 'installed';
     /* What the machine answers an action it runs for the extension, in the shape the API promises. */
     actions?: ActionAnswers;
+    /* Told of each write to the repository, with what the call named first. */
+    changed?(call: string, what: unknown): void;
 }
 
 export type OpenServerWorld = (permissions: Record<string, string>, manifest?: WorldManifest) => Promise<ServerWorld>;
 
 /* A world of `server/` as the scenarios both sides share take it (`project.ts`): each call goes through the probe's own process. */
 export function serverProjectWorld(open: OpenServerWorld): OpenProjectWorld {
-    return async (permissions, seed = {}) => {
+    return async (permissions, { files = {}, ...seed } = {}) => {
         const world = await open(permissions, seed);
+
+        for (const [path, text] of Object.entries(files)) {
+            await world.writeFile(path, text);
+        }
 
         return {
             api: extensionProjectCalls(async (call, args) => {

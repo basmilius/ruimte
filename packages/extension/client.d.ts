@@ -20,6 +20,7 @@ import type {
     ProjectRoutines,
     ProjectTerminals,
     ProjectViews,
+    ProjectWorktrees,
     Result,
     ViewInfo,
     ViewRef
@@ -141,7 +142,7 @@ export interface EditorDecoration {
 /**
  * Marks in the margin of the editor, such as coverage or what a linter found. Ruimte asks `provide` for a file when it
  * opens in an editor, and again for every open file after `refresh()`. It reads only: you are told which file, never
- * its text or the selection, and change nothing in it. At most 2000 marks per file; a mark with a line below 1 or a
+ * its text, and change nothing in it: what is selected is for `useEditorSelection`. At most 2000 marks per file; a mark with a line below 1 or a
  * kind Ruimte does not know is left out. Needs `editorDecorations.provide`. Proposed: name `editorDecorations` under `proposed` in
  * the manifest, and the id under `provides.editorDecorations`.
  */
@@ -321,8 +322,9 @@ export interface SlotContexts {
     composer: { chat: NodeRef; node: NodeInfo };
     messageActions: { chat: NodeRef; message: { id: string; kind: 'user' | 'assistant'; text: string } };
     fileMenu: { file: FileInfo; files: FileInfo[] };
-    editorToolbar: { file: FileInfo };
-    editorMenu: { file: FileInfo; files: FileInfo[] };
+    /** `selection` is what is selected in this file, as `useEditorSelection` reads it, and is only there with the permission `editor.read`. */
+    editorToolbar: { file: FileInfo; selection?: EditorSelection | null };
+    editorMenu: { file: FileInfo; files: FileInfo[]; selection?: EditorSelection | null };
     diffToolbar: { repository: string };
     terminalToolbar: { node: NodeInfo };
     browserToolbar: { node: NodeInfo; url: string };
@@ -492,6 +494,25 @@ export function useProject(): ProjectInfo;
 export function useActiveView(): ViewRef | null;
 export function useViews(): ViewInfo[];
 export function useSelection(): NodeInfo[];
+/** What a person selected in an editor, as it stands there, saved or not. Lines and columns count from 1, and the end is just after the last character. */
+export interface EditorSelection {
+    /** Relative to the project folder, with `/` between names, as `files` takes it. */
+    path: string;
+    line: number;
+    column: number;
+    endLine: number;
+    endColumn: number;
+    /** Empty while there is only a caret. */
+    text: string;
+}
+
+/**
+ * Needs the permission `editor.read`. The selection of the editor a person was in last, which it stays while they click in a panel
+ * of yours, and the main one of several. It draws again only when the selection changes. Null without an editor in the view in
+ * front, on a touch device, which shows a file without an editor, and for a file `files` could not read: one outside the project
+ * folder, also through a symlink, or in `.git` or `.ruimte`. It reads only, and no part of the API changes the text or the selection.
+ */
+export function useEditorSelection(): EditorSelection | null;
 export function useNode(node: NodeRef): NodeInfo;
 export function useNodes(filter?: (node: NodeInfo) => boolean): NodeInfo[];
 
@@ -801,6 +822,7 @@ export const files: ProjectFiles & {
 };
 
 export const git: ProjectGit;
+export const worktrees: ProjectWorktrees;
 export const chats: ProjectChats;
 export const launches: ProjectLaunches;
 export const routines: ProjectRoutines;

@@ -1,13 +1,15 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
-import { mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, mkdtemp, readFile, realpath, rename, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { CodedError } from '@adecore/agents';
 import { FakeWatch } from '@adecore/agents/testing';
 import { EXTENSION_FILE_MAX_BYTES, EXTENSION_TEXT_MAX_BYTES } from '@ruimte/contracts';
 import { MachineHome } from '../disk/machine-home.ts';
 import { SharedWatch } from '../disk/shared-watch.ts';
 import { FolderWatcher } from '../fs/watch.ts';
 import { extensionProjectFiles, type ExtensionFilesPort } from './project-files.ts';
+import { extensionFailureOf } from './refusal.ts';
 
 const REPLACE = { replace: true };
 
@@ -15,6 +17,8 @@ let root: string;
 let folder: string;
 let fake: FakeWatch;
 let files: ExtensionFilesPort;
+// What went to the trash, by its path in the project.
+let trashed: string[];
 
 beforeEach(async () => {
     root = await realpath(await mkdtemp(join(tmpdir(), 'ruimte-extension-files-')));
@@ -29,6 +33,7 @@ beforeEach(async () => {
     await symlink(join(root, 'secret.txt'), join(folder, 'linked.txt'));
     await symlink(join(root, 'home'), join(folder, 'machine'));
     fake = new FakeWatch();
+    trashed = [];
     files = extensionProjectFiles({
         folderOf: (projectId) => (projectId === 'p1' ? folder : null),
         machineHome: new MachineHome(join(root, 'home')),
@@ -38,7 +43,11 @@ beforeEach(async () => {
         listFiles: async () => ({
             files: ['harbor.yaml', 'src/app.ts', 'src/deep/util.ts', 'docs/guide.md', '.ruimte/project.json', 'logo.png'],
             truncated: false
-        })
+        }),
+        async trash(path) {
+            trashed.push(path.slice(folder.length + 1));
+            await rename(path, join(root, `trashed-${trashed.length}`));
+        }
     });
 });
 
@@ -102,7 +111,8 @@ describe('the files of a project as an extension reads them', () => {
             folderOf: () => join(root, 'linked-project'),
             machineHome: new MachineHome(join(root, 'home')),
             watcher: new FolderWatcher('darwin', new SharedWatch({ platform: 'darwin', seams: fake }), 0),
-            listFiles: async () => ({ files: [], truncated: false })
+            listFiles: async () => ({ files: [], truncated: false }),
+            trash: async () => undefined
         });
 
         await expect(linked.readText('p1', 'later.yaml')).rejects.not.toMatchObject({ code: 'outside-project' });
@@ -240,6 +250,90 @@ describe('the files of a project as an extension writes them', () => {
     test('carry at most what the machine reads of one file, as bytes and as text', async () => {
         await expect(files.writeBytes('p1', 'big.bin', new Uint8Array(EXTENSION_FILE_MAX_BYTES + 1), {})).rejects.toMatchObject({ code: 'limit' });
         await expect(files.writeText('p1', 'big.txt', 'x'.repeat(EXTENSION_TEXT_MAX_BYTES + 1))).rejects.toMatchObject({ code: 'limit' });
+    });
+});
+
+describe('the files of a project as an extension moves them', () => {
+    const there = (path: string) =>
+        lstat(join(folder, path)).then(
+            () => true,
+            () => false
+        );
+
+    test('take another path with the folders above it, and never the place of what is there', async () => {
+        await files.createFolder('p1', 'notes/drafts');
+        await files.rename('p1', 'harbor.yaml', 'deploy/new/harbor.yaml');
+
+        expect(await readFile(join(folder, 'deploy', 'new', 'harbor.yaml'), 'utf8')).toBe('services:\n');
+        expect(await there('harbor.yaml')).toBe(false);
+        expect(await files.check('p1', 'notes/drafts')).toBe('directory');
+        await expect(files.createFolder('p1', 'src')).rejects.toMatchObject({ code: 'exists' });
+        await expect(files.rename('p1', 'logo.png', 'src/app.ts')).rejects.toMatchObject({ code: 'exists' });
+        await expect(files.rename('p1', 'gone.md', 'here.md')).rejects.toMatchObject({ code: 'not-found' });
+        expect(await readFile(join(folder, 'src', 'app.ts'), 'utf8')).toBe('export {};\n');
+    });
+
+    test('go to the trash as a whole, and stay where the machine has none', async () => {
+        await files.remove('p1', 'src');
+
+        expect(trashed).toEqual(['src']);
+        expect(await there('src')).toBe(false);
+        await expect(files.remove('p1', 'src')).rejects.toMatchObject({ code: 'not-found' });
+
+        const without = extensionProjectFiles({
+            folderOf: () => folder,
+            machineHome: new MachineHome(join(root, 'home')),
+            watcher: new FolderWatcher('darwin', new SharedWatch({ platform: 'darwin', seams: fake }), 0),
+            listFiles: async () => ({ files: [], truncated: false }),
+            trash: async () => {
+                throw new CodedError('trash-unsupported', 'This machine has no trash');
+            }
+        });
+        const refused = await without.remove('p1', 'harbor.yaml').then(
+            () => null,
+            (e: unknown) => extensionFailureOf(e).code
+        );
+
+        expect(refused).toBe('refused');
+        expect(await there('harbor.yaml')).toBe(true);
+    });
+
+    test('never leave the project or reach .git or .ruimte, from or to, by any case or through a link', async () => {
+        await mkdir(join(folder, '.git', 'hooks'), { recursive: true });
+        await mkdir(join(folder, '.ruimte', 'designs'), { recursive: true });
+        await writeFile(join(folder, '.git', 'config'), 'config');
+        await writeFile(join(folder, '.ruimte', 'designs', 'a.json'), '{}');
+        await mkdir(join(root, 'elsewhere'));
+        await writeFile(join(root, 'elsewhere', 'a.txt'), 'Not of the project');
+        await symlink(join(root, 'elsewhere'), join(folder, 'out'));
+        await symlink(join(folder, '.git'), join(folder, 'repo'));
+        await symlink(join(folder, '.ruimte', 'designs'), join(folder, 'designs'));
+
+        const closed = ['.git/config', '.GIT/config', '.git', '.ruimte', '.ruimte/designs/a.json', 'repo/config', 'designs/a.json', 'repo'];
+        const outside = ['../secret.txt', 'out/a.txt', 'linked.txt'];
+
+        for (const path of [...closed, ...outside]) {
+            await expect(files.remove('p1', path)).rejects.toThrow();
+            await expect(files.rename('p1', path, 'taken.txt')).rejects.toThrow();
+        }
+
+        for (const path of [
+            '../moved.yaml',
+            'out/moved.yaml',
+            '.git/hooks/pre-commit',
+            '.Git/hooks/pre-commit',
+            'repo/hooks/pre-commit',
+            'designs/moved.yaml'
+        ]) {
+            await expect(files.rename('p1', 'harbor.yaml', path)).rejects.toThrow();
+            await expect(files.createFolder('p1', path)).rejects.toThrow();
+        }
+
+        expect(trashed).toEqual([]);
+        expect(await there('harbor.yaml')).toBe(true);
+        expect(await there('taken.txt')).toBe(false);
+        expect(await readFile(join(root, 'elsewhere', 'a.txt'), 'utf8')).toBe('Not of the project');
+        expect(await lstat(join(folder, '.git', 'hooks', 'pre-commit')).catch(() => null)).toBeNull();
     });
 });
 

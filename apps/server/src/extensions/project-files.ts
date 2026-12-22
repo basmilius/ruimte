@@ -3,12 +3,16 @@ import { open, realpath, stat, type FileHandle } from 'node:fs/promises';
 import { dirname, relative, sep } from 'node:path';
 import { isWithin } from '@adecore/utils/path';
 import { EXTENSION_FILE_MAX_BYTES, EXTENSION_FIND_DEFAULT_LIMIT, EXTENSION_TEXT_MAX_BYTES, extensionProjectPath } from '@ruimte/contracts';
-import type { FileEntry, FindFiles, FoundFiles } from '../../../../packages/extension/project';
+import type { FileEntry, FindFiles, FoundFiles, FoundText, SearchFiles } from '../../../../packages/extension/project';
 import type { MachineHome } from '../disk/machine-home.ts';
 import { realOfNearest, realOrNull, realOrSelf } from '../disk/real-path.ts';
 import { planByteWrite, publishBytes } from '../fs/byte-uploads.ts';
+import { createEntry } from '../fs/create.ts';
+import { planDelete } from '../fs/delete.ts';
+import { grepFiles } from '../fs/grep.ts';
 import { listDirectory } from '../fs/list.ts';
 import { SNIFF_BYTES, headReadsAsText, textOfBytes, versionOfStats } from '../fs/read.ts';
+import { planRename } from '../fs/rename.ts';
 import { saveFile } from '../fs/save.ts';
 import { isOpenPath, searchRoot } from '../fs/searchable.ts';
 import type { FolderWatcher } from '../fs/watch.ts';
@@ -32,6 +36,13 @@ export interface ExtensionFilesPort {
     writeBytes(projectId: string, path: string, bytes: Uint8Array, options: { replace?: boolean | undefined; version?: string | undefined }): Promise<string>;
     list(projectId: string, folder: string): Promise<FileEntry[]>;
     find(projectId: string, options: FindFiles): Promise<FoundFiles>;
+    search(projectId: string, text: string, options: SearchFiles): Promise<FoundText>;
+    /* With the folders above it. A name that is taken is `exists`. */
+    createFolder(projectId: string, path: string): Promise<void>;
+    /* Never over a name that is taken, which is `exists`. */
+    rename(projectId: string, path: string, to: string): Promise<void>;
+    /* To the trash of the machine, refused where it has none. */
+    remove(projectId: string, path: string): Promise<void>;
     /* Follows a file or folder for one extension under a number of its own, until `unwatch` or `unwatchAll`. Null paths: it could not name them. */
     watch(extensionId: string, watch: number, projectId: string, path: string, changed: (paths: string[] | null) => void): Promise<void>;
     unwatch(extensionId: string, watch: number): void;
@@ -40,10 +51,12 @@ export interface ExtensionFilesPort {
 
 interface ProjectFilesDeps {
     folderOf(projectId: string): string | null;
-    machineHome: Pick<MachineHome, 'refuse' | 'policy'>;
+    machineHome: Pick<MachineHome, 'refuse' | 'refuseHolding' | 'policy'>;
     watcher: Pick<FolderWatcher, 'subscribe' | 'watch' | 'detachAll'>;
     /* The files of a folder a person keeps, relative to it with `/` between names, as `fs.search` lists them. */
     listFiles(folder: string): Promise<{ files: string[]; truncated: boolean }>;
+    /* Puts a file or folder in the trash a person's delete uses. */
+    trash(path: string): Promise<void>;
 }
 
 /* The watcher keeps its watches per client; each watch of an extension is one of its own, so letting go of one leaves the rest. */
@@ -94,7 +107,7 @@ async function readHandle(handle: FileHandle, size: number, limit: number): Prom
  * The files of a project as an extension reads and writes them: only inside the project folder, past every symlink,
  * never the machine's own state, and nothing in `.git` or `.ruimte`, by the rules a client's `fs.*` is held to.
  */
-export function extensionProjectFiles({ folderOf, machineHome, watcher, listFiles }: ProjectFilesDeps): ExtensionFilesPort {
+export function extensionProjectFiles({ folderOf, machineHome, watcher, listFiles, trash }: ProjectFilesDeps): ExtensionFilesPort {
     const stops = new Map<string, () => void>();
 
     const projectFolder = (projectId: string): string => {
@@ -197,6 +210,19 @@ export function extensionProjectFiles({ folderOf, machineHome, watcher, listFile
         return { full, folder, boundary: { folders: [folder], worktreesOf: async () => [], worktreesRoot: folder, closed: isClosedToExtensions } };
     };
 
+    /* A file or folder that is there and goes elsewhere with everything in it, so a folder the machine's own state lies in stays. */
+    const movable = async (projectId: string, path: string): Promise<{ full: string; boundary: WriteBoundary }> => {
+        if ((await check(projectId, path)) === 'missing') {
+            throw new ExtensionRefusal('not-found', `${path} is not there`);
+        }
+
+        const { full, boundary } = await writable(projectId, path);
+
+        await machineHome.refuseHolding(full);
+
+        return { full, boundary };
+    };
+
     const unwatch = (clientId: string): void => {
         stops.get(clientId)?.();
         stops.delete(clientId);
@@ -279,7 +305,7 @@ export function extensionProjectFiles({ folderOf, machineHome, watcher, listFile
         async find(projectId, { folder: under = '.', globs, extensions, limit = EXTENSION_FIND_DEFAULT_LIMIT }) {
             const folder = projectFolder(projectId);
             const prefix = inProjectPath(folder, await placed(projectId, under));
-            const root = await searchRoot(folder, await machineHome.policy());
+            const root = await searchRoot(folder, await machineHome.policy(), true);
             const listing = await listFiles(root.cwd);
             const matched = listing.files.filter(findsFile({ folder: prefix, globs, extensions })).sort();
             const paths: string[] = [];
@@ -295,6 +321,39 @@ export function extensionProjectFiles({ folderOf, machineHome, watcher, listFile
             }
 
             return { paths, truncated: listing.truncated };
+        },
+        async search(projectId, text, { folder: under = '.', globs, extensions, limit, ...how }) {
+            const folder = projectFolder(projectId);
+            const prefix = inProjectPath(folder, await placed(projectId, under));
+            const { matches, truncated } = await grepFiles(folder, text, {
+                ...how,
+                ...(limit === undefined ? {} : { limit }),
+                policy: await machineHome.policy(),
+                stateClosed: true,
+                accepts: findsFile({ folder: prefix, globs, extensions })
+            });
+
+            // Every place an extension reads counts from 1.
+            return {
+                matches: matches.map(({ path, line, column, length, text: found }) => ({ path, line, column: column + 1, length, text: found })),
+                truncated
+            };
+        },
+        async createFolder(projectId, path) {
+            const { full, boundary } = await writable(projectId, path);
+
+            await createEntry({ path: full, kind: 'directory' }, boundary);
+        },
+        async rename(projectId, path, to) {
+            const { full, boundary } = await movable(projectId, path);
+            const target = await writable(projectId, to);
+
+            await (await planRename(full, target.full, boundary)).run();
+        },
+        async remove(projectId, path) {
+            const { full, boundary } = await movable(projectId, path);
+
+            await (await planDelete(full, boundary, trash)).run();
         },
         async watch(extensionId, watch, projectId, path, changed) {
             const kind = await check(projectId, path);

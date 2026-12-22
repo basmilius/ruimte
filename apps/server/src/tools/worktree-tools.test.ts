@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { join } from 'node:path';
 import type { WorktreeMergePayload } from '@ruimte/contracts';
+import { extensionActionCall } from '../actions/context.ts';
+import { serverActions } from '../actions/server-actions-test-helpers.ts';
 import type { AgentHost } from '../agent-calls/host.ts';
 import type { AgentMerge, RepoWorktree } from '../git/worktree-host.ts';
 import type { WorktreeSet } from '../git/worktree-sets.ts';
@@ -53,6 +55,19 @@ beforeEach(async () => {
 
 afterEach(async () => {
     await fx.dispose();
+});
+
+describe('worktrees as an extension reads them', () => {
+    test('are those of the project folder, and never of a repository a person added from outside it', async () => {
+        const host = hostWith([worktreeOf('api', 'lexer'), { ...worktreeOf('elsewhere', 'parser'), outside: true }]);
+        const call = extensionActionCall(host, { projectId: fx.projectId, folder: fx.folder, standing: 'outside', canvasId: null }, 'acme.board');
+
+        expect(await serverActions.execute('worktree.list', {}, call)).toMatchObject({ status: 'completed', output: { worktrees: [{ branch: 'lexer' }] } });
+        expect(await serverActions.execute('worktree.diff', { branch: 'parser', repo: null }, call)).toMatchObject({ status: 'failed' });
+        expect(diffed).toEqual([]);
+        expect(await serverActions.execute('worktree.diff', { branch: 'lexer', repo: null }, call)).toMatchObject({ status: 'completed' });
+        expect(diffed).toEqual([join(fx.worktree, 'api', 'lexer')]);
+    });
 });
 
 describe('worktree tools over several repositories', () => {

@@ -22,6 +22,8 @@ export function nodeDataProblem(data: unknown): string | null {
 // Paths `files.find` answers when an extension names no limit, and the most it ever answers.
 export const EXTENSION_FIND_DEFAULT_LIMIT = 1000;
 export const EXTENSION_FIND_MAX_LIMIT = 5000;
+// Matches `files.search` answers, by default and at most: as many as a person's own search shows (`FS_GREP_MAX_RESULTS`).
+export const EXTENSION_SEARCH_MAX_LIMIT = 200;
 
 // As much as a pasted script, and far below what a frame of the wire holds.
 export const EXTENSION_TERMINAL_TEXT_MAX = 65_536;
@@ -176,6 +178,8 @@ export const EXTENSION_CLIENT_PERMISSIONS: Readonly<Record<string, string>> = {
     // The summary `chats.list` answers, of one chat.
     useChat: 'chats.read',
     useUsageLimits: 'usage.read',
+    // What a slot around an editor tells of the selection takes it too.
+    useEditorSelection: 'editor.read',
     // It opens the chat when it is not running, so it starts an agent as `agents.start` does.
     Chat: 'agents.start',
     FileDocument: 'files.read'

@@ -29,6 +29,8 @@ type ValueOf<Name extends Handled> = Awaited<ReturnType<ProjectCallHandlers[Name
 interface TestCallRules<Args extends unknown[], Value> {
     // What Ruimte refuses before the machine or a person answers.
     held?(project: TestProject, ...args: Args): void;
+    // What a client asks its person first. The call answers false when they keep it.
+    asks?(project: TestProject, ...args: Args): { title: string; body: string };
     // What the project in memory answers.
     answer?(project: TestProject, ...args: Args): Value | Promise<Value>;
     // What the call answers of what a test scripted, which may leave out what a test rarely cares for.
@@ -79,6 +81,23 @@ function writeOver(project: TestProject, path: string, contents: string | Uint8A
     }
 
     return project.writeFile(path, contents);
+}
+
+/* Something to move or remove, in a test that gave the project files. */
+function assertThere(project: TestProject, path: string): void {
+    if (project.files !== null && !project.isThere(path)) {
+        throw new Refused('not-found', `${path} is not there`);
+    }
+}
+
+function assertFree(project: TestProject, path: string): void {
+    if (project.isThere(path)) {
+        throw new Refused('exists', `${path} is already there`);
+    }
+}
+
+function heldRepository(project: TestProject, options: { repository?: string } | undefined): void {
+    project.inProject(options?.repository ?? '.');
 }
 
 /* A write answers the version it wrote, `2` when the test's answer names none. */
@@ -211,9 +230,68 @@ const CALLS: TestCalls = {
             return project.findFiles(options ?? {});
         }
     },
-    'git.status': { held: (project, options) => void project.inProject(options?.repository ?? '.') },
-    'git.diff': { held: (project, _path, options) => void project.inProject(options?.repository ?? '.') },
-    'git.log': { held: (project, options) => void project.inProject(options?.repository ?? '.') },
+    'files.search': {
+        held: (project, _text, options) => void project.inProject(options?.folder ?? '.'),
+        answer(project, text, options) {
+            withFiles(project, 'files.search');
+
+            return project.searchFiles(text, options ?? {});
+        }
+    },
+    'files.createFolder': {
+        held: (project, path) => void project.readableInProject(path),
+        answer(project, path) {
+            withFiles(project, 'files.createFolder');
+            assertFree(project, path);
+            project.makeFolder(path);
+        }
+    },
+    'files.rename': {
+        held(project, path, to) {
+            project.readableInProject(path);
+            assertThere(project, path);
+            project.readableInProject(to);
+        },
+        answer(project, path, to) {
+            withFiles(project, 'files.rename');
+
+            if (project.keyOf(to).startsWith(`${project.keyOf(path)}/`)) {
+                throw new Refused('refused', `${path} cannot be moved into itself`);
+            }
+
+            assertFree(project, to);
+            project.moveAway(path, to);
+        }
+    },
+    'files.remove': {
+        held(project, path) {
+            project.readableInProject(path);
+            assertThere(project, path);
+        },
+        // As the client asks its person, with nothing gone while they keep it.
+        asks: (project, path) => ({
+            title: `Move ${path.split('/').at(-1)} to trash?`,
+            body: `${project.name} asks to remove ${path}. It goes to the trash on this project's machine, where you can restore it.`
+        }),
+        answer(project, path) {
+            withFiles(project, 'files.remove');
+            project.moveAway(path, null);
+
+            return true;
+        }
+    },
+    'git.status': { held: (project, options) => heldRepository(project, options) },
+    'git.diff': { held: (project, _path, options) => heldRepository(project, options) },
+    'git.log': { held: (project, options) => heldRepository(project, options) },
+    'git.refs': { held: (project, options) => heldRepository(project, options) },
+    'git.blob': { held: (project, _path, options) => heldRepository(project, options) },
+    'git.compare': { held: (project, _from, _to, options) => heldRepository(project, options) },
+    'git.stage': { held: (project, _paths, options) => heldRepository(project, options) },
+    'git.unstage': { held: (project, _paths, options) => heldRepository(project, options) },
+    'git.commit': { held: (project, _message, options) => heldRepository(project, options) },
+    'git.createBranch': { held: (project, _name, options) => heldRepository(project, options) },
+    'git.fetch': { held: (project, options) => heldRepository(project, options) },
+    'worktrees.create': { held: (project, _branch, options) => heldRepository(project, options) },
     'canvas.nodes': {
         held: (project, options) => assertCanvas(project, options?.view),
         answer: (project, options) =>
@@ -505,9 +583,17 @@ async function scripted(project: TestProject, call: string, args: unknown[], sig
 }
 
 async function answered(project: TestProject, call: ExtensionProjectCall, args: unknown[], signal: AbortSignal): Promise<unknown> {
-    const { held, answer, shaped } = rulesOf(call);
+    const { held, asks, answer, shaped } = rulesOf(call);
 
     held?.(project, ...args);
+
+    if (asks !== undefined) {
+        const { title, body } = asks(project, ...args);
+
+        if (!project.confirms(title, body)) {
+            return false;
+        }
+    }
 
     const script = (await scripted(project, call, args, signal)) as { value: unknown } | undefined;
 

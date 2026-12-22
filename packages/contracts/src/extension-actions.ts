@@ -71,7 +71,9 @@ export const EXTENSION_ACTION_INPUTS = {
     'device.screenshot': nodeInput,
     'device.tap': nodeInput.extend({ x: z.number().min(0), y: z.number().min(0) }),
     'device.launch': nodeInput.extend({ app: z.string().trim().min(1).max(256) }),
-    'chat.inspect': z.object({ chat: IdOrRefSchema })
+    'chat.inspect': z.object({ chat: IdOrRefSchema }),
+    'worktree.list': z.object({}),
+    'worktree.diff': z.object({ branch: z.string().trim().min(1), repository: z.string().min(1).nullish() })
 } as const;
 
 export type ExtensionActionName = keyof typeof EXTENSION_ACTION_INPUTS;
@@ -179,7 +181,20 @@ export interface ExtensionChatState {
     background: number;
 }
 
+export interface ExtensionWorktreeInfo {
+    branch: string;
+    repository: string | null;
+    path: string | null;
+    nodes: NodeRef[];
+    from: string | null;
+    changed: number;
+    untracked: number;
+    ahead: number;
+}
+
 export interface ExtensionActionOutputs {
+    'worktree.list': { worktrees: ExtensionWorktreeInfo[] };
+    'worktree.diff': { branch: string; from: string | null; files: { path: string; diff: string; added: number; deleted: number; binary: boolean }[] };
     'launch.list': { launches: ExtensionLaunchSummary[] };
     'launch.read': { id: string; name: string; text: string | null };
     'launch.start': { id: string; name: string };

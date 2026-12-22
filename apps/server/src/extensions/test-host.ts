@@ -20,6 +20,7 @@ import {
 import { extensionCallSignal, type ExtensionProjectCall } from '@ruimte/contracts/extension-project-calls';
 import type * as PublicClient from '../../../../packages/extension/client';
 import type * as PublicTesting from '../../../../packages/extension/testing';
+import { isClosedToExtensions } from './file-rules.ts';
 import { givenArgs, runTestCall } from './test-project-calls.ts';
 import { agentIn, errorText, NEW_NODE, Refused, TestProject, wire, type DefinedNode, type Place } from './test-project.ts';
 import { machineStorageOf } from './test-server.ts';
@@ -93,6 +94,8 @@ export class TestHost extends TestProject {
 
     activeViewId: string | null;
     selection: string[];
+    // The editors a person has open, the one they were in last at the end.
+    private openEditors: { selection: PublicClient.EditorSelection }[] = [];
 
     private readonly listeners = new Map<string, Set<Listener>>();
     private readonly changes = new Set<() => void>();
@@ -194,7 +197,7 @@ export class TestHost extends TestProject {
         return found.definition;
     }
 
-    hookPermission(hook: 'useAgents' | 'useAgent' | 'useSubagents' | 'useUsageLimits' | 'useChat' | 'Chat' | 'FileDocument'): void {
+    hookPermission(hook: 'useAgents' | 'useAgent' | 'useSubagents' | 'useUsageLimits' | 'useChat' | 'useEditorSelection' | 'Chat' | 'FileDocument'): void {
         const permission = extensionCallPermission(hook);
 
         if (permission !== null && !this.permissions.has(permission)) {
@@ -292,6 +295,12 @@ export class TestHost extends TestProject {
     /* The canvas in front unless the call names a place, so with none in front a view of its own. */
     override agentPlace(place: PublicClient.NodePlace): Place | null {
         return super.agentPlace(place) ?? (this.canvasInFrontOrNull() === null ? null : this.placeOf());
+    }
+
+    override confirms(title: string, body: string): boolean {
+        const { confirm = true } = this.answers;
+
+        return this.ask('confirm', title, typeof confirm === 'function' ? confirm({ title, body }) : confirm, body);
     }
 
     /* Opened as it is made, as a person's new canvas is, so a node made next lands on it. */
@@ -423,6 +432,43 @@ export class TestHost extends TestProject {
     }
 
     /* What a slot tells at this place. The client host reads a node it was handed again, so a ref becomes the node as it is now. */
+    /* The person going into an editor of a file, whose selection an extension reads from then on when it could read the file. */
+    enterEditor(path: string): { select(selection: PublicTesting.TestSelection): void; close(): void } {
+        const key = this.keyOf(path);
+        const readable = !isClosedToExtensions(key);
+        const entry = { selection: { path: key, line: 1, column: 1, endLine: 1, endColumn: 1, text: '' } };
+        const enter = (): void => {
+            if (readable) {
+                this.openEditors = [...this.openEditors.filter((each) => each !== entry), entry];
+                this.changed();
+            }
+        };
+
+        enter();
+
+        return {
+            select: ({ line, column = 1, endLine = line, endColumn = column, text = '' }) => {
+                const next = { path: key, line, column, endLine, endColumn, text };
+
+                // The same object while the selection is the same, so nothing draws again for it.
+                if (JSON.stringify(next) !== JSON.stringify(entry.selection)) {
+                    entry.selection = next;
+                }
+
+                enter();
+            },
+            close: () => {
+                this.openEditors = this.openEditors.filter((each) => each !== entry);
+                this.changed();
+            }
+        };
+    }
+
+    /* The editor the person was in last, as long as it is open. */
+    selectionInFront(): PublicClient.EditorSelection | null {
+        return this.openEditors.at(-1)?.selection ?? null;
+    }
+
     context(place: string, extra: Record<string, unknown> = {}): Record<string, unknown> {
         if (!isExtensionSlotName(place)) {
             throw new TypeError(`${place} is no slot. The slots are ${EXTENSION_SLOT_NAMES.join(', ')}`);
@@ -458,6 +504,18 @@ export class TestHost extends TestProject {
             const { id } = told.node as NodeInfo;
 
             defaults.nodes = this.selection.includes(id) ? selected() : [told.node];
+        }
+
+        if (place === 'editorToolbar' || place === 'editorMenu') {
+            const file = told.file as PublicClient.FileInfo | undefined;
+
+            defaults.selection =
+                this.openEditors.findLast(({ selection }) => file !== undefined && selection.path === this.keyOf(file.path))?.selection ?? null;
+
+            if (!this.permissions.has('editor.read')) {
+                delete defaults.selection;
+                delete told.selection;
+            }
         }
 
         return { ...this.baseContext(), ...defaults, ...told };

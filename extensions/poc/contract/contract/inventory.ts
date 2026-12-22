@@ -83,6 +83,7 @@ const SURFACE = 'reads the machine, the theme, the nodes, a chat and its words i
 const AGENTS_AND_LIMITS = 'reads the agents of the canvas in front and the plan windows of the machine with their permission';
 const HOOK_REFUSED = 'fails a surface that calls a hook without its permission, in the words of Ruimte';
 const FOLLOWS_AGENTS = 'hears agent.status only with agents.status and chat.turnFinished only with chats.read, and a module without them still loads';
+const SELECTS = 'reads what a person selected in the editor they were in last, until it closes, and nothing of a file it could not read';
 const REGISTERS = 'registers each surface, source and command where Ruimte keeps it, by the id it was given';
 const ASKS_PERSON = 'asks a person through the dialogs of Ruimte and an overlay of its own, and tells them what it did';
 
@@ -90,6 +91,8 @@ const ASKS_PERSON = 'asks a person through the dialogs of Ruimte and an overlay 
 const EVERY_REFUSAL = 'refuses every call of a project without its permission, before anything else';
 const MACHINE = 'answers each call that is an action of the machine with what the machine answered, in the shape its type promises';
 const READS_PROJECT = 'reads the repository and the databases of a project';
+const CHANGES_REPOSITORY = 'stages, commits, branches and fetches in a repository, and makes a worktree of it';
+const MOVES = 'searches the files of a project, makes a folder, and moves a file and removes it';
 const NODES = 'puts nodes on a canvas it names, reads them back and changes only what is there';
 const CONTEXT = 'reads the nodes it names and those on the view it names, each once, and nothing when it names neither';
 const CANVASES = 'makes a canvas and renames it, and none it does not find';
@@ -100,6 +103,14 @@ const LEAVES = 'hears the window leave a project and go to one';
 function sharedScenario(call: ExtensionProjectCall): string | undefined {
     if (extensionCallAction(call, []) !== null) {
         return MACHINE;
+    }
+
+    if (EXTENSION_PROJECT_CALLS[call] === 'git.write' || call === 'worktrees.create') {
+        return CHANGES_REPOSITORY;
+    }
+
+    if (call === 'files.search' || call === 'files.createFolder' || call === 'files.rename' || call === 'files.remove') {
+        return MOVES;
     }
 
     if (call.startsWith('git.') || call.startsWith('database.')) {
@@ -250,6 +261,7 @@ export const EXTENSION_API_SCENARIOS: Readonly<Partial<Record<ExtensionApiRow, E
     'client/hook/useServer': { scenario: RELOADS },
     'client/call/serverEvents': { scenario: RELOADS },
     'client/call/onDispose': { scenario: 'runs what it set to run once the window lets go of it, and keeps a throw of one from the next' },
+    'client/hook/useEditorSelection': { scenario: SELECTS, refusal: HOOK_REFUSED },
     'client/hook/useSetting': { scenario: OTHER_WINDOW },
     'client/hook/useStorage': { scenario: 'keeps storage per scope, and reads it back in another surface' },
     'client/hook/useViews': { scenario: 'keeps a view of its own as a view of a kind Ruimte does not know, as useViews reads it' },

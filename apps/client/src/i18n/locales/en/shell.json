@@ -1488,6 +1488,10 @@
         "showIn": "Show in {{app}}",
         "newView": "New {{name}}",
         "nodeNeeds": "This needs an extension",
+        "removeFile": {
+            "title": "Move {{name}} to trash?",
+            "body": "{{extension}} asks to remove {{path}}. It goes to the trash on this project's machine, where you can restore it."
+        },
         "removeNodes": {
             "title_one": "Remove {{count}} node?",
             "title_other": "Remove {{count}} nodes?",

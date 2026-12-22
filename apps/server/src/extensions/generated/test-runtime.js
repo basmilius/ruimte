@@ -43,10 +43,25 @@ var EXTENSION_PROJECT_CALLS = {
   "files.writeBytes": "files.write",
   "files.list": "files.read",
   "files.find": "files.read",
+  "files.search": "files.read",
+  "files.createFolder": "files.write",
+  "files.rename": "files.write",
+  "files.remove": "files.write",
   "files.watch": "files.read",
   "git.status": "git.read",
   "git.diff": "git.read",
   "git.log": "git.read",
+  "git.refs": "git.read",
+  "git.blob": "git.read",
+  "git.compare": "git.read",
+  "git.stage": "git.write",
+  "git.unstage": "git.write",
+  "git.commit": "git.write",
+  "git.createBranch": "git.write",
+  "git.fetch": "git.write",
+  "worktrees.list": "worktrees.read",
+  "worktrees.diff": "worktrees.read",
+  "worktrees.create": "worktrees.write",
   "canvas.nodes": "context.read",
   "canvas.ownNodes": null,
   "canvas.createNote": "canvas.write",
@@ -139,6 +154,8 @@ var onLaunch = (launch) => ({ launch });
 var onRoutine = (routine) => ({ routine });
 var onNode = (node) => ({ node });
 var CALL_ACTIONS = {
+  "worktrees.list": { action: "worktree.list", input: () => ({}), answer: "worktrees" },
+  "worktrees.diff": { action: "worktree.diff", input: (worktree) => worktree },
   "chats.inspect": { action: "chat.inspect", input: (chat) => ({ chat }) },
   "launches.list": { action: "launch.list", input: () => ({}), answer: "launches" },
   "launches.read": { action: "launch.read", input: (launch, options) => ({ ...options, launch }) },
@@ -322,6 +339,7 @@ function nodeDataProblem(data) {
 }
 var EXTENSION_FIND_DEFAULT_LIMIT = 1000;
 var EXTENSION_FIND_MAX_LIMIT = 5000;
+var EXTENSION_SEARCH_MAX_LIMIT = 200;
 var EXTENSION_TERMINAL_TEXT_MAX = 65536;
 function isExtensionSlotName(name) {
   return EXTENSION_SLOT_NAMES.includes(name);
@@ -390,6 +408,7 @@ var EXTENSION_CLIENT_PERMISSIONS = {
   useSubagents: "agents.status",
   useChat: "chats.read",
   useUsageLimits: "usage.read",
+  useEditorSelection: "editor.read",
   Chat: "agents.start",
   FileDocument: "files.read"
 };
@@ -8138,7 +8157,9 @@ var EXTENSION_ACTION_INPUTS = {
   "device.screenshot": nodeInput,
   "device.tap": nodeInput.extend({ x: number2().min(0), y: number2().min(0) }),
   "device.launch": nodeInput.extend({ app: string2().trim().min(1).max(256) }),
-  "chat.inspect": object({ chat: IdOrRefSchema })
+  "chat.inspect": object({ chat: IdOrRefSchema }),
+  "worktree.list": object({}),
+  "worktree.diff": object({ branch: string2().trim().min(1), repository: string2().min(1).nullish() })
 };
 
 // packages/contracts/src/extension-problems.ts
@@ -8180,6 +8201,14 @@ var mode = _enum(["supervised", "auto-accept-edits", "auto", "full-access"]);
 var runOptions = object({ context: array(string2()).optional(), provider: string2().min(1).optional() });
 var versioned = object({ version: boolean2().optional() });
 var repository = path.optional();
+var inRepository = object({ repository }).optional();
+var revision = string2().min(1).max(1024);
+var gitPaths = array(path).min(1).max(1000);
+var picked = {
+  folder: path.optional(),
+  globs: array(string2().min(1).max(512)).max(50).optional(),
+  extensions: array(string2().min(1).max(64)).max(50).optional()
+};
 var provided = string2().regex(/^[a-z0-9][a-z0-9-]{0,63}$/);
 var INPUTS = {
   "files.readText": tuple([path, versioned.optional()]),
@@ -8189,16 +8218,40 @@ var INPUTS = {
   "files.list": tuple([path]),
   "files.find": tuple([
     object({
-      folder: path.optional(),
-      globs: array(string2().min(1).max(512)).max(50).optional(),
-      extensions: array(string2().min(1).max(64)).max(50).optional(),
+      ...picked,
       limit: number2().int().positive().max(EXTENSION_FIND_MAX_LIMIT).optional()
     }).optional()
   ]),
+  "files.search": tuple([
+    string2().trim().min(1),
+    object({
+      ...picked,
+      regex: boolean2().optional(),
+      caseSensitive: boolean2().optional(),
+      wholeWord: boolean2().optional(),
+      limit: number2().int().positive().max(EXTENSION_SEARCH_MAX_LIMIT).optional()
+    }).optional()
+  ]),
+  "files.createFolder": tuple([path]),
+  "files.rename": tuple([path, path]),
+  "files.remove": tuple([path]),
   "files.watch": tuple([path, unknown().optional()]),
   "git.status": tuple([object({ repository }).optional()]),
   "git.diff": tuple([path, object({ repository, staged: boolean2().optional() }).optional()]),
   "git.log": tuple([object({ repository, limit: number2().int().positive().max(1000).optional() }).optional()]),
+  "git.refs": tuple([inRepository]),
+  "git.blob": tuple([path, object({ repository, at: revision.optional() }).optional()]),
+  "git.compare": tuple([
+    revision,
+    revision,
+    object({ repository, tips: boolean2().optional(), limit: number2().int().positive().max(1000).optional() }).optional()
+  ]),
+  "git.stage": tuple([gitPaths, inRepository]),
+  "git.unstage": tuple([gitPaths, inRepository]),
+  "git.commit": tuple([string2().trim().min(1), inRepository]),
+  "git.createBranch": tuple([revision, object({ repository, from: revision.optional() }).optional()]),
+  "git.fetch": tuple([inRepository]),
+  "worktrees.create": tuple([revision, object({ repository, base: revision.optional() }).optional()]),
   "canvas.nodes": tuple([object({ view: RefSchema2.optional() }).optional()]),
   "canvas.ownNodes": tuple([object({ type: string2().min(1).optional() }).optional()]),
   "canvas.createNote": tuple([
@@ -8258,7 +8311,8 @@ function problemOf(call, args) {
   if (call === "files.writeBytes") {
     return writeBytesProblem(args[1], args[2]);
   }
-  const { extensions } = (call === "files.find" ? args[0] : undefined) ?? {};
+  const options = call === "files.find" ? args[0] : call === "files.search" ? args[1] : undefined;
+  const { extensions } = options ?? {};
   return extensions === undefined ? null : fileExtensionsProblem(call, extensions);
 }
 function parseExtensionProjectArgs(call, args) {
@@ -8344,11 +8398,14 @@ var DEFAULT_TITLES = {
   design: "Design"
 };
 
-// apps/server/src/extensions/file-rules.ts
-function isClosedToExtensions(path) {
-  const segments = path.split("/");
+// apps/server/src/fs/project-state.ts
+function isProjectState(path) {
+  const segments = path.toLowerCase().split("/");
   return segments.includes(".git") || segments[0] === ".ruimte";
 }
+
+// apps/server/src/extensions/file-rules.ts
+var isClosedToExtensions = isProjectState;
 function findsFile(options) {
   const patterns = options.globs?.map((glob) => new Bun.Glob(glob));
   const under = options.folder === "" ? "" : `${options.folder}/`;
@@ -8393,6 +8450,14 @@ function manifestIn(folder) {
 function errorText(e) {
   return e instanceof Error ? e.message : String(e);
 }
+function searchPattern(text, { regex, caseSensitive, wholeWord }) {
+  const source = regex === true ? text.trim() : text.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  try {
+    return new RegExp(wholeWord === true ? `\\b(?:${source})\\b` : source, caseSensitive === true ? "" : "i");
+  } catch {
+    throw new Refused("refused", "That is not a valid search pattern");
+  }
+}
 
 class TestProject {
   id;
@@ -8412,6 +8477,7 @@ class TestProject {
   files;
   logs = [];
   watches = new Set;
+  madeFolders = new Set;
   fileVersions = new Map;
   nextId = 1;
   constructor(options, folder, defaults) {
@@ -8536,10 +8602,61 @@ class TestProject {
     }
     return { contents, version: this.versionOf(key) };
   }
+  isThere(path) {
+    const key = this.keyOf(path);
+    return [...Object.keys(this.files ?? {}), ...this.madeFolders].some((each) => each === key || each.startsWith(`${key}/`));
+  }
+  makeFolder(path) {
+    this.madeFolders.add(this.keyOf(path));
+    this.changeFile(path);
+  }
+  moveAway(path, to) {
+    const key = this.keyOf(path);
+    const target = to === null ? null : this.keyOf(to);
+    const movedTo = (each) => each !== key && !each.startsWith(`${key}/`) ? null : `${target ?? ""}${each.slice(key.length)}`;
+    for (const folder of [...this.madeFolders]) {
+      const moved = movedTo(folder);
+      if (moved !== null) {
+        this.madeFolders.delete(folder);
+        if (target !== null) {
+          this.madeFolders.add(moved);
+        }
+      }
+    }
+    for (const [file, contents] of Object.entries(this.files ?? {})) {
+      const moved = movedTo(file);
+      if (moved !== null) {
+        this.writeFile(file, null);
+        if (target !== null) {
+          this.writeFile(moved, contents);
+        }
+      }
+    }
+  }
+  confirms(_title, _body) {
+    return true;
+  }
+  searchFiles(text, { folder = ".", globs, extensions, limit = EXTENSION_SEARCH_MAX_LIMIT, ...how }) {
+    const pattern = searchPattern(text, how);
+    const matches = Object.keys(this.files ?? {}).filter(findsFile({ folder: this.keyOf(folder), globs, extensions })).sort().flatMap((path) => {
+      const contents = this.files?.[path];
+      return typeof contents !== "string" ? [] : contents.split(`
+`).flatMap((line, index) => {
+        const match = pattern.exec(line);
+        return match === null ? [] : [{ path, line: index + 1, column: match.index + 1, length: match[0].length, text: line }];
+      });
+    });
+    return { matches: matches.slice(0, limit), truncated: matches.length > limit };
+  }
   listFolder(path) {
     const key = this.keyOf(path);
     const under = key === "" ? "" : `${key}/`;
     const names = new Map;
+    for (const folder of this.madeFolders) {
+      if (folder.startsWith(under) && folder !== key) {
+        names.set(folder.slice(under.length).split("/")[0], "directory");
+      }
+    }
     for (const file of Object.keys(this.files ?? {})) {
       if (file.startsWith(under)) {
         const [name, ...deeper] = file.slice(under.length).split("/");
@@ -8768,6 +8885,19 @@ function writeOver(project, path, contents, version, over) {
   }
   return project.writeFile(path, contents);
 }
+function assertThere(project, path) {
+  if (project.files !== null && !project.isThere(path)) {
+    throw new Refused("not-found", `${path} is not there`);
+  }
+}
+function assertFree(project, path) {
+  if (project.isThere(path)) {
+    throw new Refused("exists", `${path} is already there`);
+  }
+}
+function heldRepository(project, options) {
+  project.inProject(options?.repository ?? ".");
+}
 function writtenVersion(answer) {
   return typeof answer === "string" ? answer : "2";
 }
@@ -8871,9 +9001,63 @@ var CALLS = {
       return project.findFiles(options ?? {});
     }
   },
-  "git.status": { held: (project, options) => void project.inProject(options?.repository ?? ".") },
-  "git.diff": { held: (project, _path, options) => void project.inProject(options?.repository ?? ".") },
-  "git.log": { held: (project, options) => void project.inProject(options?.repository ?? ".") },
+  "files.search": {
+    held: (project, _text, options) => void project.inProject(options?.folder ?? "."),
+    answer(project, text, options) {
+      withFiles(project, "files.search");
+      return project.searchFiles(text, options ?? {});
+    }
+  },
+  "files.createFolder": {
+    held: (project, path) => void project.readableInProject(path),
+    answer(project, path) {
+      withFiles(project, "files.createFolder");
+      assertFree(project, path);
+      project.makeFolder(path);
+    }
+  },
+  "files.rename": {
+    held(project, path, to) {
+      project.readableInProject(path);
+      assertThere(project, path);
+      project.readableInProject(to);
+    },
+    answer(project, path, to) {
+      withFiles(project, "files.rename");
+      if (project.keyOf(to).startsWith(`${project.keyOf(path)}/`)) {
+        throw new Refused("refused", `${path} cannot be moved into itself`);
+      }
+      assertFree(project, to);
+      project.moveAway(path, to);
+    }
+  },
+  "files.remove": {
+    held(project, path) {
+      project.readableInProject(path);
+      assertThere(project, path);
+    },
+    asks: (project, path) => ({
+      title: `Move ${path.split("/").at(-1)} to trash?`,
+      body: `${project.name} asks to remove ${path}. It goes to the trash on this project's machine, where you can restore it.`
+    }),
+    answer(project, path) {
+      withFiles(project, "files.remove");
+      project.moveAway(path, null);
+      return true;
+    }
+  },
+  "git.status": { held: (project, options) => heldRepository(project, options) },
+  "git.diff": { held: (project, _path, options) => heldRepository(project, options) },
+  "git.log": { held: (project, options) => heldRepository(project, options) },
+  "git.refs": { held: (project, options) => heldRepository(project, options) },
+  "git.blob": { held: (project, _path, options) => heldRepository(project, options) },
+  "git.compare": { held: (project, _from, _to, options) => heldRepository(project, options) },
+  "git.stage": { held: (project, _paths, options) => heldRepository(project, options) },
+  "git.unstage": { held: (project, _paths, options) => heldRepository(project, options) },
+  "git.commit": { held: (project, _message, options) => heldRepository(project, options) },
+  "git.createBranch": { held: (project, _name, options) => heldRepository(project, options) },
+  "git.fetch": { held: (project, options) => heldRepository(project, options) },
+  "worktrees.create": { held: (project, _branch, options) => heldRepository(project, options) },
   "canvas.nodes": {
     held: (project, options) => assertCanvas(project, options?.view),
     answer: (project, options) => [...project.nodes.values()].filter((node) => options?.view === undefined || node.viewId === options.view.id).map((node) => project.info(node.id))
@@ -9106,8 +9290,14 @@ async function scripted(project, call, args, signal) {
   return { value: extensionCallAnswer(call, extensionActionOutputOf(mapped.action, output)) };
 }
 async function answered(project, call, args, signal) {
-  const { held, answer, shaped } = rulesOf(call);
+  const { held, asks, answer, shaped } = rulesOf(call);
   held?.(project, ...args);
+  if (asks !== undefined) {
+    const { title, body } = asks(project, ...args);
+    if (!project.confirms(title, body)) {
+      return false;
+    }
+  }
   const script = await scripted(project, call, args, signal);
   if (script === undefined && answer === undefined) {
     throw unanswered(call);
@@ -9751,6 +9941,11 @@ function clientApi(host) {
     useSelection: () => {
       useHost(host);
       return host.selection.map((id) => host.info(id));
+    },
+    useEditorSelection() {
+      host.hookPermission("useEditorSelection");
+      useHost(host);
+      return host.selectionInFront();
     },
     useSetting(key) {
       useHost(host);
@@ -10830,6 +11025,7 @@ class TestHost extends TestProject {
   runs = [];
   activeViewId;
   selection;
+  openEditors = [];
   listeners = new Map;
   changes = new Set;
   version = 0;
@@ -10972,6 +11168,10 @@ class TestHost extends TestProject {
   agentPlace(place) {
     return super.agentPlace(place) ?? (this.canvasInFrontOrNull() === null ? null : this.placeOf());
   }
+  confirms(title, body) {
+    const { confirm = true } = this.answers;
+    return this.ask("confirm", title, typeof confirm === "function" ? confirm({ title, body }) : confirm, body);
+  }
   madeCanvas(id) {
     this.openView(id);
   }
@@ -11062,6 +11262,34 @@ class TestHost extends TestProject {
       theme: this.theme
     };
   }
+  enterEditor(path) {
+    const key = this.keyOf(path);
+    const readable = !isClosedToExtensions(key);
+    const entry = { selection: { path: key, line: 1, column: 1, endLine: 1, endColumn: 1, text: "" } };
+    const enter = () => {
+      if (readable) {
+        this.openEditors = [...this.openEditors.filter((each) => each !== entry), entry];
+        this.changed();
+      }
+    };
+    enter();
+    return {
+      select: ({ line, column = 1, endLine = line, endColumn = column, text = "" }) => {
+        const next = { path: key, line, column, endLine, endColumn, text };
+        if (JSON.stringify(next) !== JSON.stringify(entry.selection)) {
+          entry.selection = next;
+        }
+        enter();
+      },
+      close: () => {
+        this.openEditors = this.openEditors.filter((each) => each !== entry);
+        this.changed();
+      }
+    };
+  }
+  selectionInFront() {
+    return this.openEditors.at(-1)?.selection ?? null;
+  }
   context(place, extra = {}) {
     if (!isExtensionSlotName(place)) {
       throw new TypeError(`${place} is no slot. The slots are ${EXTENSION_SLOT_NAMES.join(", ")}`);
@@ -11087,6 +11315,14 @@ class TestHost extends TestProject {
     if (place === "nodeMenu" && told.node !== undefined && told.nodes === undefined) {
       const { id } = told.node;
       defaults.nodes = this.selection.includes(id) ? selected() : [told.node];
+    }
+    if (place === "editorToolbar" || place === "editorMenu") {
+      const file = told.file;
+      defaults.selection = this.openEditors.findLast(({ selection }) => file !== undefined && selection.path === this.keyOf(file.path))?.selection ?? null;
+      if (!this.permissions.has("editor.read")) {
+        delete defaults.selection;
+        delete told.selection;
+      }
     }
     return { ...this.baseContext(), ...defaults, ...told };
   }
@@ -11268,6 +11504,7 @@ function publicHost(host, api) {
       const name = full.slice(Math.max(full.lastIndexOf("/"), full.lastIndexOf("\\")) + 1);
       const dot = name.lastIndexOf(".");
       const file = { path: full, name, extension: dot <= 0 ? "" : name.slice(dot + 1).toLowerCase() };
+      const editor = host.enterEditor(path);
       let marks = [];
       let asked = 0;
       let open = true;
@@ -11290,8 +11527,10 @@ function publicHost(host, api) {
       ask();
       return {
         decorations: () => marks.map((mark) => ({ ...mark })),
+        select: (selection) => editor.select(selection),
         close() {
           open = false;
+          editor.close();
           host.editors.delete(ask);
         }
       };

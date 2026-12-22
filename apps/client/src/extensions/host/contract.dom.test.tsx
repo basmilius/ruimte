@@ -3,14 +3,16 @@ import { useChats, useProvidersStore } from '@adecore/agents-react/state';
 import { FakeEditor } from '@adecore/editor/fake';
 import { REQUEST_SCHEMAS, type ChatSubagentItem, type ExtensionManifest, type ProjectView, type RequestMap, type RequestType } from '@ruimte/contracts';
 import { parseExtensionActionInput, type ExtensionActionName } from '@ruimte/contracts/extension-actions';
-import { extensionActionOutputToWire } from '@ruimte/contracts/extension-client';
+import { extensionActionOutputToWire, extensionProjectPath } from '@ruimte/contracts/extension-client';
 import { contextSelection } from '@ruimte/contracts/extension-context';
+import { extensionValueFromJson, extensionValueToJson } from '@ruimte/contracts/extension-project-calls';
 import { definedLanguageOf, extensionRunRefusal, projectSettingKey } from '@ruimte/contracts/extension-providers';
 import type { DesktopBridge } from '@ruimte/desktop-bridge';
 import { act, createElement, type ComponentType, type ReactElement } from 'react';
 import { base64Of } from '@/base64';
 import { runAction } from '@/extensions/action-runs';
 import { DECORATION_COLORS, useEditorDecorations } from '@/extensions/editor-decorations';
+import { useEditorSelectionSource } from '@/extensions/editor-selection';
 import { clientApiFor, type LoadedExtension } from '@/extensions/host/client-api';
 import * as ui from '@/extensions/host/extension-ui';
 import { useHostDialog, useOverlays } from '@/extensions/host/host-dialog-state';
@@ -44,7 +46,8 @@ import {
     type OpenClientWorld,
     type SeedNode
 } from '../../../../../extensions/poc/contract/contract/client';
-import { HOLDS, projectContract } from '../../../../../extensions/poc/contract/contract/project';
+import { worldFiles } from '../../../../../extensions/poc/contract/contract/files';
+import { HOLDS, projectContract, repositoryAnswers } from '../../../../../extensions/poc/contract/contract/project';
 import { chatInfoOf } from '../../../testing/chat-info';
 import { clickOn, mount, until, type Mounted } from '../../../testing/dom';
 import { installDesktop, removeDesktop } from '../../../testing/dom-helpers';
@@ -403,6 +406,60 @@ const openWorld: OpenClientWorld = async (permissions, seed = {}) => {
                 .map(({ id, kind, title, text }) => ({ id, kind, title, text }))
         };
     });
+    // The calls the machine answers by the handler `server/` reaches too, on the files and the repository of the seed.
+    const files = worldFiles(
+        new Map(Object.entries(seed.files ?? {}).map(([path, text]) => [path, new TextEncoder().encode(text)])),
+        (code, message) => new TransportError(code, message)
+    );
+    const inFolder = (path: string): string => {
+        const full = extensionProjectPath(SEED.project.folder, path);
+
+        if (full === null) {
+            throw new TransportError('outside-project', `${path} is outside the project folder`);
+        }
+
+        return full === SEED.project.folder ? '' : full.slice(SEED.project.folder.length + 1);
+    };
+    const projectAnswers: Record<string, ((...args: never[]) => unknown) | undefined> = {
+        ...Object.fromEntries(
+            Object.entries(repositoryAnswers(seed.changed)).map(([call, run]) => [
+                call,
+                (...args: unknown[]) => {
+                    const options = args.at(-1);
+
+                    if (typeof options === 'object' && options !== null && 'repository' in options) {
+                        inFolder(String(options.repository));
+                    }
+
+                    return (run as (...given: unknown[]) => unknown)(...args);
+                }
+            ])
+        ),
+        'files.search': (text: string) => files.search(text),
+        'files.createFolder': (path: string) => files.createFolder(inFolder(path)),
+        'files.rename': (path: string, to: string) => files.rename(inFolder(path), inFolder(to)),
+        'files.remove': (path: string) => {
+            files.remove(inFolder(path));
+
+            return true;
+        }
+    };
+
+    answer('extension.projectCall', async ({ call, args }) => {
+        const run = projectAnswers[call];
+
+        if (run === undefined) {
+            throw new TransportError('unavailable', `This machine does not answer ${call}`);
+        }
+
+        return { value: extensionValueToJson(await run(...((extensionValueFromJson(args) ?? []) as never[]))) };
+    });
+
+    // A scenario that seeds no files opens and draws one all the same, as one that is there.
+    if (seed.files !== undefined) {
+        answer('extension.fileCheck', ({ path }) => ({ kind: files.kindOf(inFolder(path)) }));
+    }
+
     // The files of the seed, read whole inside the project as the stage and `<FileDocument>` read them.
     answer('fs.readBytes', ({ path, offset }) => {
         const relative = path.startsWith(`${SEED.project.folder}/`) ? path.slice(SEED.project.folder.length + 1) : null;
@@ -813,22 +870,37 @@ const openWorld: OpenClientWorld = async (permissions, seed = {}) => {
         languageOf: (path) => definedLanguageOf(useContributions.getState().languages, path)?.language ?? null,
         // The hook `CodeFile` runs for its editor, on an editor that only keeps what it was told to draw.
         async openEditor(path) {
-            const editor = new FakeEditor(document.createElement('div'), { text: '' } as never);
+            const element = document.createElement('div');
+            const surface = { current: element };
+            const editor = new FakeEditor(element, { text: seed.files?.[path] ?? '' } as never);
             const full = `${SEED.project.folder}/${path}`;
             const Open = (): null => {
                 useEditorDecorations(editor, full);
+                useEditorSelectionSource(editor, full, surface);
 
                 return null;
             };
             const mounted = mount();
             const kindOf = (color: string): string => Object.entries(DECORATION_COLORS).find(([, token]) => token === color)?.[0] ?? color;
 
+            element.tabIndex = -1;
+            document.body.append(element);
             mounts.push(mounted);
             await mounted.render(createElement(Open));
 
             return {
                 marks: () => editor.lineHighlights.map((mark) => ({ line: mark.startLine, endLine: mark.endLine, kind: kindOf(mark.color) })),
+                async select(from, to) {
+                    await act(async () => {
+                        element.focus();
+                        editor.setSelection({
+                            start: { line: from.line - 1, character: from.column - 1 },
+                            end: { line: to.line - 1, character: to.column - 1 }
+                        });
+                    });
+                },
                 async close() {
+                    element.remove();
                     mounts.splice(mounts.indexOf(mounted), 1);
                     await mounted.unmount();
                 }

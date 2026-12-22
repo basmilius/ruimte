@@ -1,4 +1,6 @@
+import { hasExtensionPermission } from '@ruimte/contracts';
 import { clientApiFor, type LoadedExtension } from '@/extensions/host/client-api';
+import { contribute } from '@/state/extension-registry';
 
 /*
  * Every extension the page runs, by id, with the API bound to that load. An installed extension reaches it through
@@ -48,6 +50,10 @@ export function registerExtension(extension: LoadedExtension, root?: string): ()
     const generation = ++generations;
 
     extensions.set(id, { extension, generation, ...(root === undefined ? {} : { root }) });
+
+    if (hasExtensionPermission(extension.manifest.permissions, 'editor.read')) {
+        extension.disposers.push(contribute('editorReaders', { id }));
+    }
 
     return () => extensions.get(id)?.generation === generation;
 }

@@ -863,6 +863,12 @@ export function clientApi(host: TestHost) {
 
             return host.selection.map((id) => host.info(id));
         },
+        useEditorSelection() {
+            host.hookPermission('useEditorSelection');
+            useHost(host);
+
+            return host.selectionInFront();
+        },
         useSetting<Value extends boolean | string>(key: string): Value {
             useHost(host);
 

@@ -4,7 +4,13 @@
  */
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { EXTENSION_FIND_DEFAULT_LIMIT, extensionCallPermission, extensionProjectPath, missingPermissionMessage } from '@ruimte/contracts/extension-client';
+import {
+    EXTENSION_FIND_DEFAULT_LIMIT,
+    EXTENSION_SEARCH_MAX_LIMIT,
+    extensionCallPermission,
+    extensionProjectPath,
+    missingPermissionMessage
+} from '@ruimte/contracts/extension-client';
 import { extensionValueFromJson, extensionValueToJson } from '@ruimte/contracts/extension-project-calls';
 import { allowsProposed, extensionRunRefusal } from '@ruimte/contracts/extension-providers';
 import { CANVAS_GRID, DEFAULT_TITLES, groupFrame, NODE_SIZE } from '@ruimte/contracts/node-defaults';
@@ -107,6 +113,17 @@ export function errorText(e: unknown): string {
     return e instanceof Error ? e.message : String(e);
 }
 
+/* The text of `files.search` as a pattern, near enough to how the machine reads it for a test. */
+function searchPattern(text: string, { regex, caseSensitive, wholeWord }: Pick<PublicClient.SearchFiles, 'regex' | 'caseSensitive' | 'wholeWord'>): RegExp {
+    const source = regex === true ? text.trim() : text.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+    try {
+        return new RegExp(wholeWord === true ? `\\b(?:${source})\\b` : source, caseSensitive === true ? '' : 'i');
+    } catch {
+        throw new Refused('refused', 'That is not a valid search pattern');
+    }
+}
+
 /* Where a new node goes: its canvas, and the point it is centered on. */
 export interface Place {
     viewId: string;
@@ -142,6 +159,8 @@ export abstract class TestProject {
     abstract readonly answers: object;
 
     private readonly watches = new Set<{ key: string; changed(paths: string[]): void }>();
+    // The folders a call made, which `files` cannot hold while nothing is in them.
+    private readonly madeFolders = new Set<string>();
     private readonly fileVersions = new Map<string, number>();
     private nextId = 1;
 
@@ -336,10 +355,87 @@ export abstract class TestProject {
         return { contents, version: this.versionOf(key) };
     }
 
+    /* Whether something is at a path: a file, or a folder that was made or that a file lies in. */
+    isThere(path: string): boolean {
+        const key = this.keyOf(path);
+
+        return [...Object.keys(this.files ?? {}), ...this.madeFolders].some((each) => each === key || each.startsWith(`${key}/`));
+    }
+
+    makeFolder(path: string): void {
+        this.madeFolders.add(this.keyOf(path));
+        this.changeFile(path);
+    }
+
+    /* Takes a file or a folder with everything in it away, and puts it at `to` when that is a path. */
+    moveAway(path: string, to: string | null): void {
+        const key = this.keyOf(path);
+        const target = to === null ? null : this.keyOf(to);
+        const movedTo = (each: string): string | null => (each !== key && !each.startsWith(`${key}/`) ? null : `${target ?? ''}${each.slice(key.length)}`);
+
+        for (const folder of [...this.madeFolders]) {
+            const moved = movedTo(folder);
+
+            if (moved !== null) {
+                this.madeFolders.delete(folder);
+
+                if (target !== null) {
+                    this.madeFolders.add(moved);
+                }
+            }
+        }
+
+        for (const [file, contents] of Object.entries(this.files ?? {})) {
+            const moved = movedTo(file);
+
+            if (moved !== null) {
+                this.writeFile(file, null);
+
+                if (target !== null) {
+                    this.writeFile(moved, contents);
+                }
+            }
+        }
+    }
+
+    /* Whether the person lets something go that the client asks about first. `server/` has nobody to ask. */
+    confirms(_title: string, _body: string): boolean {
+        return true;
+    }
+
+    searchFiles(
+        text: string,
+        { folder = '.', globs, extensions, limit = EXTENSION_SEARCH_MAX_LIMIT, ...how }: PublicClient.SearchFiles
+    ): PublicClient.FoundText {
+        const pattern = searchPattern(text, how);
+        const matches = Object.keys(this.files ?? {})
+            .filter(findsFile({ folder: this.keyOf(folder), globs, extensions }))
+            .sort()
+            .flatMap((path) => {
+                const contents = this.files?.[path];
+
+                return typeof contents !== 'string'
+                    ? []
+                    : contents.split('\n').flatMap((line, index) => {
+                          const match = pattern.exec(line);
+
+                          return match === null ? [] : [{ path, line: index + 1, column: match.index + 1, length: match[0].length, text: line }];
+                      });
+            });
+
+        return { matches: matches.slice(0, limit), truncated: matches.length > limit };
+    }
+
     listFolder(path: string): PublicClient.FileEntry[] {
         const key = this.keyOf(path);
         const under = key === '' ? '' : `${key}/`;
         const names = new Map<string, PublicClient.FileEntry['kind']>();
+
+        for (const folder of this.madeFolders) {
+            if (folder.startsWith(under) && folder !== key) {
+                names.set(folder.slice(under.length).split('/')[0]!, 'directory');
+            }
+        }
 
         for (const file of Object.keys(this.files ?? {})) {
             if (file.startsWith(under)) {

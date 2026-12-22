@@ -134,6 +134,38 @@ describe('the client API', () => {
         });
     });
 
+    test('asks the person before a file goes to the trash, and only about one the machine lets go', async () => {
+        const machine = new FakeMachine();
+        const { api } = loaded({ 'files.write': 'Tidies up' });
+
+        machine.answer('extension.fileCheck', ({ path }) => ({ kind: path === '/work/a/old.md' ? ('file' as const) : ('missing' as const) }));
+        machine.answer('extension.projectCall', () => ({ value: true }));
+        disconnect = connectFakeMachine(machine);
+        useProject.setState({ current: PROJECT });
+
+        expect(await api.files.remove('gone.md')).toMatchObject({ ok: false, error: { code: 'not-found' } });
+        expect(useHostDialog.getState().request).toBeNull();
+
+        const kept = api.files.remove('old.md');
+
+        await until(() => useHostDialog.getState().request !== null);
+
+        expect(useHostDialog.getState().request?.title).toBe('Move old.md to trash?');
+
+        useHostDialog.getState().request?.answer(null);
+
+        expect(await kept).toEqual({ ok: true, value: false });
+        expect(machine.requests('extension.projectCall')).toEqual([]);
+
+        const removed = api.files.remove('old.md');
+
+        await until(() => useHostDialog.getState().request !== null);
+        useHostDialog.getState().request?.answer('');
+
+        expect(await removed).toEqual({ ok: true, value: true });
+        expect(machine.requests('extension.projectCall')).toMatchObject([{ call: 'files.remove', args: ['old.md'] }]);
+    });
+
     test('has the machine judge a read where it really leads, so a symlink in the project cannot lead out', async () => {
         const machine = new FakeMachine();
         const { api } = loaded({ 'files.read': 'Reads notes' });
