@@ -1,5 +1,5 @@
-import { canvasTextProblem, isUnknownNode, type ProjectCanvasView, type ProjectContent } from '@ruimte/contracts';
-import type { NodeColor, NodePlace, NodeRef } from '../../../../../packages/extension/project';
+import { canvasTextProblem, extensionTextsOf, isUnknownNode, type ProjectCanvasView, type ProjectContent } from '@ruimte/contracts';
+import type { NodeColor, NodePlace, NodeRef, ViewRef } from '../../../../../packages/extension/project';
 import { placeBeside } from '../../canvas/placement.ts';
 import { assertNodeData, ownNodesOf } from '../extension-nodes.ts';
 import { canvasesOf, canvasHolding, nodeInfosOf } from '../node-info.ts';
@@ -15,6 +15,23 @@ function contentOf(context: ProjectCallContext): Promise<ProjectContent> {
 
 function notOnCanvas(nodeId: string): ExtensionRefusal {
     return new ExtensionRefusal('not-found', `No node ${nodeId} on a canvas of this project`);
+}
+
+/* Every canvas, or the one a read names. */
+async function canvasesNamed(context: ProjectCallContext, view: ViewRef | undefined): Promise<ProjectCanvasView[]> {
+    const canvases = canvasesOf(await contentOf(context));
+
+    if (view === undefined) {
+        return canvases;
+    }
+
+    const named = canvases.filter((canvas) => canvas.id === view.id);
+
+    if (named.length === 0) {
+        throw new ExtensionRefusal('no-canvas', `${view.id} is no canvas of this project`);
+    }
+
+    return named;
 }
 
 function assertCanvasText(text: string): void {
@@ -99,16 +116,8 @@ async function together(context: ProjectCallContext, nodes: readonly NodeRef[]):
 }
 
 export const canvasCalls: ProjectCallHandlers<'canvas'> = {
-    'canvas.nodes': async (context, options) => {
-        const canvases = canvasesOf(await contentOf(context));
-        const view = options?.view;
-
-        if (view !== undefined && !canvases.some((canvas) => canvas.id === view.id)) {
-            throw new ExtensionRefusal('no-canvas', `${view.id} is no canvas of this project`);
-        }
-
-        return canvases.filter((canvas) => view === undefined || canvas.id === view.id).flatMap(nodeInfosOf);
-    },
+    'canvas.nodes': async (context, options) => (await canvasesNamed(context, options?.view)).flatMap(nodeInfosOf),
+    'canvas.texts': async (context, options) => (await canvasesNamed(context, options?.view)).flatMap(extensionTextsOf),
     'canvas.ownNodes': async (context, options) => ownNodesOf(await contentOf(context), context.extension, options?.type),
     'canvas.createNote': async (context, text, options) => {
         assertCanvasText(text);
@@ -127,6 +136,12 @@ export const canvasCalls: ProjectCallHandlers<'canvas'> = {
         });
 
         return { id: textId };
+    },
+    'canvas.updateText': async (context, { id }, patch) => {
+        assertCanvasText(patch.text ?? '');
+        folderOf(context);
+
+        await context.machine.nodes().updateText(context.projectId, id, patch, context.grant.check);
     },
     'canvas.setColor': async (context, { id }, color) => {
         const canvas = holding(await contentOf(context), id);

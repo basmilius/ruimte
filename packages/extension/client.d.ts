@@ -24,6 +24,7 @@ import type {
     ProjectViews,
     ProjectWorktrees,
     Result,
+    TextRef,
     ViewInfo,
     ViewRef
 } from './project';
@@ -276,7 +277,7 @@ export interface FileInfo {
 export interface BaseContext {
     /** With an empty `id` and `name` on the start screen, where no project is open. */
     project: ProjectInfo;
-    view: { id: string; kind: string; name: string } | null;
+    view: ViewInfo | null;
     machine: { id: string };
     theme: 'light' | 'dark';
 }
@@ -864,8 +865,11 @@ export const agents: ProjectAgents & {
 
 /** The canvases of the project in front. `select` and `reveal` need no permission and only move what this window shows. */
 export const canvas: ProjectCanvas & {
-    /** Needs `canvas.write`. A person confirms first; the answer is false when they kept the nodes. */
-    remove(nodes: NodeRef[]): Promise<Result<boolean>>;
+    /**
+     * Needs `canvas.write`. Removes nodes and loose texts of the canvas in front. A person confirms first; the answer is false when
+     * they kept them, and `not-found` when none of them is on that canvas.
+     */
+    remove(items: (NodeRef | TextRef)[]): Promise<Result<boolean>>;
     select(nodes: NodeRef[]): void;
     reveal(target: NodeRef): void;
 };

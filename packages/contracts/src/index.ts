@@ -190,6 +190,7 @@ export * from '@adecore/agent-contracts/visual';
 export * from './extension.ts';
 export * from './extension-actions.ts';
 export * from './extension-api.ts';
+export * from './extension-canvas.ts';
 export * from './extension-client.ts';
 export * from './extension-pack.ts';
 export * from './extension-permissions.ts';

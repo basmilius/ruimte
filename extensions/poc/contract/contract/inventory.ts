@@ -97,6 +97,8 @@ const MOVES = 'searches the files of a project, makes a folder, and moves a file
 const NODES = 'puts nodes on a canvas it names, reads them back and changes only what is there';
 const CONTEXT = 'reads the nodes it names and those on the view it names, each once, and nothing when it names neither';
 const COPIES_AND_MOVES = 'writes text on a canvas, colors and copies a node and moves nodes to another canvas, and cuts no line without being told';
+const TEXTS = 'reads the loose texts of a canvas and changes the words, the place and the color of one, in front or not';
+const TOGETHER = 'lines up and frames nodes of the canvas the first one is on, in front or not, and leaves one of another canvas alone';
 const VIEWS = 'makes a view of each kind, lists them, renames, copies and marks one, and refuses what a view does not take';
 const DRAWS = 'draws in a drawing on top of the rev it read, all of an edit or none';
 const DIAGRAMS = 'replaces a diagram at the rev it read, and refuses one that does not hold together';
@@ -135,6 +137,14 @@ function sharedScenario(call: ExtensionProjectCall): string | undefined {
 
     if (call === 'canvas.createText' || call === 'canvas.setColor' || call === 'canvas.duplicate' || call === 'canvas.moveToView') {
         return COPIES_AND_MOVES;
+    }
+
+    if (call === 'canvas.texts' || call === 'canvas.updateText') {
+        return TEXTS;
+    }
+
+    if (call === 'canvas.arrange' || call === 'canvas.group') {
+        return TOGETHER;
     }
 
     if (call === 'context.read') {
@@ -180,7 +190,7 @@ const GENERATED: Readonly<Partial<Record<ExtensionApiRow, ExtensionApiCoverage>>
         ].map((define) => [`client/provider/${define}`, { scenario: REGISTERS }])
     ),
     ...Object.fromEntries(
-        ['canvas.arrange', 'canvas.createBrowser', 'canvas.createFile', 'canvas.unlink', 'canvas.update', 'canvas.writeNote', 'views.rename'].map((call) => [
+        ['canvas.createBrowser', 'canvas.createFile', 'canvas.unlink', 'canvas.update', 'canvas.writeNote', 'views.rename'].map((call) => [
             `client/call/${call}`,
             { scenario: CANVAS_WRITES, refusal: REFUSES }
         ])
@@ -217,7 +227,7 @@ export const EXTENSION_API_SCENARIOS: Readonly<Partial<Record<ExtensionApiRow, E
     'client/call/canvas.createNode': { scenario: NODE, refusal: REFUSES },
     'client/call/canvas.createNote': { scenario: NOTE, refusal: REFUSES },
     'client/call/canvas.group': {
-        scenario: 'groups only nodes of the canvas in front in the frame a person would draw, and selects the group',
+        scenario: 'groups nodes in the frame a person would draw, and selects the group',
         refusal: REFUSES
     },
     'client/call/canvas.link': { scenario: NOTE, refusal: REFUSES },

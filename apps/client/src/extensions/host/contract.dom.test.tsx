@@ -56,6 +56,7 @@ import { clickOn, mount, until, type Mounted } from '../../../testing/dom';
 import { installDesktop, removeDesktop } from '../../../testing/dom-helpers';
 import { connectFakeMachine, FakeMachine } from '../../../testing/fake-machine';
 import { fakeProvider } from '../../../testing/fake-provider';
+import { playedCanvas } from '../../../testing/played-canvas';
 import { playedSheets } from '../../../testing/played-sheets';
 import { emptyCanvas } from '../../../testing/project-fixtures';
 import { outsideAct, TurnClock } from '../../../testing/render-stage';
@@ -473,6 +474,7 @@ const openWorld: OpenClientWorld = async (permissions, seed = {}) => {
                 }
             ])
         ),
+        ...playedCanvas((code, message) => new TransportError(code, message)),
         ...playedSheets(kindOfView, (code, message) => new TransportError(code, message)),
         'views.create': machineViews.create,
         'views.duplicate': machineViews.duplicate,

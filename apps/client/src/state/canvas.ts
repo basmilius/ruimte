@@ -188,10 +188,14 @@ export interface CanvasState extends CameraSlice {
     ): string | null;
     updateExtensionNode(id: string, patch: Record<string, unknown>): void;
     groupSelection(ids?: readonly string[]): string | null;
+    /* Puts nodes at new corners as one undo step. A group takes along what it holds, and each node lands in the group under it. */
+    placeNodes(places: Readonly<Record<string, Point>>): void;
     /* Tidies the members that stand directly in a group into a grid, as one undo step; the ids of what moved, or why not. */
     arrangeGroup(id: string): { moved: string[] } | { refused: ArrangeRefusal };
     addText(at: Point): string;
     updateText(id: string, text: string): void;
+    /* The words, the place and the color of a text as one undo step, for a caller that is not the editor in it. */
+    changeText(id: string, patch: Partial<Pick<TextElement, 'text' | 'x' | 'y' | 'color'>>): void;
     styleText(
         id: string,
         patch: Partial<Pick<TextElement, 'font' | 'bold' | 'italic' | 'size' | 'underline' | 'strikethrough' | 'align' | 'maxWidth' | 'color'>>,

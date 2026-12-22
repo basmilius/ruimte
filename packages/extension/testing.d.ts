@@ -31,6 +31,7 @@ import type {
     Result,
     VersionedBytes,
     VersionedText,
+    ViewInfo,
     WriteBytesOptions,
     WriteOptions
 } from './project';
@@ -183,7 +184,7 @@ export interface TestProjectOptions {
     id?: string;
     name?: string;
     folder?: string | null;
-    views?: { id: string; kind?: string; name?: string }[];
+    views?: { id: string; kind?: string; name?: string; icon?: string | null }[];
     nodes?: TestNode[];
 }
 
@@ -372,7 +373,7 @@ export interface TestHost {
         selection(): string[];
         revealed(): string[];
     };
-    views(): { id: string; kind: string; name: string; active: boolean }[];
+    views(): (ViewInfo & { active: boolean })[];
     /** What `host.notify` said, and each failure a person was shown. */
     notifications: { text: string; detail?: string; tone: 'neutral' | 'error'; action?: string }[];
     /** Each toast of `host.busy`, in order. */
@@ -581,7 +582,7 @@ export interface TestServer<Api> {
         /** Each line between two nodes, in order. */
         links(): { from: string; to: string }[];
     };
-    views(): { id: string; kind: string; name: string }[];
+    views(): ViewInfo[];
     /** Runs every `onDispose` listener, as a stop of the process does, and settles once all did. */
     dispose(): Promise<void>;
     /** A person choosing a field of `defineProjectSettings` in the settings of a project, the test's own unless it names another. */

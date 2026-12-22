@@ -1,6 +1,6 @@
 import { readChatPreferences } from '@adecore/agents-react/chat';
 import type { ExtensionResult } from '@ruimte/contracts';
-import { stoppable, type ProjectCallHost, type WindowCalls } from '@/extensions/host/project/calls';
+import { stoppable, windowSaved, type ProjectCallHost, type WindowCalls } from '@/extensions/host/project/calls';
 import { canvasIdOf } from '@/extensions/host/project/canvas';
 import { callScope, currentProjectId, RUN_STOPPED } from '@/extensions/host/project/scope';
 import { extensionRequest } from '@/extensions/machine-request';
@@ -43,6 +43,12 @@ export function agentsCalls({ id }: ProjectCallHost): WindowCalls<'agents'> {
             const named = view?.id ?? (beside === undefined ? null : canvasIdOf(beside)) ?? activeViewId;
             // A chat in another project's folder is a view of that project, and one the extension draws stands on no canvas.
             const placed = folder === undefined && hidden !== true && named !== null && views.find((each) => each.id === named)?.kind === 'canvas';
+
+            // The canvas and the node beside it may be ones only this window has so far.
+            if (placed) {
+                await windowSaved();
+            }
+
             const { nodeId } = await extensionRequest(callScope().link, 'extension.agentStart', {
                 id,
                 projectId: currentProjectId(),

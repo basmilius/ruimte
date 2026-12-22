@@ -21,6 +21,7 @@ import {
     extensionChatOf,
     extensionErrorCodeOf,
     extensionProjectPath,
+    extensionViewInfo,
     extensionWord,
     EXTENSION_FILE_MAX_BYTES,
     fileExtensionsProblem,
@@ -28,6 +29,7 @@ import {
     type ExtensionWords,
     fileTooLargeMessage,
     isArgumentErrorCode,
+    isHiddenView,
     lazyComponentProblem,
     missingPermissionMessage,
     settingsTabsProblem,
@@ -2126,7 +2128,9 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
             return filter === undefined ? nodes : nodes.filter(filter);
         },
         useViews() {
-            return useDocument((state) => state.views).map((view) => ({ id: view.id, kind: view.kind, name: view.name ?? '' }));
+            return useDocument((state) => state.views)
+                .filter((view) => !isHiddenView(view))
+                .map(extensionViewInfo);
         },
         useLocale() {
             const extensionNow = useExtension();

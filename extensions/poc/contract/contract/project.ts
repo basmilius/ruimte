@@ -86,6 +86,7 @@ const ARGS: { readonly [Name in ExtensionProjectCall]: ArgsOf<Name> } = {
     'worktrees.diff': [{ branch: 'topic', repository: null }],
     'worktrees.create': ['topic', { base: 'main' }],
     'canvas.nodes': [],
+    'canvas.texts': [],
     'canvas.ownNodes': [{ type: 'probe' }],
     'canvas.createNote': ['Hi'],
     'canvas.createFile': ['notes.md'],
@@ -94,6 +95,7 @@ const ARGS: { readonly [Name in ExtensionProjectCall]: ArgsOf<Name> } = {
     'canvas.update': [REF, { title: 'New' }],
     'canvas.writeNote': [REF, 'Hi'],
     'canvas.createText': ['Hi'],
+    'canvas.updateText': [REF, { text: 'Hello' }],
     'canvas.setColor': [REF, 'blue'],
     'canvas.duplicate': [REF],
     'canvas.moveToView': [[REF], { id: 'view-1' }],
@@ -303,8 +305,8 @@ const EVENTS: { readonly [Name in ExtensionProjectEvent]: Project.ProjectEvents[
     'node.added': { node: NODE },
     'node.changed': { node: NODE },
     'node.removed': { node: { id: NODE.id } },
-    'view.added': { view: { id: 'view-9', kind: 'canvas', name: 'Nine' } },
-    'view.changed': { view: { id: 'view-9', kind: 'canvas', name: 'Ten' } },
+    'view.added': { view: { id: 'view-9', kind: 'canvas', name: 'Nine', icon: null } },
+    'view.changed': { view: { id: 'view-9', kind: 'canvas', name: 'Ten', icon: 'rocket' } },
     'view.removed': { view: { id: 'view-9' } },
     'agent.status': { node: REF, status: 'idle' },
     'chat.turnFinished': { chat: REF },
@@ -587,6 +589,70 @@ export function projectContract(open: OpenProjectWorld): void {
             expect(await codeOf(api.canvas.moveToView([page], { id: 'gone' }))).toBe('no-canvas');
         });
 
+        test('reads the loose texts of a canvas and changes the words, the place and the color of one, in front or not', async () => {
+            const { api, canvas } = await open(granted(['canvas.write', 'context.read', 'views.write']));
+            const text = valueOf(await api.canvas.createText('Loose', { view: canvas }));
+            const read = async (view = canvas) => valueOf(await api.canvas.texts({ view })).find((each) => each.id === text.id);
+
+            expect(await read()).toEqual({ id: text.id, text: 'Loose', color: null, x: expect.any(Number), y: expect.any(Number), viewId: canvas.id });
+            expect(await api.canvas.updateText(text, { text: 'Later', x: 41, y: 96, color: 'green' })).toEqual({ ok: true, value: undefined });
+
+            const later = { id: text.id, text: 'Later', color: 'green', x: 40, y: 96, viewId: canvas.id } as const;
+
+            expect(await read()).toEqual(later);
+            // The new canvas is what a window shows now, so the text is on one that is not in front.
+            const next = valueOf(await api.views.create({ kind: 'canvas', name: 'Next' }));
+
+            expect(await read()).toEqual(later);
+            expect(await api.canvas.updateText(text, { color: null })).toEqual({ ok: true, value: undefined });
+            expect(await read()).toEqual({ ...later, color: null });
+            expect(valueOf(await api.canvas.texts()).map((each) => each.id)).toContain(text.id);
+            expect(await api.canvas.texts({ view: next })).toEqual({ ok: true, value: [] });
+
+            expect(await codeOf(api.canvas.updateText({ id: 'gone' }, { text: 'Hi' }))).toBe('not-found');
+            expect(await codeOf(api.canvas.updateText(text, { text: 'x'.repeat(256 * 1024 + 1) }))).toBe('limit');
+            expect(await codeOf(api.canvas.texts({ view: { id: 'gone' } }))).toBe('no-canvas');
+        });
+
+        test('lines up and frames nodes of the canvas the first one is on, in front or not, and leaves one of another canvas alone', async () => {
+            const { api, canvas } = await open(granted(['canvas.write', 'context.read', 'views.write']));
+            const read = async (id: string) => valueOf(await api.canvas.nodes()).find((node) => node.id === id)!;
+            const note = valueOf(await api.canvas.createNote('One', { view: canvas }));
+            const page = valueOf(await api.canvas.createBrowser('https://ruimte.app/', { near: [note] }));
+            const next = valueOf(await api.views.create({ kind: 'canvas', name: 'Next' }));
+            const other = valueOf(await api.canvas.createNote('Two', { view: next }));
+            const stood = (await read(other.id)).bounds;
+
+            expect(await api.canvas.arrange([note, page, other], 'column')).toEqual({ ok: true, value: undefined });
+
+            const [above, below] = [(await read(note.id)).bounds, (await read(page.id)).bounds];
+
+            expect(below).toMatchObject({ x: above.x, y: above.y + above.height + 40 });
+            expect((await read(other.id)).bounds).toEqual(stood);
+
+            const group = valueOf(await api.canvas.group([note, page, other]));
+
+            expect(await read(group.id)).toMatchObject({ kind: 'group', viewId: canvas.id });
+            expect(await read(note.id)).toMatchObject({ groupId: group.id });
+            expect(await read(other.id)).toMatchObject({ groupId: null, viewId: next.id });
+
+            // On the canvas in front, where a group takes along what it holds.
+            const near = valueOf(await api.canvas.createNote('Three', { near: [other] }));
+            const frame = valueOf(await api.canvas.group([near]));
+            const before = [(await read(frame.id)).bounds, (await read(near.id)).bounds] as const;
+
+            expect(await api.canvas.arrange([other, frame], 'column')).toEqual({ ok: true, value: undefined });
+
+            const after = [(await read(frame.id)).bounds, (await read(near.id)).bounds] as const;
+
+            expect(after[0].y).toBeGreaterThan(before[0].y);
+            expect(after[1].x - after[0].x).toBe(before[1].x - before[0].x);
+            expect(after[1].y - after[0].y).toBe(before[1].y - before[0].y);
+            expect(await codeOf(api.canvas.arrange([frame, near], 'row'))).toBe('refused');
+            expect(await codeOf(api.canvas.arrange([{ id: 'gone' }], 'row'))).toBe('not-found');
+            expect(await codeOf(api.canvas.group([{ id: 'gone' }]))).toBe('not-found');
+        });
+
         test('makes a view of each kind, lists them, renames, copies and marks one, and refuses what a view does not take', async () => {
             const { api } = await open(granted(['views.write', 'canvas.write', 'context.read']), { files: { 'notes.md': 'Hello', '.git/config': 'x' } });
             const before = valueOf(await api.views.list()).length;
@@ -626,16 +692,20 @@ export function projectContract(open: OpenProjectWorld): void {
             const copy = valueOf(await api.views.duplicate(plan));
 
             expect((await listed()).slice(0, 2)).toEqual([
-                { id: plan.id, kind: 'canvas', name: 'Plans' },
-                { id: copy.id, kind: 'canvas', name: 'Plans copy' }
+                { id: plan.id, kind: 'canvas', name: 'Plans', icon: null },
+                { id: copy.id, kind: 'canvas', name: 'Plans copy', icon: null }
             ]);
 
             const copied = valueOf(await api.canvas.nodes({ view: copy }));
 
             expect(copied).toEqual([expect.objectContaining({ kind: 'note', title: 'Kept', viewId: copy.id })]);
             expect(copied[0]!.id).not.toBe(noteId);
+            // A separator has no name, whichever side made it.
+            expect((await listed()).find((view) => view.id === separator.id)).toEqual({ id: separator.id, kind: 'separator', name: '', icon: null });
             expect(await api.views.setIcon(plan, 'rocket')).toEqual({ ok: true, value: undefined });
+            expect((await listed())[0]).toEqual({ id: plan.id, kind: 'canvas', name: 'Plans', icon: 'rocket' });
             expect(await api.views.setIcon(plan, null)).toEqual({ ok: true, value: undefined });
+            expect((await listed())[0]).toMatchObject({ icon: null });
             expect(await codeOf(api.views.setIcon(plan, 'no-such-icon'))).toBe('refused');
             expect(await codeOf(api.views.setIcon(separator, 'rocket'))).toBe('refused');
             expect(await codeOf(api.views.duplicate(file))).toBe('refused');

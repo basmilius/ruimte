@@ -224,16 +224,6 @@ class TestMachine extends TestProject {
         return this.views.find((view) => view.kind === 'canvas')?.id ?? null;
     }
 
-    override canvasOfNodes(ids: readonly string[]): string {
-        const viewId = ids.map((id) => this.nodes.get(id)?.viewId).find((id) => id !== undefined);
-
-        if (viewId === undefined) {
-            throw new Refused('not-found', 'None of these nodes is on a canvas of this project');
-        }
-
-        return viewId;
-    }
-
     override countSend(chatId: string): void {
         const limited = this.sends.take(this.id, chatId);
 

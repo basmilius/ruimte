@@ -62,14 +62,15 @@ defineTemplate({
             cards.push(await addCard(card));
         }
 
-        const [first] = cards;
-
-        if (first === undefined) {
+        if (cards.length === 0) {
             return;
         }
 
-        // The grid grows from its first card, so that one goes to the spot a person clicked.
-        unwrap(await canvas.update(first, { x: at.x, y: at.y }));
+        // The grid starts at the left top of the box the cards stand in, so they all go to the spot a person clicked first.
+        for (const card of cards) {
+            unwrap(await canvas.update(card, { x: at.x, y: at.y }));
+        }
+
         unwrap(await canvas.arrange(cards, 'grid'));
     }
 });

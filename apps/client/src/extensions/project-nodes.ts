@@ -1,4 +1,12 @@
-import { isCanvasView, isHiddenCanvasView, isHiddenView, type ProjectCanvasView, type ProjectNode, type ProjectView } from '@ruimte/contracts';
+import {
+    extensionViewInfo,
+    isCanvasView,
+    isHiddenCanvasView,
+    isHiddenView,
+    type ProjectCanvasView,
+    type ProjectNode,
+    type ProjectView
+} from '@ruimte/contracts';
 import type { WindowEvents } from '@/extensions/client-events';
 import { nodeInfoOf, nodeInfosOfView, type NodeInfo } from '@/extensions/slots';
 import { defaultCanvases, liveCanvas, liveCanvases } from '@/state/canvas';
@@ -51,7 +59,7 @@ function shownCanvases(views: readonly ProjectView[]): ProjectCanvasView[] {
 function viewsNow(): Map<string, ViewInfo> {
     const views = useDocument.getState().views.filter((view) => !isHiddenView(view));
 
-    return new Map(views.map((view) => [view.id, { id: view.id, kind: view.kind, name: view.name ?? '' }]));
+    return new Map(views.map((view) => [view.id, extensionViewInfo(view)]));
 }
 
 /*
@@ -131,7 +139,7 @@ export function followProjectNodes(tell: Tell): void {
 
             if (old === undefined) {
                 tell('view.added', { view });
-            } else if (old.name !== view.name || old.kind !== view.kind) {
+            } else if (old.name !== view.name || old.kind !== view.kind || old.icon !== view.icon) {
                 tell('view.changed', { view });
             }
         }

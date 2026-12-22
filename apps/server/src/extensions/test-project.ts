@@ -154,12 +154,12 @@ export abstract class TestProject {
     // Why Ruimte would not run this extension at all, such as a proposed part in one a person installed.
     readonly notLoaded: string | null;
     readonly project: { id: string; name: string; folder: string | null } | null;
-    readonly views: { id: string; kind: string; name: string }[];
+    readonly views: PublicClient.ViewInfo[];
     readonly nodes = new Map<string, HostNode>();
     readonly chats = new Map<string, HostChat>();
     readonly edges: { from: string; to: string }[] = [];
     // The loose texts of the canvases, by their id.
-    readonly texts = new Map<string, { viewId: string; text: string }>();
+    readonly texts = new Map<string, PublicClient.CanvasText>();
     // What the drawings and diagrams hold, by the id of their view; one nobody wrote is not here.
     readonly drawings = new Map<string, TestDrawing>();
     readonly diagrams = new Map<string, PublicClient.Diagram>();
@@ -203,7 +203,8 @@ export abstract class TestProject {
                 : (options.project?.views ?? [{ id: defaults.view, kind: 'canvas', name: 'Canvas' }]).map((view) => ({
                       id: view.id,
                       kind: view.kind ?? 'canvas',
-                      name: view.name ?? ''
+                      name: view.name ?? '',
+                      icon: view.icon ?? null
                   }));
 
         for (const given of options.project?.nodes ?? []) {
@@ -260,7 +261,6 @@ export abstract class TestProject {
     abstract canvasInFrontOrNull(): string | null;
 
     /* The canvas `arrange` and `group` work on. */
-    abstract canvasOfNodes(ids: readonly string[]): string;
 
     /* Whether a node tells its agent, which only a client knows. */
     protected abstract readonly tellsAgent: boolean;
@@ -525,6 +525,17 @@ export abstract class TestProject {
         return found;
     }
 
+    /* The canvas nodes that go together stand on: that of the first one there is. */
+    canvasOfNodes(ids: readonly string[]): string {
+        const viewId = ids.map((id) => this.nodes.get(id)?.viewId).find((id) => id !== undefined);
+
+        if (viewId === undefined) {
+            throw new Refused('not-found', 'None of these nodes is on a canvas of this project');
+        }
+
+        return viewId;
+    }
+
     /* The canvas in front, for what needs one. */
     canvasInFront(): string {
         const viewId = this.canvasInFrontOrNull();
@@ -634,10 +645,10 @@ export abstract class TestProject {
         return view;
     }
 
-    addText(viewId: string, text: string): { id: string } {
+    addText({ viewId, at }: Place, text: string, color: PublicClient.NodeColor | null = null): { id: string } {
         const id = this.freeId('text');
 
-        this.texts.set(id, { viewId, text });
+        this.texts.set(id, { id, viewId, text, color, x: snapped(at.x), y: snapped(at.y) });
         this.changed();
 
         return { id };
@@ -669,11 +680,28 @@ export abstract class TestProject {
 
         const above = this.views.findIndex((view) => view.id === after);
 
-        this.views.splice(above === -1 ? this.views.length : above + 1, 0, { id, kind, name });
+        this.views.splice(above === -1 ? this.views.length : above + 1, 0, { id, kind, name, icon: null });
         this.changed();
-        this.deliver('view.added', { view: { id, kind, name } });
+        this.deliver('view.added', { view: { id, kind, name, icon: null } });
 
         return { id };
+    }
+
+    changeText({ id }: { id: string }, { text, color, x, y }: PublicClient.TextPatch): void {
+        const found = this.texts.get(id);
+
+        if (found === undefined) {
+            throw new Refused('not-found', `No text ${id} on a canvas of this project`);
+        }
+
+        this.texts.set(id, {
+            ...found,
+            text: text ?? found.text,
+            color: color === undefined ? found.color : color,
+            x: x === undefined ? found.x : snapped(x),
+            y: y === undefined ? found.y : snapped(y)
+        });
+        this.changed();
     }
 
     changeNode(id: string, change: Partial<HostNode>): void {

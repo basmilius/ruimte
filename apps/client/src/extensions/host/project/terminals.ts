@@ -1,4 +1,4 @@
-import type { ProjectCallHost, WindowCalls } from '@/extensions/host/project/calls';
+import { windowSaved, type ProjectCallHost, type WindowCalls } from '@/extensions/host/project/calls';
 import { besideNode, canvasInFront, createdNode } from '@/extensions/host/project/canvas';
 import { callScope, currentProjectId } from '@/extensions/host/project/scope';
 import { readNodeText } from '@/extensions/host/project/threads';
@@ -25,6 +25,9 @@ export function terminalsCalls({ id }: ProjectCallHost): WindowCalls<'terminals'
                     canvas.addNode('terminal', besideNode(canvas, beside), { ...(title === undefined ? {} : { title }), ...(cwd === undefined ? {} : { cwd }) })
                 );
             }
+
+            // The canvas and the node beside it may be ones only this window has so far.
+            await windowSaved();
 
             const { nodeId } = await extensionRequest(link, 'extension.terminalOpen', {
                 id,

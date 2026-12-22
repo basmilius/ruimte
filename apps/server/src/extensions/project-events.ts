@@ -5,6 +5,7 @@ import {
     EXTENSION_PROJECT_EVENTS,
     extensionAgentStatus,
     extensionTerminalStatus,
+    extensionViewInfo,
     isHiddenView,
     type ExtensionAgentStatus,
     type ExtensionProjectEvent,
@@ -20,7 +21,7 @@ import { ClientSinks } from '../client-sinks.ts';
 import type { GitStatusWatcher } from '../git/status-watcher.ts';
 import type { SessionEvent, SessionSink } from '../wire.ts';
 import type { ExtensionHost } from './extension-host.ts';
-import { canvasesOf, nodeInfosOf, viewInfoOf } from './node-info.ts';
+import { canvasesOf, nodeInfosOf } from './node-info.ts';
 
 /* One event a client follows for one extension, in one project. */
 export interface ClientWatch {
@@ -317,7 +318,7 @@ export class ExtensionProjectEvents {
 }
 
 function placed(views: readonly ProjectView[]): ViewInfo[] {
-    return views.filter((view) => !isHiddenView(view)).map(viewInfoOf);
+    return views.filter((view) => !isHiddenView(view)).map(extensionViewInfo);
 }
 
 function nodesOf(views: readonly ProjectView[]): NodeInfo[] {

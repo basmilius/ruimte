@@ -1495,6 +1495,8 @@
         "removeNodes": {
             "title_one": "{{count}} node verwijderen?",
             "title_other": "{{count}} nodes verwijderen?",
+            "items_one": "{{count}} item verwijderen?",
+            "items_other": "{{count}} items verwijderen?",
             "body_one": "{{extension}} vraagt om hem te verwijderen.",
             "body_other": "{{extension}} vraagt om ze te verwijderen."
         },

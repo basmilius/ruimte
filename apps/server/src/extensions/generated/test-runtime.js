@@ -86,6 +86,7 @@ var EXTENSION_PROJECT_CALLS = {
   "worktrees.diff": "worktrees.read",
   "worktrees.create": "worktrees.write",
   "canvas.nodes": "context.read",
+  "canvas.texts": "context.read",
   "canvas.ownNodes": null,
   "canvas.createNote": "canvas.write",
   "canvas.createFile": "canvas.write",
@@ -98,6 +99,7 @@ var EXTENSION_PROJECT_CALLS = {
   "canvas.link": "canvas.write",
   "canvas.unlink": "canvas.write",
   "canvas.createText": "canvas.write",
+  "canvas.updateText": "canvas.write",
   "canvas.setColor": "canvas.write",
   "canvas.duplicate": "canvas.write",
   "canvas.moveToView": "canvas.write",
@@ -10825,6 +10827,7 @@ var INPUTS = {
   "git.fetch": tuple([inRepository]),
   "worktrees.create": tuple([revision, object({ repository, base: revision.optional() }).optional()]),
   "canvas.nodes": tuple([object({ view: RefSchema2.optional() }).optional()]),
+  "canvas.texts": tuple([object({ view: RefSchema2.optional() }).optional()]),
   "canvas.ownNodes": tuple([object({ type: string2().min(1).optional() }).optional()]),
   "canvas.createNote": tuple([
     string2(),
@@ -10854,6 +10857,15 @@ var INPUTS = {
   "canvas.link": tuple([RefSchema2, RefSchema2]),
   "canvas.unlink": tuple([RefSchema2, RefSchema2]),
   "canvas.createText": tuple([string2().trim().min(1), object(place2).optional()]),
+  "canvas.updateText": tuple([
+    RefSchema2,
+    object({
+      text: string2().trim().min(1).optional(),
+      x: at.optional(),
+      y: at.optional(),
+      color: _enum(NODE_ACCENT_NAMES).nullable().optional()
+    })
+  ]),
   "canvas.setColor": tuple([RefSchema2, _enum(NODE_ACCENT_NAMES).nullable()]),
   "canvas.duplicate": tuple([RefSchema2]),
   "canvas.moveToView": tuple([array(RefSchema2).min(1).max(100), RefSchema2, object({ dropLines: boolean2().optional() }).optional()]),
@@ -10963,28 +10975,6 @@ function extensionDrawingElementOf(element) {
   return text;
 }
 
-// apps/server/src/extensions/calls/view-name.ts
-import { basename } from "path";
-var NAME_LIMIT = 120;
-function newViewName(view) {
-  switch (view.kind) {
-    case "separator":
-      return "Separator";
-    case "file":
-      return (view.name ?? basename(view.path)).slice(0, NAME_LIMIT);
-    case "browser":
-      return (view.name ?? view.url).slice(0, NAME_LIMIT);
-    case "database":
-      return (view.name ?? view.table).slice(0, NAME_LIMIT);
-    default:
-      return view.name;
-  }
-}
-
-// apps/server/src/extensions/test-project.ts
-import { readFileSync } from "fs";
-import { join as join2 } from "path";
-
 // packages/contracts/src/node-defaults.ts
 var MAX_CANVAS_NODES = 500;
 var MAX_PROJECT_VIEWS = 100;
@@ -11031,6 +11021,48 @@ function groupFrame(members) {
     h: snap(height + GROUP_PADDING * 2 + GROUP_HEADER)
   };
 }
+var PLACEMENT_GAP = 40;
+function gridColumns(count) {
+  return Math.ceil(Math.sqrt(count));
+}
+function arrangeRects(rects, layout, cols, options = {}) {
+  if (rects.length === 0) {
+    return [];
+  }
+  const gap = options.gap ?? PLACEMENT_GAP;
+  const inset = (room) => options.align === "center" ? room / 2 : options.align === "end" ? room : 0;
+  const columns = layout === "row" ? rects.length : layout === "column" ? 1 : Math.min(cols ?? gridColumns(rects.length), rects.length);
+  let minX = Infinity;
+  let minY = Infinity;
+  const columnOf = (index) => index % columns;
+  const rowOf = (index) => Math.floor(index / columns);
+  const widths = [];
+  const heights = [];
+  for (const [index, rect] of rects.entries()) {
+    minX = Math.min(minX, rect.x);
+    minY = Math.min(minY, rect.y);
+    widths[columnOf(index)] = Math.max(widths[columnOf(index)] ?? 0, rect.w);
+    heights[rowOf(index)] = Math.max(heights[rowOf(index)] ?? 0, rect.h);
+  }
+  const origin = { x: Math.round(minX), y: Math.round(minY) };
+  const offsets = (sizes) => {
+    const places = [];
+    let at = 0;
+    for (const size of sizes) {
+      places.push(at);
+      at += size + gap;
+    }
+    return places;
+  };
+  const left = offsets(widths);
+  const top = offsets(heights);
+  return rects.map((rect, index) => ({
+    x: Math.round(origin.x + left[columnOf(index)] + inset(widths[columnOf(index)] - rect.w)),
+    y: Math.round(origin.y + top[rowOf(index)] + inset(heights[rowOf(index)] - rect.h)),
+    w: rect.w,
+    h: rect.h
+  }));
+}
 var DEFAULT_TITLES = {
   terminal: "Terminal",
   chat: "New chat",
@@ -11045,6 +11077,28 @@ var DEFAULT_TITLES = {
   routine: "Routine",
   design: "Design"
 };
+
+// apps/server/src/extensions/calls/view-name.ts
+import { basename } from "path";
+var NAME_LIMIT = 120;
+function newViewName(view) {
+  switch (view.kind) {
+    case "separator":
+      return "Separator";
+    case "file":
+      return (view.name ?? basename(view.path)).slice(0, NAME_LIMIT);
+    case "browser":
+      return (view.name ?? view.url).slice(0, NAME_LIMIT);
+    case "database":
+      return (view.name ?? view.table).slice(0, NAME_LIMIT);
+    default:
+      return view.name;
+  }
+}
+
+// apps/server/src/extensions/test-project.ts
+import { readFileSync } from "fs";
+import { join as join2 } from "path";
 
 // apps/server/src/fs/project-state.ts
 function isProjectState(path) {
@@ -11149,7 +11203,8 @@ class TestProject {
     this.views = options.project === null ? [] : (options.project?.views ?? [{ id: defaults.view, kind: "canvas", name: "Canvas" }]).map((view) => ({
       id: view.id,
       kind: view.kind ?? "canvas",
-      name: view.name ?? ""
+      name: view.name ?? "",
+      icon: view.icon ?? null
     }));
     for (const given of options.project?.nodes ?? []) {
       this.seedNode(given);
@@ -11357,6 +11412,13 @@ class TestProject {
     }
     return found;
   }
+  canvasOfNodes(ids) {
+    const viewId = ids.map((id) => this.nodes.get(id)?.viewId).find((id) => id !== undefined);
+    if (viewId === undefined) {
+      throw new Refused("not-found", "None of these nodes is on a canvas of this project");
+    }
+    return viewId;
+  }
   canvasInFront() {
     const viewId = this.canvasInFrontOrNull();
     if (viewId === null) {
@@ -11425,9 +11487,9 @@ class TestProject {
     this.chats.set(view.id, { id: view.id, title, text: "", provider, status: "running" });
     return view;
   }
-  addText(viewId, text) {
+  addText({ viewId, at }, text, color = null) {
     const id = this.freeId("text");
-    this.texts.set(id, { viewId, text });
+    this.texts.set(id, { id, viewId, text, color, x: snapped(at.x), y: snapped(at.y) });
     this.changed();
     return { id };
   }
@@ -11448,10 +11510,24 @@ class TestProject {
     }
     const id = `view-${count}`;
     const above = this.views.findIndex((view) => view.id === after);
-    this.views.splice(above === -1 ? this.views.length : above + 1, 0, { id, kind, name });
+    this.views.splice(above === -1 ? this.views.length : above + 1, 0, { id, kind, name, icon: null });
     this.changed();
-    this.deliver("view.added", { view: { id, kind, name } });
+    this.deliver("view.added", { view: { id, kind, name, icon: null } });
     return { id };
+  }
+  changeText({ id }, { text, color, x, y }) {
+    const found = this.texts.get(id);
+    if (found === undefined) {
+      throw new Refused("not-found", `No text ${id} on a canvas of this project`);
+    }
+    this.texts.set(id, {
+      ...found,
+      text: text ?? found.text,
+      color: color === undefined ? found.color : color,
+      x: x === undefined ? found.x : snapped(x),
+      y: y === undefined ? found.y : snapped(y)
+    });
+    this.changed();
   }
   changeNode(id, change) {
     const node = this.nodes.get(id);
@@ -11535,7 +11611,6 @@ var EMPTY_DRAWING2 = { rev: 0, elements: [], changedAt: new Map };
 var EMPTY_DIAGRAM2 = { rev: 0, title: "", direction: "right", nodes: [], groups: [], edges: [] };
 var KEPT_TO_ONE = new Set(["terminal", "chat", "design", "extension", "unknown"]);
 var DUPLICATE_OFFSET = 32;
-var ARRANGE_GAP = 40;
 var RUN_STOPPED = "The run was stopped";
 function assertTextFits(text) {
   if (new TextEncoder().encode(text).byteLength > EXTENSION_TEXT_MAX_BYTES) {
@@ -11630,7 +11705,7 @@ function duplicateView(project, view) {
     }
   }
   for (const text of [...project.texts.values()].filter((each) => each.viewId === view.id)) {
-    project.addText(copy.id, text.text);
+    project.addText({ viewId: copy.id, at: text }, text.text, text.color);
   }
   return copy;
 }
@@ -11851,6 +11926,10 @@ var CALLS = {
     held: (project, options) => assertCanvas(project, options?.view),
     answer: (project, options) => [...project.nodes.values()].filter((node) => options?.view === undefined || node.viewId === options.view.id).map((node) => project.info(node.id))
   },
+  "canvas.texts": {
+    held: (project, options) => assertCanvas(project, options?.view),
+    answer: (project, options) => [...project.texts.values()].filter((text) => options?.view === undefined || text.viewId === options.view.id).map((text) => ({ ...text }))
+  },
   "canvas.ownNodes": {
     answer: (project, options) => [...project.nodes.values()].flatMap(ownNode).filter((node) => options?.type === undefined || node.type === options.type)
   },
@@ -11920,23 +11999,19 @@ var CALLS = {
         const found = project.nodes.get(node.id);
         return found?.viewId === viewId ? [found] : [];
       });
-      const first = placed[0];
-      if (first === undefined) {
-        throw new Refused("not-found", "None of these nodes is on that canvas");
+      const holder = placed.find((node) => placed.some((other) => other !== node && withMembers2(project, [node.id]).has(other.id)));
+      if (holder !== undefined) {
+        throw new Refused("refused", `${holder.id} is a group and takes along what it holds; name the group or its nodes`);
       }
-      const columns = layout === "row" ? placed.length : layout === "column" ? 1 : Math.ceil(Math.sqrt(placed.length));
-      const width = Math.max(...placed.map((node) => node.bounds.width));
-      const height = Math.max(...placed.map((node) => node.bounds.height));
-      const { x, y } = first.bounds;
-      placed.forEach((node, index) => {
-        project.changeNode(node.id, {
-          bounds: {
-            ...node.bounds,
-            x: x + index % columns * (width + ARRANGE_GAP),
-            y: y + Math.floor(index / columns) * (height + ARRANGE_GAP)
-          }
-        });
-      });
+      const rects = arrangeRects(placed.map(({ bounds: { x, y, width, height } }) => ({ x, y, w: width, h: height })), layout);
+      for (const [index, { id, bounds }] of placed.entries()) {
+        const { x, y } = rects[index];
+        const shift = { x: x - bounds.x, y: y - bounds.y };
+        for (const moved of withMembers2(project, [id])) {
+          const from = project.nodes.get(moved).bounds;
+          project.changeNode(moved, { bounds: { ...from, x: from.x + shift.x, y: from.y + shift.y } });
+        }
+      }
     }
   },
   "canvas.group": {
@@ -11944,7 +12019,7 @@ var CALLS = {
       const ids = nodes.map((node) => node.id);
       const group = project.addGroup(ids, project.canvasOfNodes(ids));
       if (group === null) {
-        throw new Refused("refused", "These nodes make no group on the canvas in front");
+        throw new Refused("refused", "These nodes make no group");
       }
       return group;
     }
@@ -11970,7 +12045,11 @@ var CALLS = {
   },
   "canvas.createText": {
     held: (_project, text) => assertCanvasText(text),
-    answer: (project, text, options) => project.addText(project.placeOf(options).viewId, text)
+    answer: (project, text, options) => project.addText(project.placeOf(options), text)
+  },
+  "canvas.updateText": {
+    held: (_project, _text, patch) => assertCanvasText(patch.text ?? ""),
+    answer: (project, text, patch) => project.changeText(text, patch)
   },
   "canvas.setColor": {
     answer(project, node, color) {
@@ -11999,7 +12078,7 @@ var CALLS = {
           project.fileAt(view.path);
         }
       }
-      const made = project.addView(view.kind, newViewName(view));
+      const made = project.addView(view.kind, view.kind === "separator" ? "" : newViewName(view));
       if (view.kind === "canvas" || view.kind === "drawing" || view.kind === "diagram") {
         project.madeView(made.id);
       }
@@ -12017,13 +12096,16 @@ var CALLS = {
   "views.duplicate": { answer: duplicateView },
   "views.setIcon": {
     answer(project, view, icon) {
-      const { kind } = project.viewNamed(view);
-      if (kind === "separator" || kind === "subheader") {
+      const found = project.viewNamed(view);
+      if (found.kind === "separator" || found.kind === "subheader") {
         throw new Refused("refused", `${view.id} divides the sidebar and has no room for an icon`);
       }
       if (icon !== null && !isProjectIconName(icon)) {
         throw new Refused("refused", `${icon} is no icon a person picks from`);
       }
+      found.icon = icon;
+      project.changed();
+      project.deliver("view.changed", { view: { ...found } });
     }
   },
   "drawings.read": {
@@ -12301,8 +12383,8 @@ function useSurfaceCanvas(host) {
   const nodeId = module.useContext(nodeContextOf(module));
   return (nodeId === null ? undefined : host.nodes.get(nodeId)?.viewId) ?? host.activeViewId ?? "";
 }
-function removeTitle(count) {
-  return count === 1 ? "Remove 1 node?" : `Remove ${count} nodes?`;
+function removeTitle(count, word) {
+  return count === 1 ? `Remove 1 ${word}?` : `Remove ${count} ${word}s?`;
 }
 function removeBody(count, name) {
   return count === 1 ? `${name} asks to remove it.` : `${name} asks to remove them.`;
@@ -12492,14 +12574,17 @@ function projectAreas(host) {
     },
     canvas: {
       ...areas.canvas,
-      remove: (nodes) => host.settle("canvas.remove", [nodes], () => {
-        host.canvasInFront();
-        const title = removeTitle(nodes.length);
-        const body = removeBody(nodes.length, host.name);
+      remove: (items) => host.settle("canvas.remove", [items], () => {
+        const ids = host.inFront(items.map((item) => item.id));
+        if (ids.length === 0) {
+          throw new Refused("not-found", "None of these is on the canvas in front");
+        }
+        const title = removeTitle(ids.length, ids.some((id) => host.texts.has(id)) ? "item" : "node");
+        const body = removeBody(ids.length, host.name);
         if (!host.ask("confirm", title, ask(host.answers.confirm, { title, body }, true), body)) {
           return false;
         }
-        host.remove(nodes.map((node) => node.id));
+        host.remove(ids);
         return true;
       }),
       select: (nodes) => host.select(nodes.map((node) => node.id)),
@@ -13437,13 +13522,6 @@ class TestMachine extends TestProject {
   canvasInFrontOrNull() {
     return this.views.find((view) => view.kind === "canvas")?.id ?? null;
   }
-  canvasOfNodes(ids) {
-    const viewId = ids.map((id) => this.nodes.get(id)?.viewId).find((id) => id !== undefined);
-    if (viewId === undefined) {
-      throw new Refused("not-found", "None of these nodes is on a canvas of this project");
-    }
-    return viewId;
-  }
   countSend(chatId) {
     const limited = this.sends.take(this.id, chatId);
     if (limited !== null) {
@@ -14026,9 +14104,6 @@ class TestHost extends TestProject {
     const view = this.views.find((each) => each.id === this.activeViewId);
     return view?.kind === "canvas" ? view.id : null;
   }
-  canvasOfNodes() {
-    return this.canvasInFront();
-  }
   definedNode(type) {
     const node = this.definitions.find((each) => each.kind === "node" && each.definition.id === type);
     if (node === undefined) {
@@ -14068,12 +14143,16 @@ class TestHost extends TestProject {
       this.changeNode(nodeId, { data: wire(migrate(node.data, from)), dataVersion });
     }
   }
-  remove(ids) {
+  inFront(ids) {
     const viewId = this.canvasInFront();
-    const gone = ids.filter((id) => this.nodes.get(id)?.viewId === viewId);
+    return [...new Set(ids)].filter((id) => (this.nodes.get(id) ?? this.texts.get(id))?.viewId === viewId);
+  }
+  remove(gone) {
     for (const id of gone) {
-      this.nodes.delete(id);
-      this.deliver("node.removed", { node: { id } });
+      this.texts.delete(id);
+      if (this.nodes.delete(id)) {
+        this.deliver("node.removed", { node: { id } });
+      }
     }
     this.edges.splice(0, this.edges.length, ...this.edges.filter((edge) => !gone.includes(edge.from) && !gone.includes(edge.to)));
     this.select([]);

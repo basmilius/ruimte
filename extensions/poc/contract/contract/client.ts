@@ -32,7 +32,7 @@ export const NAME = 'POC contract';
 
 export const SEED = {
     project: { id: 'project-a', name: 'A', folder: '/work/a' },
-    view: { id: 'view-1', kind: 'canvas', name: 'Plan' },
+    view: { id: 'view-1', kind: 'canvas', name: 'Plan', icon: null },
     node: { id: 'note-1', kind: 'note', title: 'First' },
     machine: { id: 'local' }
 } as const;
@@ -874,7 +874,7 @@ export function clientContract(open: OpenClientWorld): void {
             expect(JSON.parse(screen.text())).toEqual({ title: 'Note', bounds: { x: 400, y: -16, width: 320, height: 240 }, selected: [note.value.id] });
         });
 
-        test('groups only nodes of the canvas in front in the frame a person would draw, and selects the group', async () => {
+        test('groups nodes in the frame a person would draw, and selects the group', async () => {
             const world = await open(ALL, { nodes: [{ id: 'far-1', kind: 'terminal', title: 'Far', text: '', view: 'view-2' }] });
             const { api, createElement: h } = world;
             const group = await api.canvas.group([REF, { id: 'far-1' }]);
@@ -893,9 +893,9 @@ export function clientContract(open: OpenClientWorld): void {
 
             expect(JSON.parse(screen.text())).toEqual({ kind: 'group', bounds: { x: -32, y: -72, width: 384, height: 304 }, selected: [group.value.id] });
             await act(async () => {
-                expect(await api.canvas.group([{ id: 'far-1' }])).toStrictEqual({
+                expect(await api.canvas.group([group.value])).toStrictEqual({
                     ok: false,
-                    error: { code: 'refused', message: 'These nodes make no group on the canvas in front' }
+                    error: { code: 'refused', message: 'These nodes make no group' }
                 });
             });
             expect(JSON.parse(screen.text()).selected).toEqual([group.value.id]);
@@ -919,12 +919,19 @@ export function clientContract(open: OpenClientWorld): void {
         });
 
         test('removes only what is on the canvas in front, and leaves nothing selected', async () => {
-            const world = await open(ALL, { nodes: [{ id: 'shell-1', kind: 'terminal', title: 'Shell', text: '' }] });
+            const world = await open({ ...ALL, 'context.read': 'Reads' }, { nodes: [{ id: 'shell-1', kind: 'terminal', title: 'Shell', text: '' }] });
             const { api, createElement: h } = world;
+            const text = await api.canvas.createText('Loose');
+
+            if (!text.ok) {
+                throw new Error(text.error.message);
+            }
 
             world.select(['note-1', 'shell-1']);
 
-            expect(await api.canvas.remove([REF])).toStrictEqual({ ok: true, value: true });
+            expect(await api.canvas.remove([REF, text.value])).toStrictEqual({ ok: true, value: true });
+            expect(await api.canvas.texts()).toStrictEqual({ ok: true, value: [] });
+            expect(await api.canvas.remove([REF, text.value])).toMatchObject({ ok: false, error: { code: 'not-found' } });
 
             const Selected = () => h('p', null, `selected ${api.useSelection().length}`);
             const screen = await world.render(Selected);
@@ -2219,7 +2226,7 @@ export function clientContract(open: OpenClientWorld): void {
                 api.onEvent('node.changed', ({ node }) => void heard.push(`changed ${node.id} ${node.title}`)),
                 api.onEvent('node.removed', ({ node }) => void heard.push(`removed ${node.id}`)),
                 api.onEvent('view.added', ({ view }) => void heard.push(`view added ${view.kind} ${view.name}`)),
-                api.onEvent('view.changed', ({ view }) => void heard.push(`view changed ${view.id} ${view.name}`)),
+                api.onEvent('view.changed', ({ view }) => void heard.push(`view changed ${view.id} ${view.name} ${view.icon}`)),
                 api.onEvent('view.removed', ({ view }) => void heard.push(`view removed ${view.id}`))
             ];
             const file = await api.canvas.createFile('notes.md');
@@ -2236,6 +2243,7 @@ export function clientContract(open: OpenClientWorld): void {
             expect(await api.canvas.link(REF, { id: 'shell-1' })).toStrictEqual({ ok: true, value: undefined });
             expect(await api.canvas.unlink(REF, { id: 'shell-1' })).toStrictEqual({ ok: true, value: undefined });
             expect(await api.views.rename({ id: SEED.view.id }, 'Board')).toStrictEqual({ ok: true, value: undefined });
+            expect(await api.views.setIcon({ id: SEED.view.id }, 'rocket')).toStrictEqual({ ok: true, value: undefined });
 
             api.canvas.select([REF, { id: 'shell-1' }]);
 
@@ -2269,7 +2277,8 @@ export function clientContract(open: OpenClientWorld): void {
                     'added note',
                     'changed note-1 Renamed',
                     `removed ${file.value.id}`,
-                    `view changed ${SEED.view.id} Board`,
+                    `view changed ${SEED.view.id} Board null`,
+                    `view changed ${SEED.view.id} Board rocket`,
                     'view added canvas Spare',
                     `view removed ${spare.value.id}`
                 ])

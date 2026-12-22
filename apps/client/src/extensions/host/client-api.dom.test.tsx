@@ -628,7 +628,7 @@ describe('the client API', () => {
         const { api } = loaded({ 'canvas.write': 'Tidies up' });
 
         useProject.setState({ current: PROJECT });
-        focusedCanvas().setState({ viewId: 'view-1' });
+        focusedCanvas().setState({ viewId: 'view-1', nodes: { one: { id: 'one', kind: 'note', title: 'One', x: 0, y: 0, w: 200, h: 120 } as CanvasNode } });
 
         const removing = api.canvas.remove([{ id: 'one' }]);
 
@@ -658,6 +658,116 @@ describe('the client API', () => {
         expect(await api.canvas.createNote('One more')).toMatchObject({ ok: false, error: { code: 'limit' } });
         expect(await api.canvas.duplicate({ id: 'note-1' })).toMatchObject({ ok: false, error: { code: 'limit' } });
         expect(Object.keys(focusedCanvas().getState().nodes)).toHaveLength(500);
+    });
+
+    test('lines up nodes and changes a text on screen as one step each, which the person can undo', async () => {
+        const { api } = loaded({ 'canvas.write': 'Writes' });
+        const nodeAt = (id: string, x: number) => ({ id, kind: 'note', title: id, x, y: 0, w: 200, h: 120 }) as CanvasNode;
+        const text = { id: 'text-1', x: 0, y: 400, text: 'Loose', size: 18 };
+
+        useProject.setState({ current: PROJECT });
+        useDocument.setState({ views: [emptyCanvas('view-1', 'Plan')], activeViewId: 'view-1' });
+        defaultCanvases.of('view-1');
+        defaultCanvases.focus('view-1');
+        focusedCanvas().setState({
+            viewId: 'view-1',
+            nodes: { one: nodeAt('one', 0), two: nodeAt('two', 600) },
+            order: ['one', 'two'],
+            texts: { 'text-1': text },
+            lines: {},
+            edges: [],
+            past: [],
+            future: []
+        });
+
+        expect(await api.canvas.arrange([{ id: 'one' }, { id: 'two' }], 'column')).toEqual({ ok: true, value: undefined });
+        expect(focusedCanvas().getState().nodes.two).toMatchObject({ x: 0, y: 160 });
+        expect(await api.canvas.updateText({ id: 'text-1' }, { text: 'Later', x: 40, color: 'red' })).toEqual({ ok: true, value: undefined });
+        expect(focusedCanvas().getState().texts['text-1']).toEqual({ ...text, text: 'Later', x: 40, color: 'red' });
+
+        focusedCanvas().getState().undo();
+
+        expect(focusedCanvas().getState().texts['text-1']).toEqual(text);
+        expect(focusedCanvas().getState().nodes.two).toMatchObject({ x: 0, y: 160 });
+
+        focusedCanvas().getState().undo();
+
+        expect(focusedCanvas().getState().nodes.two).toMatchObject({ x: 600, y: 0 });
+        expect(focusedCanvas().getState().past).toEqual([]);
+
+        focusedCanvas().getState().toggleLock('move');
+
+        expect(await api.canvas.arrange([{ id: 'one' }, { id: 'two' }], 'column')).toMatchObject({ ok: false, error: { code: 'refused' } });
+        expect(await api.canvas.updateText({ id: 'text-1' }, { x: 40 })).toMatchObject({ ok: false, error: { code: 'refused' } });
+        expect(await api.canvas.updateText({ id: 'text-1' }, { text: 'Words' })).toEqual({ ok: true, value: undefined });
+
+        focusedCanvas().getState().toggleLock('move');
+    });
+
+    test('saves what the window holds before the machine writes a canvas that is not on screen', async () => {
+        const { api } = loaded({ 'canvas.write': 'Writes' });
+        const machine = new FakeMachine();
+        const order: string[] = [];
+        const save = { fails: false };
+
+        machine.answer('extension.projectCall', ({ call }) => {
+            order.push(call);
+
+            return { value: { id: 'made' } };
+        });
+        disconnect = connectFakeMachine(machine);
+        useWindow.getState().show({
+            kind: 'workspace',
+            workspace: {
+                connection: {
+                    endpointId: currentEndpointId(),
+                    transport: machine,
+                    projects: {
+                        flush: async () => {
+                            if (save.fails) {
+                                throw new Error('No room on the disk');
+                            }
+
+                            order.push('saved');
+                        },
+                        wholeSaveBlock: () => null
+                    },
+                    drawings: { flush: async () => undefined },
+                    diagrams: { flush: async () => undefined }
+                } as unknown as Connection
+            }
+        });
+        useProject.setState({ current: PROJECT });
+
+        const far = { ...emptyCanvas('view-2', 'Far'), nodes: [{ id: 'far-1', kind: 'note' as const, title: 'Far', x: 0, y: 0, w: 200, h: 120 }] };
+
+        useDocument.setState({ views: [emptyCanvas('view-1', 'Plan'), far], activeViewId: 'view-1' });
+
+        const view = { id: 'view-2' };
+        const node = { id: 'far-1' };
+        const calls = {
+            'canvas.createNote': () => api.canvas.createNote('Hi', { view }),
+            'canvas.createBrowser': () => api.canvas.createBrowser('https://ruimte.app', { view }),
+            'canvas.update': () => api.canvas.update(node, { title: 'New' }),
+            'canvas.writeNote': () => api.canvas.writeNote(node, 'Hi'),
+            'canvas.link': () => api.canvas.link(node, node),
+            'canvas.unlink': () => api.canvas.unlink(node, node),
+            'canvas.arrange': () => api.canvas.arrange([node], 'row'),
+            'canvas.group': () => api.canvas.group([node])
+        };
+
+        for (const [call, run] of Object.entries(calls)) {
+            order.length = 0;
+
+            expect({ call, answer: await run() }).toMatchObject({ call, answer: { ok: true } });
+            expect(order).toEqual(['saved', call]);
+        }
+
+        save.fails = true;
+        order.length = 0;
+
+        expect(await api.canvas.createNote('Hi', { view })).toMatchObject({ ok: false, error: { code: 'unavailable' } });
+        expect(order).toEqual([]);
     });
 
     test('leaves a move that would change who sees the nodes to the person, and does not say which canvas is shared', async () => {

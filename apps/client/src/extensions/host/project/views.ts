@@ -1,4 +1,4 @@
-import { isDividerView, isHiddenView, isProjectIconName, MAX_PROJECT_VIEWS, type ProjectView } from '@ruimte/contracts';
+import { extensionViewInfo, isDividerView, isHiddenView, isProjectIconName, MAX_PROJECT_VIEWS, type ProjectView } from '@ruimte/contracts';
 import i18next from 'i18next';
 import { askHost } from '@/extensions/host/host-dialog-state';
 import { callMachineSaved, performed, type ProjectCallHost, type WindowCalls } from '@/extensions/host/project/calls';
@@ -51,7 +51,7 @@ export function viewsCalls({ id }: ProjectCallHost): WindowCalls<'views'> {
             return useDocument
                 .getState()
                 .views.filter((view) => !isHiddenView(view))
-                .map((view) => ({ id: view.id, kind: view.kind, name: view.name ?? '' }));
+                .map(extensionViewInfo);
         },
         'views.create': (view) => {
             currentProjectId();
@@ -96,7 +96,7 @@ export function viewAreas({ name, settle, whileLive, assertLive }: ProjectCallHo
     return {
         remove: (view) =>
             settle('views.remove', async () => {
-                const words = { view: viewNamed(view).name ?? '', extension: name };
+                const words = { view: extensionViewInfo(viewNamed(view)).name, extension: name };
                 const asked = await askHost({
                     title: i18next.t(words.view === '' ? 'shell:extensions.removeView.divider' : 'shell:extensions.removeView.title', words),
                     body: i18next.t('shell:extensions.removeView.body', words),

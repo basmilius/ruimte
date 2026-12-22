@@ -21,6 +21,7 @@ import { extensionCallAction, extensionCallAnswer, extensionCallOutput, type Ext
 import { parseExtensionProjectArgs } from '@ruimte/contracts/extension-project-inputs';
 import { extensionChatFor } from '@ruimte/contracts/extension-results';
 import { diagramLimitProblem, drawingLimitProblem, extensionDrawingElementOf } from '@ruimte/contracts/extension-sheets';
+import { arrangeRects } from '@ruimte/contracts/node-defaults';
 import { isProjectIconName } from '@ruimte/contracts/project-icons';
 import type * as Project from '../../../../packages/extension/project';
 import type { ProjectCallHandlers } from './calls/call.ts';
@@ -50,7 +51,6 @@ const EMPTY_DIAGRAM: Project.Diagram = { rev: 0, title: '', direction: 'right', 
 // What runs in these belongs to their id.
 const KEPT_TO_ONE: ReadonlySet<string> = new Set(['terminal', 'chat', 'design', 'extension', 'unknown']);
 const DUPLICATE_OFFSET = 32;
-const ARRANGE_GAP = 40;
 export const RUN_STOPPED = 'The run was stopped';
 
 function assertTextFits(text: string): void {
@@ -182,7 +182,7 @@ function duplicateView(project: TestProject, view: Project.ViewRef): Project.Vie
     }
 
     for (const text of [...project.texts.values()].filter((each) => each.viewId === view.id)) {
-        project.addText(copy.id, text.text);
+        project.addText({ viewId: copy.id, at: text }, text.text, text.color);
     }
 
     return copy;
@@ -460,6 +460,11 @@ const CALLS: TestCalls = {
         answer: (project, options) =>
             [...project.nodes.values()].filter((node) => options?.view === undefined || node.viewId === options.view.id).map((node) => project.info(node.id))
     },
+    'canvas.texts': {
+        held: (project, options) => assertCanvas(project, options?.view),
+        answer: (project, options) =>
+            [...project.texts.values()].filter((text) => options?.view === undefined || text.viewId === options.view.id).map((text) => ({ ...text }))
+    },
     'canvas.ownNodes': {
         answer: (project, options) => [...project.nodes.values()].flatMap(ownNode).filter((node) => options?.type === undefined || node.type === options.type)
     },
@@ -543,26 +548,27 @@ const CALLS: TestCalls = {
 
                 return found?.viewId === viewId ? [found] : [];
             });
-            const first = placed[0];
+            const holder = placed.find((node) => placed.some((other) => other !== node && withMembers(project, [node.id]).has(other.id)));
 
-            if (first === undefined) {
-                throw new Refused('not-found', 'None of these nodes is on that canvas');
+            if (holder !== undefined) {
+                throw new Refused('refused', `${holder.id} is a group and takes along what it holds; name the group or its nodes`);
             }
 
-            const columns = layout === 'row' ? placed.length : layout === 'column' ? 1 : Math.ceil(Math.sqrt(placed.length));
-            const width = Math.max(...placed.map((node) => node.bounds.width));
-            const height = Math.max(...placed.map((node) => node.bounds.height));
-            const { x, y } = first.bounds;
+            const rects = arrangeRects(
+                placed.map(({ bounds: { x, y, width, height } }) => ({ x, y, w: width, h: height })),
+                layout
+            );
 
-            placed.forEach((node, index) => {
-                project.changeNode(node.id, {
-                    bounds: {
-                        ...node.bounds,
-                        x: x + (index % columns) * (width + ARRANGE_GAP),
-                        y: y + Math.floor(index / columns) * (height + ARRANGE_GAP)
-                    }
-                });
-            });
+            for (const [index, { id, bounds }] of placed.entries()) {
+                const { x, y } = rects[index]!;
+                const shift = { x: x - bounds.x, y: y - bounds.y };
+
+                for (const moved of withMembers(project, [id])) {
+                    const from = project.nodes.get(moved)!.bounds;
+
+                    project.changeNode(moved, { bounds: { ...from, x: from.x + shift.x, y: from.y + shift.y } });
+                }
+            }
         }
     },
     'canvas.group': {
@@ -571,7 +577,7 @@ const CALLS: TestCalls = {
             const group = project.addGroup(ids, project.canvasOfNodes(ids));
 
             if (group === null) {
-                throw new Refused('refused', 'These nodes make no group on the canvas in front');
+                throw new Refused('refused', 'These nodes make no group');
             }
 
             return group;
@@ -600,7 +606,11 @@ const CALLS: TestCalls = {
     },
     'canvas.createText': {
         held: (_project, text) => assertCanvasText(text),
-        answer: (project, text, options) => project.addText(project.placeOf(options).viewId, text)
+        answer: (project, text, options) => project.addText(project.placeOf(options), text)
+    },
+    'canvas.updateText': {
+        held: (_project, _text, patch) => assertCanvasText(patch.text ?? ''),
+        answer: (project, text, patch) => project.changeText(text, patch)
     },
     'canvas.setColor': {
         answer(project, node, color) {
@@ -640,7 +650,7 @@ const CALLS: TestCalls = {
                 }
             }
 
-            const made = project.addView(view.kind, newViewName(view));
+            const made = project.addView(view.kind, view.kind === 'separator' ? '' : newViewName(view));
 
             if (view.kind === 'canvas' || view.kind === 'drawing' || view.kind === 'diagram') {
                 project.madeView(made.id);
@@ -661,15 +671,19 @@ const CALLS: TestCalls = {
     'views.duplicate': { answer: duplicateView },
     'views.setIcon': {
         answer(project, view, icon) {
-            const { kind } = project.viewNamed(view);
+            const found = project.viewNamed(view);
 
-            if (kind === 'separator' || kind === 'subheader') {
+            if (found.kind === 'separator' || found.kind === 'subheader') {
                 throw new Refused('refused', `${view.id} divides the sidebar and has no room for an icon`);
             }
 
             if (icon !== null && !isProjectIconName(icon)) {
                 throw new Refused('refused', `${icon} is no icon a person picks from`);
             }
+
+            found.icon = icon;
+            project.changed();
+            project.deliver('view.changed', { view: { ...found } });
         }
     },
     'drawings.read': {

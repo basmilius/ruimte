@@ -1,22 +1,26 @@
 import {
+    arrangeRects,
     canvasTextProblem,
+    extensionTextsOf,
     isCanvasView,
     isHiddenCanvasView,
     MAX_CANVAS_NODES,
     nodeDataProblem,
     storedPathOf,
     type NodeAccent,
+    type ProjectCanvasView,
     type ProjectView
 } from '@ruimte/contracts';
 import i18next from 'i18next';
 import { toWorld } from '@/canvas-model/math';
 import { askHost } from '@/extensions/host/host-dialog-state';
-import { callMachine, callMachineSaved, performed, type ProjectCallHost, type WindowCalls } from '@/extensions/host/project/calls';
+import { callMachineSaved, performed, type ProjectCallHost, type WindowCalls } from '@/extensions/host/project/calls';
 import { assertScope, callScope, currentProjectId, projectFolder } from '@/extensions/host/project/scope';
 import { Refused } from '@/extensions/host/refused';
 import { nodeInfosOfView, withoutAgents } from '@/extensions/slots';
 import { revealNode } from '@/project/views';
 import { canvasOfNode, focusedCanvas, liveCanvas, type CanvasNode, type CanvasState } from '@/state/canvas';
+import { carriedByGroups } from '@/state/canvas-model';
 import { useDocument } from '@/state/document';
 import { useContributions } from '@/state/extension-registry';
 import { canvasIn, weighItemsMove } from '@/state/moved-items';
@@ -26,7 +30,6 @@ import type * as PublicClient from '../../../../../../packages/extension/client'
 type NodeRef = PublicClient.NodeRef;
 type NodePlace = PublicClient.NodePlace;
 
-const ARRANGE_GAP = 40;
 const BESIDE_GAP = 240;
 // What runs in these belongs to their id, and a kind this Ruimte only keeps may hold something that does too.
 const KEPT_TO_ONE: ReadonlySet<CanvasNode['kind']> = new Set(['terminal', 'chat', 'design', 'unknown']);
@@ -124,6 +127,36 @@ function holdingOnScreen(node: NodeRef): { canvas: CanvasState; node: CanvasNode
     return null;
 }
 
+/* The canvases with what this window has on them, or the one a read names. */
+function canvasesNamed(view: PublicClient.ViewRef | undefined): ProjectCanvasView[] {
+    currentProjectId();
+
+    if (view !== undefined && !canvases().some((each) => each.id === view.id)) {
+        throw new Refused('no-canvas', `${view.id} is no canvas of this project`);
+    }
+
+    return useDocument
+        .getState()
+        .exportViews()
+        .filter(isCanvasView)
+        .filter((each): boolean => (view === undefined || each.id === view.id) && !isHiddenCanvasView(each));
+}
+
+/* Nodes that go together: the canvas the first of them stands on, on screen or not, and those of them that stand there. */
+function together(nodes: readonly NodeRef[]): { canvas: CanvasState | null; ids: string[] } {
+    currentProjectId();
+
+    const viewId = nodes.map((node) => canvasIdOf(node.id)).find((id) => id !== null);
+
+    if (viewId === undefined || viewId === null) {
+        throw new Refused('not-found', 'None of these nodes is on a canvas of this project');
+    }
+
+    const canvas = onScreen(viewId);
+
+    return { canvas, ids: canvas === null ? [] : [...new Set(nodes.map((node) => node.id))].filter((id) => canvas.nodes[id] !== undefined) };
+}
+
 function rawOf(node: Pick<CanvasNode, 'raw'>): { extension?: unknown; type?: unknown; title?: unknown; data?: unknown; dataVersion?: unknown } {
     return (node.raw ?? {}) as { extension?: unknown; type?: unknown; title?: unknown; data?: unknown; dataVersion?: unknown };
 }
@@ -151,6 +184,13 @@ function withRoom(canvas: CanvasState, adding = 1): CanvasState {
     }
 
     return canvas;
+}
+
+/* A person who locked what stands on a canvas on screen keeps it there. */
+function assertMovable(canvas: CanvasState): void {
+    if (canvas.locks.move) {
+        throw new Refused('refused', 'The person locked what stands on this canvas in its place');
+    }
 }
 
 /* Where a text goes: level with the top of the node it is about, else in the middle of what the person sees. */
@@ -211,6 +251,7 @@ export function canvasCalls(host: ProjectCallHost): WindowCalls<'canvas'> {
 
             return may('agents.status') ? nodes : withoutAgents(nodes);
         },
+        'canvas.texts': (options) => canvasesNamed(options?.view).flatMap(extensionTextsOf),
         'canvas.ownNodes': (options) => {
             currentProjectId();
 
@@ -248,6 +289,32 @@ export function canvasCalls(host: ProjectCallHost): WindowCalls<'canvas'> {
             canvas.setEditingText(null);
 
             return { id: textId };
+        },
+        'canvas.updateText': async (text, patch) => {
+            assertCanvasText(patch.text ?? '');
+
+            const holding = canvasesNamed(undefined).find((view) => view.texts.some((each) => each.id === text.id));
+
+            if (holding === undefined) {
+                throw new Refused('not-found', `No text ${text.id} on a canvas of this project`);
+            }
+
+            const canvas = onScreen(holding.id);
+
+            if (canvas === null) {
+                await callMachineSaved(id, 'canvas.updateText', [text, patch]);
+
+                return;
+            }
+
+            if (patch.x !== undefined || patch.y !== undefined) {
+                assertMovable(canvas);
+            }
+
+            const { color, ...rest } = patch;
+            const given = Object.fromEntries(Object.entries(rest).filter(([, value]) => value !== undefined));
+
+            canvas.changeText(text.id, { ...given, ...(color === undefined ? {} : { color: color ?? undefined }) });
         },
         'canvas.setColor': async (node, color) => {
             const held = holdingOnScreen(node);
@@ -316,7 +383,7 @@ export function canvasCalls(host: ProjectCallHost): WindowCalls<'canvas'> {
             const canvas = canvasFor(options);
 
             if (canvas === null) {
-                return callMachine(id, 'canvas.createNote', [text, options]) as Promise<NodeRef>;
+                return callMachineSaved(id, 'canvas.createNote', [text, options]) as Promise<NodeRef>;
             }
 
             const created = createdNode(
@@ -346,7 +413,7 @@ export function canvasCalls(host: ProjectCallHost): WindowCalls<'canvas'> {
             const canvas = canvasFor(options);
 
             if (canvas === null) {
-                return callMachine(id, 'canvas.createFile', [path, options]) as Promise<NodeRef>;
+                return callMachineSaved(id, 'canvas.createFile', [path, options]) as Promise<NodeRef>;
             }
 
             return createdNode(withRoom(canvas).addNode('file', besideNode(canvas, options?.near?.[0]?.id), { path: storedPathOf(folder, full) }));
@@ -355,7 +422,7 @@ export function canvasCalls(host: ProjectCallHost): WindowCalls<'canvas'> {
             const canvas = canvasFor(options);
 
             return canvas === null
-                ? (callMachine(id, 'canvas.createBrowser', [url, options]) as Promise<NodeRef>)
+                ? (callMachineSaved(id, 'canvas.createBrowser', [url, options]) as Promise<NodeRef>)
                 : createdNode(withRoom(canvas).addNode('browser', besideNode(canvas, options?.near?.[0]?.id), { url }));
         },
         'canvas.createNode': (type, options) => {
@@ -374,7 +441,7 @@ export function canvasCalls(host: ProjectCallHost): WindowCalls<'canvas'> {
             const dataVersion = options?.dataVersion ?? contribution.dataVersion;
 
             if (canvas === null) {
-                return callMachine(id, 'canvas.createNode', [type, { ...options, title, data, dataVersion }]) as Promise<NodeRef>;
+                return callMachineSaved(id, 'canvas.createNode', [type, { ...options, title, data, dataVersion }]) as Promise<NodeRef>;
             }
 
             const beside = options?.near?.[0]?.id;
@@ -397,7 +464,7 @@ export function canvasCalls(host: ProjectCallHost): WindowCalls<'canvas'> {
             const held = holdingOnScreen(node);
 
             if (held === null) {
-                await callMachine(id, 'canvas.update', [node, patch]);
+                await callMachineSaved(id, 'canvas.update', [node, patch]);
 
                 return;
             }
@@ -430,7 +497,7 @@ export function canvasCalls(host: ProjectCallHost): WindowCalls<'canvas'> {
             const held = holdingOnScreen(node);
 
             if (held === null) {
-                await callMachine(id, 'canvas.writeNote', [node, text]);
+                await callMachineSaved(id, 'canvas.writeNote', [node, text]);
 
                 return;
             }
@@ -441,33 +508,45 @@ export function canvasCalls(host: ProjectCallHost): WindowCalls<'canvas'> {
 
             held.canvas.updateNode(node.id, { body: text });
         },
-        'canvas.arrange': (nodes, layout) => {
-            const canvas = canvasInFront();
-            const placed = nodes.flatMap((node) => canvas.nodes[node.id] ?? []);
-            const first = placed[0];
+        'canvas.arrange': async (nodes, layout) => {
+            const { canvas, ids } = together(nodes);
 
-            if (first === undefined) {
-                throw new Refused('not-found', 'None of these nodes is on the canvas in front');
+            if (canvas === null) {
+                await callMachineSaved(id, 'canvas.arrange', [nodes, layout]);
+
+                return;
             }
 
-            const columns = layout === 'row' ? placed.length : layout === 'column' ? 1 : Math.ceil(Math.sqrt(placed.length));
-            const width = Math.max(...placed.map((node) => node.w));
-            const height = Math.max(...placed.map((node) => node.h));
+            assertMovable(canvas);
 
-            placed.forEach((node, index) => {
-                canvas.resizeNode(node.id, {
-                    x: first.x + (index % columns) * (width + ARRANGE_GAP),
-                    y: first.y + Math.floor(index / columns) * (height + ARRANGE_GAP),
-                    w: node.w,
-                    h: node.h
-                });
+            const holder = ids.find((each) => {
+                const held = carriedByGroups(canvas.nodes, canvas.texts, [each], canvas.lines);
+
+                return ids.some((other) => held.has(other));
             });
+
+            if (holder !== undefined) {
+                throw new Refused('refused', `${holder} is a group and takes along what it holds; name the group or its nodes`);
+            }
+
+            const rects = arrangeRects(
+                ids.map((each) => canvas.nodes[each]!),
+                layout
+            );
+
+            canvas.placeNodes(Object.fromEntries(ids.map((each, index) => [each, rects[index]!])));
         },
         'canvas.group': (nodes) => {
-            const groupId = withRoom(canvasInFront()).groupSelection(nodes.map((node) => node.id));
+            const { canvas, ids } = together(nodes);
+
+            if (canvas === null) {
+                return callMachineSaved(id, 'canvas.group', [nodes]) as Promise<NodeRef>;
+            }
+
+            const groupId = withRoom(canvas).groupSelection(ids);
 
             if (groupId === null) {
-                throw new Refused('refused', 'These nodes make no group on the canvas in front');
+                throw new Refused('refused', 'These nodes make no group');
             }
 
             return { id: groupId };
@@ -476,7 +555,7 @@ export function canvasCalls(host: ProjectCallHost): WindowCalls<'canvas'> {
             const held = holdingOnScreen(from);
 
             if (held === null) {
-                await callMachine(id, 'canvas.link', [from, to]);
+                await callMachineSaved(id, 'canvas.link', [from, to]);
 
                 return;
             }
@@ -491,7 +570,7 @@ export function canvasCalls(host: ProjectCallHost): WindowCalls<'canvas'> {
             const held = holdingOnScreen(from);
 
             if (held === null) {
-                await callMachine(id, 'canvas.unlink', [from, to]);
+                await callMachineSaved(id, 'canvas.unlink', [from, to]);
 
                 return;
             }
@@ -510,12 +589,21 @@ export function canvasCalls(host: ProjectCallHost): WindowCalls<'canvas'> {
 export function canvasAreas({ name, settle, whileLive, assertLive }: ProjectCallHost): Pick<typeof PublicClient.canvas, 'remove' | 'select' | 'reveal'> {
     return {
         // A person confirms, as anywhere a node goes away.
-        remove: (nodes) =>
+        remove: (items) =>
             settle('canvas.remove', async () => {
                 const canvas = canvasInFront();
-                const words = { count: nodes.length, extension: name };
+                const ids = [...new Set(items.map((item) => item.id))].filter((id) => canvas.nodes[id] !== undefined || canvas.texts[id] !== undefined);
+
+                if (ids.length === 0) {
+                    throw new Refused('not-found', 'None of these is on the canvas in front');
+                }
+
+                const words = { count: ids.length, extension: name };
                 const asked = await askHost({
-                    title: i18next.t('shell:extensions.removeNodes.title', words),
+                    title: i18next.t(
+                        ids.some((id) => canvas.texts[id] !== undefined) ? 'shell:extensions.removeNodes.items' : 'shell:extensions.removeNodes.title',
+                        words
+                    ),
                     body: i18next.t('shell:extensions.removeNodes.body', words),
                     danger: true
                 });
@@ -527,7 +615,7 @@ export function canvasAreas({ name, settle, whileLive, assertLive }: ProjectCall
                     return false;
                 }
 
-                canvas.select(nodes.map((node) => node.id));
+                canvas.select(ids);
                 canvas.deleteSelected();
 
                 return true;

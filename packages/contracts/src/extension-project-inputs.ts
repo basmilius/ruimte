@@ -94,6 +94,7 @@ const INPUTS: Readonly<Record<Exclude<ExtensionServerProjectCall, ExtensionActio
     'git.fetch': z.tuple([inRepository]),
     'worktrees.create': z.tuple([revision, z.object({ repository, base: revision.optional() }).optional()]),
     'canvas.nodes': z.tuple([z.object({ view: RefSchema.optional() }).optional()]),
+    'canvas.texts': z.tuple([z.object({ view: RefSchema.optional() }).optional()]),
     'canvas.ownNodes': z.tuple([z.object({ type: z.string().min(1).optional() }).optional()]),
     'canvas.createNote': z.tuple([
         z.string(),
@@ -123,6 +124,15 @@ const INPUTS: Readonly<Record<Exclude<ExtensionServerProjectCall, ExtensionActio
     'canvas.link': z.tuple([RefSchema, RefSchema]),
     'canvas.unlink': z.tuple([RefSchema, RefSchema]),
     'canvas.createText': z.tuple([z.string().trim().min(1), z.object(place).optional()]),
+    'canvas.updateText': z.tuple([
+        RefSchema,
+        z.object({
+            text: z.string().trim().min(1).optional(),
+            x: at.optional(),
+            y: at.optional(),
+            color: z.enum(NODE_ACCENT_NAMES).nullable().optional()
+        })
+    ]),
     'canvas.setColor': z.tuple([RefSchema, z.enum(NODE_ACCENT_NAMES).nullable()]),
     'canvas.duplicate': z.tuple([RefSchema]),
     // As many as `canvas.moveToView` of the actions takes in one go.

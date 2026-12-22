@@ -1,6 +1,5 @@
-import { isHiddenView, isProjectIconName } from '@ruimte/contracts';
+import { extensionViewInfo, isHiddenView, isProjectIconName } from '@ruimte/contracts';
 import type { NewView } from '../../../../../packages/extension/project';
-import { viewInfoOf } from '../node-info.ts';
 import { ExtensionRefusal } from '../refusal.ts';
 import { execute, folderOf, type ProjectCallContext, type ProjectCallHandlers } from './call.ts';
 import { assertProjectFile } from './project-file.ts';
@@ -30,7 +29,7 @@ export const viewsCalls: ProjectCallHandlers<'views'> = {
 
         const { views } = await context.machine.projects().content(context.projectId);
 
-        return views.filter((view) => !isHiddenView(view)).map(viewInfoOf);
+        return views.filter((view) => !isHiddenView(view)).map(extensionViewInfo);
     },
     'views.create': create,
     'views.rename': async (context, view, name) => {

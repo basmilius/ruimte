@@ -1,5 +1,5 @@
 import { useChats, type ChatStatuses } from '@adecore/agents-react/state';
-import { isCanvasView, isNodeAccent, type NodeAccent, type ProjectSummary, type ProjectView } from '@ruimte/contracts';
+import { extensionViewInfo, isCanvasView, isNodeAccent, type NodeAccent, type ProjectSummary, type ProjectView } from '@ruimte/contracts';
 import type { LucideIcon } from 'lucide-react';
 import { useSyncExternalStore } from 'react';
 import { useShallow } from 'zustand/react/shallow';
@@ -15,6 +15,7 @@ import { shownFolderOf, useProject } from '@/state/project';
 import { useSessions, type SessionsByKey } from '@/state/sessions';
 import { useSnoozes } from '@/state/snooze';
 import { nodesOfView } from '@/state/view-nodes';
+import type { ViewInfo } from '../../../../packages/extension/project';
 
 export type { AgentInfo } from '@/extensions/agent-info';
 
@@ -37,7 +38,7 @@ export interface NodeInfo {
 
 export interface BaseContext {
     project: { id: string; name: string; folder: string | null };
-    view: { id: string; kind: string; name: string } | null;
+    view: ViewInfo | null;
     machine: { id: string };
     theme: 'light' | 'dark';
 }
@@ -324,7 +325,7 @@ function contextOf(
 
     return {
         project: { id: current?.projectId ?? '', name: current?.name ?? '', folder: shownFolderOf(current) },
-        view: view === undefined ? null : { id: view.id, kind: view.kind, name: view.name ?? '' },
+        view: view === undefined ? null : extensionViewInfo(view),
         machine: { id: endpointId },
         theme
     };

@@ -1,6 +1,6 @@
 import { gridPoint, joinGroupUnder, UNKNOWN_KIND, type ProjectCanvasView, type ProjectContent, type ProjectNode } from '@ruimte/contracts';
 import { nodeDataProblem } from '@ruimte/contracts/extension-client';
-import type { ExtensionNode, NodePatch } from '../../../../packages/extension/project';
+import type { ExtensionNode, NodePatch, TextPatch } from '../../../../packages/extension/project';
 import { movedTo, resized, settled } from '../canvas/layout.ts';
 import { canvasFull, MAX_CANVAS_NODES } from '../canvas/nodes.ts';
 import { placeBeside, placeFree } from '../canvas/placement.ts';
@@ -26,10 +26,11 @@ export interface NewExtensionNode {
     dataVersion?: number | undefined;
 }
 
-/* The nodes only an extension knows the kind of, which no action of the catalog makes or changes. */
+/* What no action of the catalog makes or changes: the nodes only an extension knows the kind of, and a loose text that is there. */
 export interface ExtensionNodesPort {
     create(extensionId: string, projectId: string, node: NewExtensionNode, check: () => void): Promise<{ id: string }>;
     update(extensionId: string, projectId: string, nodeId: string, patch: NodePatch<unknown>, check: () => void): Promise<void>;
+    updateText(projectId: string, textId: string, patch: TextPatch, check: () => void): Promise<void>;
 }
 
 interface OwnNode {
@@ -94,7 +95,7 @@ function patched(canvas: ProjectCanvasView, node: ProjectNode, { title, data, da
 }
 
 /*
- * What `canvas.createNode` and `canvas.update` of the machine write themselves. A client that holds the project hears it as
+ * What `canvas.createNode`, `canvas.update` and `canvas.updateText` of the machine write themselves. A client that holds the project hears it as
  * any other write of the store.
  */
 export function extensionNodes(store: ExtensionNodesStore): ExtensionNodesPort {
@@ -162,6 +163,38 @@ export function extensionNodes(store: ExtensionNodesStore): ExtensionNodesPort {
                 }
 
                 return { content: withCanvas(content, patched(canvas, node, patch)), result: undefined };
+            });
+        },
+        async updateText(projectId, textId, { text, x, y, color }, check) {
+            known(projectId);
+            await store.mutate(projectId, (content) => {
+                check();
+
+                const canvas = canvasesOf(content).find((view) => view.texts.some((each) => each.id === textId));
+
+                if (canvas === undefined) {
+                    throw new ExtensionRefusal('not-found', `No text ${textId} on a canvas of this project`);
+                }
+
+                const texts = canvas.texts.map((each) => {
+                    if (each.id !== textId) {
+                        return each;
+                    }
+
+                    const { color: before, ...rest } = each;
+                    const worn = color === undefined ? before : (color ?? undefined);
+
+                    return {
+                        ...rest,
+                        ...(text === undefined ? {} : { text }),
+                        ...(x === undefined ? {} : { x: gridPoint(x) }),
+                        ...(y === undefined ? {} : { y: gridPoint(y) }),
+                        ...(worn === undefined ? {} : { color: worn })
+                    };
+                });
+                const nodes = x === undefined && y === undefined ? canvas.nodes : joinGroupUnder({ nodes: canvas.nodes, texts }, textId);
+
+                return { content: withCanvas(content, { ...canvas, nodes, texts }), result: undefined };
             });
         }
     };

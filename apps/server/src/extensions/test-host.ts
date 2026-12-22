@@ -270,10 +270,6 @@ export class TestHost extends TestProject {
         return view?.kind === 'canvas' ? view.id : null;
     }
 
-    override canvasOfNodes(): string {
-        return this.canvasInFront();
-    }
-
     /* The title, the size and the data its `defineNode` starts with. A type the extension never defined is its own mistake, as a wrong argument is. */
     override definedNode(type: string): DefinedNode {
         const node = this.definitions.find((each) => each.kind === 'node' && each.definition.id === type);
@@ -342,14 +338,21 @@ export class TestHost extends TestProject {
         }
     }
 
-    /* Removes these nodes of the canvas in front, as a person deleting them there, which leaves nothing selected. */
-    remove(ids: readonly string[]): void {
+    /* Which of these nodes and texts stand on the canvas in front, once each. */
+    inFront(ids: readonly string[]): string[] {
         const viewId = this.canvasInFront();
-        const gone = ids.filter((id) => this.nodes.get(id)?.viewId === viewId);
 
+        return [...new Set(ids)].filter((id) => (this.nodes.get(id) ?? this.texts.get(id))?.viewId === viewId);
+    }
+
+    /* Removes these nodes and texts of the canvas in front, as a person deleting them there, which leaves nothing selected. */
+    remove(gone: readonly string[]): void {
         for (const id of gone) {
-            this.nodes.delete(id);
-            this.deliver('node.removed', { node: { id } });
+            this.texts.delete(id);
+
+            if (this.nodes.delete(id)) {
+                this.deliver('node.removed', { node: { id } });
+            }
         }
 
         this.edges.splice(0, this.edges.length, ...this.edges.filter((edge) => !gone.includes(edge.from) && !gone.includes(edge.to)));

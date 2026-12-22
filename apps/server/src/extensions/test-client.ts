@@ -211,8 +211,8 @@ function useSurfaceCanvas(host: TestHost): string {
     return (nodeId === null ? undefined : host.nodes.get(nodeId)?.viewId) ?? host.activeViewId ?? '';
 }
 
-function removeTitle(count: number): string {
-    return count === 1 ? 'Remove 1 node?' : `Remove ${count} nodes?`;
+function removeTitle(count: number, word: 'node' | 'item'): string {
+    return count === 1 ? `Remove 1 ${word}?` : `Remove ${count} ${word}s?`;
 }
 
 function removeBody(count: number, name: string): string {
@@ -479,18 +479,22 @@ function projectAreas(host: TestHost): ProjectAreas {
         canvas: {
             ...areas.canvas,
             // A person confirms, as anywhere a node goes away.
-            remove: (nodes: NodeRef[]) =>
-                host.settle('canvas.remove', [nodes], () => {
-                    host.canvasInFront();
+            remove: (items: (NodeRef | PublicClient.TextRef)[]) =>
+                host.settle('canvas.remove', [items], () => {
+                    const ids = host.inFront(items.map((item) => item.id));
 
-                    const title = removeTitle(nodes.length);
-                    const body = removeBody(nodes.length, host.name);
+                    if (ids.length === 0) {
+                        throw new Refused('not-found', 'None of these is on the canvas in front');
+                    }
+
+                    const title = removeTitle(ids.length, ids.some((id) => host.texts.has(id)) ? 'item' : 'node');
+                    const body = removeBody(ids.length, host.name);
 
                     if (!host.ask('confirm', title, ask(host.answers.confirm, { title, body }, true), body)) {
                         return false;
                     }
 
-                    host.remove(nodes.map((node) => node.id));
+                    host.remove(ids);
 
                     return true;
                 }),

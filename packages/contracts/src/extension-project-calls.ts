@@ -46,6 +46,7 @@ export const EXTENSION_PROJECT_CALLS: Readonly<Record<ExtensionProjectCall, stri
     'worktrees.diff': 'worktrees.read',
     'worktrees.create': 'worktrees.write',
     'canvas.nodes': 'context.read',
+    'canvas.texts': 'context.read',
     // Only the extension's own nodes, whose data it wrote, as `useNodeData` reads it.
     'canvas.ownNodes': null,
     'canvas.createNote': 'canvas.write',
@@ -59,6 +60,7 @@ export const EXTENSION_PROJECT_CALLS: Readonly<Record<ExtensionProjectCall, stri
     'canvas.link': 'canvas.write',
     'canvas.unlink': 'canvas.write',
     'canvas.createText': 'canvas.write',
+    'canvas.updateText': 'canvas.write',
     'canvas.setColor': 'canvas.write',
     'canvas.duplicate': 'canvas.write',
     'canvas.moveToView': 'canvas.write',

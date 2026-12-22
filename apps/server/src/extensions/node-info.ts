@@ -6,10 +6,9 @@ import {
     isNodeAccent,
     type ProjectCanvasView,
     type ProjectContent,
-    type ProjectNode,
-    type ProjectView
+    type ProjectNode
 } from '@ruimte/contracts';
-import type { NodeInfo, ViewInfo } from '../../../../packages/extension/project';
+import type { NodeInfo } from '../../../../packages/extension/project';
 import { containersOf } from '../canvas/placement.ts';
 
 /* The canvases an extension reaches: every one but the canvas kept for the nodes of another machine. */
@@ -58,9 +57,4 @@ export function nodeInfosOf(canvas: ProjectCanvasView): NodeInfo[] {
             ...(typeof raw?.extension === 'string' && typeof raw.type === 'string' ? { extension: { id: raw.extension, type: raw.type } } : {})
         };
     });
-}
-
-/* A view as an extension is told of it: an extension's own view is `extension`, as its nodes are. */
-export function viewInfoOf(view: ProjectView): ViewInfo {
-    return { id: view.id, kind: view.kind, name: view.name ?? '' };
 }

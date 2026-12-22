@@ -163,10 +163,13 @@ export interface NodeInfo {
     extension?: { id: string; type: string };
 }
 
-/** A view of the project, as a hook and an event tell of it. */
+/** A view of the project, as `views.list`, a hook, a slot's context and an event tell of it. */
 export interface ViewInfo extends ViewRef {
     kind: string;
+    /** Empty for a separator, which has none. */
     name: string;
+    /** The Lucide name somebody picked for it, as `views.setIcon` takes it, or null while it wears the mark of its kind. */
+    icon: string | null;
 }
 
 /** An accent of Ruimte, which follows the theme. */
@@ -855,9 +858,28 @@ export interface NodePatch<Data = Json> {
     dataVersion?: number;
 }
 
-/** A loose text on a canvas, by the id `canvas.createText` answers. */
+/** A loose text on a canvas, by the id `canvas.texts` and `canvas.createText` answer. */
 export interface TextRef {
     id: string;
+}
+
+/** A loose text as `canvas.texts` answers it. */
+export interface CanvasText extends TextRef {
+    text: string;
+    color: NodeColor | null;
+    /** The point it starts at: its left top corner. */
+    x: number;
+    y: number;
+    viewId: string;
+}
+
+/** What `canvas.updateText` changes; what it leaves out stays. */
+export interface TextPatch {
+    text?: string;
+    x?: number;
+    y?: number;
+    /** Null takes the color off. */
+    color?: NodeColor | null;
 }
 
 /**
@@ -868,6 +890,8 @@ export interface TextRef {
 export interface ProjectCanvas {
     /** Needs `context.read`. Every node on every canvas of the project, or on `view` alone. */
     nodes(options?: { view?: ViewRef }): Promise<Result<NodeInfo[]>>;
+    /** Needs `context.read`. Every loose text on every canvas of the project, or on `view` alone. */
+    texts(options?: { view?: ViewRef }): Promise<Result<CanvasText[]>>;
     /** Every node of this extension's own on the canvases of the project, of `type` only with one. Needs no permission. */
     ownNodes<Data = Json>(options?: { type?: string }): Promise<Result<ExtensionNode<Data>[]>>;
     createNote(text: string, options?: NodePlace & { title?: string; color?: NodeColor }): Promise<Result<NodeRef>>;
@@ -880,10 +904,12 @@ export interface ProjectCanvas {
      */
     createNode<Data = Json>(type: string, options?: NodePlace & { data?: Data; dataVersion?: number; title?: string }): Promise<Result<NodeRef>>;
     update<Data = Json>(node: NodeRef, patch: NodePatch<Data>): Promise<Result<void>>;
-    /** Takes the place of what the note said. More than 256 KB answers `limit`, here and in `createNote` and `createText`. */
+    /** Takes the place of what the note said. More than 256 KB answers `limit`, here and wherever a call writes a note or a text. */
     writeNote(node: NodeRef, text: string): Promise<Result<void>>;
     /** Text on the canvas itself, in no node. */
     createText(text: string, options?: NodePlace): Promise<Result<TextRef>>;
+    /** Changes the words, the place and the color of a loose text. Its place goes to the grid, and a group it lands in takes it in. */
+    updateText(text: TextRef, patch: TextPatch): Promise<Result<void>>;
     /** Null takes the color off. A note takes its paper from it. A node of an extension draws its own look, so it answers `refused`. */
     setColor(node: NodeRef, color: NodeColor | null): Promise<Result<void>>;
     /**
@@ -897,9 +923,14 @@ export interface ProjectCanvas {
      * to make themselves, since it would change who sees the nodes.
      */
     moveToView(items: (NodeRef | TextRef)[], view: ViewRef, options?: { dropLines?: boolean }): Promise<Result<void>>;
-    /** Nodes of one canvas, which in `client/` is the one in front. */
+    /**
+     * Lines up nodes of one canvas, from the left top of the box they stand in. That canvas is the one the first node is on, in
+     * front or not; a node on another canvas stays where it is. With none of them on a canvas it answers `not-found`. A group
+     * takes along what it holds, so a group named with a node inside it answers `refused`. So does
+     * a canvas on screen whose nodes the person locked in place, here and for a place in `updateText`.
+     */
     arrange(nodes: NodeRef[], layout: 'row' | 'column' | 'grid'): Promise<Result<void>>;
-    /** A frame around nodes of one canvas, which in `client/` is the one in front. */
+    /** A frame around nodes of one canvas, picked as `arrange` picks it. */
     group(nodes: NodeRef[]): Promise<Result<NodeRef>>;
     link(from: NodeRef, to: NodeRef): Promise<Result<void>>;
     unlink(from: NodeRef, to: NodeRef): Promise<Result<void>>;
