@@ -56,6 +56,8 @@ export function paintDrawingSvg(picture: DrawingPicture): string {
         palette,
         paper,
         edge,
+        // The stacks the lines are measured in, so the file asks for the font the person saw.
+        fonts,
         background: groundOf(picture),
         // Wrapped where the screen wraps, so the file shows the lines the person saw.
         measure: (element) => measureLineIn(element, fonts) ?? approximateMeasure(element.size, element.font)

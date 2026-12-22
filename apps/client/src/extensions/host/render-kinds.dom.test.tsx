@@ -564,6 +564,46 @@ describe('a render of a canvas or some nodes of one', () => {
         expect(svg).toContain('rgb(250, 250, 250)');
     });
 
+    test('carries the hand font of its drawings once, however many it holds, and once in a drawing of its own', async () => {
+        const label: DrawingElement = { kind: 'text', id: 'label', x: 0, y: 0, w: 80, h: 24, stroke: 'ink', strokeWidth: 1, seed: 1, text: 'Hello', size: 20 };
+
+        machine.answer('drawing.open', () => ({ document: { version: 1 as const, rev: 1, elements: [label] } }));
+        themes.textContent = `${THEMES} @font-face { font-family: Kalam; font-weight: 400; src: url("data:font/woff2;base64,S2FsYW0=") format("woff2"); }`;
+
+        const canvas = await svgOf(loaded(READS).host.render({ view: { id: 'vectors' } }, { format: 'svg' }));
+        const drawing = await svgOf(loaded(READS).host.render({ view: { id: 'sketch' } }, { format: 'svg' }));
+
+        expect(canvas.match(/>Hello</g)).toHaveLength(2);
+
+        for (const svg of [canvas, drawing]) {
+            expect(svg.match(/@font-face/g)).toHaveLength(1);
+            expect(svg).toMatch(/^<svg [^>]*><defs><style>@font-face \{[^}]*data:font\/woff2;base64,S2FsYW0=/);
+        }
+    });
+
+    test('draws a PNG of a diagram from a picture that carries the interface font', async () => {
+        const made: Blob[] = [];
+        const create = URL.createObjectURL;
+
+        URL.createObjectURL = (blob: Blob | MediaSource) => {
+            made.push(blob as Blob);
+
+            return create.call(URL, blob);
+        };
+        themes.textContent = `${THEMES} [data-theme] { --font-sans: "Geist Variable", sans-serif; } @font-face { font-family: "Geist Variable"; font-weight: 100 900; src: url("data:font/woff2;base64,R2Vpc3Q=") format("woff2"); }`;
+
+        try {
+            expect(await loaded(READS).host.render({ view: { id: 'flow' } }, { format: 'png' })).toMatchObject({ ok: true });
+        } finally {
+            URL.createObjectURL = create;
+        }
+
+        const pictures = await Promise.all(made.filter((blob) => blob.type.startsWith('image/svg+xml')).map((blob) => blob.text()));
+
+        expect(pictures).toHaveLength(1);
+        expect(pictures[0]).toContain('data:font/woff2;base64,R2Vpc3Q=');
+    });
+
     test('gives each drawing and diagram an svg of its own, with its own viewBox and ids no other picture shares', async () => {
         const svg = await svgOf(loaded(READS).host.render({ view: { id: 'vectors' } }, { format: 'svg' }));
         const nested = [...svg.matchAll(/<svg [^>]*>/g)].slice(1).map((match) => match[0]);
