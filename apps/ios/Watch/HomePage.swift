@@ -25,6 +25,9 @@ struct HomePage: View {
                 }
             }
             .tabViewStyle(.verticalPage)
+            #if VOICE_RTC
+                .voiceProblem()
+            #endif
             .navigationDestination(for: WatchRoute.self) { route in
                 switch route {
                 case .list: WaitingList()
@@ -34,6 +37,9 @@ struct HomePage: View {
                 case .compose(let target, let text): ComposePage(target: target, text: text)
                 #if DEBUG
                     case .timings: WatchTimingList()
+                #endif
+                #if VOICE_RTC
+                    case .voiceProbe: VoiceCallPage()
                 #endif
                 }
             }
@@ -105,12 +111,18 @@ private struct WaitingPage: View {
         if model.stale || model.phone == .connecting {
             RetryButton()
         } else if request.opensHere {
+            #if VOICE_RTC
+                VoiceButton(round: true)
+            #endif
             Button(request.kind == .question ? "Answer" : "Review") { navigation.path = [.request(request.id)] }
                 .buttonStyle(.watch(.white))
                 .handGestureShortcut(.primaryAction)
         } else if showing == .sending {
             BusyBar(title: "Sending")
         } else {
+            #if VOICE_RTC
+                VoiceButton(round: true)
+            #endif
             ShowOnPhoneButton(request: request, title: "Show on iPhone")
         }
     }
@@ -171,7 +183,15 @@ private struct StaleBar: ViewModifier {
     @Environment(WatchModel.self) private var model
 
     func body(content: Content) -> some View {
-        if model.stale { content.bottomBar { RetryButton() } } else { content }
+        if model.stale {
+            content.bottomBar { RetryButton() }
+        } else {
+            #if VOICE_RTC
+                content.bottomBar { VoiceButton() }
+            #else
+                content
+            #endif
+        }
     }
 }
 

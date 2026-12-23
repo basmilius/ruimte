@@ -54,6 +54,9 @@ enum WatchRoute: Hashable {
     #if DEBUG
         case timings
     #endif
+    #if VOICE_RTC
+        case voiceProbe
+    #endif
 }
 
 /// Where words go: the question of a request, or a chat.

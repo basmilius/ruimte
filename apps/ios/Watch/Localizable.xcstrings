@@ -281,6 +281,16 @@
         }
       }
     },
+    "Connecting" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Verbinden"
+          }
+        }
+      }
+    },
     "Continue on your iPhone." : {
       "localizations" : {
         "nl" : {
@@ -377,6 +387,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Gaat naar %@."
+          }
+        }
+      }
+    },
+    "Hang up" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ophangen"
           }
         }
       }
@@ -507,6 +527,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Niets wacht op jou"
+          }
+        }
+      }
+    },
+    "OK" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "OK"
           }
         }
       }
@@ -817,6 +847,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Werk Ruimte op je iPhone eerst bij."
+          }
+        }
+      }
+    },
+    "Voice" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Voice"
+          }
+        }
+      }
+    },
+    "Voice stopped" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Voice is gestopt"
           }
         }
       }

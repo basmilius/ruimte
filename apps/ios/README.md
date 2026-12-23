@@ -208,7 +208,7 @@ A Live Activity is one overview per machine, counting working agents and those t
 
 ## The Apple Watch app
 
-`RuimteWatch` (`Watch`) is a companion that works only through the iPhone, since watchOS gives an app no WebRTC and no sockets. It is embedded in the iPhone app. `Packages/RuimteWatchLink` holds what both sides share: `RuimteWatchLink` the messages, `RuimteWatchModel` the state of the watch and the hold of one second. Neither knows a machine or the wire. `App/WatchRelay` is the iPhone's end.
+`RuimteWatch` (`Watch`) is a companion that works only through the iPhone, since watchOS gives an app no WebRTC, and no sockets outside a call. It is embedded in the iPhone app. `Packages/RuimteWatchLink` holds what both sides share: `RuimteWatchLink` the messages, `RuimteWatchModel` the state of the watch and the hold of one second. Neither knows a machine or the wire. `App/WatchRelay` is the iPhone's end.
 
 The iPhone leaves the state of the Inbox as the application context while the app is on screen, and an empty one after a sign-out. A command goes with `sendMessageData`, which starts the iPhone app in the background. The relay links for that command alone, since a machine sends no push to a client with an open link. A read of every machine leaves the state after each one that answers, so a machine out of reach holds up no other.
 
@@ -226,6 +226,19 @@ Rules of the relay (`WatchDesk`):
 An answer without an outcome is never sent again: the watch reads first and asks what became of it. An answer given out of reach is not queued. Double Tap opens and sends, and never allows.
 
 To measure, run a Debug build on both devices, give an answer, and open the stopwatch on the watch's page without requests, or the Timings row at the end of the list. On the iPhone they stand under Watch timings in Settings. Each command shows when it started, when the link was up, when the machine answered and its outcome, for the watch and the iPhone. It holds no content of a request. `RUIMTE_WATCH_SAMPLE` opens a Debug build on a sample state (`WatchSample`).
+
+### Voice on the watch
+
+A trial, in Debug builds on a device alone. A build without it, shipping ones included, has no Voice button and asks for no microphone.
+
+```sh
+apps/ios/WatchRtc/build.sh   # needs Rust; then build and install the app as usual
+```
+
+- The script builds `WatchRtc`, a WebRTC peer on [str0m](https://github.com/algesten/str0m), and leaves `target/Voice.xcconfig`, which `Configuration/WatchDebug.xcconfig` reads when it is there. That sets `VOICE_RTC`. Run it again after a change to `WatchRtc` or `Watch/Info.plist`, and remove `WatchRtc/target` to turn Voice off.
+- watchOS opens a socket to an app only during a call, so a conversation is a CallKit call with the system's call screen (`VoiceCall`). The audio goes straight from the watch to OpenAI (`VoicePeer`).
+- The iPhone only starts and stops the session on the machine (`VoiceProbeRelay`), with `outlivesLink`, so it may lock meanwhile. Right after a call it is out of reach for a while: the watch waits for it, and also leaves the stop with the system, which delivers it later. A stop that never arrives ends after the machine's 30 minutes.
+- `Documents/voice-call.txt` on the watch keeps counts, states and times of the last calls, never audio or words.
 
 ## Xcode Cloud and TestFlight
 

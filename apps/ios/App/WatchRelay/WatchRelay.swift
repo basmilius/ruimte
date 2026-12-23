@@ -39,6 +39,7 @@ import os
     private var pendingShow: (destination: NotificationDestination, at: Date)?
     #if DEBUG
         private let log = WatchTimingLog()
+        private lazy var voiceProbe = VoiceProbeRelay(runtime: runtime)
     #endif
 
     private init(runtime: AppRuntime) {
@@ -146,9 +147,14 @@ import os
     // MARK: Commands
 
     private func receive(_ data: Data) async -> Data {
-        guard let command = try? WatchLink.decode(WatchCommand.self, from: data) else { return Data() }
         let background = UIApplication.shared.beginBackgroundTask(withName: "Ruimte watch")
         defer { if background != .invalid { UIApplication.shared.endBackgroundTask(background) } }
+        #if DEBUG
+            if let ask = try? WatchLink.decode(VoiceProbeAsk.self, from: data) {
+                return (try? WatchLink.encode(await voiceProbe.answer(ask))) ?? Data()
+            }
+        #endif
+        guard let command = try? WatchLink.decode(WatchCommand.self, from: data) else { return Data() }
         start(command)
         var reply = await answer(command)
         finish(command, reply.outcome)
@@ -332,6 +338,14 @@ private final class WatchSessionBridge: NSObject, WCSessionDelegate, Sendable {
         nonisolated(unsafe) let reply = replyHandler
         Task { @MainActor in reply(await received(data)) }
     }
+
+    #if DEBUG
+        /// The end of a Voice trial on the watch, which has to arrive even when the iPhone was out of reach.
+        func session(_ session: WCSession, didReceiveUserInfo userInfo: [String: Any] = [:]) {
+            guard let data = userInfo[WatchLink.contextKey] as? Data else { return }
+            Task { @MainActor in _ = await received(data) }
+        }
+    #endif
 
     func session(
         _ session: WCSession, activationDidCompleteWith state: WCSessionActivationState, error: (any Error)?

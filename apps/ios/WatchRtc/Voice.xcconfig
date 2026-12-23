@@ -1,0 +1,9 @@
+// Voice on the watch, a trial for Debug builds on a device. `build.sh` copies this beside the library it built.
+// The library is built for one architecture, which every watch that runs this app has.
+ARCHS[sdk=watchos*] = arm64
+SWIFT_ACTIVE_COMPILATION_CONDITIONS[sdk=watchos*] = DEBUG VOICE_RTC
+SWIFT_OBJC_BRIDGING_HEADER = $(SRCROOT)/Watch/watch_rtc.h
+OTHER_LDFLAGS[sdk=watchos*] = $(inherited) $(SRCROOT)/WatchRtc/target/aarch64-apple-watchos/release/libwatch_rtc.a
+
+// `Watch/Info.plist` with the microphone and the call added, so a shipping build asks for neither.
+WATCH_INFO_PLIST = $(SRCROOT)/WatchRtc/target/Info.plist
