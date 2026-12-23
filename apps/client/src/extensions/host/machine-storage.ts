@@ -25,10 +25,17 @@ interface Entry {
     stop: () => void;
 }
 
+/* The writes of a key that wait their turn, since the first of them builds on a value that is not here yet. */
+interface Queue {
+    turn: Promise<void>;
+    // What the last of them leaves the key at, once one named a value of its own; null while that hangs on what the key holds.
+    leaves: { value: unknown } | null;
+}
+
 /* What an extension keeps on a machine, one per machine, extension and key, so every surface that reads a key sees one value. */
 const entries = new Map<string, Entry>();
-// By the same name, the writes that wait for what a key holds: each builds on the one before it.
-const waiting = new Map<string, Promise<void>>();
+// By the same name as the entries.
+const waiting = new Map<string, Queue>();
 
 function entryKey(endpointId: string, id: string, key: string): string {
     return JSON.stringify([endpointId, id, key]);
@@ -165,21 +172,30 @@ function settled(entry: Entry): void {
     entry.read();
 }
 
-/*
- * Shows at once wherever the key is drawn, and stays while a write is open. Once the machine answered them all, the key shows
- * what the machine holds: another client may have written meanwhile, or it refused one.
- */
-async function write({ link, full, id, key, report }: Place, next: unknown): Promise<void> {
+/* Counts a write as open, and shows what it leaves the key at wherever that is drawn; null for one a later write already covers. */
+function open({ full }: Place, shows: { value: unknown } | null): Entry | undefined {
     const entry = entries.get(full);
-    const heard = entry?.heard;
 
     if (entry !== undefined) {
         entry.changes += 1;
         entry.open += 1;
-        entry.value = next;
-        entry.loaded = true;
-        changed(entry);
+
+        if (shows !== null) {
+            entry.value = shows.value;
+            entry.loaded = true;
+            changed(entry);
+        }
     }
+
+    return entry;
+}
+
+/*
+ * Sends a write `open` counted. What it shows stays while a write is open. Once the machine answered them all, the key shows
+ * what the machine holds: another client may have written meanwhile, or it refused one.
+ */
+async function send({ link, full, id, key, report }: Place, entry: Entry | undefined, next: unknown): Promise<void> {
+    const heard = entry?.heard;
 
     try {
         await extensionRequest(link, 'extension.storageSet', { id, key, value: next });
@@ -205,36 +221,55 @@ async function write({ link, full, id, key, report }: Place, next: unknown): Pro
     }
 }
 
+/* Runs a write after those that wait, in the order they were asked. */
+function enqueue(full: string, leaves: Queue['leaves'], run: (queue: () => Queue | undefined) => Promise<void>): void {
+    const turn = (waiting.get(full)?.turn ?? Promise.resolve()).then(() => run(() => waiting.get(full)));
+    const queue = { turn, leaves };
+
+    waiting.set(full, queue);
+    void turn.finally(() => {
+        if (waiting.get(full) === queue) {
+            waiting.delete(full);
+        }
+    });
+}
+
+/* A value of its own shows at once, and goes to the machine after the writes asked for before it. */
+function write(place: Place, next: unknown): void {
+    const entry = open(place, { value: next });
+
+    if (waiting.has(place.full)) {
+        enqueue(place.full, { value: next }, () => send(place, entry, next));
+    } else {
+        void send(place, entry, next);
+    }
+}
+
 /*
  * Makes the next value from the last one. A key whose value is not here yet, or that nothing draws any more, is asked for it
  * first, one such write after the other, so none builds on `initial` or on what another is about to replace.
  */
 function update(place: Place, make: (last: unknown) => unknown): void {
     const { link, full, id, key, report } = place;
-    const held = entries.get(full);
+    const queue = waiting.get(full);
+    const held = queue === undefined ? entries.get(full) : undefined;
+    const last = held?.loaded === true ? { value: held.value } : (queue?.leaves ?? null);
 
-    if (held?.loaded === true && !waiting.has(full)) {
-        void write(place, make(held.value));
+    if (last !== null) {
+        write(place, make(last.value));
 
         return;
     }
 
-    const turn = (waiting.get(full) ?? Promise.resolve()).then(async () => {
+    enqueue(full, null, async (queued) => {
         try {
-            const kept = entries.get(full)?.loaded === true ? null : await extensionRequest(link, 'extension.storageGet', { id, key });
-            // It may have come in meanwhile, with a write the answer does not know of.
-            const now = entries.get(full);
+            const kept = entries.get(full)?.confirmed ?? (await extensionRequest(link, 'extension.storageGet', { id, key }));
+            // By the machine's own word, since what shows may be of a write that comes after this one. It may have come in meanwhile.
+            const next = make((entries.get(full)?.confirmed ?? kept).value);
 
-            await write(place, make(now?.loaded === true ? now.value : kept?.value));
+            await send(place, open(place, queued()?.leaves == null ? { value: next } : null), next);
         } catch (e) {
             report(`storage ${key}: ${messageOf(e)}`);
-        }
-    });
-
-    waiting.set(full, turn);
-    void turn.finally(() => {
-        if (waiting.get(full) === turn) {
-            waiting.delete(full);
         }
     });
 }
@@ -270,7 +305,7 @@ export function useMachineStorage<Value>(
             if (typeof next === 'function') {
                 update(place, (last) => (next as (last: Value) => Value)(last === undefined ? initial : (last as Value)));
             } else {
-                void write(place, next);
+                write(place, next);
             }
         }
     ];

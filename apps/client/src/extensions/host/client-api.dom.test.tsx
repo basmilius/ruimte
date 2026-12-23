@@ -795,7 +795,7 @@ describe('the client API', () => {
         await until(() => useHostDialog.getState().request !== null);
 
         expect(useHostDialog.getState().request?.title).toBe('Remove 1 node?');
-        expect(useHostDialog.getState().request?.body).toBe('Probe asks to remove it.');
+        expect(useHostDialog.getState().request?.body).toBe('The extension "Probe" asks to remove it.');
 
         useHostDialog.getState().request?.answer(null);
 
@@ -1372,6 +1372,55 @@ describe('the client API', () => {
         await act(async () => open[1]?.());
 
         expect(mounted.host.textContent).toBe('text theirs');
+    });
+
+    test("sends the writes of a machine's key in the order they were asked, and shows the last at once", async () => {
+        const machine = new FakeMachine();
+        const { api } = loaded();
+        const reads: (() => void)[] = [];
+        const setters: ((next: number | ((last: number) => number)) => void)[] = [];
+        const set = (next: number | ((last: number) => number)): void => setters.at(-1)?.(next);
+
+        machine.answer('extension.storageGet', () => new Promise((resolve) => void reads.push(() => resolve({ value: 5 }))));
+        machine.answer('extension.storageSet', () => ({}));
+        disconnect = connectFakeMachine(machine);
+
+        function Count() {
+            const [count, setCount] = api.useStorage('count', 0, 'machine');
+
+            setters.push(setCount);
+
+            return <p>count {count}</p>;
+        }
+
+        api.defineSidebarCard({ id: 'count', title: 'Count', component: async () => ({ default: Count }) });
+
+        const card = useContributions.getState().sidebarCards.find((each) => each.id === 'acme.probe/count');
+        const written = (): unknown[] => machine.requests('extension.storageSet').map(({ value }) => value);
+
+        mounted = mount();
+        await mounted.render(createElement(card?.component as ComponentType));
+        await act(async () => {
+            set((last) => last + 1);
+            set(0);
+        });
+
+        expect(mounted.host.textContent).toBe('count 0');
+
+        await act(async () => set((last) => last + 2));
+
+        expect(mounted.host.textContent).toBe('count 2');
+
+        await until(() => reads.length === 2);
+        await act(async () => {
+            for (const answer of reads) {
+                answer();
+            }
+        });
+        await until(() => written().length === 3);
+
+        expect(written()).toEqual([6, 0, 2]);
+        expect(mounted.host.textContent).toBe('count 2');
     });
 
     test('goes back to what the machine holds when it refuses a write, and says so', async () => {
