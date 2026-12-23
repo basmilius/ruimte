@@ -22,12 +22,7 @@ export function isGitState(path: string, platform: NodeJS.Platform = process.pla
     return namesIn(path, platform).includes('.git');
 }
 
-/* A repository's own state and everything under `.ruimte`, of a path relative to the project folder. */
-export function isProjectState(path: string, platform: NodeJS.Platform = process.platform): boolean {
-    return isGitState(path, platform) || namesIn(path, platform)[0] === '.ruimte';
-}
-
-/* The same with a `.ruimte` at any level, for a path of a repository: it may hold several projects, or start above this one. */
+/* The same and everything under a `.ruimte`, at any level: a repository or a project may hold several projects. */
 export function isRepositoryState(path: string, platform: NodeJS.Platform = process.platform): boolean {
     return isGitState(path, platform) || namesIn(path, platform).includes('.ruimte');
 }

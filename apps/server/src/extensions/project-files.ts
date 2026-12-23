@@ -1,6 +1,6 @@
 import { constants } from 'node:fs';
-import { open, realpath, stat, type FileHandle } from 'node:fs/promises';
-import { dirname, relative, sep } from 'node:path';
+import { lstat, open, readdir, realpath, stat, type FileHandle } from 'node:fs/promises';
+import { dirname, join, relative, sep } from 'node:path';
 import { isWithin } from '@adecore/utils/path';
 import { EXTENSION_FILE_MAX_BYTES, EXTENSION_FIND_DEFAULT_LIMIT, EXTENSION_TEXT_MAX_BYTES, extensionProjectPath } from '@ruimte/contracts';
 import type { FindFiles, FoundFiles, FoundText, ListedFiles, SearchFiles } from '../../../../packages/extension/project';
@@ -18,8 +18,8 @@ import { isOpenPath, searchRoot } from '../fs/searchable.ts';
 import type { FolderWatcher } from '../fs/watch.ts';
 import { refuseOutside } from '../fs/within.ts';
 import type { WriteBoundary } from '../fs/write.ts';
-import { findsFile, isClosedToExtensions } from './file-rules.ts';
-import { ExtensionRefusal } from './refusal.ts';
+import { findsFile, heldStateRefusal, isClosedToExtensions } from './file-rules.ts';
+import { ExtensionRefusal, refuse } from './refusal.ts';
 
 // Windows has no `O_NONBLOCK`; elsewhere a FIFO named like a file never holds a read open.
 const READ_FLAGS = constants.O_RDONLY | (constants.O_NONBLOCK ?? 0);
@@ -72,6 +72,34 @@ function refuseClosed(inProject: string, path: string): void {
     if (isClosedToExtensions(inProject)) {
         throw new ExtensionRefusal('refused', `${path} is the state of a repository or of Ruimte, which no extension reads or writes`);
     }
+}
+
+/*
+ * The first thing in a folder, at any depth, that is closed to an extension, or null. A link goes nowhere: it moves as the
+ * link it is. A folder that cannot be looked through fails the call, since what it holds is then unknown.
+ */
+async function stateWithin(path: string): Promise<string | null> {
+    if (!(await lstat(path)).isDirectory()) {
+        return null;
+    }
+
+    const folders = [path];
+
+    for (let folder = folders.pop(); folder !== undefined; folder = folders.pop()) {
+        for (const entry of await readdir(folder, { withFileTypes: true })) {
+            const full = join(folder, entry.name);
+
+            if (isClosedToExtensions(entry.name)) {
+                return full;
+            }
+
+            if (entry.isDirectory()) {
+                folders.push(full);
+            }
+        }
+    }
+
+    return null;
 }
 
 /* The bytes of an opened file, or null once they pass `limit`, also for a file that grew after its size was taken. */
@@ -210,7 +238,7 @@ export function extensionProjectFiles({ folderOf, machineHome, watcher, listFile
         return { full, folder, boundary: { folders: [folder], worktreesOf: async () => [], worktreesRoot: folder, closed: isClosedToExtensions } };
     };
 
-    /* A file or folder that is there and goes elsewhere with everything in it, so a folder the machine's own state lies in stays. */
+    /* A file or folder that is there and goes elsewhere with everything in it, so a folder that holds something closed stays. */
     const movable = async (projectId: string, path: string): Promise<{ full: string; boundary: WriteBoundary }> => {
         if ((await check(projectId, path)) === 'missing') {
             throw new ExtensionRefusal('not-found', `${path} is not there`);
@@ -219,6 +247,12 @@ export function extensionProjectFiles({ folderOf, machineHome, watcher, listFile
         const { full, boundary } = await writable(projectId, path);
 
         await machineHome.refuseHolding(full);
+
+        const held = await stateWithin(full);
+
+        if (held !== null) {
+            refuse(heldStateRefusal(path, inProjectPath(full, held)));
+        }
 
         return { full, boundary };
     };

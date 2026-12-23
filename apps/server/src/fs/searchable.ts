@@ -5,7 +5,7 @@ import { isWithin } from '@adecore/utils/path';
 import { holdsMachineHome, isMachineStatePath, type MachineHomePolicy } from '../disk/machine-home.ts';
 import { realOrNull, realOrSelf } from '../disk/real-path.ts';
 import { MAX_FILE_BYTES } from './grep-lines.ts';
-import { isProjectState } from './project-state.ts';
+import { isRepositoryState } from './project-state.ts';
 
 // Windows has neither flag; there the check on the opened file below is all the guard.
 const OPEN_FLAGS = constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0);
@@ -28,7 +28,7 @@ export async function searchRoot(cwd: string, policy: MachineHomePolicy, stateCl
 
 /* Whether a place on disk is closed to this search, wherever the name that led there stands. */
 function isClosedPlace(root: SearchRoot, real: string): boolean {
-    return isMachineStatePath(root.policy, real) || (root.stateClosed && isProjectState(relative(root.realCwd, real).split(sep).join('/')));
+    return isMachineStatePath(root.policy, real) || (root.stateClosed && isRepositoryState(relative(root.realCwd, real).split(sep).join('/')));
 }
 
 /* Whether the folder searched holds the machine's home or lies in it. Elsewhere no name under it can be the machine's by its spelling alone. */

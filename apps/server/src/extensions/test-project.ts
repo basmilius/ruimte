@@ -19,7 +19,7 @@ import { allowsProposed, extensionRunRefusal } from '@ruimte/contracts/extension
 import { CANVAS_GRID, DEFAULT_TITLES, groupFrame, MAX_CANVAS_NODES, MAX_PROJECT_VIEWS, NODE_SIZE } from '@ruimte/contracts/node-defaults';
 import type * as PublicClient from '../../../../packages/extension/client';
 import type * as PublicTesting from '../../../../packages/extension/testing';
-import { findsFile, isClosedToExtensions } from './file-rules.ts';
+import { findsFile, heldStateRefusal, isClosedToExtensions } from './file-rules.ts';
 import { permissionsOf } from './policy.ts';
 
 type ErrorCode = PublicClient.ExtensionErrorCode;
@@ -663,6 +663,18 @@ export abstract class TestProject {
         const key = this.keyOf(path);
 
         return [...Object.keys(this.files ?? {}), ...this.state.madeFolders].some((each) => each === key || each.startsWith(`${key}/`));
+    }
+
+    /* Something at a path that leaves with everything in it, which nothing closed may do. */
+    movable(path: string): void {
+        const inside = `${this.keyOf(path)}/`;
+        const held = [...Object.keys(this.files ?? {}), ...this.state.madeFolders].find((each) => each.startsWith(inside) && isClosedToExtensions(each));
+
+        if (held !== undefined) {
+            const { code, message } = heldStateRefusal(path, held.slice(inside.length));
+
+            throw new Refused(code, message);
+        }
     }
 
     makeFolder(path: string): void {

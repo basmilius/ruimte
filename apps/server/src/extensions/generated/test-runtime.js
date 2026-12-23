@@ -13360,16 +13360,16 @@ function namesIn(path, platform) {
 function isGitState(path, platform = process.platform) {
   return namesIn(path, platform).includes(".git");
 }
-function isProjectState(path, platform = process.platform) {
-  return isGitState(path, platform) || namesIn(path, platform)[0] === ".ruimte";
-}
 function isRepositoryState(path, platform = process.platform) {
   return isGitState(path, platform) || namesIn(path, platform).includes(".ruimte");
 }
 
 // apps/server/src/extensions/file-rules.ts
 function isClosedToExtensions(path) {
-  return isProjectState(path);
+  return isRepositoryState(path);
+}
+function heldStateRefusal(path, held) {
+  return { code: "refused", message: `${path} holds ${held}, the state of a repository or of Ruimte, which no extension moves or removes` };
 }
 function gitPathRefusal(path) {
   return isGitState(path) ? { code: "refused", message: `${path} is the state of a repository, which no extension reads or writes` } : null;
@@ -13784,6 +13784,14 @@ class TestProject {
   isThere(path) {
     const key = this.keyOf(path);
     return [...Object.keys(this.files ?? {}), ...this.state.madeFolders].some((each) => each === key || each.startsWith(`${key}/`));
+  }
+  movable(path) {
+    const inside = `${this.keyOf(path)}/`;
+    const held = [...Object.keys(this.files ?? {}), ...this.state.madeFolders].find((each) => each.startsWith(inside) && isClosedToExtensions(each));
+    if (held !== undefined) {
+      const { code, message } = heldStateRefusal(path, held.slice(inside.length));
+      throw new Refused(code, message);
+    }
   }
   makeFolder(path) {
     this.state.madeFolders.add(this.keyOf(path));
@@ -14404,6 +14412,7 @@ var CALLS = {
     },
     answer(project, path, to) {
       withFiles(project, "files.rename");
+      project.movable(path);
       if (project.keyOf(to).startsWith(`${project.keyOf(path)}/`)) {
         throw new Refused("refused", `${path} cannot be moved into itself`);
       }
@@ -14422,6 +14431,7 @@ var CALLS = {
     }),
     answer(project, path) {
       withFiles(project, "files.remove");
+      project.movable(path);
       project.moveAway(path, null);
       return true;
     }

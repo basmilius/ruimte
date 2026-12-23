@@ -300,7 +300,7 @@ Pass on the `pos` of the nodes you read, which is where the person dragged them.
 
 ## Files
 
-Paths are relative to the project folder. A path outside it answers `outside-project`, also one that leads out through a symlink. Every call answers `refused` for a path in `.git` or `.ruimte`, also through a symlink that leads there.
+Paths are relative to the project folder. A path outside it answers `outside-project`, also one that leads out through a symlink. Every call answers `refused` for a path in a `.git` or `.ruimte` folder at any depth, also through a symlink that leads there. `rename` and `remove` answer it too for a folder that holds one, such as a submodule.
 
 ```ts
 const readme = await files.readText('README.md');

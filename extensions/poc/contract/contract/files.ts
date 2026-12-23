@@ -66,6 +66,12 @@ export function worldFiles(files: Map<string, Uint8Array>, refuse: Refuse, chang
             throw refuse('not-found', `${path} is not there`);
         }
 
+        const held = [...files.keys()].find((each) => each.startsWith(`${path}/`) && isClosedToExtensions(each));
+
+        if (held !== undefined) {
+            throw refuse('refused', `${path} holds ${held}, the state of a repository or of Ruimte, which no extension moves or removes`);
+        }
+
         if (to !== null && kindOf(to) !== 'missing') {
             throw refuse('exists', `${to} is there already`);
         }

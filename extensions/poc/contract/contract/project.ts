@@ -836,6 +836,19 @@ export function projectContract(open: OpenProjectWorld): void {
             expect(await api.files.search('hello')).toEqual({ ok: true, value: { matches: [], truncated: false } });
         });
 
+        test('moves and removes no folder that holds the state of a repository or of Ruimte deeper down', async () => {
+            const { api } = await open(granted(['files.read', 'files.write']), {
+                files: { 'vendor/lib/.git/config': '[core]', 'packages/shop/.ruimte/project.json': '{}', 'src/app.ts': 'export {};' }
+            });
+
+            for (const path of ['vendor', 'packages/shop', 'packages/shop/.ruimte/project.json']) {
+                expect({ path, code: await codeOf(api.files.rename(path, 'taken')) }).toEqual({ path, code: 'refused' });
+                expect({ path, code: await codeOf(api.files.remove(path)) }).toEqual({ path, code: 'refused' });
+            }
+
+            expect(await api.files.rename('src', 'taken')).toEqual({ ok: true, value: undefined });
+        });
+
         test('puts nodes on a canvas it names, reads them back and changes only what is there', async () => {
             const { api, canvas } = await open(granted(['canvas.write', 'context.read']));
             const place = { view: canvas };

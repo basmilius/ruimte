@@ -353,8 +353,8 @@ export interface FileChange {
 
 /**
  * The files of the project. Looking needs `files.read` and changing needs `files.write`. Only the project folder, so a path outside
- * it answers `outside-project`, also through a symlink that leads out. Every call answers `refused` for a path in `.git` or
- * `.ruimte`, also through a symlink that leads there. A write makes a file that is not there with its folders. One read or write of
+ * it answers `outside-project`, also through a symlink that leads out. Every call answers `refused` for a path in a `.git` or
+ * `.ruimte` folder at any depth, also through a symlink that leads there. A write makes a file that is not there with its folders. One read or write of
  * bytes carries at most 32 MiB, one of text 2 MiB, past which it answers `limit`.
  */
 export interface ProjectFiles {
@@ -382,11 +382,13 @@ export interface ProjectFiles {
     createFolder(path: string): Promise<Result<void>>;
     /**
      * Needs `files.write`. Moves a file or folder to another path in the project, making the folders above it. A name that is taken
-     * answers `exists` and nothing is replaced. It changes no import: a language server's edits are for a rename a person makes.
+     * answers `exists` and nothing is replaced. A folder with a `.git` or `.ruimte` anywhere in it answers `refused`. It changes no
+     * import: a language server's edits are for a rename a person makes.
      */
     rename(path: string, to: string): Promise<Result<void>>;
     /**
-     * Needs `files.write`. Moves a file or folder to the trash of the machine, and answers `refused` where it has none. In `client/`
+     * Needs `files.write`. Moves a file or folder to the trash of the machine, and answers `refused` where it has none and for a
+     * folder with a `.git` or `.ruimte` anywhere in it. In `client/`
      * Ruimte asks the person first, and answers false when they keep it. `server/` asks nobody and answers true.
      */
     remove(path: string): Promise<Result<boolean>>;
@@ -773,7 +775,10 @@ export interface ProjectChats {
      * Answers `refused` for a message this extension did not send, or sent before the machine last started.
      */
     unqueue(chat: NodeRef, turn: TurnRef): Promise<Result<boolean>>;
-    /** The model and the reasoning effort of its next turns, both as the chat's CLI names them. Answers `refused` while the chat works. */
+    /**
+     * The model and the reasoning effort of its next turns, both as the chat's CLI names them. A line in the chat tells the person
+     * that your extension changed them. Answers `refused` while the chat works.
+     */
     configure(chat: NodeRef, settings: { model?: string; effort?: string }): Promise<Result<void>>;
     /**
      * Has the agent sum up its conversation to make room, as `/compact` does. Answers `refused` while the chat works, and counts as

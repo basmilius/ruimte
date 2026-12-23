@@ -1,5 +1,5 @@
 import { extensionProjectPath } from '@ruimte/contracts/extension-client';
-import { isGitState, isProjectState, isRepositoryState } from '../fs/project-state.ts';
+import { isGitState, isRepositoryState } from '../fs/project-state.ts';
 import type { Refusal } from './policy.ts';
 
 /*
@@ -7,9 +7,17 @@ import type { Refusal } from './policy.ts';
  * path here is relative to the project folder, with `/` between names.
  */
 
-/* What git keeps for itself and what is under `.ruimte`, which moves only through a person's save. */
+/*
+ * What git keeps for itself and what is under `.ruimte`, which moves only through a person's save. At every level, since a
+ * folder of the project may be a repository or a project of its own.
+ */
 export function isClosedToExtensions(path: string): boolean {
-    return isProjectState(path);
+    return isRepositoryState(path);
+}
+
+/* Why a folder with something closed in it neither moves nor goes: it would take that along. `held` is what was found in it. */
+export function heldStateRefusal(path: string, held: string): Refusal {
+    return { code: 'refused', message: `${path} holds ${held}, the state of a repository or of Ruimte, which no extension moves or removes` };
 }
 
 /* The state of Ruimte, wherever a folder a git call names holds it, as pathspecs. Git never hands out its own. */

@@ -480,6 +480,7 @@ const CALLS: TestCalls = {
         },
         answer(project, path, to) {
             withFiles(project, 'files.rename');
+            project.movable(path);
 
             if (project.keyOf(to).startsWith(`${project.keyOf(path)}/`)) {
                 throw new Refused('refused', `${path} cannot be moved into itself`);
@@ -501,6 +502,7 @@ const CALLS: TestCalls = {
         }),
         answer(project, path) {
             withFiles(project, 'files.remove');
+            project.movable(path);
             project.moveAway(path, null);
 
             return true;

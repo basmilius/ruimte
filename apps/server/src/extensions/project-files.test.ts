@@ -335,6 +335,42 @@ describe('the files of a project as an extension moves them', () => {
         expect(await readFile(join(root, 'elsewhere', 'a.txt'), 'utf8')).toBe('Not of the project');
         expect(await lstat(join(folder, '.git', 'hooks', 'pre-commit')).catch(() => null)).toBeNull();
     });
+
+    test('take no folder along that holds the state of a repository or of Ruimte deeper down', async () => {
+        await mkdir(join(folder, 'packages', 'shop', '.ruimte'), { recursive: true });
+        await mkdir(join(folder, 'vendor', 'lib', 'deep'), { recursive: true });
+        // A worktree and a submodule have a file of that name.
+        await writeFile(join(folder, 'vendor', 'lib', 'deep', '.git'), 'gitdir: elsewhere');
+
+        for (const path of ['packages', 'packages/shop', 'vendor', 'vendor/lib/deep']) {
+            await expect(files.remove('p1', path)).rejects.toMatchObject({ code: 'refused' });
+            await expect(files.rename('p1', path, 'taken')).rejects.toMatchObject({ code: 'refused' });
+        }
+
+        expect(trashed).toEqual([]);
+        expect(await there('taken')).toBe(false);
+    });
+
+    test('take a link to such a folder, which stays where it is', async () => {
+        await mkdir(join(folder, 'vendor', '.git'), { recursive: true });
+        await symlink(join(folder, 'vendor'), join(folder, 'alias'));
+        await files.remove('p1', 'alias');
+
+        expect(trashed).toEqual(['alias']);
+        expect(await there('vendor/.git')).toBe(true);
+    });
+
+    test('are closed in the `.ruimte` of a project deeper down as in that of the project itself', async () => {
+        await mkdir(join(folder, 'packages', 'shop', '.ruimte'), { recursive: true });
+        await writeFile(join(folder, 'packages', 'shop', '.ruimte', 'project.json'), '{}');
+
+        const path = 'packages/shop/.ruimte/project.json';
+
+        await expect(files.readText('p1', path)).rejects.toMatchObject({ code: 'refused' });
+        await expect(files.writeText('p1', path, '{}')).rejects.toMatchObject({ code: 'refused' });
+        await expect(files.list('p1', 'packages/shop/.ruimte')).rejects.toMatchObject({ code: 'refused' });
+        await expect(files.remove('p1', path)).rejects.toMatchObject({ code: 'refused' });
+    });
 });
 
 describe('the files of a project as an extension finds them', () => {
