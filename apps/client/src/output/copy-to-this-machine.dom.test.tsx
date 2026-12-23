@@ -1,9 +1,9 @@
 import { afterEach, beforeEach, describe, expect, setSystemTime, test } from 'bun:test';
 import type { ArtifactGetResult, ArtifactSummary, ArtifactVersion, RemoteLink } from '@ruimte/contracts';
 import { act } from 'react';
-import { openArtifact } from '@/output/open';
 import { LOCAL_ENDPOINT_ID, useEndpoints } from '@/state/endpoints';
 import { useFiles } from '@/state/files';
+import { openArtifact } from '@/state/open-artifact';
 import { useProject } from '@/state/project';
 import { useUi } from '@/state/ui';
 import { TransportError } from '@/transport-api/transport';

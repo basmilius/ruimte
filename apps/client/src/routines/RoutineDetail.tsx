@@ -8,7 +8,6 @@ import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ArtifactOpenerContext } from '@/output/artifact-opener';
 import { ArtifactView } from '@/output/ArtifactView';
-import { openArtifact } from '@/output/open';
 import { lookOfRun } from '@/routines/agenda';
 import { LookIcon } from '@/routines/look';
 import { useRoutineApproval } from '@/routines/routine-approval';
@@ -18,6 +17,7 @@ import { RoutineRunChat } from '@/routines/RoutineRunChat';
 import { dayClockWords, dayWords, runWords, scheduleWords, weekdayClock } from '@/routines/words';
 import { useEndpoints } from '@/state/endpoints';
 import { isThisMachine } from '@/state/local-machine';
+import { openArtifact } from '@/state/open-artifact';
 import { leaveRoutines, showRoutine } from '@/state/routines-stage';
 import { FileToolbarSlotProvider, fixedSlot } from '@/surface/panels/file-toolbar-slot';
 

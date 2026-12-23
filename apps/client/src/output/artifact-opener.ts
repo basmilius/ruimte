@@ -1,5 +1,5 @@
 import { createContext, useContext } from 'react';
-import { openArtifact } from '@/output/open';
+import { openArtifact } from '@/state/open-artifact';
 
 /* `versionId` null follows the newest version, as the Output view does; `shown` is the version the person clicked. */
 type OpenArtifact = (artifactId: string, title: string, versionId: string | null, shown: string) => void;
