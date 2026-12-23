@@ -1,4 +1,4 @@
-import { usePlannedAccountChoice } from '@adecore/agents-react/chat';
+import { useAccountColorId, usePlannedAccountChoice } from '@adecore/agents-react/chat';
 import { RunSettings } from '@adecore/agents-react/chat/ui';
 import type { AgentKind, ModelSelection, ProviderInfo, RuntimeMode } from '@ruimte/contracts';
 import clsx from 'clsx';
@@ -35,7 +35,9 @@ export function RoutineRunSettings({
     const rule = useRoutineAccountRule(endpointId, projectId);
     const choice = usePlannedAccountChoice(provider, account, rule);
     const trouble = useAccountTrouble(provider, account, rule);
-    const colorId = choice?.current?.account.color;
+    const onlyColorId = useAccountColorId(provider, account);
+    // With one account there is no choice and a run surely takes it, so its color shows as in the composer.
+    const colorId = choice === null ? onlyColorId : choice.current?.account.color;
     const model = providers.find((entry) => entry.kind === provider)?.models.find((entry) => entry.slug === selection.model);
 
     const chooseModel = (next: AgentKind, slug: string): void => {
@@ -46,9 +48,10 @@ export function RoutineRunSettings({
     };
 
     return (
-        <div className="flex min-w-0 flex-col items-start gap-1">
-            {/* The pill has no ground of its own at rest, so its mark lines up with the prompt above it. */}
-            <div className={clsx('-ml-2.5 flex max-w-full', disabled && 'opacity-60')}>
+        // The pill has no ground of its own at rest, so its mark lines up with the prompt above it. The margin is on the
+        // whole column: on the pill alone it made the column too narrow for the pill, which cut the model's name.
+        <div className="-ml-2.5 flex min-w-0 flex-col items-start gap-1">
+            <div className={clsx('flex max-w-full', disabled && 'opacity-60')}>
                 <RunSettings
                     disabled={disabled}
                     providers={providers}
@@ -72,7 +75,7 @@ export function RoutineRunSettings({
                 />
             </div>
             {trouble !== null && (
-                <p role="status" className="text-xs text-status-needs-you">
+                <p role="status" className="pl-2.5 text-xs text-status-needs-you">
                     {t(`accountTrouble.${trouble}`)}
                 </p>
             )}
