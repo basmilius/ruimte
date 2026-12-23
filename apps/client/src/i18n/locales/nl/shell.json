@@ -1491,7 +1491,8 @@
         "nodeNeeds": "Hiervoor is een extensie nodig",
         "removeFile": {
             "title": "{{name}} naar prullenbak verplaatsen?",
-            "body": "De extensie \"{{extension}}\" vraagt om {{path}} te verwijderen. Het gaat naar de prullenbak op de machine van dit project, waar je het kunt terughalen."
+            "body": "De extensie \"{{extension}}\" vraagt om {{path}} te verwijderen. Het gaat naar de prullenbak op de machine van dit project, waar je het kunt terughalen.",
+            "confirm": "Naar de prullenbak"
         },
         "removeNodes": {
             "title_one": "{{count}} node verwijderen?",

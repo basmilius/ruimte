@@ -86,7 +86,7 @@ export function HostDialogs() {
             title={request.title}
             {...(request.body === undefined ? {} : { description: request.body })}
             {...(request.field === undefined || masked ? {} : { field: { ariaLabel: request.title, ...field } })}
-            confirmLabel={t('action.ok')}
+            confirmLabel={request.confirm ?? t('action.ok')}
             danger={request.danger === true}
             confirmDisabled={masked && secret.trim() === ''}
             onConfirm={(value) => (masked ? confirmSecret() : request.answer(request.choices === undefined ? value : picked))}

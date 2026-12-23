@@ -247,6 +247,7 @@ describe('the client API', () => {
         const swapped = start(view);
 
         await asked();
+        expect(useHostDialog.getState().request?.confirm).toBe('Remove');
         view.id = 'notes';
         say();
 
@@ -332,7 +333,7 @@ describe('the client API', () => {
 
         await until(() => useHostDialog.getState().request !== null);
 
-        expect(useHostDialog.getState().request?.title).toBe('Move old.md to trash?');
+        expect(useHostDialog.getState().request).toMatchObject({ title: 'Move old.md to trash?', confirm: 'Move to trash' });
 
         useHostDialog.getState().request?.answer(null);
 
@@ -795,8 +796,11 @@ describe('the client API', () => {
 
         await until(() => useHostDialog.getState().request !== null);
 
-        expect(useHostDialog.getState().request?.title).toBe('Remove 1 node?');
-        expect(useHostDialog.getState().request?.body).toBe('The extension "Probe" asks to remove it.');
+        expect(useHostDialog.getState().request).toMatchObject({
+            title: 'Remove 1 node?',
+            body: 'The extension "Probe" asks to remove it.',
+            confirm: 'Remove'
+        });
 
         useHostDialog.getState().request?.answer(null);
 

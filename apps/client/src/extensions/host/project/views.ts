@@ -104,6 +104,7 @@ export function viewAreas({ name, settle, whileLive, assertLive }: ProjectCallHo
                 const asked = await askHost({
                     title: i18next.t(words.view === '' ? 'shell:extensions.removeView.divider' : 'shell:extensions.removeView.title', words),
                     body: i18next.t('shell:extensions.removeView.body', words),
+                    confirm: i18next.t('common:action.remove'),
                     danger: true
                 });
 

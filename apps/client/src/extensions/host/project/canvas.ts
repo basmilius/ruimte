@@ -682,6 +682,7 @@ export function canvasAreas({ name, settle, whileLive, assertLive }: ProjectCall
                         words
                     ),
                     body: i18next.t('shell:extensions.removeNodes.body', words),
+                    confirm: i18next.t('common:action.remove'),
                     danger: true
                 });
 

@@ -5,6 +5,8 @@ interface DialogRequest {
     title: string;
     body?: string;
     danger?: boolean;
+    /* What the yes does, on its button; OK for a question of an extension's own. */
+    confirm?: string;
     field?: { placeholder?: string; initial?: string; masked?: boolean };
     /* Answered by its place in the list, since two choices may read the same. */
     choices?: readonly string[];

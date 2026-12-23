@@ -179,6 +179,7 @@ export function filesCalls({ id, name, assertLive, checkOnMachine, readOnMachine
             const asked = await askHost({
                 title: i18next.t('shell:extensions.removeFile.title', words),
                 body: i18next.t('shell:extensions.removeFile.body', words),
+                confirm: i18next.t('shell:extensions.removeFile.confirm'),
                 danger: true
             });
 
