@@ -8,6 +8,7 @@ import { applyDrawingEdit } from '@adecore/drawing';
 import {
     canvasTextProblem,
     EXTENSION_FILE_MAX_BYTES,
+    EXTENSION_SEARCH_MAX_LIMIT,
     EXTENSION_TEXT_MAX_BYTES,
     extensionActionOutputGap,
     extensionActionOutputOf,
@@ -54,7 +55,10 @@ interface TestCallRules<Args extends unknown[], Value> {
     shaped?(project: TestProject, answer: unknown, ...args: Args): Value;
 }
 
-type TestCalls = { [Name in Handled]?: TestCallRules<ArgsOf<Name>, ValueOf<Name>> };
+type TestCalls = { [Name in Handled]?: TestCallRules<ArgsOf<Name>, ValueOf<Name>> } & {
+    // An action on the machine, which the project of a test answers itself.
+    'chats.inspect': TestCallRules<[chat: Project.NodeRef], Project.ChatState>;
+};
 
 const EMPTY_DRAWING: TestDrawing = { rev: 0, elements: [], changedAt: new Map() };
 const EMPTY_DIAGRAM: Project.Diagram = { rev: 0, title: '', direction: 'right', nodes: [], groups: [], edges: [] };
@@ -309,7 +313,7 @@ function stopTerminal(project: TestProject, terminal: PublicTesting.TestTerminal
     }
 
     terminal.stopped = true;
-    project.deliver('terminal.exited', { terminal: { id: terminal.id }, exitCode: null });
+    project.tell('terminal.exited', () => ({ terminal: { id: terminal.id }, exitCode: null }));
 
     return true;
 }
@@ -722,7 +726,7 @@ const CALLS: TestCalls = {
 
             found.name = name;
             project.changed();
-            project.deliver('view.changed', { view: { ...found } });
+            project.tell('view.changed', () => ({ view: { ...found } }));
         }
     },
     'views.duplicate': { answer: duplicateView },
@@ -740,7 +744,7 @@ const CALLS: TestCalls = {
 
             found.icon = icon;
             project.changed();
-            project.deliver('view.changed', { view: { ...found } });
+            project.tell('view.changed', () => ({ view: { ...found } }));
         }
     },
     'drawings.read': {
@@ -783,10 +787,52 @@ const CALLS: TestCalls = {
         }
     },
     'chats.list': {
+        // A test names no model, which only its own answer can say.
+        answer: (project) =>
+            [...project.chats.values()].map(({ id, provider, status }) => ({ id, provider, status, model: null, cwd: project.project?.folder ?? '' })),
         shaped(project, answer) {
             const seesStatus = project.permissions.has('agents.status');
 
             return (answer as Project.ChatSummary[]).map((chat) => extensionChatFor(chat, seesStatus));
+        }
+    },
+    'chats.inspect': {
+        answer(project, { id }) {
+            const chat = project.chats.get(id);
+
+            if (chat === undefined) {
+                throw new Refused('not-found', `No chat ${id} in this project`);
+            }
+
+            return {
+                id,
+                title: chat.title,
+                provider: chat.provider,
+                model: 'default',
+                mode: 'supervised',
+                working: chatWorks(project, id),
+                queued: 0,
+                waitsOn: chat.status === 'needsYou' ? 'approval' : null,
+                subagents: project.nodes.get(id)?.subagents?.length ?? 0,
+                background: 0
+            };
+        }
+    },
+    // A test keeps the text of a chat and none of its items, so each line that holds the query counts as an item the agent wrote.
+    'chats.search': {
+        answer(project, query, { limit = EXTENSION_SEARCH_MAX_LIMIT } = {}) {
+            const sought = query.toLowerCase();
+            const matches = [...project.chats.values()].flatMap(({ id, title, text }) =>
+                text.split('\n').flatMap((snippet, line) => {
+                    const start = snippet.toLowerCase().indexOf(sought);
+
+                    return start === -1
+                        ? []
+                        : [{ chat: { id }, title, item: `item-${line + 1}`, author: 'agent' as const, snippet, start, length: query.length, at: 0 }];
+                })
+            );
+
+            return { matches: matches.slice(0, limit), truncated: matches.length > limit, unread: [] };
         }
     },
     // A test keeps no seq of a chat, so it reads the whole thread, as a machine does for a `since` it cannot answer.
@@ -838,9 +884,20 @@ const CALLS: TestCalls = {
         answer(project, options = {}) {
             const { folder, hidden = false, provider = 'claude', title = 'Chat' } = options;
 
-            // With a `folder`, as the machine does: a view of the project there, which in a test is only the open one.
+            // With a `folder`, as the machine does: a view of the project there.
             if (folder !== undefined && folder !== project.project?.folder) {
-                throw new Refused('not-found', `No project in ${folder} on this machine`);
+                const there = [...project.machine.projects.values()].find((state) => state.project?.folder === folder);
+
+                if (there === undefined) {
+                    throw new Refused('not-found', `No project in ${folder} on this machine`);
+                }
+
+                const elsewhere = project.on(there);
+                const view = elsewhere.addChatView(title, provider, hidden);
+
+                elsewhere.chats.get(view.id)!.started = true;
+
+                return view;
             }
 
             const place = folder !== undefined || hidden ? null : project.agentPlace(options);
@@ -945,14 +1002,14 @@ function rulesOf(call: string): TestCallRules<unknown[], unknown> {
 
 /* The answer a test scripted, as the call answers it: an action's crosses the shapes of the machine, so a gap in it shows here too. */
 async function scripted(project: TestProject, call: string, args: unknown[], signal: AbortSignal): Promise<unknown> {
-    const answer = (project.answers as Record<string, ((...values: unknown[]) => unknown) | undefined>)[call];
+    const answer = project.answerTo(call);
 
     if (answer === undefined) {
         return undefined;
     }
 
     // A test host gives the windows as the value `useUsageLimits` reads too.
-    if (call === 'usage.limits' && typeof answer !== 'function') {
+    if (typeof answer !== 'function') {
         return { value: wire(answer) };
     }
 

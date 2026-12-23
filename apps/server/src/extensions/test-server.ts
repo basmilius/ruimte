@@ -33,9 +33,10 @@ import {
 import { askRefusal, eventRefusal, problemSourceRefusal, SendLimit, type Refusal } from './policy.ts';
 import { callHandler, createServerApi, thrownFailure, type ServerCore, type ServerMessage, type StoredValues } from './server-api.ts';
 import { cancelledAsk } from './server-project.ts';
+import { moveDate, passTime } from './test-clock.ts';
 import { loadFresh } from './test-loader.ts';
 import { ownNode, runTestCall, untilAborted } from './test-project-calls.ts';
-import { errorText, Refused, TestProject } from './test-project.ts';
+import { errorText, Refused, TestProject, type ProjectState, type TestMachineProjects } from './test-project.ts';
 import { COMMAND_DESCRIPTION_LENGTH, readLocales, TITLE_LENGTH, toldIn, type Locales } from './words.ts';
 
 type Result<Value> = PublicServer.Result<Value>;
@@ -74,15 +75,24 @@ function durationMs(duration: string | number): number {
 
 const TOO_MANY_PROBLEMS = `A source reports at most ${EXTENSION_PROBLEMS_PER_FILE} problems per file and ${EXTENSION_PROBLEM_FILES} files at once`;
 
+interface MemoryRules {
+    // What a write answers while a test has it fail.
+    failed(): Result<never> | null;
+    changed?(key: string): void;
+    problem?(value: unknown, text: string): string | null;
+}
+
 /* Values held to `problem` as they are set, telling `changed` of each key once it is kept. */
-function memory(
-    values: Record<string, unknown>,
-    changed: (key: string) => void = () => undefined,
-    problem: (value: unknown, text: string) => string | null = () => null
-): StoredValues {
+function memory(values: Record<string, unknown>, { failed, changed = () => undefined, problem = () => null }: MemoryRules): StoredValues {
     return {
         get: async (key) => ({ ok: true, value: Object.hasOwn(values, key) ? wire(values[key]) : undefined }),
         set: async (key, value) => {
+            const failing = failed();
+
+            if (failing !== null) {
+                return failing;
+            }
+
             // A key set to undefined crosses as none, as on the machine.
             if (value === undefined) {
                 delete values[key];
@@ -101,6 +111,12 @@ function memory(
             return { ok: true, value: undefined };
         },
         delete: async (key) => {
+            const failing = failed();
+
+            if (failing !== null) {
+                return failing;
+            }
+
             delete values[key];
             changed(key);
 
@@ -121,18 +137,25 @@ export function removeTestFolders(): void {
     folders.clear();
 }
 
-/* What a test host reads of a test server it was handed, so the client's `machine` storage is the same keys `server/` keeps. */
-export const machineStorageOf = new WeakMap<
+/* What a test host needs of the test server it was handed, whose machine it is a window of. */
+export const linkedServerOf = new WeakMap<
     object,
     {
+        machine: TestMachineProjects;
+        /* The keys `server/` keeps, which are the client's `machine` storage. */
         values: Record<string, Json>;
         /* The client wrote or deleted this key, so whatever follows it hears that. */
         changed(key: string): void;
-        /* Calls a method for a client, whose language `say` speaks. Not `inProject` is one with a project in front this machine does not know, or with none. */
-        callFrom(client: { inProject: boolean; say(text: PublicServer.Text): string }, method: string, args: unknown[]): Promise<Result<unknown>>;
+        /* Calls a method for a client with this project in front, whose language `say` speaks. */
+        callFrom(client: { project: ProjectState['project']; say(text: PublicServer.Text): string }, method: string, args: unknown[]): Promise<Result<unknown>>;
         subscribe(listener: () => void): () => void;
     }
 >();
+
+/* A turn of the event loop, in which what a step set going goes on. `setImmediate` runs under fake timers too. */
+function settledTurn(): Promise<void> {
+    return new Promise((resolve) => setImmediate(resolve));
+}
 
 interface Scheduled {
     every: number;
@@ -160,11 +183,13 @@ class TestMachine extends TestProject {
     readonly machineReports = new Map<number, string[]>();
     nextMachineStart = 1;
     stopping = false;
-    readonly problems: { source: string; files: PublicServer.FileProblems[] }[] = [];
-    // A test server always has its project, unlike a window.
-    declare readonly project: PublicServer.ProjectInfo;
-    readonly core: ServerCore;
+    // What a write of `storage` and `secrets` fails with while a test has it fail.
+    storageFailure: Error | null = null;
+    // Another once `server/` started again.
+    core: ServerCore;
     readonly answers: Answers;
+    // A folder of its own that exists, as the machine gives each extension, so two test servers share nothing.
+    readonly dataFolder: string;
     protected readonly tellsAgent = false;
 
     private readonly locales: Locales;
@@ -190,13 +215,26 @@ class TestMachine extends TestProject {
             this.seedNode({ id, title, extension: { type, data, dataVersion }, ...(view === undefined ? {} : { view: view.id }) });
         }
 
-        this.sends = new SendLimit(() => this.now);
-        // A folder of its own that exists, as the machine gives each extension, so two test servers share nothing.
-        const dataFolder = mkdtempSync(join(tmpdir(), `ruimte-extension-test-${this.id}-`));
+        for (const project of options.projects ?? []) {
+            this.seedProject({ files: {}, ...project });
+        }
 
-        folders.add(dataFolder);
-        this.core = createServerApi({
-            dataFolder,
+        this.sends = new SendLimit(() => this.now);
+        this.dataFolder = mkdtempSync(join(tmpdir(), `ruimte-extension-test-${this.id}-`));
+        folders.add(this.dataFolder);
+        this.core = this.newCore();
+    }
+
+    /* The API one run of `server/` speaks to the machine with. */
+    private newCore(): ServerCore {
+        const failed = (): Result<never> | null => {
+            const { storageFailure: e } = this;
+
+            return e === null ? null : failure(e instanceof Refused ? e.code : 'failed', e.message);
+        };
+
+        return createServerApi({
+            dataFolder: this.dataFolder,
             platform: process.platform,
             permissions: this.permissions,
             provides: this.manifest,
@@ -208,17 +246,84 @@ class TestMachine extends TestProject {
                 }
             },
             send: (message) => this.said(message),
-            storage: memory(
-                this.storage,
-                (key) => this.storageChanged(key),
-                (value, text) => storedValueProblem(value) ?? storedTextProblem(text)
-            ),
-            secrets: memory(this.secrets),
+            storage: memory(this.storage, {
+                failed,
+                changed: (key) => this.storageChanged(key),
+                problem: (value, text) => storedValueProblem(value) ?? storedTextProblem(text)
+            }),
+            secrets: memory(this.secrets, { failed }),
             log: {
                 info: (message) => void this.logs.push(message),
                 error: (message, error) => void this.logs.push(error === undefined ? message : `${message} ${errorText(error)}`)
             }
         });
+    }
+
+    // A test server always has its project, unlike a window.
+    override get project(): PublicServer.ProjectInfo {
+        return super.project as PublicServer.ProjectInfo;
+    }
+
+    /* The project a test names, which it may do by part of it: what it leaves out is of the one the machine has under that id, else of the test's own. */
+    infoOf(given: Partial<PublicServer.ProjectInfo> = {}): PublicServer.ProjectInfo {
+        const known = given.id === undefined ? undefined : this.machine.projects.get(given.id)?.project;
+
+        return { ...this.project, ...(known as PublicServer.ProjectInfo | undefined), ...given };
+    }
+
+    projectNamed(id: string): this {
+        const state = this.machine.projects.get(id);
+
+        if (state === undefined) {
+            throw new Refused('not-found', `No project ${id} on this machine`);
+        }
+
+        return this.on(state);
+    }
+
+    /* The projects of the machine a `server/` is told of, which are those with a folder. */
+    openProjects(): PublicServer.ProjectInfo[] {
+        return [...this.machine.projects.values()].flatMap(({ project }) =>
+            project === null || project.folder === null ? [] : [{ ...project, folder: project.folder }]
+        );
+    }
+
+    /* Ends one run of `server/` and readies the machine for the next: what it defined, follows and reported goes with its process. */
+    async stop(): Promise<void> {
+        this.stopping = true;
+        await this.core.dispose();
+        this.stopping = false;
+
+        for (const unwatch of this.fileWatches.values()) {
+            unwatch();
+        }
+
+        for (const kept of [
+            this.subscriptions,
+            this.tools,
+            this.fileWatches,
+            this.profiles,
+            this.launchSources,
+            this.problemSources,
+            this.machineSources,
+            this.notificationChannels,
+            this.uiSources,
+            this.agentProviders,
+            this.references,
+            this.slashCommands,
+            this.machineReports
+        ]) {
+            kept.clear();
+        }
+
+        this.scheduled.length = 0;
+        this.languageServers.length = 0;
+
+        for (const { problems } of this.machine.projects.values()) {
+            problems.length = 0;
+        }
+
+        this.core = this.newCore();
     }
 
     /* A key changed, whoever changed it, which `server/` and a test host handed this server hear. */
@@ -244,12 +349,16 @@ class TestMachine extends TestProject {
         const until = this.now + durationMs(duration);
 
         for (let next = this.nextDue(until); next !== null; next = this.nextDue(until)) {
+            passTime(next.due - this.now);
             this.now = next.due;
             next.due += next.every;
             await next.run();
+            await settledTurn();
         }
 
+        passTime(until - this.now);
         this.now = until;
+        await settledTurn();
     }
 
     private nextDue(until: number): Scheduled | null {
@@ -258,9 +367,16 @@ class TestMachine extends TestProject {
         return due[0] ?? null;
     }
 
-    /* What happens in the project, with the project it happened in, as the machine tells `server/`. */
-    override deliver(name: string, payload: object): void {
-        this.fire(name, { ...payload, project: { id: this.project.id } });
+    /* What happens in a project, with the project it happened in, as the machine tells `server/`. */
+    protected override hear(state: ProjectState, name: string, payload: object): void {
+        this.fire(name, { ...payload, project: { id: state.project?.id ?? '' } });
+    }
+
+    /* One a test host opened that the machine did not have. */
+    protected override projectAdded({ project }: ProjectState): void {
+        if (project !== null && project.folder !== null) {
+            this.fire('project.opened', { project });
+        }
     }
 
     protected override refusedAs(): string {
@@ -294,7 +410,9 @@ class TestMachine extends TestProject {
 
     fire(name: string, payload: unknown): void {
         if (name === 'terminal.exited') {
-            this.terminalEnded((payload as PublicServer.ServerEvents['terminal.exited']).terminal.id);
+            const { terminal, project } = payload as Partial<PublicServer.ServerEvents['terminal.exited']> & { terminal: { id: string } };
+
+            this.on(this.machine.projects.get(project?.id ?? '') ?? this.state).terminalEnded(terminal.id);
         }
 
         if (this.subscriptions.has(name)) {
@@ -328,7 +446,13 @@ class TestMachine extends TestProject {
     private said(message: ServerMessage): void {
         if (message.type === 'emit') {
             // Without a payload it sends none, as over the pipe; a client hears undefined.
-            this.emitted.push(message.payload === undefined ? { name: message.name } : { name: message.name, payload: wire(message.payload) });
+            const said = message.payload === undefined ? { name: message.name } : { name: message.name, payload: wire<Json>(message.payload) };
+
+            this.emitted.push(said);
+
+            for (const side of this.machine.sides) {
+                side.heardFromServer(said.name, said.payload);
+            }
         } else if (message.type === 'tool') {
             // The machine lists a tool only with the permission, and says nothing of one without it.
             this.tools.set(message.name, this.permissions.has('tools.provide'));
@@ -377,7 +501,20 @@ class TestMachine extends TestProject {
             const reason = eventRefusal(message.name, this.permissions);
 
             if (reason === null) {
+                const first = !this.subscriptions.has(message.name);
+
                 this.subscriptions.add(message.name);
+
+                // As the machine tells a process that starts after a project opened, once whoever follows it is done with what it was at.
+                if (first && message.name === 'project.opened') {
+                    const { core } = this;
+
+                    queueMicrotask(() => {
+                        for (const project of core === this.core ? this.openProjects() : []) {
+                            this.fire('project.opened', { project });
+                        }
+                    });
+                }
             } else {
                 this.logs.push(reason);
             }
@@ -462,31 +599,29 @@ class TestMachine extends TestProject {
             this.permit(EXTENSION_SERVER_PROJECT_CALLS[call as keyof typeof EXTENSION_SERVER_PROJECT_CALLS]);
         }
 
-        if (projectId !== this.project.id) {
-            throw new Refused('not-found', `No project ${projectId} on this machine`);
-        }
+        const project = this.projectNamed(projectId);
 
         if (call === 'agents.stream') {
-            return untilAborted(signal, (stop) => this.streamPieces(args, stop));
+            return untilAborted(signal, (stop) => project.streamPieces(args, stop));
         }
 
         if (call === 'notifications.send') {
-            return this.answerNotification(args);
+            return project.answerNotification(args);
         }
 
         if (!known) {
-            return this.answerProblems(call as ProblemCall, args);
+            return project.answerProblems(call as ProblemCall, args);
         }
 
         if (call !== 'files.watch') {
-            return runTestCall(this, call, args, signal);
+            return runTestCall(project, call, args, signal);
         }
 
         const [path, watch] = args as [string, number];
 
         this.fileWatches.set(
             watch,
-            this.watchFiles(path, (paths) => this.core.fileChanged(watch, paths))
+            project.watchFiles(path, (paths) => this.core.fileChanged(watch, paths))
         );
 
         return undefined;
@@ -501,7 +636,7 @@ class TestMachine extends TestProject {
         }
 
         const [prompt, options, run] = parsed.args as [string, PublicServer.AgentRunOptions, number];
-        const answer = this.answers['agents.stream'];
+        const answer = this.answerTo('agents.stream') as Answers['agents.stream'];
 
         if (answer === undefined) {
             throw new Refused('unavailable', 'Nothing answers agents.stream in this test. Give it under answers');
@@ -528,7 +663,7 @@ class TestMachine extends TestProject {
         }
 
         if (method === 'projects.list' && this.answers['projects.list'] === undefined) {
-            return [{ ...this.project }];
+            return this.openProjects();
         }
 
         const answer = (this.answers as Record<string, ((...values: unknown[]) => unknown) | undefined>)[method];
@@ -641,6 +776,25 @@ export function currentServer(): typeof PublicServer {
     return current.core.server;
 }
 
+function ownNodesOf(machine: TestMachine): PublicServer.ExtensionNode[] {
+    return [...machine.nodes.values()].flatMap(ownNode);
+}
+
+/* A project of the machine as a test reads it. */
+function projectShown(machine: TestMachine): PublicTesting.TestServerProject {
+    return {
+        terminals: machine.terminals,
+        problems: machine.problems,
+        files: machine.files ?? {},
+        writeFile: (path, contents) => void machine.writeFile(path, contents),
+        get nodes() {
+            return ownNodesOf(machine);
+        },
+        canvas: machine.canvasShown(),
+        views: () => machine.views.map((view) => ({ ...view }))
+    };
+}
+
 export async function createTestServer<Api>(options: PublicTesting.TestServerOptions = {}): Promise<PublicTesting.TestServer<Api>> {
     const folder = process.cwd();
     const machine = new TestMachine(options, folder);
@@ -651,8 +805,17 @@ export async function createTestServer<Api>(options: PublicTesting.TestServerOpt
         throw new Error(machine.notLoaded);
     }
 
-    const module = await loadFresh(resolve(folder, options.entry ?? join('server', 'index.ts')), { '@ruimte/extension/server': machine.core.server });
-    const handlers = (module.default ?? {}) as Record<string, unknown>;
+    // What the default export of `server/index.ts` answers, of the run that is on.
+    let handlers: Record<string, unknown> = {};
+
+    const load = async (): Promise<void> => {
+        const entry = resolve(folder, options.entry ?? join('server', 'index.ts'));
+        const module = await loadFresh(entry, { '@ruimte/extension/server': machine.core.server });
+
+        handlers = (module.default ?? {}) as Record<string, unknown>;
+    };
+
+    await load();
 
     let caller: PublicServer.ProjectInfo | null = { ...machine.project };
 
@@ -672,6 +835,21 @@ export async function createTestServer<Api>(options: PublicTesting.TestServerOpt
     };
 
     const server: PublicTesting.TestServer<Api> = {
+        ...projectShown(machine),
+        // Read as it is each time, which a spread would do once.
+        get nodes() {
+            return ownNodesOf(machine);
+        },
+        inProject: ({ id }) => projectShown(machine.projectNamed(id)),
+        dataFolder: machine.dataFolder,
+        async restart() {
+            handlers = {};
+            await machine.stop();
+            await load();
+        },
+        failStorage(error) {
+            machine.storageFailure = error;
+        },
         // Typed by the author's `Api`, which only the default export of `server/index.ts` holds to.
         call: ((method: string, ...args: unknown[]) => callAs(caller, method, args)) as unknown as PublicTesting.TestServer<Api>['call'],
         callFrom(project) {
@@ -680,14 +858,17 @@ export async function createTestServer<Api>(options: PublicTesting.TestServerOpt
         },
         storage: machine.storage,
         secrets: machine.secrets,
-        clock: { now: () => machine.clockNow(), advance: (duration) => machine.advance(duration) },
+        clock: {
+            now: () => machine.clockNow(),
+            advance: (duration) => machine.advance(duration),
+            sleep: (duration) => moveDate(durationMs(duration))
+        },
         fire: (name, payload) => machine.fire(name, payload),
         emitted: machine.emitted,
         asked: machine.asked,
         say: (text) => machine.say(text),
         languageServers: machine.languageServers,
         logs: machine.logs,
-        terminals: machine.terminals,
         profile: (id) => {
             const defined = machine.profiles.get(id);
 
@@ -697,12 +878,12 @@ export async function createTestServer<Api>(options: PublicTesting.TestServerOpt
 
             return {
                 ...defined,
-                available: async (project = {}) => (await machine.core.askProfile(id, 'available', { ...machine.project, ...project })) !== false,
+                available: async (project = {}) => (await machine.core.askProfile(id, 'available', machine.infoOf(project))) !== false,
                 spawn: async (context = {}) =>
                     wire(
                         await machine.core.askProfile(id, 'spawn', {
-                            project: { ...machine.project, ...context.project },
-                            cwd: context.cwd ?? context.project?.folder ?? machine.project.folder
+                            project: machine.infoOf(context.project),
+                            cwd: context.cwd ?? machine.infoOf(context.project).folder
                         })
                     )
             };
@@ -720,7 +901,7 @@ export async function createTestServer<Api>(options: PublicTesting.TestServerOpt
                     return defined.changes;
                 },
                 list: async (project = {}) => {
-                    const asked = { ...machine.project, ...project };
+                    const asked = machine.infoOf(project);
                     const listed = launchesListed(wire(await machine.core.askLaunchSource(id, 'list', asked)), (reason) => {
                         machine.logs.push(`${id} ${reason}`);
                     });
@@ -730,7 +911,7 @@ export async function createTestServer<Api>(options: PublicTesting.TestServerOpt
                     return listed;
                 },
                 stop: async (project = {}) => {
-                    await machine.core.askLaunchSource(id, 'unwatch', { ...machine.project, ...project });
+                    await machine.core.askLaunchSource(id, 'unwatch', machine.infoOf(project));
                 }
             };
         },
@@ -742,7 +923,7 @@ export async function createTestServer<Api>(options: PublicTesting.TestServerOpt
             }
 
             const list = async (project: Partial<PublicServer.ProjectInfo> = {}) =>
-                candidatesListed(wire(await machine.core.askMachineSource(id, 'list', { project: { ...machine.project, ...project } })), (reason) => {
+                candidatesListed(wire(await machine.core.askMachineSource(id, 'list', { project: machine.infoOf(project) })), (reason) => {
                     machine.logs.push(`${id} ${reason}`);
                 });
 
@@ -750,7 +931,7 @@ export async function createTestServer<Api>(options: PublicTesting.TestServerOpt
                 title,
                 list,
                 start: async (candidateId, options = {}) => {
-                    const project = { ...machine.project, ...options.project };
+                    const project = machine.infoOf(options.project);
                     const candidate = (await list(project)).find((listed) => listed.id === candidateId);
 
                     if (candidate === undefined) {
@@ -791,11 +972,11 @@ export async function createTestServer<Api>(options: PublicTesting.TestServerOpt
             return {
                 title,
                 list: async (project = {}) =>
-                    referenceItemsListed(wire(await machine.core.askReference(id, 'list', { project: { ...machine.project, ...project } })), (reason) => {
+                    referenceItemsListed(wire(await machine.core.askReference(id, 'list', { project: machine.infoOf(project) })), (reason) => {
                         machine.logs.push(`${id} ${reason}`);
                     }),
                 read: async (item, project = {}) =>
-                    composerTextRead(wire(await machine.core.askReference(id, 'read', { project: { ...machine.project, ...project }, item })))
+                    composerTextRead(wire(await machine.core.askReference(id, 'read', { project: machine.infoOf(project), item })))
             };
         },
         slashCommand: (name) => {
@@ -807,7 +988,7 @@ export async function createTestServer<Api>(options: PublicTesting.TestServerOpt
 
             return {
                 description,
-                run: async (args = '', project = {}) => composerTextRead(wire(await machine.core.expandCommand(name, args, { ...machine.project, ...project })))
+                run: async (args = '', project = {}) => composerTextRead(wire(await machine.core.expandCommand(name, args, machine.infoOf(project))))
             };
         },
         agentProvider: async (id) => {
@@ -832,8 +1013,7 @@ export async function createTestServer<Api>(options: PublicTesting.TestServerOpt
             return {
                 name: uiSourceName(machine.id, id),
                 ...described,
-                read: async (args = {}, project = {}) =>
-                    uiAnswerRead(await machine.core.readUiSource(id, wire(args), { ...machine.project, ...project })) as Json
+                read: async (args = {}, project = {}) => uiAnswerRead(await machine.core.readUiSource(id, wire(args), machine.infoOf(project))) as Json
             };
         },
         notificationChannel: (id) => {
@@ -867,14 +1047,6 @@ export async function createTestServer<Api>(options: PublicTesting.TestServerOpt
                 }
             };
         },
-        problems: machine.problems,
-        files: machine.files ?? {},
-        writeFile: (path, contents) => void machine.writeFile(path, contents),
-        get nodes() {
-            return [...machine.nodes.values()].flatMap(ownNode);
-        },
-        canvas: machine.canvasShown(),
-        views: () => machine.views.map((view) => ({ ...view })),
         async dispose() {
             machine.stopping = true;
             await machine.core.dispose();
@@ -885,7 +1057,7 @@ export async function createTestServer<Api>(options: PublicTesting.TestServerOpt
         setSetting: (key, value) => machine.choose(machineSettingKey(key), value),
         tool: (id) => ({
             run: (input = {}, context = {}) =>
-                machine.runTool(id, input, { caller: context.caller ?? { id: 'agent-1' }, project: { ...machine.project, ...context.project } })
+                machine.runTool(id, input, { caller: context.caller ?? { id: 'agent-1' }, project: machine.infoOf(context.project) })
         }),
         async nodeContext(nodeType, given, node = {}) {
             const data = wire<Json>(given);
@@ -904,10 +1076,12 @@ export async function createTestServer<Api>(options: PublicTesting.TestServerOpt
         }
     };
 
-    machineStorageOf.set(server, {
+    linkedServerOf.set(server, {
+        machine: machine.machine,
         values: machine.storage,
         changed: (key) => machine.storageChanged(key),
-        callFrom: (client, method, args) => callAs(client.inProject ? caller : null, method, args, client.say),
+        callFrom: ({ project, say }, method, args) =>
+            callAs(project === null || project.folder === null ? null : { ...project, folder: project.folder }, method, args, say),
         subscribe: (listener) => {
             machine.storageListeners.add(listener);
 

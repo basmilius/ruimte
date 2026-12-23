@@ -41,7 +41,7 @@ import type { Entry, TestHost } from './test-host.ts';
 import { givenArgs, RUN_STOPPED, runTestCall, untilAborted } from './test-project-calls.ts';
 import { NEW_NODE, Refused, wire } from './test-project.ts';
 import { formatModule, nodeContextOf, react } from './test-react.ts';
-import { machineStorageOf } from './test-server.ts';
+import { linkedServerOf } from './test-server.ts';
 
 type Result<Value> = PublicClient.Result<Value>;
 type NodeRef = PublicClient.NodeRef;
@@ -190,7 +190,7 @@ function renderedMemberKinds(host: TestHost, target: object): string[] {
     return [];
 }
 
-function useHost(host: TestHost): void {
+export function useHost(host: TestHost): void {
     react().useSyncExternalStore(
         (listener) => host.subscribe(listener),
         () => host.snapshot()
@@ -221,12 +221,13 @@ interface TestServerCalls {
     call(method: string, ...args: unknown[]): Promise<Result<unknown>>;
 }
 
-/* The one project of a test server is the one a test host starts in. Anywhere else its machine knows of no project that calls. */
+/* A test server hears which project the test host has in front. */
 function callTestServer(host: TestHost, server: TestServerCalls, method: string, args: unknown[]): Promise<Result<unknown>> {
-    const linked = machineStorageOf.get(server);
-    const client = { inProject: host.project?.id === host.startedIn, say: (text: PublicClient.Text) => host.say(text) };
+    const linked = linkedServerOf.get(server);
 
-    return linked === undefined ? server.call(method, ...args) : linked.callFrom(client, method, args);
+    return linked === undefined
+        ? server.call(method, ...args)
+        : linked.callFrom({ project: host.project, say: (text: PublicClient.Text) => host.say(text) }, method, args);
 }
 
 /* A method of `server/` answers as `useServer` reads it: the value as JSON, `failed` for a throw, `not-found` for none. */
@@ -274,24 +275,12 @@ function serverClient(host: TestHost): unknown {
                     return undefined;
                 }
 
+                // With the project in front, which `server/` may answer by.
+                const keyOf = (args: unknown[]): string => JSON.stringify([host.project?.id ?? null, method, args]);
+
                 return Object.assign((...args: unknown[]) => serverCall(host, method, args), {
-                    use(...args: unknown[]) {
-                        // With the project in front, which `server/` may answer by.
-                        const key = JSON.stringify([host.project?.id ?? null, method, args]);
-                        let pending = host.serverCache.get(key);
-
-                        if (pending === undefined) {
-                            pending = serverCall(host, method, args);
-                            host.serverCache.set(key, pending);
-                        }
-
-                        return react().use(pending);
-                    },
-                    reload(...args: unknown[]) {
-                        if (host.serverCache.delete(JSON.stringify([host.project?.id ?? null, method, args]))) {
-                            host.changed();
-                        }
-                    }
+                    use: (...args: unknown[]) => react().use(host.serverAnswers.read(keyOf(args), () => serverCall(host, method, args))),
+                    reload: (...args: unknown[]) => host.serverAnswers.reload(keyOf(args), () => serverCall(host, method, args))
                 });
             }
         }
@@ -299,7 +288,18 @@ function serverClient(host: TestHost): unknown {
 }
 
 type Field = PublicClient.ExtensionSettingField;
-type SettingsPage = { fields?: Field[]; groups?: { fields: Field[] }[]; tabs?: SettingsPage[] };
+
+/* What an extension gave `defineExtensionSettings` or `defineProjectSettings`, in whichever of its shapes. */
+export interface SettingsPage {
+    id?: string;
+    label?: PublicClient.Text;
+    title?: PublicClient.Text;
+    description?: PublicClient.Text;
+    fields?: Field[];
+    groups?: PublicClient.SettingGroup<Field>[];
+    tabs?: SettingsPage[];
+    component?: PublicClient.LazyComponent;
+}
 
 /* Every field of a page of settings, whatever tab or group it stands in. */
 function settingFieldsOf(page: SettingsPage): Field[] {
@@ -311,6 +311,31 @@ export function settingField(host: TestHost, of: 'settings' | 'projectSettings',
     return host.definitions
         .flatMap(({ kind, definition }) => (kind === of ? settingFieldsOf(definition as SettingsPage) : []))
         .find((field) => field.key === key);
+}
+
+export function settingValue(host: TestHost, of: 'settings' | 'projectSettings', key: string): PublicClient.SettingValue | undefined {
+    const field = settingField(host, of, key);
+    // One of a project is on the machine, as the client keeps it, so a test server handed to this host reads the same value.
+    const [values, kept] =
+        of === 'projectSettings'
+            ? [host.storage.machine, projectSettingKey(host.project?.id ?? '', key)]
+            : field?.scope === 'machine'
+              ? [host.storage.machine, machineSettingKey(key)]
+              : [host.settings, key];
+
+    return (Object.hasOwn(values, kept) ? values[kept] : field?.default) as PublicClient.SettingValue | undefined;
+}
+
+/* A person choosing a field, kept where that field says. */
+export function chooseSetting(host: TestHost, of: 'settings' | 'projectSettings', key: string, value: PublicClient.SettingValue): void {
+    if (of === 'projectSettings') {
+        host.keep('machine', '', projectSettingKey(host.project?.id ?? '', key), value);
+    } else if (settingField(host, 'settings', key)?.scope === 'machine') {
+        host.keep('machine', '', machineSettingKey(key), value);
+    } else {
+        host.settings[key] = value;
+        host.changed();
+    }
 }
 
 function assertFields(what: string, page: object): void {
@@ -371,7 +396,7 @@ async function* streamAgent(
     const stopped = new Promise<'stopped'>((resolve) => {
         stop.signal.addEventListener('abort', () => resolve('stopped'), { once: true });
     });
-    const answer = (host.answers as Record<string, unknown>)['agents.stream'];
+    const answer = host.answerTo('agents.stream');
     const close = (iterator: AsyncIterator<string> | Iterator<string>): void => {
         void Promise.resolve(iterator.return?.()).catch(() => undefined);
     };
@@ -504,10 +529,18 @@ function projectAreas(host: TestHost, assertHeld: () => void = () => undefined):
                 settle('artifacts.open', options === undefined ? [artifact] : [artifact, options], async () => {
                     host.projectId();
 
-                    const known = await host.answers['artifacts.list']?.();
+                    const list = host.answerTo('artifacts.list') as PublicTesting.TestProjectAnswers['artifacts.list'];
+                    const known = (await list?.())?.find((each) => each.id === artifact.id);
 
-                    if (known !== undefined && !known.some((each) => each.id === artifact.id)) {
+                    if (list !== undefined && known === undefined) {
                         throw new Refused('not-found', `There is no artifact ${artifact.id} in Output`);
+                    }
+
+                    const version = options?.version;
+
+                    // The list names only the latest one, so an earlier one is taken by its word where there is any.
+                    if (version !== undefined && known !== undefined && known.versions === 1 && known.latest.id !== version.id) {
+                        throw new Refused('not-found', `There is no version ${version.id} of that artifact`);
                     }
 
                     host.opened.push({
@@ -928,14 +961,7 @@ export function clientApi(host: TestHost) {
             const reloadOn = (options.reloadOn ?? []).join('\n');
 
             react().useEffect(() => {
-                const stops = (reloadOn === '' ? [] : reloadOn.split('\n')).map((name) =>
-                    host.listen(`server:${name}`, () => {
-                        if (host.serverCache.size > 0) {
-                            host.serverCache.clear();
-                            host.changed();
-                        }
-                    })
-                );
+                const stops = (reloadOn === '' ? [] : reloadOn.split('\n')).map((name) => host.listen(`server:${name}`, () => host.serverAnswers.drop()));
 
                 return () => {
                     for (const stop of stops) {
@@ -956,7 +982,10 @@ export function clientApi(host: TestHost) {
         useUsageLimits(): ReturnType<typeof PublicClient.useUsageLimits> {
             host.hookPermission('useUsageLimits');
 
-            return host.answers['usage.limits'] ?? [];
+            const limits = host.answerTo('usage.limits');
+
+            // A test server scripts the call, which this hook does not make.
+            return Array.isArray(limits) ? (limits as ReturnType<typeof PublicClient.useUsageLimits>) : [];
         },
         useNodeData<Data>(): [Data, (next: Data | ((last: Data) => Data)) => boolean] {
             const module = react();
@@ -1036,18 +1065,12 @@ export function clientApi(host: TestHost) {
         useSetting<Value extends PublicClient.SettingValue>(key: string): Value {
             useHost(host);
 
-            const field = settingField(host, 'settings', key);
-            const [values, kept] = field?.scope === 'machine' ? [host.storage.machine, machineSettingKey(key)] : [host.settings, key];
-
-            return (Object.hasOwn(values, kept) ? values[kept] : field?.default) as Value;
+            return settingValue(host, 'settings', key) as Value;
         },
         useProjectSetting<Value extends PublicClient.SettingValue>(key: string): Value {
             useHost(host);
 
-            // On the machine, as the client keeps it, so a test server handed to this host reads the same value.
-            const kept = projectSettingKey(host.project?.id ?? '', key);
-
-            return (Object.hasOwn(host.storage.machine, kept) ? host.storage.machine[kept] : settingField(host, 'projectSettings', key)?.default) as Value;
+            return settingValue(host, 'projectSettings', key) as Value;
         },
         useMachine: () => ({ id: host.machineId }),
         useTheme: () => ({ side: host.theme }),
@@ -1113,6 +1136,8 @@ export function clientApi(host: TestHost) {
                 read?.text ?? ''
             ) as ReturnType<typeof PublicClient.FileDocument>;
         },
+        // As it was written: only Ruimte draws it, and a test reads its words.
+        Markdown: ({ text }: { text: string }) => react().createElement('div', { 'data-markdown': '' }, text) as ReturnType<typeof PublicClient.Markdown>,
         // Only a node of the canvas the surface is on, the one in front unless it draws a node: any other reads as unknown.
         useNode: ({ id }: NodeRef) => {
             useHost(host);

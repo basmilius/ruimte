@@ -294,6 +294,7 @@ export const EXTENSION_API_SCENARIOS: Readonly<Partial<Record<ExtensionApiRow, E
     'client/call/onServerEvent': { scenario: SERVER_EVENT, cleanup: SERVER_EVENT },
     'client/call/agents.onShow': { scenario: SHOWN, cleanup: SHOWN },
     'client/call/FileDocument': { scenario: DRAWS_FILE, refusal: NO_FILE_RENDER },
+    'client/call/Markdown': { scenario: 'draws markdown out of a string, without a permission' },
     'client/call/host.busy': { scenario: BUSY },
     'client/call/host.copy': { scenario: COPIES },
     'client/call/host.pickFile': { scenario: SAVES },

@@ -175,8 +175,10 @@ export interface TestHostAnswers extends Omit<TestProjectAnswers, 'usage.limits'
     /** What an overlay closes with, by the id it gave `defineOverlay`. Null, by default, is a dismissed one. */
     overlays?: Record<string, (params: never) => unknown>;
     /**
-     * `server/` as `useServer` reaches it: methods that answer, or a test server from `createTestServer`, whose `storage` is
-     * then the `machine` storage of `useStorage`, as on one machine.
+     * `server/` as `useServer` reaches it: methods that answer, or a test server from `createTestServer`. The host is then a
+     * window of that machine. It has the same projects, with their views, nodes, files, terminals and answers, and the same
+     * `machine` storage, it hears what `emit` says, and `server/` hears what happens in the project. Without a `project` the host
+     * opens the first one of the server; one named by its id is that project, with the views, nodes and files you add here.
      */
     server?: Record<string, (...args: never[]) => unknown> | TestServer<unknown>;
     /**
@@ -195,6 +197,10 @@ export interface TestProjectOptions {
     folder?: string | null;
     views?: { id: string; kind?: string; name?: string; icon?: string | null }[];
     nodes?: TestNode[];
+    /** Its files by their path in its folder, beside those of the `files` option. */
+    files?: Record<string, string | Uint8Array>;
+    /** What a call in this project answers, before the `answers` of the test, so two projects can answer the same call differently. */
+    answers?: TestProjectAnswers;
 }
 
 export interface TestHostOptions {
@@ -270,11 +276,17 @@ export interface TestScreen {
     container: HTMLElement;
     /** What the page says, as a person reads it. */
     text(): string;
-    /** The innermost element that says `text`, or null. */
+    /**
+     * What says `text`: a button, link or menu item with exactly that name, by its text or its `aria-label`, else one that holds
+     * it, else the innermost other element. Null when nothing does. Throws when more than one is left, and names each.
+     */
     find(text: string): HTMLElement | null;
-    /** Clicks the button, link or menu item that says `target`, or the element itself. */
+    /** Clicks what `find` finds for `target`, or the element itself. */
     click(target: string | Element): Promise<void>;
-    /** Types into the field whose label, placeholder or name is `target`, or the element itself. */
+    /**
+     * Types into the field whose label, placeholder or name is `target`, before one whose label holds it, or into the element
+     * itself. In a `<select>` it picks the option with that label or value. Throws when more than one field is left, and names each.
+     */
     type(target: string | Element, text: string): Promise<void>;
     /** Waits until `check` neither throws nor answers false, over turns of the event loop rather than a clock. */
     until(check: () => unknown): Promise<void>;
@@ -320,10 +332,10 @@ export interface TestHost {
     /**
      * A file of the project opening in an editor, which asks every `defineEditorDecoration` for its marks, and again after a
      * `refresh()`. `decorations()` is what the margin shows now; wait for an answer with `until` of a screen, or a turn of the
-     * event loop. `select()` is the person selecting in it, which `useEditorSelection` reads from the editor they were in last.
-     * `close()` is the editor going, after which nothing asks for that file.
+     * event loop. `select()` is the person selecting in it, which `useEditorSelection` reads from the editor they were in last;
+     * it answers once every screen drew what it changed. `close()` is the editor going, after which nothing asks for that file.
      */
-    openEditor(path: string): { decorations(): TestEditorDecoration[]; select(selection: TestSelection): void; close(): void };
+    openEditor(path: string): { decorations(): TestEditorDecoration[]; select(selection: TestSelection): Promise<void>; close(): void };
     /**
      * What every slot tells at this place, filled with the project, view, machine and theme, and the selection where the place tells
      * it. A `{ id }` of a node of the project becomes its `NodeInfo`.
@@ -339,11 +351,14 @@ export interface TestHost {
     run<Place extends SlotName>(definition: object, place: Place, extra?: Partial<Record<keyof SlotContexts[Place], unknown>>): Promise<Result<void>>;
     /** A menu's rows at this place: `refused` where it does not show, `failed` with what its `items` threw. */
     menuItems<Place extends SlotName>(menu: object, place: Place, extra?: Partial<Record<keyof SlotContexts[Place], unknown>>): Result<TestMenuItem[]>;
-    /** Hands a client event to `useEvent` and `onEvent`. */
+    /** Hands a client event to `useEvent` and `onEvent`. A test server hears nothing of it; use its own `fire`. */
     fire<Name extends keyof ClientEvents>(name: Name, payload: ClientEvents[Name]): void;
     /** A person asking to see a chat the extension draws, as from "Needs you": calls each `agents.onShow`. */
     showChat(id: string): void;
-    /** What `emit` in `server/` says, to `useServerEvent`. Without a payload, the listener hears undefined. */
+    /**
+     * What `emit` in `server/` says, to `useServerEvent`. Without a payload, the listener hears undefined. An `emit` of a test
+     * server under `answers.server` arrives by itself.
+     */
     emit(name: string, payload?: Json): void;
     /** Selects these nodes, as a person would, which also fires `selection.changed`. */
     select(ids: string[]): void;
@@ -358,6 +373,7 @@ export interface TestHost {
     /**
      * The person going to another project of the machine in this window, or to the start screen with null. What the project before it
      * had, such as its views, nodes and `project` storage, is that project's own, and `project.closed` and `project.opened` tell of it.
+     * One the machine has already is named by its `id` alone, and is as it was left.
      */
     openProject(project: TestProjectOptions | null): void;
     /**
@@ -371,6 +387,8 @@ export interface TestHost {
     focused: string[];
     /** Writes a stored value as another window or `server/` would, and draws again what reads it. Undefined deletes the key. */
     setStorage(scope: 'computer' | 'project' | 'machine', key: string, value: Json | undefined): void;
+    /** Makes every write of `storage` and `useStorage` fail with this from now on, such as `refusal('failed', 'The disk is full')`, until null. */
+    failStorage(error: Error | null): void;
     /** A file of the project changing on the machine, which calls back each `files.watch` of it or of a folder above it with its path. */
     changeFile(path: string): void;
     /** The connection to the machine dropping and coming back: every answer `.use()` kept is dropped, so what read one asks again. */
@@ -386,6 +404,12 @@ export interface TestHost {
         drawable: TestDefinition | ComponentType<never>,
         options?: { node?: string; params?: unknown; context?: object; props?: object }
     ): Promise<TestScreen>;
+    /**
+     * Opens your page of settings and draws it: your component, or each field with its label, which `click` and `type` change as
+     * a person does, under its tabs. With `project`, the sections of `defineProjectSettings` for the project in front. Ruimte draws
+     * the fields with its own components, and here they are plain inputs. Needs a `*.dom.test.tsx` file.
+     */
+    renderSettings(of?: 'extension' | 'project'): Promise<TestScreen>;
     canvas: {
         /** Every node of the view in front. */
         nodes(): NodeInfo[];
@@ -442,7 +466,7 @@ export function createTestHost(options?: TestHostOptions): Promise<TestHost>;
 export interface TestServerAnswers extends TestProjectAnswers {
     /** The pieces of the answer, as {@link TestHostAnswers} takes them. */
     'agents.stream'?(prompt: string, options: AgentRunOptions & { signal: AbortSignal }): Answer<string[]> | AsyncIterable<string>;
-    /** The project of the test alone by default. */
+    /** Every project of the test by default. */
     'projects.list'?(): Answer<ProjectInfo[]>;
     /** What `machine.linuxRuntime` answers, with `arch` as `server/` gave it. */
     'machine.linuxRuntime'?(options: { arch?: LinuxArch }): Answer<LinuxRuntime>;
@@ -477,8 +501,10 @@ export interface TestServerOptions {
      * proposed part does not load, and `createTestServer` rejects with what a person reads in Settings.
      */
     provenance?: 'dev-link' | 'installed';
-    /** The one project of the machine. A call in any other answers `not-found`. */
+    /** The project of the test, which `files`, `terminals`, `canvas` and the rest of the test server read. */
     project?: TestProjectOptions & { folder?: string };
+    /** More projects the machine has open. A call in one it does not have answers `not-found`. */
+    projects?: (TestProjectOptions & { id: string; folder?: string })[];
     /** Terminals that are there already, opened by a person unless one says otherwise. */
     terminals?: (Pick<TestTerminal, 'id'> & Partial<TestTerminal>)[];
     /** The files of the project by their path in its folder: text, or bytes. */
@@ -516,20 +542,75 @@ type Method<Api, Name extends keyof Api> = Api[Name] extends (...args: infer Arg
     ? (...args: Args) => Promise<Result<Returned<Value>>>
     : never;
 
-export interface TestServer<Api> {
+/** A project of the machine of a test, as it is now, whichever side of the extension changed it. */
+export interface TestServerProject {
+    /** Its terminals: those the options gave, and each one `terminals.open` opened, with what was typed into it. */
+    readonly terminals: TestTerminal[];
+    /** What the problem sources hold now, as `problems.report` and `problems.clear` left it: per source, the files with problems. */
+    readonly problems: { source: string; files: FileProblems[] }[];
+    /**
+     * Its files, by path, which a write of `server/` changes too. `writeFile` changes one as a person would, or removes it with
+     * null, and tells every `files.watch` that follows it.
+     */
+    readonly files: Record<string, string | Uint8Array>;
+    writeFile(path: string, contents: string | Uint8Array | null): void;
+    /** The nodes of this extension's own in the project, as they are now. */
+    readonly nodes: ExtensionNode[];
+    canvas: {
+        /** Every node on every canvas of the project. */
+        nodes(): NodeInfo[];
+        /** Each note the extension made, in order. */
+        notes(): { id: string; title: string; text: string; color: string | null }[];
+        /** Each line between two nodes, in order. */
+        links(): { from: string; to: string }[];
+    };
+    views(): ViewInfo[];
+}
+
+/** The machine of a test. What it has of {@link TestServerProject} is the `project` of the options; `inProject` reads another. */
+export interface TestServer<Api> extends TestServerProject {
+    /** Another project of the machine: one of `projects`, or one a test host opened. Throws for one it does not have. */
+    inProject(project: ProjectRef): TestServerProject;
+    /** The folder `server/` has for itself, `machine.dataFolder`. It exists, and goes when the tests are done. */
+    readonly dataFolder: string;
+    /**
+     * Ends `server/` and starts it again, as a new build, a crash or a restart of the machine does: `onDispose` runs, and
+     * `server/index.ts` loads afresh over the same `dataFolder`, `storage`, `secrets`, projects and clock. What it defined and
+     * scheduled goes, as do its watches and the problems it reported, until it does so again.
+     */
+    restart(): Promise<void>;
+    /** Makes every write of `storage.machine` and `secrets` fail with this from now on, such as `refusal('failed', 'The disk is full')`, until null. */
+    failStorage(error: Error | null): void;
     /**
      * Calls a method of `server/index.ts` as the client does: its arguments and answer cross as JSON, an `ExtensionError` answers its
      * code and words, and any other throw `failed`.
      */
     call<Name extends keyof Api & string>(method: Name, ...args: Parameters<Method<Api, Name>>): ReturnType<Method<Api, Name>>;
-    /** The project in front of the client `call` calls as, which `callerProject` answers: the test's own until this names another, null for none. */
+    /**
+     * The project in front of the client `call` calls as, which `callerProject` answers: the test's own until this names another,
+     * null for none. A test host under `answers.server` calls as the project it has open.
+     */
     callFrom(project: ProjectInfo | null): void;
     /** What `storage.machine` and `secrets` hold now, changed in place. */
     storage: Record<string, Json>;
     secrets: Record<string, string>;
-    /** A clock of its own, from 0: `advance('5m')` runs every `schedule` task that falls due on the way, in order, and waits for each. */
-    clock: { now(): number; advance(duration: string | number): Promise<void> };
-    /** Hands a machine event to `onEvent`, if the manifest has its permission, as the machine would. */
+    clock: {
+        /** The milliseconds `advance` moved so far. */
+        now(): number;
+        /**
+         * Lets time pass, such as `advance('5m')`: `Date` moves with it, and every `schedule` task that falls due on the way runs at
+         * its own time, in order, each waited for. Under `jest.useFakeTimers()` the timers of the test move too. `Date` stands
+         * still between two steps, and runs again after the test.
+         */
+        advance(duration: string | number): Promise<void>;
+        /** The computer sleeping this long: `Date` moves, and no `schedule` task or timer runs or comes any closer. */
+        sleep(duration: string | number): void;
+    };
+    /**
+     * Hands a machine event to `onEvent`, if the manifest has its permission, as the machine would. `project.opened` comes by
+     * itself for each project once `server/` follows it, as does what an extension does in a project. A test host hears nothing of
+     * this; use its own `fire`.
+     */
     fire<Name extends keyof ServerEvents>(name: Name, payload: ServerEvents[Name]): void;
     /** What `emit` said, in order. An `emit` without a payload has none here either, as it crosses to a client. */
     emitted: { name: string; payload?: Json }[];
@@ -541,8 +622,6 @@ export interface TestServer<Api> {
     languageServers: LanguageServer[];
     /** What `log` wrote, and every refusal, as `ruimte extension dev` prints it. */
     logs: string[];
-    /** The terminals of the machine: those the options gave, and each one `terminals.open` opened, with what was typed into it. */
-    terminals: TestTerminal[];
     /** A terminal profile `defineTerminalProfile` named, asked as the machine asks it. Throws for one it did not define. */
     profile(id: string): {
         title: string;
@@ -612,25 +691,6 @@ export interface TestServer<Api> {
      * Ruimte tells a channel is the machine's to decide, so nothing here waits. Throws for a channel it did not define.
      */
     notificationChannel(id: string): { title: string; deliver(notification?: Partial<Notification>): Promise<boolean> };
-    /** What the problem sources hold now, as `problems.report` and `problems.clear` left it: per source, the files with problems. */
-    problems: { source: string; files: FileProblems[] }[];
-    /**
-     * The files of the project, by path, which a write of `server/` changes too. `writeFile` changes one as a person would, or
-     * removes it with null, and tells every `files.watch` that follows it.
-     */
-    files: Record<string, string | Uint8Array>;
-    writeFile(path: string, contents: string | Uint8Array | null): void;
-    /** The nodes of this extension's own in the project, as they are now. */
-    readonly nodes: ExtensionNode[];
-    canvas: {
-        /** Every node on every canvas of the project. */
-        nodes(): NodeInfo[];
-        /** Each note the extension made, in order. */
-        notes(): { id: string; title: string; text: string; color: string | null }[];
-        /** Each line between two nodes, in order. */
-        links(): { from: string; to: string }[];
-    };
-    views(): ViewInfo[];
     /** Runs every `onDispose` listener, as a stop of the process does, and settles once all did. */
     dispose(): Promise<void>;
     /** A person choosing a field of `defineProjectSettings` in the settings of a project, the test's own unless it names another. */

@@ -39,6 +39,8 @@ export const SEED = {
 
 export interface ContractScreen {
     text(): string;
+    /* How many elements a selector finds. */
+    count(selector: string): number;
     click(label: string): Promise<void>;
     until(check: () => unknown): Promise<void>;
 }
@@ -781,6 +783,56 @@ export function clientContract(open: OpenClientWorld): void {
 
             expect(heard).toEqual([2]);
             expect(screen.text()).toBe('call 4');
+        });
+
+        test('keeps the last answer of .use() on screen until the new one is in, a failure too', async () => {
+            const next: ReturnType<typeof Promise.withResolvers<string>>[] = [];
+            const world = await open(
+                {},
+                {
+                    server: {
+                        word: () => {
+                            const answer = Promise.withResolvers<string>();
+
+                            next.push(answer);
+
+                            return next.length === 1 ? 'first' : answer.promise;
+                        }
+                    }
+                }
+            );
+            const { api, createElement: h } = world;
+            const settled: string[] = [];
+            let reload = async (): Promise<void> => undefined;
+            const Word = () => {
+                const server = api.useServer<{ word(): Promise<string> }, CountEvents>({ reloadOn: ['count.changed'] });
+                const word = server.word.use();
+
+                reload = () => server.word.reload();
+
+                return h('p', {}, word.ok ? word.value : word.error.message);
+            };
+            const screen = await world.render(Word);
+
+            await screen.until(() => screen.text() === 'first');
+            void reload().then(() => settled.push('second'));
+            await screen.until(() => next.length === 2);
+
+            expect(screen.text()).toBe('first');
+            expect(settled).toEqual([]);
+
+            next[1]!.reject(new Error('The disk is full'));
+            await screen.until(() => screen.text() === 'The disk is full');
+
+            expect(settled).toEqual(['second']);
+
+            await world.fromServerEvent('count.changed', { by: 1 });
+            await screen.until(() => next.length === 3);
+
+            expect(screen.text()).toBe('The disk is full');
+
+            next[2]!.resolve('third');
+            await screen.until(() => screen.text() === 'third');
         });
 
         test('runs what it set to run once the window lets go of it, and keeps a throw of one from the next', async () => {
@@ -2382,6 +2434,31 @@ export function clientContract(open: OpenClientWorld): void {
                 ok: true,
                 value: pdf
             });
+        });
+
+        test('draws markdown out of a string, without a permission', async () => {
+            const { api, createElement: h, render } = await open({});
+            const screen = await render(() => h(api.Markdown, { text: 'Ship on Friday.' }));
+
+            await screen.until(() => screen.text().includes('Ship on Friday.'));
+        });
+
+        test('takes an icon by its name wherever a component takes one', async () => {
+            const { createElement: h, render, ui } = await open({});
+            const screen = await render(() =>
+                h(
+                    'div',
+                    null,
+                    h(ui.Icon, { icon: 'clock' }),
+                    h(ui.Pill, { icon: 'clock', children: 'Slow' }),
+                    h(ui.Banner, { icon: 'clock', tone: 'neutral', placement: 'inline', message: 'Waits' }),
+                    h(ui.EmptyState, { icon: 'clock', children: 'Nothing yet' }),
+                    h(ui.IconButton, { icon: 'clock', label: 'Later', tooltip: false })
+                )
+            );
+
+            await screen.until(() => screen.count('svg') === 5);
+            expect(screen.text()).toContain('Slow');
         });
 
         test('makes an HTML document that carries what it shows, also where no desktop app prints', async () => {

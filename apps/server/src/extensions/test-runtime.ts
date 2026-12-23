@@ -11,6 +11,7 @@ import { ExtensionError } from '@ruimte/contracts/extension-client';
 import { proposedModuleRefusal } from '@ruimte/contracts/extension-providers';
 import type * as PublicServer from '../../../../packages/extension/server';
 import type * as PublicTesting from '../../../../packages/extension/testing';
+import { restoreTime } from './test-clock.ts';
 import { unmountAll } from './test-dom.ts';
 import { client, createTestHost } from './test-hosts.ts';
 import { agentsUiModule, chartsModule, uiModule } from './test-react.ts';
@@ -89,6 +90,7 @@ const testing = { createTestHost, createTestServer, refusal } satisfies typeof P
 
 // What a test drew leaves the page with it.
 afterEach(unmountAll);
+afterEach(restoreTime);
 afterAll(removeTestFolders);
 
 plugin({

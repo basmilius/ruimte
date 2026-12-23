@@ -145,9 +145,8 @@ const openWorld: OpenServerWorld = async (permissions, { provenance, language, a
         }),
         launchIs: (launch, state, exitCode) => server.fire('launch.status', { project: { id: 'project-a' }, launch: { id: launch }, state, exitCode }),
         projectIs: (open) => {
-            if (open) {
-                server.fire('project.opened', { project: { id: 'project-a', name: 'Project', folder: '/project' } });
-            } else {
+            // The test server told of its own project once `server/` followed `project.opened`.
+            if (!open) {
                 server.fire('project.closed', { project: { id: 'project-a' } });
             }
         },

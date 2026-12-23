@@ -1,9 +1,19 @@
 import { afterEach, describe, expect, jest, test } from 'bun:test';
 import * as client from '@ruimte/extension/client';
-import { createTestHost, createTestServer, refusal, type TestNode } from '@ruimte/extension/testing';
+import { createTestHost, createTestServer, refusal, type TestNode, type TestScreen } from '@ruimte/extension/testing';
 import * as ui from '@ruimte/extension/ui';
 import { createElement, useState } from 'react';
-import { clientContract, clientProjectWorld, NAME, SEED, type DefinedKind, type OpenClientWorld, type SeedAgent, type WorldSeed } from '../contract/client';
+import {
+    clientContract,
+    clientProjectWorld,
+    NAME,
+    SEED,
+    type ContractScreen,
+    type DefinedKind,
+    type OpenClientWorld,
+    type SeedAgent,
+    type WorldSeed
+} from '../contract/client';
 import { answersOf, chatAnswers, HOLDS, machineAnswers, projectContract, repositoryAnswers } from '../contract/project';
 import type { ContractServer } from '../server';
 
@@ -60,6 +70,10 @@ function agentOf(agent: SeedAgent): Pick<TestNode, 'agent' | 'subagents'> {
         agent: { provider: agent.provider, status: waits ? 'needsYou' : 'running', activity: waits ? null : 'turn', snoozed: agent.doing === 'snoozed' },
         ...(agent.subagents === undefined ? {} : { subagents: agent.subagents.map((kid) => (kid.node === undefined ? {} : { node: kid.node })) })
     };
+}
+
+function counting(screen: TestScreen): ContractScreen {
+    return { ...screen, count: (selector) => screen.container.querySelectorAll(selector).length };
 }
 
 const openWorld: OpenClientWorld = async (permissions, seed = {}) => {
@@ -179,8 +193,8 @@ const openWorld: OpenClientWorld = async (permissions, seed = {}) => {
         api: client,
         ui,
         createElement: createElement as (type: unknown, props?: object | null, ...children: unknown[]) => unknown,
-        render: (component) => host.render(component as () => null),
-        renderNode: (type, nodeId) => host.render(host.node(type), { node: nodeId }),
+        render: async (component) => counting(await host.render(component as () => null)),
+        renderNode: async (type, nodeId) => counting(await host.render(host.node(type), { node: nodeId })),
         reconnect: async () => host.reconnect(),
         letGo: () => host.dispose(),
         fromOtherWindow: async (write) => {
@@ -244,7 +258,7 @@ const openWorld: OpenClientWorld = async (permissions, seed = {}) => {
                         .map((line, index) => line.slice(index === 0 ? from.column - 1 : 0, index === lines.length - 1 ? to.column - 1 : undefined))
                         .join('\n');
 
-                    editor.select({ ...from, endLine: to.line, endColumn: to.column, text });
+                    await editor.select({ ...from, endLine: to.line, endColumn: to.column, text });
                 },
                 marks: () => editor.decorations().map(({ line, endLine, kind }) => ({ line, endLine, kind })),
                 close: async () => editor.close()

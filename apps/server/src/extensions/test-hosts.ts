@@ -7,13 +7,13 @@ import { join, resolve } from 'node:path';
 import { ExtensionError } from '@ruimte/contracts/extension-client';
 import { EXTENSION_PROJECT_CALL_NAMES } from '@ruimte/contracts/extension-project-calls';
 import { decorationsWithin, definedLanguageOf, editorDecorationsOf } from '@ruimte/contracts/extension-providers';
-import { machineSettingKey, projectSettingKey } from '@ruimte/contracts/extension-storage';
 import type * as PublicClient from '../../../../packages/extension/client';
 import type * as PublicTesting from '../../../../packages/extension/testing';
-import { clientApi, settingField, type ClientApi } from './test-client.ts';
-import { render } from './test-dom.ts';
+import { chooseSetting, clientApi, settingField, type ClientApi } from './test-client.ts';
+import { drawn, render } from './test-dom.ts';
 import { TestHost } from './test-host.ts';
 import { loadFresh } from './test-loader.ts';
+import { settingsPage } from './test-settings.ts';
 
 let current: { host: TestHost; api: ClientApi } | null = null;
 
@@ -62,18 +62,6 @@ function entryIn(folder: string, entry: string | undefined): string | null {
     }
 
     return ['index.ts', 'index.tsx'].map((name) => join(folder, 'client', name)).find((path) => existsSync(path)) ?? null;
-}
-
-/* A person choosing a field of the settings page, kept where that field says. */
-function choose(host: TestHost, key: string, value: PublicClient.SettingValue): void {
-    if (settingField(host, 'settings', key)?.scope === 'machine') {
-        host.keep('machine', '', machineSettingKey(key), value);
-
-        return;
-    }
-
-    host.settings[key] = value;
-    host.changed();
 }
 
 function publicHost(host: TestHost, api: ClientApi): PublicTesting.TestHost {
@@ -153,7 +141,7 @@ function publicHost(host: TestHost, api: ClientApi): PublicTesting.TestHost {
 
             return {
                 decorations: () => [...marks.values()].flat().map((mark) => ({ ...mark })),
-                select: (selection) => editor.select(selection),
+                select: (selection) => drawn(() => editor.select(selection)),
                 close() {
                     open = false;
                     editor.close();
@@ -171,8 +159,8 @@ function publicHost(host: TestHost, api: ClientApi): PublicTesting.TestHost {
         select: (ids) => host.select(ids),
         setLanguage: (language) => host.setLanguage(language),
         say: (text) => host.say(text),
-        setSetting: (key, value) => choose(host, key, value),
-        setProjectSetting: (key, value) => host.keep('machine', '', projectSettingKey(host.project?.id ?? '', key), value),
+        setSetting: (key, value) => chooseSetting(host, 'settings', key, value),
+        setProjectSetting: (key, value) => chooseSetting(host, 'projectSettings', key, value),
         openProject: (project) => host.openProject(project),
         setAgent: (id, agent) => host.setAgent(id, agent),
         setCanvasView(view) {
@@ -183,10 +171,12 @@ function publicHost(host: TestHost, api: ClientApi): PublicTesting.TestHost {
         setStorage(scope, key, value) {
             host.keep(scope, host.project?.id ?? '', key, value);
         },
+        failStorage(error) {
+            host.storageFailure = error;
+        },
         changeFile: (path) => host.changeFile(path),
         reconnect() {
-            host.serverCache.clear();
-            host.changed();
+            host.serverAnswers.drop();
         },
         async dispose() {
             // As the window lets go of the extension: each listener once, and a throw only in the log.
@@ -206,10 +196,18 @@ function publicHost(host: TestHost, api: ClientApi): PublicTesting.TestHost {
                 host.migrateNode(drawable, options.node);
             }
 
-            return render(drawable as object, options);
+            return render(drawable as object, options, () => host.serverAnswers.isAsking());
+        },
+        async renderSettings(of = 'extension') {
+            current = { host, api };
+
+            return render(settingsPage(host, of === 'project' ? 'projectSettings' : 'settings'), {}, () => host.serverAnswers.isAsking());
         },
         canvas: {
             ...host.canvasShown(),
+            // Of the project in front, whichever that is by then.
+            notes: () => host.canvasShown().notes(),
+            links: () => host.canvasShown().links(),
             nodes: () => host.nodesInFront(),
             created,
             selection: () => [...host.selection],
@@ -235,7 +233,9 @@ function publicHost(host: TestHost, api: ClientApi): PublicTesting.TestHost {
             }
         },
         calls: host.calls,
-        terminals: host.terminals,
+        get terminals() {
+            return host.terminals;
+        },
         storage: host.storage,
         settings: host.settings,
         logs: host.logs
@@ -320,7 +320,7 @@ export async function createTestHost(options: PublicTesting.TestHostOptions = {}
     for (const [key, value] of Object.entries(options.settings ?? {})) {
         if (settingField(host, 'settings', key)?.scope === 'machine') {
             delete host.settings[key];
-            choose(host, key, value);
+            chooseSetting(host, 'settings', key, value);
         }
     }
 

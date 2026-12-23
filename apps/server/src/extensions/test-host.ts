@@ -6,6 +6,7 @@
  */
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { KeptAnswers } from '@ruimte/contracts/extension-answers';
 import {
     EXTENSION_FILE_MAX_BYTES,
     EXTENSION_SLOT_NAMES,
@@ -25,8 +26,9 @@ import type * as PublicTesting from '../../../../packages/extension/testing';
 import { isClosedToExtensions } from './file-rules.ts';
 import { thrownFailure } from './server-api.ts';
 import { givenArgs, runTestCall } from './test-project-calls.ts';
-import { agentIn, errorText, NEW_NODE, Refused, TestProject, wire, type DefinedNode, type Place } from './test-project.ts';
-import { machineStorageOf } from './test-server.ts';
+import { agentIn, errorText, NEW_NODE, Refused, TestProject, wire, type DefinedNode, type Place, type ProjectState } from './test-project.ts';
+import { setComponentLanguage } from './test-react.ts';
+import { linkedServerOf } from './test-server.ts';
 
 type Result<Value> = PublicClient.Result<Value>;
 type NodeInfo = PublicClient.NodeInfo;
@@ -93,12 +95,12 @@ export class TestHost extends TestProject {
     words: ExtensionWords;
     // What writes a title again once the person picks another language, as Ruimte does for each contribution.
     readonly spoken: (() => void)[] = [];
-    readonly serverCache = new Map<string, Promise<Result<unknown>>>();
+    readonly serverAnswers = new KeptAnswers<Result<unknown>>(() => this.redraw());
     readonly disposers: (() => void | Promise<void>)[] = [];
     readonly runs: { actionId: string | null; nodeIds: readonly string[] }[] = [];
 
-    // The project it began in, which a test server handed to it has.
-    readonly startedIn: string | undefined;
+    // What a write of storage fails with while a test has it fail.
+    storageFailure: Error | null = null;
     activeViewId: string | null;
     selection: string[];
     // The editors a person has open, the one they were in last at the end.
@@ -113,13 +115,16 @@ export class TestHost extends TestProject {
     private version = 0;
 
     constructor(options: Options, folder: string) {
-        super(options, folder, { id: 'test-project', name: 'Test', folder: '/test/project', view: 'test-view' });
+        // A window of the machine of the test server it was handed: what either writes, the other reads.
+        const server = options.answers?.server === undefined ? undefined : linkedServerOf.get(options.answers.server);
+
+        super(options, folder, { id: 'test-project', name: 'Test', folder: '/test/project', view: 'test-view' }, server?.machine);
         this.folder = folder;
         this.answers = options.answers ?? {};
         this.language = options.language ?? 'en';
+        setComponentLanguage(this.language);
         this.theme = options.theme ?? 'dark';
         this.machineId = options.machine?.id ?? 'local';
-        this.startedIn = this.project?.id;
         this.activeViewId = this.views[0]?.id ?? null;
         this.providers = (options.providers ?? [{ id: 'claude', name: 'Claude' }]).map((provider) => ({ ...provider }));
         // A window of a laptop at 100%, from the canvas's origin, unless the test says otherwise.
@@ -128,9 +133,6 @@ export class TestHost extends TestProject {
             zoom: options.canvas?.zoom ?? 1,
             gesture: options.canvas?.gesture ?? 'none'
         };
-
-        // A test server's `storage` is this host's `machine` storage, as on one machine: what either writes, the other reads.
-        const server = this.answers.server === undefined ? undefined : machineStorageOf.get(this.answers.server);
 
         this.projectStorage.set(this.project?.id ?? '', wire(options.storage?.project ?? {}));
 
@@ -145,7 +147,7 @@ export class TestHost extends TestProject {
             machine: server === undefined ? wire(options.storage?.machine ?? {}) : Object.assign(server.values, wire(options.storage?.machine ?? {}))
         };
         this.toServer = server === undefined ? () => undefined : (key) => server.changed(key);
-        server?.subscribe(() => this.changed());
+        server?.subscribe(() => this.redraw());
         this.settings = { ...options.settings };
         this.words = wordsIn(folder, this.language);
 
@@ -167,6 +169,12 @@ export class TestHost extends TestProject {
 
     /* Writes a key as the client and the machine keep one: undefined takes it away, and a value over the limit is refused. */
     keep(scope: PublicClient.StorageScope, projectId: string, key: string, value: unknown): void {
+        if (this.storageFailure !== null) {
+            const { storageFailure: failed } = this;
+
+            throw failed instanceof Refused ? failed : new Refused('failed', failed.message);
+        }
+
         const values = this.valuesIn(scope, projectId);
 
         if (value === undefined) {
@@ -243,6 +251,7 @@ export class TestHost extends TestProject {
 
     setLanguage(language: string): void {
         this.language = language;
+        setComponentLanguage(language);
         this.words = wordsIn(this.folder, language);
 
         for (const again of this.spoken) {
@@ -264,7 +273,7 @@ export class TestHost extends TestProject {
         return this.version;
     }
 
-    override changed(): void {
+    protected override redraw(): void {
         this.version += 1;
 
         for (const listener of [...this.changes]) {
@@ -283,7 +292,18 @@ export class TestHost extends TestProject {
         };
     }
 
-    override deliver(name: string, payload: unknown): void {
+    /* A window hears only of the project in front. */
+    protected override hear(state: ProjectState, name: string, payload: object): void {
+        if (state === this.state) {
+            this.deliver(name, payload);
+        }
+    }
+
+    override heardFromServer(name: string, payload: unknown): void {
+        this.deliver(`server:${name}`, payload);
+    }
+
+    deliver(name: string, payload: unknown): void {
         if (name === 'terminal.exited') {
             this.terminalEnded((payload as PublicClient.ClientEvents['terminal.exited']).terminal.id);
         }
@@ -510,12 +530,8 @@ export class TestHost extends TestProject {
     }
 
     /* As it goes, the one under it shows, else the last one, where it was in front. */
-    override removeView(id: string): void {
-        const at = this.views.findIndex((view) => view.id === id);
-
-        super.removeView(id);
-
-        if (this.activeViewId !== id) {
+    protected override viewGone(state: ProjectState, id: string, at: number): void {
+        if (state !== this.state || this.activeViewId !== id) {
             return;
         }
 
@@ -584,6 +600,13 @@ export class TestHost extends TestProject {
             this.viewAgents.set(id, next);
         } else {
             throw new Error(`No node or view ${id}`);
+        }
+
+        const chat = this.chats.get(id);
+
+        // `chats.list` and `chats.inspect` say what the node says.
+        if (chat !== undefined && info.status !== undefined) {
+            this.chats.set(id, { ...chat, status: info.status });
         }
 
         this.changed();

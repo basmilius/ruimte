@@ -136,36 +136,6 @@ export function refill<Item>(array: Item[], items: readonly Item[]): void {
     array.splice(0, array.length, ...items);
 }
 
-function refillMap<Value>(map: Map<string, Value>, entries: ReadonlyMap<string, Value>): void {
-    const next = [...entries];
-
-    map.clear();
-
-    for (const [key, value] of next) {
-        map.set(key, value);
-    }
-}
-
-function projectOf(given: Options['project'], defaults: { id: string; name: string; folder: string }): TestProject['project'] {
-    return given === null
-        ? null
-        : { id: given?.id ?? defaults.id, name: given?.name ?? defaults.name, folder: given?.folder === undefined ? defaults.folder : given.folder };
-}
-
-function viewsOf(given: Options['project'], fallback: string): PublicClient.ViewInfo[] {
-    return given === null
-        ? []
-        : (given?.views ?? [{ id: fallback, kind: 'canvas', name: 'Canvas' }]).map((view) => ({
-              id: view.id,
-              kind: view.kind ?? 'canvas',
-              name: view.name ?? '',
-              icon: view.icon ?? null
-          }));
-}
-
-/* What a project of a test holds, as it was left when the window went to another. */
-type HeldProject = Pick<TestProject, 'project' | 'files' | 'views' | 'nodes' | 'chats' | 'edges' | 'texts' | 'drawings' | 'diagrams' | 'terminals'>;
-
 /* A drawing as the machine keeps it, with the rev each element last changed or went at, which an edit is held against. */
 export interface TestDrawing {
     rev: number;
@@ -186,17 +156,14 @@ export interface DefinedNode {
     dataVersion?: number | undefined;
 }
 
-export abstract class TestProject {
-    readonly id: string;
-    readonly name: string;
-    readonly manifest: TestManifest & { id: string };
-    readonly permissions: ReadonlySet<string>;
-    readonly proposedAllowed: boolean;
-    // Why Ruimte would not run this extension at all, such as a proposed part in one a person installed.
-    readonly notLoaded: string | null;
-    // Another once a test has the person go to one (`openProject` of a test host).
-    project: { id: string; name: string; folder: string | null } | null;
-    readonly views: PublicClient.ViewInfo[];
+/* What a project of a test holds, or a window with no project in front, whose `project` is null. */
+export class ProjectState {
+    readonly project: { id: string; name: string; folder: string | null } | null;
+    // The files by their path in the project folder, or null for a test that gave none, where only its answers have any.
+    files: Record<string, string | Uint8Array> | null;
+    // What this project answers before the answers of the test as a whole.
+    readonly answers: PublicTesting.TestProjectAnswers = {};
+    readonly views: PublicClient.ViewInfo[] = [];
     readonly nodes = new Map<string, HostNode>();
     readonly chats = new Map<string, HostChat>();
     // The turns of the messages `chats.send` sent, the only ones `chats.unqueue` takes back.
@@ -210,21 +177,51 @@ export abstract class TestProject {
     readonly createdIds: string[] = [];
     readonly notes: string[] = [];
     readonly terminals: PublicTesting.TestTerminal[] = [];
-    // The files by their path in the project folder, or null for a test that gave none, where only its answers have any.
-    files: Record<string, string | Uint8Array> | null;
+    readonly problems: { source: string; files: PublicTesting.TestServerProject['problems'][number]['files'] }[] = [];
+    readonly watches = new Set<{ key: string; changed(paths: string[]): void }>();
+    // The folders a call made, which `files` cannot hold while nothing is in them.
+    readonly madeFolders = new Set<string>();
+    readonly fileVersions = new Map<string, number>();
+    nextId = 1;
+
+    constructor(project: ProjectState['project'], files: ProjectState['files'] = null) {
+        this.project = project;
+        this.files = files;
+    }
+}
+
+/*
+ * The projects of one machine by their id, and each side of the extension that stands on them. A test host has a machine of
+ * its own, or the one of the test server it was handed, so what either does in a project the other finds there.
+ */
+export class TestMachineProjects {
+    readonly projects = new Map<string, ProjectState>();
+    readonly sides = new Set<TestProject>();
+}
+
+export abstract class TestProject {
+    readonly id: string;
+    readonly name: string;
+    readonly manifest: TestManifest & { id: string };
+    readonly permissions: ReadonlySet<string>;
+    readonly proposedAllowed: boolean;
+    // Why Ruimte would not run this extension at all, such as a proposed part in one a person installed.
+    readonly notLoaded: string | null;
     readonly logs: string[] = [];
     abstract readonly answers: object;
+    readonly machine: TestMachineProjects;
+    // The side as a test made it, also where this is that side in another project.
+    readonly side: TestProject = this;
+    // The project this side is in: another once the person goes to one, and on the machine the one a call names (`on`).
+    state: ProjectState;
     protected readonly defaults: { id: string; name: string; folder: string; view: string };
 
-    private readonly watches = new Set<{ key: string; changed(paths: string[]): void }>();
-    // The folders a call made, which `files` cannot hold while nothing is in them.
-    private readonly madeFolders = new Set<string>();
-    private readonly fileVersions = new Map<string, number>();
-    private nextId = 1;
-    // What each project held when the window left it, by its id.
-    private readonly left = new Map<string, HeldProject>();
-
-    constructor(options: Options, folder: string, defaults: { id: string; name: string; folder: string; view: string }) {
+    constructor(
+        options: Options,
+        folder: string,
+        defaults: { id: string; name: string; folder: string; view: string },
+        machine: TestMachineProjects = new TestMachineProjects()
+    ) {
         const manifest = { ...manifestIn(folder), ...options.manifest };
         // An author's own run is a dev link, where a proposed part works; a test names `installed` to see what a person gets.
         const provenance = options.provenance ?? 'dev-link';
@@ -235,16 +232,126 @@ export abstract class TestProject {
         this.permissions = permissionsOf(manifest);
         this.proposedAllowed = allowsProposed(provenance);
         this.notLoaded = extensionRunRefusal(this.manifest, provenance);
-        this.files = options.files === undefined ? null : { ...options.files };
         this.defaults = defaults;
-        this.project = projectOf(options.project, defaults);
-        this.views = viewsOf(options.project, defaults.view);
-        this.seed(options.project?.nodes ?? []);
+        this.machine = machine;
+        this.state = new ProjectState(null, options.files === undefined ? null : { ...options.files });
+        machine.sides.add(this);
+
+        if (options.project !== null) {
+            const files = options.files === undefined ? options.project?.files : { ...options.files, ...options.project?.files };
+
+            this.state = this.seedProject({ ...options.project, ...(files === undefined ? {} : { files }) });
+        }
     }
 
-    private seed(nodes: readonly PublicTesting.TestNode[]): void {
+    get project(): ProjectState['project'] {
+        return this.state.project;
+    }
+
+    get files(): ProjectState['files'] {
+        return this.state.files;
+    }
+
+    get views(): ProjectState['views'] {
+        return this.state.views;
+    }
+
+    get nodes(): ProjectState['nodes'] {
+        return this.state.nodes;
+    }
+
+    get chats(): ProjectState['chats'] {
+        return this.state.chats;
+    }
+
+    get sentTurns(): ProjectState['sentTurns'] {
+        return this.state.sentTurns;
+    }
+
+    get edges(): ProjectState['edges'] {
+        return this.state.edges;
+    }
+
+    get texts(): ProjectState['texts'] {
+        return this.state.texts;
+    }
+
+    get drawings(): ProjectState['drawings'] {
+        return this.state.drawings;
+    }
+
+    get diagrams(): ProjectState['diagrams'] {
+        return this.state.diagrams;
+    }
+
+    get createdIds(): ProjectState['createdIds'] {
+        return this.state.createdIds;
+    }
+
+    get notes(): ProjectState['notes'] {
+        return this.state.notes;
+    }
+
+    get terminals(): ProjectState['terminals'] {
+        return this.state.terminals;
+    }
+
+    get problems(): ProjectState['problems'] {
+        return this.state.problems;
+    }
+
+    /* This side in another project of its machine, which shares everything with it but the project. */
+    on(state: ProjectState): this {
+        return state === this.state ? this : (Object.create(this, { state: { value: state } }) as this);
+    }
+
+    /* What a test scripted for a call: for this project first, then for this side, then for the other side of the same machine. */
+    answerTo(call: string): unknown {
+        const others = [...this.machine.sides].filter((side) => side !== this.side);
+        const answers = [this.state.answers, this.answers, ...others.map((side) => side.answers)] as Record<string, unknown>[];
+
+        return answers.find((each) => each[call] !== undefined)?.[call];
+    }
+
+    /*
+     * The project a test names, made if the machine has none of that id. One it has gains the views, nodes, files and answers
+     * named here, so a test host adds to the project of the test server it was handed.
+     */
+    protected seedProject(given: PublicTesting.TestProjectOptions = {}): ProjectState {
+        const id = given.id ?? this.machine.projects.keys().next().value ?? this.defaults.id;
+        const known = this.machine.projects.get(id);
+
+        for (const part of ['name', 'folder'] as const) {
+            if (known !== undefined && given[part] !== undefined && given[part] !== known.project?.[part]) {
+                throw new Error(`The ${part} of ${id} is ${known.project?.[part]} on the test server, so leave it out here`);
+            }
+        }
+
+        const { name = this.defaults.name, folder = this.defaults.folder } = given;
+        const state = known ?? new ProjectState({ id, name, folder });
+        const views: NonNullable<typeof given.views> = given.views ?? (known === undefined ? [{ id: this.defaults.view, name: 'Canvas' }] : []);
+
+        this.machine.projects.set(id, state);
+        Object.assign(state.answers, given.answers);
+
+        if (given.files !== undefined) {
+            state.files = Object.assign(state.files ?? {}, given.files);
+        }
+
+        for (const view of views) {
+            if (!state.views.some((each) => each.id === view.id)) {
+                state.views.push({ id: view.id, kind: view.kind ?? 'canvas', name: view.name ?? '', icon: view.icon ?? null });
+            }
+        }
+
+        this.on(state).seed(given.nodes ?? [], given.views?.[0]?.id);
+
+        return state;
+    }
+
+    private seed(nodes: readonly PublicTesting.TestNode[], view?: string): void {
         for (const given of nodes) {
-            this.seedNode(given);
+            this.seedNode(view === undefined ? given : { view, ...given });
         }
 
         // Once every node is there, so a line to one seeded later is drawn too.
@@ -255,43 +362,32 @@ export abstract class TestProject {
         }
     }
 
-    /* Puts another project in the place of this one, as it was left if it was here before. */
-    protected swapProject(given: NonNullable<Options['project']> | null): void {
-        if (this.project !== null) {
-            const { project, files, views, nodes, chats, edges, texts, drawings, diagrams, terminals } = this;
+    /* Puts another project in the place of this one, as it was left if the machine has it already. */
+    protected swapProject(given: PublicTesting.TestProjectOptions | null): void {
+        if (given === null) {
+            this.state = new ProjectState(null, this.files === null ? null : {});
 
-            this.left.set(project.id, {
-                project,
-                files,
-                views: [...views],
-                nodes: new Map(nodes),
-                chats: new Map(chats),
-                edges: [...edges],
-                texts: new Map(texts),
-                drawings: new Map(drawings),
-                diagrams: new Map(diagrams),
-                terminals: [...terminals]
-            });
+            return;
         }
 
-        const project = projectOf(given, this.defaults);
-        const held = project === null ? undefined : this.left.get(project.id);
+        const known = this.machine.projects.get(given.id ?? this.defaults.id);
 
-        this.project = held?.project ?? project;
-        this.files = held === undefined ? (this.files === null ? null : {}) : held.files;
-        refill(this.views, held?.views ?? viewsOf(given, this.defaults.view));
-        refillMap(this.nodes, held?.nodes ?? new Map());
-        refillMap(this.chats, held?.chats ?? new Map());
-        refill(this.edges, held?.edges ?? []);
-        refillMap(this.texts, held?.texts ?? new Map());
-        refillMap(this.drawings, held?.drawings ?? new Map());
-        refillMap(this.diagrams, held?.diagrams ?? new Map());
-        refill(this.terminals, held?.terminals ?? []);
+        if (known !== undefined) {
+            this.state = known;
 
-        if (held === undefined) {
-            this.seed(given?.nodes ?? []);
+            return;
+        }
+
+        // A test that gives its project files gives the next one files too, even if none are in it yet.
+        this.state = this.seedProject({ ...given, id: given.id ?? this.defaults.id, ...(this.files === null ? {} : { files: { ...given.files } }) });
+
+        for (const side of this.machine.sides) {
+            side.projectAdded(this.state);
         }
     }
+
+    /* A project the machine did not have before. */
+    protected projectAdded(_state: ProjectState): void {}
 
     protected seedNode(node: PublicTesting.TestNode): void {
         this.nodes.set(node.id, {
@@ -325,11 +421,29 @@ export abstract class TestProject {
         }
     }
 
-    /* Something of the project is another than it was, for what draws it. */
-    changed(): void {}
+    /* Something of the project is another than it was, for what draws it, on whichever side. */
+    changed(): void {
+        for (const side of this.machine.sides) {
+            side.redraw();
+        }
+    }
 
-    /* An event of `ProjectEvents`, to whoever follows it on this side. */
-    abstract deliver(name: string, payload: object): void;
+    protected redraw(): void {}
+
+    /* An event of `ProjectEvents` in this project, to whoever follows it on every side, each with what that side may read. */
+    tell(name: string, payloadOf: (side: TestProject) => object): void {
+        for (const side of this.machine.sides) {
+            side.hear(this.state, name, payloadOf(side.on(this.state)));
+        }
+    }
+
+    protected abstract hear(state: ProjectState, name: string, payload: object): void;
+
+    /* What `emit` of `server/` says, which reaches every window. */
+    heardFromServer(_name: string, _payload: unknown): void {}
+
+    /* A view went that stood at `at`, which a window with it in front leaves. */
+    protected viewGone(_state: ProjectState, _id: string, _at: number): void {}
 
     /* The canvas a new node goes on when the call names none: the one in front in a client, the project's first on the machine. */
     abstract canvasInFrontOrNull(): string | null;
@@ -380,16 +494,15 @@ export abstract class TestProject {
         this.changed();
 
         for (const id of gone) {
-            this.deliver('node.removed', { node: { id } });
+            this.tell('node.removed', () => ({ node: { id } }));
         }
     }
 
     /* Takes a view out of the project with all it holds. */
     removeView(id: string): void {
-        this.views.splice(
-            this.views.findIndex((view) => view.id === id),
-            1
-        );
+        const at = this.views.findIndex((view) => view.id === id);
+
+        this.views.splice(at, 1);
         this.drawings.delete(id);
         this.diagrams.delete(id);
 
@@ -400,7 +513,11 @@ export abstract class TestProject {
         }
 
         this.takeOut([...this.nodes.values()].filter((node) => node.viewId === id).map((node) => node.id));
-        this.deliver('view.removed', { view: { id } });
+        this.tell('view.removed', () => ({ view: { id } }));
+
+        for (const side of this.machine.sides) {
+            side.viewGone(this.state, id, at);
+        }
     }
 
     /* Closes a node or a view for the extension itself, which asks no person. */
@@ -501,7 +618,7 @@ export abstract class TestProject {
 
     /* Starts at 1 for a file the test gave, and moves with every write, also one that removed the file. */
     versionOf(key: string): string {
-        return String(this.fileVersions.get(key) ?? 1);
+        return String(this.state.fileVersions.get(key) ?? 1);
     }
 
     fileAt(path: string): { contents: string | Uint8Array; version: string } {
@@ -519,11 +636,11 @@ export abstract class TestProject {
     isThere(path: string): boolean {
         const key = this.keyOf(path);
 
-        return [...Object.keys(this.files ?? {}), ...this.madeFolders].some((each) => each === key || each.startsWith(`${key}/`));
+        return [...Object.keys(this.files ?? {}), ...this.state.madeFolders].some((each) => each === key || each.startsWith(`${key}/`));
     }
 
     makeFolder(path: string): void {
-        this.madeFolders.add(this.keyOf(path));
+        this.state.madeFolders.add(this.keyOf(path));
         this.changeFile(path);
     }
 
@@ -533,14 +650,14 @@ export abstract class TestProject {
         const target = to === null ? null : this.keyOf(to);
         const movedTo = (each: string): string | null => (each !== key && !each.startsWith(`${key}/`) ? null : `${target ?? ''}${each.slice(key.length)}`);
 
-        for (const folder of [...this.madeFolders]) {
+        for (const folder of [...this.state.madeFolders]) {
             const moved = movedTo(folder);
 
             if (moved !== null) {
-                this.madeFolders.delete(folder);
+                this.state.madeFolders.delete(folder);
 
                 if (target !== null) {
-                    this.madeFolders.add(moved);
+                    this.state.madeFolders.add(moved);
                 }
             }
         }
@@ -591,7 +708,7 @@ export abstract class TestProject {
         const under = key === '' ? '' : `${key}/`;
         const names = new Map<string, PublicClient.FileEntry['kind']>();
 
-        for (const folder of this.madeFolders) {
+        for (const folder of this.state.madeFolders) {
             if (folder.startsWith(under) && folder !== key) {
                 names.set(folder.slice(under.length).split('/')[0]!, 'directory');
             }
@@ -624,10 +741,10 @@ export abstract class TestProject {
 
         const watch = { key: this.keyOf(path), changed };
 
-        this.watches.add(watch);
+        this.state.watches.add(watch);
 
         return () => {
-            this.watches.delete(watch);
+            this.state.watches.delete(watch);
         };
     }
 
@@ -635,7 +752,7 @@ export abstract class TestProject {
     changeFile(path: string): void {
         const key = this.keyOf(path);
 
-        for (const watch of [...this.watches]) {
+        for (const watch of [...this.state.watches]) {
             if (watch.key === '' || watch.key === key || key.startsWith(`${watch.key}/`)) {
                 watch.changed([key]);
             }
@@ -656,7 +773,7 @@ export abstract class TestProject {
             this.files[key] = contents;
         }
 
-        this.fileVersions.set(key, Number(this.versionOf(key)) + 1);
+        this.state.fileVersions.set(key, Number(this.versionOf(key)) + 1);
         this.changeFile(path);
 
         return this.versionOf(key);
@@ -732,14 +849,14 @@ export abstract class TestProject {
 
     /* An id nothing of the project has. */
     private freeId(kind: string): string {
-        let id = `${kind}-${this.nextId}`;
+        let id = `${kind}-${this.state.nextId}`;
 
         while (this.nodes.has(id) || this.texts.has(id) || this.views.some((view) => view.id === id) || this.terminals.some((terminal) => terminal.id === id)) {
-            this.nextId += 1;
-            id = `${kind}-${this.nextId}`;
+            this.state.nextId += 1;
+            id = `${kind}-${this.state.nextId}`;
         }
 
-        this.nextId += 1;
+        this.state.nextId += 1;
 
         return id;
     }
@@ -759,7 +876,7 @@ export abstract class TestProject {
         this.nodes.set(id, { id, kind, title: '', text: '', color: null, bounds, viewId, groupId: null, hidden: false, ...details });
         this.createdIds.push(id);
         this.changed();
-        this.deliver('node.added', { node: this.info(id) });
+        this.tell('node.added', (side) => ({ node: side.info(id) }));
         this.made(id);
 
         return { id };
@@ -836,7 +953,7 @@ export abstract class TestProject {
 
         this.views.splice(above === -1 ? this.views.length : above + 1, 0, { id, kind, name, icon: null });
         this.changed();
-        this.deliver('view.added', { view: { id, kind, name, icon: null } });
+        this.tell('view.added', () => ({ view: { id, kind, name, icon: null } }));
 
         return { id };
     }
@@ -864,7 +981,7 @@ export abstract class TestProject {
         if (node !== undefined) {
             Object.assign(node, change);
             this.changed();
-            this.deliver('node.changed', { node: this.info(id) });
+            this.tell('node.changed', (side) => ({ node: side.info(id) }));
         }
     }
 
