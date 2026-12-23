@@ -224,6 +224,11 @@ export class AgentDatabases {
         return Promise.all((await this.connectionsOf(place)).map((connection) => this.agentConnection(place, connection)));
     }
 
+    /* What an extension may query, by name alone. An agent is told of a connection a person turned off; an extension does not hear of one. */
+    async usable(place: DatabasePlace): Promise<{ id: string; name: string }[]> {
+        return (await this.list(place)).filter(({ access }) => access !== 'off').map(({ id, name }) => ({ id, name }));
+    }
+
     /*
      * The connection and schema a database view names, by the id the project file keeps. The table itself is not
      * looked up: that would open a session, and a view of a table that is gone says so when a person opens it.

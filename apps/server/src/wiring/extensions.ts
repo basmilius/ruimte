@@ -343,7 +343,7 @@ export function wireExtensions({ home, hostRole }: { home: string; hostRole: boo
         }
     };
     const databases: ExtensionDatabasePort = {
-        connections: async (place) => (await later.databases().agents.list(place)).map(({ id, name }) => ({ id, name })),
+        connections: (place) => later.databases().agents.usable(place),
         query: async (projectId, connection, sql) => {
             const folder = folderOfProject(projectId);
             const { result } = await later

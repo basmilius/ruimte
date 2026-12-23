@@ -25,6 +25,7 @@ let dispatcher: Dispatcher;
 let service: DatabaseService;
 let connections: DatabaseConnectionStore;
 let passwords: DatabasePasswords;
+let agents: AgentDatabases;
 
 function call(clientId: string, type: string, payload: unknown, access?: ClientAccess): Promise<ServerFrame> {
     return askOnce(dispatcher, { id: clientId, access }, type, payload);
@@ -42,7 +43,7 @@ beforeEach(async () => {
     passwords = new DatabasePasswords();
     const access = new DatabaseAccessStore(join(root, 'home'));
     await access.load();
-    const agents = new AgentDatabases({
+    agents = new AgentDatabases({
         service,
         connections,
         projects: { holdersOf: () => ['client-1', 'client-2'] },
@@ -108,6 +109,17 @@ describe('database handlers', () => {
             result: { access: { shop: 'write' } }
         });
         expect(await call('client-3', 'database.agentAccess', { projectId: 'p1' }, GUEST)).toMatchObject({ ok: false, error: { code: 'project-not-found' } });
+    });
+
+    test('an extension hears of every connection but the ones a person turned off for agents', async () => {
+        const of = (id: string) => ({ id, name: `The ${id}`, config: { engine: 'mysql' as const, host: '127.0.0.1', user: 'root' }, shared: false });
+
+        await call('client-1', 'database.connections.save', { projectId: 'p1', baseRev: 0, connections: [of('shop'), of('payroll')] }, OWNER);
+        await call('client-1', 'database.agentAccess.set', { projectId: 'p1', connectionId: 'payroll', access: 'off' }, OWNER);
+
+        expect(await agents.usable({ projectId: 'p1', folder })).toEqual([{ id: 'shop', name: 'The shop' }]);
+        // An agent is told of it, with why it cannot read it.
+        expect((await agents.list({ projectId: 'p1', folder })).map(({ access }) => access)).toEqual(['read', 'off']);
     });
 
     test('a client of the project hands its passwords over, and nobody else', async () => {

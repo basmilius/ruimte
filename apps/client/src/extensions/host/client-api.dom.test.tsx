@@ -210,6 +210,27 @@ describe('the client API', () => {
         expect(await api.chats.read({ id: 'chat-1' })).toEqual({ ok: true, value: { text: 'Hi', seq: 1, whole: true } });
     });
 
+    test('names no connection a person turned off for agents, also on a machine that lists them all', async () => {
+        const machine = new FakeMachine();
+        const { api } = loaded({ 'database.read': 'Counts' });
+        const connection = (id: string) => ({ id, name: id, config: { engine: 'sqlite' as const, path: `/work/a/${id}.db` }, shared: false });
+
+        machine.answer('extension.projectCall', () => ({ value: [{ id: 'shop', name: 'shop' }] }));
+        machine.answer('database.connections', () => ({ rev: 1, connections: [connection('shop'), connection('payroll')] }) as never);
+        machine.answer('database.agentAccess', () => ({ access: { payroll: 'off' as const } }));
+        disconnect = connectFakeMachine(machine);
+        useProject.setState({ current: PROJECT });
+
+        expect(await api.database.connections()).toEqual({ ok: true, value: [{ id: 'shop', name: 'shop' }] });
+        expect(machine.requests('extension.projectCall')).toMatchObject([{ call: 'database.connections' }]);
+        expect(machine.requests('database.connections')).toEqual([]);
+
+        machine.answersOnly(['database.connections', 'database.agentAccess']);
+
+        expect(await api.database.connections()).toEqual({ ok: true, value: [{ id: 'shop', name: 'shop' }] });
+        expect(machine.requests('extension.projectCall')).toHaveLength(1);
+    });
+
     test('removes the view a person read about, and none once it changed or the window went to another project', async () => {
         const { api } = loaded({ 'views.write': 'Tidies up' });
         const ids = (): string[] => useDocument.getState().views.map((view) => view.id);
