@@ -11,7 +11,7 @@ import { scheduleWords, weekdayClock } from '@/routines/words';
 import { endpointKey } from '@/state/keys';
 import { showRoutine } from '@/state/routines-stage';
 import { HeldProgram } from '@/surface/HeldCommand';
-import { visibleText } from '@/surface/visible-text';
+import { HeldText } from '@/surface/HeldText';
 
 /*
  * The right column of the week, only while something waits on this machine, in any project: routines for
@@ -106,12 +106,13 @@ function ApprovalCard({ endpointId, entry, grouped }: { endpointId: string; entr
             <span className="text-xs text-text-faint">{scheduleWords(entry.routine.schedule)}</span>
             <span className="text-xs text-text-muted">{origin}</span>
             {entry.routine.kind !== 'command' && <span className="text-xs break-words text-text-muted">{what}</span>}
-            {/* Whole, since a person approves what it says, and the end of a cut-off line is where a surprise would hide. */}
             {entry.routine.kind === 'agent' && (
-                <p className="max-h-32 overflow-y-auto text-xs break-words whitespace-pre-wrap text-text">{visibleText(entry.routine.prompt)}</p>
+                <p className="text-xs break-words whitespace-pre-wrap text-text">
+                    <HeldText text={entry.routine.prompt} />
+                </p>
             )}
             {entry.routine.kind === 'command' && (
-                <div className="max-h-32 overflow-y-auto text-xs">
+                <div className="text-xs">
                     <HeldProgram command={entry.routine.command} cwd={entry.routine.cwd ?? '.'} />
                 </div>
             )}

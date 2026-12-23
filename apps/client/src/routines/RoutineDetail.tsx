@@ -8,7 +8,7 @@ import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ArtifactOpenerContext } from '@/output/artifact-opener';
 import { ArtifactView } from '@/output/ArtifactView';
-import { lookOfRun } from '@/routines/agenda';
+import { canBeApproved, lookOfRun } from '@/routines/agenda';
 import { LookIcon } from '@/routines/look';
 import { useRoutineApproval } from '@/routines/routine-approval';
 import { useRoutineWhat } from '@/routines/routine-what';
@@ -19,6 +19,7 @@ import { useEndpoints } from '@/state/endpoints';
 import { isThisMachine } from '@/state/local-machine';
 import { openArtifact } from '@/state/open-artifact';
 import { leaveRoutines, showRoutine } from '@/state/routines-stage';
+import { HeldText } from '@/surface/HeldText';
 import { FileToolbarSlotProvider, fixedSlot } from '@/surface/panels/file-toolbar-slot';
 import { visibleText } from '@/surface/visible-text';
 
@@ -58,24 +59,21 @@ function Definition({ endpointId, entry }: { endpointId: string; entry: RoutineE
     const machine = useEndpoints((s) => s.endpoints.find((candidate) => candidate.id === endpointId)?.label ?? '');
     return (
         <section className="flex flex-col gap-3 border-b border-border p-4" aria-label={t('detail.definition')}>
-            {(entry.held !== undefined || isDeclined(entry)) && <ApprovalBanner endpointId={endpointId} entry={entry} />}
+            {canBeApproved(entry) && <ApprovalBanner endpointId={endpointId} entry={entry} />}
             {routine.kind === 'agent' && (
                 <div className="flex flex-col gap-1.5">
                     <SectionLabel render={<h3 />}>{t('detail.instructions')}</SectionLabel>
-                    {/* Drawn as markdown, a comment or a link would hide a part of what a yes covers. */}
-                    {entry.held === undefined ? (
-                        <div className="text-text select-text">
-                            <RoutinePrompt endpointId={endpointId} entry={entry} />
-                        </div>
-                    ) : (
-                        <p className="break-words whitespace-pre-wrap text-text select-text">{visibleText(routine.prompt)}</p>
-                    )}
+                    <div className="text-text select-text">
+                        <RoutinePrompt endpointId={endpointId} entry={entry} />
+                    </div>
                 </div>
             )}
             {routine.kind === 'command' && (
                 <div className="flex flex-col gap-1.5">
                     <SectionLabel render={<h3 />}>{t('form.command')}</SectionLabel>
-                    <p className="font-mono text-code whitespace-pre-wrap text-text select-text">{visibleText(routine.command)}</p>
+                    <p className="font-mono text-code whitespace-pre-wrap text-text select-text">
+                        {canBeApproved(entry) ? <HeldText text={routine.command} /> : visibleText(routine.command)}
+                    </p>
                 </div>
             )}
             <KeyValueList.Root>

@@ -33,6 +33,7 @@ import {
 } from '@/prompts/ruimte-prompts';
 import { oneSourceOf, startsGroup } from '@/state/launch-approvals';
 import { HeldCommands } from '@/surface/HeldCommand';
+import { HeldText } from '@/surface/HeldText';
 
 /* A card of Ruimte's own, drawn the way a chat draws its prompts. */
 export function RuimtePromptView({ prompt, props }: { prompt: RuimtePrompt; props: PromptViewProps }) {
@@ -409,7 +410,9 @@ function MergeProposalCard({ proposal, props }: { proposal: MergeProposal; props
                         ) : (
                             <>
                                 <span className="text-xs text-text-muted">{t('mergeProposal.configured', { events: hook.events.join(', ') })}</span>
-                                <TextMenu className="break-all font-mono text-xs text-text-muted select-text">{hook.command}</TextMenu>
+                                <TextMenu className="break-all font-mono text-xs text-text-muted select-text whitespace-pre-wrap">
+                                    <HeldText text={hook.command} />
+                                </TextMenu>
                             </>
                         )}
                     </li>

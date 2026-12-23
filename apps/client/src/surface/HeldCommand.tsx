@@ -1,6 +1,7 @@
 import { isSecretReference, type LaunchHeld } from '@ruimte/contracts';
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
+import { HeldMore, HeldText } from '@/surface/HeldText';
 import { visibleText } from '@/surface/visible-text';
 
 interface HeldProgramProps {
@@ -11,21 +12,36 @@ interface HeldProgramProps {
     showValue?: (value: string) => ReactNode;
 }
 
+const SHOWN_VARIABLES = 8;
+
+function heldValue(value: string): ReactNode {
+    return <HeldText text={value} />;
+}
+
 /*
  * A program that waits for a person's yes, wherever that yes is asked: every variable it gets, the folder it runs in and
- * the command, each with what would hide a part of it made visible.
+ * the command, each with what would hide a part of it made visible. What does not fit is counted, and shown when asked.
  */
-export function HeldProgram({ command, cwd, env = {}, showValue = visibleText }: HeldProgramProps) {
+export function HeldProgram({ command, cwd, env = {}, showValue = heldValue }: HeldProgramProps) {
+    const [everyVariable, setEveryVariable] = useState(false);
+    const variables = Object.entries(env);
+    const left = variables.length - SHOWN_VARIABLES;
+
     return (
         <code className="block rounded-md bg-surface-sunken px-2 py-1.5 font-mono break-all whitespace-pre-wrap text-text">
-            {Object.entries(env).map(([key, value]) => (
+            {(everyVariable ? variables : variables.slice(0, SHOWN_VARIABLES)).map(([key, value]) => (
                 <span key={key} className="block">
                     <span className="text-text-faint">{visibleText(key)}=</span>
                     {showValue(value)}
                 </span>
             ))}
+            {left > 0 && (
+                <span className="block">
+                    <HeldMore unit="variables" count={left} whole={everyVariable} onToggle={() => setEveryVariable(!everyVariable)} />
+                </span>
+            )}
             <span className="text-text-faint">{visibleText(cwd)} $ </span>
-            {visibleText(command)}
+            <HeldText text={command} />
         </code>
     );
 }
@@ -35,8 +51,7 @@ export function HeldProgram({ command, cwd, env = {}, showValue = visibleText }:
  */
 export function HeldCommand({ held }: { held: LaunchHeld }) {
     const { t } = useTranslation('launches');
-    const showValue = (value: string): ReactNode =>
-        isSecretReference(value) ? <span className="text-text-muted">{t('edit.secret')}</span> : visibleText(value);
+    const showValue = (value: string): ReactNode => (isSecretReference(value) ? <span className="text-text-muted">{t('edit.secret')}</span> : heldValue(value));
 
     return <HeldProgram command={held.command} cwd={held.cwd} env={held.env ?? {}} showValue={showValue} />;
 }

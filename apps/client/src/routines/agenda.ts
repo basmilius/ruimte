@@ -212,6 +212,11 @@ export function awaitsApproval(entry: RoutineEntry): boolean {
     return entry.held !== undefined && !isDeclined(entry);
 }
 
+/* Whether a person can still approve it as it stands: one that waits, or one they declined, whose page is the way back. */
+export function canBeApproved(entry: RoutineEntry): boolean {
+    return entry.held !== undefined || isDeclined(entry);
+}
+
 export function awaitingApproval(entries: readonly RoutineEntry[]): RoutineEntry[] {
     return entries.filter(awaitsApproval);
 }
