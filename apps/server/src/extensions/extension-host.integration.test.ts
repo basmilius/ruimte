@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { ExtensionHost, type ExtensionHostOptions } from './extension-host.ts';
 import { bundleServerModule, packExtension } from './pack.ts';
+import { machineWith } from './project-calls-test-helpers.ts';
 import { ExtensionStore } from './store.ts';
 
 const root = mkdtempSync(join(tmpdir(), 'ruimte-extension-host-'));
@@ -52,6 +53,27 @@ process.stdout.write('7\\n');
 export default defineServer({
     async keep(value: string) { unwrap(await secrets.set('token', value)); return unwrap(await secrets.get('token')); },
     async inherited() { return typeof unwrap(await secrets.get('constructor')); }
+});
+`;
+
+const RUNNER = `
+import { defineServer, inProject, onEvent, unwrap } from '@ruimte/extension/server';
+
+export default defineServer({
+    async run() {
+        let opened;
+        const { promise, resolve } = Promise.withResolvers();
+
+        onEvent('terminal.exited', ({ terminal, exitCode }) => resolve({ knew: opened?.id === terminal.id, exitCode }));
+
+        const opening = inProject({ id: 'project-1' }).terminals.open({ command: 'true' });
+
+        // Busy with something else, so the answer and the end of the command wait for it together.
+        Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 200);
+        opened = unwrap(await opening);
+
+        return promise;
+    }
 });
 `;
 
@@ -106,6 +128,26 @@ export default defineServer({ async add(left: number, right: number) { return le
 });
 
 describe('an extension with a server part', () => {
+    test('hears how a command ended that is over at once, after `open` told it which terminal that is', async () => {
+        const ended = { project: { id: 'project-1' }, terminal: { id: 'tests' }, exitCode: 3 };
+        const host: ExtensionHost = hostIn('runner', {
+            machine: machineWith({
+                terminals: {
+                    open: async () => {
+                        // As the machine holds an end until the answer went out.
+                        setImmediate(() => host.forwardEvent('terminal.exited', ended));
+
+                        return { nodeId: 'tests' };
+                    }
+                }
+            })
+        });
+
+        await host.install(await packOf('runner', RUNNER, { permissions: { 'terminals.control': 'Runs your tests' } }));
+
+        expect(await host.call('acme.builds', 'run', [])).toEqual({ knew: true, exitCode: 3 });
+    });
+
     test('starts on the first call, answers, and keeps its own storage', async () => {
         const host = hostIn('answers');
 

@@ -111,6 +111,7 @@ afterEach(async () => {
     removeDesktop();
     useHostDialog.getState().request?.answer(null);
     useProject.setState({ current: null });
+    useWindow.getState().show({ kind: 'start' });
     useTheme.setState(useTheme.getInitialState(), true);
 });
 
@@ -1372,6 +1373,48 @@ describe('the client API', () => {
         await act(async () => open[1]?.());
 
         expect(mounted.host.textContent).toBe('text theirs');
+    });
+
+    test('hears how a command ended that is over at once, after `open` told it which terminal that is', async () => {
+        const machine = new FakeMachine();
+        const { api } = loaded({ 'terminals.control': 'Runs your tests' });
+        const heard: unknown[] = [];
+        let tests: { id: string } | undefined;
+
+        machine.answer('extension.watch', () => ({}));
+        machine.answer('extension.terminalOpen', ({ id, projectId }) => {
+            // As the machine holds an end until the answer went out.
+            setImmediate(() =>
+                machine.emit('extension.projectEvent', { id, projectId, name: 'terminal.exited', payload: { terminal: { id: 'tests' }, exitCode: 3 } })
+            );
+
+            return { nodeId: 'tests' };
+        });
+        disconnect = connectFakeMachine(machine);
+        useWindow.getState().show({
+            kind: 'workspace',
+            workspace: {
+                connection: {
+                    endpointId: currentEndpointId(),
+                    transport: machine,
+                    projects: { flush: async () => undefined, wholeSaveBlock: () => null },
+                    drawings: { flush: async () => undefined },
+                    diagrams: { flush: async () => undefined }
+                } as unknown as Connection
+            }
+        });
+        useProject.setState({ current: PROJECT });
+
+        const stop = api.onEvent('terminal.exited', ({ terminal, exitCode }) => void heard.push({ knew: tests?.id === terminal.id, exitCode }));
+
+        try {
+            tests = api.unwrap(await api.terminals.open({ command: 'true' }));
+            await until(() => heard.length > 0);
+
+            expect(heard).toEqual([{ knew: true, exitCode: 3 }]);
+        } finally {
+            stop();
+        }
     });
 
     test("sends the writes of a machine's key in the order they were asked, and shows the last at once", async () => {

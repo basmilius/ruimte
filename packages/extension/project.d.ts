@@ -875,7 +875,7 @@ export interface ProjectAgents {
     list(): Promise<Result<ProjectAgent[]>>;
     /**
      * Needs `agents.run`. One hidden prompt on a CLI of the person, in the project folder, with the answer whole. Once `signal`
-     * aborts, the CLI stops and the call answers `cancelled`; after 3 minutes it stops by itself and answers an error. Nobody is there
+     * aborts, the CLI stops and the call answers `cancelled`; after 3 minutes it stops by itself and answers `timeout`. Nobody is there
      * to approve anything, so the CLI refuses what it would ask for. The agent reads the project, and Claude Code also does what the
      * person's own settings of it allow without asking. For work on files, use `start`.
      */
@@ -1225,7 +1225,10 @@ export interface OpenTerminal {
 export interface ProjectTerminals {
     /** Needs `terminals.read`. What the terminal shows now with what scrolled off, also after its command ended. */
     read(terminal: NodeRef): Promise<Result<string>>;
-    /** Needs `terminals.control`. Opens a terminal and starts it, so `write` reaches it at once. `terminal.exited` tells when it ended. */
+    /**
+     * Needs `terminals.control`. Opens a terminal and starts it, so `write` reaches it at once. `terminal.exited` tells when
+     * it ended: listen before you open it, since a short `command` may be over by the time you would start.
+     */
     open(options?: OpenTerminal): Promise<Result<NodeRef>>;
     /**
      * Needs `terminals.control`. Types `text` as it is, so end a line with `\n` to run it. Answers `refused` for a terminal this
@@ -1823,8 +1826,8 @@ export interface ProjectEvents {
     'agent.status': { node: NodeRef; status: AgentStatus; activity: AgentActivity };
     /**
      * A terminal this extension opened ended, once each time it ran. `exitCode` is that of its shell or of the `command` it was opened
-     * with, and null when it was cut short: by `stop` or `close`, or because a person closed it or its project. It never comes before
-     * the answer of `open`. Needs `terminals.control`.
+     * with, and null when it was cut short: by `stop` or `close`, or because a person closed it or its project. A listener from before
+     * `open` hears it, always after the answer of `open`; one that starts after that answer may miss a short command. Needs `terminals.control`.
      */
     'terminal.exited': { terminal: NodeRef; exitCode: number | null };
     /**

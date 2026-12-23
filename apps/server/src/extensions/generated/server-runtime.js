@@ -967,7 +967,9 @@ function createServerApi(options) {
         });
       }
       return () => {
-        group.delete(heard);
+        if (group.delete(heard) && group.size === 0 && name !== "project.opened" && name !== "project.closed") {
+          send({ type: "unsubscribe", name });
+        }
       };
     },
     emit(...[name, payload]) {
@@ -1364,16 +1366,27 @@ function handle(message) {
   }
 }
 var buffered = "";
+var resting = false;
+function readLines() {
+  for (let end = buffered.indexOf(`
+`);end >= 0 && !resting; end = buffered.indexOf(`
+`)) {
+    const message = JSON.parse(buffered.slice(0, end));
+    buffered = buffered.slice(end + 1);
+    if (message.type === "answer") {
+      resting = true;
+      setImmediate(() => {
+        resting = false;
+        readLines();
+      });
+    }
+    handle(message);
+  }
+}
 process.stdin.setEncoding("utf8");
 process.stdin.on("data", (chunk) => {
   buffered += chunk;
-  for (let end = buffered.indexOf(`
-`);end >= 0; end = buffered.indexOf(`
-`)) {
-    const line = buffered.slice(0, end);
-    buffered = buffered.slice(end + 1);
-    handle(JSON.parse(line));
-  }
+  readLines();
 });
 var module = await import(entry);
 resolveLoaded(module.default ?? {});

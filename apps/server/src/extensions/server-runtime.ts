@@ -333,18 +333,33 @@ function handle(message: Incoming): void {
 }
 
 let buffered = '';
+let resting = false;
+
+/* Hands on each line in the order it came. */
+function readLines(): void {
+    for (let end = buffered.indexOf('\n'); end >= 0 && !resting; end = buffered.indexOf('\n')) {
+        const message = JSON.parse(buffered.slice(0, end)) as Incoming;
+
+        buffered = buffered.slice(end + 1);
+
+        // What follows an answer may build on it, as the end of a terminal does on its id, so whoever waited for it goes first.
+        if (message.type === 'answer') {
+            resting = true;
+            setImmediate(() => {
+                resting = false;
+                readLines();
+            });
+        }
+
+        handle(message);
+    }
+}
 
 // Before the module loads, so a top-level `await` of something the daemon answers gets its answer.
 process.stdin.setEncoding('utf8');
 process.stdin.on('data', (chunk: string) => {
     buffered += chunk;
-
-    for (let end = buffered.indexOf('\n'); end >= 0; end = buffered.indexOf('\n')) {
-        const line = buffered.slice(0, end);
-
-        buffered = buffered.slice(end + 1);
-        handle(JSON.parse(line) as Incoming);
-    }
+    readLines();
 });
 
 const module = (await import(entry)) as { default?: Record<string, unknown> };

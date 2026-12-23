@@ -147,18 +147,13 @@ if (opened.ok) {
 }
 ```
 
-To run one command and know how it ended, open the terminal with a `command`. The terminal ends with the command, and the event `terminal.exited` tells its exit code. `terminals.read` still answers what it printed:
+To run one command and know how it ended, open the terminal with a `command`. The terminal ends with the command, and the event `terminal.exited` tells its exit code. Listen before you open the terminal, since a short command may be over by the time you would start. `terminals.read` still answers what it printed:
 
 ```ts
-const tests = unwrap(
-    await terminals.open({
-        title: 'Tests',
-        command: 'bun test'
-    })
-);
+let tests: { id: string } | undefined;
 
 const stop = onEvent('terminal.exited', async ({ terminal, exitCode }) => {
-    if (terminal.id !== tests.id) {
+    if (terminal.id !== tests?.id) {
         return;
     }
 
@@ -168,6 +163,17 @@ const stop = onEvent('terminal.exited', async ({ terminal, exitCode }) => {
         await terminals.close(terminal);
     }
 });
+
+const opened = await terminals.open({
+    title: 'Tests',
+    command: 'bun test'
+});
+
+if (opened.ok) {
+    tests = opened.value;
+} else {
+    stop();
+}
 ```
 
 `exitCode` is null when something cut the command short, such as `terminals.stop` or a person who closed the terminal. The event never comes before the answer of `open`. The command is in no project file, so after a restart of the machine the terminal is a plain shell. On Windows it runs in Git Bash.

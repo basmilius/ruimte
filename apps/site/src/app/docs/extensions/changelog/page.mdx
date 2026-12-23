@@ -28,7 +28,7 @@ This is the shape API 1 is meant to keep. An extension from an earlier preview h
 - `artifacts.publish` takes a file as `text` or as `bytes`, where it took `base64`.
 - `canvas.nodes` reads every node of the project with `context.read`, on both sides. `canvas.ownNodes` reads the nodes of your own types with their data.
 - `canvas.remove` and `host.print` answer `true`, or `false` when the person kept the nodes or closed the dialog. Both answered `refused`.
-- `database.connections` answers the connections of the project also before a person opened a database view.
+- `database.connections` answers the connections of the project also before a person opened a database view. It leaves out one the person turned off for agents.
 - `inProject(project)` in `client/` keeps the calls to one project while the person goes elsewhere, and answers `unavailable` once it is no longer in front. `currentProject()` is `useProject` outside a component. See [The project](/docs/extensions/project).
 - A project is one type on both sides. `useProject()`, an event and `projects.list()` all answer `{ id, name, folder }`.
 - `callerProject()` in `server/` answers the project in front of the window that called a method, so no method takes one as an argument. See [What clients call](/docs/extensions/server#what-clients-call).
@@ -70,7 +70,7 @@ This is the shape API 1 is meant to keep. An extension from an earlier preview h
 ### Storage
 
 - `storage` names where a value lives: `storage.computer`, `storage.machine` and `storage.project` in `client/`, and `storage.machine` in `server/`. Every call answers a promise of a `Result`. `useStorage` takes its scope every time, as in `useStorage('count', 0, 'computer')`.
-- Every store has `keys()`, and `storage.machine` in `server/` has `watch`. The setter of `useStorage` also takes a function that makes the next value from the last one, and a write lands in the project the component was drawn for. See [Storage](/docs/extensions/settings#storage).
+- Every store has `keys()`, and `storage.machine` in `server/` has `watch`. The setter of `useStorage` also takes a function that makes the next value from the last one, and a write lands in the project the component was drawn for. Writes of one key reach the machine in the order you made them. See [Storage](/docs/extensions/settings#storage).
 - In an app without a machine of its own, `storage.machine` and a setting with `scope: 'machine'` reach the small machine that runs your server part. The client wrote them on the machine in front, where the server part never read them.
 - One value on a machine is at most 4 MB, and everything an extension keeps there 32 MB.
 - `storage` still answers in `onDispose` of the server part.
@@ -80,7 +80,7 @@ This is the shape API 1 is meant to keep. An extension from an earlier preview h
 ### Files
 
 - `files` is the same in `client/` and `server/`, where the server part could only read text, list and watch. `write` writes text over what is there, and `writeBytes` makes only a new file unless you pass `replace` or `version`.
-- `readText` and `readBytes` take `{ version: true }` and answer the version beside the contents. Every write answers the version it wrote, and one that names a `version` answers `conflict` when the file is no longer that version.
+- `readText` and `readBytes` take `{ version: true }` and answer the version beside the contents. Every write answers the version it wrote, and one that names a `version` answers `conflict` when the file is no longer that version. A read answers `conflict` too when something writes the file while it is read.
 - Every path is relative to the project folder, with `/`. `files.list` answered absolute ones, and `git` ones from the root of the repository. The `path` of a `file` in a viewer, a slot or a decoration is null outside the project folder, with `absolutePath` beside it.
 - `files.open` takes a `line` and a `column` to go to.
 - `files.find` lists the files a person keeps, by `folder`, `extensions` and `globs`. `files.search` finds text in them.
@@ -120,12 +120,13 @@ This is the shape API 1 is meant to keep. An extension from an earlier preview h
 - `chats.send` answers `{ turn, queued }`, where it answered nothing, and `chat.turnFinished` names its `turn` and how it ended as `end`: `done`, `stopped` or `failed`.
 - `chats.search`, `chats.turnDiff`, `plans.list` and `plans.read` are new with `chats.read`.
 - `chats.stop`, `chats.unqueue`, `chats.configure`, `chats.compact`, `chats.fork` and `chats.summarize` need the new permission `chats.control`. See [Steering a chat](/docs/extensions/chats-and-agents#steering-a-chat).
-- `agents.stream` works in the server part too.
+- `agents.stream` works in the server part too. When something outside your extension kills the CLI, it ends with `failed` as its last piece, where it ended as if the answer was whole.
+- `agents.run` and `agents.stream` answer `timeout` after 3 minutes, and a CLI that ignores a stop is killed after 5 seconds.
 - `routines.create` and `routines.edit` need the new permission `routines.write`. A routine runs only once the person approved it. See [Routines](/docs/extensions/machine#routines).
 
 ### Terminals, browsers, devices, databases and code
 
-- `terminals.open({ command })` runs one command, and `terminal.exited` tells how it ended. See [Terminals](/docs/extensions/machine#terminals).
+- `terminals.open({ command })` runs one command, and `terminal.exited` tells how it ended. Listen for it before you open the terminal, since a short command is over at once. See [Terminals](/docs/extensions/machine#terminals).
 - `terminals.open({ near })` in the client puts the terminal on the canvas of the node beside it, and `agents.start` answers `no-canvas` for a `view` that is no canvas. Each used the canvas in front or a view of its own instead.
 - `terminals.stop` ends what runs in a terminal your extension opened, and `terminals.close` also takes the terminal away. `browser.stop` ends a load.
 - `artifacts.open` in the client shows something in Output.
