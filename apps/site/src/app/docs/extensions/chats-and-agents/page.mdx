@@ -219,7 +219,7 @@ With `chats.control` an extension steers a chat:
 | --- | --- |
 | `stop(chat)` | Ends the turn of a chat your extension started with `agents.start`. Every other chat answers `refused`, also a fork you made. |
 | `unqueue(chat, turn)` | Takes back a message you sent while it still waits. It answers `refused` for a message of anyone else, and for one from before the machine last started. |
-| `configure(chat, { model, effort })` | Sets the model and reasoning effort of the next turns. |
+| `configure(chat, { model, effort })` | Sets the model and reasoning effort of the next turns. A line in the chat tells the person that your extension changed them. |
 | `compact(chat)` | Has the agent sum up its conversation to make room. |
 | `fork(chat, { after })` | Copies the chat up to its last finished turn, or the turn you name. |
 | `summarize(fork)` | Has a fork tell the chat it came from what it did. |

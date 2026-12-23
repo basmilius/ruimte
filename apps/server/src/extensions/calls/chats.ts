@@ -111,7 +111,7 @@ export const chatsCalls: ProjectCallHandlers<'chats'> = {
     },
     'chats.configure': async (context, chat, settings) => {
         await idleState(context, chat.id);
-        context.machine.chats().configure(chat.id, settings);
+        context.machine.chats().configure(chat.id, settings, context.grant.manifest?.name ?? context.extension);
     },
     'chats.compact': async (context, chat) => {
         await idleState(context, chat.id);

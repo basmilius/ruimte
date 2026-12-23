@@ -1,6 +1,7 @@
 import type { ChatCore } from '@adecore/agents/chat';
 import type { AgentLineageStore } from '@adecore/agents/coordination';
-import type { ChatInfo } from '@ruimte/contracts';
+import type { ChatProvider } from '@adecore/agents/providers';
+import type { ChatInfo, ModelSelection } from '@ruimte/contracts';
 import type { AgentHost } from '../agent-calls/host.ts';
 import { selectionForOpening } from '../agent-calls/model.ts';
 import type { AgentForkHost } from '../chat/fork.ts';
@@ -22,6 +23,15 @@ interface ExtensionChatControlDeps {
 
 /* A search of an extension stops by no id, and is no client's to stop. */
 const SEARCHER = 'extension';
+
+/* A model and its effort as the composer names them. */
+function wordsOf(provider: ChatProvider, { model, options }: ModelSelection): string {
+    const known = provider.catalog.list().find(({ slug }) => slug === model);
+    const effort = known?.options.find(({ id }) => id === 'effort');
+    const choice = effort?.type === 'select' ? effort.choices.find(({ id }) => id === options.effort) : undefined;
+
+    return `${known?.name ?? model}${choice === undefined ? '' : `, effort ${choice.label}`}`;
+}
 
 /*
  * What an extension does to a chat beside reading it, on the chats as a person drives them. Which chat it may touch and when is
@@ -80,12 +90,19 @@ export function extensionChatControl({
 
             return true;
         },
-        configure: (chatId, { model, effort }) => {
+        configure: (chatId, { model, effort }, by) => {
             const { provider, selection } = infoOf(chatId);
             const chosen = selectionForOpening(starts.provider(provider), true, model, effort, selection);
 
-            if (chosen !== undefined) {
-                chats.configure({ chatId, selection: chosen });
+            if (chosen === undefined) {
+                return;
+            }
+
+            const next = chats.configure({ chatId, selection: chosen }).selection;
+
+            // The composer only shows what the chat runs on now, and what a model costs is the person's to know about.
+            if (!Bun.deepEquals(next, selection)) {
+                chats.get(chatId)?.addNote('info', `${by} set this chat to ${wordsOf(starts.provider(provider), next)}`);
             }
         },
         compact: (chatId) => chats.compact(chatId),

@@ -82,10 +82,27 @@ describe('what an extension does to a chat of the machine', () => {
             .catalog.list()
             .find(({ slug }) => slug !== before.selection.model)!.slug;
 
-        control().configure('chat-lead', { model });
+        control().configure('chat-lead', { model }, 'Acme Helper');
 
         expect(daemon.chats.get('chat-lead')!.info).toMatchObject({ selection: { model }, runtimeMode: 'supervised' });
-        expect(() => control().configure('chat-lead', { model: 'no-such-model' })).toThrow();
+        expect(() => control().configure('chat-lead', { model: 'no-such-model' }, 'Acme Helper')).toThrow();
+    });
+
+    test('tells the person in the chat which extension changed its model or effort, and nothing when it stayed', async () => {
+        await daemon.chats.create({ chatId: 'chat-lead', provider: 'claude', cwd: folder });
+
+        const session = daemon.chats.get('chat-lead')!;
+        const notes = () => session.thread.list().flatMap((item) => (item.kind === 'note' ? [item.text] : []));
+        const { name, slug, options } = daemon.host.starts
+            .provider('claude')
+            .catalog.list()
+            .find((model) => model.slug !== session.info.selection.model && model.options.some(({ id }) => id === 'effort'))!;
+        const effort = options.flatMap((option) => (option.id === 'effort' && option.type === 'select' ? option.choices : []))[0]!;
+
+        control().configure('chat-lead', { model: slug, effort: effort.id }, 'Acme Helper');
+        control().configure('chat-lead', { model: slug, effort: effort.id }, 'Acme Helper');
+
+        expect(notes()).toEqual([`Acme Helper set this chat to ${name}, effort ${effort.label}`]);
     });
 
     test('forks a chat for the person, under the mode of the original and started by no extension', async () => {

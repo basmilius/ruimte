@@ -67,7 +67,8 @@ export interface ExtensionChatsPort {
     stop(chatId: string): void;
     /* False for a message that no longer waits. */
     unqueue(chatId: string, turnId: string): boolean;
-    configure(chatId: string, settings: { model?: string | undefined; effort?: string | undefined }): void;
+    /* `by` is the name of the extension, which the chat tells the person beside what changed. */
+    configure(chatId: string, settings: { model?: string | undefined; effort?: string | undefined }, by: string): void;
     compact(chatId: string): void;
     fork(chatId: string, options: { turnId: string | null; title?: string | undefined }): Promise<{ nodeId: string }>;
     summarize(chatId: string): Promise<{ turnId: string }>;
