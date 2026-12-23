@@ -25792,6 +25792,22 @@
         }
       }
     },
+    "The extension \"%@\" set this chat to %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "The extension \"%1$@\" set this chat to %2$@"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "De extensie \"%1$@\" koos %2$@ voor deze chat"
+          }
+        }
+      }
+    },
     "The file changed on the machine. Ruimte read it again and kept the answers that still fit." : {
       "localizations" : {
         "nl" : {

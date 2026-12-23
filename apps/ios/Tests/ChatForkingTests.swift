@@ -174,6 +174,13 @@ final class ChatForkingTests: XCTestCase {
         XCTAssertEqual(ChatForking.noteParts("One line").rest, "")
     }
 
+    func testNoteOfAnExtensionThatSetTheChatNamesItAndLeavesOtherNotesAlone() {
+        let note = "The extension \"Ruimte\" set this chat to Claude Opus 5.5, effort High"
+        XCTAssertEqual(ChatForking.noteText(note), note)
+        let older = "Ruimte set this chat to Claude Opus 5.5, effort High"
+        XCTAssertEqual(ChatForking.noteText(older), older)
+    }
+
     @MainActor func testMessageIndexListsPersonMessagesAndWakeTurns() {
         let presentation = ChatPresentation()
         presentation.replace(

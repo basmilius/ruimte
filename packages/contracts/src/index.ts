@@ -192,6 +192,7 @@ export * from './extension.ts';
 export * from './extension-actions.ts';
 export * from './extension-api.ts';
 export * from './extension-canvas.ts';
+export * from './extension-chat-note.ts';
 export * from './extension-client.ts';
 export * from './extension-answers.ts';
 export * from './extension-ui.ts';

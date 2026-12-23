@@ -103,7 +103,7 @@ describe('what an extension does to a chat of the machine', () => {
         control().configure('chat-lead', { model: slug, effort: effort.id }, 'Acme Helper');
         control().configure('chat-lead', { model: slug, effort: effort.id }, 'Acme Helper');
 
-        expect(notes()).toEqual([`Acme Helper set this chat to ${name}, effort ${effort.label}`]);
+        expect(notes()).toEqual([`The extension "Acme Helper" set this chat to ${name}, effort ${effort.label}`]);
     });
 
     test('forks a chat for the person, under the mode of the original and started by no extension', async () => {

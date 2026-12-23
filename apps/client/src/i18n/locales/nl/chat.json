@@ -1,4 +1,5 @@
 {
+    "extensionSetChat": "De extensie \"{{extension}}\" koos {{settings}} voor deze chat",
     "unknownItem": {
         "item": "Werk Ruimte bij om dit te zien.",
         "request": "Beantwoord dit in Ruimte op de machine, of werk Ruimte bij om hier te antwoorden."

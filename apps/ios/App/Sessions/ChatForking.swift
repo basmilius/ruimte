@@ -210,6 +210,13 @@ enum ChatForking {
         )
     }
 
+    /// The line the machine writes when an extension changed the model or effort (`extensionSetChatNote` in the
+    /// contracts), in the language of the app. Any other note, an older one of this kind included, reads as it came.
+    static func noteText(_ text: String) -> String {
+        guard let said = text.wholeMatch(of: /The extension "(.+)" set this chat to (.+)/) else { return text }
+        return String(localized: "The extension \"\(String(said.1))\" set this chat to \(String(said.2))")
+    }
+
     /// A note a child left while it waits on a question or an approval, whose way over leads to answering it; the
     /// prefix is `WAITING_NOTE_PREFIX` in the agent contracts.
     static func waitingNote(_ note: ChatNoteItem) -> Bool { note.id.hasPrefix("waiting-") }

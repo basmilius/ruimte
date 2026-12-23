@@ -1413,7 +1413,9 @@ struct ChatObservedRow: View {
         case .user(let message): message.text
         case .assistant(let reply): reply.text
         case .thinking(let thought): thought.text
-        case .note(let note): note.message?.text ?? (note.said == true ? ChatRuimteSaid.words(note.text) : note.text)
+        case .note(let note):
+            note.message?.text
+                ?? (note.said == true ? ChatRuimteSaid.words(note.text) : ChatForking.noteText(note.text))
         default: ""
         }
     }

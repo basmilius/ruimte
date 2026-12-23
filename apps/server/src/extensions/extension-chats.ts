@@ -1,7 +1,7 @@
 import type { ChatCore } from '@adecore/agents/chat';
 import type { AgentLineageStore } from '@adecore/agents/coordination';
 import type { ChatProvider } from '@adecore/agents/providers';
-import type { ChatInfo, ModelSelection } from '@ruimte/contracts';
+import { extensionSetChatNote, type ChatInfo, type ModelSelection } from '@ruimte/contracts';
 import type { AgentHost } from '../agent-calls/host.ts';
 import { selectionForOpening } from '../agent-calls/model.ts';
 import type { AgentForkHost } from '../chat/fork.ts';
@@ -105,7 +105,7 @@ export function extensionChatControl({
 
             // The composer only shows what the chat runs on now, and what a model costs is the person's to know about.
             if (!Bun.deepEquals(next, selection)) {
-                chats.get(chatId)?.addNote('info', `${by} set this chat to ${wordsOf(starts.provider(provider), next)}`);
+                chats.get(chatId)?.addNote('info', extensionSetChatNote(by, wordsOf(starts.provider(provider), next)));
             }
         },
         compact: (chatId) => chats.compact(chatId),
