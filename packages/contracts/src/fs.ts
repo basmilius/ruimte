@@ -115,8 +115,6 @@ export const FsGrepResultSchema = z.object({
 });
 export type FsGrepResult = z.infer<typeof FsGrepResultSchema>;
 
-// A directory longer than this is one nobody scrolls; the rest is a "more" row in the tree.
-export const FS_LIST_MAX_ENTRIES = 2000;
 // Past three levels a prefill costs more than the expand it saves.
 const FS_LIST_MAX_DEPTH = 3;
 

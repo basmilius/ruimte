@@ -58,8 +58,9 @@ interface TestCallRules<Args extends unknown[], Value> {
 }
 
 type TestCalls = { [Name in Handled]?: TestCallRules<ArgsOf<Name>, ValueOf<Name>> } & {
-    // An action on the machine, which the project of a test answers itself.
+    // Actions on the machine: one the project of a test answers itself, and one it holds to the project folder.
     'chats.inspect': TestCallRules<[chat: Project.NodeRef], Project.ChatState>;
+    'worktrees.diff': TestCallRules<[worktree: Project.WorktreeRef], Project.WorktreeDiff>;
 };
 
 const EMPTY_DRAWING: TestDrawing = { rev: 0, elements: [], changedAt: new Map() };
@@ -518,6 +519,7 @@ const CALLS: TestCalls = {
     'git.commit': { held: (project, _message, options) => heldContents(project, options?.paths ?? [], options) },
     'git.createBranch': { held: (project, _name, options) => heldRepository(project, options) },
     'git.fetch': { held: (project, options) => heldRepository(project, options) },
+    'worktrees.diff': { held: heldRepository },
     'worktrees.create': { held: (project, _branch, options) => heldRepository(project, options) },
     'canvas.nodes': {
         held: (project, options) => assertCanvas(project, options?.view),

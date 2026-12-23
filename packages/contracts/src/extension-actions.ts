@@ -251,7 +251,7 @@ export interface ExtensionChatState {
 
 export interface ExtensionWorktreeInfo {
     branch: string;
-    repository: string | null;
+    repository: string;
     absolutePath: string | null;
     nodes: NodeRef[];
     from: string | null;
@@ -321,8 +321,13 @@ export interface ExtensionLanguageSymbol extends LanguageRange {
 }
 
 export interface ExtensionActionOutputs {
-    'worktree.list': { worktrees: ExtensionWorktreeInfo[] };
-    'worktree.diff': { branch: string; from: string | null; files: { path: string; diff: string; added: number; deleted: number; binary: boolean }[] };
+    'worktree.list': { worktrees: ExtensionWorktreeInfo[]; truncated: boolean };
+    'worktree.diff': {
+        branch: string;
+        from: string | null;
+        files: { path: string; diff: string; added: number; deleted: number; binary: boolean }[];
+        truncated: boolean;
+    };
     'launch.list': { launches: ExtensionLaunchSummary[] };
     'launch.read': { id: string; name: string; text: string | null };
     'launch.start': { id: string; name: string };

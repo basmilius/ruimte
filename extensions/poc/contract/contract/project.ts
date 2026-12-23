@@ -87,7 +87,7 @@ const ARGS: { readonly [Name in ExtensionProjectCall]: ArgsOf<Name> } = {
     'git.createBranch': ['topic', { from: 'main' }],
     'git.fetch': [{ repository: '.' }],
     'worktrees.list': [],
-    'worktrees.diff': [{ branch: 'topic', repository: null }],
+    'worktrees.diff': [{ branch: 'topic', repository: 'packages/lib' }],
     'worktrees.create': ['topic', { base: 'main' }],
     'canvas.nodes': [],
     'canvas.texts': [],
@@ -321,13 +321,17 @@ const ANSWERS: { readonly [Name in ExtensionActionCall]: ValueOf<Name> } = {
         servers: [TYPESCRIPT],
         symbols: [{ name: 'total', kind: 'constant', detail: null, depth: 0, line: 3, column: 7, endLine: 3, endColumn: 12 }]
     },
-    'worktrees.list': [
-        { branch: 'topic', repository: null, absolutePath: '/work/worktrees/topic', nodes: [REF], from: 'main', changed: 1, untracked: 0, ahead: 2 }
-    ],
+    'worktrees.list': {
+        worktrees: [
+            { branch: 'topic', repository: '.', absolutePath: '/work/worktrees/topic', nodes: [REF], from: 'main', changed: 1, untracked: 0, ahead: 2 }
+        ],
+        truncated: false
+    },
     'worktrees.diff': {
         branch: 'topic',
         from: 'main',
-        files: [{ path: 'notes.md', diff: '@@ -1 +1 @@\n-Hi\n+Hello\n', added: 1, deleted: 1, binary: false }]
+        files: [{ path: 'notes.md', diff: '@@ -1 +1 @@\n-Hi\n+Hello\n', added: 1, deleted: 1, binary: false }],
+        truncated: false
     },
     'chats.inspect': {
         id: 'chat-1',
@@ -356,29 +360,38 @@ export const HOLDS = {
         truncated: false
     },
     diff: { path: 'notes.md', diff: '@@ -1 +1 @@\n-Hi\n+Hello\n', added: 1, deleted: 1, binary: false, kind: null },
-    repositories: [
-        { folder: '.', name: 'shop', root: '.', branch: 'main' },
-        { folder: 'packages/lib', name: 'packages/lib', root: 'packages/lib', branch: null }
-    ],
-    log: [
-        {
-            hash: 'abc1234',
-            shortHash: 'abc',
-            subject: 'Say hello',
-            body: 'To everyone.',
-            author: 'Ada',
-            at: 1000,
-            refs: [
-                { name: 'main', kind: 'local' },
-                { name: 'v1.0.0', kind: 'tag' }
-            ]
-        }
-    ],
-    tags: [{ name: 'v1.0.0', commit: 'abc1234', message: 'The first', at: 1000 }],
-    refs: [
-        { name: 'main', kind: 'local', current: true, default: true, commit: 'abc1234', at: 1000, inWorktree: false },
-        { name: 'topic', kind: 'local', current: false, default: false, commit: 'def5678', at: 2000, inWorktree: true }
-    ],
+    repositories: {
+        repositories: [
+            { folder: '.', name: 'shop', root: '.', branch: 'main' },
+            { folder: 'packages/lib', name: 'packages/lib', root: 'packages/lib', branch: null }
+        ],
+        truncated: false
+    },
+    log: {
+        commits: [
+            {
+                hash: 'abc1234',
+                shortHash: 'abc',
+                subject: 'Say hello',
+                body: 'To everyone.',
+                author: 'Ada',
+                at: 1000,
+                refs: [
+                    { name: 'main', kind: 'local' },
+                    { name: 'v1.0.0', kind: 'tag' }
+                ]
+            }
+        ],
+        truncated: true
+    },
+    tags: { tags: [{ name: 'v1.0.0', commit: 'abc1234', message: 'The first', at: 1000 }], truncated: false },
+    refs: {
+        refs: [
+            { name: 'main', kind: 'local', current: true, default: true, commit: 'abc1234', at: 1000, inWorktree: false },
+            { name: 'topic', kind: 'local', current: false, default: false, commit: 'def5678', at: 2000, inWorktree: true }
+        ],
+        truncated: false
+    },
     blob: { commit: 'abc1234', path: 'notes.md', text: 'Hi\n', symlink: false },
     compare: {
         from: 'abc1234',
@@ -394,7 +407,7 @@ export const HOLDS = {
     },
     commit: { hash: 'def5678' },
     branch: { commit: 'abc1234' },
-    worktree: { branch: 'topic', absolutePath: '/work/worktrees/topic', created: true },
+    worktree: { branch: 'topic', repository: '.', absolutePath: '/work/worktrees/topic', created: true },
     connections: [{ id: 'main', name: 'Main' }],
     rows: { columns: ['one'], rows: [[1]], hasMore: false },
     found: {
@@ -750,10 +763,13 @@ export function projectContract(open: OpenProjectWorld): void {
 
             expect(await api.files.list('notes')).toEqual({
                 ok: true,
-                value: [
-                    { path: 'notes/sub', name: 'sub', kind: 'directory' },
-                    { path: 'notes/today.md', name: 'today.md', kind: 'file' }
-                ]
+                value: {
+                    entries: [
+                        { path: 'notes/sub', name: 'sub', kind: 'directory' },
+                        { path: 'notes/today.md', name: 'today.md', kind: 'file' }
+                    ],
+                    truncated: false
+                }
             });
             expect(await api.files.find({ extensions: ['md'] })).toEqual({
                 ok: true,

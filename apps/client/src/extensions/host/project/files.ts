@@ -198,9 +198,12 @@ export function filesCalls({ id, name, assertLive, checkOnMachine, readOnMachine
                 await checkOnMachine(link, folder);
             }
 
-            const { entries } = await link.request('fs.list', list);
+            const { entries, truncated } = await link.request('fs.list', list);
 
-            return entries.map((entry) => ({ path: relativeTo(list.within, entry.path), name: entry.name, kind: entry.kind }));
+            return {
+                entries: entries.map((entry) => ({ path: relativeTo(list.within, entry.path), name: entry.name, kind: entry.kind })),
+                truncated: truncated === true
+            };
         }
     };
 }

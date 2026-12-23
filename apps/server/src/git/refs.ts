@@ -153,6 +153,13 @@ function parseStashes(output: string): GitStash[] {
  * twice and the menu says so before the checkout does.
  */
 export async function listRefs(cwd: string): Promise<GitRefsResult> {
+    const { truncated: _truncated, ...listed } = await readRefs(cwd);
+
+    return listed;
+}
+
+/* `listRefs` with whether the cap left branches out, which the reply of `git.refs` does not say. */
+export async function readRefs(cwd: string): Promise<GitRefsResult & { truncated: boolean }> {
     const top = await toplevel(cwd);
     const [locals, remotes, worktrees, stashes, base] = await Promise.all([
         git(['for-each-ref', '--sort=-committerdate', `--format=${REF_FORMAT}`, 'refs/heads'], top),
@@ -166,7 +173,8 @@ export async function listRefs(cwd: string): Promise<GitRefsResult> {
     return {
         refs: refs.slice(0, MAX_REFS),
         current: refs.find((ref) => ref.current)?.name ?? null,
-        stashes: parseStashes(stashes ?? '')
+        stashes: parseStashes(stashes ?? ''),
+        truncated: refs.length > MAX_REFS
     };
 }
 
@@ -179,13 +187,16 @@ export interface GitTagRow {
 }
 
 /* The tags that name a commit, the newest first by the date of the tag, or of its commit for one without a date of its own. */
-export async function listTags(top: string, limit: number): Promise<GitTagRow[]> {
+export async function listTags(top: string, limit: number): Promise<{ tags: GitTagRow[]; truncated: boolean }> {
     // `*` reads what an annotated tag points at, and is empty for a tag that is a name alone.
     const format = ['%(refname)', '%(objecttype)', '%(objectname)', '%(*objecttype)', '%(*objectname)', '%(creatordate:unix)', '%(contents)'].join(FIELD);
-    const output = await git(['for-each-ref', '--sort=-creatordate', `--count=${limit}`, `--format=${format}%00`, 'refs/tags'], top);
-
-    return (output ?? '').split('\0').flatMap((record): GitTagRow[] => {
-        const [name = '', type = '', object = '', targetType = '', target = '', at = '', ...message] = record.replace(/^\n/, '').split(FIELD);
+    const output = await git(['for-each-ref', '--sort=-creatordate', `--count=${limit + 1}`, `--format=${format}%00`, 'refs/tags'], top);
+    const records = (output ?? '')
+        .split('\0')
+        .map((record) => record.replace(/^\n/, ''))
+        .filter(Boolean);
+    const tags = records.slice(0, limit).flatMap((record): GitTagRow[] => {
+        const [name = '', type = '', object = '', targetType = '', target = '', at = '', ...message] = record.split(FIELD);
         const annotated = type === 'tag';
 
         return name === '' || (annotated ? targetType : type) !== 'commit'
@@ -199,6 +210,8 @@ export async function listTags(top: string, limit: number): Promise<GitTagRow[]>
                   }
               ];
     });
+
+    return { tags, truncated: records.length > limit };
 }
 
 /* The commit a ref names and its subject, to show a person where a new branch would start. */

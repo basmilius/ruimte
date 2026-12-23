@@ -1012,25 +1012,16 @@ export function clientApi(host: TestHost) {
             // Of the project it draws in, which a setter still writes to after the person went elsewhere.
             const projectId = host.project?.id ?? '';
             const read = (): Value => {
-                const values = host.valuesIn(scope, projectId);
+                const value = host.drawnValue(scope, projectId, key);
 
-                return (Object.hasOwn(values, key) ? values[key] : initial) as Value;
+                return (value === undefined ? initial : value) as Value;
             };
 
             return [
                 read(),
                 (next) => {
-                    try {
-                        // Undefined crosses as no value at all, so the key reads its initial value again.
-                        host.keep(scope, projectId, key, typeof next === 'function' ? (next as (last: Value) => Value)(read()) : next);
-                    } catch (e) {
-                        if (!(e instanceof Refused)) {
-                            throw e;
-                        }
-
-                        host.logs.push(`useStorage: storage ${key}: ${e.message}`);
-                        host.notifications.push({ text: `${host.name} could not save its data`, detail: `storage ${key}: ${e.message}`, tone: 'error' });
-                    }
+                    // Undefined crosses as no value at all, so the key reads its initial value again.
+                    host.writeShown({ scope, projectId, key, value: typeof next === 'function' ? (next as (last: Value) => Value)(read()) : next });
                 }
             ];
         },

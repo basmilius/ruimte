@@ -29,10 +29,11 @@ export function pendingRequestsOf(items: readonly FromMachine<ChatItem>[]) {
     };
 }
 
-export function worktreeDiffOutput(branch: string, worktree: Pick<Worktree, 'from'>, diff: Pick<GitDiffResult, 'files'>) {
+export function worktreeDiffOutput(branch: string, worktree: Pick<Worktree, 'from'>, diff: Pick<GitDiffResult, 'files' | 'truncated'>) {
     return {
         branch,
         from: worktree.from?.branch ?? null,
+        truncated: diff.truncated === true,
         files: (diff.files ?? []).map((file) => ({
             path: file.path,
             added: file.added,

@@ -111,7 +111,7 @@ const api = defineServer({
      */
     async survey(folder: string, pins: Record<string, string | null>): Promise<Survey> {
         const { git } = inProject(caller());
-        const repositories = unwrap(await git.repositories()).map(describe);
+        const repositories = unwrap(await git.repositories()).repositories.map(describe);
         const repository = repositories.find((each) => each.folder === folder) ?? repositories[0] ?? null;
 
         if (repository === null) {
@@ -121,16 +121,13 @@ const api = defineServer({
         const options = { repository: repository.folder, limit: MOST_COMMITS };
         const [logged, tagged, branched] = await Promise.all([git.log(options), git.tags(options), git.refs(options)]);
         const log = unwrap(logged);
-        const reached = versionNames(log.flatMap((commit) => commit.refs.map((ref) => ref.name)));
-        const versions = versionNames([...unwrap(tagged), ...unwrap(branched)].map((ref) => ref.name));
+        const reached = versionNames(log.commits.flatMap((commit) => commit.refs.map((ref) => ref.name)));
+        const versions = versionNames([...unwrap(tagged).tags, ...unwrap(branched).refs].map((ref) => ref.name));
         const from = Object.hasOwn(pins, repository.folder) ? (pins[repository.folder] ?? null) : (reached[0] ?? versions[0] ?? null);
-        const head = log[0]?.hash;
+        const head = log.commits[0]?.hash;
 
         // `log` cannot start at a commit, and cutting it off at a tag is wrong once a branch was merged.
-        const side =
-            from === null || head === undefined
-                ? { commits: log, truncated: log.length === MOST_COMMITS }
-                : unwrap(await git.compare(from, head, options)).onlyInTo;
+        const side = from === null || head === undefined ? log : unwrap(await git.compare(from, head, options)).onlyInTo;
 
         return {
             repositories,

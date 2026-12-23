@@ -61,6 +61,14 @@ function wordsIn(folder: string, language: string): ExtensionWords {
     return wordsOver(read('en'), read(language));
 }
 
+/* A key a component wrote with `useStorage`. */
+interface StorageWrite {
+    scope: PublicClient.StorageScope;
+    projectId: string;
+    key: string;
+    value: unknown;
+}
+
 export class TestHost extends TestProject {
     readonly folder: string;
     readonly answers: Answers;
@@ -101,6 +109,8 @@ export class TestHost extends TestProject {
 
     // What a write of storage fails with while a test has it fail.
     storageFailure: Error | null = null;
+    // The writes of `useStorage` a slow machine did not take yet, in order; null while it takes each at once.
+    private untaken: StorageWrite[] | null = null;
     activeViewId: string | null;
     selection: string[];
     // The editors a person has open, the one they were in last at the end.
@@ -194,6 +204,63 @@ export class TestHost extends TestProject {
         }
 
         this.changed();
+    }
+
+    /* What a component draws of a key: the last it wrote, also where the machine did not take that yet. */
+    drawnValue(scope: PublicClient.StorageScope, projectId: string, key: string): unknown {
+        const last = this.untaken?.findLast((write) => write.scope === scope && write.projectId === projectId && write.key === key);
+
+        if (last !== undefined) {
+            return last.value;
+        }
+
+        const values = this.valuesIn(scope, projectId);
+
+        return Object.hasOwn(values, key) ? values[key] : undefined;
+    }
+
+    /* A write of `useStorage`, which draws at once and says what the machine refused. */
+    writeShown(write: StorageWrite): void {
+        if (this.untaken !== null && write.scope !== 'computer') {
+            this.untaken.push(write);
+            this.changed();
+
+            return;
+        }
+
+        const { scope, projectId, key, value } = write;
+
+        try {
+            this.keep(scope, projectId, key, value);
+        } catch (e) {
+            if (!(e instanceof Refused)) {
+                throw e;
+            }
+
+            this.logs.push(`useStorage: storage ${key}: ${e.message}`);
+            this.notifications.push({ text: `${this.name} could not save its data`, detail: `storage ${key}: ${e.message}`, tone: 'error' });
+        }
+    }
+
+    /* The machine takes no write of `useStorage` until the function this answers is called. */
+    holdStorage(): () => void {
+        const held: StorageWrite[] = [];
+
+        this.untaken = held;
+
+        return () => {
+            if (this.untaken !== held) {
+                return;
+            }
+
+            this.untaken = null;
+
+            for (const write of held) {
+                this.writeShown(write);
+            }
+
+            this.changed();
+        };
     }
 
     /* The person going to another project, or to the start screen with null. */

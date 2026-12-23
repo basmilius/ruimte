@@ -140,7 +140,7 @@ function memoryFiles(folder: string): { port: ExtensionFilesPort; write(path: st
             createFolder: async (_projectId, path) => files.createFolder(placed(path)),
             rename: async (_projectId, path, to) => files.rename(placed(path), placed(to)),
             remove: async (_projectId, path) => files.remove(placed(path)),
-            list: async (_projectId, listed) => files.list(placed(listed)),
+            list: async (_projectId, listed) => ({ entries: files.list(placed(listed)), truncated: false }),
             watch: async (extensionId, watch, _projectId, path, changed) => void watches.set(`${extensionId}:${watch}`, { path: readable(path), changed }),
             unwatch: (extensionId, watch) => void watches.delete(`${extensionId}:${watch}`),
             unwatchAll: (extensionId) => {
@@ -207,7 +207,7 @@ function repositoryOf(changed: (call: string, what: unknown) => void): Extension
 
             write(repository, 'worktrees.create', branch);
 
-            return { worktree: { branch, path } as Worktree, created };
+            return { worktree: { branch, path } as Worktree, repository, created };
         }
     };
 }

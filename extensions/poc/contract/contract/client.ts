@@ -161,6 +161,11 @@ export interface ClientWorld {
     fromOtherWindow(write: { storage: string; value: Client.Json } | { setting: string; value: boolean | string }): Promise<void>;
     /* `server/` writing a key of the machine's storage, or deleting it without a value. */
     fromServer(write: { storage: string; value?: Client.Json }): Promise<void>;
+    /*
+     * The machine takes no write from here until the function this answers is called. Then it takes each in order and, as it
+     * does, tells of it before it answers.
+     */
+    holdStorage(): () => Promise<void>;
     fileChanged(path: string): Promise<void>;
     /* Where each chat `agents.start` started went, in order. */
     started(): ('canvas' | 'view')[];
@@ -422,6 +427,35 @@ export function clientContract(open: OpenClientWorld): void {
             const second = await world.render(Counts);
 
             await second.until(() => second.text() === 'computer 0project 1machine 0');
+        });
+
+        test('draws what the person typed last while the machine still tells of what they typed before', async () => {
+            const world = await open({});
+            const { api, createElement: h } = world;
+            const drawn: string[] = [];
+            const Field = () => {
+                const [text, setText] = api.useStorage('text', 'a', 'machine');
+
+                drawn.push(text);
+
+                return h('button', { type: 'button', onClick: () => setText(`${text}b`) }, text);
+            };
+            const screen = await world.render(Field);
+            const release = world.holdStorage();
+
+            await screen.click('a');
+            await screen.click('ab');
+
+            expect(screen.text()).toBe('abb');
+            expect(await api.storage.machine.get('text')).toStrictEqual({ ok: true, value: undefined });
+
+            drawn.length = 0;
+            await release();
+            await screen.click('abb');
+
+            expect(screen.text()).toBe('abbb');
+            expect(drawn).not.toContain('ab');
+            expect(await api.storage.machine.get('text')).toStrictEqual({ ok: true, value: 'abbb' });
         });
 
         test('makes the next value from the last with a function, however often it is called before the next draw', async () => {

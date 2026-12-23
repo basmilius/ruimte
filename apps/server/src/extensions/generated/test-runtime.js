@@ -249,7 +249,7 @@ function published(files) {
 var inFile = (path) => ({ path });
 var atPlace = (path, at) => ({ path, at });
 var CALL_ACTIONS = {
-  "worktrees.list": { action: "worktree.list", input: () => ({}), answer: "worktrees" },
+  "worktrees.list": { action: "worktree.list", input: () => ({}) },
   "worktrees.diff": { action: "worktree.diff", input: (worktree) => worktree },
   "chats.inspect": { action: "chat.inspect", input: (chat) => ({ chat }) },
   "launches.list": { action: "launch.list", input: () => ({}), answer: "launches" },
@@ -492,6 +492,7 @@ function chatCommandProblem(text) {
   const command = /^\s*(\/[^\s/]+)(?:\s|$)/.exec(text)?.[1];
   return command === undefined ? null : `${command} is a command of the chat, which only the person runs. Use chats.compact, or start with plain text`;
 }
+var FS_LIST_MAX_ENTRIES = 2000;
 var EXTENSION_FIND_DEFAULT_LIMIT = 1000;
 var EXTENSION_FIND_MAX_LIMIT = 5000;
 var EXTENSION_SEARCH_MAX_LIMIT = 200;
@@ -13761,7 +13762,8 @@ class TestProject {
         names.set(name, deeper.length === 0 ? "file" : "directory");
       }
     }
-    return [...names].sort(([left, leftKind], [right, rightKind]) => leftKind === rightKind ? left.localeCompare(right) : leftKind === "directory" ? -1 : 1).map(([name, kind]) => ({ path: `${under}${name}`, name, kind }));
+    const entries = [...names].sort(([left, leftKind], [right, rightKind]) => leftKind === rightKind ? left.localeCompare(right) : leftKind === "directory" ? -1 : 1).map(([name, kind]) => ({ path: `${under}${name}`, name, kind }));
+    return { entries: entries.slice(0, FS_LIST_MAX_ENTRIES), truncated: entries.length > FS_LIST_MAX_ENTRIES };
   }
   findFiles({ folder = ".", globs, extensions, limit = EXTENSION_FIND_DEFAULT_LIMIT }) {
     const matched = Object.keys(this.files ?? {}).filter(findsFile({ folder: this.keyOf(folder), globs, extensions })).sort();
@@ -14353,6 +14355,7 @@ var CALLS = {
   "git.commit": { held: (project, _message, options) => heldContents(project, options?.paths ?? [], options) },
   "git.createBranch": { held: (project, _name, options) => heldRepository(project, options) },
   "git.fetch": { held: (project, options) => heldRepository(project, options) },
+  "worktrees.diff": { held: heldRepository },
   "worktrees.create": { held: (project, _branch, options) => heldRepository(project, options) },
   "canvas.nodes": {
     held: (project, options) => assertCanvas(project, options?.view),
@@ -16500,21 +16503,13 @@ function clientApi(host) {
       useHost(host);
       const projectId = host.project?.id ?? "";
       const read = () => {
-        const values = host.valuesIn(scope, projectId);
-        return Object.hasOwn(values, key) ? values[key] : initial;
+        const value = host.drawnValue(scope, projectId, key);
+        return value === undefined ? initial : value;
       };
       return [
         read(),
         (next) => {
-          try {
-            host.keep(scope, projectId, key, typeof next === "function" ? next(read()) : next);
-          } catch (e) {
-            if (!(e instanceof Refused)) {
-              throw e;
-            }
-            host.logs.push(`useStorage: storage ${key}: ${e.message}`);
-            host.notifications.push({ text: `${host.name} could not save its data`, detail: `storage ${key}: ${e.message}`, tone: "error" });
-          }
+          host.writeShown({ scope, projectId, key, value: typeof next === "function" ? next(read()) : next });
         }
       ];
     },
@@ -16957,6 +16952,7 @@ class TestHost extends TestProject {
   disposers = [];
   runs = [];
   storageFailure = null;
+  untaken = null;
   activeViewId;
   selection;
   openEditors = [];
@@ -17025,6 +17021,45 @@ class TestHost extends TestProject {
       this.toServer(key);
     }
     this.changed();
+  }
+  drawnValue(scope, projectId, key) {
+    const last = this.untaken?.findLast((write) => write.scope === scope && write.projectId === projectId && write.key === key);
+    if (last !== undefined) {
+      return last.value;
+    }
+    const values = this.valuesIn(scope, projectId);
+    return Object.hasOwn(values, key) ? values[key] : undefined;
+  }
+  writeShown(write) {
+    if (this.untaken !== null && write.scope !== "computer") {
+      this.untaken.push(write);
+      this.changed();
+      return;
+    }
+    const { scope, projectId, key, value } = write;
+    try {
+      this.keep(scope, projectId, key, value);
+    } catch (e) {
+      if (!(e instanceof Refused)) {
+        throw e;
+      }
+      this.logs.push(`useStorage: storage ${key}: ${e.message}`);
+      this.notifications.push({ text: `${this.name} could not save its data`, detail: `storage ${key}: ${e.message}`, tone: "error" });
+    }
+  }
+  holdStorage() {
+    const held = [];
+    this.untaken = held;
+    return () => {
+      if (this.untaken !== held) {
+        return;
+      }
+      this.untaken = null;
+      for (const write of held) {
+        this.writeShown(write);
+      }
+      this.changed();
+    };
   }
   openProject(given) {
     const before = this.project;
@@ -17719,6 +17754,7 @@ function publicHost(host, api) {
     setStorage(scope, key, value) {
       host.keep(scope, host.project?.id ?? "", key, value);
     },
+    holdStorage: () => host.holdStorage(),
     failStorage(error) {
       host.storageFailure = error;
     },

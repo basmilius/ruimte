@@ -10,6 +10,7 @@ import {
     EXTENSION_SEARCH_MAX_LIMIT,
     extensionCallPermission,
     extensionProjectPath,
+    FS_LIST_MAX_ENTRIES,
     missingPermissionMessage
 } from '@ruimte/contracts/extension-client';
 import { extensionValueFromJson, extensionValueToJson } from '@ruimte/contracts/extension-project-calls';
@@ -703,7 +704,7 @@ export abstract class TestProject {
         return { matches: matches.slice(0, limit), truncated: matches.length > limit };
     }
 
-    listFolder(path: string): PublicClient.FileEntry[] {
+    listFolder(path: string): PublicClient.ListedFiles {
         const key = this.keyOf(path);
         const under = key === '' ? '' : `${key}/`;
         const names = new Map<string, PublicClient.FileEntry['kind']>();
@@ -722,9 +723,11 @@ export abstract class TestProject {
             }
         }
 
-        return [...names]
+        const entries = [...names]
             .sort(([left, leftKind], [right, rightKind]) => (leftKind === rightKind ? left.localeCompare(right) : leftKind === 'directory' ? -1 : 1))
             .map(([name, kind]) => ({ path: `${under}${name}`, name, kind }));
+
+        return { entries: entries.slice(0, FS_LIST_MAX_ENTRIES), truncated: entries.length > FS_LIST_MAX_ENTRIES };
     }
 
     findFiles({ folder = '.', globs, extensions, limit = EXTENSION_FIND_DEFAULT_LIMIT }: PublicClient.FindFiles): PublicClient.FoundFiles {

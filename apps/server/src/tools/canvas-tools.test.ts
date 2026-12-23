@@ -240,7 +240,10 @@ describe('worktree', () => {
         const listing: AgentHost = {
             ...fx.host(),
             worktrees: {
-                list: async () => [{ path: lexer, branch: 'lexer', repo: 'project', main: fx.root }],
+                list: async () => ({
+                    worktrees: [{ path: lexer, branch: 'lexer', repo: 'project', checkout: fx.root, main: fx.root }],
+                    truncated: false
+                }),
                 diff: () => Promise.reject(new Error('no diffs here')),
                 predict: () => Promise.reject(new Error('no merges here')),
                 setOf: async () => null,

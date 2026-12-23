@@ -12,8 +12,14 @@ interface Entry {
     // What the machine last said it holds, which a write it refused goes back to; null until it said anything.
     confirmed: { value: unknown } | null;
     readers: number;
-    // Goes up with each write, so an answer to a read asked before it does not put the old value back.
-    writes: number;
+    // Goes up with each write from here and each change heard, so an answer to a read asked before does not put the old value back.
+    changes: number;
+    // How many changes the machine told of.
+    heard: number;
+    // The writes from here the machine did not answer yet.
+    open: number;
+    // Whether the machine told of a change or refused a write while one was open, so what shows may not be what it holds.
+    unsure: boolean;
     listeners: Set<() => void>;
     read: () => void;
     stop: () => void;
@@ -61,18 +67,21 @@ function subscribe(link: StorageLink, full: string, id: string, key: string, rep
             loaded: false,
             confirmed: null,
             readers: 0,
-            writes: 0,
+            changes: 0,
+            heard: 0,
+            open: 0,
+            unsure: false,
             listeners: new Set(),
             read,
             stop: () => undefined
         };
 
         function read(): void {
-            const writes = created.writes;
+            const { changes } = created;
 
             void extensionRequest(link, 'extension.storageGet', { id, key }).then(
                 ({ value }) => {
-                    if (entries.get(full) === created && created.writes === writes) {
+                    if (entries.get(full) === created && created.changes === changes) {
                         said(created, value);
                     }
                 },
@@ -92,8 +101,16 @@ function subscribe(link: StorageLink, full: string, id: string, key: string, rep
         });
         const stopChanges = link.on('extension.storageChanged', (change) => {
             if (change.id === id && change.key === key && entries.get(full) === created) {
-                created.writes += 1;
-                said(created, change.value);
+                created.changes += 1;
+                created.heard += 1;
+
+                // It may be an earlier write from here coming back, which would undo what the person typed since.
+                if (created.open > 0) {
+                    created.confirmed = { value: change.value };
+                    created.unsure = true;
+                } else {
+                    said(created, change.value);
+                }
             }
         });
 
@@ -131,12 +148,34 @@ interface Place {
     report: (text: string) => void;
 }
 
-/* Shows at once wherever the key is drawn; one the machine refuses goes back to what the machine holds. */
+/* No write is open any more: shows what the machine holds, and asks for it where it never said. */
+function settled(entry: Entry): void {
+    entry.unsure = false;
+
+    if (entry.confirmed !== null) {
+        said(entry, entry.confirmed.value);
+
+        return;
+    }
+
+    entry.value = undefined;
+    entry.loaded = false;
+    changed(entry);
+    // Its answer was passed over for the write that is now taken back.
+    entry.read();
+}
+
+/*
+ * Shows at once wherever the key is drawn, and stays while a write is open. Once the machine answered them all, the key shows
+ * what the machine holds: another client may have written meanwhile, or it refused one.
+ */
 async function write({ link, full, id, key, report }: Place, next: unknown): Promise<void> {
     const entry = entries.get(full);
-    const writes = entry === undefined ? 0 : ++entry.writes;
+    const heard = entry?.heard;
 
     if (entry !== undefined) {
+        entry.changes += 1;
+        entry.open += 1;
         entry.value = next;
         entry.loaded = true;
         changed(entry);
@@ -145,22 +184,24 @@ async function write({ link, full, id, key, report }: Place, next: unknown): Pro
     try {
         await extensionRequest(link, 'extension.storageSet', { id, key, value: next });
 
-        if (entry !== undefined) {
+        // What the machine told of since is at least as new as this write.
+        if (entry !== undefined && entry.heard === heard) {
             entry.confirmed = { value: next };
         }
     } catch (e) {
-        if (entry !== undefined && entries.get(full) === entry && entry.writes === writes) {
-            entry.value = entry.confirmed?.value;
-            entry.loaded = entry.confirmed !== null;
-            changed(entry);
-
-            // Its answer was passed over for the write that is now taken back.
-            if (!entry.loaded) {
-                entry.read();
-            }
+        if (entry !== undefined) {
+            entry.unsure = true;
         }
 
         report(`storage ${key}: ${messageOf(e)}`);
+    }
+
+    if (entry !== undefined) {
+        entry.open -= 1;
+
+        if (entry.open === 0 && entry.unsure && entries.get(full) === entry) {
+            settled(entry);
+        }
     }
 }
 

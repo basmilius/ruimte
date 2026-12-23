@@ -334,21 +334,23 @@ const MACHINE_ACTIONS: { [Name in Exclude<ExtensionActionName, 'artifact.publish
     }),
     'worktree.list': entry('worktree.list', {
         input: () => ({}),
-        output: ({ worktrees }) => ({
-            worktrees: worktrees.map(({ repo, nodes, path, ...worktree }) => ({
+        output: ({ worktrees, truncated = false }) => ({
+            worktrees: worktrees.map(({ repo = '.', nodes, path, ...worktree }) => ({
                 ...worktree,
                 absolutePath: path,
-                repository: repo ?? null,
+                repository: repo,
                 nodes: nodes.map((id) => ({ id }))
-            }))
+            })),
+            truncated
         })
     }),
     'worktree.diff': entry('worktree.diff', {
         input: ({ branch, repository }) => ({ branch, repo: repository ?? null }),
-        output: ({ branch, from, files }) => ({
+        output: ({ branch, from, files, truncated = false }) => ({
             branch,
             from,
-            files: files.map(({ omitted, ...file }) => heldDiff({ ...file, binary: omitted === 'binary' }))
+            files: files.map(({ omitted, ...file }) => heldDiff({ ...file, binary: omitted === 'binary' })),
+            truncated
         })
     })
 };

@@ -289,6 +289,12 @@ export interface WriteBytesOptions extends WriteOptions {
     replace?: boolean;
 }
 
+export interface ListedFiles {
+    entries: FileEntry[];
+    /** The folder holds more than `entries`. */
+    truncated: boolean;
+}
+
 /** Which files `files.find` and `files.search` look at: all of them without any of these. */
 export interface PickFiles {
     /** The folder of the project to look under; the project folder by default. */
@@ -364,8 +370,8 @@ export interface ProjectFiles {
      * the rest wait their turn, so a batch may start them all together.
      */
     writeBytes(path: string, bytes: Uint8Array, options?: WriteBytesOptions): Promise<Result<string>>;
-    /** What is in one folder, folders first and then by name, without what git ignores. `.` is the project folder. */
-    list(folder: string): Promise<Result<FileEntry[]>>;
+    /** What is in one folder, folders first and then by name, without what git ignores. `.` is the project folder. 2000 entries at most. */
+    list(folder: string): Promise<Result<ListedFiles>>;
     /** The files of the project a person keeps: what git does not ignore, or outside a repository what a walk finds. */
     find(options?: FindFiles): Promise<Result<FoundFiles>>;
     /** Needs `files.read`. The lines that hold `text`, in the files `find` lists. Case does not count unless `caseSensitive` says so. */
@@ -429,6 +435,12 @@ export interface GitRepository {
     branch: string | null;
 }
 
+export interface GitRepositories {
+    repositories: GitRepository[];
+    /** The project holds more than `repositories`. */
+    truncated: boolean;
+}
+
 export interface GitFileDiff {
     path: string;
     /** The unified diff, empty for a binary file, one too large and one whose contents `files` does not reach. */
@@ -467,6 +479,12 @@ export interface GitTag {
     at: number;
 }
 
+export interface GitTags {
+    tags: GitTag[];
+    /** The repository has more than `tags`. */
+    truncated: boolean;
+}
+
 export interface GitRef {
     /** Such as `main`, or `origin/main` for a branch of a remote. */
     name: string;
@@ -483,6 +501,12 @@ export interface GitRef {
     inWorktree: boolean;
 }
 
+export interface GitRefs {
+    refs: GitRef[];
+    /** The repository has more branches than `refs`. */
+    truncated: boolean;
+}
+
 export interface GitBlob {
     /** The commit it was read from, in full. */
     commit: string;
@@ -492,8 +516,8 @@ export interface GitBlob {
     symlink: boolean;
 }
 
-/** The commits only one side of a comparison has, the newest first. */
-export interface GitSide {
+/** Commits, the newest first. */
+export interface GitLog {
     commits: GitCommit[];
     /** There are more than `limit`. */
     truncated: boolean;
@@ -508,8 +532,9 @@ export interface GitComparison {
     files: GitFileDiff[];
     /** More files differ than `files` holds. */
     truncated: boolean;
-    onlyInFrom: GitSide;
-    onlyInTo: GitSide;
+    /** The commits only one of the two has. */
+    onlyInFrom: GitLog;
+    onlyInTo: GitLog;
 }
 
 /**
@@ -531,7 +556,7 @@ export interface ProjectGit {
      * The repositories of the project, as the Git panel lists them: the one the project folder is in first, then its submodules and
      * those one folder down. 24 at most, and none in a project without git.
      */
-    repositories(): Promise<Result<GitRepository[]>>;
+    repositories(): Promise<Result<GitRepositories>>;
     /**
      * What changed in one file of the working tree, or in the index with `staged`. A new file git does not ignore reads as all
      * added; one it ignores, or one of a repository inside this one, answers `refused`.
@@ -541,11 +566,11 @@ export interface ProjectGit {
      * The commits of the checkout, the newest first. `path` keeps those that changed one file, or something under one folder, by the
      * name it has now. `limit` is 30 by default and 1000 at most.
      */
-    log(options?: { repository?: string; path?: string; limit?: number }): Promise<Result<GitCommit[]>>;
+    log(options?: { repository?: string; path?: string; limit?: number }): Promise<Result<GitLog>>;
     /** The branches, the newest first: the local ones, then those of remotes as they were last fetched. 200 at most. */
-    refs(options?: { repository?: string }): Promise<Result<GitRef[]>>;
+    refs(options?: { repository?: string }): Promise<Result<GitRefs>>;
     /** The tags, the newest first, as they were last fetched. 200 at most. */
-    tags(options?: { repository?: string }): Promise<Result<GitTag[]>>;
+    tags(options?: { repository?: string }): Promise<Result<GitTags>>;
     /**
      * A text file as a commit holds it, whatever is on disk now. `at` is a branch, a tag or a commit, `HEAD` by default. A path the
      * commit does not have answers `not-found`, a file over 512 KiB `limit`, and a folder, a submodule or a file that is no text
@@ -582,16 +607,16 @@ export interface ProjectGit {
     fetch(options?: { repository?: string; signal?: AbortSignal }): Promise<Result<void>>;
 }
 
-/** A worktree by its branch. */
+/** A worktree by its branch. What `worktrees.list` and `worktrees.create` answer is one too. */
 export interface WorktreeRef {
     branch: string;
-    /** As `worktrees.list` names it. Only where the project has several repositories. */
-    repository?: string | null;
+    /** A folder in the project that names the repository, as in `git`. Without it every repository of the project is looked in. */
+    repository?: string;
 }
 
 export interface WorktreeInfo extends WorktreeRef {
-    /** The name of its repository in the Git panel, or null when the project has one. */
-    repository: string | null;
+    /** The `folder` of its repository in `git.repositories`, `.` for the one the project folder is in. */
+    repository: string;
     /** Its folder on the machine, mostly outside the project folder, where `files` does not reach; null when the folder is gone. */
     absolutePath: string | null;
     /** The chats and terminals that work in it. */
@@ -604,11 +629,28 @@ export interface WorktreeInfo extends WorktreeRef {
     ahead: number;
 }
 
+export interface ListedWorktrees {
+    worktrees: WorktreeInfo[];
+    /** The project holds more repositories than Ruimte looks in, 24, so worktrees of the others are missing. */
+    truncated: boolean;
+}
+
+export interface MadeWorktree extends WorktreeRef {
+    /** The `folder` of its repository in `git.repositories`. */
+    repository: string;
+    /** Its folder on the machine, mostly outside the project folder, where `files` does not reach. */
+    absolutePath: string;
+    /** False for a branch that had a worktree already. */
+    created: boolean;
+}
+
 export interface WorktreeDiff {
     branch: string;
     from: string | null;
     /** Each with the path the same file has in the project. */
     files: Omit<GitFileDiff, 'kind'>[];
+    /** More files changed than `files` holds. */
+    truncated: boolean;
 }
 
 /**
@@ -616,15 +658,18 @@ export interface WorktreeDiff {
  * `worktrees.write`. Merging and removing one is for the person.
  */
 export interface ProjectWorktrees {
-    /** Those of every repository of the project. Answers `refused` when it has none. */
-    list(): Promise<Result<WorktreeInfo[]>>;
-    /** What a worktree changed since the branch it was made from, with what is not committed and new files. */
+    /** Those of the repositories of the project, 24 of them at most. Answers `refused` when it has none. */
+    list(): Promise<Result<ListedWorktrees>>;
+    /**
+     * What a worktree changed since the branch it was made from, with what is not committed and new files. A branch that is a
+     * worktree in several repositories answers `refused` without a `repository`.
+     */
     diff(worktree: WorktreeRef): Promise<Result<WorktreeDiff>>;
     /**
      * Makes a worktree of `repository`, a folder in the project and the project folder by default. A new branch starts at `base`, or at
      * the commit the checkout is on. For a branch that has a worktree it answers that one, with `created` false.
      */
-    create(branch: string, options?: { base?: string; repository?: string }): Promise<Result<{ branch: string; absolutePath: string; created: boolean }>>;
+    create(branch: string, options?: { base?: string; repository?: string }): Promise<Result<MadeWorktree>>;
 }
 
 /** A chat's thread as `chats.read` answers it. */
@@ -694,6 +739,7 @@ export interface TurnDiff {
  * answers its approvals or questions, or cuts into its turn, except that `stop` ends a turn of a chat this extension started.
  */
 export interface ProjectChats {
+    /** Every chat of the project. */
     list(): Promise<Result<ChatSummary[]>>;
     /**
      * The thread as text, as an agent reads it. With `since`, the `seq` of an earlier answer or of a `chat.event`, only what changed
@@ -999,6 +1045,7 @@ export interface DeviceState {
  * `launches.run`.
  */
 export interface ProjectLaunches {
+    /** Every launch of the project. */
     list(): Promise<Result<LaunchSummary[]>>;
     /** What it printed, the last `tail` lines of it with one. Null for a launch that has not run. */
     read(launch: LaunchRef, options?: { tail?: number }): Promise<Result<string | null>>;
@@ -1018,6 +1065,7 @@ export interface ProjectLaunches {
 
 /** The routines of the project. `list` needs `routines.read`, `create` and `edit` need `routines.write`, the rest `routines.run`. */
 export interface ProjectRoutines {
+    /** Every routine of the project. */
     list(): Promise<Result<RoutineSummary[]>>;
     /** Starts a run now and answers its id, which `routine.finished` names once it ends. */
     run(routine: RoutineRef): Promise<Result<{ runId: string }>>;
@@ -1044,6 +1092,7 @@ export interface ArtifactContents {
 
 /** The project's Output. `list` and `read` need `artifacts.read`, `publish` needs `artifacts.write`. */
 export interface ProjectArtifacts {
+    /** Everything in the Output. */
     list(): Promise<Result<ArtifactSummary[]>>;
     /** The latest version and its first file unless `version` and `file` say otherwise. */
     read(artifact: ArtifactRef, options?: { version?: ArtifactVersionRef; file?: number }): Promise<Result<ArtifactContents>>;
@@ -1216,6 +1265,7 @@ export interface DatabaseTable {
 
 /** Needs `database.read`. Every call runs on a read-only session, on the connections the person lets agents use. */
 export interface ProjectDatabase {
+    /** Every connection the person lets agents use. */
     connections(): Promise<Result<(DatabaseConnectionRef & { name: string })[]>>;
     tables(connection: DatabaseConnectionRef, options?: { schema?: string }): Promise<Result<DatabaseTables>>;
     /** A table or a view, in `schema` or in the database the connection names. */
@@ -1262,6 +1312,7 @@ export interface ProjectProcesses {
     list(options?: {
         limit?: number;
     }): Promise<Result<{ at: number; cpu: number | null; memoryUsed: number | null; memoryTotal: number; nodes: NodeProcesses[] }>>;
+    /** Every warning that stands now, about a process of a terminal or chat of the project. */
     alerts(): Promise<Result<ProcessAlert[]>>;
 }
 
@@ -1690,7 +1741,8 @@ export interface ProjectDiagrams {
 /**
  * What an extension does in one project, the same on both sides. In `client/` each area is an export of its own for the project
  * in front; in `server/`, `inProject(project)` answers them for that project. A call without its permission answers
- * `permission-denied`, and in `client/` one with no project open answers `no-project`.
+ * `permission-denied`, and in `client/` one with no project open answers `no-project`. A call that answers a bare array answers all
+ * there is. One that may leave something out answers an object with `truncated`.
  */
 export interface ProjectApi {
     files: ProjectFiles;

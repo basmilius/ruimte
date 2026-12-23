@@ -13,7 +13,7 @@ function serve(options: TestServerOptions = {}): Promise<TestServer<Api>> {
         project: PROJECT,
         files: { 'src/cart.test.ts': CART, 'src/cart.ts': '', 'src/mail.test.ts': '' },
         ...options,
-        answers: { 'git.log': () => [COMMIT], ...options.answers }
+        answers: { 'git.log': () => ({ commits: [COMMIT], truncated: false }), ...options.answers }
     });
 }
 

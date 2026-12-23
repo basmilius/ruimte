@@ -186,7 +186,7 @@ describe('the panel', () => {
                         throw refusal('failed', 'Git is locked');
                     }
 
-                    return HISTORY.slice(0, options?.limit);
+                    return { commits: HISTORY.slice(0, options?.limit), truncated: false };
                 }
             }
         });

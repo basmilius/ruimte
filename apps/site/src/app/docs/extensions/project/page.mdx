@@ -408,18 +408,20 @@ const log = await git.log({
 A project can hold several repositories, such as submodules. `git.repositories` lists them, and every other call takes the `folder` of one as `repository`. Without it a call is about the repository of the project folder:
 
 ```ts
-const repositories = unwrap(await git.repositories());
+const { repositories } = unwrap(await git.repositories());
 
 for (const { name, folder } of repositories) {
-    const [latest] = unwrap(
+    const { tags } = unwrap(
         await git.tags({
             repository: folder
         })
     );
 
-    console.info(name, latest?.name ?? 'no tag yet');
+    console.info(name, tags[0]?.name ?? 'no tag yet');
 }
 ```
+
+A list the machine may cut off says so with `truncated`: `git.log`, `git.refs`, `git.tags`, `git.repositories`, `files.list`, `files.find` and `worktrees.list` among them. A call that answers a bare array, such as `chats.list`, always gives you all of it.
 
 A path is relative to the project folder here too, whatever repository the file is in. In a project that is a folder of a larger repository, a file above that folder starts with `../`.
 
@@ -427,7 +429,7 @@ A path is relative to the project folder here too, whatever repository the file 
 
 `git.diff` reads one file of the working tree, or of the index with `staged: true`. A file git ignores answers `refused`. `git.log` answers the newest commits first, each with `at` in milliseconds, the `body` below its subject, and the branches and tags on it as `refs`. With `path` it answers the commits that changed one file or folder, and `git.compare` takes the same `path`.
 
-`git.refs` lists the local and remote branches, and `git.tags` the newest 200 tags. `git.blob` reads a text file as a commit, branch or tag holds it. `git.compare` tells what differs between two of them, by default what the second added since they parted, with the commits only one side has:
+`git.refs` lists the local and remote branches, and `git.tags` the tags, each the newest 200. `git.blob` reads a text file as a commit, branch or tag holds it. `git.compare` tells what differs between two of them, by default what the second added since they parted, with the commits only one side has:
 
 ```ts
 const before = await git.blob('src/app.ts', {
@@ -470,16 +472,16 @@ An extension cannot push, pull, check out, merge, rebase, stash, discard changes
 const created = await worktrees.create('feat/search', {
     base: 'main'
 });
-const listed = await worktrees.list();
+const { worktrees: all } = unwrap(await worktrees.list());
 
-if (listed.ok && listed.value.length > 0) {
-    const diff = await worktrees.diff(listed.value[0]);
+for (const worktree of all) {
+    const diff = await worktrees.diff(worktree);
 }
 ```
 
-`list` answers each worktree with its `branch`, its folder on the machine as `absolutePath`, the chats and terminals that work in it as `nodes`, and how much changed. `diff` reads what it changed since the branch it was made from, with what is not committed. Each file in the diff has the path it has in the project. A worktree is mostly outside the project folder, where `files` does not reach.
+`list` answers each worktree with its `branch`, the `repository` it is of as `git` takes it, its folder on the machine as `absolutePath`, the chats and terminals that work in it as `nodes`, and how much changed. `diff` reads what it changed since the branch it was made from, with what is not committed. Each file in the diff has the path it has in the project. A worktree is mostly outside the project folder, where `files` does not reach.
 
-`create` answers the worktree a branch already has, with `created: false`. Merging and removing a worktree is for the person.
+`create` answers the worktree a branch already has, with `created: false`, and `diff` takes what it answers. Merging and removing a worktree is for the person.
 
 ## Databases
 

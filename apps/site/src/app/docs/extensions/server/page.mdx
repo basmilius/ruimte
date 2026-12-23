@@ -43,7 +43,7 @@ const api = defineServer({
         }
 
         const { git } = inProject(project);
-        const tags = unwrap(await git.tags());
+        const { tags } = unwrap(await git.tags());
 
         if (tags.some(({ name }) => name === tag)) {
             throw new ExtensionError('exists', {

@@ -1,8 +1,9 @@
 import { readdir, readFile } from 'node:fs/promises';
-import { basename, join, posix, win32 } from 'node:path';
+import { basename, join, posix, relative, sep, win32 } from 'node:path';
 import { fileExists } from '@adecore/utils/fs';
 import { isBelow } from '@adecore/utils/path';
 import { PROJECT_DIR, type GitRepo, type GitReposResult } from '@ruimte/contracts';
+import { realOrSelf } from '../disk/real-path.ts';
 import { parseSharedFile, PROJECT_FILE } from '../projects/project-files.ts';
 import { readIdeaName } from '../projects/project-identity.ts';
 import { ignoredPaths } from './ignore.ts';
@@ -66,6 +67,17 @@ export function repoLabel(folder: string, path: string, platform: NodeJS.Platfor
     return within === '' || within === '..' || within.startsWith(`..${paths.sep}`) || paths.isAbsolute(within)
         ? paths.basename(path)
         : within.split(paths.sep).join('/');
+}
+
+/*
+ * The folder in the project that names a repository, with `/` between names. `.` is the project folder, which names the
+ * repository it is in, also one whose root is above it.
+ */
+export async function repositoryFolder(folder: string, path: string): Promise<string> {
+    // Git names its root with every symlink resolved, so the project folder is held against it the same way.
+    const within = relative(await realOrSelf(folder), await realOrSelf(path)).split(sep);
+
+    return within[0] === '' || within[0] === '..' ? '.' : within.join('/');
 }
 
 /*

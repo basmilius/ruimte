@@ -56,8 +56,9 @@ async function codeOf(work: Promise<unknown>): Promise<string | null> {
 
 describe('the repository of a project as an extension reads it', () => {
     test('names its branches, a file as a commit holds it and what differs between two', async () => {
-        const refs = await git.refs(project, '.');
+        const { refs, truncated } = await git.refs(project, '.');
 
+        expect(truncated).toBe(false);
         expect(refs.map((ref) => ref.name).sort()).toEqual(['main', 'topic']);
         await writeFile(join(project, 'notes.md'), 'Not committed\n');
         expect(await git.blob(project, '.', 'notes.md', 'topic')).toMatchObject({ commit: await head('topic'), text: 'Hello\n' });
@@ -76,19 +77,38 @@ describe('the repository of a project as an extension reads it', () => {
         await gitIn(project, ['tag', 'plain', 'topic']);
         await gitIn(project, ['tag', '--annotate', '--message', 'The first', 'v1']);
 
-        const [newest] = await git.log(project, '.', { limit: 1 });
+        const { commits, truncated } = await git.log(project, '.', { limit: 1 });
+        const [newest] = commits;
 
+        expect(truncated).toBe(true);
+        expect((await git.log(project, '.', { limit: 2 })).truncated).toBe(false);
         expect(newest).toMatchObject({ hash: await head(), subject: 'Say bye', body: 'It is late.\n\nVery late.' });
         expect(newest!.refs).toContainEqual({ name: 'main', kind: 'local' });
         expect(newest!.refs).toContainEqual({ name: 'v1', kind: 'tag' });
 
-        const tags = await git.tags(project, '.');
+        const { tags, truncated: moreTags } = await git.tags(project, '.');
 
+        expect(moreTags).toBe(false);
         // An annotated tag is an object of its own; an author asks which commit it stands on.
         expect(tags.map(({ name, commit }) => ({ name, commit })).sort((a, b) => a.name.localeCompare(b.name))).toEqual([
             { name: 'plain', commit: await head('topic') },
             { name: 'v1', commit: await head() }
         ]);
+    });
+
+    test('says when it leaves out branches or tags', async () => {
+        const commit = await head();
+        const names = Array.from({ length: 201 }, (_, index) => String(index).padStart(3, '0'));
+        const refs = [...names.map((name) => `refs/heads/b${name}`), ...names.map((name) => `refs/tags/t${name}`)];
+
+        // As git packs them, since making each with git costs a process.
+        await writeFile(join(project, '.git', 'packed-refs'), `# pack-refs with: sorted \n${refs.map((ref) => `${commit} ${ref}\n`).join('')}`);
+
+        const branches = await git.refs(project, '.');
+        const tagged = await git.tags(project, '.');
+
+        expect({ refs: branches.refs.length, truncated: branches.truncated }).toEqual({ refs: 200, truncated: true });
+        expect({ tags: tagged.tags.length, truncated: tagged.truncated }).toEqual({ tags: 200, truncated: true });
     });
 
     test('names every file from the project folder, in a repository below it and in one that starts above it', async () => {
@@ -98,7 +118,7 @@ describe('the repository of a project as an extension reads it', () => {
         await initRepo(nested, { 'inner.md': 'In\n' });
         await writeFile(join(nested, 'inner.md'), 'Changed\n');
 
-        expect((await git.repositories(project)).map(({ folder, root: top }) => ({ folder, root: top }))).toEqual([
+        expect((await git.repositories(project)).repositories.map(({ folder, root: top }) => ({ folder, root: top }))).toEqual([
             { folder: '.', root: '.' },
             { folder: 'nested', root: 'nested' }
         ]);
@@ -115,7 +135,7 @@ describe('the repository of a project as an extension reads it', () => {
 
         expect(above.root).toBe('..');
         expect(above.files.map((file) => file.path)).toContain('../notes.md');
-        expect((await git.log(packages, '.', { path: '../notes.md' })).map((commit) => commit.subject)).toHaveLength(1);
+        expect((await git.log(packages, '.', { path: '../notes.md' })).commits.map((commit) => commit.subject)).toHaveLength(1);
     });
 
     test('narrows the log and a comparison to one path', async () => {
@@ -125,7 +145,7 @@ describe('the repository of a project as an extension reads it', () => {
         await gitIn(project, ['add', 'docs']);
         await gitIn(project, ['commit', '--quiet', '--message', 'Write docs']);
 
-        expect((await git.log(project, '.', { path: 'docs' })).map((commit) => commit.subject)).toEqual(['Write docs']);
+        expect((await git.log(project, '.', { path: 'docs' })).commits.map((commit) => commit.subject)).toEqual(['Write docs']);
 
         const compared = await git.compare(project, '.', 'main', 'topic', { path: 'docs' });
 
@@ -217,7 +237,7 @@ describe('the repository of a project as an extension changes it', () => {
         await gitIn(project, ['remote', 'add', 'origin', join(root, 'other')]);
         await git.fetch(project, '.', never);
 
-        expect((await git.refs(project, '.')).map((ref) => ref.name)).toContain('origin/main');
+        expect((await git.refs(project, '.')).refs.map((ref) => ref.name)).toContain('origin/main');
         expect(await head()).toBe(before);
     });
 
@@ -228,7 +248,22 @@ describe('the repository of a project as an extension changes it', () => {
 
         expect(made.created).toBe(true);
         expect((await gitIn(made.worktree.path, ['rev-parse', 'HEAD'])).trim()).toBe(await head('topic'));
-        expect(again).toMatchObject({ created: false, worktree: { path: made.worktree.path } });
+        expect(again).toMatchObject({ created: false, repository: '.', worktree: { path: made.worktree.path } });
+    });
+
+    test('names the repository of a worktree it made as repositories does, whatever folder in it was given', async () => {
+        const nested = join(project, 'nested');
+
+        await initRepo(nested, { 'inner.md': 'In\n' });
+        await mkdir(join(nested, 'docs'));
+
+        const named = async (folder: string, repository: string): Promise<string> =>
+            (await git.createWorktree({ projectId: 'p1', folder }, repository, 'feature', undefined)).repository;
+
+        expect(await named(project, 'nested')).toBe('nested');
+        expect(await named(project, 'nested/docs')).toBe('nested');
+        // A project that is a folder of its repository names it by itself.
+        expect(await named(join(nested, 'docs'), '.')).toBe('.');
     });
 
     test('reaches no repository outside the project folder, by its path or through a link, for any call', async () => {

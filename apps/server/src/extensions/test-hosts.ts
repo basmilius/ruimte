@@ -171,6 +171,7 @@ function publicHost(host: TestHost, api: ClientApi): PublicTesting.TestHost {
         setStorage(scope, key, value) {
             host.keep(scope, host.project?.id ?? '', key, value);
         },
+        holdStorage: () => host.holdStorage(),
         failStorage(error) {
             host.storageFailure = error;
         },

@@ -31,7 +31,7 @@ export async function startMachine({ answers, ...options }: TestServerOptions = 
         ...options,
         answers: {
             'git.status': () => statusOn('main'),
-            'worktrees.list': () => [],
+            'worktrees.list': () => ({ worktrees: [], truncated: false }),
             'agents.list': () => [],
             ...answers
         }

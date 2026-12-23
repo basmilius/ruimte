@@ -191,12 +191,13 @@ describe('the client API', () => {
         machine.answer('extension.fileRead', () => {
             throw new TransportError('outside-project', 'Outside');
         });
-        machine.answer('fs.list', () => ({ path: '/work/a/src', entries: [], truncated: false }));
+        machine.answer('fs.list', () => ({ path: '/work/a/src', entries: [], truncated: true }));
         disconnect = connectFakeMachine(machine);
         useProject.setState({ current: PROJECT });
 
         expect(await api.files.readText('link.md')).toMatchObject({ ok: false, error: { code: 'outside-project' } });
-        expect(await api.files.list('src')).toMatchObject({ ok: true });
+        // The machine cut the folder off, which an extension has to hear.
+        expect(await api.files.list('src')).toEqual({ ok: true, value: { entries: [], truncated: true } });
         expect(machine.requests('extension.fileRead')).toEqual([{ id: 'acme.probe', projectId: PROJECT.projectId, path: 'link.md' }]);
         expect(machine.requests('fs.read')).toEqual([]);
         expect(machine.requests('fs.list')).toEqual([{ path: '/work/a/src', within: '/work/a' }]);
@@ -1059,6 +1060,58 @@ describe('the client API', () => {
         await act(async () => machine.emit('extension.storageChanged', { id: 'acme.other', key: 'count', value: 9 }));
 
         expect(mounted.host.textContent).toBe('count 0');
+    });
+
+    test('keeps what the person typed last while the machine still tells of what they typed before, and takes its last value after', async () => {
+        const machine = new FakeMachine();
+        const { api } = loaded();
+        const open: (() => void)[] = [];
+
+        machine.answer('extension.storageGet', () => ({ value: '' }));
+        machine.answer(
+            'extension.storageSet',
+            () =>
+                new Promise((resolve) => {
+                    open.push(() => resolve({}));
+                })
+        );
+        disconnect = connectFakeMachine(machine);
+
+        const setters: ((text: string) => void)[] = [];
+        const type = (text: string): void => setters.at(-1)?.(text);
+
+        function Field() {
+            const [text, setText] = api.useStorage('text', '', 'machine');
+
+            setters.push(setText);
+
+            return <p>text {text}</p>;
+        }
+
+        api.defineSidebarCard({ id: 'text', title: 'Text', component: async () => ({ default: Field }) });
+
+        const card = useContributions.getState().sidebarCards.find((each) => each.id === 'acme.probe/text');
+        const echo = (value: string): Promise<void> => act(async () => machine.emit('extension.storageChanged', { id: 'acme.probe', key: 'text', value }));
+
+        mounted = mount();
+        await mounted.render(createElement(card?.component as ComponentType));
+        await until(() => machine.requests('extension.storageGet').length === 1);
+        await act(async () => type('a'));
+        await act(async () => type('ab'));
+        await echo('a');
+
+        expect(mounted.host.textContent).toBe('text ab');
+
+        await act(async () => open[0]?.());
+        await echo('ab');
+        // Another window, after both.
+        await echo('theirs');
+
+        expect(mounted.host.textContent).toBe('text ab');
+
+        await act(async () => open[1]?.());
+
+        expect(mounted.host.textContent).toBe('text theirs');
     });
 
     test('goes back to what the machine holds when it refuses a write, and says so', async () => {

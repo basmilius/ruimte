@@ -47,18 +47,21 @@ test('puts an agent in a worktree under its branch, and follows a checkout', asy
     const machine = await startMachine({
         answers: {
             'git.status': () => statusOn(branch),
-            'worktrees.list': () => [
-                {
-                    branch: 'feat/cart',
-                    repository: null,
-                    absolutePath: '/worktrees/cart',
-                    nodes: [{ id: 'b' }],
-                    from: 'main',
-                    changed: 0,
-                    untracked: 0,
-                    ahead: 0
-                }
-            ]
+            'worktrees.list': () => ({
+                worktrees: [
+                    {
+                        branch: 'feat/cart',
+                        repository: '.',
+                        absolutePath: '/worktrees/cart',
+                        nodes: [{ id: 'b' }],
+                        from: 'main',
+                        changed: 0,
+                        untracked: 0,
+                        ahead: 0
+                    }
+                ],
+                truncated: false
+            })
         }
     });
 

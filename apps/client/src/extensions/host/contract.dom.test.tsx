@@ -356,6 +356,8 @@ const openWorld: OpenClientWorld = async (permissions, seed = {}) => {
     const sent: { chat: string; text: string }[] = [];
     const machine = new FakeMachine();
     const stored = new Map<string, unknown>();
+    // What a write waits for while a scenario holds the machine.
+    let held: ReturnType<typeof Promise.withResolvers<void>> | null = null;
     const before = useToasts.getState().toasts.length;
     // What a person saw of each toast that began as progress, by its id in the store.
     const toasts: (ReturnType<ClientWorld['toasts']>[number] & { id: string })[] = [];
@@ -447,7 +449,9 @@ const openWorld: OpenClientWorld = async (permissions, seed = {}) => {
         return { artifact, versions: [latest], chatPresent: false };
     });
     // As the machine does, it tells every client of the key once it holds it.
-    answer('extension.storageSet', ({ key, value }) => {
+    answer('extension.storageSet', async ({ key, value }) => {
+        await held?.promise;
+
         if (value === undefined) {
             stored.delete(key);
         } else {
@@ -1084,6 +1088,17 @@ const openWorld: OpenClientWorld = async (permissions, seed = {}) => {
                     write.value === undefined ? { id: ID, key: write.storage } : { id: ID, key: write.storage, value: write.value }
                 );
             });
+        },
+        holdStorage() {
+            const gate = Promise.withResolvers<void>();
+
+            held = gate;
+
+            return () =>
+                act(async () => {
+                    held = null;
+                    gate.resolve();
+                });
         },
         async fileChanged(path) {
             const full = `${SEED.project.folder}/${path}`;

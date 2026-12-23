@@ -270,7 +270,7 @@ const atPlace = (path: string, at: object) => ({ path, at });
 
 /* The calls that are one of the machine's actions, and how its arguments become the input of that action. */
 const CALL_ACTIONS = {
-    'worktrees.list': { action: 'worktree.list', input: () => ({}), answer: 'worktrees' },
+    'worktrees.list': { action: 'worktree.list', input: () => ({}) },
     'worktrees.diff': { action: 'worktree.diff', input: (worktree: object) => worktree },
     'chats.inspect': { action: 'chat.inspect', input: (chat: Ref) => ({ chat }) },
     'launches.list': { action: 'launch.list', input: () => ({}), answer: 'launches' },

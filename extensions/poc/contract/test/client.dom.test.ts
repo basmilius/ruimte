@@ -205,6 +205,11 @@ const openWorld: OpenClientWorld = async (permissions, seed = {}) => {
             }
         },
         fromServer: async (write) => host.setStorage('machine', write.storage, write.value),
+        holdStorage() {
+            const release = host.holdStorage();
+
+            return async () => release();
+        },
         fileChanged: async (path) => host.changeFile(path),
         streamStopped: () => stopped,
         streamAsked: () => asked.promise,

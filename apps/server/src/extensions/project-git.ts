@@ -11,7 +11,8 @@ import { GitActions, makeBranch } from '../git/actions.ts';
 import { pinSides, readSnapshot } from '../git/compare.ts';
 import { diffCommits, diffFile } from '../git/diff.ts';
 import { readHistory, type History, type HistoryCommit } from '../git/log.ts';
-import { listRefs, listTags } from '../git/refs.ts';
+import { listTags, readRefs } from '../git/refs.ts';
+import { repositoryFolder } from '../git/repos.ts';
 import { readGit, repositoryRoot, toplevel, type LeftOut } from '../git/run.ts';
 import { literal, stagePaths, unstagePaths } from '../git/stage.ts';
 import type { GitStatusWatcher } from '../git/status-watcher.ts';
@@ -28,11 +29,11 @@ const TAGS_LIMIT = 200;
  */
 export interface ExtensionGitPort {
     status(folder: string, repository: string): Promise<Project.GitStatus>;
-    repositories(folder: string): Promise<Project.GitRepository[]>;
+    repositories(folder: string): Promise<Project.GitRepositories>;
     diff(folder: string, repository: string, path: string, staged: boolean): Promise<Project.GitFileDiff>;
-    log(folder: string, repository: string, options: { limit?: number; path?: string }): Promise<Project.GitCommit[]>;
-    refs(folder: string, repository: string): Promise<Project.GitRef[]>;
-    tags(folder: string, repository: string): Promise<Project.GitTag[]>;
+    log(folder: string, repository: string, options: { limit?: number; path?: string }): Promise<Project.GitLog>;
+    refs(folder: string, repository: string): Promise<Project.GitRefs>;
+    tags(folder: string, repository: string): Promise<Project.GitTags>;
     /* One file as the commit `at` names holds it. */
     blob(folder: string, repository: string, path: string, at: string): Promise<Project.GitBlob>;
     compare(
@@ -49,19 +50,19 @@ export interface ExtensionGitPort {
     fetch(folder: string, repository: string, signal: AbortSignal): Promise<void>;
     /* Makes the branch and leaves the checkout where it is. Answers the commit it is at. */
     createBranch(folder: string, repository: string, name: string, from: string | undefined): Promise<string>;
-    /* The worktree of a branch, made when the branch has none. */
+    /* The worktree of a branch, made when the branch has none, with the repository it is of as `repositories` names it. */
     createWorktree(
         place: { projectId: string; folder: string },
         repository: string,
         branch: string,
         base: string | undefined
-    ): Promise<{ worktree: Worktree; created: boolean }>;
+    ): Promise<{ worktree: Worktree; repository: string; created: boolean }>;
 }
 
 interface ProjectGitDeps {
     machineHome: Pick<MachineHome, 'refuse' | 'refuseHolding' | 'stateWithin'>;
     statuses: Pick<GitStatusWatcher, 'status'>;
-    worktrees: Pick<Worktrees, 'add' | 'repos'>;
+    worktrees: Pick<Worktrees, 'add' | 'repoList'>;
 }
 
 /* A repository of the project and how the paths of the two translate. */
@@ -79,12 +80,12 @@ export function pathFrom(folder: string, path: string): string {
     return relative(folder, path).split(sep).join('/') || '.';
 }
 
-/* Git writes a date in seconds; everything else an extension reads is in milliseconds. */
+/* Git writes a date in seconds;everything else an extension reads is in milliseconds. */
 function commitOf({ at, ...commit }: HistoryCommit): Project.GitCommit {
     return { ...commit, at: at * 1000 };
 }
 
-function sideOf({ commits, truncated }: History): Project.GitSide {
+function logOf({ commits, truncated }: History): Project.GitLog {
     return { commits: commits.map(commitOf), truncated };
 }
 
@@ -268,11 +269,10 @@ export function extensionProjectGit({ machineHome, statuses, worktrees }: Projec
             };
         },
         async repositories(folder) {
-            const repos = await worktrees.repos(folder);
+            const { repos, truncated } = await worktrees.repoList(folder);
             const found = await Promise.all(
                 repos.map(async (repo): Promise<Project.GitRepository[]> => {
-                    // The project folder names the repository it is in, also one whose root is above it.
-                    const at = repo.kind === 'root' ? '.' : pathFrom(await realOrSelf(folder), await realOrSelf(repo.path));
+                    const at = await repositoryFolder(folder, repo.path);
 
                     // A person added this one for their agents; an extension's project ends at its folder.
                     if (repo.outside === true || extensionProjectPath(folder, at) === null) {
@@ -285,7 +285,7 @@ export function extensionProjectGit({ machineHome, statuses, worktrees }: Projec
                 })
             );
 
-            return found.flat();
+            return { repositories: found.flat(), truncated };
         },
         async diff(folder, repository, path, staged) {
             const place = await withContents(folder, repository, [path]);
@@ -314,26 +314,30 @@ export function extensionProjectGit({ machineHome, statuses, worktrees }: Projec
         async log(folder, repository, { limit = COMMITS_LIMIT, path }) {
             const { top, under } = await narrowed(folder, repository, path);
 
-            return (await readHistory(top, 'HEAD', limit, under)).commits.map(commitOf);
+            return logOf(await readHistory(top, 'HEAD', limit, under));
         },
         async refs(folder, repository) {
-            const { refs } = await listRefs(await inside(folder, repository));
+            const { refs, truncated } = await readRefs(await inside(folder, repository));
 
-            return refs.map(({ name, kind, current, isDefault, commit, at, worktree }) => ({
-                name,
-                kind,
-                current,
-                default: isDefault,
-                commit: commit ?? null,
-                at: at * 1000,
-                // The main checkout is a worktree to git too, so the branch it is on names one.
-                inWorktree: worktree !== undefined && !current
-            }));
+            return {
+                refs: refs.map(({ name, kind, current, isDefault, commit, at, worktree }) => ({
+                    name,
+                    kind,
+                    current,
+                    default: isDefault,
+                    commit: commit ?? null,
+                    at: at * 1000,
+                    // The main checkout is a worktree to git too, so the branch it is on names one.
+                    inWorktree: worktree !== undefined && !current
+                })),
+                truncated
+            };
         },
         async tags(folder, repository) {
             const { top } = await placed(folder, repository);
+            const { tags, truncated } = await listTags(top, TAGS_LIMIT);
 
-            return (await listTags(top, TAGS_LIMIT)).map(({ at, ...tag }) => ({ ...tag, at: at * 1000 }));
+            return { tags: tags.map(({ at, ...tag }) => ({ ...tag, at: at * 1000 })), truncated };
         },
         async blob(folder, repository, path, at) {
             const { cwd, files, toProject } = await withContents(folder, repository, [path]);
@@ -360,8 +364,8 @@ export function extensionProjectGit({ machineHome, statuses, worktrees }: Projec
                 base: baseCommit,
                 files: (diff.files ?? []).map((file) => heldDiff(fileDiffOf(file, place))),
                 truncated: diff.truncated === true,
-                onlyInFrom: sideOf(onlyInFrom),
-                onlyInTo: sideOf(onlyInTo)
+                onlyInFrom: logOf(onlyInFrom),
+                onlyInTo: logOf(onlyInTo)
             };
         },
         async stage(folder, repository, paths) {
@@ -386,14 +390,10 @@ export function extensionProjectGit({ machineHome, statuses, worktrees }: Projec
         },
         createBranch: async (folder, repository, name, from) => makeBranch(await inside(folder, repository), name, from),
         async createWorktree({ projectId, folder }, repository, branch, base) {
-            const { worktree, created } = await worktrees.add(
-                await inside(folder, repository),
-                branch,
-                { madeBy: 'client', projectId },
-                base === undefined ? {} : { base }
-            );
+            const { cwd, top } = await placed(folder, repository);
+            const { worktree, created } = await worktrees.add(cwd, branch, { madeBy: 'client', projectId }, base === undefined ? {} : { base });
 
-            return { worktree, created };
+            return { worktree, repository: await repositoryFolder(folder, top), created };
         }
     };
 }

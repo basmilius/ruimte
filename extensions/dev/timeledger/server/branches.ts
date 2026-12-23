@@ -20,7 +20,7 @@ export class ProjectBranches {
         const { git, worktrees } = inProject({ id: project });
         const [status, listed] = await Promise.all([git.status(), worktrees.list()]);
         const before = this.#known.get(project);
-        const inWorktrees = listed.ok ? listed.value.flatMap(({ branch, nodes }) => nodes.map((node): [string, string] => [node.id, branch])) : null;
+        const inWorktrees = listed.ok ? listed.value.worktrees.flatMap(({ branch, nodes }) => nodes.map((node): [string, string] => [node.id, branch])) : null;
 
         settle();
 

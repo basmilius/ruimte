@@ -31,7 +31,7 @@ async function read(project: ProjectRef, bench: Bench, run: PendingRun, exitCode
     const reported = existsSync(path) ? parseReport(readFileSync(path, 'utf8'), run.folder) : null;
     const { git, terminals } = inProject(project);
     const head = await git.log({ limit: 1 });
-    const commit = head.ok ? (head.value[0]?.hash ?? null) : null;
+    const commit = head.ok ? (head.value.commits[0]?.hash ?? null) : null;
     const isBroken = reported === null || (exitCode !== 0 && failuresOf(reported).length === 0);
     const results: readonly TestResult[] =
         reported === null || reported.length === 0 ? bench.results : mergeResults(bench.results, reported, run.scope, commit);

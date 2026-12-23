@@ -472,9 +472,11 @@ export const DEVELOPER_ACTIONS = {
         actors: PERSON_VOICE_AGENT_AND_EXTENSION,
         input: z.object({}),
         output: z.object({
+            // The project holds more repositories than Ruimte looks in, so worktrees may be missing.
+            truncated: z.boolean().optional(),
             worktrees: z.array(
                 z.object({
-                    // The repository as the git panel labels it; only when the project has several.
+                    // The repository as the git panel labels it, only when the project has several; for an extension always its folder in the project.
                     repo: z.string().optional(),
                     branch: z.string(),
                     // Null when the folder is gone.
@@ -500,6 +502,8 @@ export const DEVELOPER_ACTIONS = {
         output: z.object({
             branch: z.string(),
             from: z.string().nullable(),
+            // More files changed than `files` carries.
+            truncated: z.boolean().optional(),
             files: z.array(
                 z.object({
                     path: z.string(),

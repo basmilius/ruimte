@@ -2,10 +2,11 @@ import { relative, resolve, sep } from 'node:path';
 import { ToolRefusal } from '@adecore/agents/context';
 import { isWithin } from '@adecore/utils/path';
 import { worktreeDiffOutput, type ActionHandlers, type ActionOutput } from '@ruimte/actions';
-import { designNodeChats, isCanvasView, isChatNode, type MergeHook, type ProjectContent, type Worktree } from '@ruimte/contracts';
+import { designNodeChats, extensionProjectPath, isCanvasView, isChatNode, type MergeHook, type ProjectContent, type Worktree } from '@ruimte/contracts';
 import { field, orNote, type AgentHost } from '../agent-calls/host.ts';
 import { realOrSelf } from '../disk/real-path.ts';
 import { errorText } from '../error-text.ts';
+import { repositoryFolder } from '../git/repos.ts';
 import { GitError } from '../git/run.ts';
 import type { RepoWorktree, WorktreeHost } from '../git/worktree-host.ts';
 import { hostService, requireChatCaller, type ServerActionContext } from './context.ts';
@@ -15,9 +16,9 @@ function worktreeHostOf(context: ServerActionContext): WorktreeHost {
 }
 
 /* The worktrees of every repository of the caller's project, refusing a project that holds none. */
-async function worktreesOf(context: ServerActionContext): Promise<{ content: ProjectContent; worktrees: RepoWorktree[] }> {
+async function worktreesOf(context: ServerActionContext): Promise<{ content: ProjectContent; worktrees: RepoWorktree[]; truncated: boolean }> {
     const { host, place } = context;
-    const [content, worktrees] = await Promise.all([
+    const [content, { worktrees, truncated }] = await Promise.all([
         host.projects.read(place.projectId),
         worktreeHostOf(context)
             .list(place.folder)
@@ -30,7 +31,31 @@ async function worktreesOf(context: ServerActionContext): Promise<{ content: Pro
     ]);
 
     // A repository outside the project folder was added for the person's agents; an extension's project ends at its folder.
-    return { content, worktrees: context.extension === true ? worktrees.filter((worktree) => worktree.outside !== true) : worktrees };
+    return { content, worktrees: context.extension === true ? worktrees.filter((worktree) => worktree.outside !== true) : worktrees, truncated };
+}
+
+/*
+ * What picks the worktrees of the repository a call names. An agent names it by the label it was listed under, an extension
+ * by a folder of the project, as in every call of `git`.
+ */
+async function ofRepository(context: ServerActionContext, repo: string | null | undefined): Promise<(worktree: RepoWorktree) => boolean> {
+    if (repo == null) {
+        return () => true;
+    }
+
+    if (context.extension !== true) {
+        return (worktree) => worktree.repo === repo;
+    }
+
+    const cwd = extensionProjectPath(context.place.folder, repo);
+
+    if (cwd === null) {
+        throw new ToolRefusal('outside-project', `${repo} is outside the project folder`);
+    }
+
+    const checkout = await context.host.checkouts.checkoutOf(cwd);
+
+    return (worktree) => checkout !== null && worktree.main === checkout.main;
 }
 
 /*
@@ -91,7 +116,8 @@ async function named(
     branch: string,
     repo: string | null | undefined
 ): Promise<RepoWorktree[]> {
-    const found = worktrees.filter((candidate) => candidate.branch === branch && (repo == null || candidate.repo === repo));
+    const inRepository = await ofRepository(context, repo);
+    const found = worktrees.filter((candidate) => candidate.branch === branch && inRepository(candidate));
 
     if (found.length === 0) {
         throw new ToolRefusal(
@@ -114,7 +140,7 @@ async function named(
 
     throw new ToolRefusal(
         'ambiguous-worktree',
-        `${branch} is a worktree in ${found.length} repositories; name one with repo`,
+        `${branch} is a worktree in ${found.length} repositories; name one with ${context.extension === true ? 'repository' : 'repo'}`,
         found.map((worktree) => `repo\t${field(worktree.repo)}`)
     );
 }
@@ -190,12 +216,23 @@ function openedBy(host: AgentHost, caller: string, nodeId: string): boolean {
 
 export const worktreeActions: ActionHandlers<ServerActionContext> = {
     'worktree.list': async (_input, { context }) => {
-        const { content, worktrees } = await worktreesOf(context);
+        const { content, worktrees, truncated } = await worktreesOf(context);
         const several = severalRepos(worktrees);
+        const repoOf = async (worktree: RepoWorktree): Promise<{ repo?: string }> => {
+            // An extension names a repository by its folder in every call, so each worktree says it.
+            if (context.extension === true) {
+                return { repo: await repositoryFolder(context.place.folder, worktree.checkout) };
+            }
+
+            return several ? { repo: worktree.repo } : {};
+        };
+        const repos = await Promise.all(worktrees.map(repoOf));
+
         return {
             output: {
-                worktrees: worktrees.map((worktree) => ({
-                    ...(several ? { repo: worktree.repo } : {}),
+                truncated,
+                worktrees: worktrees.map((worktree, index) => ({
+                    ...repos[index],
                     branch: worktree.branch,
                     path: worktree.missing ? null : worktree.path,
                     nodes: nodesIn(content, worktree),
@@ -216,6 +253,8 @@ export const worktreeActions: ActionHandlers<ServerActionContext> = {
         }
         const several = found.length > 1;
         const files = [];
+        let truncated = false;
+
         for (const worktree of found) {
             const diff = await worktreeHostOf(context).diff(worktree.path, worktree.from?.branch ?? worktree.from?.commit);
             // A set is read whole, each file under its repository. An extension reads every path from the project folder.
@@ -225,8 +264,10 @@ export const worktreeActions: ActionHandlers<ServerActionContext> = {
                     : (path: string): string => (several ? `${worktree.repo}/${path}` : path);
 
             files.push(...(diff.files ?? []).map((changed) => ({ ...changed, path: named(changed.path) })));
+            truncated ||= diff.truncated === true;
         }
-        return { output: worktreeDiffOutput(branch, found[0]!, { files }) };
+
+        return { output: worktreeDiffOutput(branch, found[0]!, { files, truncated }) };
     },
     /*
      * An agent's merge only merges, under the limits the host holds it to: only the worktree of an agent

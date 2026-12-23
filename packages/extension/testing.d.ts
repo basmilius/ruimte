@@ -387,6 +387,12 @@ export interface TestHost {
     focused: string[];
     /** Writes a stored value as another window or `server/` would, and draws again what reads it. Undefined deletes the key. */
     setStorage(scope: 'computer' | 'project' | 'machine', key: string, value: Json | undefined): void;
+    /**
+     * A slow machine: it takes no write of `useStorage` in the `project` and `machine` scope until you call the function this
+     * answers, which hands it each one in order. Until then a component draws what it wrote last, as in Ruimte, while `storage`
+     * holds what the machine has.
+     */
+    holdStorage(): () => void;
     /** Makes every write of `storage` and `useStorage` fail with this from now on, such as `refusal('failed', 'The disk is full')`, until null. */
     failStorage(error: Error | null): void;
     /** A file of the project changing on the machine, which calls back each `files.watch` of it or of a folder above it with its path. */

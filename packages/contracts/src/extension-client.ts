@@ -40,6 +40,8 @@ export function chatCommandProblem(text: string): string | null {
     return command === undefined ? null : `${command} is a command of the chat, which only the person runs. Use chats.compact, or start with plain text`;
 }
 
+// What one folder lists, for the files panel (`fs.list`) and `files.list` alike. A longer one nobody scrolls; the rest is a "more" row in the tree.
+export const FS_LIST_MAX_ENTRIES = 2000;
 // Paths `files.find` answers when an extension names no limit, and the most it ever answers.
 export const EXTENSION_FIND_DEFAULT_LIMIT = 1000;
 export const EXTENSION_FIND_MAX_LIMIT = 5000;

@@ -99,6 +99,7 @@ This is the shape API 1 is meant to keep. An extension from an earlier preview h
 
 ### Git, worktrees and the editor
 
+- `git.log` answers `{ commits, truncated }` and `files.list` answers `{ entries, truncated }`, where both answered an array that did not say when it was cut off.
 - `git.refs`, `git.blob` and `git.compare` read branches, a file as a commit holds it, and what differs between two branches, with `git.read`.
 - `git.repositories` lists the repositories of the project, and `git.tags` the tags. A commit of `git.log` has its `body`, and its `refs` say whether each is a branch or a tag. `git.log` and `git.compare` take a `path`.
 - `git.stage`, `git.unstage`, `git.commit`, `git.createBranch` and `git.fetch` need the new permission `git.write`. `git.commit` with `paths` commits those files alone. See [Git](/docs/extensions/project#git).
@@ -172,7 +173,7 @@ This is the shape API 1 is meant to keep. An extension from an earlier preview h
 - A test host with a test server under `answers.server` shares its projects and hears its `emit`. See [Both parts together](/docs/extensions/testing#both-parts-together).
 - `projects` gives a test server more projects, each with `answers` of its own, and `inProject` reads one.
 - `clock.advance` moves `Date` too, and `clock.sleep` is the computer asleep.
-- `restart()` starts the server part again on what it kept, `failStorage` makes writes fail, and `renderSettings` draws your settings.
+- `restart()` starts the server part again on what it kept, `failStorage` makes writes fail, `holdStorage` makes the machine slow to take them, and `renderSettings` draws your settings.
 - `project.opened` comes by itself in a test server.
 - `click` and `type` take the exact name first, and throw with the candidates when more than one is left. `select` of `openEditor` answers a promise.
 - `createTestHost` takes `provenance: 'installed'`, as `createTestServer` does, and rejects an extension that uses a proposed part.

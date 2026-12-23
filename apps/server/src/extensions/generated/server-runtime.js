@@ -222,7 +222,7 @@ function published(files) {
 var inFile = (path) => ({ path });
 var atPlace = (path, at) => ({ path, at });
 var CALL_ACTIONS = {
-  "worktrees.list": { action: "worktree.list", input: () => ({}), answer: "worktrees" },
+  "worktrees.list": { action: "worktree.list", input: () => ({}) },
   "worktrees.diff": { action: "worktree.diff", input: (worktree) => worktree },
   "chats.inspect": { action: "chat.inspect", input: (chat) => ({ chat }) },
   "launches.list": { action: "launch.list", input: () => ({}), answer: "launches" },

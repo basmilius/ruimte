@@ -160,7 +160,7 @@ const host = await createTestHost({
 });
 ```
 
-`changeFile(path)` changes a file of the project as the machine sees it, which calls back every `files.watch` of that file or of a folder above it with that path. Answer `files.readBytes` with a `Uint8Array`, which reaches the extension as it came. A read with `{ version: true }` of an answer without one reads as version `1`, and a write whose answer names no version answers `2`. `setStorage(scope, key, value)` writes a key as another window or your server part would, and `undefined` deletes it. `dispose()` runs every `onDispose`, as the window does when it lets go of your extension. An answer under `agents.run` gets a `signal` that aborts once your extension lets go of the run.
+`changeFile(path)` changes a file of the project as the machine sees it, which calls back every `files.watch` of that file or of a folder above it with that path. Answer `files.readBytes` with a `Uint8Array`, which reaches the extension as it came. A read with `{ version: true }` of an answer without one reads as version `1`, and a write whose answer names no version answers `2`. `setStorage(scope, key, value)` writes a key as another window or your server part would, and `undefined` deletes it. `holdStorage()` is a slow machine: it takes no write of `useStorage` until you call the function it returns, so you can type on in your component and see that it keeps the last text. `dispose()` runs every `onDispose`, as the window does when it lets go of your extension. An answer under `agents.run` gets a `signal` that aborts once your extension lets go of the run.
 
 ## A surface
 
@@ -241,7 +241,10 @@ const machine = await createTestServer<typeof server>({
         {
             id: 'blog',
             answers: {
-                'git.log': () => []
+                'git.log': () => ({
+                    commits: [],
+                    truncated: false
+                })
             }
         }
     ]

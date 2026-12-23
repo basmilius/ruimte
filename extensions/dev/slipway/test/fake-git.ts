@@ -50,8 +50,15 @@ export function gitAnswers(folders: Record<string, FakeRepository>): TestProject
     };
 
     return {
-        'git.repositories': () =>
-            Object.entries(folders).map(([folder, { root, branch }]) => ({ folder, name: folder === '.' ? 'shop' : folder, root: root ?? folder, branch })),
+        'git.repositories': () => ({
+            repositories: Object.entries(folders).map(([folder, { root, branch }]) => ({
+                folder,
+                name: folder === '.' ? 'shop' : folder,
+                root: root ?? folder,
+                branch
+            })),
+            truncated: false
+        }),
         'git.status': (options): GitStatus => {
             const { root, branch, files } = at(options);
 
@@ -66,13 +73,25 @@ export function gitAnswers(folders: Record<string, FakeRepository>): TestProject
                 truncated: false
             };
         },
-        'git.log': (options) => at(options).commits,
-        'git.tags': (options) =>
-            at(options).commits.flatMap(({ hash, refs }) =>
+        'git.log': (options) => ({ commits: at(options).commits, truncated: false }),
+        'git.tags': (options) => ({
+            tags: at(options).commits.flatMap(({ hash, refs }) =>
                 refs.filter((ref) => ref.kind === 'tag').map(({ name }) => ({ name, commit: hash, message: null, at: 0 }))
             ),
-        'git.refs': (options) =>
-            at(options).branches.map((name) => ({ name, kind: 'local', current: false, default: name === 'main', commit: null, at: 0, inWorktree: false })),
+            truncated: false
+        }),
+        'git.refs': (options) => ({
+            refs: at(options).branches.map((name) => ({
+                name,
+                kind: 'local',
+                current: false,
+                default: name === 'main',
+                commit: null,
+                at: 0,
+                inWorktree: false
+            })),
+            truncated: false
+        }),
         'git.compare': (from, to, options) => {
             const { commits } = at(options);
             const start = commits.findIndex((commit) => commit.refs.some((ref) => ref.name === from));

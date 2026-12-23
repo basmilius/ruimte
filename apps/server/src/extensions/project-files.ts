@@ -3,7 +3,7 @@ import { open, realpath, stat, type FileHandle } from 'node:fs/promises';
 import { dirname, relative, sep } from 'node:path';
 import { isWithin } from '@adecore/utils/path';
 import { EXTENSION_FILE_MAX_BYTES, EXTENSION_FIND_DEFAULT_LIMIT, EXTENSION_TEXT_MAX_BYTES, extensionProjectPath } from '@ruimte/contracts';
-import type { FileEntry, FindFiles, FoundFiles, FoundText, SearchFiles } from '../../../../packages/extension/project';
+import type { FindFiles, FoundFiles, FoundText, ListedFiles, SearchFiles } from '../../../../packages/extension/project';
 import type { MachineHome } from '../disk/machine-home.ts';
 import { realOfNearest, realOrNull, realOrSelf } from '../disk/real-path.ts';
 import { planByteWrite, publishBytes } from '../fs/byte-uploads.ts';
@@ -34,7 +34,7 @@ export interface ExtensionFilesPort {
     writeText(projectId: string, path: string, text: string, version?: string): Promise<string>;
     /* A file that is there is `exists`, unless `replace` or its `version` swaps it. */
     writeBytes(projectId: string, path: string, bytes: Uint8Array, options: { replace?: boolean | undefined; version?: string | undefined }): Promise<string>;
-    list(projectId: string, folder: string): Promise<FileEntry[]>;
+    list(projectId: string, folder: string): Promise<ListedFiles>;
     find(projectId: string, options: FindFiles): Promise<FoundFiles>;
     search(projectId: string, text: string, options: SearchFiles): Promise<FoundText>;
     /* With the folders above it. A name that is taken is `exists`. */
@@ -298,9 +298,12 @@ export function extensionProjectFiles({ folderOf, machineHome, watcher, listFile
             // Judged as a read is, so no folder of `.git` or `.ruimte` is listed, also through a link that leads there.
             await check(projectId, folder);
 
-            const { entries } = await listDirectory(await placed(projectId, folder), { policy: await machineHome.policy() });
+            const { entries, truncated } = await listDirectory(await placed(projectId, folder), { policy: await machineHome.policy() });
 
-            return entries.map((entry) => ({ path: inProjectPath(projectFolder(projectId), entry.path), name: entry.name, kind: entry.kind }));
+            return {
+                entries: entries.map((entry) => ({ path: inProjectPath(projectFolder(projectId), entry.path), name: entry.name, kind: entry.kind })),
+                truncated: truncated === true
+            };
         },
         async find(projectId, { folder: under = '.', globs, extensions, limit = EXTENSION_FIND_DEFAULT_LIMIT }) {
             const folder = projectFolder(projectId);

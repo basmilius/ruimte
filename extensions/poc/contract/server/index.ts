@@ -560,7 +560,7 @@ const providerApi = defineServer({
     async listsFolder(projectId: string, folder: string) {
         const listed = await inProject({ id: projectId }).files.list(folder);
 
-        return listed.ok ? listed.value.map((entry) => `${entry.kind} ${entry.name}`) : listed;
+        return listed.ok ? listed.value.entries.map((entry) => `${entry.kind} ${entry.name}`) : listed;
     },
     async watchesFile(projectId: string, path: string) {
         const watching = await inProject({ id: projectId }).files.watch(path, (change) => {
