@@ -28,6 +28,7 @@ import { finderPaths } from '@/surface/canvas/finder-drop';
 import { closeHost, readNodeHost, useNodeHost, useSuggestedTitle } from '@/surface/nodes/node-host';
 import { ConnectionNotice, NodeNotice } from '@/surface/nodes/NodeNotice';
 import { openFileLink } from '@/surface/panels/file-links';
+import { visibleText } from '@/surface/visible-text';
 import { hasControlCharacter, shellQuotedPaths } from '@/terminal/drop-path';
 import type { TerminalFileLink } from '@/terminal/file-links';
 import { MachineTerminal } from '@/terminal/MachineTerminal';
@@ -259,7 +260,8 @@ function HeldCommandBar({ id, endpointId, command }: { id: string; endpointId: s
     const { t } = useTranslation('canvas');
     return (
         <div className={clsx(BAR, 'text-text')}>
-            <span className="grow truncate">{t('terminal.held', { command })}</span>
+            {/* Whole, since the button runs all of it. */}
+            <span className="max-h-24 grow overflow-y-auto break-all whitespace-pre-wrap">{t('terminal.held', { command: visibleText(command) })}</span>
             <Button size="sm" onClick={() => void fireAndForget('sessionClientFor', sessionClientFor(endpointId)?.runHeld(id))}>
                 <Icon icon={Play} size={12} /> {t('terminal.run')}
             </Button>

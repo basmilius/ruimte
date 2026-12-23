@@ -10,6 +10,8 @@ import { useRoutineWhat } from '@/routines/routine-what';
 import { scheduleWords, weekdayClock } from '@/routines/words';
 import { endpointKey } from '@/state/keys';
 import { showRoutine } from '@/state/routines-stage';
+import { HeldProgram } from '@/surface/HeldCommand';
+import { visibleText } from '@/surface/visible-text';
 
 /*
  * The right column of the week, only while something waits on this machine, in any project: routines for
@@ -105,12 +107,13 @@ function ApprovalCard({ endpointId, entry, grouped }: { endpointId: string; entr
             <span className="text-xs text-text-muted">{origin}</span>
             {entry.routine.kind !== 'command' && <span className="text-xs break-words text-text-muted">{what}</span>}
             {/* Whole, since a person approves what it says, and the end of a cut-off line is where a surprise would hide. */}
-            {entry.routine.kind !== 'launch' && (
-                <p
-                    className={`max-h-32 overflow-y-auto text-xs break-words whitespace-pre-wrap text-text ${entry.routine.kind === 'command' ? 'font-mono' : ''}`}
-                >
-                    {entry.routine.kind === 'command' ? entry.routine.command : entry.routine.prompt}
-                </p>
+            {entry.routine.kind === 'agent' && (
+                <p className="max-h-32 overflow-y-auto text-xs break-words whitespace-pre-wrap text-text">{visibleText(entry.routine.prompt)}</p>
+            )}
+            {entry.routine.kind === 'command' && (
+                <div className="max-h-32 overflow-y-auto text-xs">
+                    <HeldProgram command={entry.routine.command} cwd={entry.routine.cwd ?? '.'} />
+                </div>
             )}
             {failure !== null && <FormError className="break-words">{failure}</FormError>}
             <span className="mt-1 flex items-center justify-end gap-1.5">

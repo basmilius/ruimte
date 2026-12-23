@@ -15,19 +15,16 @@ import {
     type CandidateMachine
 } from '@/machine-ui/machine-candidates';
 import { SettingsSection } from '@/machines/SettingsSection';
+import { HeldProgram } from '@/surface/HeldCommand';
+import { visibleText } from '@/surface/visible-text';
 
 function Program({ program }: { program: MachineStartProgram }) {
     const { t } = useTranslation('settings');
 
     return (
         <SettingsRow
-            label={program.join === true ? t('machines.sources.held.join') : program.title}
-            description={
-                <span className="flex min-w-0 flex-col gap-0.5">
-                    <code className="font-mono break-all text-text">{program.command}</code>
-                    <span className="break-all">{t('machines.sources.held.folder', { folder: program.cwd })}</span>
-                </span>
-            }
+            label={program.join === true ? t('machines.sources.held.join') : visibleText(program.title ?? '')}
+            description={<HeldProgram command={program.command} cwd={program.cwd} env={program.env ?? {}} />}
         />
     );
 }

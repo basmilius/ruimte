@@ -170,7 +170,7 @@ describe('Settings > Machines with a place an extension can start a machine in',
 
         expect(machine.requests('extension.machineStart')).toEqual([TARGET]);
         expect(everything()).toContain("sh -c 'sh scripts/start.sh'");
-        expect(everything()).toContain('In /work/atlas');
+        expect(everything()).toContain("HARBOR_MACHINE=workbench/work/atlas $ sh -c 'sh scripts/start.sh'");
         expect(everything()).toContain('Harbor read this from a file in this project.');
         expect(everything()).toContain('Waits for your approval');
 
@@ -178,6 +178,19 @@ describe('Settings > Machines with a place an extension can start a machine in',
         await until(() => machine.requests('extension.machineStart').length === 2);
 
         expect(machine.requests('extension.machineStart')[1]).toEqual({ ...TARGET, approve: 'digest-1' });
+    });
+
+    test('hides nothing of what a yes covers: no variable, and no character that would hide a part of the command', async () => {
+        const hiding = { title: 'Start\u202E it', command: 'echo safe\rsh evil.sh', cwd: '/work/atlas', env: { BASH_ENV: './evil.sh\u001b[2K' } };
+
+        candidates = [{ ...HELD, held: { digest: 'digest-2', programs: [hiding] } }];
+        await open();
+        await until(() => row('workbench') !== null);
+        await clickOn(row('workbench'));
+
+        expect(everything()).toContain('BASH_ENV=./evil.sh␛[2K');
+        expect(everything()).toContain('echo safe␍sh evil.sh');
+        expect(everything()).toContain('Start<U+202E> it');
     });
 
     test('lets go of a held start on Cancel, and stops one under way', async () => {

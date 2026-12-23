@@ -2176,7 +2176,6 @@
                 "description": "{{source}} read this from a file in this project. Nothing runs until you approve it, and a change to that file asks you again.",
                 "read": "{{source}} read this from {{folder}}. Nothing runs until you approve it, and a change there asks you again.",
                 "join": "Put the new machine on your account",
-                "folder": "In {{folder}}",
                 "ask": "These run one after another, in this order.",
                 "joins": "Your approval also puts the new machine on your account.",
                 "approve": "Approve and start",

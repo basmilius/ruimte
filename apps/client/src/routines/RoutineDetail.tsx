@@ -20,6 +20,7 @@ import { isThisMachine } from '@/state/local-machine';
 import { openArtifact } from '@/state/open-artifact';
 import { leaveRoutines, showRoutine } from '@/state/routines-stage';
 import { FileToolbarSlotProvider, fixedSlot } from '@/surface/panels/file-toolbar-slot';
+import { visibleText } from '@/surface/visible-text';
 
 export function RoutineDetail({ endpointId, entry, runId, timeZone }: { endpointId: string; entry: RoutineEntry; runId: string | null; timeZone: string }) {
     const { t } = useTranslation('routines');
@@ -61,15 +62,20 @@ function Definition({ endpointId, entry }: { endpointId: string; entry: RoutineE
             {routine.kind === 'agent' && (
                 <div className="flex flex-col gap-1.5">
                     <SectionLabel render={<h3 />}>{t('detail.instructions')}</SectionLabel>
-                    <div className="text-text select-text">
-                        <RoutinePrompt endpointId={endpointId} entry={entry} />
-                    </div>
+                    {/* Drawn as markdown, a comment or a link would hide a part of what a yes covers. */}
+                    {entry.held === undefined ? (
+                        <div className="text-text select-text">
+                            <RoutinePrompt endpointId={endpointId} entry={entry} />
+                        </div>
+                    ) : (
+                        <p className="break-words whitespace-pre-wrap text-text select-text">{visibleText(routine.prompt)}</p>
+                    )}
                 </div>
             )}
             {routine.kind === 'command' && (
                 <div className="flex flex-col gap-1.5">
                     <SectionLabel render={<h3 />}>{t('form.command')}</SectionLabel>
-                    <p className="font-mono text-code whitespace-pre-wrap text-text select-text">{routine.command}</p>
+                    <p className="font-mono text-code whitespace-pre-wrap text-text select-text">{visibleText(routine.command)}</p>
                 </div>
             )}
             <KeyValueList.Root>

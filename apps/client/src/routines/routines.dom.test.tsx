@@ -246,6 +246,17 @@ describe('Routines', () => {
         expect(card).toContain('Full access');
     });
 
+    test('a command that waits for approval shows the folder it runs in and every character that would hide a part of it', async () => {
+        const { id, title, schedule, outputKey } = HELD.routine;
+
+        routines = [{ ...HELD, routine: { id, title, schedule, outputKey, kind: 'command', command: 'echo safe\rsh evil.sh', cwd: 'tools' } }];
+        await openStage();
+        await act(async () => machine.emit('routine.changed', { projectId: 'project-atlas' }));
+        await until(() => document.body.querySelector('article[aria-label="Weekly changelog draft"]') !== null);
+
+        expect(document.body.querySelector('article[aria-label="Weekly changelog draft"]')?.textContent).toContain('tools $ echo safe␍sh evil.sh');
+    });
+
     test("what waits in another project shows beside this project's week, so the clock's dot is never unexplained", async () => {
         routines = [MORNING, { ...HELD, projectId: 'project-other', projectName: 'Other' }];
         await openStage();
