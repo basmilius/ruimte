@@ -2,6 +2,7 @@
     "channel": "Proefkanaal",
     "echo": "Zegt terug wat je typte",
     "launches": "Proefstarts",
+    "launchesBroken": "De proef kan zijn starts niet tonen",
     "machines": "Proefmachines",
     "notice": "{{count}} proeven zijn klaar",
     "panel": "Proefpaneel",

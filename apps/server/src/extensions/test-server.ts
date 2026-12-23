@@ -193,7 +193,7 @@ class TestMachine extends TestProject {
     protected readonly tellsAgent = false;
 
     private readonly locales: Locales;
-    private readonly language: string;
+    readonly language: string;
     private readonly subscriptions = new Set<string>();
     private readonly tools = new Map<string, boolean>();
     private readonly scheduled: Scheduled[] = [];
@@ -427,20 +427,34 @@ class TestMachine extends TestProject {
             throw new Error(this.tools.has(id) ? `${missing}. defineAgentTool needs the permission tools.provide in manifest.json` : missing);
         }
 
-        const answer = await this.core.runTool(id, wire(input), wire(context));
+        const answer = await this.worded(() => this.core.runTool(id, wire(input), wire(context)));
 
         return typeof answer === 'string' ? answer : JSON.stringify(answer);
     }
 
     /* A text as a person of this test reads it, by the rules of the machine. */
-    say(text: unknown, name = '', length = Number.POSITIVE_INFINITY): string {
+    say(text: unknown, name = '', length = Number.POSITIVE_INFINITY, language = this.language): string {
         const told = toldIn(this.locales, text, name, length, (problem) => {
             if (!this.logs.includes(problem)) {
                 this.logs.push(problem);
             }
         });
 
-        return textInLanguage(told.text, told.translations, this.language);
+        return textInLanguage(told.text, told.translations, language);
+    }
+
+    /*
+     * What the machine itself asks of the extension. A failure under a key of `locales/` rejects with its words, in
+     * English, as the machine reads everything it asks for; `language` is for the one a person reads.
+     */
+    async worded<Value>(ask: () => Value, language = 'en'): Promise<Awaited<Value>> {
+        try {
+            return await ask();
+        } catch (e) {
+            const { code, text } = thrownFailure(e);
+
+            throw typeof text === 'string' ? e : refusal(code, this.say(text, '', Number.POSITIVE_INFINITY, language));
+        }
     }
 
     private said(message: ServerMessage): void {
@@ -881,13 +895,15 @@ export async function createTestServer<Api>(options: PublicTesting.TestServerOpt
 
             return {
                 ...defined,
-                available: async (project = {}) => (await machine.core.askProfile(id, 'available', machine.infoOf(project))) !== false,
+                available: async (project = {}) => (await machine.worded(() => machine.core.askProfile(id, 'available', machine.infoOf(project)))) !== false,
                 spawn: async (context = {}) =>
                     wire(
-                        await machine.core.askProfile(id, 'spawn', {
-                            project: machine.infoOf(context.project),
-                            cwd: context.cwd ?? machine.infoOf(context.project).folder
-                        })
+                        await machine.worded(() =>
+                            machine.core.askProfile(id, 'spawn', {
+                                project: machine.infoOf(context.project),
+                                cwd: context.cwd ?? machine.infoOf(context.project).folder
+                            })
+                        )
                     )
             };
         },
@@ -905,7 +921,9 @@ export async function createTestServer<Api>(options: PublicTesting.TestServerOpt
                 },
                 list: async (project = {}) => {
                     const asked = machine.infoOf(project);
-                    const listed = launchesListed(wire(await machine.core.askLaunchSource(id, 'list', asked)), (reason) => {
+                    // A person reads this failure among the launches, in their own language.
+                    const answer = await machine.worded(() => machine.core.askLaunchSource(id, 'list', asked), machine.language);
+                    const listed = launchesListed(wire(answer), (reason) => {
                         machine.logs.push(`${id} ${reason}`);
                     });
 
@@ -926,9 +944,12 @@ export async function createTestServer<Api>(options: PublicTesting.TestServerOpt
             }
 
             const list = async (project: Partial<PublicServer.ProjectInfo> = {}) =>
-                candidatesListed(wire(await machine.core.askMachineSource(id, 'list', { project: machine.infoOf(project) })), (reason) => {
-                    machine.logs.push(`${id} ${reason}`);
-                });
+                candidatesListed(
+                    wire(await machine.worded(() => machine.core.askMachineSource(id, 'list', { project: machine.infoOf(project) }))),
+                    (reason) => {
+                        machine.logs.push(`${id} ${reason}`);
+                    }
+                );
 
             return {
                 title,
@@ -950,7 +971,7 @@ export async function createTestServer<Api>(options: PublicTesting.TestServerOpt
                     options.signal?.addEventListener('abort', abort);
 
                     try {
-                        const asked = machine.core.askMachineSource(id, 'start', { project, candidate, run });
+                        const asked = machine.worded(() => machine.core.askMachineSource(id, 'start', { project, candidate, run }));
 
                         // A stop from before the ask still reaches the source, after the ask it is about.
                         if (options.signal?.aborted === true) {
@@ -975,11 +996,14 @@ export async function createTestServer<Api>(options: PublicTesting.TestServerOpt
             return {
                 title,
                 list: async (project = {}) =>
-                    referenceItemsListed(wire(await machine.core.askReference(id, 'list', { project: machine.infoOf(project) })), (reason) => {
-                        machine.logs.push(`${id} ${reason}`);
-                    }),
+                    referenceItemsListed(
+                        wire(await machine.worded(() => machine.core.askReference(id, 'list', { project: machine.infoOf(project) }))),
+                        (reason) => {
+                            machine.logs.push(`${id} ${reason}`);
+                        }
+                    ),
                 read: async (item, project = {}) =>
-                    composerTextRead(wire(await machine.core.askReference(id, 'read', { project: machine.infoOf(project), item })))
+                    composerTextRead(wire(await machine.worded(() => machine.core.askReference(id, 'read', { project: machine.infoOf(project), item }))))
             };
         },
         slashCommand: (name) => {
@@ -991,7 +1015,8 @@ export async function createTestServer<Api>(options: PublicTesting.TestServerOpt
 
             return {
                 description,
-                run: async (args = '', project = {}) => composerTextRead(wire(await machine.core.expandCommand(name, args, machine.infoOf(project))))
+                run: async (args = '', project = {}) =>
+                    composerTextRead(wire(await machine.worded(() => machine.core.expandCommand(name, args, machine.infoOf(project)))))
             };
         },
         agentProvider: async (id) => {
@@ -1016,7 +1041,8 @@ export async function createTestServer<Api>(options: PublicTesting.TestServerOpt
             return {
                 name: uiSourceName(machine.id, id),
                 ...described,
-                read: async (args = {}, project = {}) => uiAnswerRead(await machine.core.readUiSource(id, wire(args), machine.infoOf(project))) as Json
+                read: async (args = {}, project = {}) =>
+                    uiAnswerRead(await machine.worded(() => machine.core.readUiSource(id, wire(args), machine.infoOf(project)))) as Json
             };
         },
         notificationChannel: (id) => {
@@ -1039,7 +1065,7 @@ export async function createTestServer<Api>(options: PublicTesting.TestServerOpt
                     };
 
                     try {
-                        await machine.core.deliverNotification(id, wire(handed));
+                        await machine.worded(() => machine.core.deliverNotification(id, wire(handed)));
 
                         return true;
                     } catch (e) {
@@ -1075,7 +1101,7 @@ export async function createTestServer<Api>(options: PublicTesting.TestServerOpt
                 data
             };
 
-            return wire(await machine.core.readNodeContext(read, { ...machine.project }));
+            return wire(await machine.worded(() => machine.core.readNodeContext(read, { ...machine.project })));
         }
     };
 

@@ -15,6 +15,7 @@ import { deviceTargetOf, matchLaunchDevice, type DeviceTarget } from '@/launches
 import { LaunchMenu } from '@/launches/LaunchChip';
 import { LaunchButtons, LaunchStatusIcon } from '@/launches/LaunchControls';
 import { chosenLaunch, launchSourceOf, othersOf, outputOf, shortAddress, shownLaunches, type LaunchView } from '@/launches/model';
+import { SourceFailures } from '@/launches/SourceFailures';
 import { useAddressReachable, useLaunches, useLaunchMenuOpen, useProjectLaunches } from '@/launches/state';
 import { basenameOf } from '@/paths/file-path';
 import { useEndpointId } from '@/state/current-endpoint';
@@ -28,6 +29,8 @@ import { TerminalMenu } from '@/terminal/TerminalMenu';
 import { drawSession, fittedGrid } from '@/terminal/xterm';
 import { LaunchesScene } from '@/ui/EmptyScenes';
 import { deviceClientFor, sessionClientFor } from '@/workspace/connections';
+
+const FAILURES_CLASS = 'flex shrink-0 flex-col gap-1 border-b border-border px-3 py-2';
 
 /* What the picker says after the name: how long it runs and where, or how it ended. */
 function pickerDetail(view: LaunchView, now: number, t: Translate): string {
@@ -67,17 +70,20 @@ export function LaunchesPanel() {
     }
     if (shownLaunches(document).length === 0) {
         return (
-            <PanelEmpty
-                scene={<LaunchesScene />}
-                title={t('panel.emptyTitle')}
-                action={
-                    <Button size="sm" variant="secondary" onClick={() => useLaunches.getState().setDialog({ kind: 'edit', launchId: null })}>
-                        <Icon icon={Plus} size={14} /> {t('menu.new')}
-                    </Button>
-                }
-            >
-                {t('panel.empty')}
-            </PanelEmpty>
+            <div className="flex min-h-0 grow flex-col">
+                <SourceFailures document={document} className={FAILURES_CLASS} />
+                <PanelEmpty
+                    scene={<LaunchesScene />}
+                    title={t('panel.emptyTitle')}
+                    action={
+                        <Button size="sm" variant="secondary" onClick={() => useLaunches.getState().setDialog({ kind: 'edit', launchId: null })}>
+                            <Icon icon={Plus} size={14} /> {t('menu.new')}
+                        </Button>
+                    }
+                >
+                    {t('panel.empty')}
+                </PanelEmpty>
+            </div>
         );
     }
 
@@ -88,6 +94,7 @@ export function LaunchesPanel() {
     return (
         <div className="flex min-h-0 grow flex-col">
             {view !== null && <LaunchPicker view={view} />}
+            <SourceFailures document={document} className={FAILURES_CLASS} />
             {output === null ? null : <LaunchOutput view={output} />}
         </div>
     );

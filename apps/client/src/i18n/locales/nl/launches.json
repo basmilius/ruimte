@@ -33,7 +33,12 @@
         "confirm": "Starten"
     },
     "source": {
-        "from": "Van {{name}}"
+        "from": "Van {{name}}",
+        "failed": "{{name}} kon zijn launches niet tonen.",
+        "failedSaying": "{{name}} kon zijn launches niet tonen: {{said}}",
+        "stopped": "{{name}} stopte voordat de launches er waren.",
+        "timeout": "{{name}} deed te lang over zijn launches.",
+        "unreadable": "Ruimte kon sommige launches van {{name}} niet lezen."
     },
     "busy": {
         "title": "Poort {{port}} is bezet",

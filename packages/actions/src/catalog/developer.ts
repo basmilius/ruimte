@@ -6,6 +6,7 @@ import {
     TEMPLATE_PLACES,
     LaunchConfigEntrySchema,
     LaunchConfigKindSchema,
+    LaunchSourceFailureSchema,
     LaunchStateSchema,
     RoutineEntrySchema,
     SECRET_LIMITS,
@@ -636,7 +637,9 @@ export const DEVELOPER_ACTIONS = {
                     // What a person calls the extension's source that lists it; null for a launch of the project's own files.
                     source: z.string().nullable().optional()
                 })
-            )
+            ),
+            // The sources of extensions that listed less than they have; absent while none failed.
+            failures: z.array(LaunchSourceFailureSchema).optional()
         })
     },
     'launch.read': {

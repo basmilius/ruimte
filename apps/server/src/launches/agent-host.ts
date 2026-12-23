@@ -1,4 +1,4 @@
-import type { LaunchConfig, LaunchConfigEntry, LaunchConfigKind, LaunchStartResult, LaunchStatus } from '@ruimte/contracts';
+import type { LaunchConfig, LaunchConfigEntry, LaunchConfigKind, LaunchSourceFailure, LaunchStartResult, LaunchStatus } from '@ruimte/contracts';
 import type { LaunchApprovalRequests, UnheardOutcome } from './approval-requests.ts';
 import type { LaunchRunner } from './runner.ts';
 import type { AgentSave, AgentSaveOptions, LaunchStore } from './store.ts';
@@ -37,6 +37,8 @@ export interface AgentLaunchStart extends LaunchStartResult {
  */
 export interface LaunchHost {
     list(projectId: string): Promise<LaunchReading[]>;
+    /* The launch sources of extensions that failed, so an agent does not read a missing launch as one that does not exist. */
+    failures(projectId: string): Promise<LaunchSourceFailure[]>;
     /* The screen and scrollback of the launch's terminal; null when it has not run since the daemon started. */
     text(projectId: string, launchId: string): Promise<string | null>;
     /* `chatId` is the AI chat of this machine that asks, under which a card for a held start stands; null raises the project's card. */
@@ -97,6 +99,7 @@ export function agentLaunches(
                 };
             });
         },
+        failures: async (projectId) => (await store.read(projectId)).sourceFailures ?? [],
         text: async (projectId, launchId) => {
             const sessionId = runner.sessionOf(projectId, launchId);
             return sessionId === null ? null : screenOf(sessionId);

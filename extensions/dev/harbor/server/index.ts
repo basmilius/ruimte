@@ -46,7 +46,14 @@ defineTerminalProfile({
 async function composeOf(project: ProjectRef): Promise<{ services: ComposeService[]; fingerprint: string } | null> {
     const read = await inProject(project).files.readText(COMPOSE_FILE);
 
-    return read.ok ? { services: servicesIn(read.value), fingerprint: await fingerprintOf(read.value) } : null;
+    if (!read.ok && read.error.code === 'not-found') {
+        return null;
+    }
+
+    // Any other failure is thrown, so the person reads why Harbor lists nothing.
+    const text = unwrap(read);
+
+    return { services: servicesIn(text), fingerprint: await fingerprintOf(text) };
 }
 
 /*

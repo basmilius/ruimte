@@ -316,6 +316,7 @@ const LAUNCHES = 'probe-launches';
 const PROBLEMS = 'probe-problems';
 // What the launch source lists comes from here, so a scenario changes it and has the source say so.
 let revision = 1;
+let launchesBroken = false;
 let launchesChanged: (() => void) | null = null;
 let launchSourceRefused: string | null = null;
 let problemSourceRefused: string | null = null;
@@ -324,11 +325,24 @@ try {
     defineLaunchSource({
         id: LAUNCHES,
         title: { t: 'launches' },
-        list: () => [
-            { id: 'serve', name: 'Serve', kind: 'service', spawn: { command: 'sh', args: ['-c', 'serve'] }, fingerprint: `revision-${revision}`, port: 4000 },
-            // No launch, so the machine leaves it out and says why.
-            { id: 'Not An Id', name: 'Broken', kind: 'task', spawn: { command: 'true' }, fingerprint: 'none' }
-        ],
+        list: () => {
+            if (launchesBroken) {
+                throw new ExtensionError('failed', { t: 'launchesBroken' });
+            }
+
+            return [
+                {
+                    id: 'serve',
+                    name: 'Serve',
+                    kind: 'service',
+                    spawn: { command: 'sh', args: ['-c', 'serve'] },
+                    fingerprint: `revision-${revision}`,
+                    port: 4000
+                },
+                // No launch, so the machine leaves it out and says why.
+                { id: 'Not An Id', name: 'Broken', kind: 'task', spawn: { command: 'true' }, fingerprint: 'none' }
+            ];
+        },
         watch: (_project, changed) => {
             launchesChanged = changed;
 
@@ -545,6 +559,9 @@ const providerApi = defineServer({
         return delivered;
     },
     /* Changes what the launch source lists, and says so if the machine asked it to. */
+    async breaksLaunches(broken: boolean) {
+        launchesBroken = broken;
+    },
     async bump() {
         revision += 1;
         launchesChanged?.();

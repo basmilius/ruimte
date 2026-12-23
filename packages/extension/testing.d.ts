@@ -641,8 +641,8 @@ export interface TestServer<Api> extends TestServerProject {
     /**
      * A launch source `defineLaunchSource` named, asked as the machine asks it. `list` reads its launches and has the source
      * tell when they change, as the machine does; `changes` counts how often it said so, and `stop` has it stop telling, as
-     * when the project closes. A launch the machine would not take is left out, with the reason in `logs`. Throws for a
-     * source it did not define.
+     * when the project closes. A launch the machine would not take is left out, with the reason in `logs`. A `list` that
+     * throws rejects with the message a person reads among the launches. Throws for a source it did not define.
      */
     launchSource(id: string): {
         title: string;

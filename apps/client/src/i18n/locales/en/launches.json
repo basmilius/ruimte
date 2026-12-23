@@ -33,7 +33,12 @@
         "confirm": "Launch"
     },
     "source": {
-        "from": "From {{name}}"
+        "from": "From {{name}}",
+        "failed": "{{name}} could not list its launches.",
+        "failedSaying": "{{name}} could not list its launches: {{said}}",
+        "stopped": "{{name}} stopped before it listed its launches.",
+        "timeout": "{{name}} took too long to list its launches.",
+        "unreadable": "Ruimte could not read some launches of {{name}}."
     },
     "busy": {
         "title": "Port {{port}} is in use",

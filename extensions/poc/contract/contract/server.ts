@@ -47,6 +47,8 @@ export interface ServerWorld {
     profile(id: string): Promise<string>;
     /* What a launch source lists in `project`, read as the machine reads it, which also has the source tell of changes. */
     launches(source: string): Promise<{ title: string; launches: Server.LaunchDescription[] }>;
+    /* Why a launch source listed nothing in `project`, in its own words. */
+    launchFailure(source: string): Promise<string | null>;
     /* The language servers the extension has in Settings. */
     languageServers(): Promise<Server.LanguageServer[]>;
     /* What an agent reads of a node of this type along a line. */
@@ -847,6 +849,18 @@ export function serverContract(open: OpenServerWorld): void {
             await world.call('bump');
 
             expect(await world.launchChanges('probe-launches')).toBe(1);
+        });
+
+        test('hears why a launch source listed nothing in the words of that source, and lists again once it can', async () => {
+            const world = await open(PROVIDES, SOURCES);
+
+            await world.call('breaksLaunches', true);
+
+            expect(await world.launchFailure('probe-launches')).toBe('The probe cannot list its launches');
+
+            await world.call('breaksLaunches', false);
+
+            expect((await world.launches('probe-launches')).launches).toHaveLength(1);
         });
 
         test('defines a launch source and a problem source only when its manifest asks for each and lists it', async () => {

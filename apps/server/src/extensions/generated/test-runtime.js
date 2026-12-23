@@ -15397,16 +15397,24 @@ class TestMachine extends TestProject {
       const missing = `No tool ${this.id}/${id}. tool_list says what there is`;
       throw new Error(this.tools.has(id) ? `${missing}. defineAgentTool needs the permission tools.provide in manifest.json` : missing);
     }
-    const answer = await this.core.runTool(id, wire2(input), wire2(context));
+    const answer = await this.worded(() => this.core.runTool(id, wire2(input), wire2(context)));
     return typeof answer === "string" ? answer : JSON.stringify(answer);
   }
-  say(text, name = "", length = Number.POSITIVE_INFINITY) {
+  say(text, name = "", length = Number.POSITIVE_INFINITY, language = this.language) {
     const told = toldIn(this.locales, text, name, length, (problem) => {
       if (!this.logs.includes(problem)) {
         this.logs.push(problem);
       }
     });
-    return textInLanguage(told.text, told.translations, this.language);
+    return textInLanguage(told.text, told.translations, language);
+  }
+  async worded(ask, language = "en") {
+    try {
+      return await ask();
+    } catch (e) {
+      const { code, text } = thrownFailure(e);
+      throw typeof text === "string" ? e : refusal(code, this.say(text, "", Number.POSITIVE_INFINITY, language));
+    }
   }
   said(message) {
     if (message.type === "emit") {
@@ -15721,11 +15729,11 @@ async function createTestServer(options = {}) {
       }
       return {
         ...defined,
-        available: async (project = {}) => await machine.core.askProfile(id, "available", machine.infoOf(project)) !== false,
-        spawn: async (context = {}) => wire2(await machine.core.askProfile(id, "spawn", {
+        available: async (project = {}) => await machine.worded(() => machine.core.askProfile(id, "available", machine.infoOf(project))) !== false,
+        spawn: async (context = {}) => wire2(await machine.worded(() => machine.core.askProfile(id, "spawn", {
           project: machine.infoOf(context.project),
           cwd: context.cwd ?? machine.infoOf(context.project).folder
-        }))
+        })))
       };
     },
     launchSource: (id) => {
@@ -15740,7 +15748,8 @@ async function createTestServer(options = {}) {
         },
         list: async (project = {}) => {
           const asked = machine.infoOf(project);
-          const listed = launchesListed(wire2(await machine.core.askLaunchSource(id, "list", asked)), (reason) => {
+          const answer = await machine.worded(() => machine.core.askLaunchSource(id, "list", asked), machine.language);
+          const listed = launchesListed(wire2(answer), (reason) => {
             machine.logs.push(`${id} ${reason}`);
           });
           await machine.core.askLaunchSource(id, "watch", asked);
@@ -15756,7 +15765,7 @@ async function createTestServer(options = {}) {
       if (title === undefined) {
         throw new Error(`No machine source ${id}. defineMachineSource says what there is`);
       }
-      const list = async (project = {}) => candidatesListed(wire2(await machine.core.askMachineSource(id, "list", { project: machine.infoOf(project) })), (reason) => {
+      const list = async (project = {}) => candidatesListed(wire2(await machine.worded(() => machine.core.askMachineSource(id, "list", { project: machine.infoOf(project) }))), (reason) => {
         machine.logs.push(`${id} ${reason}`);
       });
       return {
@@ -15775,7 +15784,7 @@ async function createTestServer(options = {}) {
           machine.machineReports.set(run, reports);
           options.signal?.addEventListener("abort", abort);
           try {
-            const asked = machine.core.askMachineSource(id, "start", { project, candidate, run });
+            const asked = machine.worded(() => machine.core.askMachineSource(id, "start", { project, candidate, run }));
             if (options.signal?.aborted === true) {
               abort();
             }
@@ -15794,10 +15803,10 @@ async function createTestServer(options = {}) {
       }
       return {
         title,
-        list: async (project = {}) => referenceItemsListed(wire2(await machine.core.askReference(id, "list", { project: machine.infoOf(project) })), (reason) => {
+        list: async (project = {}) => referenceItemsListed(wire2(await machine.worded(() => machine.core.askReference(id, "list", { project: machine.infoOf(project) }))), (reason) => {
           machine.logs.push(`${id} ${reason}`);
         }),
-        read: async (item, project = {}) => composerTextRead(wire2(await machine.core.askReference(id, "read", { project: machine.infoOf(project), item })))
+        read: async (item, project = {}) => composerTextRead(wire2(await machine.worded(() => machine.core.askReference(id, "read", { project: machine.infoOf(project), item }))))
       };
     },
     slashCommand: (name) => {
@@ -15807,7 +15816,7 @@ async function createTestServer(options = {}) {
       }
       return {
         description,
-        run: async (args = "", project = {}) => composerTextRead(wire2(await machine.core.expandCommand(name, args, machine.infoOf(project))))
+        run: async (args = "", project = {}) => composerTextRead(wire2(await machine.worded(() => machine.core.expandCommand(name, args, machine.infoOf(project)))))
       };
     },
     agentProvider: async (id) => {
@@ -15826,7 +15835,7 @@ async function createTestServer(options = {}) {
       return {
         name: uiSourceName(machine.id, id),
         ...described,
-        read: async (args = {}, project = {}) => uiAnswerRead(await machine.core.readUiSource(id, wire2(args), machine.infoOf(project)))
+        read: async (args = {}, project = {}) => uiAnswerRead(await machine.worded(() => machine.core.readUiSource(id, wire2(args), machine.infoOf(project))))
       };
     },
     notificationChannel: (id) => {
@@ -15846,7 +15855,7 @@ async function createTestServer(options = {}) {
             ...notification
           };
           try {
-            await machine.core.deliverNotification(id, wire2(handed));
+            await machine.worded(() => machine.core.deliverNotification(id, wire2(handed)));
             return true;
           } catch (e) {
             machine.logs.push(`${id} did not deliver a notification: ${e instanceof Error ? e.message : String(e)}`);
@@ -15877,7 +15886,7 @@ async function createTestServer(options = {}) {
         type: nodeType,
         data
       };
-      return wire2(await machine.core.readNodeContext(read, { ...machine.project }));
+      return wire2(await machine.worded(() => machine.core.readNodeContext(read, { ...machine.project })));
     }
   };
   linkedServerOf.set(server, {

@@ -3,7 +3,7 @@ import { mkdir, mkdtemp, realpath, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { FakeWatch } from '@adecore/agents/testing';
-import type { LaunchConfigEntry } from '@ruimte/contracts';
+import type { LaunchConfigEntry, LaunchSourceFailure } from '@ruimte/contracts';
 import { checkCwd } from '../agent-calls/project-paths.ts';
 import { ManualTimers } from '../computer/computer-test-helpers.ts';
 import { FakePtyAdapter } from '../pty/fake-pty.ts';
@@ -18,7 +18,7 @@ import { managerSessions } from './sessions.ts';
 import { LaunchSources, type LaunchSourceHost } from './sources.ts';
 import { launchDigest, LaunchStore } from './store.ts';
 
-type Listing = Awaited<ReturnType<LaunchSourceHost['list']>>[number];
+type Listing = Awaited<ReturnType<LaunchSourceHost['list']>>['listings'][number];
 
 const WEB = 'dev.harbor:compose:web';
 const API = 'dev.harbor:compose:api';
@@ -35,6 +35,7 @@ let runner: LaunchRunner;
 let events: SessionEvent[];
 // What the fake extension lists, and which of its sources the machine asked to tell of changes.
 let listings: Listing[];
+let failures: LaunchSourceFailure[];
 let watched: string[];
 let lists: number;
 
@@ -64,6 +65,7 @@ beforeEach(async () => {
 
     await approvals.load();
     listings = [harbor('digest-1')];
+    failures = [];
     watched = [];
     lists = 0;
     sourceTimers = new ManualTimers();
@@ -73,7 +75,7 @@ beforeEach(async () => {
             list: async () => {
                 lists += 1;
 
-                return listings;
+                return { listings, failures };
             },
             watch: async (extension, source, _project, watch) => {
                 watched.push(`${watch ? 'watch' : 'unwatch'} ${extension}/${source}`);
@@ -256,6 +258,33 @@ describe('the launches a source of an extension lists', () => {
 
         expect(await host.start('p1', WEB, false, null)).toEqual({ outcome: 'started' });
         expect(await host.entries('p1')).toEqual([]);
+    });
+
+    test('say to every client and to an agent which source failed and why, and stop saying so once it lists again', async () => {
+        const host = agentLaunches(store, runner, async () => null, { ownerOf: () => null, takeUnheard: () => null });
+        const failure: LaunchSourceFailure = {
+            extension: 'dev.harbor',
+            name: 'Harbor',
+            source: 'compose',
+            reason: 'failed',
+            said: { title: 'harbor.yaml is broken' }
+        };
+
+        await store.read('p1');
+        failures = [failure];
+        await sourceChanged([harbor('digest-1', [])]);
+
+        expect((await store.read('p1')).sourceFailures).toEqual([failure]);
+        expect(await host.failures('p1')).toEqual([failure]);
+
+        const told = events.filter((event) => event.event === 'launches.changed').length;
+
+        // The launches stay the same here, so only the failure can be what changed.
+        failures = [];
+        await sourceChanged([harbor('digest-1', [])]);
+
+        expect((await store.read('p1')).sourceFailures).toBeUndefined();
+        expect(events.filter((event) => event.event === 'launches.changed')).toHaveLength(told + 1);
     });
 
     test('are read once for a source that says all the time that it changed, and not for a project let go of meanwhile', async () => {

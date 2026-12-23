@@ -110,6 +110,23 @@ export const SourcedLaunchSchema = z.object({
 });
 export type SourcedLaunch = z.infer<typeof SourcedLaunchSchema>;
 
+/*
+ * A launch source that listed less than it has, for a person to read among the launches: which extension, and why. A client words
+ * `reason` itself, so it is text rather than an enum: one a client does not know reads as `failed`.
+ */
+export const LaunchSourceFailureSchema = z.object({
+    extension: z.string().min(1),
+    // The name of the extension.
+    name: z.string().min(1),
+    // The source by its id; absent when the extension did not come up, so none of its sources was asked.
+    source: z.string().min(1).optional(),
+    // `stopped`, `timeout`, `failed` or `unreadable` (it listed something that is no launch, which is left out).
+    reason: z.string().min(1),
+    // What the source itself said went wrong, in its own words.
+    said: z.object({ title: z.string().min(1), titles: TranslationsSchema.optional() }).optional()
+});
+export type LaunchSourceFailure = z.infer<typeof LaunchSourceFailureSchema>;
+
 export const LaunchesDocumentSchema = z.object({
     rev: z.number().int().nonnegative(),
     // In the order of the menu.
@@ -119,7 +136,9 @@ export const LaunchesDocumentSchema = z.object({
     // Absent while nothing is chosen, and from a daemon before it.
     afterSettle: LaunchAfterSettleSchema.optional(),
     // What the launch sources of extensions list now, after the launches of the files; absent while none lists any.
-    sourced: z.array(SourcedLaunchSchema).optional()
+    sourced: z.array(SourcedLaunchSchema).optional(),
+    // The launch sources that failed the last time they were asked; absent while none did, and from a daemon before it.
+    sourceFailures: z.array(LaunchSourceFailureSchema).optional()
 });
 export type LaunchesDocument = z.infer<typeof LaunchesDocumentSchema>;
 

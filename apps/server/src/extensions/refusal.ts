@@ -1,12 +1,15 @@
 import { CodedError } from '@adecore/agents';
-import { extensionErrorCodeOf, isArgumentErrorCode, type ExtensionErrorCode } from '@ruimte/contracts';
+import { extensionErrorCodeOf, isArgumentErrorCode, type ExtensionErrorCode, type Translations } from '@ruimte/contracts';
 import { errorText } from '../error-text.ts';
 import type { Refusal } from './policy.ts';
 
 /* `invalid-input` is the one code an extension hears as a throw: it gave an argument of the wrong shape. */
 type ExtensionRefusalCode = ExtensionErrorCode | 'invalid-input';
 
-export class ExtensionRefusal extends CodedError<ExtensionRefusalCode> {}
+export class ExtensionRefusal extends CodedError<ExtensionRefusalCode> {
+    /* What the extension itself said, in every language it said it in. Absent for a refusal the machine worded. */
+    said?: { title: string; titles?: Translations };
+}
 
 /* Throws what the policy refused, or goes on when it refused nothing. */
 export function refuse(refusal: Refusal | null): void {

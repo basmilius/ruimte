@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
-import type { LaunchApproval, LaunchesDocument } from '@ruimte/contracts';
+import type { LaunchApproval, LaunchesDocument, LaunchSourceFailure } from '@ruimte/contracts';
+import i18next from 'i18next';
 import { act } from 'react';
 import { startLaunchApprovalWatch } from '@/launches/approval-watch';
 import { useLaunchApprovals } from '@/state/launch-approvals';
@@ -75,6 +76,45 @@ async function openMenu(): Promise<void> {
     await clickOn(document.querySelector('button[aria-label="Launches"]'));
     await until(() => everything().includes('From Harbor'));
 }
+
+describe('an extension that could not list its launches', () => {
+    const FAILURES: LaunchSourceFailure[] = [
+        {
+            extension: 'dev.harbor',
+            name: 'Harbor',
+            source: 'compose',
+            reason: 'failed',
+            said: { title: 'harbor.yaml is broken', titles: { nl: 'harbor.yaml is stuk' } }
+        },
+        { extension: 'acme.make', name: 'Make', reason: 'timeout' },
+        { extension: 'acme.slow', name: 'Slow', reason: 'a-reason-of-a-later-machine' }
+    ];
+    const tell = (document: LaunchesDocument): Promise<void> => act(async () => machine.emit('launches.changed', { projectId: PROJECT_ID, document }));
+
+    afterEach(async () => {
+        await act(async () => void (await i18next.changeLanguage('en')));
+    });
+
+    test('says so in the menu, by its name and with its reason, beside the launches that are there', async () => {
+        await tell({ ...DOCUMENT, sourceFailures: FAILURES });
+        await openMenu();
+
+        expect(document.querySelector('[aria-label="web"]')).not.toBeNull();
+        expect(everything()).toContain('Harbor could not list its launches: harbor.yaml is broken');
+        expect(everything()).toContain('Make took too long to list its launches.');
+        expect(everything()).toContain('Slow could not list its launches.');
+    });
+
+    test('says so where the project has no launches at all, with what the extension said in the language of the app', async () => {
+        await until(() => everything().includes('Tests has not run'));
+        await act(async () => void (await i18next.changeLanguage('nl')));
+        await tell({ rev: 2, launches: [], approved: [], sourceFailures: FAILURES.slice(0, 1) });
+        await until(() => everything().includes('No launches yet'));
+
+        // The tests load only the English words of the app; what the extension said comes in the language itself.
+        expect(everything()).toContain('Harbor could not list its launches: harbor.yaml is stuk');
+    });
+});
 
 describe('the launches an extension lists', () => {
     test('show in the menu under their source, beside the launches of the project, with nothing to edit', async () => {

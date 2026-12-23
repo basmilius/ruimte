@@ -1,3 +1,4 @@
+import type { LaunchSourceFailure } from '@ruimte/contracts';
 import { z } from 'zod';
 import { field, orNote, requiredField } from '../agent-calls/host.ts';
 import { defineActionTool, runAction } from './action-tool.ts';
@@ -132,26 +133,44 @@ const launchList = defineActionTool('launches', {
     annotations: { readOnly: true },
     input: z.object({}),
     async run(_input, call) {
-        const { launches } = await runAction(call, 'launch.list', {});
+        const { launches, failures = [] } = await runAction(call, 'launch.list', {});
 
-        return orNote(
-            launches.map((launch) =>
-                [
-                    field(launch.launchId),
-                    field(launch.name),
-                    launch.kind,
-                    launch.state === null ? '-' : launch.state === 'exited' ? `exited:${launch.exitCode ?? '-'}` : launch.state,
-                    launch.approved ? 'yes' : 'no',
-                    launch.port === null ? '-' : String(launch.port),
-                    launch.url === null ? '-' : field(launch.url),
-                    launch.members.length === 0 ? '-' : launch.members.map(field).join(','),
-                    launch.source == null ? '-' : field(launch.source)
-                ].join('\t')
+        return [
+            ...orNote(
+                launches.map((launch) =>
+                    [
+                        field(launch.launchId),
+                        field(launch.name),
+                        launch.kind,
+                        launch.state === null ? '-' : launch.state === 'exited' ? `exited:${launch.exitCode ?? '-'}` : launch.state,
+                        launch.approved ? 'yes' : 'no',
+                        launch.port === null ? '-' : String(launch.port),
+                        launch.url === null ? '-' : field(launch.url),
+                        launch.members.length === 0 ? '-' : launch.members.map(field).join(','),
+                        launch.source == null ? '-' : field(launch.source)
+                    ].join('\t')
+                ),
+                'This project has no launches; a person adds them from the launch chip in the toolbar, and launch_new adds one'
             ),
-            'This project has no launches; a person adds them from the launch chip in the toolbar, and launch_new adds one'
-        );
+            ...failures.map((failure) => `note\t${field(sourceFailureLine(failure))}`)
+        ];
     }
 });
+
+/* Why launches of an extension may be missing from the list above it. */
+function sourceFailureLine({ name, source, reason, said }: LaunchSourceFailure): string {
+    const who = `The launches of the extension ${name}${source === undefined ? '' : ` (${source})`}`;
+
+    if (said !== undefined) {
+        return `${who} are missing, it said: ${said.title}`;
+    }
+
+    if (reason === 'unreadable') {
+        return `${who} are incomplete: some of what it listed is no launch, and its log says which`;
+    }
+
+    return `${who} are missing: it ${reason === 'timeout' ? 'did not answer in time' : reason === 'stopped' ? 'stopped' : 'failed'}, and its log says more`;
+}
 
 const launchRead = defineActionTool('launches', {
     name: 'launch_read',

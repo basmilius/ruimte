@@ -11,6 +11,7 @@ import { foundText, newSuggestions } from '@/launches/editing';
 import { LaunchApprovalDialog } from '@/launches/LaunchApprovalDialog';
 import { LaunchDot, LaunchStatusIcon } from '@/launches/LaunchControls';
 import { headlineOf, launchSections, shownLaunches, sourceSections, type LaunchView } from '@/launches/model';
+import { SourceFailures } from '@/launches/SourceFailures';
 import { useLaunches, useLaunchMenuOpen, useLaunchSuggestions, useProjectLaunches } from '@/launches/state';
 import { useUi } from '@/state/ui';
 import { HeldCommands } from '@/surface/HeldCommand';
@@ -128,7 +129,8 @@ export function LaunchMenu({ repos, showOutput = true }: { repos: readonly GitRe
                     })}
                 </Menu.Group>
             ))}
-            {any && <Menu.Separator />}
+            {document !== null && <SourceFailures document={document} className="flex max-w-72 flex-col gap-1 px-2 py-1.5" />}
+            {(any || (document?.sourceFailures ?? []).length > 0) && <Menu.Separator />}
             {document !== null && <AfterSettleMenu document={document} />}
             {any && showOutput && (
                 <Menu.Item onClick={() => showLaunchOutput()}>

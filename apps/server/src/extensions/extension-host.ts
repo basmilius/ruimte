@@ -20,6 +20,7 @@ import {
     type ExtensionComposerCommand,
     type ExtensionComposerReference,
     type ExtensionTerminalProfile,
+    type LaunchSourceFailure,
     type Translations
 } from '@ruimte/contracts';
 import { textInLanguage } from '@ruimte/contracts/extension-client';
@@ -65,6 +66,10 @@ const MAX_CRASHES = 3;
 const LIST_TIMEOUT_MS = 10_000;
 // `available` is asked while a menu opens, and a profile that does not answer shows.
 const SHOWS_TIMEOUT_MS = 2_000;
+// What a failure is called whose error is no text at all.
+const UNWORDED_FAILURE = 'The failure';
+// How much of what a launch source said goes to every client; its log has the rest.
+const SAID_LENGTH = 300;
 const NOTIFICATION_TITLE_LENGTH = 100;
 const NOTIFICATION_BODY_LENGTH = 300;
 const KILL_AFTER_MS = 5_000;
@@ -208,6 +213,26 @@ function unnamed(extension: string, id: string, ids: readonly string[]): string 
     return ids.length === 1 ? extension : `${extension}: ${id}`.slice(0, TITLE_LENGTH);
 }
 
+/* Why a source listed nothing while its process runs. A refusal with words of its own came from the source; one without is the machine's wait that ended. */
+function whyMissing(e: unknown): Pick<LaunchSourceFailure, 'reason' | 'said'> {
+    if (!(e instanceof ExtensionRefusal)) {
+        return { reason: 'failed' };
+    }
+
+    if (e.said === undefined || e.said.title === UNWORDED_FAILURE) {
+        return { reason: e.code === 'timeout' ? 'timeout' : 'failed' };
+    }
+
+    const { title, titles = {} } = e.said;
+    const cut = Object.entries(titles).map(([language, text]) => [language, text.slice(0, SAID_LENGTH)]);
+
+    return { reason: 'failed', said: { title: title.slice(0, SAID_LENGTH), ...(cut.length === 0 ? {} : { titles: Object.fromEntries(cut) }) } };
+}
+
+function failureKey({ extension, source = '' }: LaunchSourceFailure): string {
+    return `${extension}\n${source}`;
+}
+
 export type { SpawnDescription };
 
 /* What one launch source of an extension lists in a project. */
@@ -217,6 +242,12 @@ export interface SourceListing extends Titled {
     // Whether it tells when its list changed, so the machine asks it to.
     watches: boolean;
     launches: LaunchDescription[];
+}
+
+/* What the launch sources list in a project, and which of them listed less than they have. */
+export interface SourceListings {
+    listings: SourceListing[];
+    failures: LaunchSourceFailure[];
 }
 
 /* What one machine source of an extension lists in a project. */
@@ -1138,9 +1169,11 @@ export class ExtensionHost {
                     pending.resolve(message.result);
                 } else {
                     const code = message.code !== undefined && isExtensionErrorCode(message.code) ? message.code : 'failed';
-                    const { title, titles } = this.titled(id, running, 'The failure', message.error, Number.POSITIVE_INFINITY);
+                    const said = this.titled(id, running, UNWORDED_FAILURE, message.error, Number.POSITIVE_INFINITY);
+                    const refusal = new ExtensionRefusal(code, textInLanguage(said.title, said.titles, pending.language));
 
-                    pending.reject(new ExtensionRefusal(code, textInLanguage(title, titles, pending.language)));
+                    refusal.said = said;
+                    pending.reject(refusal);
                 }
             }
         }
@@ -1236,15 +1269,16 @@ export class ExtensionHost {
 
     /*
      * What every extension that supplies one of these kinds lists, each asked at the same time and in its own process,
-     * which starts for it. One that does not start or answer in time lists nothing, and its log says why.
+     * which starts for it. One that does not start or answer in time lists nothing: its log says why, and `missing` hears it.
      */
     private async listedBy<Listing>(
         kinds: string[],
         missed: string,
-        list: (id: string, running: Running, ids: (readonly string[])[]) => Promise<Listing[]>
+        list: (id: string, running: Running, ids: (readonly string[])[], name: string) => Promise<Listing[]>,
+        missing?: (id: string, name: string, e: unknown) => void
     ): Promise<Listing[]> {
         const listings = await Promise.all(
-            (await this.suppliers(...kinds)).map(async ({ id, ids }) => {
+            (await this.suppliers(...kinds)).map(async ({ id, name, ids }) => {
                 const { promise: late, reject } = Promise.withResolvers<never>();
                 const timer = setTimeout(() => reject(new ExtensionRefusal('timeout', `${id} did not start in time`)), LIST_TIMEOUT_MS);
 
@@ -1253,9 +1287,10 @@ export class ExtensionHost {
 
                     clearTimeout(timer);
 
-                    return await list(id, running, ids);
+                    return await list(id, running, ids, name);
                 } catch (e) {
                     this.note(id, `${missed}: ${errorText(e)}`);
+                    missing?.(id, name, e);
 
                     return [];
                 } finally {
@@ -1273,7 +1308,8 @@ export class ExtensionHost {
         running: Running,
         message: { type: string; source: string; input: object },
         what: string,
-        read: (answer: unknown, refused: (reason: string) => void) => Item[]
+        read: (answer: unknown, refused: (reason: string) => void) => Item[],
+        missing?: (why: Pick<LaunchSourceFailure, 'reason' | 'said'>) => void
     ): Promise<Item[] | null> {
         const label = `${id} ${what} ${message.source}`;
 
@@ -1284,9 +1320,14 @@ export class ExtensionHost {
 
             await this.logRefused(id, refused);
 
+            if (refused.length > 0) {
+                missing?.({ reason: 'unreadable' });
+            }
+
             return items;
         } catch (e) {
             this.note(id, `The ${what} ${message.source} listed nothing: ${errorText(e)}`);
+            missing?.(this.running.get(id) === running ? whyMissing(e) : { reason: 'stopped' });
 
             return null;
         }
@@ -1295,27 +1336,46 @@ export class ExtensionHost {
     /*
      * What the launch sources of this machine's extensions list in a project. A source is its extension's process, so
      * that starts for the list, as a terminal profile's does for a pick. One that does not start, fails or answers
-     * another shape lists nothing, and its log says why.
+     * another shape lists nothing; its log says why, and so do the `failures`, which a person reads among the launches.
      */
-    async launchSources(project: ExtensionProject): Promise<SourceListing[]> {
-        return this.listedBy(['launchSources'], 'Its launches were not listed', async (id, running, [ids = []]) => {
-            const listings = await Promise.all(
-                ids.map(async (source): Promise<SourceListing[]> => {
-                    const defined = running.launchSources.get(source);
+    async launchSources(project: ExtensionProject): Promise<SourceListings> {
+        const failures: LaunchSourceFailure[] = [];
+        const listings = await this.listedBy(
+            ['launchSources'],
+            'Its launches were not listed',
+            async (id, running, [ids = []], name) => {
+                const listed = await Promise.all(
+                    ids.map(async (source): Promise<SourceListing[]> => {
+                        const defined = running.launchSources.get(source);
 
-                    if (defined === undefined) {
-                        return [];
-                    }
+                        if (defined === undefined) {
+                            this.note(id, `manifest.json lists the launch source ${source}, which server/ did not define`);
+                            failures.push({ extension: id, name, source, reason: 'failed' });
 
-                    // One that failed is still listed, so the machine hears from its watch when to ask again.
-                    const launches = await this.listOne(id, running, { type: 'launchSource', source, input: project }, 'launch source', launchesListed);
+                            return [];
+                        }
 
-                    return [{ extension: id, source, ...defined, launches: launches ?? [] }];
-                })
-            );
+                        // One that failed is still listed, so the machine hears from its watch when to ask again.
+                        const launches = await this.listOne(
+                            id,
+                            running,
+                            { type: 'launchSource', source, input: project },
+                            'launch source',
+                            launchesListed,
+                            (why) => failures.push({ extension: id, name, source, ...why })
+                        );
 
-            return listings.flat();
-        });
+                        return [{ extension: id, source, ...defined, launches: launches ?? [] }];
+                    })
+                );
+
+                return listed.flat();
+            },
+            (id, name, e) => failures.push({ extension: id, name, reason: e instanceof ExtensionRefusal && e.code === 'timeout' ? 'timeout' : 'stopped' })
+        );
+
+        // Sources answer in any order, and the same failures in another order would read as a change.
+        return { listings, failures: failures.toSorted((a, b) => failureKey(a).localeCompare(failureKey(b))) };
     }
 
     /* Writes why parts of a listing were left out before the listing is answered, so whoever reads the list finds the reasons in the log. */

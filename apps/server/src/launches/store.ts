@@ -21,6 +21,7 @@ import {
     type LaunchFileEntry,
     type LaunchHeld,
     type LaunchesDocument,
+    type LaunchSourceFailure,
     type LaunchSourceRef,
     type LaunchSuggestion,
     type LaunchesPrivateFile,
@@ -146,6 +147,7 @@ interface SourcedLaunches {
     settled(projectId: string): Promise<void>;
     refresh(projectId: string): Promise<void>;
     listed(projectId: string): readonly ListedLaunch[];
+    failures(projectId: string): readonly LaunchSourceFailure[];
     release(projectId: string): void;
 }
 
@@ -770,6 +772,7 @@ export class LaunchStore {
                 ? []
                 : [{ id: launch.id, name: launch.name, kind: launch.kind, command: launch.command ?? '', ...sourcedRest(launch), source: from.source }]
         );
+        const sourceFailures = this.sources?.failures(projectId) ?? [];
 
         return {
             rev: state.rev,
@@ -782,7 +785,8 @@ export class LaunchStore {
                 }),
             approved: resolved.filter((entry) => approvedIds.has(entry.launch.id)).map((entry) => entry.launch.id),
             ...this.afterSettleOf(projectId, state.folder, resolved),
-            ...(sourced.length === 0 ? {} : { sourced })
+            ...(sourced.length === 0 ? {} : { sourced }),
+            ...(sourceFailures.length === 0 ? {} : { sourceFailures: [...sourceFailures] })
         };
     }
 

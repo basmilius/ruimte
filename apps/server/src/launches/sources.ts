@@ -1,4 +1,4 @@
-import { launchCwdOf, sourcedLaunchId, type LaunchSourceRef, type Translations } from '@ruimte/contracts';
+import { launchCwdOf, sourcedLaunchId, type LaunchSourceFailure, type LaunchSourceRef, type Translations } from '@ruimte/contracts';
 import { errorText } from '../error-text.ts';
 import { quote } from '../providers/launch.ts';
 import { realTimers, type Timers } from '../timers.ts';
@@ -31,9 +31,9 @@ interface SourceListing {
     launches: DescribedLaunch[];
 }
 
-/* What the launch sources ask of the extensions: what each lists in a project, and to hear when that changes. */
+/* What the launch sources ask of the extensions: what each lists in a project and which failed, and to hear when that changes. */
 export interface LaunchSourceHost {
-    list(project: SourceProject): Promise<SourceListing[]>;
+    list(project: SourceProject): Promise<{ listings: SourceListing[]; failures: LaunchSourceFailure[] }>;
     watch(extension: string, source: string, project: SourceProject, watch: boolean): Promise<void>;
 }
 
@@ -55,6 +55,7 @@ export interface ListedLaunch {
 interface Followed {
     project: SourceProject | null;
     launches: ListedLaunch[];
+    failures: LaunchSourceFailure[];
     // The sources asked to tell when their list changes, as `<extension>\n<source>`.
     watching: Set<string>;
     reading: Promise<void>;
@@ -126,7 +127,7 @@ export class LaunchSources {
             return;
         }
 
-        const followed: Followed = { project: null, launches: [], watching: new Set(), reading: Promise.resolve(), queued: null, told: null };
+        const followed: Followed = { project: null, launches: [], failures: [], watching: new Set(), reading: Promise.resolve(), queued: null, told: null };
 
         this.followed.set(projectId, followed);
         void this.refresh(projectId);
@@ -141,7 +142,12 @@ export class LaunchSources {
         return this.followed.get(projectId)?.launches ?? [];
     }
 
-    /* Asks the sources again. Never rejects: a source that fails lists nothing, and its extension's log says why. */
+    /* The sources that failed the last time they were asked in a project. */
+    failures(projectId: string): readonly LaunchSourceFailure[] {
+        return this.followed.get(projectId)?.failures ?? [];
+    }
+
+    /* Asks the sources again. Never rejects: a source that fails lists nothing, and `failures` says why. */
     refresh(projectId: string): Promise<void> {
         const followed = this.followed.get(projectId);
 
@@ -212,10 +218,14 @@ export class LaunchSources {
 
     private async read(projectId: string, followed: Followed): Promise<void> {
         let listings: SourceListing[] = [];
+        let failures: LaunchSourceFailure[] = [];
 
         try {
             followed.project = await this.options.projectOf(projectId);
-            listings = followed.project === null ? [] : await this.options.host.list(followed.project);
+
+            if (followed.project !== null) {
+                ({ listings, failures } = await this.options.host.list(followed.project));
+            }
         } catch (e) {
             console.warn(`Reading the launch sources of ${projectId} failed: ${errorText(e)}`);
         }
@@ -227,9 +237,10 @@ export class LaunchSources {
         }
 
         const launches = listings.flatMap((listing) => listing.launches.map((described) => listedOf(project, listing, described)));
-        const changed = JSON.stringify(launches) !== JSON.stringify(followed.launches);
+        const changed = JSON.stringify([launches, failures]) !== JSON.stringify([followed.launches, followed.failures]);
 
         followed.launches = launches;
+        followed.failures = failures;
 
         for (const listing of listings) {
             const key = watchKey(listing.extension, listing.source);

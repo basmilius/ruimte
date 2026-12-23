@@ -1,6 +1,6 @@
 import { afterAll, afterEach, describe, expect, jest, test } from 'bun:test';
 import { EventEmitter } from 'node:events';
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PassThrough } from 'node:stream';
@@ -42,6 +42,8 @@ class FakeChild extends EventEmitter {
 
 interface Hosted {
     host: ExtensionHost;
+    // Where the extension's files are, such as its `locales/`.
+    folder: string;
     children: FakeChild[];
     log: () => string;
     // Holds every store read from now on, each answering what the store held when it was asked, until the returned release.
@@ -100,6 +102,7 @@ function hostWith(
     // The host appends without waiting, so the file may not be there yet.
     return {
         host,
+        folder,
         children,
         log: () => (existsSync(store.logFile()) ? readFileSync(store.logFile(), 'utf8') : ''),
         holdReads: () => {
@@ -157,7 +160,7 @@ const SOURCES: Partial<ExtensionManifest> = {
 const SERVE = { id: 'serve', name: 'Serve', kind: 'service', spawn: { command: 'sh' }, fingerprint: 'one' };
 
 /* A process that defined both sources of `SOURCES`, and how it answers what the machine asks one of them next. */
-async function sourcesRunning(hosted: Hosted): Promise<{ child: FakeChild; answer(source: string, answer: { result: unknown } | { error: string }): void }> {
+async function sourcesRunning(hosted: Hosted): Promise<{ child: FakeChild; answer(source: string, answer: { result: unknown } | { error: unknown }): void }> {
     const child = await runningChild(hosted, (ready) => {
         ready.say({ type: 'launchSource', id: 'quick', title: 'Quick', watches: false });
         ready.say({ type: 'launchSource', id: 'slow', title: 'Slow', watches: false });
@@ -520,18 +523,84 @@ describe('ExtensionHost', () => {
 
     test('a launch source that fails keeps its own launches back and no others, with the reason in the log', async () => {
         const hosted = hostWith(SOURCES);
+
+        mkdirSync(join(hosted.folder, 'locales'));
+        writeFileSync(join(hosted.folder, 'locales', 'en.json'), JSON.stringify({ broken: 'The file is broken' }));
+        writeFileSync(join(hosted.folder, 'locales', 'nl.json'), JSON.stringify({ broken: 'Het bestand is stuk' }));
+
         const { child, answer } = await sourcesRunning(hosted);
         const listing = hosted.host.launchSources(PROJECT);
 
         await until(() => child.told.filter((message) => message.type === 'launchSource').length === 2);
-        answer('slow', { error: 'The file is broken' });
+        answer('slow', { error: { t: 'broken' } });
         answer('quick', { result: [SERVE] });
 
-        expect((await listing).map(({ source, launches }) => [source, launches.length])).toEqual([
+        const { listings, failures } = await listing;
+
+        expect(listings.map(({ source, launches }) => [source, launches.length])).toEqual([
             ['quick', 1],
             ['slow', 0]
         ]);
+        expect(failures).toEqual([
+            {
+                extension: 'acme.builds',
+                name: 'Builds',
+                source: 'slow',
+                reason: 'failed',
+                said: { title: 'The file is broken', titles: { nl: 'Het bestand is stuk' } }
+            }
+        ]);
         await until(() => hosted.log().includes('The file is broken'));
+    });
+
+    test('a launch source says why it lists less: it stopped, it listed something that is no launch, or the process never defined it', async () => {
+        const failed = { extension: 'acme.builds', name: 'Builds' };
+        const hosted = hostWith(SOURCES);
+        const { child, answer } = await sourcesRunning(hosted);
+        const asked = (count: number): Promise<void> => until(() => child.told.filter((message) => message.type === 'launchSource').length === count);
+        const refused = hosted.host.launchSources(PROJECT);
+
+        await asked(2);
+        answer('slow', { result: [SERVE, { id: 'serve' }] });
+        answer('quick', { result: [SERVE] });
+
+        expect(await refused).toMatchObject({
+            listings: [{ source: 'quick' }, { source: 'slow' }],
+            failures: [{ ...failed, source: 'slow', reason: 'unreadable' }]
+        });
+
+        const stopped = hosted.host.launchSources(PROJECT);
+
+        await asked(4);
+        child.emit('exit', 1);
+
+        expect((await stopped).failures).toEqual([
+            { ...failed, source: 'quick', reason: 'stopped' },
+            { ...failed, source: 'slow', reason: 'stopped' }
+        ]);
+
+        const undefinedSource = hostWith(SOURCES);
+
+        await runningChild(undefinedSource, (ready) => ready.say({ type: 'launchSource', id: 'quick', title: 'Quick', watches: false }));
+
+        const listing = undefinedSource.host.launchSources(PROJECT);
+        const running = undefinedSource.children[0];
+
+        await until(() => running?.told.some((message) => message.type === 'launchSource') === true);
+        running?.say({ type: 'result', id: running.told.findLast((message) => message.type === 'launchSource')?.id, result: [] });
+
+        expect((await listing).failures).toEqual([{ ...failed, source: 'slow', reason: 'failed' }]);
+        await until(() => undefinedSource.log().includes('slow'));
+    });
+
+    test('an extension that does not come up names itself, not its sources', async () => {
+        const hosted = hostWith(SOURCES);
+        const listing = hosted.host.launchSources(PROJECT);
+
+        await until(() => hosted.children.length > 0);
+        hosted.children[0]?.emit('exit', 1);
+
+        expect(await listing).toEqual({ listings: [], failures: [{ extension: 'acme.builds', name: 'Builds', reason: 'stopped' }] });
     });
 
     test('a launch source that never answers costs a list ten seconds, and only its own launches', async () => {
@@ -548,10 +617,13 @@ describe('ExtensionHost', () => {
             await settled();
             jest.advanceTimersByTime(10_000);
 
-            expect((await listing).map(({ source, launches }) => [source, launches.length])).toEqual([
+            const { listings, failures } = await listing;
+
+            expect(listings.map(({ source, launches }) => [source, launches.length])).toEqual([
                 ['quick', 1],
                 ['slow', 0]
             ]);
+            expect(failures).toEqual([{ extension: 'acme.builds', name: 'Builds', source: 'slow', reason: 'timeout' }]);
         } finally {
             jest.useRealTimers();
         }
@@ -571,7 +643,7 @@ describe('ExtensionHost', () => {
             child.say({ type: 'result', id, result: [] });
         }
 
-        expect((await listing).map(({ title }) => title)).toEqual(['x'.repeat(80), 'slow']);
+        expect((await listing).listings.map(({ title }) => title)).toEqual(['x'.repeat(80), 'slow']);
         await until(() => hosted.log().includes('Ruimte shows the first 80') && hosted.log().includes('slow has no title'));
     });
 

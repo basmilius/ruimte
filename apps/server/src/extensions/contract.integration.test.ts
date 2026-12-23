@@ -624,8 +624,9 @@ const openWorld: OpenServerWorld = async (
 
             return titleOf(listed);
         },
+        launchFailure: async (source) => (await host.launchSources(project)).failures.find((failure) => failure.source === source)?.said?.title ?? null,
         launches: async (source) => {
-            const listed = (await host.launchSources(project)).find((listing) => listing.source === source);
+            const listed = (await host.launchSources(project)).listings.find((listing) => listing.source === source);
 
             if (listed === undefined) {
                 throw new Error(`${ID} lists no launch source ${source}`);

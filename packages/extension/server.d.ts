@@ -215,8 +215,9 @@ export interface LaunchDescription {
  * Needs `launchSources.provide`, and the id under `provides.launchSources` in the manifest, which starts `server/` once a
  * project's launches are read. Its launches show beside a person's own, under `title`, and start only after a person
  * approved them on this machine: the command, the folder, the variables and the fingerprint together. At most 64
- * launches per source. A `list` that throws or takes over 10 seconds lists nothing, with the reason in the log. Throws
- * for an id the manifest does not list.
+ * launches per source. A `list` that throws or takes over 10 seconds lists nothing: the person reads that among the
+ * launches, with the message of the error in their language, and the log has the reason. Throws for an id the manifest
+ * does not list.
  */
 export function defineLaunchSource(source: {
     id: string;
