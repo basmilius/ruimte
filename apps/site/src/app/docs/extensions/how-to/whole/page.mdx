@@ -266,7 +266,7 @@ Open the Loose ends panel in the rail. Write a `TODO` in a file and save it, and
 
 ## Test both parts together
 
-`test/todos.dom.test.tsx` takes the place of the test `create` wrote. It hands the test server to the test host, so the panel calls the real server part and both see one project:
+`test/todos.dom.test.tsx` takes the place of `test/extension.test.ts`, which `create` wrote. It hands the test server to the test host, so the panel calls the real server part and both see one project:
 
 ```tsx
 import { expect, test } from 'bun:test';

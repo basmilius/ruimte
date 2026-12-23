@@ -189,7 +189,7 @@ const listed = await files.list('src');
 const found = await files.find({
     extensions: ['yaml', 'yml']
 });
-const watching = await files.watch('src', ({ paths }) => log.info('Changed:', paths ?? 'more than Ruimte could name'));
+const watching = await files.watch('src', ({ paths }) => log.info(`Changed: ${paths?.join(', ') ?? 'more than Ruimte could name'}`));
 
 if (watching.ok) {
     // Later, to stop following it.
@@ -339,7 +339,7 @@ defineTerminalProfile({
     id: 'service-shell',
     title: 'Shell in web',
     icon: 'container',
-    available: (project) => project.folder.endsWith('/shop'),
+    available: (project) => project.name === 'Shop',
     spawn: ({ project, cwd }) => ({
         command: 'docker',
         args: ['compose', 'exec', 'web', 'sh'],
