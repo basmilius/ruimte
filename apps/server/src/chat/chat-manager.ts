@@ -90,6 +90,8 @@ export interface ChatFacts {
     inlineChat(chatId: string): boolean;
     // The folder a chat works on as a design and whether that design stands on a canvas, which it hears about when its CLI starts; null for any other chat.
     design(chatId: string): { folder: string; onCanvas: boolean } | null;
+    // The same folder, also for a hidden design agent, whose design a person may keep and then share while its CLI runs on.
+    designFolder(chatId: string): string | null;
     // Told each time a turn of a chat ends, so a design folder that moved during it takes in what the turn still wrote to the old one.
     turnEnded(chatId: string, state: 'done' | 'aborted' | 'error'): void;
     // The tasks a chat gave, so a chat loaded from disk shows a row for each even when a crash lost the write of one.
@@ -492,7 +494,7 @@ export class ChatManager {
         const notes = new ContextNotes(
             () => this.facts.contextSources(chatId),
             this.facts.messageNotes(chatId),
-            () => this.facts.design(chatId)?.folder ?? null
+            () => this.facts.designFolder(chatId)
         );
         return this.facts.inlineChat(chatId) ? new InlineEditNotes(notes) : notes;
     }

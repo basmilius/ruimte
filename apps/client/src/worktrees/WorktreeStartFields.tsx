@@ -1,10 +1,14 @@
 import { ModelPicker } from '@adecore/agents-react/chat/ui';
+import { AccountDot } from '@adecore/agents-react/providers';
 import { useProviders } from '@adecore/agents-react/state';
-import { Dialog, Field, FormError, Input } from '@adecore/ui';
+import { Dialog, Field, FormError, Input, Select } from '@adecore/ui';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { submitOnEnter } from '@/surface/submit-on-enter';
-import type { WorktreeStart } from '@/worktrees/use-worktree-start';
+import type { WorktreeStart, WorktreeStartAccounts } from '@/worktrees/use-worktree-start';
+
+// The item that leaves the account to the project and the order; no account id is empty.
+const DEFAULT_ACCOUNT = '';
 
 export function WorktreeStartFields({ start, idPrefix, onSubmit }: { start: WorktreeStart; idPrefix: string; onSubmit(): void }) {
     const { t } = useTranslation('shell');
@@ -73,6 +77,31 @@ export function WorktreeStartFields({ start, idPrefix, onSubmit }: { start: Work
                     />
                 </div>
             )}
+            {start.accounts !== null && pickable.length > 0 && <AccountField accounts={start.accounts} onPick={start.pickAccount} />}
         </>
+    );
+}
+
+function AccountField({ accounts, onPick }: { accounts: WorktreeStartAccounts; onPick(account: string | null): void }) {
+    const { t } = useTranslation('shell');
+
+    return (
+        <div className="mt-3 flex items-center justify-between gap-3">
+            <span className="text-sm text-text">{t('newWorktreeChat.account')}</span>
+            <Select
+                label={t('newWorktreeChat.accountOf', { provider: accounts.providerName })}
+                variant="outlined"
+                value={accounts.picked ?? DEFAULT_ACCOUNT}
+                onValueChange={(id) => onPick(id === DEFAULT_ACCOUNT ? null : id)}
+                items={[
+                    { value: DEFAULT_ACCOUNT, label: t('newWorktreeChat.defaultAccount') },
+                    ...accounts.offered.map((entry) => ({
+                        value: entry.id,
+                        label: accounts.nameOf(entry),
+                        icon: <AccountDot color={entry.account.color} />
+                    }))
+                ]}
+            />
+        </div>
     );
 }

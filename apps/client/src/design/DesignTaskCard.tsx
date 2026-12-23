@@ -4,11 +4,12 @@ import { Button, ErrorBoundary, Icon, Menu, useMeasuredWidth } from '@adecore/ui
 import { ArrowUpRight, ChevronsUpDown, FileCode2, LoaderCircle } from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import { openAgentDesign } from '@/design/design-agent';
+import { openAgentDesign, useKeepDesign } from '@/design/design-agent';
 import { useDesignPages } from '@/design/design-files';
 import { cardPage, pageName } from '@/design/design-page';
 import { DESIGN_METHODS, designMessage, designPageMessage } from '@/design/design-protocol';
 import { DesignPageFrame } from '@/design/DesignPageFrame';
+import { KeepDesignButton } from '@/design/KeepDesignButton';
 import { useProject } from '@/state/project';
 
 // The size a page is laid out at before it is scaled down to the card, 16:9 like the frame it fills.
@@ -29,6 +30,7 @@ export function DesignTaskCard({ row, agentId, folder }: { row: HostTaskRow; age
     const endpointId = row.scopeId;
     const projectFolder = useProject((state) => state.current?.folder ?? null);
     const { pages, writtenAt } = useDesignPages(endpointId, folder, projectFolder);
+    const keep = useKeepDesign({ endpointId, agentId, title: row.item.description, folder });
     const [picked, setPicked] = useState<string | null>(null);
     const newestFirst = pages ?? [];
     const names = [...newestFirst].sort(byName);
@@ -103,6 +105,7 @@ export function DesignTaskCard({ row, agentId, folder }: { row: HostTaskRow; age
                     </Menu.Root>
                 )}
                 <span className="grow" />
+                {names.length > 0 && keep !== null && <KeepDesignButton keep={keep} />}
                 {names.length > 0 && (
                     <Button size="sm" variant="secondary" data-open-design onClick={open}>
                         <Icon icon={ArrowUpRight} size={14} />

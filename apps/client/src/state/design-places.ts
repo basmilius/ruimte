@@ -23,6 +23,18 @@ export function useDesignOfChat(chatId: string): DesignPlace | null {
     return useViewNodes((views, nodesOf) => placeHolding(liveDesignPlaces(views, nodesOf), chatId), sameDesign);
 }
 
+/* The design whose first chat has this id, a view or a node, with its folder on the machine; null when the project has none. */
+export function useDesignById(id: string | undefined): { design: DesignPlace; folder: string | null } | null {
+    const design = useViewNodes(
+        (views, nodesOf) => (id === undefined ? null : (liveDesignPlaces(views, nodesOf).find((candidate) => candidate.id === id) ?? null)),
+        sameDesign
+    );
+    const projectFolder = useProject((s) => shownFolderOf(s.current));
+    const shared = useDocument((s) => design !== null && isSharedDesign(design, s.shared));
+
+    return design === null ? null : { design, folder: resolveStoredPath(projectFolder, designFolderOf(design, shared)) };
+}
+
 /*
  * Where a design's pages are: `location` relative to the project folder as a person reads it, `folder` on
  * the machine, null while the project has no folder there, and the project folder a watch covers it from.

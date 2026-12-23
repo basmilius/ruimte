@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { openChatWith } from '@/action-port/chat-opening';
 import { useEndpointId } from '@/state/current-endpoint';
+import { useDocument } from '@/state/document';
 import { useProject } from '@/state/project';
 import { newWorktreeChatDialog } from '@/worktrees/dialogs';
 import { createStartWorktree, useWorktreeStart } from '@/worktrees/use-worktree-start';
@@ -36,7 +37,8 @@ function NewWorktreeChatForm({ onDone }: { onDone(): void }) {
     const { t } = useTranslation(['shell', 'common']);
     const endpointId = useEndpointId();
     const folder = useProject((s) => s.current?.folder ?? null);
-    const start = useWorktreeStart(folder);
+    const rule = useDocument((s) => s.accounts);
+    const start = useWorktreeStart(folder, null, rule);
     const [busy, setBusy] = useState(false);
     const [failure, setFailure] = useState<string | null>(null);
     const ready = start !== null && start.ready && !busy;
@@ -49,7 +51,8 @@ function NewWorktreeChatForm({ onDone }: { onDone(): void }) {
         setFailure(null);
         try {
             const worktree = await createStartWorktree(start);
-            const chatId = await createWorktreeChat({ cwd: worktree.path, provider: start.provider });
+            const account = start.accounts?.picked ?? null;
+            const chatId = await createWorktreeChat({ cwd: worktree.path, provider: start.provider, ...(account === null ? {} : { account }) });
             if (chatId === null) {
                 throw new Error(t('newWorktreeChat.noCanvas'));
             }

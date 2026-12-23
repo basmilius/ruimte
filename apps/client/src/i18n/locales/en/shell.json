@@ -281,6 +281,9 @@
         "baseEmpty": "Type a branch, tag or commit to start from.",
         "noProvider": "Install an agent such as Claude Code or Codex on this machine to start a chat.",
         "model": "Model",
+        "account": "Account",
+        "accountOf": "{{provider}} account",
+        "defaultAccount": "Default",
         "start": "Start",
         "starting": "Starting…",
         "failed": "Could not start the chat",
@@ -316,6 +319,8 @@
             "inProgress": "In progress",
             "preview": "Preview of {{name}}",
             "gone": "The design's folder is gone.",
+            "keep": "Keep as design",
+            "kept": "Go to view",
             "close": "Close"
         },
         "pageChanged": "Changed {{ago}}",

@@ -1,7 +1,8 @@
-import { branchRefusal, defaultProvider, readChatPreferences, startingSelection } from '@adecore/agents-react/chat';
+import { branchRefusal, defaultProvider, readChatPreferences, startingSelection, useNewAccountChoice } from '@adecore/agents-react/chat';
+import type { AccountEntry } from '@adecore/agents-react/providers';
 import { useProviders } from '@adecore/agents-react/state';
 import { messageOf } from '@adecore/ui';
-import type { AgentKind, GitRefsResult, ModelSelection, Worktree } from '@ruimte/contracts';
+import type { AgentKind, GitRefsResult, ModelSelection, ProjectAccounts, Worktree } from '@ruimte/contracts';
 import { useEffect, useState } from 'react';
 import { perform } from '@/action-port/perform';
 import { useProjectRepos } from '@/controllers/git-repos';
@@ -31,6 +32,14 @@ export async function createStartWorktree(start: WorktreeStart): Promise<Worktre
     return worktree;
 }
 
+/* The accounts of the CLI a start may run on; `picked` is null until a person picks one, which leaves it to the project and their order. */
+export interface WorktreeStartAccounts {
+    picked: string | null;
+    offered: readonly AccountEntry[];
+    providerName: string;
+    nameOf(entry: AccountEntry): string;
+}
+
 export interface WorktreeStart {
     folder: string;
     refs: GitRefsResult | null;
@@ -49,15 +58,20 @@ export interface WorktreeStart {
     baseKnown: boolean;
     provider: AgentKind | null;
     selection: ModelSelection | null;
+    /* An account belongs to one CLI, so another CLI drops the one picked. */
     pickProvider(provider: AgentKind, selection: ModelSelection): void;
+    /* Null while there is nothing to choose: fewer than two accounts that are on. */
+    accounts: WorktreeStartAccounts | null;
+    pickAccount(account: string | null): void;
     ready: boolean;
 }
 
 /*
  * The branch, base and model a chat in a new worktree starts with. `proposed` is the branch the dialog
- * suggests; without one a short name is made up that no branch has.
+ * suggests; without one a short name is made up that no branch has. `rule` is what the project it starts
+ * in says of accounts.
  */
-export function useWorktreeStart(folder: string | null, proposed: string | null = null): WorktreeStart | null {
+export function useWorktreeStart(folder: string | null, proposed: string | null = null, rule: ProjectAccounts | null = null): WorktreeStart | null {
     const transport = useTransport();
     const providers = useProviders((s) => s.providers);
     const pickable = availableAgents(providers, 'chat');
@@ -68,6 +82,7 @@ export function useWorktreeStart(folder: string | null, proposed: string | null 
     const [worktreeBranches, setWorktreeBranches] = useState<ReadonlySet<string>>(new Set());
     const [commit, setCommit] = useState<BaseCommit>(null);
     const [pick, setPick] = useState<{ provider: AgentKind; selection: ModelSelection } | null>(null);
+    const [pickedAccount, setPickedAccount] = useState<string | null>(null);
     const { repos } = useProjectRepos(folder);
     const several = repos.length > 0 && !repos.some((repo) => repo.path === folder);
 
@@ -83,6 +98,17 @@ export function useWorktreeStart(folder: string | null, proposed: string | null 
     const provider = pick?.provider ?? pickable.find((entry) => entry.kind === defaultProvider(preferences))?.kind ?? pickable[0]?.kind ?? null;
     const info = pickable.find((entry) => entry.kind === provider);
     const selection = pick?.selection ?? (info ? startingSelection(preferences, info) : null);
+    const choice = useNewAccountChoice(provider, rule);
+    const accounts =
+        choice.status === 'ready' && choice.offered.length > 1
+            ? {
+                  // One that was turned off or removed while the dialog is open is no pick any more.
+                  picked: choice.offered.some((entry) => entry.id === pickedAccount) ? pickedAccount : null,
+                  offered: choice.offered,
+                  providerName: choice.providerName,
+                  nameOf: choice.nameOf
+              }
+            : null;
     const reuses = worktreeBranches.has(branch.trim());
     const branchProblem = refs === null || reuses ? null : branchRefusal(branch, locals);
     const baseKnown = commit !== null && commit !== 'missing' && commit.ref === baseName;
@@ -171,7 +197,15 @@ export function useWorktreeStart(folder: string | null, proposed: string | null 
         baseKnown,
         provider,
         selection,
-        pickProvider: (next, chosen) => setPick({ provider: next, selection: chosen }),
+        pickProvider: (next, chosen) => {
+            setPick({ provider: next, selection: chosen });
+
+            if (next !== provider) {
+                setPickedAccount(null);
+            }
+        },
+        accounts,
+        pickAccount: setPickedAccount,
         // Only an agent makes a worktree of every repository at once, so a person's start here waits for that.
         ready: !several && branchProblem === null && branch.trim() !== '' && (reuses || baseKnown) && provider !== null
     };

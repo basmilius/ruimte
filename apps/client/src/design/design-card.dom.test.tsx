@@ -1,10 +1,19 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
-import type { ChatSubagentItem, FsEntry, ProjectCanvasView, ProjectView } from '@ruimte/contracts';
+import {
+    REQUEST_SCHEMAS,
+    type ChatSubagentItem,
+    type FsEntry,
+    type ProjectCanvasView,
+    type ProjectSummary,
+    type ProjectView,
+    type RequestType
+} from '@ruimte/contracts';
 import { act } from 'react';
 import { agentDesignDialog } from '@/design/agent-design-dialog';
 import { useDesignAgents } from '@/design/design-agent';
 import { DESIGN_METHODS } from '@/design/design-protocol';
 import { useDesignChat } from '@/state/design-chat';
+import { useDocument } from '@/state/document';
 import { TransportError } from '@/transport-api/transport';
 import { chatInfoOf } from '../../testing/chat-info';
 import { clickOn, layOutChat, mount, pressKey, until, type Mounted } from '../../testing/dom';
@@ -49,9 +58,9 @@ let restoreLayout: () => void;
 // What the design agent's folder holds; null is a folder that is not there.
 let listing: FsEntry[] | null;
 
-async function open(rows: ChatSubagentItem[]): Promise<void> {
+async function open(rows: ChatSubagentItem[], summary: Partial<ProjectSummary> = {}): Promise<void> {
     machine.answer('chat.attach', ({ chatId }) => ({ info: chatInfoOf(chatId), items: chatId === LEAD.id ? rows : [], seq: 0 }) as never);
-    workspace = await openFakeWorkspace(machine, { views: [LEAD] }, { activeViewId: LEAD.id, views: {} });
+    workspace = await openFakeWorkspace(machine, { views: [LEAD] }, { activeViewId: LEAD.id, views: {} }, summary);
     mounted = mount();
     await mounted.renderApp();
 }
@@ -322,6 +331,127 @@ describe('opening the design from the card', () => {
 
         expect(overlay()).toBeNull();
         expect(card()).not.toBeNull();
+    });
+});
+
+describe('keeping the design', () => {
+    const KEPT: ProjectView = { kind: 'design', id: 'designer', name: 'Design the sign in pages', path: 'sign-in', node: { provider: 'claude' } };
+
+    /* The machine writes the view and tells every client, as a write of the daemon does. */
+    function keepsOnMachine(): void {
+        machine.answer('design.keep', ({ agentId }) => {
+            queueMicrotask(() =>
+                machine.emit('project.changed', {
+                    projectId: 'project-atlas',
+                    document: { version: 3, rev: 2, name: 'Atlas', color: '#000', views: [LEAD, KEPT] }
+                })
+            );
+
+            return { designId: agentId };
+        });
+    }
+
+    test("from the card makes a view named after the task, opens it on the agent's own chat, and leaves the card working", async () => {
+        listing = [page('Sign in.html', 100)];
+        keepsOnMachine();
+        await open([taskRow('designer', 'running')]);
+        await until(() => button('Keep as design') !== null);
+
+        await clickOn(button('Keep as design'));
+        await until(() => useDocument.getState().activeViewId === 'designer');
+        await until(() => mounted.host.querySelector('[data-chat-body="designer"]') !== null);
+
+        expect(machine.requests('design.keep')).toEqual([{ projectId: 'project-atlas', agentId: 'designer', name: 'Design the sign in pages' }]);
+
+        await act(async () => useDocument.getState().setActiveView(LEAD.id));
+        await until(() => button('Go to view') !== null);
+        expect(button('Keep as design')).toBeNull();
+
+        await openDesign();
+        await until(() => overlay()?.querySelector('[data-chat-body="designer"]') != null);
+        await clickOn([...overlay()!.querySelectorAll<HTMLElement>('button')].find((each) => each.textContent?.trim() === 'Go to view') ?? null);
+        await until(() => overlay() === null);
+        await until(() => useDocument.getState().activeViewId === 'designer');
+
+        expect(machine.requests('design.keep')).toHaveLength(1);
+    });
+
+    test('from the open design closes it and goes to the view', async () => {
+        listing = [page('Sign in.html', 100)];
+        keepsOnMachine();
+        await open([taskRow('designer', 'done')]);
+        await until(() => button('Open design') !== null);
+        await openDesign();
+
+        await clickOn([...overlay()!.querySelectorAll<HTMLElement>('button')].find((each) => each.textContent?.trim() === 'Keep as design') ?? null);
+        await until(() => overlay() === null);
+        await until(() => useDocument.getState().activeViewId === 'designer');
+    });
+
+    test('that the machine refuses says why and stays where it is', async () => {
+        listing = [page('Sign in.html', 100)];
+        machine.answer('design.keep', () => {
+            throw new TransportError('no-design-agent', 'That agent has no design in this project any more');
+        });
+        await open([taskRow('designer', 'done')]);
+        await until(() => button('Keep as design') !== null);
+
+        await clickOn(button('Keep as design'));
+        await until(() => document.body.textContent?.includes('That agent has no design in this project any more') === true);
+
+        expect(useDocument.getState().activeViewId).toBe(LEAD.id);
+        expect(button('Keep as design')).not.toBeNull();
+    });
+
+    test('leaves the card on the pages where the design went once a person shares its view', async () => {
+        const shared = '/work/atlas/.ruimte/designs/sign-in';
+
+        listing = [page('Sign in.html', 100)];
+        await open([taskRow('designer', 'done')]);
+        await until(() => button('Keep as design') !== null);
+
+        machine.answer('fs.list', ({ path }) => ({
+            path,
+            entries:
+                path === shared
+                    ? [
+                          { ...page('Sign in.html', 100), path: `${shared}/Sign in.html` },
+                          { ...page('Sign up.html', 200), path: `${shared}/Sign up.html` }
+                      ]
+                    : [],
+            truncated: false
+        }));
+        await act(async () =>
+            machine.emit('project.changed', {
+                projectId: 'project-atlas',
+                document: { version: 3, rev: 2, name: 'Atlas', color: '#000', views: [LEAD, KEPT], shared: ['designer'] }
+            })
+        );
+
+        await until(() => card()?.textContent?.includes('Done · 2 pages') === true);
+        expect(button('Go to view')).not.toBeNull();
+    });
+
+    test('is not offered in a chat outside a project', async () => {
+        listing = [page('Sign in.html', 100)];
+        await open([taskRow('designer', 'done')], { scratch: true });
+        await until(() => button('Open design') !== null);
+
+        expect(button('Keep as design')).toBeNull();
+    });
+
+    test('is not offered by a machine that cannot, or before there is a page', async () => {
+        await open([taskRow('designer', 'running')]);
+        await until(() => card() !== null);
+        expect(button('Keep as design')).toBeNull();
+        await mounted.unmount();
+        workspace.close();
+
+        listing = [page('Sign in.html', 100)];
+        machine.answersOnly((Object.keys(REQUEST_SCHEMAS) as RequestType[]).filter((type) => type !== 'design.keep'));
+        await open([taskRow('designer', 'done')]);
+        await until(() => button('Open design') !== null);
+        expect(button('Keep as design')).toBeNull();
     });
 });
 

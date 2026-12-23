@@ -356,6 +356,14 @@ export class ProjectIndex {
         return null;
     }
 
+    /* The folder a chat writes a design in, absolute, that of a hidden design agent included; null for any other id. */
+    designFolderOfChat(id: string): string | null {
+        const hidden = this.hiddenAgents?.get(id);
+        const project = hidden === undefined ? undefined : this.projects.get(hidden.projectId);
+
+        return this.designOf(id)?.folder ?? (project === undefined || hidden?.design === undefined ? null : resolve(project.folder, hidden.design));
+    }
+
     locate(id: string): IndexedPlace | null {
         for (const [projectId, project] of this.projects) {
             const canvasId = project.places.get(id);

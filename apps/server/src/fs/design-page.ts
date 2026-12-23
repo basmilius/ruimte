@@ -30,6 +30,8 @@ export interface DesignProject {
     shared: readonly string[];
     /* The folders of its hidden design agents, by agent id and relative to the project folder; none where a caller reads only the views. */
     agents?: readonly { id: string; folder: string }[];
+    /* The Chats project, which keeps no designs of its own. */
+    scratch?: boolean;
 }
 
 /* One page of one design folder: the folder absolute, the page by its path inside it. */
@@ -49,11 +51,9 @@ export function designFoldersOf(project: DesignProject): Array<{ id: string; fol
     ];
 }
 
-/* The folder of a hidden design agent of the project, absolute; null for an id that is no such agent. */
+/* The folder of a hidden design agent of the project, absolute, also once a person kept its design; null for an id that is no such agent. */
 export function designAgentFolder(project: DesignProject, agentId: string): string | null {
-    const agent = project.agents?.find((candidate) => candidate.id === agentId);
-
-    return agent === undefined ? null : resolve(project.folder, agent.folder);
+    return designFoldersOf(project).find((candidate) => candidate.id === agentId)?.folder ?? null;
 }
 
 /* The page path inside a design folder as the inliner names it: relative, with slashes, and no step that leaves the folder. */

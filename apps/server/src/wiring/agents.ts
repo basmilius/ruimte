@@ -429,6 +429,7 @@ export async function wireAgents({ runtime, identity, stores, providers, compute
             standalone: (chatId) => standsOffCanvas(index().locate(chatId)),
             inlineChat: (chatId) => index().isHiddenChat(chatId),
             design: (chatId) => index().designOf(chatId),
+            designFolder: (chatId) => index().designFolderOfChat(chatId),
             turnEnded: (chatId, state) => {
                 void stores.lifecycle.emit('turnEnded', chatId, state);
                 if (index().designOf(chatId) !== null) {

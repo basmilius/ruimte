@@ -25,6 +25,7 @@ import { projectTerminalPrepareHost, type TerminalPrepareDeps } from '../handler
 import type { RemoteDeps } from '../peer/giver/area.ts';
 import type { PeerLinksDeps } from '../peer/worker/area-links.ts';
 import { workEndedByInstall } from '../power/machine-update.ts';
+import { keepAgentDesign } from '../projects/keep-design.ts';
 import { trustedStatementKeys } from '../pulsar/statement.ts';
 import { PrepareTerminal, shellSyntax } from '../sessions/prepare-terminal.ts';
 import { realTimers } from '../timers.ts';
@@ -315,8 +316,9 @@ export function designDeps({ projects }: AreaInput): DesignDeps {
                 return null;
             }
             const { views, shared } = await store.place(projectId);
-            return { folder, views, shared, agents: store.hiddenAgents.designFolders(projectId) };
+            return { folder, views, shared, agents: store.hiddenAgents.designFolders(projectId), scratch: folder === store.scratchFolder };
         },
+        keep: (projectId, agentId, name) => keepAgentDesign(store, projectId, agentId, name),
         pages: projects.designPages
     };
 }

@@ -1,6 +1,6 @@
 'use client';
 
-import { ArrowUpRight, ChevronRight, ChevronsUpDown, FileCode2, Hash, LoaderCircle } from 'lucide-react';
+import { ArrowUpRight, ChevronRight, ChevronsUpDown, FileCode2, Hash, LoaderCircle, SwatchBook } from 'lucide-react';
 import { ClaudeMark } from '../../app/canvas.tsx';
 import { AssistantText, Composer, UserBubble } from '../../app/chat.tsx';
 import { AppWindow, Rail, Sidebar, TopRow } from '../../app/chrome.tsx';
@@ -16,7 +16,7 @@ export function DesignCard() {
         <Stage
             width={960}
             height={640}
-            label="An AI chat as a view. The message asks for a design with $design. The chat answers that a design agent works on it, and its card shows a preview of the page it wrote. When it is done, the card reads Done, 2 pages, with a menu of the pages and Open design."
+            label="An AI chat as a view. The message asks for a design with $design. The chat answers that a design agent works on it, and its card shows a preview of the page it wrote. When it is done, the card reads Done, 2 pages, with a menu of the pages, Keep as design and Open design."
         >
             <DesignScene />
         </Stage>
@@ -61,7 +61,7 @@ function DesignScene() {
     );
 }
 
-// The card follows `design/DesignTaskCard.tsx`: the task's line, a 16:9 frame from the start, then the pages and Open design.
+// The card follows `design/DesignTaskCard.tsx`: the task's line, a 16:9 frame from the start, then the pages, Keep as design and Open design.
 function TaskCard({ step }: { readonly step: number }) {
     const done = step === 3;
     const line = done ? 'Done · 2 pages' : step === 2 ? 'Wrote Notifications.html' : 'Running';
@@ -106,9 +106,14 @@ function TaskCard({ step }: { readonly step: number }) {
                 )}
                 <span className="grow" />
                 {step >= 2 && (
-                    <Button variant="secondary">
-                        <ArrowUpRight size={14} strokeWidth={1.75} /> Open design
-                    </Button>
+                    <>
+                        <Button variant="ghost">
+                            <SwatchBook size={14} strokeWidth={1.75} /> Keep as design
+                        </Button>
+                        <Button variant="secondary">
+                            <ArrowUpRight size={14} strokeWidth={1.75} /> Open design
+                        </Button>
+                    </>
                 )}
             </div>
         </div>

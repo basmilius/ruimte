@@ -139,6 +139,21 @@ export function revealForkWhenItLands(viewId: string, chatId: string): void {
     offCanvas = revealWhenItLands(viewId, chatId, offDocument);
 }
 
+/* Goes to a design the machine writes, a view or a node on a canvas, once it is in the document. */
+export function revealDesignWhenItLands(designId: string): void {
+    if (designOfChat(useDocument.getState().views, designId) !== null) {
+        revealNode(designId);
+        return;
+    }
+    const off = useDocument.subscribe((state) => {
+        if (designOfChat(state.views, designId) !== null) {
+            // Before the reveal, which is a change this listener would otherwise hear again.
+            off();
+            revealNode(designId);
+        }
+    });
+}
+
 /* A heading over the rows under it. It lands with a name it can be read by, and the sidebar puts the
    caret in it at once, since a heading is nothing but what it says. */
 export async function newSubheaderView(): Promise<void> {

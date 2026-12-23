@@ -135,7 +135,7 @@ test('a link made between turns is put in front of the next prompt, once, as a n
 
 test('a chat of a design hears once, at its next prompt, that the folder of its design moved', async () => {
     let folder = '/repo/.ruimte/private/designs/onboarding';
-    manager = await remake(manager, { design: () => ({ folder, onCanvas: false }) });
+    manager = await remake(manager, { design: () => ({ folder, onCanvas: false }), designFolder: () => folder });
     await open(manager, 'chat-design');
 
     await manager.core.send('chat-design', 'first');

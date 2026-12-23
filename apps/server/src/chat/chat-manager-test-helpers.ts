@@ -21,6 +21,7 @@ export function quietFacts(overrides: Partial<ChatFacts> = {}): ChatFacts {
         endedAt: () => null,
         inlineChat: () => false,
         design: () => null,
+        designFolder: () => null,
         turnEnded: () => undefined,
         taskRows: () => [],
         dropWakes: () => Promise.resolve(),

@@ -1,6 +1,7 @@
-import { offerDraft } from '@adecore/agents-react/chat';
+import { offerDraft, useNewAccountChoice } from '@adecore/agents-react/chat';
+import { useChats, useProviders } from '@adecore/agents-react/state';
 import { Button, ButtonGroup, Icon, IconButton, Tooltip } from '@adecore/ui';
-import type { DesignPlace } from '@ruimte/contracts';
+import type { AgentKind, DesignPlace } from '@ruimte/contracts';
 import { BookmarkPlus, CodeXml, Share } from 'lucide-react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -9,13 +10,42 @@ import { implementPrompt } from '@/design/design-messages';
 import { standaloneDesignPage } from '@/design/design-read';
 import { saveBlob } from '@/download';
 import { newRequestId } from '@/output/artifacts';
+import { availableAgents, type AgentSession } from '@/state/agent-availability';
 import { useEndpointId } from '@/state/current-endpoint';
-import { designVersionKey, useDesignChat } from '@/state/design-chat';
+import { activeDesignChat, designVersionKey, useDesignChat } from '@/state/design-chat';
 import { useDesignFolder } from '@/state/design-places';
+import { useDocument } from '@/state/document';
+import { endpointKey } from '@/state/keys';
 import { useProject } from '@/state/project';
 import { useToasts } from '@/state/toasts';
 import { machineTransport } from '@/transport';
 import { useMachineAnswers } from '@/transport/features';
+
+/*
+ * The CLI and account the chat in front of a design runs on, for a new chat that goes on with its work. What the
+ * machine says of the chat wins over the document, which names an account only when it was picked. A CLI that is gone
+ * leaves both to the defaults; an account that is gone, off or not of this project leaves only itself out.
+ */
+function useStartLikeShownChat(design: DesignPlace): { provider?: AgentKind } & Pick<AgentSession, 'account'> {
+    const endpointId = useEndpointId();
+    const chatId = useDesignChat((state) => activeDesignChat(design, state.picked));
+    const info = useChats((state) => state.statusByKey[endpointKey(endpointId, chatId)]?.info);
+    const node = design.chats.find((chat) => chat.id === chatId)?.node;
+    const kind = info?.provider ?? node?.provider ?? null;
+    const available = useProviders((state) => !state.loaded || availableAgents(state.providers, 'chat').some((entry) => entry.kind === kind));
+    const rule = useDocument((state) => state.accounts);
+    const choice = useNewAccountChoice(kind, rule);
+
+    if (kind === null || !available) {
+        return {};
+    }
+
+    // A chat the machine names no account of runs on the CLI's own, which goes by the CLI's name.
+    const account = info === undefined ? node?.account : (info.account ?? kind);
+    const usable = choice.status === 'ready' && choice.offered.some((entry) => entry.id === account);
+
+    return account !== undefined && usable ? { provider: kind, account } : { provider: kind };
+}
 
 /*
  * What a person does with a design as a whole: keep the folder as it stands as a version in Output,
@@ -29,6 +59,7 @@ export function DesignActions({ design, compact = false }: { design: DesignPlace
     const project = useProject((s) => s.current);
     const shown = useDesignChat((state) => state.pages[design.id] ?? null);
     const keeps = useMachineAnswers(endpointId, 'artifact.saveFolder');
+    const start = useStartLikeShownChat(design);
     const [busy, setBusy] = useState(false);
     const { location, folder } = useDesignFolder(design);
 
@@ -75,8 +106,7 @@ export function DesignActions({ design, compact = false }: { design: DesignPlace
             if (shown === null) {
                 return;
             }
-            const provider = design.chats[0]?.node.provider;
-            const chatId = await createViewAction('chat', provider === undefined ? {} : { provider });
+            const chatId = await createViewAction('chat', start);
             if (chatId !== null) {
                 offerDraft(chatId, implementPrompt(location, shown));
             }

@@ -303,11 +303,14 @@ function RemoteNodeForm({
                     if (canvas === null) {
                         return null;
                     }
+                    const provider = request.handoff?.provider ?? start?.provider ?? 'claude';
+                    // Picked for the CLI of the fields, so a handoff on another CLI leaves it out, as it does the model.
+                    const account = provider === start?.provider ? (start.accounts?.picked ?? null) : null;
                     const nodeId = canvas.getState().addNode(kind, request.at ?? { x: 0, y: 0 }, {
                         machine: request.machineId,
                         cwd: cwd ?? candidate.folder,
                         ...(request.handoff === undefined ? {} : { title: request.handoff.title }),
-                        ...(kind === 'chat' ? { provider: request.handoff?.provider ?? start?.provider ?? 'claude', providerFixed: true } : {}),
+                        ...(kind === 'chat' ? { provider, providerFixed: true, ...(account === null ? {} : { account }) } : {}),
                         ...(kind === 'device' && device !== null ? { device: deviceReference(device) } : {})
                     });
                     // Seeded, never sent: the person reads it and writes the first message, as for a fork on this machine.

@@ -25,8 +25,18 @@ let project: string;
 let folder: string;
 let pages: HeldDesignPages;
 let dispatcher: Dispatcher;
+let views: ProjectView[];
+let sharedViews: string[];
+let agents: (typeof AGENT)[];
+let scratch: boolean;
+let keeps: string[][];
 
 beforeEach(async () => {
+    views = VIEWS;
+    sharedViews = [];
+    agents = [AGENT];
+    scratch = false;
+    keeps = [];
     root = await realpath(await mkdtemp(join(tmpdir(), 'ruimte-design-page-')));
     project = join(root, 'repo');
     folder = join(project, '.ruimte', 'private', 'designs', 'onboarding');
@@ -35,7 +45,12 @@ beforeEach(async () => {
     dispatcher = new Dispatcher();
     designArea({
         projectOf: async (clientId, projectId) =>
-            clientId === 'client' && projectId === 'project' ? { folder: project, views: VIEWS, shared: [], agents: [AGENT] } : null,
+            clientId === 'client' && projectId === 'project' ? { folder: project, views, shared: sharedViews, agents, scratch } : null,
+        keep: async (projectId, agentId, name) => {
+            keeps.push([projectId, agentId, name]);
+
+            return agentId;
+        },
         pages
     }).handlers?.(dispatcher);
     bytesArea({
@@ -108,6 +123,33 @@ describe('a hidden design agent', () => {
         const { pageId, size } = (frame as { result: { pageId: string; size: number } }).result;
 
         expect(await readHeld(pageId, size)).toBe('<p>sign in</p>');
+    });
+});
+
+describe('keeping the design of a hidden design agent', () => {
+    const KEEP = { projectId: 'project', agentId: 'chat-designer', name: 'Sign in' };
+
+    test('answers the design it became, and still names its folder, also where sharing moved it', async () => {
+        expect(await askOnce(dispatcher, { id: 'client' }, 'design.keep', KEEP)).toMatchObject({ ok: true, result: { designId: 'chat-designer' } });
+        expect(keeps).toEqual([['project', 'chat-designer', 'Sign in']]);
+
+        agents = [];
+        views = [{ kind: 'design', id: 'chat-designer', name: 'Sign in', node: {}, path: 'sign-in' }];
+        sharedViews = ['chat-designer'];
+
+        expect(await askOnce(dispatcher, { id: 'client' }, 'design.agent', { projectId: 'project', agentId: 'chat-designer' })).toMatchObject({
+            ok: true,
+            result: { folder: join(project, '.ruimte', 'designs', 'sign-in') }
+        });
+    });
+
+    test('is refused to a client without the project and in the Chats project', async () => {
+        expect(await askOnce(dispatcher, { id: 'stranger' }, 'design.keep', KEEP)).toMatchObject({ ok: false, error: { code: 'outside-project' } });
+
+        scratch = true;
+
+        expect(await askOnce(dispatcher, { id: 'client' }, 'design.keep', KEEP)).toMatchObject({ ok: false, error: { code: 'no-designs' } });
+        expect(keeps).toEqual([]);
     });
 });
 
@@ -216,6 +258,7 @@ describe('a page of a design', () => {
                 client.closed = true;
                 return { folder: project, views: VIEWS, shared: [] };
             },
+            keep: async () => '',
             pages
         }).handlers?.(leaving);
         const hold = spyOn(pages, 'hold');

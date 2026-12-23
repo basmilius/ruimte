@@ -281,6 +281,9 @@
         "baseEmpty": "Typ een branch, tag of commit om vanaf te beginnen.",
         "noProvider": "Installeer een agent zoals Claude Code of Codex op deze machine om een chat te starten.",
         "model": "Model",
+        "account": "Account",
+        "accountOf": "{{provider}}-account",
+        "defaultAccount": "Standaard",
         "start": "Starten",
         "starting": "Bezig met starten…",
         "failed": "Kon de chat niet starten",
@@ -316,6 +319,8 @@
             "inProgress": "Bezig",
             "preview": "Voorbeeld van {{name}}",
             "gone": "De map van het design is weg.",
+            "keep": "Bewaren als design",
+            "kept": "Naar weergave",
             "close": "Sluiten"
         },
         "pageChanged": "Aangepast {{ago}}",

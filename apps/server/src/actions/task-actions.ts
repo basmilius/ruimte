@@ -1,6 +1,6 @@
 import { ToolRefusal } from '@adecore/agents/context';
 import type { ActionHandlers } from '@ruimte/actions';
-import { deriveNodeTitle, isAgentKind, isCanvasView, type ProjectContent, type ProjectNode, type Task } from '@ruimte/contracts';
+import { deriveNodeTitle, isAgentKind, isCanvasView, isDesignView, type ProjectContent, type ProjectNode, type Task } from '@ruimte/contracts';
 import { field, orNote } from '../agent-calls/host.ts';
 import { readPromptFile, readResultFile } from '../agent-calls/project-paths.ts';
 import { MAX_RESULT_LENGTH, MAX_TASK_PROMPT_LENGTH, requireChatParent, taskLine } from '../agent-calls/tasks.ts';
@@ -31,6 +31,13 @@ function nodeOf(content: ProjectContent, id: string): ProjectNode | undefined {
         }
     }
     return undefined;
+}
+
+/* The first chat of a design view, which a design agent is once a person kept its design; it goes on taking work from its opener. */
+function keptDesigner(content: ProjectContent, id: string): Pick<ProjectNode, 'id' | 'kind' | 'title'> | undefined {
+    const view = content.views.find((candidate) => candidate.id === id);
+
+    return view !== undefined && isDesignView(view) ? { id, kind: 'chat', title: view.name } : undefined;
 }
 
 /* The agent nodes this caller opened itself, which is the whole of what it may set to work. */
@@ -67,7 +74,9 @@ export const taskActions: ActionHandlers<ServerActionContext> = {
                 'You have opened no agent that is still in this project; agent_start task opens one with a task of its own'
             );
         const hidden = host.hiddenAgents?.get(nodeId);
-        const target = nodeOf(content, nodeId) ?? (hidden?.projectId === place.projectId ? hidden.node : undefined);
+        const target =
+            nodeOf(content, nodeId) ??
+            (hidden?.projectId === place.projectId ? hidden.node : host.lineage.madeBy(nodeId) === caller ? keptDesigner(content, nodeId) : undefined);
         if (!target) {
             const own = ownViewOf(content, nodeId);
             if (own) {
