@@ -6,7 +6,7 @@ export const metadata = { title: 'The server part' };
 
 <p className="lead">`server/index.ts` runs as one process on the machine, as the person who runs Ruimte. Use it for work that should go on without a window, or needs the machine itself.</p>
 
-Ruimte starts it on the first call from a client, and stops it with the machine. After a crash it starts again on the next call, or at once with `"autostart": true`. After three crashes in a row, Settings marks it as crashed until the person turns it on again.
+Ruimte starts it on the first call from a client, and stops it with the machine. After a crash it starts again on the next call. With `"autostart": true` it also starts again by itself, a second after the first crash and ten seconds after the second. After three crashes within ten minutes, Settings marks it as crashed until the person turns it on again. Five minutes without a crash clear the count.
 
 ## What clients call
 

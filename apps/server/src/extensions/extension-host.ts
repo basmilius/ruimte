@@ -3,6 +3,7 @@ import { existsSync } from 'node:fs';
 import { appendFile, mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { ToolRefusal } from '@adecore/agents/context';
+import { systemClock, type Clock } from '@adecore/agents/coordination';
 import { isNotFound } from '@adecore/utils/errors';
 import {
     allowsProposed,
@@ -34,6 +35,7 @@ import { bunRuntime } from '../language/runtime.ts';
 import type { SessionSink } from '../wire.ts';
 import type { ExtensionGrant, ProjectCallMachine, ServerCaller } from './calls/call.ts';
 import { clientFilesOf } from './client-files.ts';
+import { ExtensionCrashes, MAX_CRASHES } from './crashes.ts';
 import {
     agentProviderDescribed,
     candidatesListed,
@@ -61,7 +63,6 @@ import { ownValue, parseKeyValues } from './server-api.ts';
 import { isDamaged, manifestOfPack, type DamagedExtension, type ExtensionStore, type StoredExtension } from './store.ts';
 import { COMMAND_DESCRIPTION_LENGTH, readLocales, TITLE_LENGTH, toldIn, type Locales } from './words.ts';
 
-const MAX_CRASHES = 3;
 // How long a list waits for one extension. A person waits on the list, and what the others answered is in it already.
 const LIST_TIMEOUT_MS = 10_000;
 // `available` is asked while a menu opens, and a profile that does not answer shows.
@@ -143,6 +144,7 @@ interface Pending {
 
 interface Running {
     child: ChildProcessWithoutNullStreams;
+    startedAt: number;
     ready: Promise<void>;
     failStart(reason: Error): void;
     pending: Map<number, Pending>;
@@ -280,7 +282,7 @@ export interface ExtensionHostOptions {
     removeLanguageServers?: (extensionId: string) => Promise<void>;
     // The extensions that own a saved language server, so one that is gone or turned off loses them at the next start.
     languageServerOwners?: () => readonly string[];
-    now?: () => number;
+    clock?: Clock;
     spawnProcess?: typeof spawn;
     files?: ExtensionHostFiles;
     // The folders of the checkout that hold Ruimte's own development extensions; none in a compiled daemon.
@@ -312,8 +314,8 @@ const NODE_FILES: ExtensionHostFiles = {
 /*
  * Runs each extension's `server/` as a process of its own, as the person who runs the machine: a crash
  * stays out of the daemon and its sessions. It starts on the first call, or with the machine for
- * `autostart`, which also starts again after a crash. After three crashes in a row, with no call answered between them, it stays
- * down until a person turns it on again.
+ * `autostart`, which also starts again a while after a crash. After three crashes within ten minutes it stays down until a
+ * person turns it on again (`crashes.ts`).
  *
  * Stopping one is the host's to do, unlike a person's own processes: it started this one and nothing
  * else depends on it.
@@ -322,7 +324,7 @@ export class ExtensionHost {
     private readonly running = new Map<string, Running>();
     private readonly starting = new Map<string, Starting>();
     private readonly storageWrites = new Map<string, Promise<unknown>>();
-    private readonly crashes = new Map<string, number>();
+    private readonly crashes: ExtensionCrashes;
     private readonly sinks = new ClientSinks();
     private readonly tools = new Map<string, { description: string; parameters: unknown }>();
     private readonly lifecycles = new Map<string, Promise<void>>();
@@ -335,16 +337,19 @@ export class ExtensionHost {
 
     private readonly options: ExtensionHostOptions;
     private readonly files: ExtensionHostFiles;
+    private readonly clock: Clock;
     /* The calls of `ProjectApi`, for a client and for `server/`. */
     readonly calls: ExtensionProjectCalls;
 
     constructor(options: ExtensionHostOptions) {
         this.options = options;
         this.files = options.files ?? NODE_FILES;
+        this.clock = options.clock ?? systemClock;
+        this.crashes = new ExtensionCrashes(this.clock);
         this.calls = new ExtensionProjectCalls({
             machine: options.machine ?? null,
             grantOf: (id) => this.grantedTo(id),
-            now: () => (options.now ?? Date.now)()
+            now: () => this.clock.now()
         });
     }
 
@@ -394,7 +399,7 @@ export class ExtensionHost {
         if (!extension.enabled) {
             return 'disabled';
         }
-        if ((this.crashes.get(extension.manifest.id) ?? 0) >= MAX_CRASHES) {
+        if (this.crashes.isDown(extension.manifest.id)) {
             return 'crashed';
         }
 
@@ -479,7 +484,7 @@ export class ExtensionHost {
             async (saved) => {
                 await this.options.store.setEnabled(id, enabled);
                 saved();
-                this.crashes.delete(id);
+                this.crashes.forget(id);
                 this.stop(id);
 
                 if (!enabled) {
@@ -553,7 +558,7 @@ export class ExtensionHost {
 
     /* A stop, and the language servers of what ran: a new version or the installed one under a dev link may not add them. */
     private async replace(id: string): Promise<void> {
-        this.crashes.delete(id);
+        this.crashes.forget(id);
         this.stop(id);
         await this.dropLanguageServers(id);
     }
@@ -598,7 +603,7 @@ export class ExtensionHost {
 
                 await this.options.store.remove(id);
                 saved();
-                this.crashes.delete(id);
+                this.crashes.forget(id);
                 await this.dropLanguageServers(id);
             } finally {
                 this.removing.delete(id);
@@ -801,6 +806,8 @@ export class ExtensionHost {
 
     /* Settles once each process is gone and what it wrote on its way out is on disk. */
     async stopAll(): Promise<void> {
+        this.crashes.cancelRestarts();
+
         for (const id of new Set([...this.running.keys(), ...this.starting.keys()])) {
             this.stop(id);
         }
@@ -819,6 +826,7 @@ export class ExtensionHost {
 
     private stop(id: string): void {
         this.generations.set(id, (this.generations.get(id) ?? 0) + 1);
+        this.crashes.cancelRestart(id);
 
         const starting = this.starting.get(id);
 
@@ -888,8 +896,8 @@ export class ExtensionHost {
             throw new ExtensionRefusal('unavailable', `${id} is turned off`);
         }
 
-        if ((this.crashes.get(id) ?? 0) >= MAX_CRASHES) {
-            throw new ExtensionRefusal('unavailable', `${id} crashed ${MAX_CRASHES} times in a row and stays off until a person turns it on again`);
+        if (this.crashes.isDown(id)) {
+            throw new ExtensionRefusal('unavailable', `${id} crashed ${MAX_CRASHES} times within ten minutes and stays off until a person turns it on again`);
         }
 
         const refused = this.refusedReason(extension);
@@ -980,6 +988,7 @@ export class ExtensionHost {
         };
         const running: Running = {
             child,
+            startedAt: this.clock.now(),
             ready,
             failStart: (reason) => {
                 clearTimeout(startTimer);
@@ -1165,7 +1174,6 @@ export class ExtensionHost {
                 clearTimeout(pending.timer);
 
                 if (message.error === undefined) {
-                    this.crashes.delete(id);
                     pending.resolve(message.result);
                 } else {
                     const code = message.code !== undefined && isExtensionErrorCode(message.code) ? message.code : 'failed';
@@ -1976,14 +1984,16 @@ export class ExtensionHost {
         this.forgetTools(id);
         this.forgetHeld(id);
         this.options.followed?.();
-        this.crashes.set(id, (this.crashes.get(id) ?? 0) + 1);
+        this.crashes.add(
+            id,
+            running.startedAt,
+            // No call comes to start one that only follows events, so it would hear nothing until the machine restarts.
+            startsWithMachine(running.manifest)
+                ? () => void this.runningFor(id).catch((e: unknown) => console.warn(`Extension ${id} did not start again: ${errorText(e)}`))
+                : undefined
+        );
         this.changed();
         this.options.providersChanged?.(id);
-
-        // No call comes to start one that only follows events, so it would hear nothing until the machine restarts.
-        if (startsWithMachine(running.manifest) && (this.crashes.get(id) ?? 0) < MAX_CRASHES) {
-            void this.runningFor(id).catch((e: unknown) => console.warn(`Extension ${id} did not start again: ${errorText(e)}`));
-        }
     }
 
     private failPending(running: Running, reason: Error): void {

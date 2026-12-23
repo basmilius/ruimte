@@ -52,7 +52,7 @@ interface Hosted {
 
 function hostWith(
     manifest: Partial<ExtensionManifest>,
-    options: Partial<Pick<ExtensionHostOptions, 'removeLanguageServers' | 'machine' | 'now' | 'files' | 'openProjects'>> = {},
+    options: Partial<Pick<ExtensionHostOptions, 'removeLanguageServers' | 'machine' | 'files' | 'openProjects'>> = {},
     // With `devFolder` it is a dev link, where a proposed part works; without, one a person installed.
     stored: Partial<Pick<StoredExtension, 'devFolder'>> = {}
 ): Hosted {

@@ -47,7 +47,7 @@ This is the shape API 1 is meant to keep. An extension from an earlier preview h
 - `selection.changed` also comes when another view comes in front with another selection.
 - `node.changed` comes for a node that moves to another canvas, joins or leaves a group, or is hidden with one. The client told a move as `node.removed` and `node.added`. It no longer comes for the text of a note or the data of a node, as the server part never told those.
 - A listener that throws, or refuses the promise it answers, is a line in the log, and every other listener still hears the event. In the server part it ended the process.
-- A server part with `"autostart": true` starts again right after a crash, until the third in a row. It stayed down until a client called it.
+- A server part with `"autostart": true` starts again by itself after a crash, a second after the first and ten seconds after the second. It stayed down until a client called it. Three crashes within ten minutes keep any server part down until the person turns it on again. Before, three in a row did, however far apart, and an answered call cleared the count.
 
 ### Results
 

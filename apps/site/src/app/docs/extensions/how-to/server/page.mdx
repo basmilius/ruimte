@@ -78,7 +78,7 @@ export default api;
 
 `secrets` keeps strings in a file on the machine that only the person who runs it can read. Only the server part has `secrets`. No method here hands the key back, so no window ever reads it. Each call answers a `Result`, and `unwrap` turns a failed one into a throw, which the client reads with the same code and message.
 
-Ruimte starts the server part on the first call, and again on the next call after a crash. After three crashes in a row, Settings marks it as crashed until the person turns it on again.
+Ruimte starts the server part on the first call, and again on the next call after a crash. After three crashes within ten minutes, Settings marks it as crashed until the person turns it on again.
 
 ## Ask for the key
 

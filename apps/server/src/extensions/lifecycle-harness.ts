@@ -4,6 +4,7 @@
  */
 import { EventEmitter } from 'node:events';
 import { PassThrough } from 'node:stream';
+import { ManualClock } from '@adecore/agents/testing';
 import type { ExtensionManifest } from '@ruimte/contracts';
 import { ExtensionHost, type ExtensionHostFiles } from './extension-host.ts';
 import type { ExtensionStore, StoredExtension } from './store.ts';
@@ -167,6 +168,7 @@ class FileMap extends Map<string, string> {
 
 export class GatedHost {
     readonly gates = new Gates();
+    readonly clock = new ManualClock();
     readonly host: ExtensionHost;
     readonly children: GatedChild[] = [];
     readonly files = new FileMap();
@@ -252,7 +254,7 @@ export class GatedHost {
         this.host = new ExtensionHost({
             store: store as unknown as ExtensionStore,
             files,
-            now: () => 0,
+            clock: this.clock,
             openProjects: async () => [],
             addLanguageServer: (id, server) =>
                 gates.hold('languages.add', id, () => {

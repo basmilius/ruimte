@@ -284,6 +284,38 @@ describe('ExtensionHost counting crashes', () => {
         return (await call).value;
     }
 
+    /* One that runs with the machine, on its feet. */
+    async function autostarted(): Promise<GatedHost> {
+        const gated = gatedHost({ manifest: { id: 'acme.one', autostart: true } });
+        const starting = gated.host.startAutostarted();
+
+        await gated.gates.drain();
+        await starting;
+
+        return gated;
+    }
+
+    async function crash(gated: GatedHost): Promise<void> {
+        const [child] = gated.live('acme.one');
+
+        child!.exited = true;
+        child!.emit('exit', 1);
+        await gated.gates.drain();
+    }
+
+    async function pass(gated: GatedHost, ms: number): Promise<void> {
+        gated.clock.advance(ms);
+        await gated.gates.drain();
+    }
+
+    async function statusOf(gated: GatedHost): Promise<string | undefined> {
+        const listing = gated.host.list();
+
+        await gated.gates.drain();
+
+        return (await listing)[0]?.status;
+    }
+
     test('stays down after three crashes in a row, also when each start loaded fine', async () => {
         const gated = gatedHost();
 
@@ -292,32 +324,94 @@ describe('ExtensionHost counting crashes', () => {
             'The extension stopped',
             'The extension stopped'
         ]);
-        expect(await crashOnCall(gated)).toContain('crashed 3 times in a row');
+        expect(await crashOnCall(gated)).toContain('crashed 3 times within ten minutes');
         expect(gated.children).toHaveLength(3);
     });
 
-    test('starts one that runs with the machine again after a crash, until the third in a row', async () => {
-        const gated = gatedHost({ manifest: { id: 'acme.one', autostart: true } });
-        const starting = gated.host.startAutostarted();
+    test('starts one that runs with the machine again a while after a crash, longer after the second, and never after the third', async () => {
+        const gated = await autostarted();
 
-        await gated.gates.drain();
-        await starting;
+        await crash(gated);
+        await pass(gated, 999);
+        expect(gated.children).toHaveLength(1);
+        await pass(gated, 1);
+        expect(gated.children).toHaveLength(2);
 
-        for (const started of [2, 3, 3]) {
-            const [child] = gated.live('acme.one');
+        await crash(gated);
+        await pass(gated, 9_999);
+        expect(gated.children).toHaveLength(2);
+        await pass(gated, 1);
+        expect(gated.children).toHaveLength(3);
 
-            child!.exited = true;
-            child!.emit('exit', 1);
-            await gated.gates.drain();
+        await crash(gated);
+        await pass(gated, 24 * 60 * 60_000);
+        expect(gated.children).toHaveLength(3);
+        expect(await statusOf(gated)).toBe('crashed');
+    });
 
-            expect(gated.children).toHaveLength(started);
+    test('counts a crash after a call it answered as any other', async () => {
+        const gated = await autostarted();
+
+        for (const wait of [1_000, 10_000, 0]) {
+            expect(await answeredCall(gated)).toBeNumber();
+            await crash(gated);
+            await pass(gated, wait);
         }
 
-        const listing = gated.host.list();
+        expect(gated.children).toHaveLength(3);
+        expect(await statusOf(gated)).toBe('crashed');
+    });
 
-        await gated.gates.drain();
+    test('forgets the crashes of before once a process ran for five minutes', async () => {
+        const gated = await autostarted();
 
-        expect((await listing)[0]?.status).toBe('crashed');
+        for (let crashes = 1; crashes <= 5; crashes++) {
+            await pass(gated, 5 * 60_000);
+            await crash(gated);
+            await pass(gated, 1_000);
+
+            expect(gated.children).toHaveLength(crashes + 1);
+        }
+    });
+
+    test('counts no crash of more than ten minutes ago', async () => {
+        const gated = gatedHost();
+
+        for (let crashes = 1; crashes <= 5; crashes++) {
+            expect(await crashOnCall(gated)).toBe('The extension stopped');
+            await pass(gated, 5 * 60_000);
+        }
+    });
+
+    test('a call does not wait for the next start, which then starts nothing beside it', async () => {
+        const gated = await autostarted();
+
+        await crash(gated);
+
+        expect(await answeredCall(gated)).toBeNumber();
+        await pass(gated, 1_000);
+        expect(gated.children).toHaveLength(2);
+        expect(gated.overlaps).toEqual([]);
+    });
+
+    test('a turn off or a stop of the machine takes the next start away', async () => {
+        const off = await autostarted();
+
+        await crash(off);
+
+        const turning = off.host.setEnabled('acme.one', false);
+
+        await off.gates.drain();
+        await turning;
+        await pass(off, 1_000);
+        expect(off.children).toHaveLength(1);
+
+        const ending = await autostarted();
+
+        await crash(ending);
+        await ending.host.stopAll();
+        await pass(ending, 1_000);
+        expect(ending.children).toHaveLength(1);
     });
 
     test('leaves one that starts on a call down after a crash', async () => {
@@ -329,12 +423,17 @@ describe('ExtensionHost counting crashes', () => {
         expect(gated.children).toHaveLength(1);
     });
 
-    test('starts counting again after a call it answered', async () => {
+    test('starts counting again once a person turned it on again', async () => {
         const gated = gatedHost();
 
-        await crashOnCall(gated);
-        await crashOnCall(gated);
-        expect(await answeredCall(gated)).toBeNumber();
+        for (let crashes = 0; crashes < 3; crashes++) {
+            await crashOnCall(gated);
+        }
+
+        const turning = gated.host.setEnabled('acme.one', true);
+
+        await gated.gates.drain();
+        await turning;
         await crashOnCall(gated);
         await crashOnCall(gated);
 
