@@ -210,7 +210,7 @@
                 "name": "PickFiles",
                 "kind": "interface",
                 "doc": "Which files `files.find` and `files.search` look at: all of them without any of these.",
-                "code": "export interface PickFiles {\n    /** The folder of the project to look under; the project folder by default. */\n    folder?: string;\n    /** Globs, such as `*.md` or `src/**`, of which a path relative to the project folder matches one. At most 50, of 512 characters each. */\n    globs?: string[];\n    /** Extensions without the dot, such as `ts` or `d.ts`, of which a file ends in one. One with the dot throws. At most 50. */\n    extensions?: string[];\n}"
+                "code": "export interface PickFiles {\n    /** The folder of the project to look under; the project folder by default. One of `.git` or `.ruimte` answers `refused`. */\n    folder?: string;\n    /** Globs, such as `*.md` or `src/**`, of which a path relative to the project folder matches one. At most 50, of 512 characters each. */\n    globs?: string[];\n    /** Extensions without the dot, such as `ts` or `d.ts`, of which a file ends in one. One with the dot throws. At most 50. */\n    extensions?: string[];\n}"
             },
             {
                 "name": "FindFiles",

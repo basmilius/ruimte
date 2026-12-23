@@ -1,5 +1,4 @@
-import { constants } from 'node:fs';
-import { lstat, open, readdir, realpath, stat, type FileHandle } from 'node:fs/promises';
+import { lstat, readdir, stat, type FileHandle } from 'node:fs/promises';
 import { dirname, join, relative, sep } from 'node:path';
 import { isWithin } from '@adecore/utils/path';
 import { EXTENSION_FILE_MAX_BYTES, EXTENSION_FIND_DEFAULT_LIMIT, EXTENSION_TEXT_MAX_BYTES, extensionProjectPath } from '@ruimte/contracts';
@@ -10,8 +9,9 @@ import { planByteWrite, publishBytes } from '../fs/byte-uploads.ts';
 import { createEntry } from '../fs/create.ts';
 import { planDelete } from '../fs/delete.ts';
 import { grepFiles } from '../fs/grep.ts';
+import { assertSameVersion, JudgedFileError, openJudged, type JudgedFile } from '../fs/judged-file.ts';
 import { listDirectory } from '../fs/list.ts';
-import { SNIFF_BYTES, headReadsAsText, textOfBytes, versionOfStats } from '../fs/read.ts';
+import { SNIFF_BYTES, headReadsAsText, textOfBytes } from '../fs/read.ts';
 import { planRename } from '../fs/rename.ts';
 import { saveFile } from '../fs/save.ts';
 import { isOpenPath, searchRoot } from '../fs/searchable.ts';
@@ -20,9 +20,6 @@ import { refuseOutside } from '../fs/within.ts';
 import type { WriteBoundary } from '../fs/write.ts';
 import { findsFile, heldStateRefusal, isClosedToExtensions } from './file-rules.ts';
 import { ExtensionRefusal, refuse } from './refusal.ts';
-
-// Windows has no `O_NONBLOCK`; elsewhere a FIFO named like a file never holds a read open.
-const READ_FLAGS = constants.O_RDONLY | (constants.O_NONBLOCK ?? 0);
 
 /* The files of a project, as far as an extension reads and writes them: inside its folder only. */
 export interface ExtensionFilesPort {
@@ -174,42 +171,14 @@ export function extensionProjectFiles({ folderOf, machineHome, watcher, listFile
         refuseClosed(inProjectPath(folder, real), path);
     };
 
-    /*
-     * A file opened first and judged after, as `readSearchable` does: on the place it really has, and on being the very
-     * file its path leads to now. A folder above it swapped for a link at any moment fails closed, since the opened file
-     * and the one its path leads to are then two files, so the bytes read from the handle are the ones that were judged.
-     */
-    const opened = async (projectId: string, path: string): Promise<{ handle: FileHandle; size: number; version: string }> => {
+    const opened = async (projectId: string, path: string): Promise<JudgedFile> => {
         const full = await placed(projectId, path);
 
         refuseClosed(inProjectPath(projectFolder(projectId), full), path);
 
-        const handle = await open(full, READ_FLAGS).catch(() => {
-            throw new ExtensionRefusal('not-found', `${path} is not there`);
+        return openJudged(full, path, (real) => judgeReal(projectId, real, path)).catch((e: unknown) => {
+            throw e instanceof JudgedFileError && e.code === 'not-a-file' ? new ExtensionRefusal('refused', e.message) : e;
         });
-
-        try {
-            const stats = await handle.stat();
-
-            if (!stats.isFile()) {
-                throw new ExtensionRefusal('refused', `${path} is not a file`);
-            }
-
-            const real = await realpath(full).catch(() => null);
-            const there = real === null ? null : await stat(real).catch(() => null);
-
-            if (real === null || there?.dev !== stats.dev || there.ino !== stats.ino) {
-                throw new ExtensionRefusal('conflict', `${path} changed while it was read`);
-            }
-
-            await judgeReal(projectId, real, path);
-
-            return { handle, size: stats.size, version: versionOfStats(stats) };
-        } catch (e) {
-            await handle.close();
-
-            throw e;
-        }
     };
 
     const check = async (projectId: string, path: string): Promise<'file' | 'directory' | 'missing'> => {
@@ -226,6 +195,13 @@ export function extensionProjectFiles({ folderOf, machineHome, watcher, listFile
         }
 
         return (await stat(real)).isDirectory() ? 'directory' : 'file';
+    };
+
+    /* The folder a search looks under, by its path in the project. A closed one is refused, since an empty answer would say it holds nothing. */
+    const searched = async (projectId: string, under: string): Promise<string> => {
+        await check(projectId, under);
+
+        return inProjectPath(projectFolder(projectId), await placed(projectId, under));
     };
 
     const writable = async (projectId: string, path: string): Promise<{ full: string; folder: string; boundary: WriteBoundary }> => {
@@ -264,10 +240,14 @@ export function extensionProjectFiles({ folderOf, machineHome, watcher, listFile
 
     return {
         async readText(projectId, path) {
-            const { handle, size, version } = await opened(projectId, path);
+            const file = await opened(projectId, path);
+            const { handle, version } = file;
+            const { size } = file.stats;
 
             try {
                 const bytes = await readHandle(handle, size, EXTENSION_TEXT_MAX_BYTES);
+
+                await assertSameVersion(file, path);
 
                 if (bytes === null) {
                     const head = Buffer.alloc(SNIFF_BYTES);
@@ -292,10 +272,13 @@ export function extensionProjectFiles({ folderOf, machineHome, watcher, listFile
             }
         },
         async readBytes(projectId, path) {
-            const { handle, size, version } = await opened(projectId, path);
+            const file = await opened(projectId, path);
+            const { handle, version } = file;
 
             try {
-                const bytes = await readHandle(handle, size, EXTENSION_FILE_MAX_BYTES);
+                const bytes = await readHandle(handle, file.stats.size, EXTENSION_FILE_MAX_BYTES);
+
+                await assertSameVersion(file, path);
 
                 if (bytes === null) {
                     throw new ExtensionRefusal('limit', `${path} is more than the ${EXTENSION_FILE_MAX_BYTES} bytes one read carries`);
@@ -341,7 +324,7 @@ export function extensionProjectFiles({ folderOf, machineHome, watcher, listFile
         },
         async find(projectId, { folder: under = '.', globs, extensions, limit = EXTENSION_FIND_DEFAULT_LIMIT }) {
             const folder = projectFolder(projectId);
-            const prefix = inProjectPath(folder, await placed(projectId, under));
+            const prefix = await searched(projectId, under);
             const root = await searchRoot(folder, await machineHome.policy(), true);
             const listing = await listFiles(root.cwd);
             const matched = listing.files.filter(findsFile({ folder: prefix, globs, extensions })).sort();
@@ -361,7 +344,7 @@ export function extensionProjectFiles({ folderOf, machineHome, watcher, listFile
         },
         async search(projectId, text, { folder: under = '.', globs, extensions, limit, ...how }) {
             const folder = projectFolder(projectId);
-            const prefix = inProjectPath(folder, await placed(projectId, under));
+            const prefix = await searched(projectId, under);
             const { matches, truncated } = await grepFiles(folder, text, {
                 ...how,
                 ...(limit === undefined ? {} : { limit }),

@@ -14417,14 +14417,14 @@ var CALLS = {
     }
   },
   "files.find": {
-    held: (project, options) => void project.inProject(options?.folder ?? "."),
+    held: (project, options) => void project.readableInProject(options?.folder ?? "."),
     answer(project, options) {
       withFiles(project, "files.find");
       return project.findFiles(options ?? {});
     }
   },
   "files.search": {
-    held: (project, _text, options) => void project.inProject(options?.folder ?? "."),
+    held: (project, _text, options) => void project.readableInProject(options?.folder ?? "."),
     answer(project, text, options) {
       withFiles(project, "files.search");
       return project.searchFiles(text, options ?? {});
@@ -14852,10 +14852,13 @@ var CALLS = {
   "terminals.close": {
     answer(project, { id }) {
       const { terminal, record } = terminalOf(project, id);
-      if (project.nodes.get(id)?.kind !== "terminal" && !project.views.some((view) => view.id === id && view.kind === "terminal")) {
+      if (!project.nodes.has(id) && !project.views.some((view) => view.id === id)) {
         throw new Refused("not-found", `No terminal ${id} in this project`);
       }
       assertAllowed(terminalStopRefusal(project.id, id, record));
+      if (project.nodes.get(id)?.kind !== "terminal" && !project.views.some((view) => view.id === id && view.kind === "terminal")) {
+        throw new Refused("not-found", `No terminal ${id} in this project`);
+      }
       stopTerminal(project, terminal);
       project.close(id);
     }

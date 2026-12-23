@@ -18,7 +18,7 @@ export interface WorldFiles {
     put(path: string, bytes: Uint8Array): string;
     list(folder: string): Project.FileEntry[];
     find(folder: string, options: Omit<Project.FindFiles, 'folder'>): Project.FoundFiles;
-    search(text: string): Project.FoundText;
+    search(text: string, folder: string): Project.FoundText;
     createFolder(path: string): void;
     rename(path: string, to: string): void;
     remove(path: string): void;
@@ -131,13 +131,14 @@ export function worldFiles(files: Map<string, Uint8Array>, refuse: Refuse, chang
                 .map(([name, kind]) => ({ path: `${under}${name}`, name, kind }));
         },
         find(folder, { globs, extensions, limit = EXTENSION_FIND_DEFAULT_LIMIT }) {
-            const matched = [...files.keys()].filter(findsFile({ folder, globs, extensions })).sort();
+            const matched = [...files.keys()].filter(findsFile({ folder: readable(folder), globs, extensions })).sort();
 
             return { paths: matched.slice(0, limit), truncated: matched.length > limit };
         },
-        search: (text) => ({
-            matches: [...files]
-                .filter(([path]) => !isClosedToExtensions(path))
+        search: (text, folder) => {
+            const found = findsFile({ folder: readable(folder) });
+            const matches = [...files]
+                .filter(([path]) => found(path))
                 .toSorted(([left], [right]) => left.localeCompare(right))
                 .flatMap(([path, contents]) =>
                     new TextDecoder()
@@ -148,9 +149,10 @@ export function worldFiles(files: Map<string, Uint8Array>, refuse: Refuse, chang
 
                             return at < 0 ? [] : [{ path, line: index + 1, column: at + 1, length: text.length, text: line }];
                         })
-                ),
-            truncated: false
-        }),
+                );
+
+            return { matches, truncated: false };
+        },
         createFolder(path) {
             if (kindOf(path) !== 'missing') {
                 throw refuse('exists', `${path} is there already`);

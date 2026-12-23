@@ -1,66 +1,26 @@
-import { constants } from 'node:fs';
-import { open } from 'node:fs/promises';
 import { CodedError } from '@adecore/agents';
 import { BYTES_READ_MAX_BYTES, type BytesReadHeader, type FsReadBytesPayload } from '@ruimte/contracts';
-import { realOrNull } from '../disk/real-path.ts';
-import { versionOfStats } from './read.ts';
+import { assertSameVersion, openJudged } from './judged-file.ts';
 import { assertOpenGround, realRoots, rootOf, type WriteBoundary } from './write.ts';
 
-type ReadBytesErrorCode = 'not-found' | 'not-a-file' | 'too-large' | 'conflict' | 'bad-offset';
-
-class ReadBytesError extends CodedError<ReadBytesErrorCode> {}
-
-function openFailure(e: unknown, path: string): unknown {
-    const code = (e as NodeJS.ErrnoException).code;
-
-    if (code === 'ENOENT') {
-        return new ReadBytesError('not-found', `${path} is not there`);
-    }
-
-    // The real path was a file a moment ago; a link in its place now is a swap, never one to follow.
-    if (code === 'ELOOP') {
-        return new ReadBytesError('conflict', `${path} changed while it was read`);
-    }
-
-    return e;
-}
+class ReadBytesError extends CodedError<'too-large' | 'conflict' | 'bad-offset'> {}
 
 /*
  * One piece of a regular file under `boundary`, judged on its real path, so a symlink inside the project reads only what
- * lies inside it too, and never `.git` or `.ruimte`. The piece reads from the file it opened, without following a link
- * swapped in and without waiting on a pipe, and every piece looks again, so the daemon holds nothing between two.
+ * lies inside it too, and never `.git` or `.ruimte`. Every piece looks again, so the daemon holds nothing between two.
  */
-export async function readBytesWithin(
-    payload: FsReadBytesPayload,
-    boundary: WriteBoundary,
-    noFollow: number = constants.O_NOFOLLOW ?? 0
-): Promise<BytesReadHeader & { bytes: Uint8Array }> {
-    const real = await realOrNull(payload.path);
-
-    if (real === null) {
-        throw new ReadBytesError('not-found', `${payload.path} is not there`);
-    }
-
-    assertOpenGround(rootOf(await realRoots(boundary), real, payload.path), real, payload.path, 'read');
-
-    const handle = await open(real, constants.O_RDONLY | (constants.O_NONBLOCK ?? 0) | noFollow).catch((e: unknown) => {
-        throw openFailure(e, payload.path);
-    });
+export async function readBytesWithin(payload: FsReadBytesPayload, boundary: WriteBoundary): Promise<BytesReadHeader & { bytes: Uint8Array }> {
+    const file = await openJudged(payload.path, payload.path, async (place) =>
+        assertOpenGround(rootOf(await realRoots(boundary), place, payload.path), place, payload.path, 'read')
+    );
+    const { handle, stats: info, version, real } = file;
 
     try {
-        const info = await handle.stat();
-
-        if (!info.isFile()) {
-            throw new ReadBytesError('not-a-file', `${payload.path} is not a file`);
-        }
-
         if (info.size > BYTES_READ_MAX_BYTES) {
             throw new ReadBytesError('too-large', `${payload.path} is larger than ${BYTES_READ_MAX_BYTES} bytes`);
         }
 
         // A piece that names another version belongs to a file that was swapped or written in between.
-        const version = versionOfStats(info);
-
         if (payload.version !== undefined && payload.version !== version) {
             throw new ReadBytesError('conflict', `${payload.path} changed while it was read`);
         }
@@ -81,6 +41,8 @@ export async function readBytesWithin(
 
             filled += bytesRead;
         }
+
+        await assertSameVersion(file, payload.path);
 
         return { mime: Bun.file(real).type || 'application/octet-stream', size: info.size, version, offset: payload.offset, bytes };
     } finally {

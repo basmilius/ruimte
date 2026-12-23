@@ -787,6 +787,8 @@ export function projectContract(open: OpenProjectWorld): void {
                 ok: true,
                 value: { paths: ['notes/sub/deep.md'], truncated: true }
             });
+            expect(await codeOf(api.files.find({ folder: '.git' }))).toBe('refused');
+            expect(await codeOf(api.files.search('Hello', { folder: '.ruimte' }))).toBe('refused');
 
             const read = valueOf(await api.files.readText('notes/today.md', { version: true }));
 

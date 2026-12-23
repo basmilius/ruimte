@@ -19,6 +19,8 @@ let fake: FakeWatch;
 let files: ExtensionFilesPort;
 // What went to the trash, by its path in the project.
 let trashed: string[];
+// What happens while the machine judges a path, for a test of what another process does meanwhile.
+let judging: (path: string) => Promise<void>;
 
 beforeEach(async () => {
     root = await realpath(await mkdtemp(join(tmpdir(), 'ruimte-extension-files-')));
@@ -34,9 +36,20 @@ beforeEach(async () => {
     await symlink(join(root, 'home'), join(folder, 'machine'));
     fake = new FakeWatch();
     trashed = [];
+    judging = async () => undefined;
+
+    const machineHome = new MachineHome(join(root, 'home'));
+
     files = extensionProjectFiles({
         folderOf: (projectId) => (projectId === 'p1' ? folder : null),
-        machineHome: new MachineHome(join(root, 'home')),
+        machineHome: {
+            refuse: async (path) => {
+                await judging(path);
+                await machineHome.refuse(path);
+            },
+            refuseHolding: (path) => machineHome.refuseHolding(path),
+            policy: () => machineHome.policy()
+        },
         // As the daemon wires it: one platform watcher per folder, shared by every watch of it.
         watcher: new FolderWatcher('darwin', new SharedWatch({ platform: 'darwin', seams: fake }), 0),
         // What git would list of the project, without a process of its own.
@@ -72,6 +85,38 @@ describe('the files of a project as an extension reads them', () => {
         await expect(files.list('p1', '..')).rejects.toMatchObject({ code: 'outside-project' });
         await expect(files.watch('dev.harbor', 1, 'p1', '../secret.txt', () => undefined)).rejects.toMatchObject({ code: 'outside-project' });
         await expect(files.readText('gone', 'harbor.yaml')).rejects.toMatchObject({ code: 'not-found' });
+    });
+
+    test('are never new bytes under the version they had before, when somebody writes them meanwhile', async () => {
+        for (const read of ['readText', 'readBytes'] as const) {
+            let judged = 0;
+
+            // The first time is before the file opens, the second once its version was taken.
+            judging = async (path) => {
+                judged += 1;
+
+                if (judged === 2) {
+                    await writeFile(path, `services: # ${read}\n`);
+                }
+            };
+
+            await expect(files[read]('p1', 'harbor.yaml')).rejects.toMatchObject({ code: 'conflict' });
+            judging = async () => undefined;
+            await files[read]('p1', 'harbor.yaml');
+        }
+    });
+
+    test('are looked for in no folder of .git or .ruimte, which says so rather than that it is empty', async () => {
+        await mkdir(join(folder, '.git'));
+        await mkdir(join(folder, '.ruimte'));
+        await symlink(join(folder, '.ruimte'), join(folder, 'state'), 'dir');
+
+        for (const closed of ['.git', '.ruimte', 'src/../.ruimte', 'state']) {
+            await expect(files.find('p1', { folder: closed })).rejects.toMatchObject({ code: 'refused' });
+            await expect(files.search('p1', 'rev', { folder: closed })).rejects.toMatchObject({ code: 'refused' });
+        }
+
+        expect(await files.find('p1', { folder: 'gone' })).toEqual({ paths: [], truncated: false });
     });
 
     test('are never under .git or .ruimte, by name or through a folder in the project that leads there', async () => {

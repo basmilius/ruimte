@@ -137,7 +137,7 @@ function memoryFiles(folder: string): { port: ExtensionFilesPort; write(path: st
             writeText: async (_projectId, path, text, version) => files.write(placed(path), new TextEncoder().encode(text), { replace: true, version }),
             writeBytes: async (_projectId, path, bytes, options) => files.write(placed(path), bytes, options),
             find: async (_projectId, { folder: under = '.', ...options }) => files.find(placed(under), options),
-            search: async (_projectId, text) => files.search(text),
+            search: async (_projectId, text, { folder: under = '.' }) => files.search(text, placed(under)),
             createFolder: async (_projectId, path) => files.createFolder(placed(path)),
             rename: async (_projectId, path, to) => files.rename(placed(path), placed(to)),
             remove: async (_projectId, path) => files.remove(placed(path)),

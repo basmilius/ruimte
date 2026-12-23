@@ -622,6 +622,7 @@ const openWorld: OpenClientWorld = async (permissions, seed = {}) => {
             ])
         ),
         ...playedChats,
+        'database.connections': () => HOLDS.connections,
         ...machineAnswers(),
         'agents.list': () =>
             nodes
@@ -668,7 +669,7 @@ const openWorld: OpenClientWorld = async (permissions, seed = {}) => {
         ...playedSheets(kindOfView, (code, message) => new TransportError(code, message)),
         'views.create': machineViews.create,
         'views.duplicate': machineViews.duplicate,
-        'files.search': (text: string) => files.search(text),
+        'files.search': (text: string, options?: { folder?: string }) => files.search(text, inFolder(options?.folder ?? '.')),
         'files.createFolder': (path: string) => files.createFolder(inFolder(path)),
         'files.rename': (path: string, to: string) => files.rename(inFolder(path), inFolder(to)),
         'files.remove': (path: string) => {

@@ -299,7 +299,7 @@ export interface ListedFiles {
 
 /** Which files `files.find` and `files.search` look at: all of them without any of these. */
 export interface PickFiles {
-    /** The folder of the project to look under; the project folder by default. */
+    /** The folder of the project to look under; the project folder by default. One of `.git` or `.ruimte` answers `refused`. */
     folder?: string;
     /** Globs, such as `*.md` or `src/**`, of which a path relative to the project folder matches one. At most 50, of 512 characters each. */
     globs?: string[];

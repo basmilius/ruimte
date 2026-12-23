@@ -470,7 +470,7 @@ const CALLS: TestCalls = {
         }
     },
     'files.find': {
-        held: (project, options) => void project.inProject(options?.folder ?? '.'),
+        held: (project, options) => void project.readableInProject(options?.folder ?? '.'),
         answer(project, options) {
             withFiles(project, 'files.find');
 
@@ -478,7 +478,7 @@ const CALLS: TestCalls = {
         }
     },
     'files.search': {
-        held: (project, _text, options) => void project.inProject(options?.folder ?? '.'),
+        held: (project, _text, options) => void project.readableInProject(options?.folder ?? '.'),
         answer(project, text, options) {
             withFiles(project, 'files.search');
 
@@ -1023,11 +1023,17 @@ const CALLS: TestCalls = {
         answer(project, { id }) {
             const { terminal, record } = terminalOf(project, id);
 
-            if (project.nodes.get(id)?.kind !== 'terminal' && !project.views.some((view) => view.id === id && view.kind === 'terminal')) {
+            if (!project.nodes.has(id) && !project.views.some((view) => view.id === id)) {
                 throw new Refused('not-found', `No terminal ${id} in this project`);
             }
 
             assertAllowed(terminalStopRefusal(project.id, id, record));
+
+            // An id that became something else since, which the machine leaves alone too.
+            if (project.nodes.get(id)?.kind !== 'terminal' && !project.views.some((view) => view.id === id && view.kind === 'terminal')) {
+                throw new Refused('not-found', `No terminal ${id} in this project`);
+            }
+
             stopTerminal(project, terminal);
             project.close(id);
         }
