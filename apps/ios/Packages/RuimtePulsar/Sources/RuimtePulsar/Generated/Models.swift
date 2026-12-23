@@ -10966,11 +10966,13 @@ public struct RoutineListResult: Codable, Sendable, Equatable {
     public let `routines`: [RoutineEntry]
     public let `revs`: [String: Int64]
     public let `timeZone`: String
+    public let `accounts`: [String: [String: RoutineListResultAccountsValueValue]]?
 
-    public init(`routines`: [RoutineEntry], `revs`: [String: Int64], `timeZone`: String) {
+    public init(`routines`: [RoutineEntry], `revs`: [String: Int64], `timeZone`: String, `accounts`: [String: [String: RoutineListResultAccountsValueValue]]? = nil) {
         self.`routines` = `routines`
         self.`revs` = `revs`
         self.`timeZone` = `timeZone`
+        self.`accounts` = `accounts`
     }
 
     public init(from decoder: Decoder) throws {
@@ -10978,6 +10980,7 @@ public struct RoutineListResult: Codable, Sendable, Equatable {
         `routines` = try container.decode([RoutineEntry].self, forKey: .`routines`)
         `revs` = try container.decode([String: Int64].self, forKey: .`revs`)
         `timeZone` = try container.decode(String.self, forKey: .`timeZone`)
+        `accounts` = try container.decodeIfPresent([String: [String: RoutineListResultAccountsValueValue]].self, forKey: .`accounts`)
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -10985,12 +10988,14 @@ public struct RoutineListResult: Codable, Sendable, Equatable {
         try container.encode(`routines`, forKey: .`routines`)
         try container.encode(`revs`, forKey: .`revs`)
         try container.encode(`timeZone`, forKey: .`timeZone`)
+        try container.encodeIfPresent(`accounts`, forKey: .`accounts`)
     }
 
     private enum CodingKeys: String, CodingKey {
         case `routines` = "routines"
         case `revs` = "revs"
         case `timeZone` = "timeZone"
+        case `accounts` = "accounts"
     }
 }
 
@@ -11700,6 +11705,33 @@ public enum RoutineSkip: String, CaseIterable, Codable, Sendable, Equatable {
     case `overlap` = "overlap"
     case `held` = "held"
     case `paused` = "paused"
+}
+
+public struct RoutineListResultAccountsValueValue: Codable, Sendable, Equatable {
+    public let `default`: String?
+    public let `off`: [String]?
+
+    public init(`default`: String? = nil, `off`: [String]? = nil) {
+        self.`default` = `default`
+        self.`off` = `off`
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        `default` = try container.decodeIfPresent(String.self, forKey: .`default`)
+        `off` = try container.decodeIfPresent([String].self, forKey: .`off`)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encodeIfPresent(`default`, forKey: .`default`)
+        try container.encodeIfPresent(`off`, forKey: .`off`)
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case `default` = "default"
+        case `off` = "off"
+    }
 }
 
 public struct RoutineRunNowResult: Codable, Sendable, Equatable {

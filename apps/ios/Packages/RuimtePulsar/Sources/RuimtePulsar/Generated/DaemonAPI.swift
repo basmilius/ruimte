@@ -113,6 +113,7 @@ public enum WireRequest: String, CaseIterable, Sendable {
     case `databaseRequest` = "database.request"
     case `databaseSnapshotRefresh` = "database.snapshot.refresh"
     case `designAgent` = "design.agent"
+    case `designKeep` = "design.keep"
     case `designPage` = "design.page"
     case `deviceAction` = "device.action"
     case `deviceBoot` = "device.boot"

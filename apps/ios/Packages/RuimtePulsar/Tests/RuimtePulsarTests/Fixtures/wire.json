@@ -205,6 +205,7 @@
     "database.request",
     "database.snapshot.refresh",
     "design.agent",
+    "design.keep",
     "design.page",
     "device.action",
     "device.boot",

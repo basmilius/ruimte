@@ -2,7 +2,7 @@ import { AgentKindSchema, ChatSkillSchema, ModelSelectionSchema, ProviderAccount
 import { EmptySchema } from '@adecore/agent-contracts/protocol';
 import { z } from 'zod';
 import { ArtifactKeySchema } from './artifact.ts';
-import { ProjectIdSchema } from './project.ts';
+import { ProjectAccountsSchema, ProjectIdSchema } from './project.ts';
 import { cronProblemText, parseCron } from './routine-cron.ts';
 
 /*
@@ -244,7 +244,9 @@ export const RoutineListResultSchema = z.object({
     // The rev of each project's routines, which a save names.
     revs: z.record(z.string(), z.number().int().nonnegative()),
     // The machine's time zone, which every schedule is read in.
-    timeZone: z.string()
+    timeZone: z.string(),
+    // The accounts a project prefers and turns off, by project id; a project that says nothing of them is left out.
+    accounts: z.record(z.string(), ProjectAccountsSchema).optional()
 });
 export type RoutineListResult = z.infer<typeof RoutineListResultSchema>;
 

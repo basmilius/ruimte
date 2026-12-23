@@ -35364,6 +35364,43 @@
       "folder"
     ]
   },
+  "request.design.keep.payload": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "projectId": {
+        "type": "string",
+        "minLength": 1
+      },
+      "agentId": {
+        "type": "string",
+        "minLength": 1
+      },
+      "name": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 120
+      }
+    },
+    "required": [
+      "projectId",
+      "agentId",
+      "name"
+    ]
+  },
+  "request.design.keep.result": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "designId": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "required": [
+      "designId"
+    ]
+  },
   "request.design.page.payload": {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "type": "object",
@@ -78636,6 +78673,35 @@
       },
       "timeZone": {
         "type": "string"
+      },
+      "accounts": {
+        "type": "object",
+        "propertyNames": {
+          "type": "string"
+        },
+        "additionalProperties": {
+          "type": "object",
+          "propertyNames": {
+            "type": "string",
+            "minLength": 1
+          },
+          "additionalProperties": {
+            "type": "object",
+            "properties": {
+              "default": {
+                "type": "string",
+                "minLength": 1
+              },
+              "off": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              }
+            }
+          }
+        }
       }
     },
     "required": [

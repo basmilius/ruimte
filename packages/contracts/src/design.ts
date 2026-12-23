@@ -66,7 +66,20 @@ export type DesignAgentPayload = z.infer<typeof DesignAgentPayloadSchema>;
 export const DesignAgentResultSchema = z.object({ folder: z.string().nullable() });
 export type DesignAgentResult = z.infer<typeof DesignAgentResultSchema>;
 
+/* Keeps the design of a hidden design agent as a design of the project, on the same folder and with the agent's chat as its first. */
+export const DesignKeepPayloadSchema = z.object({
+    projectId: ProjectIdSchema,
+    agentId: z.string().min(1),
+    name: z.string().trim().min(1).max(120)
+});
+export type DesignKeepPayload = z.infer<typeof DesignKeepPayloadSchema>;
+
+/* The design that stands on the agent's folder, by its id: the one this made, or the one that was there. */
+export const DesignKeepResultSchema = z.object({ designId: z.string().min(1) });
+export type DesignKeepResult = z.infer<typeof DesignKeepResultSchema>;
+
 export const DESIGN_REQUEST_SCHEMAS = {
     'design.page': { payload: DesignPagePayloadSchema, result: DesignPageResultSchema },
-    'design.agent': { payload: DesignAgentPayloadSchema, result: DesignAgentResultSchema }
+    'design.agent': { payload: DesignAgentPayloadSchema, result: DesignAgentResultSchema },
+    'design.keep': { payload: DesignKeepPayloadSchema, result: DesignKeepResultSchema }
 } as const;
