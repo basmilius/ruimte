@@ -1490,7 +1490,24 @@ var ASKED_AGAIN_TURNS = 200;
 var SUSPENDED = "ruimte-suspended";
 var PRESSABLE = 'button, a, [role="button"], [role="menuitem"], [role="tab"], [role="option"], [role="checkbox"], [role="switch"], summary, label';
 var mounted = new Map;
+var stepping = null;
 async function step(module, work) {
+  const before = stepping;
+  const { promise, resolve } = Promise.withResolvers();
+  stepping = promise;
+  if (before !== null) {
+    await before;
+  }
+  try {
+    await stepAlone(module, work);
+  } finally {
+    if (stepping === promise) {
+      stepping = null;
+    }
+    resolve();
+  }
+}
+async function stepAlone(module, work) {
   const scope = globalThis;
   const before = scope.IS_REACT_ACT_ENVIRONMENT;
   scope.IS_REACT_ACT_ENVIRONMENT = true;

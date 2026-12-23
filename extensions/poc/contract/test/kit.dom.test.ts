@@ -148,6 +148,21 @@ describe('a screen', () => {
         await expect(screen.click('Save a')).rejects.toThrow('2 elements here go by Save a: <button> Save as, <button> Save all');
     });
 
+    test("leaves React's act flag as the test had it, also after two presses at once", async () => {
+        const scope = globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean };
+        const before = scope.IS_REACT_ACT_ENVIRONMENT;
+        const pressed: string[] = [];
+        const host = await hostWith();
+        const screen = await host.render(() =>
+            createElement('div', { onClick: (event: { target: HTMLElement }) => pressed.push(event.target.textContent ?? '') }, [button('One'), button('Two')])
+        );
+
+        await Promise.all([screen.click('One'), screen.click('Two')]);
+
+        expect(pressed).toEqual(['One', 'Two']);
+        expect(scope.IS_REACT_ACT_ENVIRONMENT).toBe(before);
+    });
+
     test('draws the page of settings, whose fields change what the extension reads', async () => {
         const host = await hostWith();
         const reader = await host.render(() => createElement('p', null, `${useSetting<boolean>('loud')} ${useSetting<string>('color')}`));

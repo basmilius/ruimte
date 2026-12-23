@@ -23,11 +23,39 @@ const PRESSABLE = 'button, a, [role="button"], [role="menuitem"], [role="tab"], 
 // What is on the page, by what takes it off, with what waits until React is done with it.
 const mounted = new Map<() => void, () => Promise<void>>();
 
+// The step that runs now, or the last one that waits for its turn.
+let stepping: Promise<void> | null = null;
+
+/*
+ * Steps run one after another, since React knows no overlapping `act`: what the second one scheduled would never be
+ * drawn, on no later screen either. A test that presses two buttons at once is what has them overlap.
+ */
+async function step(module: ReactModule, work: () => unknown): Promise<void> {
+    const before = stepping;
+    const { promise, resolve } = Promise.withResolvers<void>();
+
+    stepping = promise;
+
+    if (before !== null) {
+        await before;
+    }
+
+    try {
+        await stepAlone(module, work);
+    } finally {
+        if (stepping === promise) {
+            stepping = null;
+        }
+
+        resolve();
+    }
+}
+
 /*
  * A step inside React's `act`, which renders what it scheduled and shows what resolved without a timer of its own, so a
  * test under fake timers moves on. The flag is on only for the step: an update a test makes itself draws unwarned.
  */
-async function step(module: ReactModule, work: () => unknown): Promise<void> {
+async function stepAlone(module: ReactModule, work: () => unknown): Promise<void> {
     const scope = globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean };
     const before = scope.IS_REACT_ACT_ENVIRONMENT;
 

@@ -1,4 +1,5 @@
 import { afterAll, afterEach, beforeAll, describe, expect, test } from 'bun:test';
+import { act } from 'react';
 import { runAction } from '@/extensions/action-runs';
 import type { LoadedExtension } from '@/extensions/host/client-api';
 import { useHostDialog } from '@/extensions/host/host-dialog-state';
@@ -22,6 +23,17 @@ function action(id: string) {
     }
 
     return entry;
+}
+
+/* Starts an action that asks the person something, and leaves it waiting on the dialog it drew. */
+function started(id: string): Promise<void> {
+    let pending = Promise.resolve();
+
+    act(() => {
+        pending = runAction(action(id), baseContext(), 'test');
+    });
+
+    return pending;
 }
 
 beforeAll(async () => {
@@ -58,7 +70,7 @@ describe('Boardwalk', () => {
         mounted = mount();
         await mounted.render(<HostOverlays />);
 
-        const pending = runAction(action('add-card'), baseContext(), 'test');
+        const pending = started('add-card');
 
         await until(() => document.querySelector('[role="dialog"] form') !== null);
 
@@ -77,13 +89,15 @@ describe('Boardwalk', () => {
         mounted = mount();
         await mounted.render(<HostDialogs />);
 
-        const pending = runAction(action('new-board'), baseContext(), 'test');
+        const pending = started('new-board');
 
         await until(() => useHostDialog.getState().request !== null);
 
         expect(useHostDialog.getState().request?.title).toBe('Name the board');
 
-        useHostDialog.getState().request?.answer(null);
-        await pending;
+        await act(async () => {
+            useHostDialog.getState().request?.answer(null);
+            await pending;
+        });
     });
 });

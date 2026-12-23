@@ -7,12 +7,26 @@ import { describe, expect, test } from 'bun:test';
 import { EXTENSION_CLIENT_PERMISSIONS, EXTENSION_FILE_MAX_BYTES, EXTENSION_SLOT_NAMES, EXTENSION_UI_NAMES } from '@ruimte/contracts/extension-client';
 import { EXTENSION_MACHINE_EVENTS, EXTENSION_PROJECT_CALL_NAMES } from '@ruimte/contracts/extension-project-calls';
 import { NODE_ACCENT_COLORS } from '@ruimte/contracts/node-accents';
-import { act } from 'react';
+import { act as reactAct } from 'react';
 import type * as Client from '../../../../packages/extension/client';
 import type * as Ui from '../../../../packages/extension/ui';
 import { HOLDS, type ActionAnswers, type OpenProjectWorld } from './project';
 
 type Result<Value> = Client.Result<Value>;
+
+/* React's `act` in either world: the client's tests have its flag on throughout, the test host only for a step of its own. */
+async function act(work: () => Promise<void>): Promise<void> {
+    const scope = globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean };
+    const before = scope.IS_REACT_ACT_ENVIRONMENT;
+
+    scope.IS_REACT_ACT_ENVIRONMENT = true;
+
+    try {
+        await reactAct(work);
+    } finally {
+        scope.IS_REACT_ACT_ENVIRONMENT = before;
+    }
+}
 
 /* The header of a PNG of this size, all a copy reads of it before the clipboard decodes it. */
 function pngOf(width: number, height: number): Uint8Array {
@@ -43,6 +57,8 @@ export interface ContractScreen {
     count(selector: string): number;
     click(label: string): Promise<void>;
     until(check: () => unknown): Promise<void>;
+    /* Takes it off the page. A scenario that goes on without its screen does, so nothing draws unseen meanwhile. */
+    unmount(): void | Promise<void>;
 }
 
 /*
@@ -1361,6 +1377,8 @@ export function clientContract(open: OpenClientWorld): void {
                     permissions,
                     told: [`slot chat-1 ${agent}`, `run chat-1 ${agent}`, `event chat-1 ${agent}`]
                 });
+
+                await screen.unmount();
             }
         });
 
@@ -2806,6 +2824,7 @@ export function clientContract(open: OpenClientWorld): void {
             expect(world.notes()).toContainEqual({ title: 'Note', text: 'Hello' });
             expect(world.links()).toEqual([]);
 
+            await screen.unmount();
             await api.canvas.remove([file.value]);
 
             const spare = await api.views.create({ kind: 'canvas', name: 'Spare' });

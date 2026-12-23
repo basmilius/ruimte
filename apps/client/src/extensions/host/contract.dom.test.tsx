@@ -206,6 +206,7 @@ function screenOf(mounted: Mounted): ContractScreen {
             await until(() => [...mounted.host.querySelectorAll('button')].some((button) => button.textContent === label));
             await clickOn([...mounted.host.querySelectorAll('button')].find((button) => button.textContent === label) ?? null);
         },
+        unmount: () => mounted.unmount(),
         until: (check) =>
             until(() => {
                 try {
@@ -1148,7 +1149,7 @@ const openWorld: OpenClientWorld = async (permissions, seed = {}) => {
 
             return failed === undefined ? { ok: true, value: undefined } : { ok: false, error: { code: 'failed', message: String(failed.description) } };
         },
-        select: (ids) => focusedCanvas().getState().select(ids),
+        select: (ids) => act(() => focusedCanvas().getState().select(ids)),
         showChat: (id) => void showDrawnChat(ID, id),
         finishTurn: async (chatId) => {
             const key = endpointKey(currentEndpointId(), chatId);

@@ -1,6 +1,6 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, mock, test } from 'bun:test';
 import type { ExtensionManifest } from '@ruimte/contracts';
-import type { ComponentType, ReactElement } from 'react';
+import { act, type ComponentType, type ReactElement } from 'react';
 import { clientApiFor, type LoadedExtension } from '@/extensions/host/client-api';
 import { forgetExtension, registerExtension } from '@/extensions/host/runtime';
 import { useInstalledExtensions } from '@/extensions/installed';
@@ -172,7 +172,8 @@ describe('what server/ reads as its own machine', () => {
 
         expect([...onQuiet]).toEqual([['count', 11]]);
         expect([...onFront.values()]).toEqual([12]);
-        expect(await api.storage.machine.delete('count')).toEqual({ ok: true, value: undefined });
+        // The panel still shows it, so it draws again.
+        await act(async () => expect(await api.storage.machine.delete('count')).toEqual({ ok: true, value: undefined }));
         expect(onQuiet.size).toBe(0);
         expect(onFront.size).toBe(1);
     });

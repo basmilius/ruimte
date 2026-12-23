@@ -80,7 +80,7 @@ describe('the list of extensions', () => {
         // The client's own Pets and the machine's are one row.
         expect(nav.split('Pets')).toHaveLength(2);
 
-        buttonNamed(mounted.host, 'Fixture')?.click();
+        await clickOn(buttonNamed(mounted.host, 'Fixture') ?? null);
         await until(() => mounted.host.querySelector('[role="switch"][aria-label="On"]') !== null);
 
         expect(mounted.host.querySelector('header')?.textContent).toContain('Built-in');
@@ -120,15 +120,15 @@ describe('the list of extensions', () => {
             extensions: { list: async () => INSTALLED, setEnabled: async (id: string, enabled: boolean) => void turned.push([id, enabled]) }
         };
         await mounted.render(<ExtensionsPane />);
-        buttonNamed(mounted.host, 'Being built')?.click();
+        await clickOn(buttonNamed(mounted.host, 'Being built') ?? null);
         await until(() => enabledSwitch() !== null);
 
         expect(enabledSwitch()?.hasAttribute('data-disabled')).toBe(true);
 
-        buttonNamed(mounted.host, 'Probe')?.click();
+        await clickOn(buttonNamed(mounted.host, 'Probe') ?? null);
         await until(() => mounted.host.textContent?.includes('Test extension') ?? false);
         await until(() => enabledSwitch()?.hasAttribute('data-disabled') === false);
-        enabledSwitch()?.click();
+        await clickOn(enabledSwitch());
         await until(() => turned.length === 1);
 
         expect(turned).toEqual([['poc.probe', false]]);
