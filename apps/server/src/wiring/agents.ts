@@ -293,7 +293,7 @@ export async function wireAgents({ runtime, identity, stores, providers, compute
             return held ? { items: held.thread.list(), info: held.info } : await chats.readChat(chatId);
         },
         now: () => clock.now(),
-        extensionNode: (extension, type, data) => later.extensions().nodeText(extension, type, data),
+        extensionNode: (extension, nodeId) => later.extensions().nodeText(extension, nodeId),
         browserPage: (browserId) => later.devices().browserDriver.read(browserId),
         devices: () => later.devices().devices.list(),
         chatPlans: (chatId) => plans.read(chatId),

@@ -12,6 +12,7 @@ import {
     extensionRunRefusal,
     extensionPointOf,
     extensionPointRefusal,
+    isExtensionErrorCode,
     wireManifest,
     type ExtensionInfo,
     type ExtensionManifest,
@@ -21,7 +22,10 @@ import {
     type ExtensionTerminalProfile,
     type Translations
 } from '@ruimte/contracts';
+import { textInLanguage } from '@ruimte/contracts/extension-client';
+import { storedTextProblem, storedValueProblem } from '@ruimte/contracts/extension-storage';
 import { z } from 'zod';
+import type { ExtensionNode } from '../../../../packages/extension/project';
 import { bestEffort } from '../best-effort.ts';
 import { ClientSinks } from '../client-sinks.ts';
 import { errorText } from '../error-text.ts';
@@ -48,7 +52,7 @@ import {
 } from './descriptions.ts';
 // Bun hands over the file's text, so a compiled daemon carries it.
 import runtimeSource from './generated/server-runtime.js' with { type: 'text' };
-import { askRefusal, eventRefusal, missingPermission, permissionsOf, startsWithMachine, terminalProfileRefusal } from './policy.ts';
+import { askRefusal, eventRefusal, missingPermission, permissionsOf, startsWithMachine, STORAGE_ASKS, terminalProfileRefusal } from './policy.ts';
 import { ExtensionProjectCalls } from './project-calls.ts';
 import { extensionProvenance } from './provenance.ts';
 import { ExtensionRefusal, extensionFailureOf, refuse } from './refusal.ts';
@@ -87,7 +91,7 @@ const ProtocolMessageSchema = z.discriminatedUnion('type', [
     z.object({ type: z.literal('uiSource'), id: z.string(), description: z.unknown(), parameters: z.unknown().optional() }),
     z.object({ type: z.literal('agentProvider'), id: z.string(), description: z.unknown() }),
     z.object({ type: z.literal('emit'), name: z.string(), payload: z.unknown().optional() }),
-    z.object({ type: z.literal('result'), id: z.number(), result: z.unknown().optional(), error: z.string().optional(), code: z.string().optional() })
+    z.object({ type: z.literal('result'), id: z.number(), result: z.unknown().optional(), error: z.unknown().optional(), code: z.string().optional() })
 ]);
 type ProtocolMessage = z.infer<typeof ProtocolMessageSchema>;
 
@@ -129,6 +133,7 @@ interface Pending {
     resolve(value: unknown): void;
     reject(error: Error): void;
     timer: ReturnType<typeof setTimeout>;
+    language: string;
 }
 
 interface Running {
@@ -399,22 +404,26 @@ export class ExtensionHost {
         };
     }
 
-    async call(id: string, method: string, args: unknown[]): Promise<unknown> {
+    /* Calls a method of `defineServer`. `caller` is the project of the client as this machine knows it, never as the call says. */
+    async call(id: string, method: string, args: unknown[], caller: ExtensionProject | null = null, language = 'en'): Promise<unknown> {
         const running = await this.runningFor(id);
 
-        return this.send(running, { type: 'call', method, args }, `${id}.${method}`);
+        return this.send(running, { type: 'call', method, args, caller }, `${id}.${method}`, { language });
     }
 
     /* What an agent reads of an extension's node along a line. An extension without a reader has nothing to say. */
-    async nodeContext(id: string, node: string, data: unknown): Promise<unknown> {
+    async nodeContext(id: string, node: ExtensionNode<unknown>, project: ExtensionProject): Promise<unknown> {
         const running = await this.runningFor(id);
 
-        return this.send(running, { type: 'nodeContext', node, data }, `${id} context`);
+        return this.send(running, { type: 'nodeContext', node, project }, `${id} context`);
     }
 
-    /* Hands an event to every running extension that follows it, whose permission was checked when it asked to. */
-    forwardEvent(name: string, payload: unknown): void {
-        const listeners = [...this.running.values()].filter((running) => running.subscriptions.has(name));
+    /*
+     * Hands an event to every running extension that follows it, whose permission was checked when it asked to. One that
+     * tells of something an extension did goes to that one alone, `only`.
+     */
+    forwardEvent(name: string, payload: unknown, only?: string): void {
+        const listeners = [...this.running].filter(([id, running]) => running.subscriptions.has(name) && (only === undefined || id === only));
 
         if (listeners.length === 0) {
             return;
@@ -422,7 +431,7 @@ export class ExtensionHost {
 
         const line = `${JSON.stringify({ type: 'event', name, payload })}\n`;
 
-        for (const running of listeners) {
+        for (const [, running] of listeners) {
             running.child.stdin.write(line);
         }
     }
@@ -657,6 +666,13 @@ export class ExtensionHost {
         return ownValue((await this.storageOf(id)).values, key);
     }
 
+    /* Every key the file has, whatever its scope; both ends read the ones of theirs with `extensionKeysIn`. */
+    async storageKeys(id: string): Promise<string[]> {
+        await bestEffort('storageWrites.keys', this.storageWrites.get(id));
+
+        return Object.keys((await this.storageOf(id)).values);
+    }
+
     storageSet(id: string, key: string, value: unknown): Promise<void> {
         return this.changeStorage(id, key, (values) => ({ ...values, [key]: value }));
     }
@@ -667,8 +683,8 @@ export class ExtensionHost {
 
     /*
      * One write per extension at a time, each over what the last one left, so two keys set at once both stay. The only
-     * writer of `storage.json`: its process asks here too. Every client hears the key once the file has it, so a window
-     * that read it before never keeps, or writes back, an older value.
+     * writer of `storage.json`: its process asks here too. Every client and its process hear the key once the file has it,
+     * so a window that read it before never keeps, or writes back, an older value.
      */
     private changeStorage(id: string, key: string, change: (values: Record<string, unknown>) => Record<string, unknown>): Promise<void> {
         if (this.removing.has(id)) {
@@ -679,14 +695,20 @@ export class ExtensionHost {
             const { file, values } = await this.storageOf(id);
             const temporary = `${file}.${process.pid}.tmp`;
             const next = change(values);
+            const value = ownValue(next, key);
+            const text = JSON.stringify(next);
+            // A delete only makes it smaller, so one past the limit gets back under it.
+            const problem = value === undefined ? null : (storedValueProblem(value) ?? storedTextProblem(text));
+
+            if (problem !== null) {
+                throw new ExtensionRefusal('limit', problem);
+            }
 
             await this.files.mkdir(dirname(file));
-            await this.files.write(temporary, JSON.stringify(next), 0o600);
+            await this.files.write(temporary, text, 0o600);
             await this.files.rename(temporary, file);
-
-            const value = ownValue(next, key);
-
             this.sinks.emit({ event: 'extension.storageChanged', payload: value === undefined ? { id, key } : { id, key, value } });
+            this.running.get(id)?.child.stdin.write(`${JSON.stringify({ type: 'storageChanged', key })}\n`);
         };
         const next = (this.storageWrites.get(id) ?? Promise.resolve()).then(write, write);
 
@@ -745,10 +767,14 @@ export class ExtensionHost {
         await this.files.append(file, `${text}\n`);
     }
 
-    stopAll(): void {
+    /* Settles once each process is gone and what it wrote on its way out is on disk. */
+    async stopAll(): Promise<void> {
         for (const id of new Set([...this.running.keys(), ...this.starting.keys()])) {
             this.stop(id);
         }
+
+        await Promise.all(this.exiting.values());
+        await Promise.allSettled(this.storageWrites.values());
     }
 
     private forgetTools(id: string): void {
@@ -989,8 +1015,12 @@ export class ExtensionHost {
     private handle(id: string, running: Running, line: string, markReady: () => void): void {
         const message = protocolMessage(line);
 
-        // A process that was stopped can still have lines in the pipe; nothing it asks or says counts any more.
+        // A process that was stopped can still have lines in the pipe; nothing it says counts any more, and of what it asks only its storage.
         if (this.running.get(id) !== running) {
+            if (message?.type === 'ask' && running.stopping) {
+                void this.answerStopping(id, running, message);
+            }
+
             return;
         }
 
@@ -1106,7 +1136,10 @@ export class ExtensionHost {
                     this.crashes.delete(id);
                     pending.resolve(message.result);
                 } else {
-                    pending.reject(new ExtensionRefusal(message.code === 'not-found' ? 'not-found' : 'failed', message.error));
+                    const code = message.code !== undefined && isExtensionErrorCode(message.code) ? message.code : 'failed';
+                    const { title, titles } = this.titled(id, running, 'The failure', message.error, Number.POSITIVE_INFINITY);
+
+                    pending.reject(new ExtensionRefusal(code, textInLanguage(title, titles, pending.language)));
                 }
             }
         }
@@ -1242,7 +1275,7 @@ export class ExtensionHost {
         const label = `${id} ${what} ${message.source}`;
 
         try {
-            const answer = await this.send(running, { ...message, method: 'list' }, label, LIST_TIMEOUT_MS);
+            const answer = await this.send(running, { ...message, method: 'list' }, label, { timeout: LIST_TIMEOUT_MS });
             const refused: string[] = [];
             const items = read(answer, (reason) => refused.push(`${message.source} ${reason}`));
 
@@ -1624,7 +1657,9 @@ export class ExtensionHost {
     /* A profile whose answer fails or never comes still shows: picking it says what is wrong. */
     private async profileShows(id: string, running: Running, profile: string, project: ExtensionProject): Promise<boolean> {
         try {
-            const asked = this.send(running, { type: 'profile', profile, method: 'available', input: project }, `${id} profile ${profile}`, SHOWS_TIMEOUT_MS);
+            const asked = this.send(running, { type: 'profile', profile, method: 'available', input: project }, `${id} profile ${profile}`, {
+                timeout: SHOWS_TIMEOUT_MS
+            });
 
             return (await asked) !== false;
         } catch (e) {
@@ -1727,21 +1762,45 @@ export class ExtensionHost {
         return { hash: extension.hash, files: await clientFilesOf(extension.folder, extension.manifest) };
     }
 
+    /* What a process asks inside its `onDispose`: a last write lands, and anything else is too late to start. */
+    private async answerStopping(id: string, running: Running, { id: ask, method, args }: { id: number; method: string; args: unknown[] }): Promise<void> {
+        const reply = (answer: object): void => void running.child.stdin.write(`${JSON.stringify({ type: 'answer', id: ask, ...answer })}\n`);
+
+        try {
+            if (!STORAGE_ASKS.has(method)) {
+                throw stopped();
+            }
+
+            reply({ result: (await this.answerStorage(id, method, args)) ?? null });
+        } catch (e) {
+            const { code, message } = extensionFailureOf(e);
+
+            reply({ error: message, code });
+        }
+    }
+
+    private answerStorage(id: string, method: string, args: unknown[]): Promise<unknown> {
+        const key = String(args[0]);
+
+        if (method === 'storage.get') {
+            // In an object, since a value that is not there crosses the pipe as nothing at all.
+            return this.storageGet(id, key).then((value) => ({ value }));
+        }
+
+        if (method === 'storage.keys') {
+            return this.storageKeys(id);
+        }
+
+        return method === 'storage.set' ? this.storageSet(id, key, args[1]) : this.storageDelete(id, key);
+    }
+
     private async answerAsk(id: string, running: Running, method: string, args: unknown[], signal: AbortSignal): Promise<unknown> {
         const grant = await this.grantedTo(id, running);
 
         refuse(askRefusal(id, method, grant.permissions));
 
-        if (method === 'storage.get') {
-            return { value: await this.storageGet(id, String(args[0])) };
-        }
-
-        if (method === 'storage.set') {
-            return this.storageSet(id, String(args[0]), args[1]);
-        }
-
-        if (method === 'storage.delete') {
-            return this.storageDelete(id, String(args[0]));
+        if (STORAGE_ASKS.has(method)) {
+            return this.answerStorage(id, method, args);
         }
 
         if (method === 'project') {
@@ -1821,7 +1880,13 @@ export class ExtensionHost {
         };
     }
 
-    private send(running: Running, message: object, label: string, timeout = ANSWER_TIMEOUT_MS): Promise<unknown> {
+    /* `language` is what a failure is worded in; everything the machine itself asks for reads in English. */
+    private send(
+        running: Running,
+        message: object,
+        label: string,
+        { timeout = ANSWER_TIMEOUT_MS, language = 'en' }: { timeout?: number; language?: string } = {}
+    ): Promise<unknown> {
         const id = running.nextCall;
 
         running.nextCall += 1;
@@ -1832,7 +1897,7 @@ export class ExtensionHost {
                 reject(new ExtensionRefusal('timeout', `${label} did not answer in time`));
             }, timeout);
 
-            running.pending.set(id, { resolve, reject, timer });
+            running.pending.set(id, { resolve, reject, timer, language });
             running.child.stdin.write(`${JSON.stringify({ ...message, id })}\n`);
         });
     }

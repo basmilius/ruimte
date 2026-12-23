@@ -170,6 +170,37 @@ export async function listRefs(cwd: string): Promise<GitRefsResult> {
     };
 }
 
+export interface GitTagRow {
+    name: string;
+    commit: string;
+    at: number;
+    /* What an annotated tag says; null for one that only names a commit. */
+    message: string | null;
+}
+
+/* The tags that name a commit, the newest first by the date of the tag, or of its commit for one without a date of its own. */
+export async function listTags(top: string, limit: number): Promise<GitTagRow[]> {
+    // `*` reads what an annotated tag points at, and is empty for a tag that is a name alone.
+    const format = ['%(refname)', '%(objecttype)', '%(objectname)', '%(*objecttype)', '%(*objectname)', '%(creatordate:unix)', '%(contents)'].join(FIELD);
+    const output = await git(['for-each-ref', '--sort=-creatordate', `--count=${limit}`, `--format=${format}%00`, 'refs/tags'], top);
+
+    return (output ?? '').split('\0').flatMap((record): GitTagRow[] => {
+        const [name = '', type = '', object = '', targetType = '', target = '', at = '', ...message] = record.replace(/^\n/, '').split(FIELD);
+        const annotated = type === 'tag';
+
+        return name === '' || (annotated ? targetType : type) !== 'commit'
+            ? []
+            : [
+                  {
+                      name: name.slice('refs/tags/'.length),
+                      commit: annotated ? target : object,
+                      at: Number.parseInt(at, 10) || 0,
+                      message: annotated ? message.join(FIELD).trimEnd() : null
+                  }
+              ];
+    });
+}
+
 /* The commit a ref names and its subject, to show a person where a new branch would start. */
 export async function readRefCommit(cwd: string, ref: string): Promise<GitRefCommitResult> {
     const top = await toplevel(cwd);

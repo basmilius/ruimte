@@ -200,6 +200,7 @@ export * from './extension-project-calls.ts';
 export * from './extension-project-inputs.ts';
 export * from './extension-providers.ts';
 export * from './extension-results.ts';
+export * from './extension-storage.ts';
 export * from './extension-sheets.ts';
 export { MACHINE_BUILT_IN_MANIFESTS } from './machine-built-ins.generated.ts';
 export * from './voice.ts';

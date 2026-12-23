@@ -88,18 +88,20 @@ const INPUTS: Readonly<Record<Exclude<ExtensionServerProjectCall, ExtensionActio
     'files.remove': z.tuple([path]),
     'files.watch': z.tuple([path, z.unknown().optional()]),
     'git.status': z.tuple([z.object({ repository }).optional()]),
+    'git.repositories': z.tuple([]),
     'git.diff': z.tuple([path, z.object({ repository, staged: z.boolean().optional() }).optional()]),
-    'git.log': z.tuple([z.object({ repository, limit: z.number().int().positive().max(1000).optional() }).optional()]),
+    'git.log': z.tuple([z.object({ repository, path: path.optional(), limit: z.number().int().positive().max(1000).optional() }).optional()]),
     'git.refs': z.tuple([inRepository]),
+    'git.tags': z.tuple([inRepository]),
     'git.blob': z.tuple([path, z.object({ repository, at: revision.optional() }).optional()]),
     'git.compare': z.tuple([
         revision,
         revision,
-        z.object({ repository, tips: z.boolean().optional(), limit: z.number().int().positive().max(1000).optional() }).optional()
+        z.object({ repository, tips: z.boolean().optional(), path: path.optional(), limit: z.number().int().positive().max(1000).optional() }).optional()
     ]),
     'git.stage': z.tuple([gitPaths, inRepository]),
     'git.unstage': z.tuple([gitPaths, inRepository]),
-    'git.commit': z.tuple([z.string().trim().min(1), inRepository]),
+    'git.commit': z.tuple([z.string().trim().min(1), z.object({ repository, paths: gitPaths.optional() }).optional()]),
     'git.createBranch': z.tuple([revision, z.object({ repository, from: revision.optional() }).optional()]),
     'git.fetch': z.tuple([inRepository]),
     'worktrees.create': z.tuple([revision, z.object({ repository, base: revision.optional() }).optional()]),
@@ -126,6 +128,7 @@ const INPUTS: Readonly<Record<Exclude<ExtensionServerProjectCall, ExtensionActio
             height: size.optional(),
             color: z.enum(NODE_ACCENT_NAMES).nullable().optional(),
             data: z.unknown().optional(),
+            version: z.string().min(1).max(200).optional(),
             dataVersion
         })
     ]),
@@ -197,6 +200,7 @@ const INPUTS: Readonly<Record<Exclude<ExtensionServerProjectCall, ExtensionActio
     'chats.summarize': z.tuple([RefSchema]),
     'plans.list': z.tuple([RefSchema]),
     'plans.read': z.tuple([RefSchema, z.object({ plan: RefSchema.optional() }).optional()]),
+    'agents.list': z.tuple([]),
     'agents.run': z.tuple([z.string().min(1), runOptions.optional()]),
     'agents.stream': z.tuple([z.string().min(1), runOptions, z.number().int()]),
     'agents.start': z.tuple([
@@ -213,9 +217,21 @@ const INPUTS: Readonly<Record<Exclude<ExtensionServerProjectCall, ExtensionActio
             .optional()
     ]),
     'terminals.read': z.tuple([RefSchema]),
-    'terminals.open': z.tuple([z.object({ near: place.near, profile: provided.optional(), title: name.optional(), cwd: path.optional() }).optional()]),
+    'terminals.open': z.tuple([
+        z
+            .object({
+                near: place.near,
+                command: z.string().trim().min(1).max(EXTENSION_TERMINAL_TEXT_MAX).optional(),
+                profile: provided.optional(),
+                title: name.optional(),
+                cwd: path.optional()
+            })
+            .refine(({ command, profile }) => command === undefined || profile === undefined, 'name a command or a profile, not both')
+            .optional()
+    ]),
     'terminals.write': z.tuple([RefSchema, z.string().min(1).max(EXTENSION_TERMINAL_TEXT_MAX)]),
     'terminals.stop': z.tuple([RefSchema]),
+    'terminals.close': z.tuple([RefSchema]),
     'processes.list': z.tuple([z.object({ limit: z.number().int().min(1).max(20).optional() }).optional()]),
     'processes.alerts': z.tuple([]),
     'usage.summary': z.tuple([z.object({ from: z.iso.date().optional(), to: z.iso.date().optional() }).optional()]),
@@ -224,7 +240,9 @@ const INPUTS: Readonly<Record<Exclude<ExtensionServerProjectCall, ExtensionActio
     'database.connections': z.tuple([]),
     'database.query': z.tuple([RefSchema, z.string().min(1)]),
     'context.read': z.tuple([z.object({ nodes: z.array(RefSchema).max(100).optional(), view: RefSchema.optional() })]),
-    'notifications.send': z.tuple([z.object({ title: textUpTo(100), body: textUpTo(300), opens: RefSchema })]),
+    'notifications.send': z.tuple([
+        z.object({ title: textUpTo(100), body: textUpTo(300), opens: z.union([RefSchema, z.object({ panel: z.string().min(1).max(200) })]).optional() })
+    ]),
     // Without a bound: a linter that finds too much made no mistake in its call, so the machine answers `limit`.
     'problems.report': z.tuple([provided, z.array(ExtensionFileProblemsSchema.extend({ problems: z.array(ExtensionProblemSchema) }))]),
     'problems.clear': z.tuple([provided])
@@ -255,7 +273,7 @@ export function parseExtensionProjectArgs(
     if (mapped !== null) {
         const parsed = EXTENSION_ACTION_INPUTS[mapped.action].safeParse(mapped.input);
 
-        return parsed.success ? { ok: true, args: [...args] } : { ok: false, message: wrongArgument(call, parsed.error) };
+        return parsed.success ? { ok: true, args: [...args] } : { ok: false, message: wrongArgument(call, parsed.error.issues[0], false) };
     }
 
     const problem = problemOf(call, args);
@@ -267,13 +285,50 @@ export function parseExtensionProjectArgs(
     const schema = INPUTS[call as keyof typeof INPUTS];
     const parsed = schema.safeParse(args.slice(0, schema.def.items.length));
 
-    return parsed.success ? { ok: true, args: parsed.data as unknown[] } : { ok: false, message: wrongArgument(call, parsed.error) };
+    return parsed.success ? { ok: true, args: parsed.data as unknown[] } : { ok: false, message: wrongArgument(call, parsed.error.issues[0], true) };
 }
 
-function wrongArgument(call: string, error: z.ZodError): string {
-    const issue = error.issues[0];
-    // The first step names the argument by its place, which says less than what it holds.
-    const where = issue?.path.slice(1).join('.') ?? '';
+const PLACES = ['first', 'second', 'third'];
+// What a bound counts, by what it is of. A number has no unit.
+const UNITS: Readonly<Record<string, string>> = { string: ' characters', array: ' items' };
 
-    return `${call} takes another argument: ${where === '' ? '' : `${where}: `}${issue?.message ?? 'invalid'}`;
+/* The name an author gave the argument: its key in the options, or its place where it stands alone. */
+function argumentNamed(path: readonly PropertyKey[], placed: boolean): string {
+    const keys = path.slice(placed ? 1 : 0).map(String);
+
+    return keys.length > 0 ? keys.join('.') : `the ${PLACES[Number(path[0] ?? 0)] ?? 'last'} argument`;
+}
+
+/* `placed` says that the first step of a path is the place of the argument in the call, and not a key. */
+function wrongArgument(call: string, issue: z.core.$ZodIssue | undefined, placed: boolean): string {
+    if (issue === undefined) {
+        return `${call} takes another argument`;
+    }
+
+    // The words of an argument that may be one of several shapes are of the shape that came closest.
+    if (issue.code === 'invalid_union') {
+        const closest = issue.errors.flat().find((each) => each.code === 'too_big' || each.code === 'too_small');
+
+        if (closest !== undefined) {
+            return wrongArgument(call, { ...closest, path: [...issue.path, ...closest.path] }, placed);
+        }
+    }
+
+    const argument = argumentNamed(issue.path, placed);
+
+    if (issue.code === 'too_big') {
+        return `${call}: ${argument} is at most ${issue.maximum}${UNITS[issue.origin] ?? ''}`;
+    }
+
+    if (issue.code === 'too_small') {
+        const unit = UNITS[issue.origin];
+
+        if (unit !== undefined && issue.minimum === 1) {
+            return `${call}: ${argument} is empty`;
+        }
+
+        return `${call}: ${argument} is ${issue.inclusive === false ? 'more than' : 'at least'} ${issue.minimum}${unit ?? ''}`;
+    }
+
+    return `${call} takes another argument: ${argument}: ${issue.message}`;
 }

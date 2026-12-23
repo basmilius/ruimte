@@ -2,7 +2,7 @@ import { useChats } from '@adecore/agents-react/state';
 import type { EventMap } from '@ruimte/contracts';
 import i18next from 'i18next';
 import { titleHere } from '@/i18n/title-here';
-import { openSidebarTarget } from '@/project/sidebar-navigation';
+import { openSidebarTarget, showSidebarProject } from '@/project/sidebar-navigation';
 import { revealNode } from '@/project/views';
 import { subscribeChatStatuses } from '@/state/chats';
 import { currentEndpointId } from '@/state/current-endpoint';
@@ -14,6 +14,7 @@ import { nodeStatus, nodeWaitAsk, useSessions } from '@/state/sessions';
 import { useSettings } from '@/state/settings';
 import { snoozeOf, useSnoozes } from '@/state/snooze';
 import { projectSoundKey, soundFor, type SoundChoice, type SoundEvent } from '@/state/sounds';
+import { useUi } from '@/state/ui';
 import { projectNodes } from '@/state/view-nodes';
 import { bringPromptToFront } from '@/surface/canvas/prompt-stack';
 import { watchEveryMachine } from '@/workspace/connections';
@@ -73,14 +74,15 @@ export function notifyRequested(endpointId: string, alert: EventMap['push.notifi
  */
 export function notifyFromExtension(endpointId: string, notice: EventMap['extension.notification'], now: number): void {
     const settings = useSettings.getState();
-    const { id, name, projectId, viewId, nodeId, title, body } = notice;
-    const seen = endpointId === currentEndpointId() && seenNodeIds().has(nodeId ?? viewId);
+    const { id, name, projectId, viewId, nodeId, panel, title, body } = notice;
+    const about = nodeId ?? viewId;
+    const seen = about !== undefined && endpointId === currentEndpointId() && seenNodeIds().has(about);
 
     if (!mayNotify() || !settings.notifyEvents.alert || clientQuietState(settings, now).quiet || seen) {
         return;
     }
 
-    void claimAnnouncement(`ruimte-extension-${endpointId}-${id}-${nodeId ?? viewId}-${title}-${body}`)
+    void claimAnnouncement(`ruimte-extension-${endpointId}-${id}-${about ?? panel ?? projectId}-${title}-${body}`)
         .then((claimed) => {
             if (!claimed) {
                 return;
@@ -89,11 +91,24 @@ export function notifyFromExtension(endpointId: string, notice: EventMap['extens
             const said = titleHere(notice);
 
             raiseNotification(`${name}: ${said}`, { body: titleHere({ title: body, titles: notice.bodies }), silent: true }, () => {
-                void openSidebarTarget({ endpointId, projectId, viewId, nodeId });
+                void openNotice(endpointId, notice);
             });
             playEventSound('alert', { endpointId, projectId });
         })
         .catch((e: unknown) => console.warn('A notification of an extension was not shown', e));
+}
+
+/* The project a notification of an extension is about, and in it the view, the node or the extension's own panel it names. */
+async function openNotice(endpointId: string, { id, projectId, viewId, nodeId, panel }: EventMap['extension.notification']): Promise<void> {
+    if (viewId !== undefined) {
+        await openSidebarTarget({ endpointId, projectId, viewId, nodeId });
+
+        return;
+    }
+
+    if ((await showSidebarProject(endpointId, projectId)) && panel !== undefined) {
+        useUi.getState().setPanel({ open: true, kind: `extension:${id}/${panel}` });
+    }
 }
 
 /* The sound an event makes in the project this window shows, or null for none. */

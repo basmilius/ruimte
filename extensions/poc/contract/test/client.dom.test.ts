@@ -17,7 +17,11 @@ async function* streamOf(pieces: string[], end: WorldSeed['streamEnd'], signal: 
     }
 }
 
-/* What the machine reports of a seeded agent, as the test host takes it. */
+/* An artifact of the seed as `artifacts.list` answers it. */
+function artifactOf({ id, title }: { id: string; title: string }): client.ArtifactSummary {
+    return { id, title, kind: 'other', key: null, createdAt: 1, latest: { id: `${id}-1`, number: 1, createdAt: 1, files: [] }, versions: 1 };
+}
+
 /* The desktop app's print as the test host answers it: the bytes of the PDF, or the failure it gives. */
 function printerOf(printer: WorldSeed['printer'], htmlDocument: string | undefined): (target: unknown, options: { format: string }) => Uint8Array {
     return (_target, options) => {
@@ -48,6 +52,7 @@ function dialogOf(printer: NonNullable<WorldSeed['printer']>): () => boolean {
     };
 }
 
+/* What the machine reports of a seeded agent, as the test host takes it. */
 function agentOf(agent: SeedAgent): Pick<TestNode, 'agent' | 'subagents'> {
     const waits = agent.doing !== 'turn';
 
@@ -79,7 +84,6 @@ const openWorld: OpenClientWorld = async (permissions, seed = {}) => {
         ...(seed.nodes ?? []).flatMap((node) => ('view' in node && node.view !== undefined ? [{ id: node.view, kind: 'canvas', name: node.view }] : []))
     ];
     let stopped = false;
-    let at: string = SEED.project.id;
     const sent: { chat: string; text: string }[] = [];
     // The chats the machine runs, in the shape `chats.list` promises, as the machine's own rule reads them off the seed.
     const chats = (seed.nodes ?? []).flatMap((node) =>
@@ -133,6 +137,7 @@ const openWorld: OpenClientWorld = async (permissions, seed = {}) => {
             ...(seed.server === undefined ? {} : { server: seed.server }),
             ...answersOf(seed.actions ?? {}),
             ...repositoryAnswers(seed.changed),
+            ...(seed.artifacts === undefined ? {} : { 'artifacts.list': () => (seed.artifacts ?? []).map(artifactOf) }),
             // A value rather than a function, so it comes after what the answers of the project say of it.
             'usage.limits': seed.limits ?? HOLDS.limits,
             'database.connections': () => HOLDS.connections,
@@ -203,7 +208,7 @@ const openWorld: OpenClientWorld = async (permissions, seed = {}) => {
         select: (ids) => host.select(ids),
         showChat: (id) => host.showChat(id),
         finishTurn: async (chatId) => {
-            host.fire('agent.status', { node: { id: chatId }, status: 'idle' });
+            host.fire('agent.status', { node: { id: chatId }, status: 'idle', activity: null });
         },
         notes: () => host.canvas.notes().map(({ title, text }) => ({ title, text })),
         links: () => host.canvas.links(),
@@ -247,19 +252,19 @@ const openWorld: OpenClientWorld = async (permissions, seed = {}) => {
         },
         setLanguage: async (language) => host.setLanguage(language),
         chooseProjectSetting: async (key, value) => host.setProjectSetting(key, value),
+        chooseMachineSetting: async (key, value) => host.setSetting(key, value),
         defined: (kind) =>
             host.definitions.flatMap(({ kind: recorded, definition }) =>
                 recorded === DEFINED_KINDS[kind] ? [String((definition as { id?: string; language?: string }).id ?? definition.language)] : []
             ),
         fromServerEvent: async (name, payload) => host.emit(name, payload),
         removeView: async (id) => host.fire('view.removed', { view: { id } }),
-        goTo: async (project) => {
-            host.fire('project.closed', { project: { id: at } });
+        goTo: async (project) => host.openProject(project),
+        openedArtifacts: () => host.opened.flatMap(({ kind, id }) => (kind === 'artifact' && id !== undefined ? [id] : [])),
+        openedAt: () => {
+            const { id, params } = host.opened.findLast(({ kind }) => kind === 'file') ?? {};
 
-            if (project !== null) {
-                host.fire('project.opened', { project });
-                at = project.id;
-            }
+            return id === undefined || params === undefined ? null : { path: `${SEED.project.folder}/${id}`, ...(params as { line: number; column?: number }) };
         },
         fromMachine: async (name, payload) => host.fire(name as 'chat.event', payload as never),
         sent: () => [...sent],

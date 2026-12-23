@@ -53,7 +53,7 @@ export function actionRefusal(id: string, action: string, permissions: ReadonlyS
 }
 
 /* The asks of an extension's own storage, which takes no permission, as `useStorage` takes none. */
-const STORAGE_ASKS: ReadonlySet<string> = new Set(['storage.get', 'storage.set', 'storage.delete']);
+export const STORAGE_ASKS: ReadonlySet<string> = new Set(['storage.get', 'storage.set', 'storage.delete', 'storage.keys']);
 
 // Everything else the process asks for, under the permission each takes.
 const ASK_PERMISSIONS: Readonly<Record<string, string>> = {

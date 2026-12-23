@@ -83,6 +83,11 @@ export interface ExtensionChatsPort {
     stream(folder: string, options: { prompt: string; provider?: string | undefined }, chunk: (text: string) => void, signal: AbortSignal): Promise<void>;
 }
 
+/* The agents at work in a project, whether a chat or a terminal holds them. */
+export interface ExtensionAgentsPort {
+    list(projectId: string): Promise<Project.ProjectAgent[]>;
+}
+
 export interface ExtensionDatabasePort {
     connections(place: { projectId: string; folder: string }): Promise<{ id: string; name: string }[]>;
     query(projectId: string, connection: string, sql: string): Promise<{ columns: string[]; rows: Project.DatabaseValue[][]; hasMore: boolean }>;
@@ -127,6 +132,7 @@ export interface ProjectCallMachine {
     files(): ExtensionFilesPort;
     git(): ExtensionGitPort;
     nodes(): ExtensionNodesPort;
+    agents(): ExtensionAgentsPort;
     chats(): ExtensionChatsPort;
     terminals(): ExtensionTerminalPort;
     problems(): ExtensionProblemsPort;
@@ -153,7 +159,7 @@ export interface ServerCaller {
     /* What a CLI wrote in a run of `agents.stream`, by the number the run was asked under. */
     agentPiece(run: number, text: string): void;
     /* Shows a notification in every client of the machine, under the name of the extension. */
-    notify(notification: Pick<ExtensionNotificationEvent, 'projectId' | 'viewId' | 'nodeId'> & { title: ExtensionText; body: ExtensionText }): void;
+    notify(notification: Pick<ExtensionNotificationEvent, 'projectId' | 'viewId' | 'nodeId' | 'panel'> & { title: ExtensionText; body: ExtensionText }): void;
     /* The title a problem source gave itself, or undefined for one its module never defined. */
     problemSource(id: string): string | undefined;
 }

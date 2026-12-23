@@ -17,6 +17,7 @@ import { useShallow } from 'zustand/react/shallow';
 import { ignoreRefusal, perform } from '@/action-port/perform';
 import { assumeStaged, useGitCheckouts, useProjectRepos, visibleRepos, withoutNestedCheckouts, type GitCheckoutRef } from '@/controllers/git-repos';
 import { useProjectNodes, useWorktrees, useWorktreeSets, worktreeLists } from '@/controllers/worktrees';
+import { repositoryPathOf } from '@/extensions/file-info';
 import { SlotRow } from '@/extensions/SlotSurfaces';
 import { fullRefName, showBranchCompare } from '@/files/branch-compare';
 import { BranchMenu, type CheckoutRefs } from '@/files/BranchMenu';
@@ -629,7 +630,7 @@ export function GitPanel() {
                 {cwd !== null && (
                     <SlotRow
                         place="diffToolbar"
-                        context={{ repository: cwd }}
+                        context={{ repository: repositoryPathOf(cwd, folder) }}
                         wrap={(row) => (
                             <>
                                 <Separator />

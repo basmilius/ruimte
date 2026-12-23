@@ -108,7 +108,7 @@ test('is told to a button of the toolbar of that file, also when it closes aroun
     await act(async () => editor.setSelection(range(0, 0, 6)));
     await clickOn(button() ?? null);
 
-    expect(ran.at(-1)).toMatchObject({ file: fileInfoOf('/work/a/src/app.ts'), selection: { text: 'export', line: 1, column: 1, endColumn: 7 } });
+    expect(ran.at(-1)).toMatchObject({ file: fileInfoOf('/work/a/src/app.ts', '/work/a'), selection: { text: 'export', line: 1, column: 1, endColumn: 7 } });
 
     // The caret was at the end of the selection already, so the editor says nothing when it closes there.
     await act(async () => {

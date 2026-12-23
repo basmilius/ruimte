@@ -1,7 +1,7 @@
 import { Button, ScrollArea } from '@adecore/ui';
 import { createElement, useEffect, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import { fileInfoOf } from '@/extensions/file-info';
+import { useFileInfo } from '@/extensions/file-info';
 import { useContributions } from '@/state/extension-registry';
 
 /* The frame of an extension's viewer: a button that swaps it for Ruimte's own view and back. */
@@ -28,7 +28,7 @@ export function ExtensionViewerFrame({ title, own, onToggle, children }: { title
  * project as a read of the extension, so a file node outside it or a link into `.git` shows the viewer no text.
  */
 export function ExtensionFileViewer({ path, name, text, children }: { path: string; name: string; text: string | null; children: ReactNode }) {
-    const info = fileInfoOf(path);
+    const info = useFileInfo(path);
     const viewer = useContributions((state) => state.fileViewers.find((each) => each.extensions.includes(info.extension)));
     const [own, setOwn] = useState(false);
     const [viewed, setViewed] = useState<{ text: string | null } | null>(null);

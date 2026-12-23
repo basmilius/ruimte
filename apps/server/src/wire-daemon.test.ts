@@ -1,6 +1,8 @@
 import { describe, expect, spyOn, test } from 'bun:test';
+import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { ManualClock } from '@adecore/agents/testing';
+import { ProjectViewSchema } from '@ruimte/contracts';
 import { runStop } from './area.ts';
 import { tempHomes } from './temp-home-test-helpers.ts';
 import { testRuntime, testSeams } from './testing/test-seams.ts';
@@ -172,6 +174,38 @@ describe('wireDaemon', () => {
         }
     });
 
+    test('tells an extension of the end of a terminal it opened, by its exit code or as cut short, and of no other', async () => {
+        const home = join(await homeOf(), 'home');
+        const seams = testSeams({ home, clock: new ManualClock() });
+        const wired = await wireDaemon({ runtime: testRuntime(home), launcher: 'standalone', seams, shutdown: async () => undefined });
+        const { agents, extensions, stores } = wired.bundles;
+        const forwarded = spyOn(extensions.host, 'forwardEvent');
+        const start = (sessionId: string) => agents.sessions.create({ sessionId, cols: 80, rows: 24, shell: '/bin/sh', cwd: home });
+
+        try {
+            extensions.terminals.put('tests', { projectId: 'project-1', openedBy: 'acme.tests' });
+            extensions.terminals.put('server', { projectId: 'project-1', openedBy: 'acme.tests' });
+
+            for (const id of ['tests', 'server', 'shell']) {
+                await start(id);
+            }
+
+            seams.fakes.adapter.forSession('tests').exit(3);
+            seams.fakes.adapter.forSession('shell').exit(0);
+            await stores.lifecycle.emit('closed', 'server');
+            await agents.sessions.kill('server');
+
+            expect(forwarded.mock.calls.filter(([name]) => name === 'terminal.exited')).toEqual([
+                ['terminal.exited', { project: { id: 'project-1' }, terminal: { id: 'tests' }, exitCode: 3 }, 'acme.tests'],
+                ['terminal.exited', { project: { id: 'project-1' }, terminal: { id: 'server' }, exitCode: null }, 'acme.tests']
+            ]);
+        } finally {
+            forwarded.mockRestore();
+            await agents.sessions.killAllSettled();
+            await wired.stop();
+        }
+    });
+
     test('reads an extension node to an agent from the extension that draws it', async () => {
         const home = join(await homeOf(), 'home');
         const wired = await wireDaemon({
@@ -183,6 +217,17 @@ describe('wireDaemon', () => {
         const nodeContext = spyOn(wired.bundles.extensions.host, 'nodeContext').mockResolvedValue([{ text: 'Lap 3 of 10' }, { text: 'Leader: Ada' }]);
 
         try {
+            const { store } = wired.bundles.projects;
+            const folder = join(home, '..', 'project');
+
+            await mkdir(folder, { recursive: true });
+
+            const { summary } = await store.openProject({ folder });
+            const race = { kind: 'extension', id: 'race', extension: 'racing', type: 'board', title: 'Race', x: 0, y: 0, w: 320, h: 200, data: { lap: 3 } };
+            const view = ProjectViewSchema.parse({ id: 'track', kind: 'canvas', name: 'Track', nodes: [race], texts: [], edges: [] });
+
+            await store.mutate(summary.projectId, (content) => ({ content: { ...content, views: [view] }, result: null }));
+
             const reading = await wired.bundles.agents.context.answerSource(
                 'chat-1',
                 { id: 'race', kind: 'extension', title: 'Race', extension: { id: 'racing', type: 'board', data: { lap: 3 } } },
@@ -191,7 +236,11 @@ describe('wireDaemon', () => {
             );
 
             expect(reading.text).toBe('Lap 3 of 10\nLeader: Ada');
-            expect(nodeContext).toHaveBeenCalledWith('racing', 'board', { lap: 3 });
+            expect(nodeContext).toHaveBeenCalledWith(
+                'racing',
+                expect.objectContaining({ id: 'race', type: 'board', data: { lap: 3 }, view: { id: 'track' } }),
+                expect.objectContaining({ id: summary.projectId })
+            );
         } finally {
             nodeContext.mockRestore();
             await wired.stop();

@@ -23,6 +23,7 @@ export function machineWith(ports: { readonly [Name in keyof Ports]?: Partial<Po
         files: () => ({ unwatchAll: () => undefined, ...ports.files }) as Ports['files'],
         git: portOf('git'),
         nodes: portOf('nodes'),
+        agents: portOf('agents'),
         chats: portOf('chats'),
         terminals: portOf('terminals'),
         problems: () => ({ drop: () => undefined, ...ports.problems }) as Ports['problems'],

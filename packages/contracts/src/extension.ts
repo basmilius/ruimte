@@ -211,19 +211,27 @@ export const ExtensionSetEnabledPayloadSchema = z.object({ id: ExtensionIdSchema
 export const ExtensionCallPayloadSchema = z.object({
     id: ExtensionIdSchema,
     method: z.string().min(1).max(120),
-    args: z.array(z.unknown()).max(16)
+    args: z.array(z.unknown()).max(16),
+    // The project in front of the client. The machine tells `server/` of it only when that client has it open there.
+    projectId: z.string().min(1).max(256).optional(),
+    // The language a failure is worded in; English for a client that names none.
+    language: z.string().min(2).max(35).optional()
 });
 
 export const ExtensionCallResultSchema = z.object({ result: z.unknown() });
 
 /* What a client keeps of an extension on the machine, where its `server/` reads the same keys. */
-export const ExtensionStorageGetPayloadSchema = z.object({ id: ExtensionIdSchema, key: z.string().min(1).max(256) });
+// Longer than the 256 characters an extension names, since the machine puts the scope of a project in front of them.
+const StorageKeySchema = z.string().min(1).max(512);
+export const ExtensionStorageGetPayloadSchema = z.object({ id: ExtensionIdSchema, key: StorageKeySchema });
 // A key never written or deleted has no value, which JSON sends as no field at all.
 export const ExtensionStorageGetResultSchema = z.object({ value: z.unknown().optional() });
-export const ExtensionStorageSetPayloadSchema = z.object({ id: ExtensionIdSchema, key: z.string().min(1).max(256), value: z.unknown().optional() });
+export const ExtensionStorageSetPayloadSchema = z.object({ id: ExtensionIdSchema, key: StorageKeySchema, value: z.unknown().optional() });
+/* Every key it keeps on the machine, whatever its scope; a client reads those of one with `extensionKeysIn`. */
+export const ExtensionStorageKeysResultSchema = z.object({ keys: z.array(z.string()) });
 
 /* A key a client, another window or the extension's `server/` wrote, to every client, so a surface that reads it never keeps an older value. */
-export const ExtensionStorageChangedEventSchema = z.object({ id: ExtensionIdSchema, key: z.string().min(1).max(256), value: z.unknown().optional() });
+export const ExtensionStorageChangedEventSchema = z.object({ id: ExtensionIdSchema, key: StorageKeySchema, value: z.unknown().optional() });
 
 /*
  * What an extension's `server/` tells the person, to every client of the machine. `name` is the extension's own from its
@@ -233,9 +241,12 @@ export const ExtensionNotificationEventSchema = z.object({
     id: ExtensionIdSchema,
     name: z.string(),
     projectId: z.string().min(1),
-    viewId: z.string().min(1),
+    // Without a view it opens a panel of the extension, or with neither only the project.
+    viewId: z.string().min(1).optional(),
     // Absent for one that opens the view itself.
     nodeId: z.string().min(1).optional(),
+    // The id the extension gave `definePanel`.
+    panel: z.string().min(1).max(200).optional(),
     title: z.string(),
     body: z.string(),
     titles: TranslationsSchema.optional(),
@@ -453,6 +464,8 @@ export const ExtensionTerminalOpenPayloadSchema = z.object({
     picked: z.boolean().optional(),
     title: z.string().min(1).max(200).optional(),
     cwd: z.string().min(1).optional(),
+    // What its shell runs, after which the terminal ends; never written in the project.
+    command: z.string().min(1).max(EXTENSION_TERMINAL_TEXT_MAX).optional(),
     viewId: z.string().min(1).optional(),
     beside: z.string().min(1).optional(),
     at: z.object({ x: z.number(), y: z.number() }).optional()
@@ -558,6 +571,7 @@ export const EXTENSION_REQUEST_SCHEMAS = {
     'extension.setEnabled': { payload: ExtensionSetEnabledPayloadSchema, result: EmptySchema },
     'extension.storageGet': { payload: ExtensionStorageGetPayloadSchema, result: ExtensionStorageGetResultSchema },
     'extension.storageSet': { payload: ExtensionStorageSetPayloadSchema, result: EmptySchema },
+    'extension.storageKeys': { payload: ExtensionIdPayloadSchema, result: ExtensionStorageKeysResultSchema },
     'extension.agentStream': { payload: ExtensionAgentStreamPayloadSchema, result: EmptySchema },
     'extension.agentStart': { payload: ExtensionAgentStartPayloadSchema, result: ExtensionAgentStartResultSchema },
     'extension.agentStop': { payload: ExtensionAgentStopPayloadSchema, result: EmptySchema },

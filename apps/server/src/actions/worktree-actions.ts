@@ -1,8 +1,10 @@
+import { relative, resolve, sep } from 'node:path';
 import { ToolRefusal } from '@adecore/agents/context';
 import { isWithin } from '@adecore/utils/path';
 import { worktreeDiffOutput, type ActionHandlers, type ActionOutput } from '@ruimte/actions';
 import { designNodeChats, isCanvasView, isChatNode, type MergeHook, type ProjectContent, type Worktree } from '@ruimte/contracts';
 import { field, orNote, type AgentHost } from '../agent-calls/host.ts';
+import { realOrSelf } from '../disk/real-path.ts';
 import { errorText } from '../error-text.ts';
 import { GitError } from '../git/run.ts';
 import type { RepoWorktree, WorktreeHost } from '../git/worktree-host.ts';
@@ -60,6 +62,14 @@ function nodesIn(content: ProjectContent, worktree: Worktree): string[] {
 /* Whether the worktrees come from more than one repository, which is when a row names its repository. */
 function severalRepos(worktrees: readonly RepoWorktree[]): boolean {
     return new Set(worktrees.map((worktree) => worktree.main)).size > 1;
+}
+
+/* Names a path git answered from the root of the repository `main` as the project folder has it. */
+async function fromProject(folder: string, main: string): Promise<(path: string) => string> {
+    // Git names its root with every symlink resolved, so the project folder is held against it the same way.
+    const [base, top] = await Promise.all([realOrSelf(folder), realOrSelf(main)]);
+
+    return (path) => relative(base, resolve(top, path)).split(sep).join('/');
 }
 
 function branchLines(worktrees: readonly RepoWorktree[]): string[] {
@@ -208,8 +218,13 @@ export const worktreeActions: ActionHandlers<ServerActionContext> = {
         const files = [];
         for (const worktree of found) {
             const diff = await worktreeHostOf(context).diff(worktree.path, worktree.from?.branch ?? worktree.from?.commit);
-            // A set is read whole, each file under its repository.
-            files.push(...(diff.files ?? []).map((changed) => (several ? { ...changed, path: `${worktree.repo}/${changed.path}` } : changed)));
+            // A set is read whole, each file under its repository. An extension reads every path from the project folder.
+            const named =
+                context.extension === true
+                    ? await fromProject(context.place.folder, worktree.main)
+                    : (path: string): string => (several ? `${worktree.repo}/${path}` : path);
+
+            files.push(...(diff.files ?? []).map((changed) => ({ ...changed, path: named(changed.path) })));
         }
         return { output: worktreeDiffOutput(branch, found[0]!, { files }) };
     },

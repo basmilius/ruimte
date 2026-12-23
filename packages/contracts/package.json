@@ -18,6 +18,7 @@
         "./extension-providers": "./src/extension-providers.ts",
         "./extension-results": "./src/extension-results.ts",
         "./extension-sheets": "./src/extension-sheets.ts",
+        "./extension-storage": "./src/extension-storage.ts",
         "./node-defaults":"./src/node-defaults.ts",
         "./node-accents": "./src/node-accents.ts",
         "./project-icons": "./src/project-icons.ts"

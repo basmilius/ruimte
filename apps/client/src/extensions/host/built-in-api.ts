@@ -1,6 +1,9 @@
 import { loadOf } from '@/extensions/host/loads';
 import type * as PublicClient from '../../../../../packages/extension/client';
 
+// One class for every extension, so it needs no load to reach.
+export { ExtensionError } from '@ruimte/contracts/extension-client';
+
 /*
  * `@ruimte/extension/client` as a built-in imports it. The client's build binds every import of it under a built-in's
  * folder to this module with the built-in's id (`built-ins.ts` at the client's root), so a built-in reaches the same
@@ -58,6 +61,8 @@ export const defineTemplate = call('defineTemplate');
 export const defineCommand = call('defineCommand');
 export const defineExtensionSettings = call('defineExtensionSettings');
 export const defineProjectSettings = call('defineProjectSettings');
+export const currentProject = call('currentProject');
+export const inProject = call('inProject');
 export const defineAction = call('defineAction');
 export const defineMenu = call('defineMenu');
 export const defineWidget = call('defineWidget');

@@ -774,7 +774,7 @@ export function FilesPanel() {
 
         return (
             <>
-                <SlotRow place="fileRowBadge" context={{ file: fileInfoOf(row.path) }} />
+                {root !== null && <SlotRow place="fileRowBadge" context={{ file: fileInfoOf(absoluteOf(root, row.path), folder) }} />}
                 {parts.length > 0 && <GitTreeMarks parts={parts} />}
             </>
         );

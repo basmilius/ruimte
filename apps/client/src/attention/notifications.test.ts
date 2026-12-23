@@ -1,6 +1,7 @@
-import { afterEach, beforeEach, expect, jest, test } from 'bun:test';
+import { afterEach, beforeEach, expect, jest, spyOn, test } from 'bun:test';
 import { useChats } from '@adecore/agents-react/state';
 import type { AgentRequest, AgentStatus, ChatRequestSummary, PushAttentionEntry } from '@ruimte/contracts';
+import * as actionPort from '@/action-port/perform';
 import { isUnseen, startAttentionWatch, useAttention } from '@/state/attention';
 import { currentEndpointId } from '@/state/current-endpoint';
 import { useDocument } from '@/state/document';
@@ -10,6 +11,7 @@ import { watchPushAttention } from '@/state/push-attention';
 import { useSessions } from '@/state/sessions';
 import { useSettings } from '@/state/settings';
 import { useSnoozes } from '@/state/snooze';
+import { useUi } from '@/state/ui';
 import type { Transport } from '@/transport-api/transport';
 import { chatInfoOf } from '../../testing/chat-info';
 import { notifyFromExtension, notifyRequested, startAgentNotifications } from './notifications';
@@ -43,7 +45,7 @@ function fakeNotifications(shown: { title: string; options: NotificationOptions 
     }
     Object.defineProperty(globalThis, 'window', {
         configurable: true,
-        value: { Notification: FakeNotification, addEventListener() {}, removeEventListener() {} }
+        value: { Notification: FakeNotification, focus() {}, addEventListener() {}, removeEventListener() {} }
     });
     Object.defineProperty(globalThis, 'document', { configurable: true, value: { hasFocus: () => false } });
     Object.defineProperty(globalThis, 'Notification', { configurable: true, value: FakeNotification });
@@ -643,6 +645,48 @@ test('a notification of an extension wears its name, and stays away in quiet hou
             quietHoursStart: before.quietHoursStart,
             quietHoursEnd: before.quietHoursEnd
         });
+        stage.stop();
+    }
+});
+
+test('a click on a notification of an extension opens the panel it names, and without one only its project', async () => {
+    const stage = soundStage([{ kind: 'terminal', id: 'build' }]);
+    const raised: Notification[] = [];
+    const Shown = globalThis.Notification;
+    const switched = spyOn(actionPort, 'perform').mockImplementation(async () => ({}) as never);
+    const panel = useUi.getState().panel;
+    const at = new Date(2026, 11, 22, 12, 0).getTime();
+    const click = async (notice: { panel?: string; body: string }): Promise<void> => {
+        notifyFromExtension(currentEndpointId(), { id: 'acme.hours', name: 'Hours', projectId: 'atlas', title: 'Your week', ...notice }, at);
+        await settled();
+        raised.at(-1)?.onclick?.(new Event('click'));
+        await settled();
+    };
+
+    // Put back with the rest of the stage.
+    Object.defineProperty(globalThis, 'Notification', {
+        configurable: true,
+        value: class extends Shown {
+            constructor(title: string, options?: NotificationOptions) {
+                super(title, options);
+                raised.push(this);
+            }
+        }
+    });
+
+    try {
+        useSettings.setState({ notifyEvents: EVERY_EVENT, quietHoursOn: false });
+        await click({ body: 'No panel.' });
+
+        expect(switched.mock.calls).toEqual([['project.switch', { endpointId: currentEndpointId(), projectId: 'atlas' }]]);
+        expect(useUi.getState().panel).toEqual(panel);
+
+        await click({ body: 'A panel.', panel: 'week' });
+
+        expect(useUi.getState().panel).toMatchObject({ open: true, kind: 'extension:acme.hours/week' });
+    } finally {
+        useUi.setState({ panel });
+        switched.mockRestore();
         stage.stop();
     }
 });

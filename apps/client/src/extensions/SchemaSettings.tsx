@@ -1,35 +1,125 @@
 import { Input, Select, Switch } from '@adecore/ui';
 import { SettingsRow, SettingsTabs } from '@adecore/ui/settings';
-import { createElement, useState, useSyncExternalStore } from 'react';
+import { isTimeOfDay, machineSettingKey } from '@ruimte/contracts';
+import { createElement, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { settingKey, subscribeStorage, writeExtensionStorage } from '@/extensions/host/extension-storage';
+import { settingKey, useExtensionStorage, writeExtensionStorage } from '@/extensions/host/extension-storage';
+import { useMachineStorage } from '@/extensions/host/machine-storage';
 import { useInstalledExtensions } from '@/extensions/loader';
 import { SettingsSection } from '@/machines/SettingsSection';
-import { useContributions, type ExtensionSettingsTab, type SettingField, type SettingGroup } from '@/state/extension-registry';
-import { storedText } from '@/state/stored-json';
+import { useContributions, type ExtensionSettingsTab, type SettingField, type SettingGroup, type SettingValue } from '@/state/extension-registry';
 import { useToasts } from '@/state/toasts';
+import { useFocusedMachine } from '@/workspace/connections';
 
-function Field({ id, field }: { id: string; field: SettingField }) {
+/* The row reads back what is kept, so a refused write leaves the old value in view; this says why. */
+function useKeepFailed(id: string): (text: string) => void {
     const { t } = useTranslation('shell');
     const name = useInstalledExtensions((state) => state.installed.find((entry) => entry.manifest.id === id)?.manifest.name ?? id);
+
+    return (description) => useToasts.getState().show({ kind: 'error', title: t('extensions.storageFailed', { name }), description });
+}
+
+interface FieldProps {
+    id: string;
+    field: SettingField;
+}
+
+function ComputerField({ id, field }: FieldProps) {
+    const failed = useKeepFailed(id);
     const key = settingKey(id, field.key);
-    const stored = useSyncExternalStore(subscribeStorage, () => storedText(key).read());
-    const value = stored === null ? field.default : (JSON.parse(stored) as boolean | string);
-    // The row reads back what is kept, so a refused write leaves the old value in view; this says why.
-    const write = (next: boolean | string): void => {
-        if (!writeExtensionStorage(key, next)) {
-            useToasts.getState().show({ kind: 'error', title: t('extensions.storageFailed', { name }), description: field.label });
-        }
-    };
+    const value = useExtensionStorage<SettingValue>(key, field.default);
+
+    return (
+        <SettingFieldRow
+            field={field}
+            value={value}
+            onChange={(next) => {
+                if (!writeExtensionStorage(key, next)) {
+                    failed(field.label);
+                }
+            }}
+        />
+    );
+}
+
+/* Kept on the machine in front, where `settings` of `server/` reads it. */
+function MachineField({ id, field }: FieldProps) {
+    const failed = useKeepFailed(id);
+    const { transport, endpointId } = useFocusedMachine();
+    const [value, write] = useMachineStorage<SettingValue>(transport, endpointId, id, machineSettingKey(field.key), field.default, failed);
 
     return <SettingFieldRow field={field} value={value} onChange={write} />;
 }
 
 interface SettingFieldRowProps {
     field: SettingField;
-    value: boolean | string;
-    onChange(next: boolean | string): void;
+    value: SettingValue;
+    onChange(next: SettingValue): void;
     searchId?: string;
+}
+
+/* A number is kept as text until a person leaves the field, since half of one is often no number the field takes. */
+function NumberControl({ field, value, onChange }: Pick<SettingFieldRowProps, 'field' | 'value' | 'onChange'>) {
+    const { min = Number.NEGATIVE_INFINITY, max = Number.POSITIVE_INFINITY } = field;
+    const [draft, setDraft] = useState<string | null>(null);
+    const commit = (): void => {
+        const next = Number(draft);
+
+        setDraft(null);
+
+        if (draft !== null && draft.trim() !== '' && Number.isFinite(next) && next >= min && next <= max && next !== value) {
+            onChange(next);
+        }
+    };
+
+    return (
+        <Input
+            type="number"
+            size="sm"
+            className="w-28"
+            aria-label={field.label}
+            min={field.min}
+            max={field.max}
+            step={field.step ?? 'any'}
+            value={draft ?? String(value)}
+            onChange={(event) => setDraft(event.target.value)}
+            onBlur={commit}
+            onKeyDown={(event) => {
+                if (event.key === 'Enter') {
+                    commit();
+                }
+            }}
+        />
+    );
+}
+
+function FieldControl({ field, value, onChange }: Pick<SettingFieldRowProps, 'field' | 'value' | 'onChange'>) {
+    switch (field.type) {
+        case 'boolean':
+            return <Switch checked={value === true} label={field.label} onCheckedChange={onChange} />;
+        case 'select':
+            return <Select value={String(value)} label={field.label} align="end" items={[...(field.options ?? [])]} onValueChange={onChange} />;
+        case 'number':
+            return <NumberControl field={field} value={value} onChange={onChange} />;
+        case 'time':
+            return (
+                <Input
+                    type="time"
+                    size="sm"
+                    className="w-28"
+                    aria-label={field.label}
+                    value={String(value)}
+                    onChange={(event) => {
+                        // Empty while a person clears a part of it, which is no time to keep.
+                        if (isTimeOfDay(event.target.value)) {
+                            onChange(event.target.value);
+                        }
+                    }}
+                />
+            );
+        case 'text':
+            return <Input aria-label={field.label} value={String(value)} onChange={(event) => onChange(event.target.value)} />;
+    }
 }
 
 /* One field an extension named, as the row of a setting, wherever its value is kept. */
@@ -39,15 +129,7 @@ export function SettingFieldRow({ field, value, onChange, searchId }: SettingFie
             label={field.label}
             {...(searchId === undefined ? {} : { searchId })}
             {...(field.description === undefined ? {} : { description: field.description })}
-            control={
-                field.type === 'boolean' ? (
-                    <Switch checked={value === true} label={field.label} onCheckedChange={onChange} />
-                ) : field.type === 'select' ? (
-                    <Select value={String(value)} label={field.label} align="end" items={[...(field.options ?? [])]} onValueChange={onChange} />
-                ) : (
-                    <Input aria-label={field.label} value={String(value)} onChange={(event) => onChange(event.target.value)} />
-                )
-            }
+            control={<FieldControl field={field} value={value} onChange={onChange} />}
         />
     );
 }
@@ -59,9 +141,9 @@ function Groups({ id, groups }: { id: string; groups: readonly SettingGroup[] })
             {...(group.title === undefined ? {} : { title: group.title })}
             {...(group.description === undefined ? {} : { description: group.description })}
         >
-            {group.fields.map((field) => (
-                <Field key={field.key} id={id} field={field} />
-            ))}
+            {group.fields.map((field) =>
+                field.scope === 'machine' ? <MachineField key={field.key} id={id} field={field} /> : <ComputerField key={field.key} id={id} field={field} />
+            )}
         </SettingsSection>
     ));
 }

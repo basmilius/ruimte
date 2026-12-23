@@ -74,14 +74,16 @@ const ARGS: { readonly [Name in ExtensionProjectCall]: ArgsOf<Name> } = {
     'files.remove': ['notes.md'],
     'files.watch': ['notes.md', () => undefined],
     'git.status': [],
+    'git.repositories': [],
     'git.diff': ['notes.md'],
-    'git.log': [{ limit: 5 }],
+    'git.log': [{ path: 'notes.md', limit: 5 }],
     'git.refs': [{ repository: '.' }],
+    'git.tags': [{ repository: '.' }],
     'git.blob': ['notes.md', { at: 'HEAD' }],
     'git.compare': ['main', 'topic', { limit: 5 }],
     'git.stage': [['notes.md']],
     'git.unstage': [['notes.md']],
-    'git.commit': ['Say hello'],
+    'git.commit': ['Say hello', { paths: ['notes.md'] }],
     'git.createBranch': ['topic', { from: 'main' }],
     'git.fetch': [{ repository: '.' }],
     'worktrees.list': [],
@@ -127,6 +129,7 @@ const ARGS: { readonly [Name in ExtensionProjectCall]: ArgsOf<Name> } = {
     'chats.summarize': [REF],
     'plans.list': [REF],
     'plans.read': [REF, { plan: { id: 'plan-1' } }],
+    'agents.list': [],
     'agents.run': ['Hi'],
     'agents.start': [{ prompt: 'Hi' }],
     'launches.list': [],
@@ -157,6 +160,7 @@ const ARGS: { readonly [Name in ExtensionProjectCall]: ArgsOf<Name> } = {
     'terminals.open': [],
     'terminals.write': [REF, 'ls\n'],
     'terminals.stop': [REF],
+    'terminals.close': [REF],
     'browser.inspect': [REF],
     'browser.navigate': [REF, 'https://ruimte.app'],
     'browser.back': [REF],
@@ -317,7 +321,9 @@ const ANSWERS: { readonly [Name in ExtensionActionCall]: ValueOf<Name> } = {
         servers: [TYPESCRIPT],
         symbols: [{ name: 'total', kind: 'constant', detail: null, depth: 0, line: 3, column: 7, endLine: 3, endColumn: 12 }]
     },
-    'worktrees.list': [{ branch: 'topic', repository: null, path: '/work/worktrees/topic', nodes: [REF], from: 'main', changed: 1, untracked: 0, ahead: 2 }],
+    'worktrees.list': [
+        { branch: 'topic', repository: null, absolutePath: '/work/worktrees/topic', nodes: [REF], from: 'main', changed: 1, untracked: 0, ahead: 2 }
+    ],
     'worktrees.diff': {
         branch: 'topic',
         from: 'main',
@@ -341,7 +347,7 @@ const ANSWERS: { readonly [Name in ExtensionActionCall]: ValueOf<Name> } = {
 export const HOLDS = {
     status: {
         repository: true,
-        root: '/work/a',
+        root: '.',
         branch: 'main',
         upstream: 'origin/main',
         ahead: 1,
@@ -350,8 +356,25 @@ export const HOLDS = {
         truncated: false
     },
     diff: { path: 'notes.md', diff: '@@ -1 +1 @@\n-Hi\n+Hello\n', added: 1, deleted: 1, binary: false, kind: null },
-    // A second after the epoch, which git writes as 1 and an extension reads in milliseconds.
-    log: [{ hash: 'abc1234', shortHash: 'abc', subject: 'Say hello', author: 'Ada', at: 1000, refs: ['main'] }],
+    repositories: [
+        { folder: '.', name: 'shop', root: '.', branch: 'main' },
+        { folder: 'packages/lib', name: 'packages/lib', root: 'packages/lib', branch: null }
+    ],
+    log: [
+        {
+            hash: 'abc1234',
+            shortHash: 'abc',
+            subject: 'Say hello',
+            body: 'To everyone.',
+            author: 'Ada',
+            at: 1000,
+            refs: [
+                { name: 'main', kind: 'local' },
+                { name: 'v1.0.0', kind: 'tag' }
+            ]
+        }
+    ],
+    tags: [{ name: 'v1.0.0', commit: 'abc1234', message: 'The first', at: 1000 }],
     refs: [
         { name: 'main', kind: 'local', current: true, default: true, commit: 'abc1234', at: 1000, inWorktree: false },
         { name: 'topic', kind: 'local', current: false, default: false, commit: 'def5678', at: 2000, inWorktree: true }
@@ -364,11 +387,14 @@ export const HOLDS = {
         files: [{ path: 'notes.md', diff: '@@ -1 +1 @@\n-Hi\n+Hello\n', added: 1, deleted: 1, binary: false, kind: null }],
         truncated: false,
         onlyInFrom: { commits: [], truncated: false },
-        onlyInTo: { commits: [{ hash: 'def5678', shortHash: 'def', subject: 'Say hello', author: 'Ada', at: 2000, refs: ['topic'] }], truncated: false }
+        onlyInTo: {
+            commits: [{ hash: 'def5678', shortHash: 'def', subject: 'Say hello', body: '', author: 'Ada', at: 2000, refs: [{ name: 'topic', kind: 'local' }] }],
+            truncated: false
+        }
     },
     commit: { hash: 'def5678' },
     branch: { commit: 'abc1234' },
-    worktree: { branch: 'topic', path: '/work/worktrees/topic', created: true },
+    worktree: { branch: 'topic', absolutePath: '/work/worktrees/topic', created: true },
     connections: [{ id: 'main', name: 'Main' }],
     rows: { columns: ['one'], rows: [[1]], hasMore: false },
     found: {
@@ -430,6 +456,8 @@ export const HOLDS = {
     fork: ValueOf<'chats.fork'>;
     summarized: ValueOf<'chats.summarize'>;
     status: ValueOf<'git.status'>;
+    repositories: ValueOf<'git.repositories'>;
+    tags: ValueOf<'git.tags'>;
     diff: ValueOf<'git.diff'>;
     log: ValueOf<'git.log'>;
     refs: ValueOf<'git.refs'>;
@@ -462,7 +490,8 @@ const EVENTS: { readonly [Name in ExtensionProjectEvent]: Project.ProjectEvents[
     'view.added': { view: { id: 'view-9', kind: 'canvas', name: 'Nine', icon: null } },
     'view.changed': { view: { id: 'view-9', kind: 'canvas', name: 'Ten', icon: 'rocket' } },
     'view.removed': { view: { id: 'view-9' } },
-    'agent.status': { node: REF, status: 'idle' },
+    'agent.status': { node: REF, status: 'running', activity: 'turn' },
+    'terminal.exited': { terminal: { id: 'terminal-9' }, exitCode: 0 },
     'chat.turnFinished': { chat: REF, turn: TURN, end: 'done' },
     'chat.event': { chat: REF, seq: 4, change: 'item', item: 'item-1' },
     'launch.status': { launch: { id: 'web' }, state: 'running', exitCode: null },
@@ -506,6 +535,8 @@ export function machineAnswers() {
 export function repositoryAnswers(changed: ProjectSeed['changed'] = () => undefined): TestProjectAnswers {
     return {
         'git.status': () => HOLDS.status,
+        'git.repositories': () => HOLDS.repositories,
+        'git.tags': () => HOLDS.tags,
         'git.diff': () => HOLDS.diff,
         'git.log': () => HOLDS.log,
         'git.refs': () => HOLDS.refs,
@@ -513,8 +544,8 @@ export function repositoryAnswers(changed: ProjectSeed['changed'] = () => undefi
         'git.compare': () => HOLDS.compare,
         'git.stage': (paths) => changed('git.stage', paths),
         'git.unstage': (paths) => changed('git.unstage', paths),
-        'git.commit': (message) => {
-            changed('git.commit', message);
+        'git.commit': (message, options) => {
+            changed('git.commit', { message, paths: options?.paths });
 
             return HOLDS.commit;
         },
@@ -619,7 +650,9 @@ export function projectContract(open: OpenProjectWorld): void {
             expect(await api.git.status()).toEqual({ ok: true, value: HOLDS.status });
             expect(await api.git.diff('notes.md')).toEqual({ ok: true, value: HOLDS.diff });
             expect(await api.git.log()).toEqual({ ok: true, value: HOLDS.log });
+            expect(await api.git.repositories()).toEqual({ ok: true, value: HOLDS.repositories });
             expect(await api.git.refs()).toEqual({ ok: true, value: HOLDS.refs });
+            expect(await api.git.tags()).toEqual({ ok: true, value: HOLDS.tags });
             expect(await api.git.blob('notes.md')).toEqual({ ok: true, value: HOLDS.blob });
             expect(await api.git.compare('main', 'topic')).toEqual({ ok: true, value: HOLDS.compare });
             expect(await api.database.connections()).toEqual({ ok: true, value: HOLDS.connections });
@@ -633,19 +666,35 @@ export function projectContract(open: OpenProjectWorld): void {
             expect(await api.git.stage(['notes.md', 'a.md'])).toEqual({ ok: true, value: undefined });
             expect(await api.git.unstage(['a.md'])).toEqual({ ok: true, value: undefined });
             expect(await api.git.commit('Say hello')).toEqual({ ok: true, value: HOLDS.commit });
+            expect(await api.git.commit('Say it again', { paths: ['a.md'] })).toEqual({ ok: true, value: HOLDS.commit });
             expect(await api.git.createBranch('topic', { from: 'main' })).toEqual({ ok: true, value: HOLDS.branch });
             expect(await api.git.fetch()).toEqual({ ok: true, value: undefined });
             expect(await api.worktrees.create('topic')).toEqual({ ok: true, value: HOLDS.worktree });
             expect(changed).toEqual([
                 ['git.stage', ['notes.md', 'a.md']],
                 ['git.unstage', ['a.md']],
-                ['git.commit', 'Say hello'],
+                ['git.commit', { message: 'Say hello', paths: undefined }],
+                ['git.commit', { message: 'Say it again', paths: ['a.md'] }],
                 ['git.createBranch', 'topic'],
                 ['git.fetch', undefined],
                 ['worktrees.create', 'topic']
             ]);
             expect(await api.git.stage(['notes.md'], { repository: '../other' })).toMatchObject({ ok: false, error: { code: 'outside-project' } });
-            expect(changed).toHaveLength(6);
+            expect(changed).toHaveLength(7);
+        });
+
+        test('names the argument and its limit when a call takes less than it was given', async () => {
+            const { api } = await open(granted(['git.read', 'git.write', 'chats.read', 'notifications.send']));
+            const thrown = (answer: Promise<unknown>): Promise<string> =>
+                answer.then(
+                    () => 'it answered',
+                    (e: Error) => `${e.name}: ${e.message}`
+                );
+
+            expect(await thrown(api.git.log({ limit: 1001 }))).toContain('git.log: limit is at most 1000');
+            expect(await thrown(api.git.log({ limit: 0 }))).toContain('git.log: limit is more than 0');
+            expect(await thrown(api.git.stage([]))).toContain('git.stage: the first argument is empty');
+            expect(await thrown(api.chats.search('x'.repeat(257)))).toContain('chats.search: the first argument is at most 256 characters');
         });
 
         test('lists, finds, reads and writes the files of a project by paths from its folder, and writes over nothing that changed', async () => {
@@ -742,6 +791,7 @@ export function projectContract(open: OpenProjectWorld): void {
                 type: 'probe',
                 title: 'Count',
                 data: { count: 1 },
+                version: expect.any(String),
                 dataVersion: 1,
                 view: canvas
             });
@@ -771,6 +821,71 @@ export function projectContract(open: OpenProjectWorld): void {
             expect(await codeOf(api.canvas.createNote('Hi', { near: [{ id: 'gone' }] }))).toBe('not-found');
             expect(await codeOf(api.canvas.createNote('Hi', { view: { id: 'gone' } }))).toBe('no-canvas');
             expect(await codeOf(api.canvas.nodes({ view: { id: 'gone' } }))).toBe('no-canvas');
+        });
+
+        test('writes the data of its node over the version it read, and over nothing the other side wrote since', async () => {
+            const { api, canvas } = await open(granted(['canvas.write', 'context.read']));
+            const own = valueOf(await api.canvas.createNode('probe', { view: canvas, title: 'Count', data: { count: 1, by: 'a' } }));
+            const note = valueOf(await api.canvas.createNote('Hi', { view: canvas }));
+            const read = async () => valueOf(await api.canvas.ownNodes()).find((node) => node.id === own.id)!;
+            const { version } = await read();
+
+            expect(await api.canvas.update(own, { title: 'Counted' })).toEqual({ ok: true, value: undefined });
+            // A title is no data, and the same data has the same version in whatever order its keys came.
+            expect(await api.canvas.update(own, { data: { by: 'a', count: 1 }, version })).toEqual({ ok: true, value: undefined });
+            expect((await read()).version).toBe(version);
+            expect(await api.canvas.update(own, { data: { count: 2 }, version })).toEqual({ ok: true, value: undefined });
+            expect(await codeOf(api.canvas.update(own, { title: 'Late', data: { count: 9 }, version }))).toBe('conflict');
+            expect(await read()).toMatchObject({ title: 'Counted', data: { count: 2 } });
+            expect((await read()).version).not.toBe(version);
+            // Without a version the last write wins, as before.
+            expect(await api.canvas.update(own, { data: { count: 3 } })).toEqual({ ok: true, value: undefined });
+            expect(await codeOf(api.canvas.update(note, { title: 'Mine', version }))).toBe('refused');
+        });
+
+        test('lists every agent of the project with what it does now, and no terminal without one', async () => {
+            const { api, canvas } = await open(granted(['agents.status', 'agents.start', 'chats.control', 'terminals.control']));
+            const doing = async (id: string) => valueOf(await api.agents.list()).find((agent) => agent.id === id);
+
+            expect(await doing(REF.id)).toMatchObject({ kind: 'chat', status: 'idle', activity: null });
+
+            const own = valueOf(await api.agents.start({ prompt: 'Hi', title: 'Helper', view: canvas }));
+            const terminal = valueOf(await api.terminals.open());
+
+            expect(await doing(own.id)).toEqual({ id: own.id, title: 'Helper', kind: 'chat', provider: 'claude', status: 'running', activity: 'turn' });
+            expect(await doing(terminal.id)).toBeUndefined();
+            expect(await api.chats.stop(own)).toEqual({ ok: true, value: true });
+            expect(await doing(own.id)).toMatchObject({ status: 'idle', activity: null });
+        });
+
+        test('runs a command in a terminal of its own, hears it end with its exit code, and takes away only that terminal', async () => {
+            const world = await open(granted(['terminals.control', 'context.read', 'canvas.write']));
+            const { api } = world;
+
+            await world.follow(['terminal.exited']);
+
+            const tests = valueOf(await api.terminals.open({ command: 'bun test', title: 'Tests' }));
+
+            await world.tell('terminal.exited', { terminal: tests, exitCode: 3 });
+
+            expect(await world.heard()).toEqual([{ name: 'terminal.exited', payload: expect.objectContaining({ terminal: tests, exitCode: 3 }) }]);
+            expect(await api.terminals.stop(tests)).toEqual({ ok: true, value: false });
+
+            const stands = async (id: string) => [...valueOf(await api.canvas.nodes()), ...valueOf(await api.views.list())].some((each) => each.id === id);
+
+            expect(await stands(tests.id)).toBe(true);
+            expect(await api.terminals.close(tests)).toEqual({ ok: true, value: undefined });
+            expect(await stands(tests.id)).toBe(false);
+            expect(await codeOf(api.terminals.close(tests))).toBe('not-found');
+            // One the extension ends itself was cut short, so it has no exit code.
+            const server = valueOf(await api.terminals.open({ command: 'bun dev' }));
+
+            expect(await api.terminals.close(server)).toEqual({ ok: true, value: undefined });
+            expect((await world.heard()).slice(1)).toEqual([
+                { name: 'terminal.exited', payload: expect.objectContaining({ terminal: server, exitCode: null }) }
+            ]);
+            expect(await codeOf(api.terminals.close(REF))).toBe('refused');
+            await expect(api.terminals.open({ command: 'bun dev', profile: 'probe-shell' })).rejects.toThrow('terminals.open');
         });
 
         test('reads the nodes it names and those on the view it names, each once, and nothing when it names neither', async () => {

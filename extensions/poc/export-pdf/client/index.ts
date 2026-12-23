@@ -10,11 +10,11 @@ defineAction({
     title: 'Export to PDF…',
     icon: 'file-down',
     slots: {
-        editorMenu: ({ file }) => isMarkdown(file.extension),
+        editorMenu: ({ file }) => file.path !== null && isMarkdown(file.extension),
         nodeMenu: ({ node }) => node.kind === 'file' && isMarkdown(node.path?.split('.').pop())
     },
     run: (context) => {
-        const path = 'file' in context ? context.file.path : (context.node.path ?? '');
+        const path = ('file' in context ? context.file.path : context.node.path) ?? '';
 
         void dialog.open({ path, nodes: 'node' in context ? [{ id: context.node.id }] : [] });
     }

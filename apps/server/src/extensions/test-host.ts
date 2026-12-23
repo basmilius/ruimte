@@ -19,9 +19,11 @@ import {
     type ExtensionWords
 } from '@ruimte/contracts/extension-client';
 import { extensionCallSignal, type ExtensionProjectCall } from '@ruimte/contracts/extension-project-calls';
+import { storedValueProblem } from '@ruimte/contracts/extension-storage';
 import type * as PublicClient from '../../../../packages/extension/client';
 import type * as PublicTesting from '../../../../packages/extension/testing';
 import { isClosedToExtensions } from './file-rules.ts';
+import { thrownFailure } from './server-api.ts';
 import { givenArgs, runTestCall } from './test-project-calls.ts';
 import { agentIn, errorText, NEW_NODE, Refused, TestProject, wire, type DefinedNode, type Place } from './test-project.ts';
 import { machineStorageOf } from './test-server.ts';
@@ -87,7 +89,7 @@ export class TestHost extends TestProject {
     readonly saved: PublicTesting.TestHost['saved'] = [];
     readonly calls: PublicTesting.TestCall[] = [];
     readonly storage: { computer: Record<string, Json>; project: Record<string, Json>; machine: Record<string, Json> };
-    readonly settings: Record<string, boolean | string>;
+    readonly settings: Record<string, PublicClient.SettingValue>;
     words: ExtensionWords;
     // What writes a title again once the person picks another language, as Ruimte does for each contribution.
     readonly spoken: (() => void)[] = [];
@@ -95,11 +97,17 @@ export class TestHost extends TestProject {
     readonly disposers: (() => void | Promise<void>)[] = [];
     readonly runs: { actionId: string | null; nodeIds: readonly string[] }[] = [];
 
+    // The project it began in, which a test server handed to it has.
+    readonly startedIn: string | undefined;
     activeViewId: string | null;
     selection: string[];
     // The editors a person has open, the one they were in last at the end.
     private openEditors: { selection: PublicClient.EditorSelection }[] = [];
 
+    // What the `project` scope holds of each project, by its id.
+    private readonly projectStorage = new Map<string, Record<string, Json>>();
+    // Tells the `server/` this host was handed that a key of the machine changed.
+    private readonly toServer: (key: string) => void;
     private readonly listeners = new Map<string, Set<Listener>>();
     private readonly changes = new Set<() => void>();
     private version = 0;
@@ -111,6 +119,7 @@ export class TestHost extends TestProject {
         this.language = options.language ?? 'en';
         this.theme = options.theme ?? 'dark';
         this.machineId = options.machine?.id ?? 'local';
+        this.startedIn = this.project?.id;
         this.activeViewId = this.views[0]?.id ?? null;
         this.providers = (options.providers ?? [{ id: 'claude', name: 'Claude' }]).map((provider) => ({ ...provider }));
         // A window of a laptop at 100%, from the canvas's origin, unless the test says otherwise.
@@ -123,16 +132,87 @@ export class TestHost extends TestProject {
         // A test server's `storage` is this host's `machine` storage, as on one machine: what either writes, the other reads.
         const server = this.answers.server === undefined ? undefined : machineStorageOf.get(this.answers.server);
 
+        this.projectStorage.set(this.project?.id ?? '', wire(options.storage?.project ?? {}));
+
+        const ofProject = (): Record<string, Json> => this.valuesIn('project', this.project?.id ?? '');
+
         this.storage = {
             computer: wire(options.storage?.computer ?? {}),
-            project: wire(options.storage?.project ?? {}),
+            // Of the project in front, whichever that is by then.
+            get project() {
+                return ofProject();
+            },
             machine: server === undefined ? wire(options.storage?.machine ?? {}) : Object.assign(server.values, wire(options.storage?.machine ?? {}))
         };
+        this.toServer = server === undefined ? () => undefined : (key) => server.changed(key);
         server?.subscribe(() => this.changed());
         this.settings = { ...options.settings };
         this.words = wordsIn(folder, this.language);
 
         this.selection = [...(options.selection ?? [])];
+    }
+
+    /* What a scope holds, of the project named for `project`. */
+    valuesIn(scope: PublicClient.StorageScope, projectId: string): Record<string, Json> {
+        if (scope !== 'project') {
+            return this.storage[scope];
+        }
+
+        const kept = this.projectStorage.get(projectId) ?? {};
+
+        this.projectStorage.set(projectId, kept);
+
+        return kept;
+    }
+
+    /* Writes a key as the client and the machine keep one: undefined takes it away, and a value over the limit is refused. */
+    keep(scope: PublicClient.StorageScope, projectId: string, key: string, value: unknown): void {
+        const values = this.valuesIn(scope, projectId);
+
+        if (value === undefined) {
+            delete values[key];
+        } else {
+            const problem = scope === 'computer' ? null : storedValueProblem(value);
+
+            if (problem !== null) {
+                throw new Refused('limit', problem);
+            }
+
+            values[key] = wire(value);
+        }
+
+        if (scope === 'machine') {
+            this.toServer(key);
+        }
+
+        this.changed();
+    }
+
+    /* The person going to another project, or to the start screen with null. */
+    openProject(given: NonNullable<Options['project']> | null): void {
+        const before = this.project;
+
+        if ((given === null && before === null) || (given !== null && (given.id ?? this.defaults.id) === before?.id)) {
+            return;
+        }
+
+        this.swapProject(given);
+        this.openEditors = [];
+        this.selection = [];
+        this.activeViewId = this.views[0]?.id ?? null;
+        this.changed();
+
+        if (before !== null) {
+            this.deliver('project.closed', { project: { id: before.id } });
+        }
+
+        if (this.project !== null) {
+            this.deliver('project.opened', { project: { ...this.project } });
+        }
+    }
+
+    protected override viewAgent(id: string): Partial<PublicClient.AgentInfo> | undefined {
+        return this.viewAgents.get(id)?.agent;
     }
 
     /* A text of the extension as a person reads it, with a key no `locales/` has in the logs once. */
@@ -144,6 +224,13 @@ export class TestHost extends TestProject {
                 this.logs.push(line);
             }
         });
+    }
+
+    /* What code of the extension threw, as a person reads it. */
+    thrown(e: unknown): { code: PublicClient.ExtensionErrorCode; message: string } {
+        const { code, text } = thrownFailure(e);
+
+        return { code, message: this.say(text) };
     }
 
     /* Hands `write` the text now, and again for each language the person picks. */
@@ -197,6 +284,10 @@ export class TestHost extends TestProject {
     }
 
     override deliver(name: string, payload: unknown): void {
+        if (name === 'terminal.exited') {
+            this.terminalEnded((payload as PublicClient.ClientEvents['terminal.exited']).terminal.id);
+        }
+
         for (const listener of [...(this.listeners.get(name) ?? [])]) {
             (listener as (event: unknown) => void)(payload);
         }
@@ -248,7 +339,33 @@ export class TestHost extends TestProject {
             return () => undefined;
         }
 
-        return this.listen(event, listener);
+        const stop = this.listen(event, listener);
+
+        // As in Ruimte, a project open already comes first, once whoever follows it is done with what it was at.
+        if (event === 'project.opened' && this.project !== null) {
+            const project = { ...this.project };
+            let following = true;
+
+            queueMicrotask(() => {
+                if (following && this.project?.id === project.id) {
+                    (listener as (event: unknown) => void)({ project });
+                }
+            });
+
+            return () => {
+                following = false;
+                stop();
+            };
+        }
+
+        return stop;
+    }
+
+    /* Refuses once the person went elsewhere, which ends a call of `inProject`. */
+    assertInFront(projectId: string): void {
+        if (this.project?.id !== projectId) {
+            throw new Refused('unavailable', 'That project is no longer in front');
+        }
     }
 
     private refusalOf(what: string, args: unknown[], e: unknown): Result<never> {
@@ -344,12 +461,16 @@ export class TestHost extends TestProject {
     }
 
     /* A call of `ProjectApi`, with what it answered. */
-    call(what: ExtensionProjectCall, given: readonly unknown[]): Promise<Result<unknown>> {
+    call(what: ExtensionProjectCall, given: readonly unknown[], assertHeld: () => void): Promise<Result<unknown>> {
         const { args: named, signal } = extensionCallSignal(given);
         // What the extension changes in its array after the call is not what was written.
         const args = givenArgs(named).map((value) => (isUint8Array(value) && value.byteLength <= EXTENSION_FILE_MAX_BYTES ? value.slice() : value));
 
-        return this.settle(what, args, () => runTestCall(this, what, args, signal));
+        return this.settle(what, args, () => {
+            assertHeld();
+
+            return runTestCall(this, what, args, signal);
+        });
     }
 
     /*
@@ -382,38 +503,17 @@ export class TestHost extends TestProject {
     remove(gone: readonly string[]): void {
         for (const id of gone) {
             this.texts.delete(id);
-
-            if (this.nodes.delete(id)) {
-                this.deliver('node.removed', { node: { id } });
-            }
         }
 
-        this.edges.splice(0, this.edges.length, ...this.edges.filter((edge) => !gone.includes(edge.from) && !gone.includes(edge.to)));
+        this.takeOut(gone);
         this.select([]);
     }
 
-    /* Takes a view out of the project with all it holds, and shows the one under it, else the last one, where it was in front. */
-    removeView(id: string): void {
+    /* As it goes, the one under it shows, else the last one, where it was in front. */
+    override removeView(id: string): void {
         const at = this.views.findIndex((view) => view.id === id);
 
-        this.views.splice(at, 1);
-        this.drawings.delete(id);
-        this.diagrams.delete(id);
-
-        for (const node of [...this.nodes.values()].filter((each) => each.viewId === id)) {
-            this.nodes.delete(node.id);
-            this.edges.splice(0, this.edges.length, ...this.edges.filter((edge) => edge.from !== node.id && edge.to !== node.id));
-            this.deliver('node.removed', { node: { id: node.id } });
-        }
-
-        for (const [textId, text] of [...this.texts]) {
-            if (text.viewId === id) {
-                this.texts.delete(textId);
-            }
-        }
-
-        this.changed();
-        this.deliver('view.removed', { view: { id } });
+        super.removeView(id);
 
         if (this.activeViewId !== id) {
             return;
@@ -583,7 +683,7 @@ export class TestHost extends TestProject {
             const file = told.file as PublicClient.FileInfo | undefined;
 
             defaults.selection =
-                this.openEditors.findLast(({ selection }) => file !== undefined && selection.path === this.keyOf(file.path))?.selection ?? null;
+                this.openEditors.findLast(({ selection }) => file !== undefined && file.path !== null && selection.path === file.path)?.selection ?? null;
 
             if (!this.permissions.has('editor.read')) {
                 delete defaults.selection;
@@ -664,12 +764,12 @@ export class TestHost extends TestProject {
                 return { ok: true, value: undefined };
             }
 
-            const message = errorText(e);
+            const error = this.thrown(e);
 
-            this.notifications.push({ text: title, detail: message, tone: 'error' });
-            this.logs.push(`${entry.id.slice(this.id.length + 1)}: ${message}`);
+            this.notifications.push({ text: title, detail: error.message, tone: 'error' });
+            this.logs.push(`${entry.id.slice(this.id.length + 1)}: ${error.message}`);
 
-            return { ok: false, error: { code: 'failed', message } };
+            return { ok: false, error };
         } finally {
             this.runs.splice(this.runs.indexOf(tracked), 1);
             this.changed();
@@ -718,11 +818,11 @@ export class TestHost extends TestProject {
 
             return { ok: true, value: this.rows(items, context, place) };
         } catch (e) {
-            const message = errorText(e);
+            const error = this.thrown(e);
 
-            this.logs.push(`${entry.id.slice(this.id.length + 1)}: ${message}`);
+            this.logs.push(`${entry.id.slice(this.id.length + 1)}: ${error.message}`);
 
-            return { ok: false, error: { code: 'failed', message } };
+            return { ok: false, error };
         }
     }
 
@@ -755,7 +855,7 @@ export class TestHost extends TestProject {
 
                             return { ok: true, value: undefined };
                         } catch (e) {
-                            return { ok: false, error: { code: 'failed', message: errorText(e) } };
+                            return { ok: false, error: this.thrown(e) };
                         }
                     }
                 }

@@ -2,13 +2,22 @@ import { afterEach, expect } from 'bun:test';
 import { useChats, useProvidersStore } from '@adecore/agents-react/state';
 import { FakeEditor } from '@adecore/editor/fake';
 import { FileIcon } from '@adecore/ui';
-import { REQUEST_SCHEMAS, type ChatSubagentItem, type ExtensionManifest, type ProjectView, type RequestMap, type RequestType } from '@ruimte/contracts';
+import {
+    REQUEST_SCHEMAS,
+    type ArtifactSummary,
+    type ChatSubagentItem,
+    type ExtensionManifest,
+    type ProjectView,
+    type RequestMap,
+    type RequestType
+} from '@ruimte/contracts';
 import { base64Of } from '@ruimte/contracts/base64';
 import { parseExtensionActionInput, type ExtensionActionName } from '@ruimte/contracts/extension-actions';
-import { extensionActionOutputToWire, extensionProjectPath } from '@ruimte/contracts/extension-client';
+import { ExtensionError, extensionActionOutputToWire, extensionProjectPath } from '@ruimte/contracts/extension-client';
 import { contextSelection } from '@ruimte/contracts/extension-context';
 import { extensionValueFromJson, extensionValueToJson } from '@ruimte/contracts/extension-project-calls';
-import { definedLanguageOf, extensionRunRefusal, projectSettingKey } from '@ruimte/contracts/extension-providers';
+import { definedLanguageOf, extensionRunRefusal } from '@ruimte/contracts/extension-providers';
+import { machineSettingKey, projectSettingKey } from '@ruimte/contracts/extension-storage';
 import type { DesktopBridge } from '@ruimte/desktop-bridge';
 import i18next from 'i18next';
 import { act, createElement, type ComponentType, type ReactElement } from 'react';
@@ -31,6 +40,7 @@ import { currentEndpointId } from '@/state/current-endpoint';
 import { useDocument } from '@/state/document';
 import { showDrawnChat } from '@/state/drawn-chat-shows';
 import { useContributions } from '@/state/extension-registry';
+import { useFiles } from '@/state/files';
 import { endpointKey } from '@/state/keys';
 import { onNodeActivated } from '@/state/node-activation';
 import { useProject } from '@/state/project';
@@ -226,6 +236,28 @@ function canvasNodeOf(node: SeedNode): CanvasNode {
     return { ...frame, ...node.at, kind: node.kind, title: node.title, ...(node.color === undefined ? {} : { accent: node.color }) } as CanvasNode;
 }
 
+function artifactOf(artifactId: string, title: string): ArtifactSummary {
+    return {
+        artifactId,
+        projectId: SEED.project.id,
+        projectName: SEED.project.name,
+        title,
+        kind: 'other',
+        createdAt: 1,
+        latest: {
+            versionId: `${artifactId}-1`,
+            number: 1,
+            createdAt: 1,
+            files: [{ name: 'a.txt', mime: 'text/plain', size: 1, sha256: 'a' }],
+            bytes: 1,
+            provenance: { maker: 'agent', machineId: 'machine-1' },
+            copiedTo: []
+        },
+        versionCount: 1,
+        totalBytes: 1
+    };
+}
+
 // Far beyond any test: a snooze only counts while it stands, and no clock runs here to end it.
 const SNOOZED_UNTIL = 4_102_444_800_000;
 
@@ -399,6 +431,13 @@ const openWorld: OpenClientWorld = async (permissions, seed = {}) => {
         }))
     }));
     answer('extension.storageGet', ({ key }) => ({ value: stored.get(key) }));
+    answer('extension.storageKeys', () => ({ keys: [...stored.keys()].toSorted() }));
+    answer('artifact.list', () => ({ artifacts: (seed.artifacts ?? []).map(({ id, title }) => artifactOf(id, title)) }));
+    answer('artifact.get', ({ artifactId }) => {
+        const { latest, versionCount: _count, totalBytes: _bytes, ...artifact } = artifactOf(artifactId, artifactId);
+
+        return { artifact, versions: [latest], chatPresent: false };
+    });
     // As the machine does, it tells every client of the key once it holds it.
     answer('extension.storageSet', ({ key, value }) => {
         if (value === undefined) {
@@ -472,6 +511,25 @@ const openWorld: OpenClientWorld = async (permissions, seed = {}) => {
     };
     // The chats of the machine, which knows which of them this extension started and what it sent. One it started works.
     const startedChats = new Set<string>();
+    const tellEvent = (name: string, payload: object): void => {
+        // Only what the window asked it for, as the machine tells it to no one else.
+        for (const { id, projectId } of machine.requests('extension.watch').filter((watch) => watch.event === name)) {
+            machine.emit('extension.projectEvent', { id, projectId, name, payload: { ...payload } });
+        }
+    };
+    const agentInfoOf = ({ id, kind, title }: (typeof nodes)[number]) => {
+        const agent = (seed.nodes ?? []).flatMap((node) => (node.id === id && node.kind !== 'extension' && node.agent !== undefined ? [node.agent] : [])).at(0);
+        const works = startedChats.has(id) || agent?.doing === 'turn';
+
+        return {
+            id,
+            title,
+            kind,
+            provider: agent?.provider ?? 'claude',
+            status: works ? 'running' : agent === undefined ? 'idle' : 'needsYou',
+            activity: works ? 'turn' : null
+        };
+    };
     const refusedChat = (chat: { id: string }): TransportError => new TransportError('refused', `${ID} may not do that to ${chat.id}`);
     const whileIdle =
         (run: () => unknown) =>
@@ -502,6 +560,8 @@ const openWorld: OpenClientWorld = async (permissions, seed = {}) => {
                 throw refusedChat(chat);
             }
 
+            startedChats.delete(chat.id);
+
             return true;
         },
         'chats.configure': whileIdle(scriptedChats['chats.configure']),
@@ -509,6 +569,18 @@ const openWorld: OpenClientWorld = async (permissions, seed = {}) => {
         'chats.summarize': whileIdle(scriptedChats['chats.summarize'])
     };
     const kindOfView = (id: string): string | undefined => useDocument.getState().views.find((view) => view.id === id)?.kind;
+    /* Ends what runs in a terminal, which has no exit code then; false where nothing ran. */
+    const endTerminal = (id: string): boolean => {
+        const ran = !stopped.has(id);
+
+        stopped.add(id);
+
+        if (ran) {
+            tellEvent('terminal.exited', { terminal: { id }, exitCode: null });
+        }
+
+        return ran;
+    };
     const projectAnswers: Record<string, ((...args: never[]) => unknown) | undefined> = {
         ...Object.fromEntries(
             Object.entries(repositoryAnswers(seed.changed)).map(([call, run]) => [
@@ -526,16 +598,37 @@ const openWorld: OpenClientWorld = async (permissions, seed = {}) => {
         ),
         ...playedChats,
         ...machineAnswers(),
+        'agents.list': () =>
+            nodes
+                .filter(
+                    (node) =>
+                        node.kind === 'chat' || (seed.nodes ?? []).some((each) => each.id === node.id && each.kind === 'terminal' && each.agent !== undefined)
+                )
+                .map(agentInfoOf),
         'terminals.stop': ({ id }: { id: string }) => {
             if (!opened.has(id)) {
                 throw new TransportError('refused', `poc.contract did not open the terminal ${id}, so it cannot stop it`);
             }
 
-            const ran = !stopped.has(id);
+            return endTerminal(id);
+        },
+        'terminals.close': ({ id }: { id: string }) => {
+            const at = nodes.findIndex((node) => node.id === id);
 
-            stopped.add(id);
+            if (at < 0) {
+                throw new TransportError('not-found', `There is no terminal ${id}`);
+            }
 
-            return ran;
+            if (!opened.has(id)) {
+                throw new TransportError('refused', `poc.contract did not open the terminal ${id}, so it cannot close it`);
+            }
+
+            endTerminal(id);
+            nodes.splice(at, 1);
+            focusedCanvas().setState((state) => ({
+                nodes: Object.fromEntries(Object.entries(state.nodes).filter(([each]) => each !== id)),
+                order: state.order.filter((each) => each !== id)
+            }));
         },
         ...playedCanvas((code, message) => new TransportError(code, message)),
         ...playedSheets(kindOfView, (code, message) => new TransportError(code, message)),
@@ -630,10 +723,11 @@ const openWorld: OpenClientWorld = async (permissions, seed = {}) => {
         return { text };
     });
     // A canvas node where the client names the canvas, a chat view of its own where it names none.
-    answer('extension.agentStart', ({ viewId }) => {
+    answer('extension.agentStart', ({ viewId, title }) => {
         const nodeId = viewId === undefined ? 'chat-view' : 'chat-node';
 
         chats.set(nodeId, '');
+        nodes.push({ id: nodeId, kind: 'chat', title: title ?? 'Chat', text: '' });
         startedChats.add(nodeId);
 
         return { nodeId };
@@ -644,6 +738,14 @@ const openWorld: OpenClientWorld = async (permissions, seed = {}) => {
 
         opened.add(nodeId);
         nodes.push({ id: nodeId, kind: 'terminal', title: title ?? 'Terminal', text: '' });
+        // It reaches the window as a change of the project does.
+        focusedCanvas().setState((state) => ({
+            nodes: {
+                ...state.nodes,
+                [nodeId]: { id: nodeId, kind: 'terminal', title: title ?? 'Terminal', x: 0, y: 800, w: 480, h: 320 } as CanvasNode
+            },
+            order: [...state.order, nodeId]
+        }));
 
         return { nodeId };
     });
@@ -656,7 +758,7 @@ const openWorld: OpenClientWorld = async (permissions, seed = {}) => {
 
         return {};
     });
-    // As the machine's runtime calls `server/`: only a method of its own, and any throw answers `failed`.
+    // As the machine's runtime calls `server/`: only a method of its own, and a throw answers `failed` unless it says a code.
     answer('extension.call', async ({ method, args }) => {
         const run = seed.server !== undefined && Object.hasOwn(seed.server, method) ? seed.server[method] : undefined;
 
@@ -667,7 +769,7 @@ const openWorld: OpenClientWorld = async (permissions, seed = {}) => {
         try {
             return { result: (await (run as (...values: unknown[]) => unknown)(...args)) ?? null };
         } catch (e) {
-            throw new TransportError('failed', e instanceof Error ? e.message : String(e));
+            throw new TransportError(e instanceof ExtensionError ? e.code : 'failed', e instanceof Error ? e.message : String(e));
         }
     });
     answer('extension.action', ({ action, input }) => {
@@ -686,22 +788,11 @@ const openWorld: OpenClientWorld = async (permissions, seed = {}) => {
         // As a machine sends it, with a picture as base64.
         return { output: extensionActionOutputToWire(action, run(parsed.input)) };
     });
-    // The repository and the database of `HOLDS`, in the shape the machine's own requests give them.
-    answer('git.status', () => ({
-        ...HOLDS.status,
-        repo: HOLDS.status.repository,
-        detached: false,
-        base: null,
-        mergeBase: null,
-        live: true,
-        files: HOLDS.status.files
-    }));
-    answer('git.diff', () => ({ ...HOLDS.diff, kind: undefined }));
+    // The database of `HOLDS`, in the shape the machine's own requests give it.
     answer('database.connections', () => ({
         rev: 1,
         connections: HOLDS.connections.map((connection) => ({ ...connection, config: { engine: 'sqlite', path: '/work/a/main.db' }, shared: false }))
     }));
-    answer('git.log', () => ({ commits: HOLDS.log.map((commit) => ({ ...commit, at: commit.at / 1000 })), cursor: null }));
     answer('extension.databaseQuery', () => HOLDS.rows);
     answer('extension.watch', () => ({}));
     answer('extension.unwatch', () => ({}));
@@ -736,6 +827,8 @@ const openWorld: OpenClientWorld = async (permissions, seed = {}) => {
 
         return {};
     });
+    // The window keeps the link it has, so a second world of one test would go on talking to the machine of the first.
+    disconnect?.();
     disconnect = connectFakeMachine(machine);
     // What the window holds goes to the machine before a call that needs it there, and this one holds nothing unsaved.
     useWindow.getState().show({
@@ -903,6 +996,13 @@ const openWorld: OpenClientWorld = async (permissions, seed = {}) => {
         installDesktop(shell);
     }
 
+    // The dialog's row writes the field to the machine, which tells every window that reads it.
+    const choose = async (key: string, value: boolean | number | string): Promise<void> => {
+        await act(async () => {
+            stored.set(key, value);
+            machine.emit('extension.storageChanged', { id: ID, key, value });
+        });
+    };
     const client = clientApiFor(extension);
     // A scenario awaits a render whole, which the stage draws on React's own schedule, as on a page.
     const api = {
@@ -1019,9 +1119,13 @@ const openWorld: OpenClientWorld = async (permissions, seed = {}) => {
                     return row === undefined ? state : { statusByKey: { ...state.statusByKey, [key]: { ...row, info: { ...row.info, ...patch } } } };
                 });
 
+            // What the extension listens to is asked of the machine first.
+            await act(async () => undefined);
             await act(async () => {
                 set({ status: 'running', activeTurnId: 'turn-1' });
                 set({ status: 'idle', activeTurnId: null });
+                // The window hears it from the machine, as `server/` does.
+                tellEvent('agent.status', { node: { id: chatId }, status: 'idle', activity: null });
             });
         },
         notes: () =>
@@ -1115,15 +1219,8 @@ const openWorld: OpenClientWorld = async (permissions, seed = {}) => {
         async setLanguage(language) {
             await act(async () => void (await i18next.changeLanguage(language)));
         },
-        // The dialog's row writes the field to the machine, which tells every window that reads it.
-        async chooseProjectSetting(key, value) {
-            const kept = projectSettingKey(SEED.project.id, key);
-
-            await act(async () => {
-                stored.set(kept, value);
-                machine.emit('extension.storageChanged', { id: ID, key: kept, value });
-            });
-        },
+        chooseProjectSetting: (key, value) => choose(projectSettingKey(SEED.project.id, key), value),
+        chooseMachineSetting: (key, value) => choose(machineSettingKey(key), value),
         failures: () =>
             useToasts
                 .getState()
@@ -1151,13 +1248,18 @@ const openWorld: OpenClientWorld = async (permissions, seed = {}) => {
                 useProject.setState({ current: project === null ? null : { ...PROJECT, projectId: project.id, name: project.name, folder: project.folder } })
             );
         },
-        // Only what the window asked it for, as the machine tells it to no one else.
         async fromMachine(name, payload) {
-            await act(async () => {
-                for (const { id, projectId } of machine.requests('extension.watch').filter((watch) => watch.event === name)) {
-                    machine.emit('extension.projectEvent', { id, projectId, name, payload: { ...payload } });
-                }
-            });
+            if (name === 'terminal.exited') {
+                stopped.add((payload as { terminal: { id: string } }).terminal.id);
+            }
+
+            await act(async () => tellEvent(name, payload));
+        },
+        openedArtifacts: () => useFiles.getState().tabs.flatMap((tab) => ('artifactId' in tab && tab.artifactId !== undefined ? [tab.artifactId] : [])),
+        openedAt: () => {
+            const { revealLine } = useFiles.getState();
+
+            return revealLine === null ? null : { path: revealLine.key, line: revealLine.line, column: revealLine.column };
         }
     };
 };

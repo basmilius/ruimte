@@ -9,6 +9,7 @@ import { errorText } from '../error-text.ts';
 import { ExtensionAgentProviders } from '../extensions/agent-providers.ts';
 import type {
     ExtensionActionsPort,
+    ExtensionAgentsPort,
     ExtensionChatsPort,
     ExtensionDatabasePort,
     ExtensionProjectsPort,
@@ -19,19 +20,21 @@ import { ChatChanges, type ExtensionChatThread } from '../extensions/chat-change
 import { extensionChatStarter } from '../extensions/extension-chat.ts';
 import { extensionChatControl } from '../extensions/extension-chats.ts';
 import { ExtensionHost, type ExtensionProject } from '../extensions/extension-host.ts';
-import { extensionNodes } from '../extensions/extension-nodes.ts';
+import { extensionNodes, ownNodesOf } from '../extensions/extension-nodes.ts';
 import { linuxArchOf } from '../extensions/linux-runtime.ts';
 import { runMachineAction, outputOf } from '../extensions/machine-actions.ts';
 import { MachineSources, reachEnv } from '../extensions/machine-sources.ts';
 import { NotificationChannels } from '../extensions/notification-channels.ts';
 import { terminalStopRefusal, terminalWriteRefusal } from '../extensions/policy.ts';
 import { ExtensionProblems } from '../extensions/problems.ts';
+import { projectAgents } from '../extensions/project-agents.ts';
 import { ExtensionProjectEvents } from '../extensions/project-events.ts';
 import { extensionProjectFiles, type ExtensionFilesPort } from '../extensions/project-files.ts';
 import { extensionProjectGit, type ExtensionGitPort } from '../extensions/project-git.ts';
-import { ExtensionRefusal, unknownProject } from '../extensions/refusal.ts';
+import { ExtensionRefusal, refuse, unknownProject } from '../extensions/refusal.ts';
 import { ExtensionStore } from '../extensions/store.ts';
-import { ExtensionTerminals, extensionTerminalOpener, insideProject, type ExtensionTerminalPort } from '../extensions/terminals.ts';
+import { TerminalExits } from '../extensions/terminal-exits.ts';
+import { ExtensionTerminals, extensionTerminalOpener, insideProject, withoutTerminal, type ExtensionTerminalPort } from '../extensions/terminals.ts';
 import { ExtensionUiSources } from '../extensions/ui-sources.ts';
 import { listSearchableFiles } from '../fs/search.ts';
 import { trashPath } from '../fs/trash.ts';
@@ -54,6 +57,8 @@ export interface ExtensionsBundle {
     events: ExtensionProjectEvents;
     /* The terminals an extension opened or a profile starts, which a project's `placed` event prunes. */
     terminals: ExtensionTerminals;
+    /* Hears each terminal start and end, for the extension that opened it. */
+    exits: TerminalExits;
     /* What the problem sources of extensions report, which a client and an agent read beside the language servers'. */
     problems: ExtensionProblems;
     /* What the launch sources of extensions list, which the launch store resolves beside a project's own. */
@@ -84,7 +89,7 @@ export interface ExtensionsBundle {
     /* A chat for an export, as `extension.chatDocument` gives it. */
     chatDocument(chatId: string, tail: number | null): Promise<ChatDocument | null>;
     /* What an extension's own node says to the agent that reads it as context. */
-    nodeText(extension: string, type: string, data: unknown): Promise<string | null>;
+    nodeText(extension: string, nodeId: string): Promise<string | null>;
 }
 
 type ExtensionsLater = Later<
@@ -160,6 +165,7 @@ export function wireExtensions({ home, hostRole }: { home: string; hostRole: boo
             markDrawn: (projectId, viewId, extensionId) => markDrawnChat(later.projects().store, projectId, viewId, extensionId)
         })(...args);
     const terminals = new ExtensionTerminals(join(home, 'extension-terminals.json'));
+    const exits = new TerminalExits((exit) => events.terminalExited(exit));
     const worktreePaths = (folder: string): Promise<string[]> => later.git().checkouts.paths(folder);
     const readTerminal = async (nodeId: string): Promise<string> => {
         const text = await later.agents().sessions.get(nodeId)?.plainText();
@@ -178,20 +184,41 @@ export function wireExtensions({ home, hostRole }: { home: string; hostRole: boo
             worktreePaths,
             nodeSize: (kind) => later.agentHost().machine.nodeSize(kind),
             // Its client attaches to this session once it draws the node, and fits it to that node then.
-            start: async (nodeId, cwd) => {
-                await later.agents().sessions.create({ sessionId: nodeId, cwd, ...HEADLESS_TERMINAL });
+            start: async (nodeId, cwd, command) => {
+                exits.hold(nodeId);
+
+                try {
+                    // The extension's own command and nothing of a project file, so nothing holds it for approval, as a profile's program.
+                    const program = command === undefined ? {} : { exec: command, profiled: true };
+
+                    await later.agents().sessions.create({ sessionId: nodeId, cwd, ...program, ...HEADLESS_TERMINAL });
+                } catch (e) {
+                    exits.release(nodeId);
+
+                    throw e;
+                }
             }
         })(...args);
+    /* Ends the shell of a terminal, as a person's stop does, so what the terminal held is let go of first. */
+    const endTerminal = async (nodeId: string): Promise<void> => {
+        await later.stores().lifecycle.emit('closed', nodeId);
+        await later.agents().sessions.kill(nodeId);
+    };
+    const refuseUnlessOpened = (id: string, nodeId: string): void => refuse(terminalStopRefusal(id, nodeId, terminals.get(nodeId)));
     const terminalPort: ExtensionTerminalPort = {
-        open: async (...args) => openTerminal(...args),
+        open: async (...args) => {
+            const opened = await openTerminal(...args);
+
+            // After the answer went out, which takes no more than the microtasks between here and the socket or the pipe.
+            setImmediate(() => exits.release(opened.nodeId));
+
+            return opened;
+        },
         read: readTerminal,
         write: async (id, nodeId, text) => {
             const sessions = later.agents().sessions;
-            const refused = terminalWriteRefusal(id, nodeId, terminals.get(nodeId), sessions.awaitsPerson(nodeId));
 
-            if (refused !== null) {
-                throw new ExtensionRefusal(refused.code, refused.message);
-            }
+            refuse(terminalWriteRefusal(id, nodeId, terminals.get(nodeId), sessions.awaitsPerson(nodeId)));
 
             if (sessions.live(nodeId) === undefined) {
                 throw new ExtensionRefusal('unavailable', `The terminal ${nodeId} does not run`);
@@ -201,22 +228,26 @@ export function wireExtensions({ home, hostRole }: { home: string; hostRole: boo
             sessions.write(nodeId, text);
         },
         stop: async (id, nodeId) => {
-            const { sessions } = later.agents();
-            const refused = terminalStopRefusal(id, nodeId, terminals.get(nodeId));
+            refuseUnlessOpened(id, nodeId);
 
-            if (refused !== null) {
-                throw new ExtensionRefusal(refused.code, refused.message);
-            }
-
-            if (sessions.live(nodeId) === undefined) {
+            if (later.agents().sessions.live(nodeId) === undefined) {
                 return false;
             }
 
-            // As a person's stop does, so what the terminal held is let go of first.
-            await later.stores().lifecycle.emit('closed', nodeId);
-            await sessions.kill(nodeId);
+            await endTerminal(nodeId);
 
             return true;
+        },
+        close: async (id, projectId, nodeId, check) => {
+            refuseUnlessOpened(id, nodeId);
+            check();
+
+            // Before the write, since a shell that outlived its node would answer to nothing. One that ended by itself is still listed.
+            if (later.agents().sessions.get(nodeId) !== undefined) {
+                await endTerminal(nodeId);
+            }
+
+            await later.projects().store.mutate(projectId, (content) => ({ content: withoutTerminal(content, nodeId), result: undefined }));
         }
     };
     const projectOf = async (projectId: string): Promise<ExtensionProject> => {
@@ -295,6 +326,21 @@ export function wireExtensions({ home, hostRole }: { home: string; hostRole: boo
             search: projectChatSearch(index(), later.agents().chats, async () => true)
         })
     });
+    const agents: ExtensionAgentsPort = {
+        list: async (projectId) => {
+            const { chats: running, sessions } = later.agents();
+            const infos = await running.list();
+
+            return projectAgents({
+                nodes: index()
+                    .sessionNodes(projectId)
+                    .filter(({ id }) => !index().isHiddenChat(id)),
+                titleOf: (nodeId) => index().titleFor(nodeId) ?? '',
+                chats: new Map(infos.map((info) => [info.chatId, info])),
+                terminals: new Map(sessions.list().map(({ sessionId, agent }) => [sessionId, agent ?? null]))
+            });
+        }
+    };
     const databases: ExtensionDatabasePort = {
         connections: async (place) => (await later.databases().agents.list(place)).map(({ id, name }) => ({ id, name })),
         query: async (projectId, connection, sql) => {
@@ -331,6 +377,7 @@ export function wireExtensions({ home, hostRole }: { home: string; hostRole: boo
                 folderOf: (projectId) => index().folderOf(projectId),
                 mutate: (projectId, apply) => later.projects().store.mutate(projectId, apply)
             }),
+        agents: () => agents,
         chats,
         terminals: () => terminalPort,
         problems: () => problems,
@@ -445,6 +492,7 @@ export function wireExtensions({ home, hostRole }: { home: string; hostRole: boo
         host,
         events,
         terminals,
+        exits,
         problems,
         launchSources,
         machineSources,
@@ -500,8 +548,16 @@ export function wireExtensions({ home, hostRole }: { home: string; hostRole: boo
         readChat,
         chatChanges,
         chatDocument: (chatId, tail) => later.agents().context.chatDocument(chatId, tail),
-        nodeText: async (extension, type, data) => {
-            const parts = await host.nodeContext(extension, type, data);
+        nodeText: async (extension, nodeId) => {
+            const canvas = index().canvasOf(nodeId);
+            const projectId = projectOfNode(nodeId);
+            const node = canvas === null ? undefined : ownNodesOf({ views: [canvas] }, extension, undefined).find(({ id }) => id === nodeId);
+
+            if (node === undefined || projectId === null) {
+                return null;
+            }
+
+            const parts = await host.nodeContext(extension, node, await projectOf(projectId));
 
             return Array.isArray(parts) ? parts.map((part: { text?: string }) => part.text ?? '').join('\n') : typeof parts === 'string' ? parts : null;
         },
@@ -514,6 +570,8 @@ export function wireExtensions({ home, hostRole }: { home: string; hostRole: boo
             terminalProfiles: async (projectId) => host.terminalProfiles(await projectOf(projectId)),
             notificationChannels,
             projectOf,
+            projectHeldBy: async (clientId, projectId) =>
+                index().folderOf(projectId) !== null && later.projects().store.holdersOf(projectId).includes(clientId) ? projectOf(projectId) : null,
             databaseQuery: databases.query
         })
     };

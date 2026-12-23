@@ -5,7 +5,7 @@ import { useTranslation } from 'react-i18next';
 import { ignoreRefusal, perform } from '@/action-port/perform';
 import { createNodeAction, createViewAction } from '@/action-port/person-actions';
 import { useFileSelection } from '@/extensions/editor-selection';
-import { fileInfoOf } from '@/extensions/file-info';
+import { useFileInfo } from '@/extensions/file-info';
 import { SlotMenuItems } from '@/extensions/SlotSurfaces';
 import { localFileUrl } from '@/files/file-url';
 import { FileCopyRow } from '@/files/FileCopyRow';
@@ -49,6 +49,7 @@ export function FileActionItems({ path, on, onRefresh, gone = false }: FileActio
     const offerView = on !== 'view';
     const name = basenameOf(path);
     const selection = useFileSelection(path);
+    const file = useFileInfo(path);
 
     return (
         <>
@@ -80,7 +81,7 @@ export function FileActionItems({ path, on, onRefresh, gone = false }: FileActio
             <SlotMenuItems
                 kit={Menu}
                 place={on === 'files' ? 'fileMenu' : 'editorMenu'}
-                context={{ file: fileInfoOf(path), files: [fileInfoOf(path)], ...(on === 'files' ? {} : { selection }) }}
+                context={{ file, files: [file], ...(on === 'files' ? {} : { selection }) }}
             />
             {onRefresh !== undefined && (
                 <>

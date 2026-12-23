@@ -314,6 +314,11 @@ export function useNodeSources(active = true): NodeSources | null {
     return { canvas: { nodes, edges, viewId, hidden }, sessions, chats, snoozes, endpointId };
 }
 
+/* `ProjectInfo` of the API, with an empty id and name where no project is open. */
+export function projectInfoOf(current: ProjectSummary | null): BaseContext['project'] {
+    return { id: current?.projectId ?? '', name: current?.name ?? '', folder: shownFolderOf(current) };
+}
+
 function contextOf(
     current: ProjectSummary | null,
     views: readonly ProjectView[],
@@ -324,7 +329,7 @@ function contextOf(
     const view = views.find((each) => each.id === activeViewId);
 
     return {
-        project: { id: current?.projectId ?? '', name: current?.name ?? '', folder: shownFolderOf(current) },
+        project: projectInfoOf(current),
         view: view === undefined ? null : extensionViewInfo(view),
         machine: { id: endpointId },
         theme

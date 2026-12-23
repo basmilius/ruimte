@@ -21,9 +21,11 @@ import { extensionCallAction, extensionCallAnswer, extensionCallOutput, type Ext
 import { parseExtensionProjectArgs } from '@ruimte/contracts/extension-project-inputs';
 import { extensionChatFor } from '@ruimte/contracts/extension-results';
 import { diagramLimitProblem, drawingLimitProblem, extensionDrawingElementOf } from '@ruimte/contracts/extension-sheets';
+import { nodeDataConflict, nodeDataVersion } from '@ruimte/contracts/extension-storage';
 import { arrangeRects } from '@ruimte/contracts/node-defaults';
 import { isProjectIconName } from '@ruimte/contracts/project-icons';
 import type * as Project from '../../../../packages/extension/project';
+import type * as PublicTesting from '../../../../packages/extension/testing';
 import type { ProjectCallHandlers } from './calls/call.ts';
 import { newViewName } from './calls/view-name.ts';
 import {
@@ -300,6 +302,18 @@ function terminalOf(project: TestProject, id: string) {
     return { terminal, record: terminal === undefined ? null : { openedBy: terminal.openedBy === 'extension' ? project.id : undefined } };
 }
 
+/* Ends a terminal that runs and tells it was cut short, or answers false for one that ended before. */
+function stopTerminal(project: TestProject, terminal: PublicTesting.TestTerminal | undefined): boolean {
+    if (terminal === undefined || terminal.stopped === true) {
+        return false;
+    }
+
+    terminal.stopped = true;
+    project.deliver('terminal.exited', { terminal: { id: terminal.id }, exitCode: null });
+
+    return true;
+}
+
 function chatWorks(project: TestProject, id: string): boolean {
     return (project.chats.get(id)?.status ?? project.nodes.get(id)?.agent?.status) === 'running';
 }
@@ -325,6 +339,7 @@ export function ownNode(node: HostNode): Project.ExtensionNode[] {
                   title: node.title,
                   data: wire<Project.Json>(node.data ?? null),
                   dataVersion: node.dataVersion ?? 1,
+                  version: nodeDataVersion(node.data),
                   view: { id: node.viewId }
               }
           ];
@@ -476,6 +491,8 @@ const CALLS: TestCalls = {
     'git.diff': { held: (project, _path, options) => heldRepository(project, options) },
     'git.log': { held: (project, options) => heldRepository(project, options) },
     'git.refs': { held: (project, options) => heldRepository(project, options) },
+    'git.tags': { held: (project, options) => heldRepository(project, options) },
+    'git.repositories': { held: (project) => heldRepository(project, undefined) },
     'git.blob': { held: (project, _path, options) => heldRepository(project, options) },
     'git.compare': { held: (project, _from, _to, options) => heldRepository(project, options) },
     'git.stage': { held: (project, _paths, options) => heldRepository(project, options) },
@@ -550,10 +567,16 @@ const CALLS: TestCalls = {
     'canvas.update': {
         held: (_project, _node, patch) => assertNodeData(patch.data),
         answer(project, node, patch) {
-            const { bounds, title, extension } = project.nodeOnCanvas(node);
+            const { bounds, title, extension, data } = project.nodeOnCanvas(node);
 
-            if (patch.data !== undefined && extension?.id !== project.id) {
+            if ((patch.data !== undefined || patch.version !== undefined) && extension?.id !== project.id) {
                 throw new Refused('refused', `${node.id} is no node of ${project.id}, so its data is not its to write`);
+            }
+
+            const conflict = nodeDataConflict(node.id, data, patch.version);
+
+            if (conflict !== null) {
+                throw new Refused('conflict', conflict);
             }
 
             if (patch.color !== undefined && extension !== undefined) {
@@ -788,6 +811,12 @@ const CALLS: TestCalls = {
 
             project.chats.get(id)!.status = 'idle';
 
+            const node = project.nodes.get(id);
+
+            if (node?.agent !== undefined) {
+                node.agent = { ...node.agent, status: 'idle' };
+            }
+
             return working;
         }
     },
@@ -804,6 +833,7 @@ const CALLS: TestCalls = {
     'chats.configure': { held: assertIdle },
     'chats.compact': { held: holdSummary },
     'chats.summarize': { held: holdSummary },
+    'agents.list': { answer: (project) => project.agents() },
     'agents.start': {
         answer(project, options = {}) {
             const { folder, hidden = false, provider = 'claude', title = 'Chat' } = options;
@@ -839,7 +869,7 @@ const CALLS: TestCalls = {
                 throw new Refused(refused.code, refused.message);
             }
         },
-        async answer(project, { profile, title, cwd, near } = {}) {
+        async answer(project, { command, profile, title, cwd, near } = {}) {
             const spawn = profile === undefined ? undefined : await project.spawnOf(profile, cwd);
             const place = project.agentPlace({ near });
             const opened =
@@ -852,6 +882,7 @@ const CALLS: TestCalls = {
                 openedBy: 'extension',
                 needsYou: false,
                 written: [],
+                ...(command === undefined ? {} : { command }),
                 ...(profile === undefined ? {} : { profile }),
                 ...(spawn === undefined ? {} : { spawn }),
                 ...(title === undefined ? {} : { title }),
@@ -880,13 +911,20 @@ const CALLS: TestCalls = {
 
             assertAllowed(terminalStopRefusal(project.id, id, record));
 
-            if (terminal === undefined || terminal.stopped === true) {
-                return false;
+            return stopTerminal(project, terminal);
+        }
+    },
+    'terminals.close': {
+        answer(project, { id }) {
+            const { terminal, record } = terminalOf(project, id);
+
+            if (!project.nodes.has(id) && !project.views.some((view) => view.id === id)) {
+                throw new Refused('not-found', `No terminal ${id} in this project`);
             }
 
-            terminal.stopped = true;
-
-            return true;
+            assertAllowed(terminalStopRefusal(project.id, id, record));
+            stopTerminal(project, terminal);
+            project.close(id);
         }
     },
     'context.read': {

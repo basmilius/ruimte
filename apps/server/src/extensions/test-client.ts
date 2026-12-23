@@ -8,12 +8,14 @@ import {
     copyContentProblem,
     copyContentRefusal,
     EXTENSION_FILE_MAX_BYTES,
+    ExtensionError,
     extensionWord,
     fileExtensionsProblem,
     fileTooLargeMessage,
     isUint8Array,
     lazyComponentProblem,
     missingPermissionMessage,
+    openAtProblem,
     pickFileProblem,
     printProblem,
     renderKindPermissions,
@@ -23,27 +25,23 @@ import {
     renderUnavailable,
     renderVectorProblem,
     saveFileProblem,
+    settingFieldsProblem,
     shortcutProblem,
     unwrapExtensionResult
 } from '@ruimte/contracts/extension-client';
 import { extensionProjectCalls, type ExtensionProjectCall } from '@ruimte/contracts/extension-project-calls';
-import {
-    extensionPointOf,
-    extensionPointRefusal,
-    languageProblem,
-    projectSettingKey,
-    proposedSlotRefusal,
-    settingsTabsProblem
-} from '@ruimte/contracts/extension-providers';
+import { extensionPointOf, extensionPointRefusal, languageProblem, proposedSlotRefusal, settingsTabsProblem } from '@ruimte/contracts/extension-providers';
 import { extensionChatFor } from '@ruimte/contracts/extension-results';
+import { assertStorageKey, extensionKeysIn, machineSettingKey, nodeDataVersion, projectSettingKey } from '@ruimte/contracts/extension-storage';
 import { NODE_ACCENT_COLORS } from '@ruimte/contracts/node-accents';
 import type * as PublicClient from '../../../../packages/extension/client';
 import type * as PublicTesting from '../../../../packages/extension/testing';
-import { callHandler, MissingHandler } from './server-api.ts';
+import { callHandler } from './server-api.ts';
 import type { Entry, TestHost } from './test-host.ts';
 import { givenArgs, RUN_STOPPED, runTestCall, untilAborted } from './test-project-calls.ts';
 import { NEW_NODE, Refused, wire } from './test-project.ts';
 import { formatModule, nodeContextOf, react } from './test-react.ts';
+import { machineStorageOf } from './test-server.ts';
 
 type Result<Value> = PublicClient.Result<Value>;
 type NodeRef = PublicClient.NodeRef;
@@ -219,12 +217,24 @@ function removeBody(count: number, name: string): string {
     return count === 1 ? `${name} asks to remove it.` : `${name} asks to remove them.`;
 }
 
+interface TestServerCalls {
+    call(method: string, ...args: unknown[]): Promise<Result<unknown>>;
+}
+
+/* The one project of a test server is the one a test host starts in. Anywhere else its machine knows of no project that calls. */
+function callTestServer(host: TestHost, server: TestServerCalls, method: string, args: unknown[]): Promise<Result<unknown>> {
+    const linked = machineStorageOf.get(server);
+    const client = { inProject: host.project?.id === host.startedIn, say: (text: PublicClient.Text) => host.say(text) };
+
+    return linked === undefined ? server.call(method, ...args) : linked.callFrom(client, method, args);
+}
+
 /* A method of `server/` answers as `useServer` reads it: the value as JSON, `failed` for a throw, `not-found` for none. */
 async function serverCall(host: TestHost, method: string, args: unknown[]): Promise<Result<unknown>> {
     const server = host.answers.server;
 
     if (server !== undefined && typeof (server as { call?: unknown }).call === 'function' && 'asked' in server) {
-        const result = (await (server as { call(method: string, ...args: unknown[]): Promise<Result<unknown>> }).call(method, ...args)) as Result<unknown>;
+        const result = await callTestServer(host, server as TestServerCalls, method, args);
 
         host.calls.push({ method: `server ${method}`, args, result });
 
@@ -236,15 +246,21 @@ async function serverCall(host: TestHost, method: string, args: unknown[]): Prom
     }
 
     return host.settle(`server ${method}`, args, async () => {
+        const { project } = host;
+        const caller = project === null || project.folder === null ? null : { id: project.id, name: project.name, folder: project.folder };
+
         try {
-            return wire(await callHandler((server ?? {}) as Record<string, unknown>, method, wire<unknown[]>(args))) ?? null;
+            return wire(await callHandler((server ?? {}) as Record<string, unknown>, method, wire<unknown[]>(args), caller)) ?? null;
         } catch (e) {
-            if (e instanceof MissingHandler) {
-                throw new Refused('not-found', e.message);
+            // A `refusal` a fake throws is the answer the test wrote.
+            if (e instanceof Refused) {
+                throw e;
             }
 
-            // Any throw of `server/` answers `failed` on the machine, a TypeError too.
-            throw e instanceof TypeError ? new Error(e.message) : e;
+            // Any throw of `server/` is an answer on the machine, a TypeError too.
+            const { code, message } = host.thrown(e);
+
+            throw new Refused(code, message);
         }
     });
 }
@@ -260,7 +276,8 @@ function serverClient(host: TestHost): unknown {
 
                 return Object.assign((...args: unknown[]) => serverCall(host, method, args), {
                     use(...args: unknown[]) {
-                        const key = JSON.stringify([method, args]);
+                        // With the project in front, which `server/` may answer by.
+                        const key = JSON.stringify([host.project?.id ?? null, method, args]);
                         let pending = host.serverCache.get(key);
 
                         if (pending === undefined) {
@@ -271,7 +288,7 @@ function serverClient(host: TestHost): unknown {
                         return react().use(pending);
                     },
                     reload(...args: unknown[]) {
-                        if (host.serverCache.delete(JSON.stringify([method, args]))) {
+                        if (host.serverCache.delete(JSON.stringify([host.project?.id ?? null, method, args]))) {
                             host.changed();
                         }
                     }
@@ -281,22 +298,27 @@ function serverClient(host: TestHost): unknown {
     );
 }
 
-function settingDefault(host: TestHost, of: 'settings' | 'projectSettings', key: string): unknown {
-    for (const { kind, definition } of host.definitions) {
-        if (kind !== of) {
-            continue;
-        }
+type Field = PublicClient.ExtensionSettingField;
+type SettingsPage = { fields?: Field[]; groups?: { fields: Field[] }[]; tabs?: SettingsPage[] };
 
-        const settings = definition as { fields?: PublicClient.SettingField[]; groups?: PublicClient.SettingGroup[]; tabs?: PublicClient.SettingsTab[] };
-        const pages = [settings, ...(settings.tabs ?? [])] as { fields?: PublicClient.SettingField[]; groups?: PublicClient.SettingGroup[] }[];
-        const field = pages.flatMap((page) => page.fields ?? page.groups?.flatMap((group) => group.fields) ?? []).find((each) => each.key === key);
+/* Every field of a page of settings, whatever tab or group it stands in. */
+function settingFieldsOf(page: SettingsPage): Field[] {
+    return [...(page.fields ?? []), ...(page.groups ?? []).flatMap((group) => group.fields), ...(page.tabs ?? []).flatMap(settingFieldsOf)];
+}
 
-        if (field !== undefined) {
-            return field.default;
-        }
+/* The field of this key a page the extension defined draws. */
+export function settingField(host: TestHost, of: 'settings' | 'projectSettings', key: string): Field | undefined {
+    return host.definitions
+        .flatMap(({ kind, definition }) => (kind === of ? settingFieldsOf(definition as SettingsPage) : []))
+        .find((field) => field.key === key);
+}
+
+function assertFields(what: string, page: object): void {
+    const problem = settingFieldsProblem(settingFieldsOf(page));
+
+    if (problem !== null) {
+        throw new TypeError(`${what}: ${problem}`);
     }
-
-    return undefined;
 }
 
 function ask<Value>(answer: Value | ((options: never) => Value) | undefined, options: object, fallback: Value): Value {
@@ -318,6 +340,7 @@ function iteratorOf(pieces: string[] | AsyncIterable<string>): AsyncIterator<str
 /* The pieces of a run as they come. `answers['agents.stream']` gives them whole or one by one, and a run that is stopped ends with `cancelled`. */
 async function* streamAgent(
     host: TestHost,
+    assertHeld: () => void,
     prompt: string,
     { signal, ...options }: PublicClient.AgentRunOptions = {}
 ): AsyncGenerator<Result<{ text: string }>> {
@@ -326,6 +349,7 @@ async function* streamAgent(
     const refused = (): boolean => {
         try {
             host.permitCall('agents.stream');
+            assertHeld();
             host.projectId();
 
             return false;
@@ -357,6 +381,7 @@ async function* streamAgent(
 
     try {
         const starting = host.settle('agents.stream', asked, () => {
+            assertHeld();
             host.projectId();
 
             if (typeof answer !== 'function') {
@@ -431,9 +456,30 @@ async function* streamAgent(
     }
 }
 
-/* The areas of `ProjectApi` for the project in front, with what only a client has: a listener, the canvas in front and the person. */
-function projectAreas(host: TestHost): ProjectAreas {
-    const areas = extensionProjectCalls((call, args) => host.call(call as ExtensionProjectCall, args));
+/*
+ * The areas of `ProjectApi` for the project in front, with what only a client has: a listener, the canvas in front and the person.
+ * `assertHeld` refuses a call of `inProject` once its project is no longer in front, before anything of it is done.
+ */
+function projectAreas(host: TestHost, assertHeld: () => void = () => undefined): ProjectAreas {
+    const areas = extensionProjectCalls((call, args) => host.call(call as ExtensionProjectCall, args, assertHeld));
+    const settle = <Value>(what: string, args: unknown[], run: () => Value | Promise<Value>): Promise<Result<Value>> =>
+        host.settle(what, args, () => {
+            assertHeld();
+
+            return run();
+        });
+    /* What has no Result to answer does nothing where a call would be refused. */
+    const whileHeld =
+        <Args extends unknown[]>(run: (...args: Args) => void) =>
+        (...args: Args): void => {
+            try {
+                assertHeld();
+            } catch {
+                return;
+            }
+
+            run(...args);
+        };
 
     return {
         ...areas,
@@ -441,18 +487,41 @@ function projectAreas(host: TestHost): ProjectAreas {
             ...areas.files,
             // Called back by `changeFile` of the test host, and by a write, for this path or anything under it.
             watch: (path: string, listener: (change: PublicClient.FileChange) => void) =>
-                host.settle('files.watch', [path], () => host.watchFiles(path, (paths) => listener({ paths }))),
-            open: (path: string) =>
-                host.settle('files.open', [path], () => {
+                settle('files.watch', [path], () => host.watchFiles(path, (paths) => listener({ paths }))),
+            open(path: string, at?: { line: number; column?: number }) {
+                assertShape(openAtProblem(at));
+
+                return settle('files.open', at === undefined ? [path] : [path, at], () => {
                     host.readableInProject(path);
-                    host.opened.push({ kind: 'file', id: path });
+                    host.opened.push({ kind: 'file', id: path, ...(at === undefined ? {} : { params: at }) });
+                });
+            }
+        },
+        artifacts: {
+            ...areas.artifacts,
+            // Opens anything until the test says what is in Output, under `artifacts.list` of its answers.
+            open: (artifact: { id: string }, options?: { version?: { id: string } }) =>
+                settle('artifacts.open', options === undefined ? [artifact] : [artifact, options], async () => {
+                    host.projectId();
+
+                    const known = await host.answers['artifacts.list']?.();
+
+                    if (known !== undefined && !known.some((each) => each.id === artifact.id)) {
+                        throw new Refused('not-found', `There is no artifact ${artifact.id} in Output`);
+                    }
+
+                    host.opened.push({
+                        kind: 'artifact',
+                        id: artifact.id,
+                        ...(options?.version === undefined ? {} : { params: { version: options.version } })
+                    });
                 })
         },
         views: {
             ...areas.views,
             // In the words the client asks its person.
             remove: (view: ViewRef) =>
-                host.settle('views.remove', [view], () => {
+                settle('views.remove', [view], () => {
                     host.projectId();
 
                     const { name } = host.viewNamed(view);
@@ -467,20 +536,20 @@ function projectAreas(host: TestHost): ProjectAreas {
 
                     return true;
                 }),
-            open: (view: ViewRef) => host.openView(view.id),
-            focus: (view: ViewRef) => void host.focused.push(view.id)
+            open: whileHeld((view: ViewRef) => host.openView(view.id)),
+            focus: whileHeld((view: ViewRef) => void host.focused.push(view.id))
         },
         agents: {
             ...areas.agents,
-            stream: (prompt: string, options?: PublicClient.AgentRunOptions) => streamAgent(host, prompt, options),
+            stream: (prompt: string, options?: PublicClient.AgentRunOptions) => streamAgent(host, assertHeld, prompt, options),
             // Not a client event, so `fire` cannot reach it; `showChat` does.
-            onShow: (listener: (chat: NodeRef) => void) => host.listen('agents.onShow', listener as (payload: never) => void)
+            onShow: (listener: (chat: NodeRef) => void) => host.listen('agents.onShow', whileHeld(listener) as (payload: never) => void)
         },
         canvas: {
             ...areas.canvas,
             // A person confirms, as anywhere a node goes away.
             remove: (items: (NodeRef | PublicClient.TextRef)[]) =>
-                host.settle('canvas.remove', [items], () => {
+                settle('canvas.remove', [items], () => {
                     const ids = host.inFront(items.map((item) => item.id));
 
                     if (ids.length === 0) {
@@ -498,8 +567,8 @@ function projectAreas(host: TestHost): ProjectAreas {
 
                     return true;
                 }),
-            select: (nodes: NodeRef[]) => host.select(nodes.map((node) => node.id)),
-            reveal: (target: NodeRef) => {
+            select: whileHeld((nodes: NodeRef[]) => host.select(nodes.map((node) => node.id))),
+            reveal: whileHeld((target: NodeRef) => {
                 const canvas = host.nodes.get(target.id)?.viewId;
 
                 if (canvas !== undefined) {
@@ -507,10 +576,33 @@ function projectAreas(host: TestHost): ProjectAreas {
                 }
 
                 host.revealed.push(target.id);
-            }
+            })
         }
         // Built from the list that `ProjectApi` types, so its keys are those of the type.
     } as unknown as ProjectAreas;
+}
+
+/*
+ * What `useNodeData` hands a component to write with, over the data it drew: false once someone else changed that meanwhile. Its
+ * own writes count as drawn, so a component writes twice before it draws again.
+ */
+function nodeDataSetter<Data>(host: TestHost, nodeId: string, drawn: Data): (next: Data | ((last: Data) => Data)) => boolean {
+    let known = nodeDataVersion(drawn);
+
+    return (next) => {
+        const node = host.nodes.get(nodeId);
+
+        if (node === undefined || (typeof next !== 'function' && nodeDataVersion(node.data) !== known)) {
+            return false;
+        }
+
+        const data = wire(typeof next === 'function' ? (next as (last: Data) => Data)(node.data as Data) : next);
+
+        host.changeNode(nodeId, { data });
+        known = nodeDataVersion(data);
+
+        return true;
+    };
 }
 
 export function clientApi(host: TestHost) {
@@ -712,7 +804,9 @@ export function clientApi(host: TestHost) {
 
             host.record('language', language);
         },
-        defineEditorDecoration(decoration: { id: string; provide(file: PublicClient.FileInfo): unknown }): { refresh(): void } {
+        defineEditorDecoration(decoration: { id: string; provide(file: PublicClient.FileInfo, context: PublicClient.BaseContext): unknown }): {
+            refresh(): void;
+        } {
             mayProvide('defineEditorDecoration', decoration.id);
             host.record('editorDecoration', decoration);
 
@@ -764,6 +858,8 @@ export function clientApi(host: TestHost) {
                 assertLazy(settings, `defineExtensionSettings ${host.id}`);
             }
 
+            assertFields(`defineExtensionSettings ${host.id}`, settings);
+
             const { section } = settings;
 
             if (section !== undefined && section.group !== 'workspace' && section.group !== 'ai') {
@@ -780,6 +876,7 @@ export function clientApi(host: TestHost) {
         },
         defineProjectSettings(settings: PublicClient.ProjectSettingsSection): void {
             mayProvide('defineProjectSettings', settings.id);
+            assertFields(`defineProjectSettings ${settings.id}`, settings);
             host.record('projectSettings', settings);
         },
         defineAction(action: {
@@ -861,7 +958,7 @@ export function clientApi(host: TestHost) {
 
             return host.answers['usage.limits'] ?? [];
         },
-        useNodeData<Data>(): [Data, (next: Data) => void] {
+        useNodeData<Data>(): [Data, (next: Data | ((last: Data) => Data)) => boolean] {
             const module = react();
             const nodeId = module.useContext<string | null>(nodeContextOf(module));
 
@@ -871,36 +968,50 @@ export function clientApi(host: TestHost) {
                 throw new Error('useNodeData only works in a node');
             }
 
-            return [host.nodes.get(nodeId)?.data as Data, (next) => host.changeNode(nodeId, { data: wire(next) })];
+            const data = host.nodes.get(nodeId)?.data as Data;
+
+            return [data, nodeDataSetter(host, nodeId, data)];
         },
-        useStorage<Value>(key: string, initial: Value, scope: PublicClient.StorageScope): [Value, (next: Value) => void] {
+        useStorage<Value>(key: string, initial: Value, scope: PublicClient.StorageScope): [Value, (next: Value | ((last: Value) => Value)) => void] {
             if (!Object.hasOwn(host.storage, scope)) {
                 throw new TypeError(`useStorage ${key}: scope is computer, project or machine`);
             }
 
+            assertStorageKey('useStorage', key);
             useHost(host);
 
-            const values = host.storage[scope];
+            // Of the project it draws in, which a setter still writes to after the person went elsewhere.
+            const projectId = host.project?.id ?? '';
+            const read = (): Value => {
+                const values = host.valuesIn(scope, projectId);
+
+                return (Object.hasOwn(values, key) ? values[key] : initial) as Value;
+            };
 
             return [
-                (Object.hasOwn(values, key) ? values[key] : initial) as Value,
+                read(),
                 (next) => {
-                    // Undefined crosses as no value at all, so the key reads its initial value again.
-                    if (next === undefined) {
-                        delete values[key];
-                    } else {
-                        values[key] = wire(next);
-                    }
+                    try {
+                        // Undefined crosses as no value at all, so the key reads its initial value again.
+                        host.keep(scope, projectId, key, typeof next === 'function' ? (next as (last: Value) => Value)(read()) : next);
+                    } catch (e) {
+                        if (!(e instanceof Refused)) {
+                            throw e;
+                        }
 
-                    host.changed();
+                        host.logs.push(`useStorage: storage ${key}: ${e.message}`);
+                        host.notifications.push({ text: `${host.name} could not save its data`, detail: `storage ${key}: ${e.message}`, tone: 'error' });
+                    }
                 }
             ];
         },
         useProject: () => {
             useHost(host);
 
-            return { id: host.project?.id ?? '', name: host.project?.name ?? '', folder: host.project?.folder ?? null };
+            return host.baseContext().project;
         },
+        currentProject: () => (host.project === null ? null : { ...host.project }),
+        inProject: ({ id }: { id: string }) => projectAreas(host, () => host.assertInFront(id)) as unknown as PublicClient.ClientProjectApi,
         useActiveView: () => {
             useHost(host);
 
@@ -922,18 +1033,21 @@ export function clientApi(host: TestHost) {
 
             return host.selectionInFront();
         },
-        useSetting<Value extends boolean | string>(key: string): Value {
+        useSetting<Value extends PublicClient.SettingValue>(key: string): Value {
             useHost(host);
 
-            return (Object.hasOwn(host.settings, key) ? host.settings[key] : settingDefault(host, 'settings', key)) as Value;
+            const field = settingField(host, 'settings', key);
+            const [values, kept] = field?.scope === 'machine' ? [host.storage.machine, machineSettingKey(key)] : [host.settings, key];
+
+            return (Object.hasOwn(values, kept) ? values[kept] : field?.default) as Value;
         },
-        useProjectSetting<Value extends boolean | string>(key: string): Value {
+        useProjectSetting<Value extends PublicClient.SettingValue>(key: string): Value {
             useHost(host);
 
             // On the machine, as the client keeps it, so a test server handed to this host reads the same value.
             const kept = projectSettingKey(host.project?.id ?? '', key);
 
-            return (Object.hasOwn(host.storage.machine, kept) ? host.storage.machine[kept] : settingDefault(host, 'projectSettings', key)) as Value;
+            return (Object.hasOwn(host.storage.machine, kept) ? host.storage.machine[kept] : settingField(host, 'projectSettings', key)?.default) as Value;
         },
         useMachine: () => ({ id: host.machineId }),
         useTheme: () => ({ side: host.theme }),
@@ -1041,10 +1155,7 @@ export function clientApi(host: TestHost) {
             host.hookPermission('useAgents');
             useHost(host);
 
-            return host
-                .nodesInFront()
-                .filter((node) => node.kind === 'chat' || node.kind === 'terminal')
-                .map((node) => ({ id: node.id, title: node.title, status: node.agent?.status ?? 'idle' }));
+            return host.agents();
         },
         useAgent(target: NodeRef | ViewRef) {
             host.hookPermission('useAgent');
@@ -1087,6 +1198,7 @@ export function clientApi(host: TestHost) {
 
             return value;
         },
+        ExtensionError,
         unwrap: unwrapExtensionResult,
         host: {
             async busy<Value>(
@@ -1307,33 +1419,35 @@ export type ClientApi = ReturnType<typeof clientApi>;
  * A scope of `useStorage` outside a component, over what the test host holds of it. The test host has one project, so
  * `project` needs it open and keeps its keys as they are.
  */
-function store(host: TestHost, scope: PublicClient.StorageScope) {
-    const values = (): Record<string, PublicClient.Json> => {
-        if (scope === 'project') {
-            host.projectId();
-        }
-
-        return host.storage[scope];
-    };
+function store(host: TestHost, scope: PublicClient.StorageScope): PublicClient.KeyStore {
+    const path = `storage.${scope}`;
+    const projectId = (): string => (scope === 'project' ? host.projectId() : '');
 
     return {
-        get: <Value>(key: string) =>
-            host.settle(`storage.${scope}.get`, [key], () => {
-                const kept = values();
+        get: async <Value>(key: string) => {
+            assertStorageKey(`${path}.get`, key);
+
+            return host.settle(`${path}.get`, [key], () => {
+                const kept = host.valuesIn(scope, projectId());
 
                 return (Object.hasOwn(kept, key) ? kept[key] : undefined) as Value | undefined;
-            }),
-        set: <Value>(key: string, value: Value) =>
-            host.settle(`storage.${scope}.set`, [key, value], () => {
-                values()[key] = wire(value as PublicClient.Json);
-                host.changed();
-            }),
-        delete: (key: string) =>
-            host.settle(`storage.${scope}.delete`, [key], () => {
-                delete values()[key];
-                host.changed();
-            }),
+            });
+        },
+        set: async (key, value) => {
+            assertStorageKey(`${path}.set`, key);
+
+            return host.settle(`${path}.set`, [key, value], () => host.keep(scope, projectId(), key, value));
+        },
+        delete: async (key) => {
+            assertStorageKey(`${path}.delete`, key);
+
+            return host.settle(`${path}.delete`, [key], () => host.keep(scope, projectId(), key, undefined));
+        },
+        // What a setting keeps on the machine is no key of the extension, and this host keeps those of a project apart.
+        keys: async () => host.settle(`${path}.keys`, [], () => extensionKeysIn(Object.keys(host.valuesIn(scope, projectId())), null)),
         watch(key: string, listener: () => void): () => void {
+            assertStorageKey(`${path}.watch`, key);
+
             let text = JSON.stringify(host.storage[scope][key] ?? null);
 
             return host.subscribe(() => {

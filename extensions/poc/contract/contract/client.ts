@@ -123,6 +123,8 @@ export interface WorldSeed {
     htmlDocument?: string;
     /* Text files of the project by their path inside it, as the machine holds them. */
     files?: Record<string, string>;
+    /* What is in the Output of the project. */
+    artifacts?: { id: string; title: string }[];
     /* What the clipboard does with a rich copy: it takes it by default, refuses as a window without focus, or holds no such format. */
     clipboard?: 'refused' | 'unavailable';
 }
@@ -212,7 +214,13 @@ export interface ClientWorld {
     /* A person picking another language for Ruimte. */
     setLanguage(language: string): Promise<void>;
     /* A person choosing a value for a field of that section. */
-    chooseProjectSetting(key: string, value: boolean | string): Promise<void>;
+    chooseProjectSetting(key: string, value: Client.SettingValue): Promise<void>;
+    /* A person choosing a value for a field of the extension's settings that belongs to the machine. */
+    chooseMachineSetting(key: string, value: Client.SettingValue): Promise<void>;
+    /* What of Output opened, by its id. */
+    openedArtifacts(): string[];
+    /* The place the last file opened at, by its whole path, or null where none named one. */
+    openedAt(): { path: string; line: number; column?: number | undefined } | null;
     /* The ids of what this extension registered with one define function, where Ruimte keeps it. */
     defined(kind: DefinedKind): string[];
     /* `server/` saying `emit(name, payload)`. */
@@ -307,7 +315,7 @@ const HOOK_CALLS: Readonly<Record<string, (api: typeof Client) => unknown>> = {
     Chat: (api) => api.Chat({ chat: CHAT })
 };
 
-const FILE: Client.FileInfo = { path: `${SEED.project.folder}/src/app.ts`, name: 'app.ts', extension: 'ts' };
+const FILE: Client.FileInfo = { path: 'src/app.ts', absolutePath: `${SEED.project.folder}/src/app.ts`, name: 'app.ts', extension: 'ts' };
 
 /* What a slot is told beside the base context, at every place, so a place the API gains is held here too. */
 const SLOT_CONTEXTS: { [Place in Client.SlotName]: Record<string, unknown> } = {
@@ -344,7 +352,7 @@ const SLOT_CONTEXTS: { [Place in Client.SlotName]: Record<string, unknown> } = {
     fileMenu: { file: FILE, files: [FILE] },
     editorToolbar: { file: FILE },
     editorMenu: { file: FILE, files: [FILE] },
-    diffToolbar: { repository: SEED.project.folder },
+    diffToolbar: { repository: '.' },
     terminalToolbar: { node: REF },
     browserToolbar: { node: REF, url: 'https://ruimte.app' },
     viewAccessory: { target: { id: 'chat-1', kind: 'chat' }, composer: { top: 4, right: 20, width: 400 } }
@@ -412,6 +420,31 @@ export function clientContract(open: OpenClientWorld): void {
             const second = await world.render(Counts);
 
             await second.until(() => second.text() === 'computer 0project 1machine 0');
+        });
+
+        test('makes the next value from the last with a function, however often it is called before the next draw', async () => {
+            const world = await open({});
+            const { api, createElement: h } = world;
+
+            await api.storage.machine.set('count', 5);
+
+            const Counts = () => {
+                const scopes = (['computer', 'project', 'machine'] as const).map((scope) => [scope, ...api.useStorage('count', 0, scope)] as const);
+                const add = () => {
+                    for (const [, , set] of [...scopes, ...scopes]) {
+                        set((last) => last + 1);
+                    }
+                };
+
+                return h('button', { type: 'button', onClick: add }, scopes.map(([scope, count]) => `${scope} ${count}`).join(' '));
+            };
+            const screen = await world.render(Counts);
+
+            await screen.until(() => screen.text() === 'computer 0 project 0 machine 5');
+            await screen.click('computer 0 project 0 machine 5');
+            await screen.until(() => screen.text() === 'computer 2 project 2 machine 7');
+
+            expect(await api.storage.machine.get('count')).toStrictEqual({ ok: true, value: 7 });
         });
 
         test('tells a slot what is true at its place, and hands the same to run', async () => {
@@ -487,17 +520,63 @@ export function clientContract(open: OpenClientWorld): void {
             expect(heard).toEqual([['note-1']]);
         });
 
-        test('hears the window leave a project and go to one', async () => {
+        test('hears of the project that is open already, and the window leaving it and going to one', async () => {
             const world = await open({});
             const heard: string[] = [];
 
             world.api.onEvent('project.closed', ({ project }) => void heard.push(`left ${project.id}`));
             world.api.onEvent('project.opened', ({ project }) => void heard.push(`at ${project.id} ${project.name} ${project.folder}`));
 
+            // After the module that starts the listener, so a listener further down it is there too.
+            expect(heard).toEqual([]);
+
+            await act(async () => undefined);
             await world.goTo({ id: 'project-b', name: 'B', folder: '/work/b' });
             await world.goTo(null);
 
-            expect(heard).toEqual([`left ${SEED.project.id}`, 'at project-b B /work/b', 'left project-b']);
+            expect(heard).toEqual([
+                `at ${SEED.project.id} ${SEED.project.name} ${SEED.project.folder}`,
+                `left ${SEED.project.id}`,
+                'at project-b B /work/b',
+                'left project-b'
+            ]);
+        });
+
+        test('knows the project in front outside a component, and none on the start screen', async () => {
+            const { api, goTo } = await open({});
+
+            expect(api.currentProject()).toEqual(SEED.project);
+
+            await goTo({ id: 'project-b', name: 'B', folder: '/work/b' });
+
+            expect(api.currentProject()).toEqual({ id: 'project-b', name: 'B', folder: '/work/b' });
+
+            await goTo(null);
+
+            expect(api.currentProject()).toBeNull();
+        });
+
+        test('holds the calls of inProject to that project, and reaches no other once it is no longer in front', async () => {
+            const world = await open({ 'canvas.write': 'Writes', 'chats.read': 'Reads' });
+            const held = world.api.inProject(SEED.project);
+            const gone = { ok: false, error: { code: 'unavailable', message: 'That project is no longer in front' } } as const;
+
+            expect(await held.canvas.createNote('Hi')).toMatchObject({ ok: true });
+            expect(world.notes()).toHaveLength(1);
+            expect(await held.git.status()).toStrictEqual({
+                ok: false,
+                error: { code: 'permission-denied', message: `${NAME} did not ask for the permission git.read in its manifest` }
+            });
+
+            await world.goTo({ id: 'project-b', name: 'B', folder: '/work/b' });
+
+            expect(await held.canvas.createNote('Hi')).toStrictEqual(gone);
+            expect(await held.files.open('notes.md')).toStrictEqual(gone);
+            expect(await held.chats.list()).toStrictEqual(gone);
+
+            held.canvas.select([REF]);
+
+            expect(world.api.currentProject()?.id).toBe('project-b');
         });
 
         test('hands the chat a person opens under Needs you to what listens, until it stops', async () => {
@@ -543,6 +622,39 @@ export function clientContract(open: OpenClientWorld): void {
             await node.until(() => node.text() === 'count 1');
 
             expect(size.text()).toBe('200 by 100');
+        });
+
+        test('writes the data of a node over what its component drew, and over nothing written since', async () => {
+            type Count = { count: number };
+
+            const world = await open(ALL);
+            const { api, createElement: h } = world;
+            const drawn: ((next: Count | ((last: Count) => Count)) => boolean)[] = [];
+            const Counter = () => {
+                const [{ count }, set] = api.useNodeData<Count>();
+
+                drawn.push(set);
+
+                return h('p', null, `count ${count}`);
+            };
+
+            api.defineNode({ id: 'counter', title: 'Counter', initialData: { count: 1 }, component: async () => ({ default: Counter as () => null }) });
+
+            const made = api.unwrap(await api.canvas.createNode('counter'));
+            const node = await world.renderNode('counter', made.id);
+
+            await node.until(() => node.text() === 'count 1');
+
+            const before = drawn.at(-1)!;
+
+            await act(async () => void (await api.canvas.update(made, { data: { count: 5 } })));
+            await node.until(() => node.text() === 'count 5');
+
+            expect(before({ count: 2 })).toBe(false);
+            await act(async () => expect(before(({ count }) => ({ count: count + 1 }))).toBe(true));
+            await node.until(() => node.text() === 'count 6');
+            await act(async () => expect(drawn.at(-1)!({ count: 7 })).toBe(true));
+            await node.until(() => node.text() === 'count 7');
         });
 
         test('reads nothing of another kind: a chat with terminals.read, a terminal with chats.read', async () => {
@@ -807,6 +919,23 @@ export function clientContract(open: OpenClientWorld): void {
 
             expect(await server.breaks()).toStrictEqual({ ok: false, error: { code: 'failed', message: 'On purpose' } });
             expect(await server.toString()).toStrictEqual({ ok: false, error: { code: 'not-found', message: 'No method toString' } });
+        });
+
+        test('answers the code and the words an ExtensionError of server/ says, which unwrap keeps', async () => {
+            const world = await open(
+                {},
+                {
+                    server: {
+                        refuses: () => {
+                            throw new world.api.ExtensionError('conflict', 'It is taken');
+                        }
+                    }
+                }
+            );
+            const answer = await world.api.getServer<{ refuses(): Promise<void> }>().refuses();
+
+            expect(answer).toStrictEqual({ ok: false, error: { code: 'conflict', message: 'It is taken' } });
+            expect(() => world.api.unwrap(answer)).toThrow(expect.objectContaining({ name: 'ExtensionError', code: 'conflict', message: 'It is taken' }));
         });
 
         test('calls server/ outside a component with getServer, answering as useServer does', async () => {
@@ -1098,10 +1227,22 @@ export function clientContract(open: OpenClientWorld): void {
             }
         });
 
-        test('opens a file of the project, and none outside the project folder', async () => {
-            const { api } = await open({});
+        test('opens something of Output, and answers not-found for what is not in that of the project', async () => {
+            const { api, openedArtifacts } = await open({}, { artifacts: [{ id: 'report', title: 'Report' }] });
+
+            expect(await api.artifacts.open({ id: 'report' })).toStrictEqual({ ok: true, value: undefined });
+            expect(await api.artifacts.open({ id: 'report' }, { version: { id: 'report-1' } })).toStrictEqual({ ok: true, value: undefined });
+            expect(await api.artifacts.open({ id: 'gone' })).toMatchObject({ ok: false, error: { code: 'not-found' } });
+            expect([...new Set(openedArtifacts())]).toEqual(['report']);
+        });
+
+        test('opens a file of the project, at a place when it names one, and none outside the project folder', async () => {
+            const { api, openedAt } = await open({});
 
             expect(await api.files.open('notes.md')).toStrictEqual({ ok: true, value: undefined });
+            expect(await api.files.open('src/app.ts', { line: 12, column: 3 })).toStrictEqual({ ok: true, value: undefined });
+            expect(openedAt()).toEqual({ path: `${SEED.project.folder}/src/app.ts`, line: 12, column: 3 });
+            expect(() => api.files.open('src/app.ts', { line: 0 })).toThrow(TypeError);
 
             for (const path of ['/elsewhere/notes.md', '../notes.md']) {
                 expect(await api.files.open(path)).toStrictEqual({
@@ -1215,6 +1356,7 @@ export function clientContract(open: OpenClientWorld): void {
             expect(await api.storage.computer.get('count')).toStrictEqual({ ok: true, value: undefined });
             expect(await api.storage.computer.set('count', 2)).toStrictEqual({ ok: true, value: undefined });
             expect(await api.storage.computer.get('count')).toStrictEqual({ ok: true, value: 2 });
+            expect(await api.storage.computer.keys()).toStrictEqual({ ok: true, value: ['count'] });
 
             const Count = () => h('p', null, `count ${api.useStorage('count', 0, 'computer')[0]}`);
             const screen = await world.render(Count);
@@ -1249,6 +1391,10 @@ export function clientContract(open: OpenClientWorld): void {
             expect(await api.storage.project.set('count', 5)).toStrictEqual({ ok: true, value: undefined });
             expect(await api.storage.machine.get('count')).toStrictEqual({ ok: true, value: 2 });
             expect(await api.storage.project.get('count')).toStrictEqual({ ok: true, value: 5 });
+            expect(await api.storage.machine.set('other', 1)).toStrictEqual({ ok: true, value: undefined });
+            // Each scope its own keys, though the machine holds both.
+            expect(await api.storage.machine.keys()).toStrictEqual({ ok: true, value: ['count', 'other'] });
+            expect(await api.storage.project.keys()).toStrictEqual({ ok: true, value: ['count'] });
 
             const Counts = () => h('p', null, `machine ${api.useStorage('count', 0, 'machine')[0]} project ${api.useStorage('count', 0, 'project')[0]}`);
             const screen = await world.render(Counts);
@@ -1335,6 +1481,31 @@ export function clientContract(open: OpenClientWorld): void {
             ]);
             // A tab is no section of the navigation, which stays for the extensions Ruimte ships.
             expect(world.settingsSections()).toEqual([]);
+        });
+
+        test('keeps a field for this machine there, with a number and a time, and throws for a field that cannot hold its default', async () => {
+            const world = await open({});
+            const { api, createElement: h } = world;
+
+            api.defineExtensionSettings({
+                fields: [
+                    { key: 'at', type: 'time', label: 'At', default: '17:30', scope: 'machine' },
+                    { key: 'hours', type: 'number', label: 'Hours', default: 8, min: 1, max: 24, scope: 'machine' }
+                ]
+            });
+
+            const Chosen = () => h('p', null, `${api.useSetting<string>('at')} ${api.useSetting<number>('hours') + 1}`);
+            const screen = await world.render(Chosen);
+
+            await screen.until(() => screen.text() === '17:30 9');
+            await world.chooseMachineSetting('at', '09:00');
+            await world.chooseMachineSetting('hours', 4);
+            await screen.until(() => screen.text() === '09:00 5');
+
+            // What the extension stores itself is another matter than what a person chose.
+            expect(await api.storage.machine.keys()).toStrictEqual({ ok: true, value: [] });
+            expect(() => api.defineExtensionSettings({ fields: [{ key: 'at', type: 'time', label: 'At', default: '25:00' }] })).toThrow(TypeError);
+            expect(() => api.defineExtensionSettings({ fields: [{ key: 'n', type: 'number', label: 'N', default: 0, min: 1 }] })).toThrow(TypeError);
         });
 
         test("puts a section in a project's settings, also as an extension a person installed, whose field a surface reads for the project in front", async () => {
@@ -1480,8 +1651,8 @@ export function clientContract(open: OpenClientWorld): void {
             ];
             const decoration = world.api.defineEditorDecoration({
                 id: 'probe',
-                provide: (file) => {
-                    told.push(file);
+                provide: (file, { project }) => {
+                    told.push([file, project.id]);
 
                     return found as Client.EditorDecoration[];
                 }
@@ -1505,8 +1676,8 @@ export function clientContract(open: OpenClientWorld): void {
             await shows([{ line: 9, endLine: 10, kind: 'error' }]);
 
             expect(told).toEqual([
-                { path: `${SEED.project.folder}/src/app.ts`, name: 'app.ts', extension: 'ts' },
-                { path: `${SEED.project.folder}/src/app.ts`, name: 'app.ts', extension: 'ts' }
+                [FILE, SEED.project.id],
+                [FILE, SEED.project.id]
             ]);
 
             await editor.close();

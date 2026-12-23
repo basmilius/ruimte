@@ -28,6 +28,8 @@ export interface ExtensionHandlerDeps {
     notificationChannels: Pick<NotificationChannels, 'list' | 'set'>;
     /* A project as an extension is told of it; rejects for one this machine does not have. */
     projectOf(projectId: string): Promise<ExtensionProject>;
+    /* The project a client says is in front of it, or null for one that client does not have open here. */
+    projectHeldBy(clientId: string, projectId: string): Promise<ExtensionProject | null>;
     databaseQuery(projectId: string, connection: string, sql: string): Promise<{ columns: string[]; rows: ExtensionDatabaseValue[][]; hasMore: boolean }>;
 }
 
@@ -447,7 +449,11 @@ function registerExtensionCalls(dispatcher: Pick<Dispatcher, 'register'>, host: 
 
     dispatcher.register('extension.list', async () => ({ extensions: await host.list() }));
 
-    dispatcher.register('extension.call', async (payload) => ({ result: await host.call(payload.id, payload.method, payload.args) }));
+    dispatcher.register('extension.call', async ({ id, method, args, projectId, language }, client) => {
+        const caller = projectId === undefined ? null : await deps.projectHeldBy(client.id, projectId);
+
+        return { result: await host.call(id, method, args, caller, language) };
+    });
 
     const run = async <Value>(id: string, projectId: string, call: ExtensionProjectCall, args: unknown[]): Promise<Value> =>
         (await host.calls.callFor(id, { projectId, call, args })) as Value;
@@ -466,6 +472,7 @@ function registerExtensionCalls(dispatcher: Pick<Dispatcher, 'register'>, host: 
 
         return {};
     });
+    dispatcher.register('extension.storageKeys', async ({ id }) => ({ keys: await host.storageKeys(id) }));
 }
 
 function registerExtensionAdmin(dispatcher: Dispatcher, host: ExtensionHost): void {

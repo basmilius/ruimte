@@ -1,6 +1,7 @@
 import { existsSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
+    callerProject,
     defineAgentProvider,
     defineAgentTool,
     defineLaunchSource,
@@ -14,6 +15,7 @@ import {
     defineTerminalProfile,
     defineUiSource,
     emit,
+    ExtensionError,
     inProject,
     languageServers,
     log,
@@ -24,10 +26,12 @@ import {
     schedule,
     secrets,
     serverEvents,
+    settings,
     storage,
     unwrap,
-    type ExtensionError,
+    type ExtensionErrorCode,
     type ServerEvents,
+    type SettingValue,
     type Text
 } from '@ruimte/extension/server';
 import { carried, uncarried } from './carry';
@@ -44,8 +48,13 @@ unwrap(await storage.machine.set('loads', loads));
 
 const stopHearing = onEvent('chat.event', ({ chat, seq, change, item }) => hear(`${chat.id} ${seq} ${change} ${item}`));
 
-// In the folder that outlives the process, since the machine answers nothing it asks by now.
-onDispose(() => writeFileSync(join(machine.dataFolder, 'disposed'), 'yes'));
+onDispose(async () => {
+    writeFileSync(join(machine.dataFolder, 'disposed'), 'yes');
+    // The last write of a process lands, and a call that is none of storage is too late.
+    const late = await inProject({ id: 'project-a' }).agents.run('Hi');
+
+    await storage.machine.set('goodbye', late.ok ? 'answered' : late.error.code);
+});
 
 defineAgentTool<{ text: string }>({
     id: 'echo',
@@ -56,6 +65,8 @@ defineAgentTool<{ text: string }>({
 
 // What `follows` had it follow, in the order it came.
 const followed: { name: string; payload: object }[] = [];
+const followedKeys: string[] = [];
+const stopKeys: (() => void)[] = [];
 
 const api = defineServer({
     async heard() {
@@ -87,6 +98,53 @@ const api = defineServer({
     },
     async forget(key: string) {
         unwrap(await storage.machine.delete(key));
+    },
+    async keys() {
+        return unwrap(await storage.machine.keys());
+    },
+    /* The error a key gets that is none an extension may name. */
+    async keepsUnder(key: string) {
+        return storage.machine.set(key, 1).then(
+            (kept) => (kept.ok ? null : kept.error.code),
+            (e: Error) => `${e.name}: ${e.message}`
+        );
+    },
+    // Made here, since it would cross the pipe as JSON first.
+    async keepsPastTheBound(key: string, length: number) {
+        return storage.machine.set(key, 'x'.repeat(length));
+    },
+    /* Follows a key of its storage, a field of its settings or one of a project's, and says what it heard with `followedKeys`. */
+    async followsKey(of: 'storage' | 'settings' | 'projectSettings', key: string, projectId: string) {
+        const store = { storage: storage.machine, settings, projectSettings: inProject({ id: projectId }).projectSettings }[of];
+
+        stopKeys.push(store.watch(key, () => void followedKeys.push(`${of} ${key}`)));
+    },
+    async followedKeys() {
+        return followedKeys;
+    },
+    async followsNoKey() {
+        stopKeys.splice(0).forEach((stop) => stop());
+    },
+    async setting(key: string) {
+        return unwrap(await settings.get<SettingValue>(key)) ?? null;
+    },
+    /* Which project called, as the call begins and after it waited for something of its own. */
+    async whoCalls() {
+        const first = callerProject();
+
+        await storage.machine.get('loads');
+
+        return [first, callerProject()];
+    },
+    async refuses(code: ExtensionErrorCode) {
+        throw new ExtensionError(code, { t: 'notice', values: { count: 3 } });
+    },
+    async breaks() {
+        throw new Error('It broke');
+    },
+    /* A refusal of Ruimte that `unwrap` throws on, out of the method. */
+    async passesOn(projectId: string) {
+        return unwrap(await inProject({ id: projectId }).agents.run('Hi')).text;
     },
     // What an extension prints is its own, also a line that reads as JSON.
     async prints() {
@@ -413,7 +471,10 @@ try {
     channelRefused = (e as Error).message;
 }
 
-defineNodeContext<{ count: number }>('probe', ({ data }) => [{ text: `The probe counts ${data.count}` }]);
+defineNodeContext<{ count: number }>('probe', ({ id, title, data, view }, { project }) => [
+    { text: `The probe counts ${data.count}` },
+    { text: `${title} is ${id} in ${view.id} of ${project.id}` }
+]);
 
 // What it heard of the machine, in the shape it was handed. The second listener follows another project only.
 const heardOfMachine: object[] = [];
@@ -484,8 +545,11 @@ const providerApi = defineServer({
 
         return answer.ok ? { ok: true, keys: Object.keys(answer), value: String(answer.value) } : answer;
     },
-    async notifies(projectId: string, title: Text, opens: string) {
-        return inProject({ id: projectId }).notifications.send({ title, body: 'Look at it', opens: { id: opens } });
+    /* `opens` is a view or a node by its id, a panel of the extension, or nothing. */
+    async notifies(projectId: string, title: Text, opens?: string | { panel: string }) {
+        const place = typeof opens === 'string' ? { opens: { id: opens } } : opens === undefined ? {} : { opens };
+
+        return inProject({ id: projectId }).notifications.send({ title, body: 'Look at it', ...place });
     },
     async clears(projectId: string, source: string) {
         return inProject({ id: projectId }).problems.clear(source);

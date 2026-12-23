@@ -237,11 +237,9 @@ export const EXTENSION_CALLS_WITHOUT_PERMISSION: readonly string[] = [
     'host.pick',
     'host.openUrl',
     'host.copy',
-    // The person picks the place or the file, and the clipboard is theirs to paste from.
-    'host.saveFile',
-    'host.pickFile',
-    // What it draws is its own, and the PDF goes nowhere until the extension hands it on.
+    // They show the person something of the project and tell the extension nothing of what is in it.
     'files.open',
+    'artifacts.open',
     'views.open',
     'views.focus',
     'canvas.select',
@@ -249,24 +247,19 @@ export const EXTENSION_CALLS_WITHOUT_PERMISSION: readonly string[] = [
     ...Object.entries(EXTENSION_PROJECT_CALLS).flatMap(([call, permission]) => (permission === null ? [call] : [])),
     // It only names the project the calls after it go to, each held to its own permission.
     'inProject',
+    // What `useProject` tells, and what the machine tells `server/` of whoever called it.
+    'currentProject',
+    'callerProject',
     // It only hears of chats the extension started hidden, which took `agents.start`.
     'agents.onShow',
-    'storage.computer.get',
-    'storage.computer.set',
-    'storage.computer.delete',
-    'storage.computer.watch',
-    'storage.machine.get',
-    'storage.machine.set',
-    'storage.machine.delete',
-    'storage.machine.watch',
-    'storage.project.get',
-    'storage.project.set',
-    'storage.project.delete',
-    'storage.project.watch',
+    ...['computer', 'machine', 'project'].flatMap((scope) => ['get', 'set', 'delete', 'keys', 'watch'].map((call) => `storage.${scope}.${call}`)),
     'secrets.get',
     'secrets.set',
     'secrets.delete',
+    'settings.get',
+    'settings.watch',
     'projectSettings.get',
+    'projectSettings.watch',
     'log.info',
     'log.error'
 ];
@@ -292,6 +285,19 @@ export function extensionCallPermission(call: string): string | null {
     return null;
 }
 
+/* The `ExtensionError` of `@ruimte/extension/client` and `/server`, one class on both sides so each host knows what was thrown. */
+export class ExtensionError<Code extends string = string> extends Error {
+    override readonly name = 'ExtensionError';
+    readonly code: Code;
+    readonly text: ExtensionText;
+
+    constructor(code: Code, text: ExtensionText) {
+        super(typeof text === 'string' ? text : text.t);
+        this.code = code;
+        this.text = text;
+    }
+}
+
 /* The `unwrap` of `@ruimte/extension/client` and `/server`: the value of a Result, or its error thrown with the code on it. */
 export function unwrapExtensionResult<Value, Code extends string>(
     result: { ok: true; value: Value } | { ok: false; error: { code: Code; message: string } }
@@ -300,7 +306,7 @@ export function unwrapExtensionResult<Value, Code extends string>(
         return result.value;
     }
 
-    throw Object.assign(new Error(result.error.message), { code: result.error.code });
+    throw new ExtensionError(result.error.code, result.error.message);
 }
 
 /* A `Uint8Array` of another realm, such as a frame's, counts too, where `instanceof` would say no. */
@@ -482,6 +488,19 @@ export function saveFileProblem(file: unknown, isOwnToast: (toast: unknown) => b
     }
 
     return null;
+}
+
+/* Why the place `files.open` goes to is of the wrong shape, or null when it is right: a line, and a column when it names one, from 1. */
+export function openAtProblem(at: unknown): string | null {
+    if (at === undefined) {
+        return null;
+    }
+
+    const { line, column = 1 } = (typeof at === 'object' && at !== null ? at : {}) as { line?: unknown; column?: unknown };
+
+    return [line, column].every((value) => Number.isInteger(value) && (value as number) >= 1)
+        ? null
+        : 'files.open: at takes a line and a column as whole numbers from 1, such as { line: 12 }';
 }
 
 /* Why what `host.pickFile` is handed is of the wrong shape, or null when it is right: at most 16 extensions, each without a dot. */
@@ -1024,6 +1043,37 @@ interface FieldText<Text> {
     label: Text;
     description?: Text;
     options?: readonly { value: string; label: Text }[];
+}
+
+/* A time of day as a field of a setting keeps one, in 24 hours whatever the clock of the person shows. */
+const TIME_OF_DAY = /^([01]\d|2[0-3]):[0-5]\d$/;
+
+export function isTimeOfDay(value: unknown): value is string {
+    return typeof value === 'string' && TIME_OF_DAY.test(value);
+}
+
+/* Why the fields an extension gives a settings page do not hold together, or null: Ruimte would draw one it cannot keep a value of. */
+export function settingFieldsProblem(fields: readonly { key: string; type: string; default: unknown; min?: number; max?: number }[]): string | null {
+    for (const field of fields) {
+        const { min = Number.NEGATIVE_INFINITY, max = Number.POSITIVE_INFINITY } = field;
+        const holds: Readonly<Record<string, boolean>> = {
+            boolean: typeof field.default === 'boolean',
+            text: typeof field.default === 'string',
+            select: typeof field.default === 'string',
+            number: typeof field.default === 'number' && field.default >= min && field.default <= max,
+            time: isTimeOfDay(field.default)
+        };
+
+        if (!Object.hasOwn(holds, field.type)) {
+            return `the field ${field.key} is of no type a page draws; it is boolean, text, select, number or time`;
+        }
+
+        if (holds[field.type] !== true) {
+            return `the default of the field ${field.key} is no ${field.type}${field.type === 'time' ? ' such as 17:30' : ' it takes'}`;
+        }
+    }
+
+    return null;
 }
 
 interface GroupText<Text, Field> {

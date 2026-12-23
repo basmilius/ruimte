@@ -4,7 +4,7 @@ import { ErrorBoundary, Icon, Tooltip } from '@adecore/ui';
 import { formatNumber } from '@adecore/ui/format';
 import { CircleX, GitBranch, TriangleAlert } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import { fileInfoOf } from '@/extensions/file-info';
+import { useFileInfo } from '@/extensions/file-info';
 import { SlotRow } from '@/extensions/SlotSurfaces';
 import { encodingLabelOf, languageNameOf, symbolBadgeOf } from '@/files/status-bar-model';
 import { useEditorCaret } from '@/files/use-editor-caret';
@@ -35,6 +35,7 @@ export function EditorStatusBar({ editor, language, path, languageId, indentatio
     const caret = useEditorCaret(editor);
     const counts = useProblemCounts(language);
     const branch = useFileBranch(path);
+    const file = useFileInfo(path);
     const symbol = scope.at(-1);
     const languageName = languageNameOf(languageId);
 
@@ -43,7 +44,7 @@ export function EditorStatusBar({ editor, language, path, languageId, indentatio
             className="relative flex h-[26px] shrink-0 items-center gap-1.5 border-t border-border bg-surface px-2 text-xs whitespace-nowrap text-text-muted select-none"
             data-editor-status-bar
         >
-            <SlotRow place="editorStatusBar" context={{ file: fileInfoOf(path) }} />
+            <SlotRow place="editorStatusBar" context={{ file }} />
             {branch !== null && (
                 <Tooltip label={t('statusBar.branch')}>
                     <span className={ITEM}>

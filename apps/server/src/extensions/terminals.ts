@@ -1,5 +1,5 @@
 import { CodedError } from '@adecore/agents';
-import { DEFAULT_TITLES, isCanvasView, type ProjectContent, type ProjectNode, type ProjectView } from '@ruimte/contracts';
+import { DEFAULT_TITLES, isCanvasView, withoutNode, type ProjectContent, type ProjectNode, type ProjectView } from '@ruimte/contracts';
 import { z } from 'zod';
 import type { ProjectHost } from '../agent-calls/host.ts';
 import { checkCwd } from '../agent-calls/project-paths.ts';
@@ -64,6 +64,8 @@ export class ExtensionTerminals {
 /* A terminal to make, as a client or `server/` asked for it. */
 export interface ExtensionTerminalOpen {
     projectId: string;
+    // What its shell runs, and the terminal ends with it.
+    command?: string | undefined;
     profile?: string | undefined;
     // A person chose the profile from a menu, so no extension opened the terminal.
     picked?: boolean | undefined;
@@ -83,6 +85,18 @@ export interface ExtensionTerminalPort {
     read(nodeId: string): Promise<string>;
     /* Ends the shell of a terminal, false when none ran, or refuses as `write` does. */
     stop(extensionId: string, nodeId: string): Promise<boolean>;
+    /* Ends it as `stop` does and takes it out of the project. */
+    close(extensionId: string, projectId: string, nodeId: string, check: () => void): Promise<void>;
+}
+
+/* A project without one of its terminals, whether that stood on a canvas or as a view of its own. */
+export function withoutTerminal(content: ProjectContent, nodeId: string): ProjectContent {
+    return {
+        ...content,
+        views: content.views
+            .filter((view) => view.id !== nodeId)
+            .map((view) => (isCanvasView(view) && view.nodes.some((node) => node.id === nodeId) ? withoutNode(view, nodeId) : view))
+    };
 }
 
 interface TerminalOpenerDeps {
@@ -92,7 +106,7 @@ interface TerminalOpenerDeps {
     worktreePaths(folder: string): Promise<string[]>;
     nodeSize(kind: 'terminal'): { w: number; h: number };
     /* Starts the session of the node just written, so a write right after the open reaches it. */
-    start(nodeId: string, cwd: string): Promise<void>;
+    start(nodeId: string, cwd: string, command: string | undefined): Promise<void>;
 }
 
 function withView(content: ProjectContent, view: ProjectView): ProjectContent {
@@ -188,7 +202,7 @@ export function extensionTerminalOpener(deps: TerminalOpenerDeps) {
         });
 
         try {
-            await deps.start(made.nodeId, cwd ?? folder);
+            await deps.start(made.nodeId, cwd ?? folder, open.command);
         } catch (e) {
             throw new ExtensionRefusal('failed', `The terminal ${made.nodeId} is there, but it did not start: ${e instanceof Error ? e.message : String(e)}`);
         }

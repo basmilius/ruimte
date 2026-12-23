@@ -29,13 +29,13 @@ export const terminalsCalls: ProjectCallHandlers<'terminals'> = {
         return context.machine.terminals().read(terminal.id);
     },
     'terminals.open': async ({ machine, extension, projectId, grant }, options = {}) => {
-        const { profile, title, cwd, near } = options;
+        const { command, profile, title, cwd, near } = options;
 
         if (profile !== undefined) {
             assertProfile(extension, grant, profile);
         }
 
-        const { nodeId } = await machine.terminals().open(extension, { projectId, profile, title, cwd, beside: near?.[0]?.id }, grant.check);
+        const { nodeId } = await machine.terminals().open(extension, { projectId, command, profile, title, cwd, beside: near?.[0]?.id }, grant.check);
 
         return { id: nodeId };
     },
@@ -49,5 +49,10 @@ export const terminalsCalls: ProjectCallHandlers<'terminals'> = {
         assertNotElsewhere(context, terminal.id);
 
         return context.machine.terminals().stop(context.extension, terminal.id);
+    },
+    'terminals.close': async (context, terminal) => {
+        assertInProject(context, 'terminal', terminal.id);
+
+        await context.machine.terminals().close(context.extension, context.projectId, terminal.id, context.grant.check);
     }
 };

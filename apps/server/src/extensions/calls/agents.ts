@@ -10,6 +10,11 @@ function promptOf(prompt: string, { context = [], provider }: RunOptions = {}): 
 }
 
 export const agentsCalls: ProjectCallHandlers<'agents'> = {
+    'agents.list': (context) => {
+        folderOf(context);
+
+        return context.machine.agents().list(context.projectId);
+    },
     'agents.run': (context, prompt, options) => context.machine.chats().run(folderOf(context), promptOf(prompt, options), context.signal),
     // The pieces go to the process as they come, and the answer is only that the run ended.
     'agents.stream': async (context, prompt, options, run) => {

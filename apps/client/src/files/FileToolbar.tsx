@@ -4,7 +4,7 @@ import { useContext, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import { useFileSelection } from '@/extensions/editor-selection';
-import { fileInfoOf } from '@/extensions/file-info';
+import { useFileInfo } from '@/extensions/file-info';
 import { SlotRow } from '@/extensions/SlotSurfaces';
 import { FileMenuRowsContext, useFileActions, type FileActions } from '@/files/file-actions';
 import { FileActionItems } from '@/files/FileActionItems';
@@ -135,8 +135,9 @@ function EditorSlot() {
 
 function EditorSlotRow({ path }: { path: string }) {
     const selection = useFileSelection(path);
+    const file = useFileInfo(path);
 
-    return <SlotRow place="editorToolbar" context={{ file: fileInfoOf(path), selection }} />;
+    return <SlotRow place="editorToolbar" context={{ file, selection }} />;
 }
 
 function FileMenuRows({ actions }: { actions: FileActions }) {

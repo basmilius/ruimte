@@ -48,7 +48,7 @@ export class SubagentUnreadable extends ContextRefusal {
 
 interface ContextReaders {
     /* What an extension's own node says. Required, so no store is made that reads every extension node as empty. */
-    extensionNode(extension: string, type: string, data: unknown): Promise<string | null>;
+    extensionNode(extension: string, nodeId: string): Promise<string | null>;
     /* What the agent under this id may read, derived from the project documents the daemon knows. */
     sources(targetId: string): ContextSource[];
     /* The views, nodes and chats a person pointed at in a message of this chat. Readable like a line, but
@@ -184,7 +184,7 @@ export class ContextStore {
                 if (!source.extension) {
                     return null;
                 }
-                return asReading(lastLines((await this.readers.extensionNode(source.extension.id, source.extension.type, source.extension.data)) ?? '', tail));
+                return asReading(lastLines((await this.readers.extensionNode(source.extension.id, source.id)) ?? '', tail));
             }
             case 'routine': {
                 const text = source.routine ? ((await this.readers.routineReport?.(targetId, source.routine, projectId).catch(() => null)) ?? null) : null;

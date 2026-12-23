@@ -193,6 +193,7 @@ public enum WireRequest: String, CaseIterable, Sendable {
     case `extensionRemove` = "extension.remove"
     case `extensionSetEnabled` = "extension.setEnabled"
     case `extensionStorageGet` = "extension.storageGet"
+    case `extensionStorageKeys` = "extension.storageKeys"
     case `extensionStorageSet` = "extension.storageSet"
     case `extensionTerminalOpen` = "extension.terminalOpen"
     case `extensionTerminalProfiles` = "extension.terminalProfiles"

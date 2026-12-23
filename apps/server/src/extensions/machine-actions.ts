@@ -335,7 +335,12 @@ const MACHINE_ACTIONS: { [Name in Exclude<ExtensionActionName, 'artifact.publish
     'worktree.list': entry('worktree.list', {
         input: () => ({}),
         output: ({ worktrees }) => ({
-            worktrees: worktrees.map(({ repo, nodes, ...worktree }) => ({ ...worktree, repository: repo ?? null, nodes: nodes.map((id) => ({ id })) }))
+            worktrees: worktrees.map(({ repo, nodes, path, ...worktree }) => ({
+                ...worktree,
+                absolutePath: path,
+                repository: repo ?? null,
+                nodes: nodes.map((id) => ({ id }))
+            }))
         })
     }),
     'worktree.diff': entry('worktree.diff', {

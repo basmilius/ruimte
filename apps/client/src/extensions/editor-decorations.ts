@@ -5,6 +5,7 @@ import { decorationsWithin, type EditorDecorationKind, type EditorDecorationMark
 import { useEffect } from 'react';
 import { fileInfoOf } from '@/extensions/file-info';
 import { useContributions, type EditorDecorationContribution } from '@/state/extension-registry';
+import { useProject } from '@/state/project';
 
 /* The color each kind of mark is drawn in, as a token of the theme, so a mark follows light and dark. */
 export const DECORATION_COLORS: Readonly<Record<EditorDecorationKind, string>> = {
@@ -45,7 +46,7 @@ function follow(editor: Editor, path: string, source: EditorDecorationContributi
     const ask = (): void => {
         const turn = ++asked;
 
-        source.provide(fileInfoOf(path)).then(
+        source.provide(fileInfoOf(path, useProject.getState().current?.folder ?? null)).then(
             // The editor would pile the marks past the end on the last line, where they say something untrue.
             (marks) => draw(turn, marks.length === 0 ? marks : decorationsWithin(marks, editor.getText())),
             (e: unknown) => {

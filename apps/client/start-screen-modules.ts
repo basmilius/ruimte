@@ -25,7 +25,6 @@ export const START_SCREEN_MODULES: readonly string[] = [
     'attention/sounds.ts',
     'attention/system-notification.ts',
     'attention/wait-ask.ts',
-    'base64.ts',
     'browser/page-hold.ts',
     'browser/page-snapshots.ts',
     'canvas-model/accents.ts',

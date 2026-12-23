@@ -7,6 +7,6 @@ export const worktreesCalls: ProjectCallHandlers<'worktrees'> = {
             .git()
             .createWorktree({ projectId: context.projectId, folder: folderOf(context) }, options?.repository ?? '.', branch, options?.base);
 
-        return { branch: worktree.branch, path: worktree.path, created };
+        return { branch: worktree.branch, absolutePath: worktree.path, created };
     }
 };

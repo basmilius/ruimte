@@ -11,13 +11,14 @@ import type * as PublicServer from '../../../../packages/extension/server';
 import {
     callHandler,
     createServerApi,
-    MissingHandler,
     ownValue,
     parseKeyValues,
+    thrownFailure,
     type KeyValues,
     type LaunchSourceMethod,
     type MachineSourceAsk,
-    type ReferenceAsk
+    type ReferenceAsk,
+    type StoredValues
 } from './server-api.ts';
 import { cancelledAsk } from './server-project.ts';
 
@@ -157,7 +158,7 @@ function secretValues(): KeyValues {
 }
 
 /* `storage.json` is the daemon's, which a client's `useStorage` writes too, so every change waits in its one queue there. */
-function storageValues(): KeyValues {
+function storageValues(): StoredValues {
     const done = async (method: string, args: unknown[]): Promise<Result<void>> => {
         const answer = await ask(method, args);
 
@@ -172,7 +173,8 @@ function storageValues(): KeyValues {
             return answer.ok ? { ok: true, value: (answer.value as { value?: unknown }).value } : answer;
         },
         set: (key, value) => done('storage.set', [key, value]),
-        delete: (key) => done('storage.delete', [key])
+        delete: (key) => done('storage.delete', [key]),
+        keys: async () => (await ask('storage.keys', [])) as Result<string[]>
     };
 }
 
@@ -208,7 +210,10 @@ async function answer(id: number, run: () => unknown): Promise<void> {
     try {
         send({ type: 'result', id, result: (await run()) ?? null });
     } catch (e) {
-        send({ type: 'result', id, error: e instanceof Error ? e.message : String(e), ...(e instanceof MissingHandler ? { code: 'not-found' } : {}) });
+        const { code, text } = thrownFailure(e);
+
+        // The machine finds the words of it, in the language of whoever asked.
+        send({ type: 'result', id, error: text, code });
     }
 }
 
@@ -217,10 +222,13 @@ interface Incoming {
     id: number;
     method: string;
     args: unknown[];
+    // The project a call came from, as the machine knows it.
+    caller: PublicServer.ProjectInfo | null;
     name: string;
     payload: unknown;
-    node: string;
-    data: unknown;
+    key: string;
+    node: PublicServer.ExtensionNode;
+    project: PublicServer.ProjectInfo;
     context: PublicServer.AgentToolContext;
     profile: string;
     source: string;
@@ -251,7 +259,7 @@ function handle(message: Incoming): void {
             waiting?.resolve({ ok: false, error: { code, message: error } });
         }
     } else if (message.type === 'call') {
-        void answer(message.id, async () => callHandler(await loaded, message.method, message.args));
+        void answer(message.id, async () => callHandler(await loaded, message.method, message.args, message.caller));
     } else if (message.type === 'event') {
         core.deliver(message.name, message.payload);
     } else if (message.type === 'tool') {
@@ -313,11 +321,13 @@ function handle(message: Incoming): void {
         core.fileChanged(message.watch, message.paths ?? null);
     } else if (message.type === 'agentPiece') {
         core.agentPiece(message.run, message.text);
+    } else if (message.type === 'storageChanged') {
+        core.storageChanged(message.key);
     } else if (message.type === 'nodeContext') {
         void answer(message.id, async () => {
             await loaded;
 
-            return core.readNodeContext(message.node, message.data);
+            return core.readNodeContext(message.node, message.project);
         });
     }
 }

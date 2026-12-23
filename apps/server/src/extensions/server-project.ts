@@ -7,10 +7,9 @@ import {
     extensionProjectCalls,
     extensionValueFromJson
 } from '@ruimte/contracts/extension-project-calls';
-import { projectSettingKey } from '@ruimte/contracts/extension-providers';
+import { projectSettingKey } from '@ruimte/contracts/extension-storage';
 import type * as PublicServer from '../../../../packages/extension/server';
 import { missingPermission } from './policy.ts';
-import type { KeyValues } from './server-api.ts';
 
 type Result<Value> = PublicServer.Result<Value>;
 
@@ -19,7 +18,8 @@ interface InProjectOptions {
     id: string;
     permissions: ReadonlySet<string>;
     ask(method: string, args: unknown[], signal?: AbortSignal): Promise<Result<unknown>>;
-    storage: Pick<KeyValues, 'get'>;
+    /* The settings kept under the keys `keyOf` makes of theirs, in what this extension stores. */
+    chosen(keyOf: (key: string) => string): PublicServer.ChosenSettings;
 }
 
 /* What `files.watch` asked for, by the number the machine names it under. */
@@ -198,7 +198,7 @@ export function createInProject(options: InProjectOptions): InProject {
                     stream: (prompt: string, given?: PublicServer.AgentRunOptions) => streamAgent(projectId, prompt, given)
                 },
                 // The client's section writes the key into what this extension stores, so the read needs no ask of its own.
-                projectSettings: { get: (key: string) => options.storage.get(projectSettingKey(projectId, key)) }
+                projectSettings: options.chosen((key) => projectSettingKey(projectId, key))
                 // Built from the list that `ProjectApi` types, so its keys are those of the type.
             } as unknown as PublicServer.ServerProjectApi;
         },

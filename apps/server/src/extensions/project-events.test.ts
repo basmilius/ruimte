@@ -8,13 +8,21 @@ import { ExtensionRefusal } from './refusal.ts';
 /* The events of a machine with two projects open, what `server/` was told of them and what the client `phone` was sent. */
 function eventsOf({ follows = [], refused = [] }: { follows?: ExtensionProjectEvent[]; refused?: string[] } = {}) {
     const told: { name: string; payload: unknown }[] = [];
+    // Those handed to one extension alone.
+    const only: { name: string; extension: string }[] = [];
     const sent: unknown[] = [];
     const watched: string[] = [];
     let git: SessionSink = () => undefined;
     const events = new ExtensionProjectEvents({
         host: {
             follows: (name) => (follows as string[]).includes(name),
-            forwardEvent: (name, payload) => void told.push({ name, payload }),
+            forwardEvent: (name, payload, extension) => {
+                told.push({ name, payload });
+
+                if (extension !== undefined) {
+                    only.push({ name, extension });
+                }
+            },
             calls: {
                 requirePermission: async (_id: string, permission: string) => {
                     if (refused.includes(permission)) {
@@ -43,7 +51,7 @@ function eventsOf({ follows = [], refused = [] }: { follows?: ExtensionProjectEv
 
     events.subscribe('phone', (event) => void sent.push(event.payload));
 
-    return { events, told, sent, refused, watched, git: (event: SessionEvent) => git(event) };
+    return { events, told, only, sent, refused, watched, git: (event: SessionEvent) => git(event) };
 }
 
 function chat(event: object, seq?: number): SessionEvent {
@@ -85,10 +93,35 @@ describe('what an extension hears of a project', () => {
         events.chatEvent(chat(info('idle', null)));
 
         expect(told).toEqual([
-            { name: 'agent.status', payload: { project: PROJECT, node: { id: 'chat-1' }, status: 'running' } },
-            { name: 'agent.status', payload: { project: PROJECT, node: { id: 'chat-1' }, status: 'idle' } },
+            { name: 'agent.status', payload: { project: PROJECT, node: { id: 'chat-1' }, status: 'running', activity: 'turn' } },
+            { name: 'agent.status', payload: { project: PROJECT, node: { id: 'chat-1' }, status: 'idle', activity: null } },
             { name: 'chat.turnFinished', payload: { project: PROJECT, chat: { id: 'chat-1' }, turn: { id: 'turn-1' }, end: 'stopped' } }
         ]);
+    });
+
+    test('is an agent that stopped as the last of a chat that closed, once, and nothing of one that was never heard of', () => {
+        const { events, told } = eventsOf();
+
+        // One read back from disk, which works on nothing.
+        events.chatEvent(chat(info('exited', null)));
+        events.forget('chat-1');
+
+        expect(told).toEqual([]);
+
+        events.chatEvent(chat(info('running', 'turn-1')));
+        events.forget('chat-1');
+        events.forget('chat-1');
+
+        expect(told.at(-1)).toEqual({ name: 'agent.status', payload: { project: PROJECT, node: { id: 'chat-1' }, status: 'stopped', activity: null } });
+        expect(told).toHaveLength(2);
+    });
+
+    test('is the end of a terminal only to the extension that opened it', () => {
+        const { events, only } = eventsOf();
+
+        events.terminalExited({ extension: 'acme.tests', projectId: 'p1', nodeId: 'terminal-1', exitCode: 1 });
+
+        expect(only).toEqual([{ name: 'terminal.exited', extension: 'acme.tests' }]);
     });
 
     test('is how a turn ended, as its own item says it before the chat goes idle', () => {

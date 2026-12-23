@@ -3,6 +3,14 @@ import type { LucideIcon } from 'lucide-react';
 import type { ComponentType } from 'react';
 import { create } from 'zustand';
 
+/* A file as something of an extension is told of it: `path` relative to the project folder, null outside it. */
+interface FileInfo {
+    path: string | null;
+    absolutePath: string;
+    name: string;
+    extension: string;
+}
+
 export type PanelGroup = 'project' | 'connected' | 'made' | 'extensions';
 
 export interface PanelContribution {
@@ -138,7 +146,7 @@ interface DiffViewerContribution {
     id: string;
     title: string;
     extensions: readonly string[];
-    component: ComponentType<{ file: { path: string; name: string; extension: string }; diff: string }>;
+    component: ComponentType<{ file: FileInfo; diff: string }>;
 }
 
 interface VoiceActionContribution {
@@ -166,7 +174,7 @@ interface FileViewerContribution {
     extensions: readonly string[];
     /* The text the viewer gets of a file, or null for one it may not read or that is no text. */
     readText: (path: string) => Promise<string | null>;
-    component: ComponentType<{ file: { path: string; name: string; extension: string; text: string | null } }>;
+    component: ComponentType<{ file: FileInfo & { text: string | null } }>;
 }
 
 interface ExtensionSettingsContribution {
@@ -177,12 +185,19 @@ interface ExtensionSettingsContribution {
 
 export interface SettingField {
     key: string;
-    type: 'boolean' | 'text' | 'select';
+    type: 'boolean' | 'text' | 'select' | 'number' | 'time';
     label: string;
     description?: string;
-    default: boolean | string;
+    default: SettingValue;
     options?: readonly { value: string; label: string }[];
+    min?: number;
+    max?: number;
+    step?: number;
+    // Where a field of the extension's own settings is kept: on this computer, unless it names the machine.
+    scope?: 'computer' | 'machine';
 }
+
+export type SettingValue = boolean | string | number;
 
 export interface SettingGroup {
     title?: string;
@@ -245,7 +260,7 @@ export interface LanguageContribution {
 export interface EditorDecorationContribution {
     // `<extension id>/<decoration>`.
     id: string;
-    provide(file: { path: string; name: string; extension: string }): Promise<readonly EditorDecorationMark[]>;
+    provide(file: FileInfo): Promise<readonly EditorDecorationMark[]>;
     /* Calls back when the extension said its marks changed, until the function it answers is called. */
     onRefresh(listener: () => void): () => void;
     onFailure(text: string): void;

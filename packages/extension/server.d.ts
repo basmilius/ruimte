@@ -1,12 +1,21 @@
-import type { AgentRunOptions, Json, NodeRef, ProjectAgents, ProjectApi, ProjectEvents, ProjectRef, Result, Text, ViewRef } from './project';
+import type {
+    AgentRunOptions,
+    ExtensionNode,
+    Json,
+    KeyStore,
+    NodeRef,
+    ProjectAgents,
+    ProjectApi,
+    ProjectEvents,
+    ProjectInfo,
+    ProjectRef,
+    Result,
+    SettingValue,
+    Text,
+    ViewRef
+} from './project';
 
 export * from './project';
-
-/** A project of this machine. It always has a folder, since only a project with one reaches `server/`. */
-export interface ProjectInfo extends ProjectRef {
-    name: string;
-    folder: string;
-}
 
 export interface ServerProjectAgents extends ProjectAgents {
     /**
@@ -16,14 +25,20 @@ export interface ServerProjectAgents extends ProjectAgents {
     stream(prompt: string, options?: AgentRunOptions): AsyncIterable<Result<{ text: string }>>;
 }
 
+/** A panel of this extension, by the id it gave `definePanel` in `client/`. */
+export interface PanelRef {
+    panel: string;
+}
+
 export interface ProjectNotifications {
     /**
      * Needs `notifications.send`. A system notification in every client of this machine, as `Title of the extension: title`
-     * with `body` under it. A click goes to `opens`, a view of the project or a node on one of its canvases. At most 10 an hour
-     * per extension, past which it answers `limit`; a person's quiet hours and notification settings hold for it, and no
-     * phone gets one.
+     * with `body` under it, at most 100 and 300 characters. A click brings the project in front and goes to `opens`: a view of it, a node
+     * on one of its canvases, or a panel of this extension by the id it gave `definePanel`. Without `opens` it only brings the project
+     * in front. At most 10 an hour per extension, past which it answers `limit`; a person's quiet hours and notification settings
+     * hold for it, and no phone gets one.
      */
-    send(notification: { title: Text; body: Text; opens: ViewRef | NodeRef }): Promise<Result<void>>;
+    send(notification: { title: Text; body: Text; opens?: ViewRef | NodeRef | PanelRef }): Promise<Result<void>>;
 }
 
 /** The project API on this machine, with what only `server/` has. */
@@ -31,7 +46,8 @@ export interface ServerProjectApi extends ProjectApi {
     agents: ServerProjectAgents;
     notifications: ProjectNotifications;
     problems: ProjectProblems;
-    projectSettings: ProjectSettings;
+    /** The fields of the section `defineProjectSettings` of `client/` put in the settings of this project. */
+    projectSettings: ChosenSettings;
 }
 
 /** The projects of this machine that a client has open. */
@@ -58,8 +74,18 @@ export type ServerEvents = {
     'project.opened': { project: ProjectInfo };
 };
 
-/** What the client can call. The default export of `server/index.ts`. A method that throws reaches the client as `failed`, with its message. */
+/**
+ * What the client can call. The default export of `server/index.ts`. A method that throws an {@link ExtensionError} reaches the
+ * client with its code and words, any other throw as `failed` with its message. {@link callerProject} says which project called.
+ */
 export function defineServer<Api extends Record<string, (...args: never[]) => Promise<unknown>>>(api: Api): Api;
+
+/**
+ * The project in front of the client whose call a method of `defineServer` answers, also after an `await` in that method. The
+ * machine says which it is, and only for a project that client has open there, so no method takes a project from its arguments.
+ * Null with no project with a folder in front, and outside of a method, where a tool, a source and an event are handed theirs.
+ */
+export function callerProject(): ProjectInfo | null;
 
 /**
  * Follows a machine event, behind its permission; any other name is refused. With `filter.project` only the events of that
@@ -98,14 +124,21 @@ export function serverEvents<Events extends object>(): ServerEventEmitter<Events
 
 /**
  * Runs once Ruimte stops this process: the extension is turned off, changed or removed, or the machine stops. Ruimte waits
- * for what a listener answers, 5 seconds at most for all of them together, then ends the process. The machine answers
- * nothing it asks by then, so a listener lets go of what it holds itself: a timer, a socket, a process it started. Not on
- * Windows, where a stop ends the process at once.
+ * for what a listener answers, 5 seconds at most for all of them together, then ends the process. `storage` still answers
+ * there, so it is the place for a last write; every other call answers `unavailable`. Let go of what you hold: a timer, a socket,
+ * a process you started. Not on Windows, where a stop ends the process at once, and not after a crash, so write what must
+ * not be lost when it changes.
  */
 export function onDispose(listener: () => void | Promise<void>): void;
 
-/** What an agent reads of a node along a line, also with no client open. */
-export function defineNodeContext<Data>(nodeType: string, read: (node: { data: Data }) => Promise<{ text: string }[]> | { text: string }[]): void;
+/**
+ * What an agent reads of a node of this extension along a line, by the id it gave `defineNode`, also with no client open. `node` is as
+ * `canvas.ownNodes` answers it and `project` the one it stands in, so `inProject(project)` reads the rest.
+ */
+export function defineNodeContext<Data = Json>(
+    nodeType: string,
+    read: (node: ExtensionNode<Data>, context: { project: ProjectInfo }) => Promise<{ text: string }[]> | { text: string }[]
+): void;
 
 /** Who calls a tool of `defineAgentTool`, and where. */
 export interface AgentToolContext {
@@ -381,25 +414,27 @@ export interface ProjectProblems {
     clear(source: string): Promise<Result<void>>;
 }
 
-/**
- * What a person chose in the section `defineProjectSettings` of `client/` put in a project's settings. Undefined for a
- * field nobody changed, since its default lives in `client/`.
- */
-export interface ProjectSettings {
-    get<Value extends boolean | string>(key: string): Promise<Result<Value | undefined>>;
+/** What a person chose in fields Ruimte draws, read here by the key of the field. Only the person writes it. */
+export interface ChosenSettings {
+    /** Undefined for a field nobody changed, since its default lives in `client/`: keep both in one module the two sides import. */
+    get<Value extends SettingValue>(key: string): Promise<Result<Value | undefined>>;
+    /** Calls back after the person changed this field, so read it again there. Answers how to stop. */
+    watch(key: string, listener: () => void): () => void;
 }
 
 /**
+ * The fields of `defineExtensionSettings` in `client/` with `scope: 'machine'`, as chosen for this machine. One without that scope stays
+ * on the computer of the person, out of reach of `server/`.
+ */
+export const settings: ChosenSettings;
+
+/**
  * What an extension keeps, named by where it lives. `machine` is this machine's, the keys a client reads and writes with the
- * `machine` scope of `useStorage`. A key of the `computer` scope stays on that computer, out of reach of `server/`. `get`
- * answers undefined for a key never written or deleted. A value is kept as JSON.
+ * `machine` scope of `useStorage`. A key of the `computer` scope stays on that computer, out of reach of `server/`. It still answers
+ * inside a listener of {@link onDispose}.
  */
 export const storage: {
-    machine: {
-        get<Value>(key: string): Promise<Result<Value | undefined>>;
-        set<Value>(key: string, value: Value): Promise<Result<void>>;
-        delete(key: string): Promise<Result<void>>;
-    };
+    machine: KeyStore;
 };
 
 /** Kept readable only by the person who runs the machine. `get` answers undefined for a key never written or deleted. */

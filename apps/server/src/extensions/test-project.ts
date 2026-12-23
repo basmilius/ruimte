@@ -95,8 +95,10 @@ export function agentIn(kind: string, agent: Partial<PublicClient.AgentInfo> | u
         return undefined;
     }
 
+    const activity = agent?.status === 'running' ? 'turn' : null;
+
     // As in the client, no CLI is known until a test says which one reported.
-    return { provider: null, account: null, status: 'idle', activity: null, snoozed: false, cwd: null, branch: null, worktree: null, ...agent };
+    return { provider: null, account: null, status: 'idle', activity, snoozed: false, cwd: null, branch: null, worktree: null, ...agent };
 }
 
 /* As it crosses to the machine and back, bytes included, so a value JSON cannot carry fails here and not only in Ruimte. */
@@ -129,6 +131,41 @@ function searchPattern(text: string, { regex, caseSensitive, wholeWord }: Pick<P
     }
 }
 
+/* Gives an array the items of another, for one a test holds itself. */
+export function refill<Item>(array: Item[], items: readonly Item[]): void {
+    array.splice(0, array.length, ...items);
+}
+
+function refillMap<Value>(map: Map<string, Value>, entries: ReadonlyMap<string, Value>): void {
+    const next = [...entries];
+
+    map.clear();
+
+    for (const [key, value] of next) {
+        map.set(key, value);
+    }
+}
+
+function projectOf(given: Options['project'], defaults: { id: string; name: string; folder: string }): TestProject['project'] {
+    return given === null
+        ? null
+        : { id: given?.id ?? defaults.id, name: given?.name ?? defaults.name, folder: given?.folder === undefined ? defaults.folder : given.folder };
+}
+
+function viewsOf(given: Options['project'], fallback: string): PublicClient.ViewInfo[] {
+    return given === null
+        ? []
+        : (given?.views ?? [{ id: fallback, kind: 'canvas', name: 'Canvas' }]).map((view) => ({
+              id: view.id,
+              kind: view.kind ?? 'canvas',
+              name: view.name ?? '',
+              icon: view.icon ?? null
+          }));
+}
+
+/* What a project of a test holds, as it was left when the window went to another. */
+type HeldProject = Pick<TestProject, 'project' | 'files' | 'views' | 'nodes' | 'chats' | 'edges' | 'texts' | 'drawings' | 'diagrams' | 'terminals'>;
+
 /* A drawing as the machine keeps it, with the rev each element last changed or went at, which an edit is held against. */
 export interface TestDrawing {
     rev: number;
@@ -157,7 +194,8 @@ export abstract class TestProject {
     readonly proposedAllowed: boolean;
     // Why Ruimte would not run this extension at all, such as a proposed part in one a person installed.
     readonly notLoaded: string | null;
-    readonly project: { id: string; name: string; folder: string | null } | null;
+    // Another once a test has the person go to one (`openProject` of a test host).
+    project: { id: string; name: string; folder: string | null } | null;
     readonly views: PublicClient.ViewInfo[];
     readonly nodes = new Map<string, HostNode>();
     readonly chats = new Map<string, HostChat>();
@@ -173,15 +211,18 @@ export abstract class TestProject {
     readonly notes: string[] = [];
     readonly terminals: PublicTesting.TestTerminal[] = [];
     // The files by their path in the project folder, or null for a test that gave none, where only its answers have any.
-    readonly files: Record<string, string | Uint8Array> | null;
+    files: Record<string, string | Uint8Array> | null;
     readonly logs: string[] = [];
     abstract readonly answers: object;
+    protected readonly defaults: { id: string; name: string; folder: string; view: string };
 
     private readonly watches = new Set<{ key: string; changed(paths: string[]): void }>();
     // The folders a call made, which `files` cannot hold while nothing is in them.
     private readonly madeFolders = new Set<string>();
     private readonly fileVersions = new Map<string, number>();
     private nextId = 1;
+    // What each project held when the window left it, by its id.
+    private readonly left = new Map<string, HeldProject>();
 
     constructor(options: Options, folder: string, defaults: { id: string; name: string; folder: string; view: string }) {
         const manifest = { ...manifestIn(folder), ...options.manifest };
@@ -195,33 +236,60 @@ export abstract class TestProject {
         this.proposedAllowed = allowsProposed(provenance);
         this.notLoaded = extensionRunRefusal(this.manifest, provenance);
         this.files = options.files === undefined ? null : { ...options.files };
-        this.project =
-            options.project === null
-                ? null
-                : {
-                      id: options.project?.id ?? defaults.id,
-                      name: options.project?.name ?? defaults.name,
-                      folder: options.project?.folder === undefined ? defaults.folder : options.project.folder
-                  };
-        this.views =
-            options.project === null
-                ? []
-                : (options.project?.views ?? [{ id: defaults.view, kind: 'canvas', name: 'Canvas' }]).map((view) => ({
-                      id: view.id,
-                      kind: view.kind ?? 'canvas',
-                      name: view.name ?? '',
-                      icon: view.icon ?? null
-                  }));
+        this.defaults = defaults;
+        this.project = projectOf(options.project, defaults);
+        this.views = viewsOf(options.project, defaults.view);
+        this.seed(options.project?.nodes ?? []);
+    }
 
-        for (const given of options.project?.nodes ?? []) {
+    private seed(nodes: readonly PublicTesting.TestNode[]): void {
+        for (const given of nodes) {
             this.seedNode(given);
         }
 
         // Once every node is there, so a line to one seeded later is drawn too.
-        for (const given of options.project?.nodes ?? []) {
+        for (const given of nodes) {
             for (const to of given.linkedTo ?? []) {
                 this.addEdge(given.id, to);
             }
+        }
+    }
+
+    /* Puts another project in the place of this one, as it was left if it was here before. */
+    protected swapProject(given: NonNullable<Options['project']> | null): void {
+        if (this.project !== null) {
+            const { project, files, views, nodes, chats, edges, texts, drawings, diagrams, terminals } = this;
+
+            this.left.set(project.id, {
+                project,
+                files,
+                views: [...views],
+                nodes: new Map(nodes),
+                chats: new Map(chats),
+                edges: [...edges],
+                texts: new Map(texts),
+                drawings: new Map(drawings),
+                diagrams: new Map(diagrams),
+                terminals: [...terminals]
+            });
+        }
+
+        const project = projectOf(given, this.defaults);
+        const held = project === null ? undefined : this.left.get(project.id);
+
+        this.project = held?.project ?? project;
+        this.files = held === undefined ? (this.files === null ? null : {}) : held.files;
+        refill(this.views, held?.views ?? viewsOf(given, this.defaults.view));
+        refillMap(this.nodes, held?.nodes ?? new Map());
+        refillMap(this.chats, held?.chats ?? new Map());
+        refill(this.edges, held?.edges ?? []);
+        refillMap(this.texts, held?.texts ?? new Map());
+        refillMap(this.drawings, held?.drawings ?? new Map());
+        refillMap(this.diagrams, held?.diagrams ?? new Map());
+        refill(this.terminals, held?.terminals ?? []);
+
+        if (held === undefined) {
+            this.seed(given?.nodes ?? []);
         }
     }
 
@@ -268,6 +336,81 @@ export abstract class TestProject {
 
     /* Whether a node tells its agent, which only a client knows. */
     protected abstract readonly tellsAgent: boolean;
+
+    /* The agent a test gave a chat or terminal in a view of its own, which has no node to carry it. */
+    protected viewAgent(_id: string): Partial<PublicClient.AgentInfo> | undefined {
+        return undefined;
+    }
+
+    /* Every agent of the project, in the order of its views, as `agents.list` and `useAgents` answer them. */
+    agents(): PublicClient.ProjectAgent[] {
+        const read = (id: string, title: string, kind: string, given: Partial<PublicClient.AgentInfo> | undefined): PublicClient.ProjectAgent[] => {
+            const chat = this.chats.get(id);
+            const agent = agentIn(kind, chat === undefined ? given : { provider: chat.provider, status: chat.status, ...given });
+
+            return agent === undefined
+                ? []
+                : [{ id, title, kind: kind === 'terminal' ? 'terminal' : 'chat', provider: agent.provider, status: agent.status, activity: agent.activity }];
+        };
+
+        return this.views.flatMap((view) =>
+            view.kind === 'canvas'
+                ? [...this.nodes.values()].filter((node) => node.viewId === view.id).flatMap((node) => read(node.id, node.title, node.kind, node.agent))
+                : read(view.id, view.name, view.kind, this.viewAgent(view.id))
+        );
+    }
+
+    /* A terminal whose shell ended, which types and stops nothing from then on. */
+    protected terminalEnded(id: string): void {
+        const terminal = this.terminals.find((each) => each.id === id);
+
+        if (terminal !== undefined) {
+            terminal.stopped = true;
+        }
+    }
+
+    /* Takes nodes off their canvas with the lines to them. */
+    protected takeOut(ids: readonly string[]): void {
+        const gone = ids.filter((id) => this.nodes.delete(id));
+
+        refill(
+            this.edges,
+            this.edges.filter((edge) => !gone.includes(edge.from) && !gone.includes(edge.to))
+        );
+        this.changed();
+
+        for (const id of gone) {
+            this.deliver('node.removed', { node: { id } });
+        }
+    }
+
+    /* Takes a view out of the project with all it holds. */
+    removeView(id: string): void {
+        this.views.splice(
+            this.views.findIndex((view) => view.id === id),
+            1
+        );
+        this.drawings.delete(id);
+        this.diagrams.delete(id);
+
+        for (const [textId, text] of [...this.texts]) {
+            if (text.viewId === id) {
+                this.texts.delete(textId);
+            }
+        }
+
+        this.takeOut([...this.nodes.values()].filter((node) => node.viewId === id).map((node) => node.id));
+        this.deliver('view.removed', { view: { id } });
+    }
+
+    /* Closes a node or a view for the extension itself, which asks no person. */
+    close(id: string): void {
+        if (this.nodes.has(id)) {
+            this.takeOut([id]);
+        } else {
+            this.removeView(id);
+        }
+    }
 
     /* What a new node of the extension's own starts with, which only a client reads from its `defineNode`. */
     definedNode(type: string): DefinedNode {
@@ -683,12 +826,12 @@ export abstract class TestProject {
 
         let count = this.views.length + 1;
 
-        while (this.views.some((view) => view.id === `view-${count}`)) {
+        // Also not the id of a terminal that was closed, which `terminals` still lists.
+        while ([...this.views, ...this.terminals].some((each) => each.id === `view-${count}`)) {
             count += 1;
         }
 
         const id = `view-${count}`;
-
         const above = this.views.findIndex((view) => view.id === after);
 
         this.views.splice(above === -1 ? this.views.length : above + 1, 0, { id, kind, name, icon: null });

@@ -15,7 +15,7 @@ import {
     type GitErrorCode,
     type LeftOut
 } from './run.ts';
-import { stashStamp } from './stage.ts';
+import { literal, stashStamp } from './stage.ts';
 
 // A push over a slow link is allowed to take this long before the daemon gives up on it, a pre-push hook included.
 const NETWORK_TIMEOUT_MS = 120_000;
@@ -116,17 +116,18 @@ export class GitActions {
         };
     }
 
-    async run(payload: GitActionPayload, sink: ProgressSink): Promise<GitActionResult> {
+    /* `only` narrows a commit to these paths, whatever else is staged. */
+    async run(payload: GitActionPayload, sink: ProgressSink, only?: readonly string[]): Promise<GitActionResult> {
         const job = new Job();
         this.running.set(payload.actionId, job);
         try {
-            return await this.perform(payload, sink, job);
+            return await this.perform(payload, sink, job, only);
         } finally {
             this.running.delete(payload.actionId);
         }
     }
 
-    private async perform(payload: GitActionPayload, sink: ProgressSink, job: Job): Promise<GitActionResult> {
+    private async perform(payload: GitActionPayload, sink: ProgressSink, job: Job, only?: readonly string[]): Promise<GitActionResult> {
         const top = await toplevel(payload.cwd);
         const output: string[] = [];
         // Set when the network timeout ended the job, so the failure says time ran out and not that a person canceled.
@@ -277,7 +278,7 @@ export class GitActions {
                 return await joining('stash', ['stash', 'pop', '--end-of-options', ...stash], () => `Took ${payload.ref ?? 'the newest stash'} back.`);
             }
             case 'commit': {
-                const commit = await this.commit(payload, step, top);
+                const commit = only === undefined ? await this.commit(payload, step, top) : await this.commitOnly(payload, step, top, only);
                 return done(`Committed ${commit.subject}.`, { commit });
             }
             case 'commit-push': {
@@ -343,6 +344,32 @@ export class GitActions {
         await step('commit', ['commit', ...(amend ? ['--amend'] : []), '--message', subject, ...(body === '' ? [] : ['--message', body])]);
         const hash = (await git(['rev-parse', 'HEAD'], top))?.trim() ?? '';
         return { hash, subject };
+    }
+
+    /*
+     * A commit of these paths as they are on disk. Git builds it on an index of its own, so what else is staged stays
+     * staged and stays out; it refuses one while a merge waits. A new file has to be known to the index first, which is
+     * taken back when nothing was committed.
+     */
+    private async commitOnly(payload: GitActionPayload, step: Step, top: string, only: readonly string[]): Promise<{ hash: string; subject: string }> {
+        const subject = required(payload.subject?.trim(), 'a commit message');
+        const added = (await gitOrThrow(['ls-files', '--others', '--exclude-standard', '-z', '--', ...literal(only)], top)).split('\0').filter(Boolean);
+
+        if (added.length > 0) {
+            await step('stage', ['add', '--intent-to-add', '--', ...literal(added)]);
+        }
+
+        try {
+            await step('commit', ['commit', '--only', '--message', subject, '--', ...literal(only)]);
+        } catch (e) {
+            if (added.length > 0) {
+                await runGit(['update-index', '--force-remove', '-z', '--stdin'], top, { stdin: `${added.join('\0')}\0` });
+            }
+
+            throw e;
+        }
+
+        return { hash: (await git(['rev-parse', 'HEAD'], top))?.trim() ?? '', subject };
     }
 }
 

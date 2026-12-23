@@ -5,6 +5,7 @@ import { useEditorDecorations } from '@/extensions/editor-decorations';
 import type { LoadedExtension } from '@/extensions/host/client-api';
 import { useFileLanguage } from '@/extensions/languages';
 import { useContributions } from '@/state/extension-registry';
+import { useProject } from '@/state/project';
 import { mount, until, type Mounted } from '../../testing/dom';
 import { connectFakeMachine, FakeMachine } from '../../testing/fake-machine';
 import { loadProduct } from '../../testing/poc';
@@ -64,10 +65,17 @@ describe('Lintel in the window', () => {
 
         const disconnect = connectFakeMachine(machine);
 
+        useProject.setState({ current: { projectId: 'p1', name: 'A', folder: '/work/a' } as never });
         await opened.render(<Margin editor={editor} path="/work/a/src/app.ts" />);
         await until(() => editor.lineHighlights.length === 2);
 
-        expect(machine.requests('extension.call')).toContainEqual({ id: 'dev.lintel', method: 'marks', args: ['/work/a/src/app.ts'] });
+        expect(machine.requests('extension.call')).toContainEqual({
+            id: 'dev.lintel',
+            method: 'marks',
+            args: ['src/app.ts'],
+            projectId: 'p1',
+            language: 'en'
+        });
         expect(editor.lineHighlights).toEqual([
             { startLine: 2, endLine: 2, color: '--status-running', fill: 'transparent', sign: '●' },
             { startLine: 7, endLine: 7, color: '--status-needs-you', fill: 'transparent', sign: '●' }

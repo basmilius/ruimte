@@ -61,10 +61,38 @@ function areasOf(declarations: string, api: string): Map<string, string> {
     return new Map([...(body ?? '').matchAll(/^ {4}(\w+): (\w+);$/gm)].map((match) => [match[2] as string, match[1] as string]));
 }
 
+/* The shapes several areas share, whose members are a call of each area that has one. */
+const SHARED_SHAPES = ['KeyStore', 'ChosenSettings'];
+
+/*
+ * Declarations with each `KeyStore` and `ChosenSettings` written out where an area names it, such as `storage.machine` and
+ * `settings`, so its members read as calls of that area. `shapes` is every file that may declare one.
+ */
+export function spelledOut(declarations: string, shapes: string): string {
+    return SHARED_SHAPES.reduce((text, name) => {
+        const body = new RegExp(`export interface ${name} \\{\\n([\\s\\S]*?)\\n\\}`).exec(shapes)?.[1];
+
+        if (body === undefined) {
+            return text;
+        }
+
+        // As a function, since a doc comment may hold a `$`.
+        return text
+            .replaceAll(new RegExp(`^export const (\\w+): ${name};$`, 'gm'), (_line, area: string) => `export const ${area}: {\n${body}\n};`)
+            .replaceAll(/^export const \w+: \{\n[\s\S]*?\n\};$/gm, (object) =>
+                object.replaceAll(new RegExp(`^ {4}(\\w+): ${name};$`, 'gm'), (_line, inner: string) => {
+                    const indented = body.replaceAll(/^(?=.)/gm, '    ');
+
+                    return `    ${inner}: {\n${indented}\n    };`;
+                })
+            );
+    }, declarations);
+}
+
 /*
  * The rows a `.d.ts` of `@ruimte/extension` declares: its `export function`s, the members of its `export const area: {`
- * objects, those of the interfaces `ProjectApi` and `ServerProjectApi` name an area by, and its events. A declaration counts
- * once, whatever its overloads.
+ * objects, those of the interfaces `ProjectApi`, `ClientProjectApi` and `ServerProjectApi` name an area by, and its events. A
+ * declaration counts once, whatever its overloads.
  */
 export function rowsOf(side: 'client' | 'server', declarations: string): InventoryRow[] {
     const rows = new Map<string, InventoryRow>();
@@ -76,7 +104,7 @@ export function rowsOf(side: 'client' | 'server', declarations: string): Invento
         }
     };
     const lines = declarations.split('\n');
-    const interfaces = new Map([...areasOf(declarations, 'ProjectApi'), ...areasOf(declarations, 'ServerProjectApi')]);
+    const interfaces = new Map(['ProjectApi', 'ClientProjectApi', 'ServerProjectApi'].flatMap((api) => [...areasOf(declarations, api)]));
     let area: string | null = null;
     // An object within an area, such as `computer` of `storage`, whose members are calls of `storage.computer`.
     let inner: string | null = null;
@@ -246,9 +274,8 @@ export function inventoryProblems(
 }
 
 export async function readInventory(): Promise<InventoryRow[]> {
-    const [client, server, project] = (await Promise.all(
-        ['client.d.ts', 'server.d.ts', 'project.d.ts'].map((file) => readFile(join(EXTENSION, file), 'utf8'))
-    )) as [string, string, string];
+    const files = await Promise.all(['client.d.ts', 'server.d.ts', 'project.d.ts'].map((file) => readFile(join(EXTENSION, file), 'utf8')));
+    const [client, server, project] = files.map((file) => spelledOut(file, files.join('\n'))) as [string, string, string];
 
     return [...rowsOf('client', client), ...rowsOf('client', project), ...rowsOf('server', server), ...rowsOf('server', project), ...manifestRows()];
 }

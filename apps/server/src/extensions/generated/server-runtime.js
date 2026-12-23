@@ -5,6 +5,9 @@ import { Console } from "console";
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "fs";
 import { join } from "path";
 
+// apps/server/src/extensions/server-api.ts
+import { AsyncLocalStorage } from "async_hooks";
+
 // packages/contracts/src/base64.ts
 var CHUNK = 32768;
 function base64Of(bytes) {
@@ -45,9 +48,11 @@ var EXTENSION_PROJECT_CALLS = {
   "files.remove": "files.write",
   "files.watch": "files.read",
   "git.status": "git.read",
+  "git.repositories": "git.read",
   "git.diff": "git.read",
   "git.log": "git.read",
   "git.refs": "git.read",
+  "git.tags": "git.read",
   "git.blob": "git.read",
   "git.compare": "git.read",
   "git.stage": "git.write",
@@ -98,6 +103,7 @@ var EXTENSION_PROJECT_CALLS = {
   "chats.summarize": "chats.control",
   "plans.list": "chats.read",
   "plans.read": "chats.read",
+  "agents.list": "agents.status",
   "agents.run": "agents.run",
   "agents.start": "agents.start",
   "launches.list": "launches.read",
@@ -120,6 +126,7 @@ var EXTENSION_PROJECT_CALLS = {
   "terminals.open": "terminals.control",
   "terminals.write": "terminals.control",
   "terminals.stop": "terminals.control",
+  "terminals.close": "terminals.control",
   "processes.list": "processes.read",
   "processes.alerts": "processes.read",
   "usage.summary": "usage.read",
@@ -186,6 +193,7 @@ var EXTENSION_PROJECT_EVENTS = {
   "view.changed": { client: null, server: "context.read" },
   "view.removed": { client: null, server: "context.read" },
   "agent.status": { client: "agents.status", server: "agents.status" },
+  "terminal.exited": { client: "terminals.control", server: "terminals.control" },
   "chat.turnFinished": { client: "chats.read", server: "chats.read" },
   "chat.event": { client: "chats.read", server: "chats.read" },
   "launch.status": { client: "launches.read", server: "launches.read" },
@@ -332,6 +340,23 @@ function extensionProjectCalls(run, names = EXTENSION_PROJECT_CALL_NAMES) {
   ]));
 }
 
+// packages/contracts/src/extension-vocabularies.generated.ts
+var EXTENSION_ERROR_CODES = [
+  "permission-denied",
+  "no-project",
+  "no-canvas",
+  "not-found",
+  "outside-project",
+  "exists",
+  "conflict",
+  "refused",
+  "limit",
+  "timeout",
+  "unavailable",
+  "cancelled",
+  "failed"
+];
+
 // packages/contracts/src/extension-client.ts
 var EXTENSION_NODE_DATA_MAX_BYTES = 256 * 1024;
 var EXTENSION_CANVAS_TEXT_MAX_BYTES = 256 * 1024;
@@ -368,32 +393,25 @@ var EXTENSION_CALLS_WITHOUT_PERMISSION = [
   "host.pick",
   "host.openUrl",
   "host.copy",
-  "host.saveFile",
-  "host.pickFile",
   "files.open",
+  "artifacts.open",
   "views.open",
   "views.focus",
   "canvas.select",
   "canvas.reveal",
   ...Object.entries(EXTENSION_PROJECT_CALLS).flatMap(([call, permission]) => permission === null ? [call] : []),
   "inProject",
+  "currentProject",
+  "callerProject",
   "agents.onShow",
-  "storage.computer.get",
-  "storage.computer.set",
-  "storage.computer.delete",
-  "storage.computer.watch",
-  "storage.machine.get",
-  "storage.machine.set",
-  "storage.machine.delete",
-  "storage.machine.watch",
-  "storage.project.get",
-  "storage.project.set",
-  "storage.project.delete",
-  "storage.project.watch",
+  ...["computer", "machine", "project"].flatMap((scope) => ["get", "set", "delete", "keys", "watch"].map((call) => `storage.${scope}.${call}`)),
   "secrets.get",
   "secrets.set",
   "secrets.delete",
+  "settings.get",
+  "settings.watch",
   "projectSettings.get",
+  "projectSettings.watch",
   "log.info",
   "log.error"
 ];
@@ -411,11 +429,22 @@ function extensionCallPermission(call) {
   }
   return null;
 }
+
+class ExtensionError extends Error {
+  name = "ExtensionError";
+  code;
+  text;
+  constructor(code, text) {
+    super(typeof text === "string" ? text : text.t);
+    this.code = code;
+    this.text = text;
+  }
+}
 function unwrapExtensionResult(result) {
   if (result.ok) {
     return result.value;
   }
-  throw Object.assign(new Error(result.error.message), { code: result.error.code });
+  throw new ExtensionError(result.error.code, result.error.message);
 }
 function isUint8Array(value) {
   return Object.prototype.toString.call(value) === "[object Uint8Array]";
@@ -475,9 +504,6 @@ var EXTENSION_PROPOSED_PARTS = [
   ...Object.keys(EXTENSION_POINTS).filter((kind) => EXTENSION_POINTS[kind]?.proposed === true),
   ...Object.keys(EXTENSION_PROPOSED_CONTRACTS)
 ];
-function projectSettingKey(projectId, key) {
-  return `project:${projectId}:setting.${key}`;
-}
 function pointOf(kind) {
   return Object.hasOwn(EXTENSION_POINTS, kind) ? EXTENSION_POINTS[kind] ?? null : null;
 }
@@ -508,6 +534,49 @@ function extensionPointRefusal(manifest, side, define, id, proposedAllowed) {
   const { kind } = found;
   return proposedPartRefusal(manifest, kind, proposedAllowed) ?? ((manifest.provides?.[kind] ?? []).includes(id) ? null : `${define} got ${id}, which manifest.json does not list under provides.${kind}`);
 }
+// packages/contracts/src/extension-results.ts
+function isExtensionErrorCode(code) {
+  return EXTENSION_ERROR_CODES.includes(code);
+}
+
+// packages/contracts/src/extension-storage.ts
+var EXTENSION_KEY_MAX = 256;
+var EXTENSION_VALUE_MAX_BYTES = 4 * 1024 * 1024;
+var EXTENSION_STORAGE_MAX_BYTES = 32 * 1024 * 1024;
+var PROJECT = "project:";
+var SETTING = "setting:";
+var PROJECT_SETTING = "setting.";
+function projectKeyPrefix(projectId) {
+  return `${PROJECT}${projectId}:`;
+}
+function projectSettingKey(projectId, key) {
+  return `${projectKeyPrefix(projectId)}${PROJECT_SETTING}${key}`;
+}
+function machineSettingKey(key) {
+  return `${SETTING}${key}`;
+}
+function extensionKeysIn(keys, projectId) {
+  if (projectId === null) {
+    return keys.filter((key) => !key.startsWith(PROJECT) && !key.startsWith(SETTING)).toSorted();
+  }
+  const prefix = projectKeyPrefix(projectId);
+  return keys.flatMap((key) => key.startsWith(prefix) ? [key.slice(prefix.length)] : []).filter((key) => !key.startsWith(PROJECT_SETTING)).toSorted();
+}
+function storageKeyProblem(call, key) {
+  if (typeof key !== "string" || key === "") {
+    return `${call} takes a key, such as 'drafts'`;
+  }
+  if (key.length > EXTENSION_KEY_MAX) {
+    return `${call}: the key is at most ${EXTENSION_KEY_MAX} characters`;
+  }
+  return [PROJECT, SETTING, PROJECT_SETTING].some((taken) => key.startsWith(taken)) ? `${call}: a key starts with none of project:, setting: and setting., which Ruimte keeps its own under` : null;
+}
+function assertStorageKey(call, key) {
+  const problem = storageKeyProblem(call, key);
+  if (problem !== null) {
+    throw new TypeError(problem);
+  }
+}
 
 // apps/server/src/extensions/policy.ts
 function missingPermission(id, permission, permissions) {
@@ -516,7 +585,7 @@ function missingPermission(id, permission, permissions) {
   }
   return { code: "permission-denied", message: missingPermissionMessage(id, permission) };
 }
-var STORAGE_ASKS = new Set(["storage.get", "storage.set", "storage.delete"]);
+var STORAGE_ASKS = new Set(["storage.get", "storage.set", "storage.delete", "storage.keys"]);
 var SCHEDULE_NEEDS_CLOCK = "schedule needs the permission clock in manifest.json";
 var UNITS = { s: 1000, m: 60000, h: 3600000 };
 var MIN_EVERY_MS = 1e4;
@@ -651,7 +720,7 @@ function createInProject(options) {
           ...areas.agents,
           stream: (prompt, given) => streamAgent(projectId, prompt, given)
         },
-        projectSettings: { get: (key) => options.storage.get(projectSettingKey(projectId, key)) }
+        projectSettings: options.chosen((key) => projectSettingKey(projectId, key))
       };
     },
     fileChanged: (watch, paths) => watches.get(watch)?.({ paths }),
@@ -676,18 +745,29 @@ function parseKeyValues(text) {
 function ownValue(values, key) {
   return Object.hasOwn(values, key) ? values[key] : undefined;
 }
-function callHandler(handlers, method, args) {
+var callers = new AsyncLocalStorage;
+function callHandler(handlers, method, args, caller) {
   const handler = Object.hasOwn(handlers, method) ? handlers[method] : undefined;
   if (typeof handler !== "function") {
     throw new MissingHandler(`No method ${method}`);
   }
-  return handler(...args);
+  return callers.run(caller, () => handler(...args));
+}
+function thrownFailure(e) {
+  if (e instanceof MissingHandler) {
+    return { code: "not-found", text: e.message };
+  }
+  if (e instanceof ExtensionError) {
+    return { code: isExtensionErrorCode(e.code) ? e.code : "failed", text: e.text };
+  }
+  return { code: "failed", text: e instanceof Error ? e.message : String(e) };
 }
 function createServerApi(options) {
   const { ask, send, permissions, provides } = options;
   const listeners = new Map;
   const tools = new Map;
   const nodeContexts = new Map;
+  const watchers = new Map;
   const profiles = new Map;
   const launchSources = new Map;
   const launchWatches = new Map;
@@ -700,7 +780,39 @@ function createServerApi(options) {
   let agentsDescribed = Promise.resolve();
   const disposers = [];
   const typed = (method, args, signal) => ask(method, args, signal);
-  const project = createInProject({ id: provides.id, permissions, ask, storage: options.storage });
+  const watchKey = (key, listener) => {
+    const group = watchers.get(key) ?? new Set;
+    const heard = () => listener();
+    group.add(heard);
+    watchers.set(key, group);
+    return () => {
+      group.delete(heard);
+    };
+  };
+  const chosen = (keyOf) => ({
+    get: async (key) => await options.storage.get(keyOf(key)),
+    watch: (key, listener) => watchKey(keyOf(key), listener)
+  });
+  const machineStore = {
+    async get(key) {
+      assertStorageKey("storage.machine.get", key);
+      return await options.storage.get(key);
+    },
+    async set(key, value) {
+      assertStorageKey("storage.machine.set", key);
+      return options.storage.set(key, value);
+    },
+    async delete(key) {
+      assertStorageKey("storage.machine.delete", key);
+      return options.storage.delete(key);
+    },
+    keys: async () => mapResult(await options.storage.keys(), (keys) => extensionKeysIn(keys, null)),
+    watch(key, listener) {
+      assertStorageKey("storage.machine.watch", key);
+      return watchKey(key, listener);
+    }
+  };
+  const project = createInProject({ id: provides.id, permissions, ask, chosen });
   const mayDefine = (define, id) => {
     const permission = extensionPointOf("server", define)?.point.permission;
     if (permission !== undefined && !permissions.has(permission)) {
@@ -833,18 +945,15 @@ function createServerApi(options) {
     defineNodeContext(nodeType, read) {
       nodeContexts.set(nodeType, read);
     },
-    storage: {
-      machine: {
-        get: async (key) => await options.storage.get(key),
-        set: (key, value) => options.storage.set(key, value),
-        delete: (key) => options.storage.delete(key)
-      }
-    },
+    storage: { machine: machineStore },
+    settings: chosen(machineSettingKey),
     secrets: {
       get: async (key) => await options.secrets.get(key),
       set: (key, value) => options.secrets.set(key, value),
       delete: (key) => options.secrets.delete(key)
     },
+    callerProject: () => callers.getStore() ?? null,
+    ExtensionError,
     unwrap: unwrapExtensionResult,
     log: options.log
   };
@@ -858,7 +967,7 @@ function createServerApi(options) {
       }
       return tool.run(input, context);
     },
-    readNodeContext: (nodeType, data) => nodeContexts.get(nodeType)?.({ data }) ?? [],
+    readNodeContext: (node, project) => nodeContexts.get(node.type)?.(node, { project }) ?? [],
     askProfile(id, method, input) {
       const profile = profiles.get(id);
       if (profile === undefined) {
@@ -972,6 +1081,11 @@ ${project.id}`;
     },
     fileChanged: project.fileChanged,
     agentPiece: project.agentPiece,
+    storageChanged(key) {
+      for (const listener of [...watchers.get(key) ?? []]) {
+        listener();
+      }
+    },
     async dispose() {
       await Promise.all(disposers.map(async (dispose) => {
         try {
@@ -1098,7 +1212,8 @@ function storageValues() {
       return answer.ok ? { ok: true, value: answer.value.value } : answer;
     },
     set: (key, value) => done("storage.set", [key, value]),
-    delete: (key) => done("storage.delete", [key])
+    delete: (key) => done("storage.delete", [key]),
+    keys: async () => await ask("storage.keys", [])
   };
 }
 var core = createServerApi({
@@ -1128,7 +1243,8 @@ async function answer(id, run) {
   try {
     send({ type: "result", id, result: await run() ?? null });
   } catch (e) {
-    send({ type: "result", id, error: e instanceof Error ? e.message : String(e), ...e instanceof MissingHandler ? { code: "not-found" } : {} });
+    const { code, text } = thrownFailure(e);
+    send({ type: "result", id, error: text, code });
   }
 }
 function handle(message) {
@@ -1144,7 +1260,7 @@ function handle(message) {
       waiting?.resolve({ ok: false, error: { code, message: error } });
     }
   } else if (message.type === "call") {
-    answer(message.id, async () => callHandler(await loaded, message.method, message.args));
+    answer(message.id, async () => callHandler(await loaded, message.method, message.args, message.caller));
   } else if (message.type === "event") {
     core.deliver(message.name, message.payload);
   } else if (message.type === "tool") {
@@ -1195,10 +1311,12 @@ function handle(message) {
     core.fileChanged(message.watch, message.paths ?? null);
   } else if (message.type === "agentPiece") {
     core.agentPiece(message.run, message.text);
+  } else if (message.type === "storageChanged") {
+    core.storageChanged(message.key);
   } else if (message.type === "nodeContext") {
     answer(message.id, async () => {
       await loaded;
-      return core.readNodeContext(message.node, message.data);
+      return core.readNodeContext(message.node, message.project);
     });
   }
 }

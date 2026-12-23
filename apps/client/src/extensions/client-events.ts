@@ -1,15 +1,11 @@
-import { useChats } from '@adecore/agents-react/state';
-import { EXTENSION_MACHINE_EVENTS, extensionChatOf, extensionTerminalStatus } from '@ruimte/contracts';
+import { EXTENSION_MACHINE_EVENTS } from '@ruimte/contracts';
 import type { StoreApi } from 'zustand';
 import { onMachineEvent, type MachineEvent } from '@/extensions/machine-events';
 import { followProjectNodes } from '@/extensions/project-nodes';
-import { nodeInfoOf } from '@/extensions/slots';
+import { nodeInfoOf, projectInfoOf } from '@/extensions/slots';
 import { defaultCanvases, focusedCanvas, type CanvasState } from '@/state/canvas';
 import { useDocument } from '@/state/document';
-import { splitKey } from '@/state/keys';
-import { endpointOfNodeId } from '@/state/node-endpoint';
-import { shownFolderOf, useProject } from '@/state/project';
-import { useSessions } from '@/state/sessions';
+import { useProject } from '@/state/project';
 import type { ClientEvents } from '../../../../packages/extension/client';
 
 /* The events this window sees itself; the rest only the machine knows the moment of. */
@@ -28,16 +24,6 @@ function emit<Name extends keyof WindowEvents>(name: Name, event: WindowEvents[N
             console.error(`A listener of ${name} failed`, e);
         }
     }
-}
-
-/*
- * Whether a chat or session of this key is about the workspace in this window: on its own machine, or a node of its
- * project that runs on another. Every machine of the pool fills the same stores, and another one's are no event here.
- */
-function inThisWorkspace(key: string): boolean {
-    const { endpointId, id } = splitKey(key);
-
-    return endpointOfNodeId(id) === endpointId;
 }
 
 let started = false;
@@ -90,32 +76,7 @@ function start(): void {
         }
 
         if (state.current !== null) {
-            emit('project.opened', { project: { id: state.current.projectId, name: state.current.name, folder: shownFolderOf(state.current) } });
-        }
-    });
-    // Only the statuses, which stay put while a chat streams its answer.
-    useChats.subscribe((state, previous) => {
-        if (state.statusByKey === previous.statusByKey) {
-            return;
-        }
-
-        for (const [key, row] of Object.entries(state.statusByKey)) {
-            if (!inThisWorkspace(key)) {
-                continue;
-            }
-
-            if (row.info.status !== previous.statusByKey[key]?.info.status) {
-                emit('agent.status', { node: { id: splitKey(key).id }, status: extensionChatOf(row.info).status });
-            }
-        }
-    });
-    useSessions.subscribe((state, previous) => {
-        for (const [key, row] of Object.entries(state.byKey)) {
-            const status = extensionTerminalStatus(row);
-
-            if (status !== extensionTerminalStatus(previous.byKey[key]) && inThisWorkspace(key)) {
-                emit('agent.status', { node: { id: splitKey(key).id }, status });
-            }
+            emit('project.opened', { project: projectInfoOf(state.current) });
         }
     });
 }
@@ -138,7 +99,27 @@ export function onClientEvent<Name extends keyof WindowEvents>(name: Name, liste
     group.add(listener as Listener);
     listeners.set(name, group);
 
+    if (name === 'project.opened') {
+        tellOpenProject(group, listener as Listener);
+    }
+
     return () => {
         group.delete(listener as Listener);
     };
+}
+
+/* As in `server/`, a project open already comes first, once whoever follows it is done with what it was at. */
+function tellOpenProject(group: Set<Listener>, listener: Listener): void {
+    const { current } = useProject.getState();
+
+    if (current === null) {
+        return;
+    }
+
+    queueMicrotask(() => {
+        // One that opened meanwhile was told by the event itself.
+        if (group.has(listener) && useProject.getState().current?.projectId === current.projectId) {
+            (listener as (event: WindowEvents['project.opened']) => void)({ project: projectInfoOf(current) });
+        }
+    });
 }

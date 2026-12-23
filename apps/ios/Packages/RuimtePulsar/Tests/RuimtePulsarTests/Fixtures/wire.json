@@ -285,6 +285,7 @@
     "extension.remove",
     "extension.setEnabled",
     "extension.storageGet",
+    "extension.storageKeys",
     "extension.storageSet",
     "extension.terminalOpen",
     "extension.terminalProfiles",

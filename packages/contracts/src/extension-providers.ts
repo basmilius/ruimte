@@ -269,11 +269,6 @@ export const EXTENSION_PROPOSED_PARTS: readonly string[] = [
     ...Object.keys(EXTENSION_PROPOSED_CONTRACTS)
 ];
 
-/* The key a project's setting of an extension is kept under in what that extension stores on the machine, which `server/` reads too. */
-export function projectSettingKey(projectId: string, key: string): string {
-    return `project:${projectId}:setting.${key}`;
-}
-
 interface ProvidingManifest {
     readonly id?: string | undefined;
     readonly permissions?: Readonly<Record<string, string>> | undefined;

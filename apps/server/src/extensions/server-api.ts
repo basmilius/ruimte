@@ -3,8 +3,11 @@
  * daemon, its clock, where it says things and where it keeps its values. The process an extension runs in hands in
  * pipes and files (`server-runtime.ts`); `createTestServer` hands in memory and a clock a test turns.
  */
-import { missingPermissionMessage, unwrapExtensionResult } from '@ruimte/contracts/extension-client';
+import { AsyncLocalStorage } from 'node:async_hooks';
+import { ExtensionError, missingPermissionMessage, unwrapExtensionResult } from '@ruimte/contracts/extension-client';
 import { extensionAgentKind, extensionPointOf, extensionPointRefusal } from '@ruimte/contracts/extension-providers';
+import { isExtensionErrorCode } from '@ruimte/contracts/extension-results';
+import { assertStorageKey, extensionKeysIn, machineSettingKey } from '@ruimte/contracts/extension-storage';
 import type * as PublicServer from '../../../../packages/extension/server';
 import { everyMs, SCHEDULE_NEEDS_CLOCK } from './policy.ts';
 import { createInProject } from './server-project.ts';
@@ -16,6 +19,11 @@ export interface KeyValues {
     get(key: string): Promise<Result<unknown>>;
     set(key: string, value: unknown): Promise<Result<void>>;
     delete(key: string): Promise<Result<void>>;
+}
+
+/* Every key of the extension on this machine as the file has it, the settings of a person and of a project among them. */
+export interface StoredValues extends KeyValues {
+    keys(): Promise<Result<string[]>>;
 }
 
 interface ServerClock {
@@ -59,7 +67,7 @@ interface ServerApiOptions {
     ask(method: string, args: unknown[], signal?: AbortSignal): Promise<Result<unknown>>;
     clock: ServerClock;
     send(message: ServerMessage): void;
-    storage: KeyValues;
+    storage: StoredValues;
     secrets: KeyValues;
     log: { info(message: string): void; error(message: string, error?: unknown): void };
 }
@@ -72,7 +80,7 @@ export interface ServerCore {
     /* Settles once every agent provider the module defined said what it is, which one that lists its models does a moment later. */
     agentsDescribed(): Promise<void>;
     runTool(name: string, input: unknown, context: PublicServer.AgentToolContext): unknown;
-    readNodeContext(nodeType: string, data: unknown): unknown;
+    readNodeContext(node: PublicServer.ExtensionNode, project: PublicServer.ProjectInfo): unknown;
     /* Asks a terminal profile where it shows, or what it starts. */
     askProfile(id: string, method: 'available' | 'spawn', input: unknown): unknown;
     /* Asks a launch source what it lists in a project, or to start or stop telling when that changes. */
@@ -94,6 +102,8 @@ export interface ServerCore {
     fileChanged(watch: number, paths: string[] | null): void;
     /* What a CLI wrote in a run of `agents.stream`, by the number it was asked under; one that ended hears nothing more. */
     agentPiece(run: number, text: string): void;
+    /* A key this extension keeps on the machine changed, whoever changed it, by its name in the file. */
+    storageChanged(key: string): void;
     /* Runs every `onDispose` listener and settles once all did, a throw of one logged. */
     dispose(): Promise<void>;
 }
@@ -114,6 +124,7 @@ export interface ReferenceAsk {
 }
 
 type Listener = (payload: unknown) => void;
+type NodeContextReader = (node: PublicServer.ExtensionNode, context: { project: PublicServer.ProjectInfo }) => unknown;
 type TerminalProfile = Parameters<typeof PublicServer.defineTerminalProfile>[0];
 type LaunchSource = Parameters<typeof PublicServer.defineLaunchSource>[0];
 type MachineSource = Parameters<typeof PublicServer.defineMachineSource>[0];
@@ -147,21 +158,40 @@ export function ownValue(values: Readonly<Record<string, unknown>>, key: string)
     return Object.hasOwn(values, key) ? values[key] : undefined;
 }
 
-export function callHandler(handlers: Readonly<Record<string, unknown>>, method: string, args: unknown[]): unknown {
+// Of one call at a time, however many run at once, which a variable could not tell apart after an await.
+const callers = new AsyncLocalStorage<PublicServer.ProjectInfo | null>();
+
+/* Runs a method of `defineServer`, for which `callerProject` answers `caller`. */
+export function callHandler(handlers: Readonly<Record<string, unknown>>, method: string, args: unknown[], caller: PublicServer.ProjectInfo | null): unknown {
     const handler = Object.hasOwn(handlers, method) ? handlers[method] : undefined;
 
     if (typeof handler !== 'function') {
         throw new MissingHandler(`No method ${method}`);
     }
 
-    return (handler as (...values: unknown[]) => unknown)(...args);
+    return callers.run(caller, () => (handler as (...values: unknown[]) => unknown)(...args));
+}
+
+/* What code of an extension threw, as whoever asked reads it. Only an `ExtensionError` says a code and words of its own. */
+export function thrownFailure(e: unknown): { code: PublicServer.ExtensionErrorCode; text: PublicServer.Text } {
+    if (e instanceof MissingHandler) {
+        return { code: 'not-found', text: e.message };
+    }
+
+    if (e instanceof ExtensionError) {
+        return { code: isExtensionErrorCode(e.code) ? e.code : 'failed', text: e.text };
+    }
+
+    return { code: 'failed', text: e instanceof Error ? e.message : String(e) };
 }
 
 export function createServerApi(options: ServerApiOptions): ServerCore {
     const { ask, send, permissions, provides } = options;
     const listeners = new Map<string, Set<Listener>>();
     const tools = new Map<string, { run(input: unknown, context: PublicServer.AgentToolContext): unknown }>();
-    const nodeContexts = new Map<string, (node: { data: unknown }) => unknown>();
+    const nodeContexts = new Map<string, NodeContextReader>();
+    // What follows each key, by its name in the file.
+    const watchers = new Map<string, Set<() => void>>();
     const profiles = new Map<string, TerminalProfile>();
     const launchSources = new Map<string, LaunchSource>();
     // What stops a launch source's watch of a project, by source and project.
@@ -177,7 +207,47 @@ export function createServerApi(options: ServerApiOptions): ServerCore {
     let agentsDescribed: Promise<void> = Promise.resolve();
     const disposers: (() => unknown)[] = [];
     const typed = <Value>(method: string, args: unknown[], signal?: AbortSignal) => ask(method, args, signal) as Promise<Result<Value>>;
-    const project = createInProject({ id: provides.id, permissions, ask, storage: options.storage });
+    const watchKey = (key: string, listener: () => void): (() => void) => {
+        const group = watchers.get(key) ?? new Set();
+        // Of its own, so one listener that follows a key twice stops only the watch it stops.
+        const heard = (): void => listener();
+
+        group.add(heard);
+        watchers.set(key, group);
+
+        return () => {
+            group.delete(heard);
+        };
+    };
+    const chosen = (keyOf: (key: string) => string): PublicServer.ChosenSettings => ({
+        get: async <Value extends PublicServer.SettingValue>(key: string) => (await options.storage.get(keyOf(key))) as Result<Value | undefined>,
+        watch: (key, listener) => watchKey(keyOf(key), listener)
+    });
+    const machineStore: PublicServer.KeyStore = {
+        // What was set under the key, which only the extension knows the shape of.
+        async get<Value>(key: string) {
+            assertStorageKey('storage.machine.get', key);
+
+            return (await options.storage.get(key)) as Result<Value | undefined>;
+        },
+        async set(key, value) {
+            assertStorageKey('storage.machine.set', key);
+
+            return options.storage.set(key, value);
+        },
+        async delete(key) {
+            assertStorageKey('storage.machine.delete', key);
+
+            return options.storage.delete(key);
+        },
+        keys: async () => mapResult(await options.storage.keys(), (keys) => extensionKeysIn(keys, null)),
+        watch(key, listener) {
+            assertStorageKey('storage.machine.watch', key);
+
+            return watchKey(key, listener);
+        }
+    };
+    const project = createInProject({ id: provides.id, permissions, ask, chosen });
 
     /* A provider registers at the top of the module, where a Result has nobody to read it, so one it may not register throws. */
     const mayDefine = (define: string, id: string): void => {
@@ -336,22 +406,21 @@ export function createServerApi(options: ServerApiOptions): ServerCore {
         onDispose(listener: () => unknown): void {
             disposers.push(listener);
         },
-        defineNodeContext<Data>(nodeType: string, read: (node: { data: Data }) => Promise<{ text: string }[]> | { text: string }[]): void {
-            nodeContexts.set(nodeType, read as (node: { data: unknown }) => unknown);
+        defineNodeContext<Data>(
+            nodeType: string,
+            read: (node: PublicServer.ExtensionNode<Data>, context: { project: PublicServer.ProjectInfo }) => Promise<{ text: string }[]> | { text: string }[]
+        ): void {
+            nodeContexts.set(nodeType, read as unknown as NodeContextReader);
         },
-        storage: {
-            machine: {
-                // What was set under the key, which only the extension knows the shape of.
-                get: async <Value>(key: string) => (await options.storage.get(key)) as Result<Value | undefined>,
-                set: <Value>(key: string, value: Value) => options.storage.set(key, value),
-                delete: (key: string) => options.storage.delete(key)
-            }
-        },
+        storage: { machine: machineStore },
+        settings: chosen(machineSettingKey),
         secrets: {
             get: async (key: string) => (await options.secrets.get(key)) as Result<string | undefined>,
             set: (key: string, value: string) => options.secrets.set(key, value),
             delete: (key: string) => options.secrets.delete(key)
         },
+        callerProject: () => callers.getStore() ?? null,
+        ExtensionError,
         unwrap: unwrapExtensionResult,
         log: options.log
         // Held to the public types, so a change to one side breaks the check rather than an extension.
@@ -369,7 +438,7 @@ export function createServerApi(options: ServerApiOptions): ServerCore {
 
             return tool.run(input, context);
         },
-        readNodeContext: (nodeType, data) => nodeContexts.get(nodeType)?.({ data }) ?? [],
+        readNodeContext: (node, project) => nodeContexts.get(node.type)?.(node, { project }) ?? [],
         askProfile(id, method, input) {
             const profile = profiles.get(id);
 
@@ -513,6 +582,11 @@ export function createServerApi(options: ServerApiOptions): ServerCore {
         },
         fileChanged: project.fileChanged,
         agentPiece: project.agentPiece,
+        storageChanged(key) {
+            for (const listener of [...(watchers.get(key) ?? [])]) {
+                listener();
+            }
+        },
         async dispose() {
             await Promise.all(
                 disposers.map(async (dispose) => {

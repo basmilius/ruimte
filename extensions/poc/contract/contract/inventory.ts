@@ -39,7 +39,7 @@ const DEAF = 'hears no more of an event once it stops following it';
 const LOADS = 'answers what its module awaits as it loads, and keeps what it stored then';
 const SENDS = 'sends a chat at most 20 messages an hour, each with the turn it starts';
 const NOT_ASKED = 'refuses what the manifest does not ask for, in the words of the machine';
-const NOTIFIES = 'sends a notification about a view or a node of the project, ten an hour whatever its process does';
+const NOTIFIES = 'sends a notification about a view, a node or a panel or the project alone, ten an hour whatever its process does';
 const STREAMS = 'reads the answer of an agent in pieces, ends with why it failed, and stops the CLI once nobody reads on';
 const CHAT = 'starts a chat a person sees with agents.start, and none without it';
 const TOOL = 'answers an agent through its tool with tools.provide, and has no tool without it';
@@ -112,7 +112,11 @@ const RUNS_AND_USED = 'reads what runs in the project, what the CLIs of the mach
 const READS_CHATS = 'searches the chats of a project and reads what a turn changed and the plans of a chat';
 const STEERS = 'forks, sums up and configures a chat that is idle, and stops and takes back only what it started and sent itself';
 const PROJECT_EVENTS = 'hears each event the machine tells only with its permission';
-const LEAVES = 'hears the window leave a project and go to one';
+const LISTS_AGENTS = 'lists every agent of the project with what it does now, and no terminal without one';
+const RUNS_COMMAND = 'runs a command in a terminal of its own, hears it end with its exit code, and takes away only that terminal';
+const LEAVES = 'hears of the project that is open already, and the window leaving it and going to one';
+const MACHINE_SETTING = 'reads and follows what a person chose for this machine, apart from what the extension stores under the same key';
+const OWN_KEYS = 'lists its own keys and hears one change until it stops, and no key of a project or a setting among them';
 
 /* The scenario of `project.ts` that uses a call; undefined for one each side holds in a scenario of its own. */
 function sharedScenario(call: ExtensionProjectCall): string | undefined {
@@ -170,6 +174,14 @@ function sharedScenario(call: ExtensionProjectCall): string | undefined {
 
     if (call === 'context.read') {
         return CONTEXT;
+    }
+
+    if (call === 'agents.list') {
+        return LISTS_AGENTS;
+    }
+
+    if (call === 'terminals.close') {
+        return RUNS_COMMAND;
     }
 
     return call.startsWith('canvas.') ? NODES : undefined;
@@ -247,7 +259,10 @@ export const EXTENSION_API_SCENARIOS: Readonly<Partial<Record<ExtensionApiRow, E
             { scenario: OWN_FILES, refusal: EVERY_REFUSAL }
         ])
     ),
-    'client/call/files.open': { scenario: 'opens a file of the project, and none outside the project folder' },
+    'client/call/files.open': { scenario: 'opens a file of the project, at a place when it names one, and none outside the project folder' },
+    'client/call/artifacts.open': { scenario: 'opens something of Output, and answers not-found for what is not in that of the project' },
+    'client/call/currentProject': { scenario: 'knows the project in front outside a component, and none on the start screen' },
+    'client/call/inProject': { scenario: 'holds the calls of inProject to that project, and reaches no other once it is no longer in front' },
     'client/call/canvas.reveal': { scenario: 'goes to a node it reveals, on the canvas in front or on another one' },
     'client/call/host.openSettings': { scenario: OPENS },
     'client/call/host.openUrl': { scenario: OPENS },
@@ -287,14 +302,17 @@ export const EXTENSION_API_SCENARIOS: Readonly<Partial<Record<ExtensionApiRow, E
     'client/call/host.saveFile': { scenario: SAVES },
     'client/call/storage.computer.delete': { scenario: COMPUTER },
     'client/call/storage.computer.get': { scenario: COMPUTER },
+    'client/call/storage.computer.keys': { scenario: COMPUTER },
     'client/call/storage.computer.set': { scenario: COMPUTER },
     'client/call/storage.computer.watch': { scenario: COMPUTER, cleanup: COMPUTER },
     'client/call/storage.machine.delete': { scenario: MACHINE_STORE },
     'client/call/storage.machine.get': { scenario: MACHINE_STORE },
+    'client/call/storage.machine.keys': { scenario: MACHINE_STORE },
     'client/call/storage.machine.set': { scenario: MACHINE_STORE },
     'client/call/storage.machine.watch': { scenario: MACHINE_STORE, cleanup: MACHINE_STORE },
     'client/call/storage.project.delete': { scenario: MACHINE_STORE },
     'client/call/storage.project.get': { scenario: MACHINE_STORE },
+    'client/call/storage.project.keys': { scenario: MACHINE_STORE },
     'client/call/storage.project.set': { scenario: MACHINE_STORE },
     'client/call/storage.project.watch': { scenario: MACHINE_STORE, cleanup: MACHINE_STORE },
     'client/call/unwrap': { scenario: UNWRAPS },
@@ -360,7 +378,14 @@ export const EXTENSION_API_SCENARIOS: Readonly<Partial<Record<ExtensionApiRow, E
     'server/call/canvas.update': { scenario: OWN_NODES, refusal: OWN_NODES },
     'server/call/inProject': { scenario: OWN_NODES },
     'server/call/projects.list': { scenario: LISTS_PROJECTS, refusal: LISTS_PROJECTS },
-    'server/call/onDispose': { scenario: 'runs what it set to run once Ruimte stops its process' },
+    'server/call/callerProject': {
+        scenario: 'knows which project called by the word of the machine, also after an await, and none with nothing in front'
+    },
+    'server/call/onDispose': {
+        scenario: 'runs what it set to run once Ruimte stops its process, where a last write lands and any other call is too late'
+    },
+    'server/call/settings.get': { scenario: MACHINE_SETTING },
+    'server/call/settings.watch': { scenario: MACHINE_SETTING, cleanup: MACHINE_SETTING },
     'server/call/chats.send': { scenario: SENDS, refusal: NOT_ASKED },
     'server/call/emit': { scenario: EMITS },
     'server/call/serverEvents': { scenario: EMITS },
@@ -373,6 +398,8 @@ export const EXTENSION_API_SCENARIOS: Readonly<Partial<Record<ExtensionApiRow, E
     'server/call/files.writeBytes': { scenario: WRITES, refusal: NO_WRITES },
     'server/call/problems.clear': { scenario: REPORTS, refusal: NO_REPORT },
     'server/call/projectSettings.get': { scenario: CHOSEN },
+    // One watch follows a field of either scope, and its stop is the same.
+    'server/call/projectSettings.watch': { scenario: CHOSEN, cleanup: MACHINE_SETTING },
     'server/call/problems.report': { scenario: REPORTS, refusal: NO_REPORT },
     'server/event/launch.status': { scenario: FOLLOWS, refusal: FOLLOWS },
     'server/event/project.closed': { scenario: FOLLOWS, refusal: FOLLOWS },
@@ -415,7 +442,9 @@ export const EXTENSION_API_SCENARIOS: Readonly<Partial<Record<ExtensionApiRow, E
     'server/call/secrets.delete': { scenario: 'reads a secret it deleted as one it never kept' },
     'server/call/storage.machine.delete': { scenario: 'reads a key it deleted as one it never wrote' },
     'server/call/storage.machine.get': { scenario: LOADS },
+    'server/call/storage.machine.keys': { scenario: OWN_KEYS },
     'server/call/storage.machine.set': { scenario: LOADS },
+    'server/call/storage.machine.watch': { scenario: OWN_KEYS, cleanup: OWN_KEYS },
     'server/call/terminals.open': { scenario: PROFILE, refusal: EACH_TERMINAL },
     'server/call/terminals.read': { scenario: EACH_TERMINAL, refusal: EACH_TERMINAL },
     'server/call/terminals.write': { scenario: PROFILE, refusal: EACH_TERMINAL },

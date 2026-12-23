@@ -11,16 +11,11 @@ import {
     extensionProjectPath,
     ProjectViewSchema,
     type ExtensionActionName,
-    type GitBlobResult,
-    type GitCompareResult,
-    type GitDiffResult,
-    type GitLogResult,
-    type GitRefsResult,
-    type GitStatus,
     type ProjectContent,
     type Worktree
 } from '@ruimte/contracts';
 import { extensionActionOutputToWire, textInLanguage } from '@ruimte/contracts/extension-client';
+import { machineSettingKey, nodeDataVersion, projectSettingKey } from '@ruimte/contracts/extension-storage';
 import { worldFiles } from '../../../../extensions/poc/contract/contract/files.ts';
 import { HOLDS, projectContract, type ActionAnswers } from '../../../../extensions/poc/contract/contract/project.ts';
 import { playedAgent, serverContract, serverProjectWorld, ID, type OpenServerWorld } from '../../../../extensions/poc/contract/contract/server.ts';
@@ -37,7 +32,7 @@ import { bootTestDaemon, type TestDaemon } from '../testing/test-daemon.ts';
 import { ExtensionAgentProviders } from './agent-providers.ts';
 import type { ExtensionActionsPort, ExtensionChatsPort, ProjectCallMachine } from './calls/call.ts';
 import { extensionChatStarter } from './extension-chat.ts';
-import { ExtensionHost } from './extension-host.ts';
+import { ExtensionHost, type ExtensionProject } from './extension-host.ts';
 import { extensionNodes } from './extension-nodes.ts';
 import { isClosedToExtensions } from './file-rules.ts';
 import { linuxArchOf } from './linux-runtime.ts';
@@ -46,11 +41,13 @@ import { heldProcesses, heldUsage } from './machine-readings-test-helpers.ts';
 import { buildExtension, packExtension } from './pack.ts';
 import { terminalStopRefusal, terminalWriteRefusal } from './policy.ts';
 import { ExtensionProblems } from './problems.ts';
+import { projectAgents } from './project-agents.ts';
 import type { ExtensionFilesPort } from './project-files.ts';
 import type { ExtensionGitPort } from './project-git.ts';
 import { ExtensionRefusal, extensionFailureOf } from './refusal.ts';
 import { ExtensionStore } from './store.ts';
-import { ExtensionTerminals, extensionTerminalOpener } from './terminals.ts';
+import { TerminalExits } from './terminal-exits.ts';
+import { ExtensionTerminals, extensionTerminalOpener, withoutTerminal } from './terminals.ts';
 
 const PROBE = join(import.meta.dir, '..', '..', '..', '..', 'extensions', 'poc', 'contract');
 const root = mkdtempSync(join(process.env.RUIMTE_INTEGRATION_FIXTURE_ROOT ?? tmpdir(), 'ruimte-extension-contract-'));
@@ -156,13 +153,8 @@ function memoryFiles(folder: string): { port: ExtensionFilesPort; write(path: st
     };
 }
 
-// As git writes an author date, in seconds.
-const inSeconds = <Value extends { at: number }>(value: Value): Value => ({ ...value, at: value.at / 1000 });
-
-/* The repository of `HOLDS` in the shapes git's own reads give it, which tells `changed` of each write. */
+/* The repository of `HOLDS`, which tells `changed` of each write. `project-git.integration.test.ts` holds the real port. */
 function repositoryOf(changed: (call: string, what: unknown) => void): ExtensionGitPort {
-    const { onlyInFrom, onlyInTo, files, ...compared } = HOLDS.compare;
-    const side = ({ commits }: typeof onlyInTo) => ({ commits: commits.map(inSeconds), next: null });
     // Held to the project as the machine's own port holds it, before git runs.
     const write = (repository: string, call: string, what: unknown): void => {
         if (extensionProjectPath(projectFolder, repository) === null) {
@@ -173,31 +165,18 @@ function repositoryOf(changed: (call: string, what: unknown) => void): Extension
     };
 
     return {
-        status: async () => ({ ...HOLDS.status, repo: HOLDS.status.repository }) as unknown as GitStatus,
-        diff: async () => HOLDS.diff as unknown as GitDiffResult,
-        log: async () => ({ commits: HOLDS.log.map(inSeconds), cursor: null }) as unknown as GitLogResult,
-        refs: async () =>
-            ({
-                refs: HOLDS.refs.map(({ default: isDefault, inWorktree, ...ref }) => ({
-                    ...inSeconds(ref),
-                    isDefault,
-                    ...(inWorktree ? { worktree: '/work/worktrees/topic' } : {})
-                }))
-            }) as unknown as GitRefsResult,
-        blob: async () => HOLDS.blob as unknown as GitBlobResult,
-        compare: async () =>
-            ({
-                fromCommit: compared.from,
-                toCommit: compared.to,
-                baseCommit: compared.base,
-                diff: { files, truncated: compared.truncated },
-                left: side(onlyInFrom),
-                right: side(onlyInTo)
-            }) as unknown as GitCompareResult,
+        status: async () => HOLDS.status,
+        repositories: async () => HOLDS.repositories,
+        diff: async () => HOLDS.diff,
+        log: async () => HOLDS.log,
+        refs: async () => HOLDS.refs,
+        tags: async () => HOLDS.tags,
+        blob: async () => HOLDS.blob,
+        compare: async () => HOLDS.compare,
         stage: async (_folder, repository, paths) => write(repository, 'git.stage', paths),
         unstage: async (_folder, repository, paths) => write(repository, 'git.unstage', paths),
-        async commit(_folder, repository, message) {
-            write(repository, 'git.commit', message);
+        async commit(_folder, repository, message, paths) {
+            write(repository, 'git.commit', { message, paths });
 
             return HOLDS.commit;
         },
@@ -208,11 +187,11 @@ function repositoryOf(changed: (call: string, what: unknown) => void): Extension
             return HOLDS.branch.commit;
         },
         async createWorktree(_place, repository, branch) {
-            const { created, ...worktree } = HOLDS.worktree;
+            const { created, absolutePath: path } = HOLDS.worktree;
 
             write(repository, 'worktrees.create', branch);
 
-            return { worktree: worktree as unknown as Worktree, created };
+            return { worktree: { branch, path } as Worktree, created };
         }
     };
 }
@@ -326,6 +305,9 @@ const openWorld: OpenServerWorld = async (
     const linked = provenance !== 'installed' && (provided.provides !== undefined || provided.proposed !== undefined);
     const personTerminal = `shell-${worlds}`;
     const records = new ExtensionTerminals();
+    const exits = new TerminalExits(({ extension, nodeId, exitCode }) =>
+        host.forwardEvent('terminal.exited', { project: { id: projectId }, terminal: { id: nodeId }, exitCode }, extension)
+    );
 
     for (const part of ['server', 'locales']) {
         cpSync(join(PROBE, part), join(folder, part), { recursive: true });
@@ -341,18 +323,20 @@ const openWorld: OpenServerWorld = async (
         worktreePaths: async () => [],
         nodeSize: () => ({ w: 560, h: 360 }),
         // As the daemon's own wiring starts a session for a node with a profile: with the program its extension describes.
-        start: async (nodeId, cwd) => {
+        start: async (nodeId, cwd, command) => {
             const profile = records.get(nodeId)?.profile;
             const described =
                 profile === undefined
                     ? null
                     : await host.profileSpawn(profile.extension, profile.id, { project: { id: projectId, name: 'Shop', folder: projectFolder }, cwd });
 
+            exits.started(nodeId, records.get(nodeId));
             await daemon.sessions.create({
                 sessionId: nodeId,
                 cwd,
                 cols: 80,
                 rows: 24,
+                ...(command === undefined ? {} : { exec: command, profiled: true }),
                 ...(described === null ? {} : { exec: described.command, env: described.env ?? {} })
             });
         }
@@ -379,6 +363,7 @@ const openWorld: OpenServerWorld = async (
     let stoppedStreams = 0;
     // A chat an extension started works from then on, and `chat-1` waits idle.
     const startedChats = new Map<string, string>();
+    const stoppedChats = new Set<string>();
     const startChat = extensionChatStarter({
         host: daemon.host,
         actions: serverActions,
@@ -401,6 +386,23 @@ const openWorld: OpenServerWorld = async (
                 folderOf: (id) => projects.index.folderOf(id),
                 mutate: (id, apply) => projects.mutate(id, apply)
             }),
+        agents: () => ({
+            list: async (id) => {
+                const idle = { status: 'idle' as const, provider: 'claude', requests: [], activeTurnId: null };
+
+                return projectAgents({
+                    nodes: projects.index.sessionNodes(id),
+                    titleOf: (nodeId) => projects.index.titleFor(nodeId) ?? '',
+                    chats: new Map([
+                        ['chat-1', idle],
+                        ...[...startedChats.keys()].map(
+                            (chatId) => [chatId, stoppedChats.has(chatId) ? idle : { ...idle, status: 'running' as const, activeTurnId: 'turn-1' }] as const
+                        )
+                    ]),
+                    terminals: new Map(daemon.sessions.list().map(({ sessionId, agent }) => [sessionId, agent ?? null]))
+                });
+            }
+        }),
         chats: () => ({
             list: async () => [{ id: 'chat-1', provider: 'claude', status: 'idle', model: null, cwd: '/work' }],
             read: async (_chat, since) =>
@@ -419,7 +421,12 @@ const openWorld: OpenServerWorld = async (
                 }
             },
             ...heldChats,
-            state: async (chatId) => ({ working: startedChats.has(chatId), startedBy: startedChats.get(chatId) ?? null, forkOf: 'chat-0' })
+            stop: (chatId) => void stoppedChats.add(chatId),
+            state: async (chatId) => ({
+                working: startedChats.has(chatId) && !stoppedChats.has(chatId),
+                startedBy: startedChats.get(chatId) ?? null,
+                forkOf: 'chat-0'
+            })
         }),
         terminals: () => ({
             open: openTerminal,
@@ -444,9 +451,22 @@ const openWorld: OpenServerWorld = async (
                     return false;
                 }
 
+                exits.ended(nodeId, null);
                 await daemon.sessions.kill(nodeId);
 
                 return true;
+            },
+            close: async (id, inProject, nodeId, check) => {
+                const refused = terminalStopRefusal(id, nodeId, records.get(nodeId));
+
+                if (refused !== null) {
+                    throw new ExtensionRefusal(refused.code, refused.message);
+                }
+
+                check();
+                exits.ended(nodeId, null);
+                await daemon.sessions.kill(nodeId);
+                await projects.mutate(inProject, (content) => ({ content: withoutTerminal(content, nodeId), result: undefined }));
             }
         }),
         problems: () => problems,
@@ -476,7 +496,7 @@ const openWorld: OpenServerWorld = async (
         addLanguageServer: async (_id, server) => void languageServers.set((server as LanguageServer).name, server as LanguageServer)
     });
     const emitted: { name: string; payload?: unknown }[] = [];
-    const notified: { title: string; body: string; opens: string }[] = [];
+    const notified: { title: string; body: string; opens: string | null }[] = [];
 
     // As a client hears it: the event crosses as JSON and is read by its schema.
     host.subscribe(`contract-${worlds}`, ({ event, payload }) => {
@@ -485,9 +505,9 @@ const openWorld: OpenServerWorld = async (
 
             emitted.push(said === undefined ? { name } : { name, payload: said });
         } else if (event === 'extension.notification') {
-            const { title, titles, body, viewId, nodeId } = ExtensionNotificationEventSchema.parse(JSON.parse(JSON.stringify(payload)));
+            const { title, titles, body, viewId, nodeId, panel } = ExtensionNotificationEventSchema.parse(JSON.parse(JSON.stringify(payload)));
 
-            notified.push({ title: titleOf({ title, titles }), body, opens: nodeId ?? viewId });
+            notified.push({ title: titleOf({ title, titles }), body, opens: nodeId ?? viewId ?? panel ?? null });
         }
     });
     hosts.push(host);
@@ -500,9 +520,10 @@ const openWorld: OpenServerWorld = async (
 
     await daemon.sessions.create({ sessionId: personTerminal, cols: 80, rows: 24, cwd: projectFolder });
 
+    let caller: ExtensionProject | null = project;
     const call = async (method: string, ...args: unknown[]) => {
         try {
-            return { ok: true as const, value: await host.call(ID, method, args) };
+            return { ok: true as const, value: await host.call(ID, method, args, caller, language) };
         } catch (e) {
             const { code, message } = extensionFailureOf(e);
 
@@ -513,7 +534,28 @@ const openWorld: OpenServerWorld = async (
     return {
         project: projectId,
         call,
-        fire: (name, payload) => host.forwardEvent(name as 'chat.event', { project: { id: projectId }, ...payload } as never),
+        from: (named) => {
+            // One without a folder reaches no process of an extension.
+            caller = named === null || named.folder === null ? null : { ...named, folder: named.folder };
+        },
+        chooses: async (key, value, of) => {
+            // A client writes what a person chose, once the process runs that hears of it.
+            await call('heard');
+            await host.storageSet(ID, of === undefined ? machineSettingKey(key) : projectSettingKey(of, key), value);
+        },
+        fire: (name, payload) => {
+            const { terminal, exitCode } = payload as { terminal?: { id: string }; exitCode?: number };
+
+            // One of its own ends as the machine says it; any other is only told of.
+            if (name === 'terminal.exited' && terminal !== undefined && daemon.sessions.live(terminal.id) !== undefined) {
+                daemon.adapter.forSession(terminal.id).exit(exitCode ?? 0);
+                exits.ended(terminal.id, exitCode ?? 0);
+
+                return;
+            }
+
+            host.forwardEvent(name, { project: { id: projectId }, ...payload });
+        },
         chatChanged: (chatId, seq, item) => host.forwardEvent('chat.event', { project: { id: projectId }, chat: { id: chatId }, seq, change: 'item', item }),
         // The call after it waits until this process ended, then starts another.
         stopProcess: async () => host.stopAll(),
@@ -564,7 +606,12 @@ const openWorld: OpenServerWorld = async (
             return { title: titleOf(listed), launches: listed.launches };
         },
         languageServers: async () => [...languageServers.values()],
-        nodeContext: async (type, data) => (await host.nodeContext(ID, type, data)) as { text: string }[],
+        nodeContext: async (type, data) =>
+            (await host.nodeContext(
+                ID,
+                { id: 'probe-1', type, title: 'Probe', data, version: nodeDataVersion(data), dataVersion: 1, view: { id: 'probe-view' } },
+                project
+            )) as { text: string }[],
         launchChanges: async (source) => launchChanges.get(source) ?? 0,
         unfollowLaunches: (source) => host.watchLaunchSource(ID, source, project, false),
         machines: async (source) => {

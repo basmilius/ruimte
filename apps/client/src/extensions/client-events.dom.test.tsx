@@ -1,15 +1,12 @@
 import { afterEach, beforeEach, expect, spyOn, test } from 'bun:test';
-import { useChats } from '@adecore/agents-react/state';
 import type { ProjectCanvasView } from '@ruimte/contracts';
 import { act } from 'react';
 import { onClientEvent } from '@/extensions/client-events';
 import { focusedCanvas } from '@/state/canvas';
-import { currentEndpointId } from '@/state/current-endpoint';
 import { useDocument } from '@/state/document';
-import { endpointKey } from '@/state/keys';
+import { useProject } from '@/state/project';
 import { openCanvasPage, type CanvasPage } from '../../testing/canvas-page';
 import { FakeMachine } from '../../testing/fake-machine';
-import { idleChatInfo } from '../../testing/project-fixtures';
 
 const MAIN: ProjectCanvasView = { kind: 'canvas', id: 'main', name: 'Main', nodes: [], texts: [], edges: [], layouts: [] };
 const OTHER: ProjectCanvasView = { ...MAIN, id: 'other', name: 'Other' };
@@ -48,20 +45,20 @@ test('follows the canvas that has the focus when the focus moves to another cell
     expect(added).toEqual([nodeId as string]);
 });
 
-test('tells nothing of a chat on another machine of the pool that this workspace does not show', async () => {
-    const statuses: string[] = [];
-    const stop = onClientEvent('agent.status', ({ node }) => void statuses.push(node.id));
-    const set = (key: string, id: string): void =>
-        useChats.setState((state) => ({ statusByKey: { ...state.statusByKey, [key]: { info: { ...idleChatInfo(id), status: 'running' } } } }) as never);
+test('tells a listener of the project that was open already, a moment after it started, and nothing once it stopped before', async () => {
+    const heard: string[] = [];
+    const project = useProject.getState().current?.projectId ?? '';
+    const stopped = onClientEvent('project.opened', () => void heard.push('stopped'));
+    const stop = onClientEvent('project.opened', ({ project: opened }) => void heard.push(opened.id));
 
-    await act(async () => {
-        set(endpointKey('another-machine', 'chat-there'), 'chat-there');
-        set(endpointKey(currentEndpointId(), 'chat-here'), 'chat-here');
-        stop();
-        useChats.setState({ statusByKey: {} });
-    });
+    stopped();
 
-    expect(statuses).toEqual(['chat-here']);
+    expect(heard).toEqual([]);
+
+    await act(async () => undefined);
+    stop();
+
+    expect(heard).toEqual([project]);
 });
 
 test('tells every listener, also after one that throws', async () => {

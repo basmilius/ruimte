@@ -252,7 +252,7 @@ export interface ExtensionChatState {
 export interface ExtensionWorktreeInfo {
     branch: string;
     repository: string | null;
-    path: string | null;
+    absolutePath: string | null;
     nodes: NodeRef[];
     from: string | null;
     changed: number;

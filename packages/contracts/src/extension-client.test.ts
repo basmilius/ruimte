@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { spelledOut } from '../scripts/generate-extension-inventory.ts';
 import { BYTES_READ_MAX_BYTES } from './bytes.ts';
 import {
     EXTENSION_IMAGE_MAX_PIXELS,
@@ -88,9 +89,15 @@ interface DeclaredCall {
  */
 function declaredCalls(module: 'client' | 'server' | 'project', options: { functions: boolean }): DeclaredCall[] {
     const calls: DeclaredCall[] = [];
-    const declarations = readFileSync(join(import.meta.dir, '../../extension', `${module}.d.ts`), 'utf8');
-    // The areas `ProjectApi` and `ServerProjectApi` name, by the interface that holds the calls of each.
-    const areas = new Map([...declarations.matchAll(/^ {4}(\w+): (Project\w+);$/gm)].map((match) => [match[2] as string, match[1] as string]));
+    const files = ['client', 'server', 'project'].map((name) => readFileSync(join(import.meta.dir, '../../extension', `${name}.d.ts`), 'utf8'));
+    const declarations = spelledOut(files[['client', 'server', 'project'].indexOf(module)]!, files.join('\n'));
+    // The areas `ProjectApi` and what each side adds to it name, by the interface that holds the calls of each.
+    const areas = new Map(
+        [...declarations.matchAll(/^ {4}(\w+): ((?:Client|Server)?Project\w+|Client\w+|ChosenSettings);$/gm)].map((match) => [
+            match[2] as string,
+            match[1] as string
+        ])
+    );
     let area: { name: string; documented: string | null } | null = null;
     // An object within an area, such as `computer` of `storage`.
     let inner: string | null = null;
@@ -108,7 +115,7 @@ function declaredCalls(module: 'client' | 'server' | 'project', options: { funct
 
         const documented = /Needs (?:the permission )?`([\w.]+)`/.exec(doc)?.[1] ?? null;
         const objectDocumented = /Needs the permission `([\w.]+)`/.exec(doc)?.[1] ?? null;
-        const open = areas.get(/^export interface (\w+) \{$/.exec(line)?.[1] ?? '') ?? /^export const (\w+): (?:\w+ & )?\{$/.exec(line)?.[1];
+        const open = areas.get(/^export interface (\w+)(?: extends \w+)? \{$/.exec(line)?.[1] ?? '') ?? /^export const (\w+): (?:\w+ & )?\{$/.exec(line)?.[1];
         doc = '';
 
         const openInner = area !== null && inner === null ? /^ {4}(\w+): \{$/.exec(line) : null;

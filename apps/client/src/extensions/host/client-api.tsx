@@ -13,10 +13,15 @@ import {
     languageProblem,
     projectSettingKey,
     proposedSlotRefusal,
-    extensionAgentStatus,
+    assertStorageKey,
     extensionCallPermission,
     extensionClientEventPermission,
-    extensionTerminalStatus,
+    ExtensionError,
+    extensionKeysIn,
+    machineSettingKey,
+    nodeDataVersion,
+    projectKeyPrefix,
+    settingFieldsProblem,
     extensionChatFor,
     extensionChatOf,
     extensionErrorCodeOf,
@@ -49,7 +54,8 @@ import {
     type ExtensionRenderPage,
     type ExtensionResult,
     type NodeAccent,
-    type ReadRequestMap
+    type ReadRequestMap,
+    type RequestMap
 } from '@ruimte/contracts';
 import i18next from 'i18next';
 import { Package, type LucideIcon } from 'lucide-react';
@@ -76,7 +82,7 @@ import { registerGrammar } from '@/code-highlighter';
 import { desktop, type DesktopBridge } from '@/desktop/bridge';
 import { runAction, trackRun, useActionRuns } from '@/extensions/action-runs';
 import { assertShortcut } from '@/extensions/action-shortcuts';
-import { useAgentOf, useSubagentsOf } from '@/extensions/agent-hooks';
+import { useAgentOf, useProjectAgents, useSubagentsOf } from '@/extensions/agent-hooks';
 import { useCanvasViewOf, useNodeInView } from '@/extensions/canvas-view';
 import { onExtensionEvent } from '@/extensions/client-events';
 import { sendDevLog } from '@/extensions/dev-log';
@@ -86,6 +92,8 @@ import { ExtensionGlyph } from '@/extensions/ExtensionTile';
 import { addFileIcons } from '@/extensions/file-icons';
 import { openBusyToast, type OpenBusyToast } from '@/extensions/host/busy-toast';
 import {
+    computerKey,
+    computerKeys,
     readExtensionStorage,
     removeExtensionStorage,
     settingKey,
@@ -97,16 +105,16 @@ import { ExtensionChat } from '@/extensions/host/ExtensionChat';
 import { askHost, openOverlay, type OpenOverlay } from '@/extensions/host/host-dialog-state';
 import { useMachineStorage } from '@/extensions/host/machine-storage';
 import { namedIcon } from '@/extensions/host/named-icon';
-import { projectAreas } from '@/extensions/host/project/areas';
-import type { Settle } from '@/extensions/host/project/calls';
-import { assertScope, callScope, currentProjectId, inProject, projectFolder, RUN_STOPPED, untilAborted } from '@/extensions/host/project/scope';
+import { projectAreas, projectAreasOf } from '@/extensions/host/project/areas';
+import type { ProjectCallHost, Settle } from '@/extensions/host/project/calls';
+import { assertScope, callScope, currentProjectId, pathInProject, projectFolder, RUN_STOPPED, untilAborted } from '@/extensions/host/project/scope';
 import { Refused } from '@/extensions/host/refused';
 import { said, saidDescription, speak, wordsOf } from '@/extensions/host/words';
 import { useInstalledExtensions } from '@/extensions/installed';
 import { fetchGrammar } from '@/extensions/languages';
 import { extensionRequest } from '@/extensions/machine-request';
 import { ProjectSchemaSettings } from '@/extensions/ProjectSchemaSettings';
-import { baseContext, nodeInfoIn, useNodeInfo, useNodeSources, withoutAgents, type NodeInfo } from '@/extensions/slots';
+import { baseContext, nodeInfoIn, projectInfoOf, useNodeInfo, useNodeSources, withoutAgents, type NodeInfo } from '@/extensions/slots';
 import { sanitizeForeignHtml } from '@/foreign-html';
 import { basenameOf } from '@/paths/file-path';
 import { exportKindRegistry, filePathOf, subjectKind, type ExportSubject, type KindExportRequest } from '@/registry/export-kinds';
@@ -119,7 +127,7 @@ import {
     type RenderTarget,
     type TakenDocument
 } from '@/render-port/render-port';
-import { canvasOfNode, focusedCanvas, useCanvas, useCanvasStore } from '@/state/canvas';
+import { canvasOfNode, focusedCanvas, useCanvas, useCanvasStore, type CanvasState } from '@/state/canvas';
 import { currentEndpointId, useEndpointId } from '@/state/current-endpoint';
 import { useDocument } from '@/state/document';
 import { useEndpoints } from '@/state/endpoints';
@@ -128,13 +136,14 @@ import {
     useContributions,
     type ExtensionSurfaceProps,
     type NodeLayerProps,
+    type SettingField,
+    type SettingGroup,
     type SlotEntry,
     type SlotMenuItem,
     type SlotName
 } from '@/state/extension-registry';
-import { endpointKey, endpointOfNode } from '@/state/keys';
-import { shownFolderOf, useProject } from '@/state/project';
-import { nodeStatus, nodeWaitAsk, useSessions } from '@/state/sessions';
+import { endpointKey } from '@/state/keys';
+import { useProject } from '@/state/project';
 import { isUnsavedDraft, useTextDrafts } from '@/state/text-drafts';
 import { useTheme as useUiTheme } from '@/state/theme';
 import { useToasts } from '@/state/toasts';
@@ -226,7 +235,7 @@ function frameHostFor(extension: LoadedExtension, path: string): ComponentType {
                 const { ruimte: callId, method, args = [] } = event.data;
 
                 void serverLinkOf(extension.manifest.id, transport)
-                    .then((link) => extensionRequest(link, 'extension.call', { id: extension.manifest.id, method, args }))
+                    .then((link) => extensionRequest(link, 'extension.call', serverCallOf(extension.manifest.id, method, args)))
                     .then(({ result }) => frame.current?.contentWindow?.postMessage({ ruimte: callId, result }, '*'))
                     .catch((e: unknown) => frame.current?.contentWindow?.postMessage({ ruimte: callId, error: String(e) }, '*'));
             };
@@ -305,6 +314,45 @@ function migratedNode(load: LazyComponent, version: number, migrate: (stored: un
 
         return { default: MigratedNode };
     };
+}
+
+/*
+ * What changes the data of a node a component drew. The next data as it is given goes over the data that was drawn and nothing
+ * else, unless this same setter wrote since; a function is handed the data as it is now.
+ */
+function nodeDataSetter<Data>(store: { getState(): CanvasState }, nodeId: string, drawn: Data): (next: Data | ((last: Data) => Data)) => boolean {
+    const dataNow = (): unknown => store.getState().nodes[nodeId]?.raw?.data;
+    let known: unknown = drawn;
+
+    return (next) => {
+        const canvas = store.getState();
+        const now = dataNow();
+        // The same object is the same data, and only another one costs a digest of both.
+        const changed = now !== known && nodeDataVersion(now) !== nodeDataVersion(known);
+
+        if (canvas.nodes[nodeId] === undefined || (typeof next !== 'function' && changed)) {
+            return false;
+        }
+
+        canvas.updateExtensionNode(nodeId, { data: typeof next === 'function' ? (next as (last: Data) => Data)(now as Data) : next });
+        known = dataNow();
+
+        return true;
+    };
+}
+
+/* Throws for fields a settings page could not keep a value of, and answers every one with its words said. */
+function fieldGroups(
+    what: string,
+    groups: readonly PublicClient.SettingGroup<PublicClient.ExtensionSettingField>[]
+): (say: (text: ExtensionText) => string) => SettingGroup[] {
+    const problem = settingFieldsProblem(groups.flatMap((group) => group.fields));
+
+    if (problem !== null) {
+        throw new TypeError(`${what}: ${problem}`);
+    }
+
+    return (say) => settingGroupsSaid(groups, say) as { fields: SettingField[] }[];
 }
 
 type PublicSlots = Partial<Record<SlotName, true | ((context: never) => PublicClient.SlotAnswer)>>;
@@ -831,10 +879,17 @@ function callServer(
     args: unknown[]
 ): Promise<ExtensionResult<unknown>> {
     return settle(`server ${method}`, async () => {
-        const { id } = extension.manifest;
+        const call = serverCallOf(extension.manifest.id, method, args);
 
-        return (await extensionRequest(await serverLinkOf(id, transport), 'extension.call', { id, method, args })).result;
+        return (await extensionRequest(await serverLinkOf(call.id, transport), 'extension.call', call)).result;
     });
+}
+
+/* The payload of a call of `server/`, with the project in front when it was made and the language a failure is worded in. */
+function serverCallOf(id: string, method: string, args: unknown[]): RequestMap['extension.call']['payload'] {
+    const projectId = useProject.getState().current?.projectId;
+
+    return { id, method, args, language: i18next.language, ...(projectId === undefined ? {} : { projectId }) };
 }
 
 /* Without a machine of its own, the app runs the `server/` of what its quiet machine holds there, and the rest on the machine in front. */
@@ -887,6 +942,8 @@ function serverClient(
     const listeners = new Set<() => void>();
     let version = 0;
     const call = (method: string, args: unknown[]): Promise<ExtensionResult<unknown>> => callServer(extension, transport, settle, method, args);
+    // With the project in front, which `server/` may answer by (`callerProject`).
+    const keyOf = (method: string, args: unknown[]): string => JSON.stringify([useProject.getState().current?.projectId ?? null, method, args]);
     const dropped = (): void => {
         version += 1;
 
@@ -915,7 +972,7 @@ function serverClient(
 
                 return Object.assign((...args: unknown[]) => call(method, args), {
                     use(...args: unknown[]) {
-                        const key = JSON.stringify([method, args]);
+                        const key = keyOf(method, args);
                         let pending = cache.get(key);
 
                         if (pending === undefined) {
@@ -926,7 +983,7 @@ function serverClient(
                         return use(pending);
                     },
                     reload(...args: unknown[]) {
-                        if (cache.delete(JSON.stringify([method, args]))) {
+                        if (cache.delete(keyOf(method, args))) {
                             dropped();
                         }
                     }
@@ -1009,7 +1066,7 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
     };
     /* Where a path really leads, judged on the machine as a read is, without reading it. */
     const checkOnMachine = async (link: Transport, path: string): Promise<{ full: string; kind: 'file' | 'directory' | 'missing' }> => {
-        const full = inProject(path);
+        const full = pathInProject(path);
         const { kind } = await extensionRequest(link, 'extension.fileCheck', { id, projectId: currentProjectId(), path: full });
 
         return { full, kind };
@@ -1364,42 +1421,56 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
      * project in front when it is called, each as `useStorage` keeps it in that scope. `watch` follows the machine and the
      * project in front.
      */
-    const machineStore = (scope: 'machine' | 'project') => {
-        const prefix = (): string => (scope === 'project' ? `project:${currentProjectId()}:` : '');
+    const machineStore = (scope: 'machine' | 'project'): PublicClient.KeyStore => {
+        const prefix = (): string => (scope === 'project' ? projectKeyPrefix(currentProjectId()) : '');
+        // Held to what an extension may name before anything is asked of the machine.
+        const keptAs = (call: string, key: string): string => {
+            assertStorageKey(`storage.${scope}.${call}`, key);
+
+            return `${prefix()}${key}`;
+        };
 
         return {
             get: <Value,>(key: string) =>
                 settle(`storage.${scope}.get`, async () => {
-                    const { value } = await extensionRequest(callScope().link, 'extension.storageGet', { id, key: `${prefix()}${key}` });
+                    const { value } = await extensionRequest(callScope().link, 'extension.storageGet', { id, key: keptAs('get', key) });
 
                     return value as Value | undefined;
                 }),
             set: <Value,>(key: string, value: Value) =>
                 settle(`storage.${scope}.set`, async () => {
-                    await extensionRequest(callScope().link, 'extension.storageSet', { id, key: `${prefix()}${key}`, value: value as PublicClient.Json });
+                    await extensionRequest(callScope().link, 'extension.storageSet', { id, key: keptAs('set', key), value: value as PublicClient.Json });
                 }),
             // A key set to nothing is gone, as `useStorage` drops one set to undefined.
             delete: (key: string) =>
                 settle(`storage.${scope}.delete`, async () => {
-                    await extensionRequest(callScope().link, 'extension.storageSet', { id, key: `${prefix()}${key}` });
+                    await extensionRequest(callScope().link, 'extension.storageSet', { id, key: keptAs('delete', key) });
                 }),
-            watch: (key: string, listener: () => void): (() => void) =>
-                followMachineInFront((link) =>
+            keys: () =>
+                settle(`storage.${scope}.keys`, async () => {
+                    const projectId = scope === 'project' ? currentProjectId() : null;
+                    const { keys } = await extensionRequest(callScope().link, 'extension.storageKeys', { id });
+
+                    return extensionKeysIn(keys, projectId);
+                }),
+            watch(key: string, listener: () => void): () => void {
+                assertStorageKey(`storage.${scope}.watch`, key);
+
+                return followMachineInFront((link) =>
                     link.on('extension.storageChanged', (change) => {
                         const projectId = useProject.getState().current?.projectId;
-                        const kept = scope === 'project' ? (projectId === undefined ? null : `project:${projectId}:${key}`) : key;
+                        const kept = scope === 'machine' ? key : projectId === undefined ? null : `${projectKeyPrefix(projectId)}${key}`;
 
                         if (change.id === id && change.key === kept) {
                             whileLive(listener)();
                         }
                     })
-                )
+                );
+            }
         };
     };
     // The toasts this load was handed, so `saveFile` turns no toast of another extension or an earlier load into a save.
     const busyToasts = new WeakMap<PublicClient.BusyToast, OpenBusyToast>();
-    // Where `useStorage` keeps a key on this computer, which `storage` reads and writes too.
-    const computerKey = (key: string): string => `ruimte.extension.${id}.${key}`;
     // The words this load asked for and no `locales/` has, so an author reads each of them once.
     const missing = new Set<string>();
     const say = (text: ExtensionText): string =>
@@ -1409,6 +1480,19 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
                 reportFailure('locales')(`there is no word ${key}`);
             }
         });
+    /*
+     * Someone else's code Ruimte runs for a person, whose throw is shown to them: the words of an `ExtensionError` in the
+     * language in front, where its own message is only the key of them.
+     */
+    const worded =
+        <Args extends unknown[], Answer>(run: (...args: Args) => Answer | Promise<Answer>) =>
+        async (...args: Args): Promise<Answer> => {
+            try {
+                return await run(...args);
+            } catch (e) {
+                throw e instanceof ExtensionError && typeof e.text !== 'string' ? new Error(say(e.text), { cause: e }) : e;
+            }
+        };
     // What is made again once a person picks another language: each contribution that says something.
     const spokenItems = new Set<() => void>();
     const speakAgain = (): void => {
@@ -1451,6 +1535,20 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
         });
 
         return { again: whileLive(again) };
+    };
+    const callHost: ProjectCallHost = {
+        id,
+        name: extension.manifest.name,
+        settle,
+        attempt,
+        hold,
+        whileLive,
+        live,
+        assertLive,
+        reportFailure,
+        checkOnMachine,
+        readOnMachine,
+        may: (permission) => hasPermission(extension, permission)
     };
 
     return {
@@ -1612,7 +1710,7 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
             assertLazy(viewer, `defineFileViewer ${viewer.id}`);
             assertFileExtensions(`defineFileViewer ${viewer.id}`, viewer.extensions);
 
-            const component = surfaceOf(extension, viewer) as ComponentType<{ file: { path: string; name: string; extension: string; text: string | null } }>;
+            const component = surfaceOf(extension, viewer) as ComponentType<{ file: PublicClient.FileInfo & { text: string | null } }>;
 
             add('fileViewers', () => ({
                 id: `${id}/${viewer.id}`,
@@ -1674,17 +1772,20 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
         definePaletteSource(source: {
             id: string;
             title: ExtensionText;
-            search: (query: string) => Promise<readonly { id: string; title: ExtensionText; detail?: ExtensionText; run: () => void }[]>;
+            search: (
+                query: string,
+                context: PublicClient.BaseContext
+            ) => Promise<readonly { id: string; title: ExtensionText; detail?: ExtensionText; run: () => void | Promise<void> }[]>;
         }) {
             add('paletteSources', () => ({
                 id: `${id}/${source.id}`,
                 title: say(source.title),
                 search: async (query) =>
-                    (await source.search(query)).map((row) => ({
+                    (await source.search(query, baseContext())).map((row) => ({
                         id: row.id,
                         title: say(row.title),
                         ...(row.detail === undefined ? {} : { detail: say(row.detail) }),
-                        run: () => row.run()
+                        run: worded(() => row.run())
                     })),
                 onFailure: reportFailure(source.id)
             }));
@@ -1698,7 +1799,7 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
             assertLazy(viewer, `defineDiffViewer ${viewer.id}`);
             assertFileExtensions(`defineDiffViewer ${viewer.id}`, viewer.extensions);
 
-            const component = surfaceOf(extension, viewer) as ComponentType<{ file: { path: string; name: string; extension: string }; diff: string }>;
+            const component = surfaceOf(extension, viewer) as ComponentType<{ file: PublicClient.FileInfo; diff: string }>;
 
             add('diffViewers', () => ({
                 id: `${id}/${viewer.id}`,
@@ -1727,7 +1828,10 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
         },
         defineEditorDecoration(decoration: {
             id: string;
-            provide: (file: PublicClient.FileInfo) => PublicClient.EditorDecoration[] | Promise<PublicClient.EditorDecoration[]>;
+            provide: (
+                file: PublicClient.FileInfo,
+                context: PublicClient.BaseContext
+            ) => PublicClient.EditorDecoration[] | Promise<PublicClient.EditorDecoration[]>;
         }) {
             mayProvide('defineEditorDecoration', decoration.id);
 
@@ -1736,7 +1840,7 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
             add('editorDecorations', {
                 id: `${id}/${decoration.id}`,
                 // Only the file goes to the extension, and only marks of the fixed set come back.
-                provide: async (file) => (live() ? editorDecorationsOf(await decoration.provide({ ...file })) : []),
+                provide: async (file) => (live() ? editorDecorationsOf(await decoration.provide({ ...file }, baseContext())) : []),
                 onRefresh(listener) {
                     listeners.add(listener);
 
@@ -1763,14 +1867,14 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
             id: string;
             description: string;
             parameters?: object;
-            run: (input: Input) => string | Promise<string>;
+            run: (input: Input, context: PublicClient.BaseContext) => string | Promise<string>;
         }) {
             add('voiceActions', {
                 id: `${id}/${action.id}`,
                 description: action.description,
                 parameters: action.parameters ?? { type: 'object', properties: {} },
                 // Filled by the model after `parameters`, the shape the extension typed `Input` by.
-                run: async (input) => action.run(input as Input)
+                run: worded((input: unknown) => action.run(input as Input, baseContext()))
             });
         },
         defineTemplate(template: {
@@ -1789,23 +1893,23 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
                 ...(icon === undefined ? {} : { icon }),
                 slots: { canvasMenu: true },
                 // The canvas menu tells a template where it was opened.
-                run: template.create as (context: object) => void | Promise<void>,
+                run: worded(template.create as (context: object) => void | Promise<void>),
                 onFailure: reportFailure(template.id)
             }));
         },
-        defineCommand(command: { id: string; title: ExtensionText; run: () => void | Promise<void> }) {
+        defineCommand(command: { id: string; title: ExtensionText; run: (context: PublicClient.BaseContext) => void | Promise<void> }) {
             add('commands', () => ({
                 id: `extension:${id}/${command.id}`,
                 title: say(command.title),
-                run: command.run,
+                run: worded(() => command.run(baseContext())),
                 onFailure: reportFailure(command.id)
             }));
         },
         defineExtensionSettings(
             settings:
                 | { component: LazyComponent; keywords?: string[]; section?: PublicClient.SettingsSection }
-                | { fields: PublicClient.SettingField[] }
-                | { groups: PublicClient.SettingGroup[] }
+                | { fields: PublicClient.ExtensionSettingField[] }
+                | { groups: PublicClient.SettingGroup<PublicClient.ExtensionSettingField>[] }
                 | { tabs: PublicClient.SettingsTab[] }
         ) {
             if ('tabs' in settings) {
@@ -1819,17 +1923,19 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
                     if ('component' in tab) {
                         assertLazy(tab, `defineExtensionSettings ${id}, tab ${tab.id}`);
 
-                        return { tab, groups: [], component: surfaceOf(extension, tab) as ComponentType };
+                        return { tab, groupsSaid: () => [], component: surfaceOf(extension, tab) as ComponentType };
                     }
 
-                    return { tab, groups: 'groups' in tab ? tab.groups : [{ fields: tab.fields }], component: null };
+                    const groups = 'groups' in tab ? tab.groups : [{ fields: tab.fields }];
+
+                    return { tab, groupsSaid: fieldGroups(`defineExtensionSettings ${id}`, groups), component: null };
                 });
 
                 add('extensionSchemas', () => {
-                    const tabs = written.map(({ tab, groups, component }) => ({
+                    const tabs = written.map(({ tab, groupsSaid, component }) => ({
                         id: tab.id,
                         label: say(tab.label),
-                        groups: settingGroupsSaid(groups, say),
+                        groups: groupsSaid(say),
                         component
                     }));
 
@@ -1840,10 +1946,10 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
             }
 
             if ('fields' in settings || 'groups' in settings) {
-                const written = 'groups' in settings ? settings.groups : [{ fields: settings.fields }];
+                const groupsSaid = fieldGroups(`defineExtensionSettings ${id}`, 'groups' in settings ? settings.groups : [{ fields: settings.fields }]);
 
                 add('extensionSchemas', () => {
-                    const groups = settingGroupsSaid(written, say);
+                    const groups = groupsSaid(say);
 
                     return { id, groups, tabs: [], fields: groups.flatMap((group) => group.fields) };
                 });
@@ -1894,13 +2000,13 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
         defineProjectSettings(settings: PublicClient.ProjectSettingsSection) {
             mayProvide('defineProjectSettings', settings.id);
 
-            const written = 'groups' in settings ? settings.groups : [{ fields: settings.fields }];
+            const groupsSaid = fieldGroups(`defineProjectSettings ${settings.id}`, 'groups' in settings ? settings.groups : [{ fields: settings.fields }]);
             const sectionId = `${id}/${settings.id}`;
             const icon = iconOf(settings.icon, extension);
             const ExtensionProjectSettings = (): ReactElement => <ProjectSchemaSettings id={sectionId} />;
 
             add('projectSettings', () => {
-                const groups = settingGroupsSaid(written, say);
+                const groups = groupsSaid(say);
 
                 return {
                     id: sectionId,
@@ -1936,7 +2042,7 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
                 ...(icon === undefined ? {} : { icon }),
                 ...(action.shortcut === undefined ? {} : { shortcut: action.shortcut }),
                 slots,
-                run: (context: object) => action.run(toldTo(extension, context) as never),
+                run: worded((context: object) => action.run(toldTo(extension, context) as never)),
                 onFailure: reportFailure(action.id)
             });
 
@@ -2004,8 +2110,9 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
                 hold(kept.stop);
             }
 
-            // Drawn again when a kept answer is dropped, so `.use()` asks once more.
+            // Drawn again when a kept answer is dropped, so `.use()` asks once more, and for another project, which an answer may be about.
             useSyncExternalStore(server.subscribe, server.version);
+            useProject((state) => state.current?.projectId);
 
             const kept = server;
 
@@ -2091,7 +2198,7 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
                 windows: provider.windows.map((window) => ({ label: window.label, used: window.used, resetsAt: window.resetsAt }))
             }));
         },
-        useNodeData<Data>(): [Data, (next: Data) => void] {
+        useNodeData<Data>(): [Data, (next: Data | ((last: Data) => Data)) => boolean] {
             const nodeId = useContext(NodeContext);
 
             if (nodeId === null) {
@@ -2099,24 +2206,29 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
             }
 
             const data = useCanvas((state) => state.nodes[nodeId]?.raw?.data) as Data;
-            const store = useCanvasStore();
+            const write = nodeDataSetter(useCanvasStore(), nodeId, data);
 
-            return [data, whileLive((next: Data) => store.getState().updateExtensionNode(nodeId, { data: next }))];
+            return [data, (next) => live() && write(next)];
         },
-        useStorage<Value>(key: string, initial: Value, scope: PublicClient.StorageScope): [Value, (next: Value) => void] {
+        useStorage<Value>(key: string, initial: Value, scope: PublicClient.StorageScope): [Value, (next: Value | ((last: Value) => Value)) => void] {
             if (scope !== 'computer' && scope !== 'project' && scope !== 'machine') {
                 throw new TypeError(`useStorage ${key}: scope is computer, project or machine`);
             }
 
+            assertStorageKey('useStorage', key);
+
             const extensionNow = useExtension();
-            const full = `ruimte.extension.${extensionNow.manifest.id}.${key}`;
+            const full = computerKey(extensionNow.manifest.id, key);
             const local = useExtensionStorage(full, initial);
             const { transport, endpointId } = useFocusedMachine();
             const projectId = useProject((state) => state.current?.projectId ?? '');
-            const remoteKey = scope === 'computer' ? null : scope === 'project' ? `project:${projectId}:${key}` : key;
+            const remoteKey = scope === 'computer' ? null : scope === 'project' ? `${projectKeyPrefix(projectId)}${key}` : key;
             const remote = useMachineStorage(transport, endpointId, extensionNow.manifest.id, remoteKey, initial, storageFailed);
-            const writeLocal = (next: Value): void => {
-                if (!writeExtensionStorage(full, next)) {
+            const writeLocal = (next: Value | ((last: Value) => Value)): void => {
+                const last = readExtensionStorage(full);
+                const value = typeof next === 'function' ? (next as (last: Value) => Value)(last === undefined ? initial : (last as Value)) : next;
+
+                if (!writeExtensionStorage(full, value)) {
                     storageFailed(`storage ${key}: this computer refused to keep it`);
                 }
             };
@@ -2124,11 +2236,7 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
             return scope === 'computer' ? [local, whileLive(writeLocal)] : [remote[0], whileLive(remote[1])];
         },
         useProject() {
-            const projectId = useProject((state) => state.current?.projectId ?? '');
-            const name = useProject((state) => state.current?.name ?? '');
-            const folder = useProject((state) => shownFolderOf(state.current));
-
-            return { id: projectId, name, folder };
+            return projectInfoOf(useProject((state) => state.current));
         },
         useActiveView() {
             const viewId = useDocument((state) => state.activeViewId);
@@ -2153,9 +2261,20 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
         useSetting<Value>(key: string): Value {
             const extensionNow = useExtension();
             const fields = useContributions((state) => state.extensionSchemas.find((schema) => schema.id === extensionNow.manifest.id)?.fields);
-            const initial = fields?.find((field) => field.key === key)?.default;
+            const field = fields?.find((each) => each.key === key);
+            const { transport, endpointId } = useFocusedMachine();
+            const onMachine = field?.scope === 'machine';
+            const local = useExtensionStorage(settingKey(extensionNow.manifest.id, key), field?.default);
+            const [remote] = useMachineStorage(
+                transport,
+                endpointId,
+                extensionNow.manifest.id,
+                onMachine ? machineSettingKey(key) : null,
+                field?.default,
+                storageFailed
+            );
 
-            return useExtensionStorage(settingKey(extensionNow.manifest.id, key), initial as Value);
+            return (onMachine ? remote : local) as Value;
         },
         useProjectSetting<Value>(key: string): Value {
             const extensionNow = useExtension();
@@ -2263,6 +2382,8 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
         },
         useEvent<Name extends keyof PublicClient.ClientEvents>(name: Name, listener: (event: PublicClient.ClientEvents[Name]) => void) {
             const extensionNow = useReader(extension);
+            // Read when the event comes, since following it anew for a listener written inline would tell of the open project on every draw.
+            const heard = useEffectEvent((event: PublicClient.ClientEvents[Name]): void => listener(readableBy(extensionNow, event)));
 
             useEffect(() => {
                 const refusal = eventRefusal(extensionNow, name);
@@ -2273,8 +2394,8 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
                     return undefined;
                 }
 
-                return onExtensionEvent(id, name, (event) => listener(readableBy(extensionNow, event)));
-            }, [extensionNow, name, listener]);
+                return onExtensionEvent(id, name, (event) => heard(event));
+            }, [extensionNow, name]);
         },
         // Stopped with the extension too, or one turned off or built again keeps listening.
         onEvent<Name extends keyof PublicClient.ClientEvents>(name: Name, listener: (event: PublicClient.ClientEvents[Name]) => void): () => void {
@@ -2303,36 +2424,35 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
         useAgents() {
             hookPermission(useExtension(), 'useAgents');
 
-            const nodes = useCanvas((state) => state.nodes);
-            const sessions = useSessions((state) => state.byKey);
-            const chats = useChats((state) => state.activityByKey);
-            const endpointId = useEndpointId();
-
-            return Object.values(nodes)
-                .filter((node) => node.kind === 'chat' || node.kind === 'terminal')
-                .map((node) => {
-                    const needsYou = nodeWaitAsk(node, sessions, chats, endpointId) !== null;
-                    const status =
-                        node.kind === 'terminal'
-                            ? extensionTerminalStatus(sessions[endpointKey(endpointOfNode(node, endpointId), node.id)], needsYou)
-                            : extensionAgentStatus(nodeStatus(node, sessions, chats, endpointId), needsYou);
-
-                    return { id: node.id, title: node.title, status };
-                });
+            return useProjectAgents();
         },
         storage: {
             computer: {
                 // A promise like every other store, though this computer answers at once.
-                get: <Value,>(key: string) => settle('storage.computer.get', () => readExtensionStorage(computerKey(key)) as Value | undefined),
+                get: <Value,>(key: string) =>
+                    settle('storage.computer.get', () => {
+                        assertStorageKey('storage.computer.get', key);
+
+                        return readExtensionStorage(computerKey(id, key)) as Value | undefined;
+                    }),
                 set: <Value,>(key: string, value: Value) =>
                     settle('storage.computer.set', () => {
-                        if (!writeExtensionStorage(computerKey(key), value as PublicClient.Json)) {
+                        assertStorageKey('storage.computer.set', key);
+
+                        if (!writeExtensionStorage(computerKey(id, key), value)) {
                             throw new Refused('limit', `storage ${key}: this computer refused to keep it`);
                         }
                     }),
-                delete: (key: string) => settle('storage.computer.delete', () => removeExtensionStorage(computerKey(key))),
+                delete: (key: string) =>
+                    settle('storage.computer.delete', () => {
+                        assertStorageKey('storage.computer.delete', key);
+                        removeExtensionStorage(computerKey(id, key));
+                    }),
+                keys: () => settle('storage.computer.keys', () => computerKeys(id)),
                 watch(key: string, listener: () => void): () => void {
-                    const stop = watchExtensionStorage(computerKey(key), whileLive(listener));
+                    assertStorageKey('storage.computer.watch', key);
+
+                    const stop = watchExtensionStorage(computerKey(id, key), whileLive(listener));
 
                     hold(stop);
 
@@ -2475,20 +2595,14 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
                 return settle('host.copy', () => (typeof content === 'string' ? copiedText(content) : copiedContent(content)));
             }
         },
-        ...projectAreas({
-            id,
-            name: extension.manifest.name,
-            settle,
-            attempt,
-            hold,
-            whileLive,
-            live,
-            assertLive,
-            reportFailure,
-            checkOnMachine,
-            readOnMachine,
-            may: (permission) => hasPermission(extension, permission)
-        })
+        currentProject() {
+            const { current } = useProject.getState();
+
+            return current === null ? null : projectInfoOf(current);
+        },
+        inProject: ({ id: projectId }) => projectAreasOf(callHost, projectId),
+        ExtensionError,
+        ...projectAreas(callHost)
         // Held to the public types, so a change to one side breaks the check rather than an extension.
     } satisfies typeof PublicClient;
 }

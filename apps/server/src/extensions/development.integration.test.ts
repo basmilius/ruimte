@@ -109,11 +109,14 @@ describe('the development extensions', () => {
 
         expect(JSON.stringify(heard)).toContain('issues.changed');
 
-        host.forwardEvent('agent.status', { project: { id: 'project-1' }, node: { id: 'chat-1' }, status: 'running' });
+        host.forwardEvent('agent.status', { project: { id: 'project-1' }, node: { id: 'chat-1' }, status: 'running', activity: 'turn' });
 
         // The event goes down the same pipe ahead of this call, so it has been handled by the answer.
         expect(await host.call(TRACKLINE, 'issues', [])).toMatchObject([{ key: 'TRK-101', working: true }, {}, {}, {}]);
-        expect(await host.nodeContext(TRACKLINE, 'issue', { key: 'TRK-98' })).toEqual([
+
+        const node = { id: 'issue-1', type: 'issue', title: 'TRK-98', data: { key: 'TRK-98' }, version: '1', dataVersion: 1, view: { id: 'view-1' } };
+
+        expect(await host.nodeContext(TRACKLINE, node, { id: 'project-1', name: 'Shop', folder: '/work/shop' })).toEqual([
             { text: expect.stringContaining('TRK-98: Dates show in the wrong time zone') }
         ]);
     });

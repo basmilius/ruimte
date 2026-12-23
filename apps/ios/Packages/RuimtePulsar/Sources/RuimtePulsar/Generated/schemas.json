@@ -46975,6 +46975,16 @@
         "maxItems": 16,
         "type": "array",
         "items": {}
+      },
+      "projectId": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 256
+      },
+      "language": {
+        "type": "string",
+        "minLength": 2,
+        "maxLength": 35
       }
     },
     "required": [
@@ -50622,7 +50632,7 @@
       "key": {
         "type": "string",
         "minLength": 1,
-        "maxLength": 256
+        "maxLength": 512
       }
     },
     "required": [
@@ -50637,6 +50647,34 @@
       "value": {}
     }
   },
+  "request.extension.storageKeys.payload": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string",
+        "pattern": "^[a-z0-9][a-z0-9-]*\\.[a-z0-9][a-z0-9-]*$"
+      }
+    },
+    "required": [
+      "id"
+    ]
+  },
+  "request.extension.storageKeys.result": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "keys": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      }
+    },
+    "required": [
+      "keys"
+    ]
+  },
   "request.extension.storageSet.payload": {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "type": "object",
@@ -50648,7 +50686,7 @@
       "key": {
         "type": "string",
         "minLength": 1,
-        "maxLength": 256
+        "maxLength": 512
       },
       "value": {}
     },
@@ -50689,6 +50727,11 @@
       "cwd": {
         "type": "string",
         "minLength": 1
+      },
+      "command": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 65536
       },
       "viewId": {
         "type": "string",
@@ -50839,6 +50882,8 @@
       "event": {
         "type": "string",
         "enum": [
+          "agent.status",
+          "terminal.exited",
           "chat.turnFinished",
           "chat.event",
           "launch.status",
@@ -50874,6 +50919,8 @@
       "event": {
         "type": "string",
         "enum": [
+          "agent.status",
+          "terminal.exited",
           "chat.turnFinished",
           "chat.event",
           "launch.status",
@@ -99778,6 +99825,11 @@
         "type": "string",
         "minLength": 1
       },
+      "panel": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 200
+      },
       "title": {
         "type": "string"
       },
@@ -99813,7 +99865,6 @@
       "id",
       "name",
       "projectId",
-      "viewId",
       "title",
       "body"
     ]
@@ -99861,7 +99912,7 @@
       "key": {
         "type": "string",
         "minLength": 1,
-        "maxLength": 256
+        "maxLength": 512
       },
       "value": {}
     },

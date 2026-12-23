@@ -256,24 +256,6 @@ describe('the client API', () => {
         expect(Object.values(focusedCanvas().getState().nodes).map((node) => (node as { path?: string }).path)).toEqual(['notes/today.md']);
     });
 
-    test('runs git in a folder the machine holds to the project, and not on a machine that would not', async () => {
-        const machine = new FakeMachine();
-        const { api } = loaded({ 'git.read': 'Reads history' });
-
-        disconnect = connectFakeMachine(machine);
-        useProject.setState({ current: PROJECT });
-
-        expect(await api.git.log({ repository: 'vendor/lib' })).toMatchObject({ ok: true });
-        expect(await api.git.status()).toMatchObject({ ok: true });
-        expect(machine.requests('git.log')).toEqual([{ cwd: '/work/a/vendor/lib', within: '/work/a', limit: 30 }]);
-        expect(machine.requests('git.status')).toEqual([{ cwd: '/work/a', within: '/work/a' }]);
-
-        machine.answersOnly(['git.status', 'git.log', 'git.diff', 'extension.fileRead']);
-
-        expect(await api.git.status()).toMatchObject({ ok: false, error: { code: 'unavailable' } });
-        expect(machine.requests('git.status')).toHaveLength(1);
-    });
-
     test("shares a folder's watch with the files panel, and lets go of its own when the extension goes", async () => {
         const machine = new FakeMachine();
         const { api } = loaded({ 'files.read': 'Follows notes' });

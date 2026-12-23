@@ -29,6 +29,7 @@ import type {
     NodeRef,
     ProjectApi,
     Result,
+    SettingValue,
     Text,
     TurnRef,
     VersionedBytes,
@@ -217,7 +218,7 @@ export interface TestHostOptions {
     /** The language of the person: which `locales/<language>.json` is read, over `en.json`. English by default. */
     language?: string;
     /** What a person set, over the defaults of `defineExtensionSettings`. */
-    settings?: Record<string, boolean | string>;
+    settings?: Record<string, SettingValue>;
     storage?: { computer?: Record<string, Json>; project?: Record<string, Json>; machine?: Record<string, Json> };
     /** What `useProviders` lists. Claude alone by default. */
     providers?: { id: string; name: string }[];
@@ -351,9 +352,14 @@ export interface TestHost {
     /** A text as the person reads it, such as the `title` of a definition that names a key of `locales/`. */
     say(text: Text): string;
     /** Changes a setting, as a person would. */
-    setSetting(key: string, value: boolean | string): void;
+    setSetting(key: string, value: SettingValue): void;
     /** Changes a field of `defineProjectSettings` for the open project, as a person would in the settings of that project. */
-    setProjectSetting(key: string, value: boolean | string): void;
+    setProjectSetting(key: string, value: SettingValue): void;
+    /**
+     * The person going to another project of the machine in this window, or to the start screen with null. What the project before it
+     * had, such as its views, nodes and `project` storage, is that project's own, and `project.closed` and `project.opened` tell of it.
+     */
+    openProject(project: TestProjectOptions | null): void;
     /**
      * The agent of a node, or of a chat or terminal open as a view of its own, changing what it does as the machine reports it,
      * and draws again what reads it. Null takes a terminal's agent away, as its CLI ending does.
@@ -399,8 +405,8 @@ export interface TestHost {
     toasts: TestToast[];
     /** Each question the person was asked, with their answer. A save or file dialog is titled by the name it suggests or the extensions it shows. */
     dialogs: { kind: 'confirm' | 'prompt' | 'pick' | 'folder' | 'save' | 'file'; title: string; body?: string; answer: unknown }[];
-    /** What opened: a panel, view or overlay of the extension by its id, a file by its path, a url, or settings. */
-    opened: { kind: 'panel' | 'view' | 'overlay' | 'file' | 'url' | 'settings'; id?: string; params?: unknown }[];
+    /** What opened: a panel, view or overlay of the extension by its id, a file by its path with the place in it as `params`, something in Output by its id, a url, or settings. */
+    opened: { kind: 'panel' | 'view' | 'overlay' | 'file' | 'artifact' | 'url' | 'settings'; id?: string; params?: unknown }[];
     /** Each panel's state, by the id it gave `definePanel`. */
     panels: Record<string, { title: string; badge: string | null; open: boolean; params: unknown }>;
     /** What `host.copy` copied as text, in order. */
@@ -420,7 +426,7 @@ export interface TestHost {
     terminals: TestTerminal[];
     /** What `useStorage` holds per scope now, changed in place. */
     storage: { computer: Record<string, Json>; project: Record<string, Json>; machine: Record<string, Json> };
-    settings: Record<string, boolean | string>;
+    settings: Record<string, SettingValue>;
     /** Each refusal and failure, as `ruimte extension dev` prints it. */
     logs: string[];
 }
@@ -445,7 +451,7 @@ export interface TestServerAnswers extends TestProjectAnswers {
 /** A terminal of the machine of a test. */
 export interface TestTerminal {
     id: string;
-    /** `extension` for one `terminals.open` opened, the only kind `terminals.write` types into and `terminals.stop` ends. */
+    /** `extension` for one `terminals.open` opened, the only kind `terminals.write`, `terminals.stop` and `terminals.close` reach. */
     openedBy: 'extension' | 'person';
     /** Set it to true for an agent in the terminal that waits for the person, which refuses a write. */
     needsYou: boolean;
@@ -453,6 +459,8 @@ export interface TestTerminal {
     written: string[];
     /** Whether its shell ended, as after `terminals.stop`. Nothing is typed into it then. */
     stopped?: boolean;
+    /** What `terminals.open` gave it to run, which nothing runs here: fire `terminal.exited` for its end. */
+    command?: string;
     /** The terminal profile it runs, by id. */
     profile?: string;
     /** What that profile's `spawn` described when the terminal opened, in a test server. */
@@ -509,8 +517,13 @@ type Method<Api, Name extends keyof Api> = Api[Name] extends (...args: infer Arg
     : never;
 
 export interface TestServer<Api> {
-    /** Calls a method of `server/index.ts` as the client does: its arguments and answer cross as JSON, a throw answers `failed`. */
+    /**
+     * Calls a method of `server/index.ts` as the client does: its arguments and answer cross as JSON, an `ExtensionError` answers its
+     * code and words, and any other throw `failed`.
+     */
     call<Name extends keyof Api & string>(method: Name, ...args: Parameters<Method<Api, Name>>): ReturnType<Method<Api, Name>>;
+    /** The project in front of the client `call` calls as, which `callerProject` answers: the test's own until this names another, null for none. */
+    callFrom(project: ProjectInfo | null): void;
     /** What `storage.machine` and `secrets` hold now, changed in place. */
     storage: Record<string, Json>;
     secrets: Record<string, string>;
@@ -621,11 +634,13 @@ export interface TestServer<Api> {
     /** Runs every `onDispose` listener, as a stop of the process does, and settles once all did. */
     dispose(): Promise<void>;
     /** A person choosing a field of `defineProjectSettings` in the settings of a project, the test's own unless it names another. */
-    setProjectSetting(key: string, value: boolean | string, project?: { id?: string }): void;
+    setProjectSetting(key: string, value: SettingValue, project?: { id?: string }): void;
     /** An agent's call of a tool `defineAgentTool` named, by the id it gave, answered in text; in the test's own project unless it names another. */
     tool(id: string): { run(input?: object, context?: { caller?: NodeRef; project?: { id?: string; name?: string; folder?: string } }): Promise<string> };
-    /** What an agent reads of a node of this type along a line. */
-    nodeContext(nodeType: string, data: Json): Promise<{ text: string }[]>;
+    /** A person choosing a field of `defineExtensionSettings` with the `machine` scope for this machine. */
+    setSetting(key: string, value: SettingValue): void;
+    /** What an agent reads of a node of this type along a line, in the test's own project. `node` says more of it than its data. */
+    nodeContext(nodeType: string, data: Json, node?: Partial<Omit<ExtensionNode, 'type' | 'data'>>): Promise<{ text: string }[]>;
 }
 
 /**

@@ -1,52 +1,49 @@
 import { randomUUID } from 'node:crypto';
-import { resolve } from 'node:path';
-import {
-    extensionProjectPath,
-    type GitActionPayload,
-    type GitActionResult,
-    type GitBlobResult,
-    type GitCompareMode,
-    type GitCompareResult,
-    type GitDiffResult,
-    type GitLogResult,
-    type GitRefsResult,
-    type GitStatus,
-    type Worktree
-} from '@ruimte/contracts';
+import { relative, resolve, sep } from 'node:path';
+import { isWithin } from '@adecore/utils/path';
+import { extensionProjectPath, type GitActionPayload, type GitActionResult, type GitBlobResult, type GitDiffFile, type Worktree } from '@ruimte/contracts';
+import type * as Project from '../../../../packages/extension/project';
 import type { MachineHome } from '../disk/machine-home.ts';
+import { realOrSelf } from '../disk/real-path.ts';
 import { refuseOutside } from '../fs/within.ts';
 import { GitActions, makeBranch } from '../git/actions.ts';
-import { compareBranches, readSnapshot } from '../git/compare.ts';
-import { diffFile } from '../git/diff.ts';
-import { readLog } from '../git/log.ts';
-import { listRefs } from '../git/refs.ts';
-import { toplevel, type LeftOut } from '../git/run.ts';
+import { pinSides, readSnapshot } from '../git/compare.ts';
+import { diffCommits, diffFile } from '../git/diff.ts';
+import { readHistory, type History, type HistoryCommit } from '../git/log.ts';
+import { listRefs, listTags } from '../git/refs.ts';
+import { repositoryRoot, toplevel, type LeftOut } from '../git/run.ts';
 import { stagePaths, unstagePaths } from '../git/stage.ts';
 import type { GitStatusWatcher } from '../git/status-watcher.ts';
 import type { Worktrees } from '../git/worktrees.ts';
 import { ExtensionRefusal } from './refusal.ts';
 
-/* What a comparison is asked for: the two sides, how they are held against one another and how many commits of each. */
-interface ComparedSides {
-    from: string;
-    to: string;
-    mode: GitCompareMode;
-    limit: number;
-}
+const COMMITS_LIMIT = 30;
+const TAGS_LIMIT = 200;
 
-/* The repositories of a project as an extension reads and changes them. `folder` is the project's and `repository` a folder in it. */
+/*
+ * The repositories of a project as an extension reads and changes them. `folder` is the project's and `repository` a folder
+ * in it. Every path in and out counts from the project folder, whatever repository it is of.
+ */
 export interface ExtensionGitPort {
-    status(folder: string, repository: string): Promise<GitStatus>;
-    diff(folder: string, repository: string, path: string, staged: boolean): Promise<GitDiffResult>;
-    log(folder: string, repository: string, limit: number): Promise<GitLogResult>;
-    refs(folder: string, repository: string): Promise<GitRefsResult>;
+    status(folder: string, repository: string): Promise<Project.GitStatus>;
+    repositories(folder: string): Promise<Project.GitRepository[]>;
+    diff(folder: string, repository: string, path: string, staged: boolean): Promise<Project.GitFileDiff>;
+    log(folder: string, repository: string, options: { limit?: number; path?: string }): Promise<Project.GitCommit[]>;
+    refs(folder: string, repository: string): Promise<Project.GitRef[]>;
+    tags(folder: string, repository: string): Promise<Project.GitTag[]>;
     /* One file as the commit `at` names holds it. */
-    blob(folder: string, repository: string, path: string, at: string): Promise<GitBlobResult>;
-    compare(folder: string, repository: string, sides: ComparedSides): Promise<GitCompareResult>;
+    blob(folder: string, repository: string, path: string, at: string): Promise<Project.GitBlob>;
+    compare(
+        folder: string,
+        repository: string,
+        from: string,
+        to: string,
+        options: { tips?: boolean; limit?: number; path?: string }
+    ): Promise<Project.GitComparison>;
     stage(folder: string, repository: string, paths: readonly string[]): Promise<void>;
     unstage(folder: string, repository: string, paths: readonly string[]): Promise<void>;
-    /* What is staged, with the hooks and the signing of a commit in the Git panel. Answers the new commit. */
-    commit(folder: string, repository: string, message: string, signal: AbortSignal): Promise<{ hash: string }>;
+    /* What is staged, or only `paths` as they are on disk, with the hooks and the signing of a commit in the Git panel. */
+    commit(folder: string, repository: string, message: string, paths: readonly string[] | undefined, signal: AbortSignal): Promise<{ hash: string }>;
     fetch(folder: string, repository: string, signal: AbortSignal): Promise<void>;
     /* Makes the branch and leaves the checkout where it is. Answers the commit it is at. */
     createBranch(folder: string, repository: string, name: string, from: string | undefined): Promise<string>;
@@ -62,7 +59,44 @@ export interface ExtensionGitPort {
 interface ProjectGitDeps {
     machineHome: Pick<MachineHome, 'refuse' | 'refuseHolding' | 'stateWithin'>;
     statuses: Pick<GitStatusWatcher, 'status'>;
-    worktrees: Pick<Worktrees, 'add'>;
+    worktrees: Pick<Worktrees, 'add' | 'repos'>;
+}
+
+/* A repository of the project and how the paths of the two translate. */
+interface Placed {
+    cwd: string;
+    top: string;
+    /* A path git named from the root of the repository, from the project folder. */
+    toProject(path: string): string;
+    /* A path of the project as git names it. One of another repository is refused. */
+    toRepository(path: string): string;
+}
+
+/* `path` from `folder` with `/` between names, `.` for the folder itself. */
+export function pathFrom(folder: string, path: string): string {
+    return relative(folder, path).split(sep).join('/') || '.';
+}
+
+/* Git writes a date in seconds; everything else an extension reads is in milliseconds. */
+function commitOf({ at, ...commit }: HistoryCommit): Project.GitCommit {
+    return { ...commit, at: at * 1000 };
+}
+
+function sideOf({ commits, truncated }: History): Project.GitSide {
+    return { commits: commits.map(commitOf), truncated };
+}
+
+/* Why a commit has no text to answer for a path, in the codes `files.readText` gives for the same. */
+function noBlob(path: string, commit: string, omitted: GitBlobResult['omitted']): ExtensionRefusal {
+    if (omitted === 'missing') {
+        return new ExtensionRefusal('not-found', `${path} is not in ${commit}`);
+    }
+
+    if (omitted === 'too-large') {
+        return new ExtensionRefusal('limit', `${path} is more text than one read of a commit carries`);
+    }
+
+    return new ExtensionRefusal('refused', `${path} is not a text file in ${commit}`);
 }
 
 /* The reads and actions of a client's `git.*` requests, always held to the project folder, past every symlink. */
@@ -71,7 +105,7 @@ export function extensionProjectGit({ machineHome, statuses, worktrees }: Projec
     const leftOut: LeftOut = (top) => machineHome.stateWithin(top);
     const actions = new GitActions(leftOut);
 
-    const placed = async (folder: string, repository: string): Promise<string> => {
+    const inside = async (folder: string, repository: string): Promise<string> => {
         const cwd = extensionProjectPath(folder, repository);
 
         if (cwd === null) {
@@ -84,18 +118,57 @@ export function extensionProjectGit({ machineHome, statuses, worktrees }: Projec
         return cwd;
     };
 
-    // A file is named from the root of its checkout, which may hold the machine's own state.
-    const withFiles = async (folder: string, repository: string, paths: readonly string[]): Promise<string> => {
-        const cwd = await placed(folder, repository);
-        const top = await toplevel(cwd);
+    const translated = async (folder: string, cwd: string, top: string): Promise<Placed> => {
+        // Git names its root with every symlink resolved, so the project folder is held against it the same way.
+        const base = await realOrSelf(folder);
 
-        await Promise.all(paths.map((path) => machineHome.refuseHolding(resolve(top, path))));
+        return {
+            cwd,
+            top,
+            toProject: (path) => pathFrom(base, resolve(top, path)),
+            toRepository(path) {
+                const given = extensionProjectPath(folder, path);
+                // An absolute one spells the project folder as a person opened it, which may be through a symlink.
+                const full = resolve(base, given === null ? path : relative(folder, given));
 
-        return cwd;
+                if (!isWithin(top, full)) {
+                    throw new ExtensionRefusal('refused', `${path} is not in the repository of ${pathFrom(folder, cwd)}`);
+                }
+
+                return pathFrom(top, full);
+            }
+        };
+    };
+
+    const placed = async (folder: string, repository: string): Promise<Placed> => {
+        const cwd = await inside(folder, repository);
+
+        return translated(folder, cwd, await toplevel(cwd));
+    };
+
+    /* The same for a call on files, each named as git names it. A checkout may hold the machine's own state. */
+    const withFiles = async (folder: string, repository: string, paths: readonly string[]): Promise<Placed & { files: string[] }> => {
+        const place = await placed(folder, repository);
+        const files = paths.map(place.toRepository);
+
+        await Promise.all(files.map((path) => machineHome.refuseHolding(resolve(place.top, path))));
+
+        return { ...place, files };
+    };
+
+    /* The one file or folder a read is narrowed to; none for the whole repository. */
+    const narrowed = async (folder: string, repository: string, path: string | undefined): Promise<Placed & { under: string | undefined }> => {
+        if (path === undefined) {
+            return { ...(await placed(folder, repository)), under: undefined };
+        }
+
+        const { files, ...place } = await withFiles(folder, repository, [path]);
+
+        return { ...place, under: files[0] === '.' ? undefined : files[0] };
     };
 
     /* An action of the Git panel, which ends with the call that asked for it. */
-    const act = async (payload: Omit<GitActionPayload, 'actionId'>, signal: AbortSignal): Promise<GitActionResult> => {
+    const act = async (payload: Omit<GitActionPayload, 'actionId'>, signal: AbortSignal, only?: readonly string[]): Promise<GitActionResult> => {
         const actionId = `extension-${randomUUID()}`;
         const cancel = (): void => actions.cancel(actionId);
 
@@ -106,34 +179,153 @@ export function extensionProjectGit({ machineHome, statuses, worktrees }: Projec
         signal.addEventListener('abort', cancel, { once: true });
 
         try {
-            return await actions.run({ ...payload, actionId }, () => undefined);
+            return await actions.run({ ...payload, actionId }, () => undefined, only);
         } finally {
             signal.removeEventListener('abort', cancel);
         }
     };
 
+    const fileDiffOf = ({ path, diff, added, deleted, binary, kind }: GitDiffFile, { toProject }: Placed): Project.GitFileDiff => ({
+        path: toProject(path),
+        diff,
+        added,
+        deleted,
+        binary,
+        kind: kind ?? null
+    });
+
     return {
-        status: async (folder, repository) => statuses.status(await placed(folder, repository)),
-        diff: async (folder, repository, path, staged) =>
-            diffFile(await withFiles(folder, repository, [path]), path, { scope: 'worktree', staged, ignoreWhitespace: false, omitNewText: true }, null),
-        log: async (folder, repository, limit) => readLog(await placed(folder, repository), limit),
-        refs: async (folder, repository) => listRefs(await placed(folder, repository)),
-        blob: async (folder, repository, path, at) => readSnapshot(await withFiles(folder, repository, [path]), at, path),
-        compare: async (folder, repository, { from, to, mode, limit }) => compareBranches(await placed(folder, repository), from, to, mode, leftOut, limit),
-        stage: async (folder, repository, paths) => stagePaths(await withFiles(folder, repository, paths), paths),
-        unstage: async (folder, repository, paths) => unstagePaths(await withFiles(folder, repository, paths), paths),
-        async commit(folder, repository, message, signal) {
-            const { commit } = await act({ cwd: await placed(folder, repository), kind: 'commit', subject: message }, signal);
+        async status(folder, repository) {
+            const cwd = await inside(folder, repository);
+            const status = await statuses.status(cwd);
+            const top = status.repo ? await repositoryRoot(cwd) : null;
+            const place = top === null ? null : await translated(folder, cwd, top);
+
+            return {
+                repository: status.repo,
+                root: place?.toProject('.') ?? null,
+                branch: status.branch,
+                upstream: status.upstream,
+                ahead: status.ahead,
+                behind: status.behind,
+                files: status.files.map(({ path, state, status: letter, added, deleted, binary }) => ({
+                    path: place?.toProject(path) ?? path,
+                    state,
+                    status: letter,
+                    added,
+                    deleted,
+                    binary
+                })),
+                truncated: status.truncated
+            };
+        },
+        async repositories(folder) {
+            const repos = await worktrees.repos(folder);
+            const found = await Promise.all(
+                repos.map(async (repo): Promise<Project.GitRepository[]> => {
+                    // The project folder names the repository it is in, also one whose root is above it.
+                    const at = repo.kind === 'root' ? '.' : pathFrom(await realOrSelf(folder), await realOrSelf(repo.path));
+
+                    // A person added this one for their agents; an extension's project ends at its folder.
+                    if (repo.outside === true || extensionProjectPath(folder, at) === null) {
+                        return [];
+                    }
+
+                    const { cwd, toProject } = await placed(folder, at);
+
+                    return [{ folder: at, name: repo.name ?? repo.label, root: toProject('.'), branch: (await statuses.status(cwd)).branch }];
+                })
+            );
+
+            return found.flat();
+        },
+        async diff(folder, repository, path, staged) {
+            const place = await withFiles(folder, repository, [path]);
+            const { files: _files, ...diff } = await diffFile(
+                place.cwd,
+                place.files[0]!,
+                { scope: 'worktree', staged, ignoreWhitespace: false, omitNewText: true },
+                null
+            );
+
+            return fileDiffOf(diff, place);
+        },
+        async log(folder, repository, { limit = COMMITS_LIMIT, path }) {
+            const { top, under } = await narrowed(folder, repository, path);
+
+            return (await readHistory(top, 'HEAD', limit, under)).commits.map(commitOf);
+        },
+        async refs(folder, repository) {
+            const { refs } = await listRefs(await inside(folder, repository));
+
+            return refs.map(({ name, kind, current, isDefault, commit, at, worktree }) => ({
+                name,
+                kind,
+                current,
+                default: isDefault,
+                commit: commit ?? null,
+                at: at * 1000,
+                // The main checkout is a worktree to git too, so the branch it is on names one.
+                inWorktree: worktree !== undefined && !current
+            }));
+        },
+        async tags(folder, repository) {
+            const { top } = await placed(folder, repository);
+
+            return (await listTags(top, TAGS_LIMIT)).map(({ at, ...tag }) => ({ ...tag, at: at * 1000 }));
+        },
+        async blob(folder, repository, path, at) {
+            const { cwd, files, toProject } = await withFiles(folder, repository, [path]);
+            const { commit, text, omitted, symlink } = await readSnapshot(cwd, at, files[0]!);
+
+            if (text === undefined) {
+                throw noBlob(path, commit, omitted);
+            }
+
+            return { commit, path: toProject(files[0]!), text, symlink: symlink === true };
+        },
+        async compare(folder, repository, from, to, { tips = false, limit = COMMITS_LIMIT, path }) {
+            const place = await narrowed(folder, repository, path);
+            const { fromCommit, toCommit, baseCommit } = await pinSides(place.top, from, to, tips ? 'tips' : 'merge-base');
+            const [diff, onlyInFrom, onlyInTo] = await Promise.all([
+                diffCommits(place.top, baseCommit, toCommit, leftOut, place.under),
+                readHistory(place.top, `${toCommit}..${fromCommit}`, limit, place.under),
+                readHistory(place.top, `${fromCommit}..${toCommit}`, limit, place.under)
+            ]);
+
+            return {
+                from: fromCommit,
+                to: toCommit,
+                base: baseCommit,
+                files: (diff.files ?? []).map((file) => fileDiffOf(file, place)),
+                truncated: diff.truncated === true,
+                onlyInFrom: sideOf(onlyInFrom),
+                onlyInTo: sideOf(onlyInTo)
+            };
+        },
+        async stage(folder, repository, paths) {
+            const { cwd, files } = await withFiles(folder, repository, paths);
+
+            await stagePaths(cwd, files);
+        },
+        async unstage(folder, repository, paths) {
+            const { cwd, files } = await withFiles(folder, repository, paths);
+
+            await unstagePaths(cwd, files);
+        },
+        async commit(folder, repository, message, paths, signal) {
+            const { cwd, files } = await withFiles(folder, repository, paths ?? []);
+            const { commit } = await act({ cwd, kind: 'commit', subject: message }, signal, paths === undefined ? undefined : files);
 
             return { hash: commit?.hash ?? '' };
         },
         async fetch(folder, repository, signal) {
-            await act({ cwd: await placed(folder, repository), kind: 'fetch' }, signal);
+            await act({ cwd: await inside(folder, repository), kind: 'fetch' }, signal);
         },
-        createBranch: async (folder, repository, name, from) => makeBranch(await placed(folder, repository), name, from),
+        createBranch: async (folder, repository, name, from) => makeBranch(await inside(folder, repository), name, from),
         async createWorktree({ projectId, folder }, repository, branch, base) {
             const { worktree, created } = await worktrees.add(
-                await placed(folder, repository),
+                await inside(folder, repository),
                 branch,
                 { madeBy: 'client', projectId },
                 base === undefined ? {} : { base }

@@ -10,7 +10,7 @@
 import { describe, expect, test } from 'bun:test';
 import { EXTENSION_FILE_MAX_BYTES, EXTENSION_NODE_DATA_MAX_BYTES } from '@ruimte/contracts/extension-client';
 import { EXTENSION_PROJECT_EVENTS, extensionProjectCalls, type ExtensionProjectEvent } from '@ruimte/contracts/extension-project-calls';
-import { projectSettingKey } from '@ruimte/contracts/extension-providers';
+import { EXTENSION_KEY_MAX, EXTENSION_VALUE_MAX_BYTES } from '@ruimte/contracts/extension-storage';
 import type * as Server from '../../../../packages/extension/server';
 import { carried, uncarried } from '../server/carry';
 import { HOLDS, type ActionAnswers, type OpenProjectWorld } from './project';
@@ -21,6 +21,10 @@ export interface ServerWorld {
     project: string;
     /* A method of `server/`, answered as the client reads it. */
     call(method: string, ...args: unknown[]): Promise<Server.Result<unknown>>;
+    /* The project in front of the client the next calls come from, `project` until this names another; null for none. */
+    from(project: Server.ProjectInfo | null): void;
+    /* A person choosing a field of the extension's settings for this machine, or of its section in the settings of a project. */
+    chooses(key: string, value: Server.SettingValue, project?: string): Promise<void>;
     /* A machine event, as the machine hands it on. */
     fire(name: string, payload: object): void;
     /* An item of a chat came or changed under `seq`, as the chat's log numbers it. */
@@ -89,8 +93,8 @@ export interface ServerWorld {
     projectIs(open: boolean): void;
     /* What the problem sources hold of `project` now: per source and file, the message of each problem. */
     problems(): Promise<{ source: string; path: string; messages: string[] }[]>;
-    /* The notifications that went out to the clients, each with the view or node a click opens. */
-    notified(): Promise<{ title: string; body: string; opens: string }[]>;
+    /* The notifications that went out to the clients, each with the view, node or panel a click opens, or null for the project alone. */
+    notified(): Promise<{ title: string; body: string; opens: string | null }[]>;
     /* How many runs of `agents.stream` the machine was told to stop before their CLI was done. */
     streamsStopped(): Promise<number>;
     /* Writes a text file of `project`, by its path in the folder, as a person saving it would. */
@@ -104,7 +108,7 @@ export interface WorldManifest {
     /* The version of the extension API it asks for, over the one of this Ruimte. */
     api?: string;
     provenance?: 'installed';
-    /* The language a person reads the titles in. English by default. */
+    /* The language a person reads the titles and the failures of `call` in. English by default. */
     language?: string;
     /* What the machine answers an action it runs for the extension, in the shape the API promises. */
     actions?: ActionAnswers;
@@ -274,11 +278,103 @@ export function serverContract(open: OpenServerWorld): void {
 
             expect(await world.call('chosen', world.project, 'service')).toEqual({ ok: true, value: null });
 
-            // Where the section of `client/` keeps the field, in what the extension stores on the machine.
-            await world.call('keep', projectSettingKey(world.project, 'service'), 'db');
+            await world.call('followsKey', 'projectSettings', 'service', world.project);
+            await world.chooses('service', 'db', world.project);
+            await world.chooses('service', 'cache', 'another-project');
 
             expect(await world.call('chosen', world.project, 'service')).toEqual({ ok: true, value: 'db' });
-            expect(await world.call('chosen', 'another-project', 'service')).toEqual({ ok: true, value: null });
+            expect(await world.call('chosen', 'another-project', 'service')).toEqual({ ok: true, value: 'cache' });
+            expect(await world.call('followedKeys')).toEqual({ ok: true, value: ['projectSettings service'] });
+        });
+
+        test('reads and follows what a person chose for this machine, apart from what the extension stores under the same key', async () => {
+            const world = await open({});
+
+            expect(await world.call('setting', 'at')).toEqual({ ok: true, value: null });
+
+            await world.call('followsKey', 'settings', 'at', world.project);
+            await world.call('keep', 'at', 1);
+            await world.chooses('at', '17:30');
+            await world.chooses('hours', 8);
+
+            expect([await world.call('setting', 'at'), await world.call('setting', 'hours')]).toEqual([
+                { ok: true, value: '17:30' },
+                { ok: true, value: 8 }
+            ]);
+            expect(await world.call('kept', 'at')).toEqual({ ok: true, value: 1 });
+            expect(await world.call('followedKeys')).toEqual({ ok: true, value: ['settings at'] });
+
+            await world.call('followsNoKey');
+            await world.chooses('at', '09:00');
+
+            expect(await world.call('followedKeys')).toEqual({ ok: true, value: ['settings at'] });
+        });
+
+        test('lists its own keys and hears one change until it stops, and no key of a project or a setting among them', async () => {
+            const world = await open({});
+
+            await world.call('followsKey', 'storage', 'count', world.project);
+            await world.call('keep', 'count', 1);
+            await world.call('keep', 'other', 2);
+            await world.chooses('at', '17:30');
+            await world.chooses('service', 'db', world.project);
+            await world.call('forget', 'count');
+
+            expect(await world.call('keys')).toEqual({ ok: true, value: ['loads', 'other'] });
+            expect(await world.call('followedKeys')).toEqual({ ok: true, value: ['storage count', 'storage count'] });
+
+            await world.call('followsNoKey');
+            await world.call('keep', 'count', 3);
+
+            expect(await world.call('followedKeys')).toEqual({ ok: true, value: ['storage count', 'storage count'] });
+        });
+
+        test('names the limit of a value and of a key, and keeps nothing past either', async () => {
+            const world = await open({});
+
+            expect(await world.call('keepsPastTheBound', 'large', EXTENSION_VALUE_MAX_BYTES)).toEqual({
+                ok: true,
+                value: { ok: false, error: { code: 'limit', message: 'The value of one key is at most 4 MB as JSON' } }
+            });
+            expect(await world.call('keepsUnder', 'x'.repeat(EXTENSION_KEY_MAX + 1))).toMatchObject({
+                value: `TypeError: storage.machine.set: the key is at most ${EXTENSION_KEY_MAX} characters`
+            });
+            expect(await world.call('keepsUnder', 'project:one')).toMatchObject({
+                value: expect.stringMatching(/^TypeError: storage\.machine\.set: a key starts/)
+            });
+            expect(await world.call('keys')).toEqual({ ok: true, value: ['loads'] });
+        });
+
+        test('knows which project called by the word of the machine, also after an await, and none with nothing in front', async () => {
+            const world = await open({});
+            const other = { id: 'project-other', name: 'Other', folder: '/work/other' };
+
+            expect(await world.call('whoCalls')).toMatchObject({ ok: true, value: [{ id: world.project }, { id: world.project }] });
+
+            // Two calls at once, which one variable for the whole process would mix up.
+            world.from(other);
+
+            const fromOther = world.call('whoCalls');
+
+            world.from(null);
+
+            expect(await Promise.all([fromOther, world.call('whoCalls')])).toEqual([
+                { ok: true, value: [other, other] },
+                { ok: true, value: [null, null] }
+            ]);
+        });
+
+        test('answers a failure of a method with the code and the words it threw, in the language a person reads', async () => {
+            const english = await open({});
+            const dutch = await open({}, { language: 'nl' });
+
+            expect(await english.call('refuses', 'conflict')).toEqual({ ok: false, error: { code: 'conflict', message: '3 probes are done' } });
+            expect(await dutch.call('refuses', 'conflict')).toEqual({ ok: false, error: { code: 'conflict', message: '3 proeven zijn klaar' } });
+            expect(await english.call('breaks')).toEqual({ ok: false, error: { code: 'failed', message: 'It broke' } });
+            expect(await english.call('passesOn', english.project)).toEqual({
+                ok: false,
+                error: { code: 'permission-denied', message: `${ID} did not ask for the permission agents.run in its manifest` }
+            });
         });
 
         test('reads no key it never wrote, also one every object has', async () => {
@@ -310,27 +406,31 @@ export function serverContract(open: OpenServerWorld): void {
             await expect(hidden.tool('echo', { text: 'Hi' }, 'chat-9')).rejects.toThrow(`No tool ${ID}/echo. tool_list says what there is`);
         });
 
-        test('sends a notification about a view or a node of the project, ten an hour whatever its process does', async () => {
+        test('sends a notification about a view, a node or a panel or the project alone, ten an hour whatever its process does', async () => {
             const world = await open({ 'notifications.send': 'Tells' });
             const refused = await open({});
-            const send = (title: string, opens: string) => world.call('notifies', world.project, title, opens);
+            const send = (title: string, ...opens: [(string | { panel: string })?]) => world.call('notifies', world.project, title, ...opens);
             const code = async (answer: ReturnType<typeof send>) => ((await answer) as { value: { error: { code: string } } }).value.error.code;
 
             expect(await send('View', 'probe-view')).toMatchObject({ value: { ok: true } });
             expect(await send('Node', 'chat-1')).toMatchObject({ value: { ok: true } });
+            expect(await send('Panel', { panel: 'probe' })).toMatchObject({ value: { ok: true } });
+            expect(await send('Project')).toMatchObject({ value: { ok: true } });
             // A refused one does not count.
             expect(await code(send('Nowhere', 'gone'))).toBe('not-found');
 
-            for (let sent = 2; sent < 10; sent++) {
+            for (let sent = 4; sent < 10; sent++) {
                 expect(await send(`More ${sent}`, 'chat-1')).toMatchObject({ value: { ok: true } });
             }
 
             await world.stopProcess();
 
             expect(await code(send('Too many', 'chat-1'))).toBe('limit');
-            expect((await world.notified()).slice(0, 2)).toEqual([
+            expect((await world.notified()).slice(0, 4)).toEqual([
                 { title: 'View', body: 'Look at it', opens: 'probe-view' },
-                { title: 'Node', body: 'Look at it', opens: 'chat-1' }
+                { title: 'Node', body: 'Look at it', opens: 'chat-1' },
+                { title: 'Panel', body: 'Look at it', opens: 'probe' },
+                { title: 'Project', body: 'Look at it', opens: null }
             ]);
             expect(await world.notified()).toHaveLength(10);
             expect(await refused.call('notifies', refused.project, 'View', 'probe-view')).toEqual(denied('notifications.send'));
@@ -408,14 +508,15 @@ export function serverContract(open: OpenServerWorld): void {
             expect(await refused.call('readsChat', refused.project, 'chat-1')).toEqual(denied('chats.read'));
         });
 
-        test('runs what it set to run once Ruimte stops its process', async () => {
-            const world = await open({});
+        test('runs what it set to run once Ruimte stops its process, where a last write lands and any other call is too late', async () => {
+            const world = await open({ 'agents.run': 'Asks' });
 
             expect(await world.call('disposed')).toEqual({ ok: true, value: false });
 
             await world.stopProcess();
 
             expect(await world.call('disposed')).toEqual({ ok: true, value: true });
+            expect(await world.call('kept', 'goodbye')).toEqual({ ok: true, value: 'unavailable' });
         });
 
         test('answers cancelled for an agent run its signal stopped, before or while it runs', async () => {
@@ -427,7 +528,15 @@ export function serverContract(open: OpenServerWorld): void {
 
         test('reads its own nodes of a project with no window open, and changes one only with canvas.write', async () => {
             const allowed = await open({ 'canvas.write': 'Counts on its node' });
-            const probe = { id: 'probe-1', type: 'probe', title: 'Probe', data: { count: 1 }, dataVersion: 1, view: { id: 'probe-view' } };
+            const probe = {
+                id: 'probe-1',
+                type: 'probe',
+                title: 'Probe',
+                data: { count: 1 },
+                version: expect.any(String),
+                dataVersion: 1,
+                view: { id: 'probe-view' }
+            };
 
             expect(await allowed.call('ownNodes', allowed.project)).toEqual({ ok: true, value: { ok: true, value: [probe] } });
             expect(await allowed.call('updateNode', allowed.project, 'probe-1', 2)).toEqual({ ok: true, value: { ok: true } });
@@ -622,7 +731,10 @@ export function serverContract(open: OpenServerWorld): void {
         test('tells an agent what a node of its own holds, and nothing of a node it says nothing about', async () => {
             const world = await open({});
 
-            expect(await world.nodeContext('probe', { count: 3 })).toEqual([{ text: 'The probe counts 3' }]);
+            expect(await world.nodeContext('probe', { count: 3 })).toEqual([
+                { text: 'The probe counts 3' },
+                { text: `Probe is probe-1 in probe-view of ${world.project}` }
+            ]);
             expect(await world.nodeContext('other', { count: 3 })).toEqual([]);
         });
 

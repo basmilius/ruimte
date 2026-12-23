@@ -14,7 +14,8 @@ import {
     isExtensionProjectCall
 } from '@ruimte/contracts/extension-project-calls';
 import { parseExtensionProjectArgs } from '@ruimte/contracts/extension-project-inputs';
-import { extensionAgentKind, projectSettingKey, uiSourceName } from '@ruimte/contracts/extension-providers';
+import { extensionAgentKind, uiSourceName } from '@ruimte/contracts/extension-providers';
+import { machineSettingKey, nodeDataVersion, projectSettingKey, storedTextProblem, storedValueProblem } from '@ruimte/contracts/extension-storage';
 import type * as PublicServer from '../../../../packages/extension/server';
 import type * as PublicTesting from '../../../../packages/extension/testing';
 import {
@@ -30,7 +31,7 @@ import {
     type UiSourceDescription
 } from './descriptions.ts';
 import { askRefusal, eventRefusal, problemSourceRefusal, SendLimit, type Refusal } from './policy.ts';
-import { callHandler, createServerApi, MissingHandler, type KeyValues, type ServerCore, type ServerMessage } from './server-api.ts';
+import { callHandler, createServerApi, thrownFailure, type ServerCore, type ServerMessage, type StoredValues } from './server-api.ts';
 import { cancelledAsk } from './server-project.ts';
 import { loadFresh } from './test-loader.ts';
 import { ownNode, runTestCall, untilAborted } from './test-project-calls.ts';
@@ -73,7 +74,12 @@ function durationMs(duration: string | number): number {
 
 const TOO_MANY_PROBLEMS = `A source reports at most ${EXTENSION_PROBLEMS_PER_FILE} problems per file and ${EXTENSION_PROBLEM_FILES} files at once`;
 
-function memory(values: Record<string, unknown>, changed: () => void = () => undefined): KeyValues {
+/* Values held to `problem` as they are set, telling `changed` of each key once it is kept. */
+function memory(
+    values: Record<string, unknown>,
+    changed: (key: string) => void = () => undefined,
+    problem: (value: unknown, text: string) => string | null = () => null
+): StoredValues {
     return {
         get: async (key) => ({ ok: true, value: Object.hasOwn(values, key) ? wire(values[key]) : undefined }),
         set: async (key, value) => {
@@ -81,19 +87,26 @@ function memory(values: Record<string, unknown>, changed: () => void = () => und
             if (value === undefined) {
                 delete values[key];
             } else {
+                const refused = problem(value, JSON.stringify({ ...values, [key]: value }));
+
+                if (refused !== null) {
+                    return failure('limit', refused);
+                }
+
                 values[key] = wire(value);
             }
 
-            changed();
+            changed(key);
 
             return { ok: true, value: undefined };
         },
         delete: async (key) => {
             delete values[key];
-            changed();
+            changed(key);
 
             return { ok: true, value: undefined };
-        }
+        },
+        keys: async () => ({ ok: true, value: Object.keys(values) })
     };
 }
 
@@ -109,7 +122,17 @@ export function removeTestFolders(): void {
 }
 
 /* What a test host reads of a test server it was handed, so the client's `machine` storage is the same keys `server/` keeps. */
-export const machineStorageOf = new WeakMap<object, { values: Record<string, Json>; subscribe(listener: () => void): () => void }>();
+export const machineStorageOf = new WeakMap<
+    object,
+    {
+        values: Record<string, Json>;
+        /* The client wrote or deleted this key, so whatever follows it hears that. */
+        changed(key: string): void;
+        /* Calls a method for a client, whose language `say` speaks. Not `inProject` is one with a project in front this machine does not know, or with none. */
+        callFrom(client: { inProject: boolean; say(text: PublicServer.Text): string }, method: string, args: unknown[]): Promise<Result<unknown>>;
+        subscribe(listener: () => void): () => void;
+    }
+>();
 
 interface Scheduled {
     every: number;
@@ -136,6 +159,7 @@ class TestMachine extends TestProject {
     // The lines a machine source reported while it described a start, by the number it was asked under.
     readonly machineReports = new Map<number, string[]>();
     nextMachineStart = 1;
+    stopping = false;
     readonly problems: { source: string; files: PublicServer.FileProblems[] }[] = [];
     // A test server always has its project, unlike a window.
     declare readonly project: PublicServer.ProjectInfo;
@@ -184,17 +208,32 @@ class TestMachine extends TestProject {
                 }
             },
             send: (message) => this.said(message),
-            storage: memory(this.storage, () => {
-                for (const listener of [...this.storageListeners]) {
-                    listener();
-                }
-            }),
+            storage: memory(
+                this.storage,
+                (key) => this.storageChanged(key),
+                (value, text) => storedValueProblem(value) ?? storedTextProblem(text)
+            ),
             secrets: memory(this.secrets),
             log: {
                 info: (message) => void this.logs.push(message),
                 error: (message, error) => void this.logs.push(error === undefined ? message : `${message} ${errorText(error)}`)
             }
         });
+    }
+
+    /* A key changed, whoever changed it, which `server/` and a test host handed this server hear. */
+    storageChanged(key: string): void {
+        this.core.storageChanged(key);
+
+        for (const listener of [...this.storageListeners]) {
+            listener();
+        }
+    }
+
+    /* What a person chose in a field, kept under the key the client keeps it. */
+    choose(key: string, value: PublicServer.SettingValue): void {
+        this.storage[key] = value;
+        this.storageChanged(key);
     }
 
     clockNow(): number {
@@ -254,6 +293,10 @@ class TestMachine extends TestProject {
     }
 
     fire(name: string, payload: unknown): void {
+        if (name === 'terminal.exited') {
+            this.terminalEnded((payload as PublicServer.ServerEvents['terminal.exited']).terminal.id);
+        }
+
         if (this.subscriptions.has(name)) {
             this.core.deliver(name, wire(payload));
         }
@@ -345,6 +388,11 @@ class TestMachine extends TestProject {
     private async ask(method: string, args: unknown[], signal?: AbortSignal): Promise<Result<unknown>> {
         if (signal?.aborted === true) {
             return cancelledAsk();
+        }
+
+        // `storage` answers without asking, so a last write in `onDispose` is kept, as on the machine.
+        if (this.stopping) {
+            return this.refused(method === 'project' ? String(args[1]) : method, { code: 'unavailable', message: 'The extension stopped' });
         }
 
         if (method === 'project') {
@@ -502,7 +550,8 @@ class TestMachine extends TestProject {
 
         const [{ opens }] = parsed.args as Parameters<PublicServer.ProjectNotifications['send']>;
 
-        if (!this.nodes.has(opens.id) && !this.views.some((view) => view.id === opens.id)) {
+        // Which panels there are only `client/` knows, so the machine takes one by its word.
+        if (opens !== undefined && 'id' in opens && !this.nodes.has(opens.id) && !this.views.some((view) => view.id === opens.id)) {
             throw new Refused('not-found', `No view or node ${opens.id} in this project`);
         }
 
@@ -605,17 +654,30 @@ export async function createTestServer<Api>(options: PublicTesting.TestServerOpt
     const module = await loadFresh(resolve(folder, options.entry ?? join('server', 'index.ts')), { '@ruimte/extension/server': machine.core.server });
     const handlers = (module.default ?? {}) as Record<string, unknown>;
 
-    const call = async (method: string, ...args: unknown[]): Promise<Result<unknown>> => {
+    let caller: PublicServer.ProjectInfo | null = { ...machine.project };
+
+    const callAs = async (
+        from: PublicServer.ProjectInfo | null,
+        method: string,
+        args: unknown[],
+        say = (text: PublicServer.Text) => machine.say(text)
+    ): Promise<Result<unknown>> => {
         try {
-            return { ok: true, value: wire(await callHandler(handlers, method, wire(args))) };
+            return { ok: true, value: wire(await callHandler(handlers, method, wire(args), from)) };
         } catch (e) {
-            return failure(e instanceof MissingHandler ? 'not-found' : 'failed', e instanceof Error ? e.message : String(e));
+            const { code, text } = thrownFailure(e);
+
+            return failure(code, say(text));
         }
     };
 
     const server: PublicTesting.TestServer<Api> = {
         // Typed by the author's `Api`, which only the default export of `server/index.ts` holds to.
-        call: call as unknown as PublicTesting.TestServer<Api>['call'],
+        call: ((method: string, ...args: unknown[]) => callAs(caller, method, args)) as unknown as PublicTesting.TestServer<Api>['call'],
+        callFrom(project) {
+            // One without a folder reaches no `server/`, as on the machine.
+            caller = project === null || project.folder === null ? null : { ...project };
+        },
         storage: machine.storage,
         secrets: machine.secrets,
         clock: { now: () => machine.clockNow(), advance: (duration) => machine.advance(duration) },
@@ -813,23 +875,39 @@ export async function createTestServer<Api>(options: PublicTesting.TestServerOpt
         },
         canvas: machine.canvasShown(),
         views: () => machine.views.map((view) => ({ ...view })),
-        dispose: () => machine.core.dispose(),
-        setProjectSetting(key, value, project = {}) {
-            machine.storage[projectSettingKey(project.id ?? machine.project.id, key)] = value;
-
-            for (const listener of [...machine.storageListeners]) {
-                listener();
-            }
+        async dispose() {
+            machine.stopping = true;
+            await machine.core.dispose();
+            // The next call would start it again, and what it asks then is answered.
+            machine.stopping = false;
         },
+        setProjectSetting: (key, value, project = {}) => machine.choose(projectSettingKey(project.id ?? machine.project.id, key), value),
+        setSetting: (key, value) => machine.choose(machineSettingKey(key), value),
         tool: (id) => ({
             run: (input = {}, context = {}) =>
                 machine.runTool(id, input, { caller: context.caller ?? { id: 'agent-1' }, project: { ...machine.project, ...context.project } })
         }),
-        nodeContext: async (nodeType, data) => wire(await machine.core.readNodeContext(nodeType, wire(data)))
+        async nodeContext(nodeType, given, node = {}) {
+            const data = wire<Json>(given);
+            const read: PublicServer.ExtensionNode = {
+                id: 'node-1',
+                title: nodeType,
+                dataVersion: 1,
+                version: nodeDataVersion(data),
+                view: { id: machine.canvasInFrontOrNull() ?? '' },
+                ...node,
+                type: nodeType,
+                data
+            };
+
+            return wire(await machine.core.readNodeContext(read, { ...machine.project }));
+        }
     };
 
     machineStorageOf.set(server, {
         values: machine.storage,
+        changed: (key) => machine.storageChanged(key),
+        callFrom: (client, method, args) => callAs(client.inProject ? caller : null, method, args, client.say),
         subscribe: (listener) => {
             machine.storageListeners.add(listener);
 

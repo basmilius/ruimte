@@ -1,13 +1,13 @@
-import { EXTENSION_FILE_MAX_BYTES, fileTooLargeMessage, relativeTo } from '@ruimte/contracts';
+import { assertShape, EXTENSION_FILE_MAX_BYTES, fileTooLargeMessage, openAtProblem, relativeTo } from '@ruimte/contracts';
 import i18next from 'i18next';
 import { folderWatches } from '@/controllers/fs-watch';
 import { askHost } from '@/extensions/host/host-dialog-state';
 import { callMachine, type ProjectCallHost, type WindowCalls } from '@/extensions/host/project/calls';
-import { assertBoundedFiles, assertScope, callScope, currentProjectId, inProject, projectFolder, readInProject } from '@/extensions/host/project/scope';
+import { assertBoundedFiles, assertScope, callScope, currentProjectId, pathInProject, projectFolder, readInProject } from '@/extensions/host/project/scope';
 import { Refused } from '@/extensions/host/refused';
 import { extensionRequest } from '@/extensions/machine-request';
 import { basenameOf, dirnameOf, isUnderFolder } from '@/paths/file-path';
-import { openFileLink } from '@/surface/panels/file-links';
+import { openLocatedFile } from '@/surface/panels/file-links';
 import { TransportError, type Transport } from '@/transport';
 import { FileBytesError, readFileWithin, type FileBytes } from '@/transport-api/file-bytes';
 import { fireAndForget } from '@/transport-api/transport';
@@ -74,7 +74,7 @@ export function filesCalls({ id, name, assertLive, checkOnMachine, readOnMachine
         'files.readText': async (path, options) => {
             // The machine holds these to the extension's permission and the project folder itself, past every symlink, outside
             // `.git` and `.ruimte`, and reads the bytes from the file it judged.
-            inProject(path);
+            pathInProject(path);
 
             const read = await extensionRequest(callScope().link, 'extension.fileRead', { id, projectId: currentProjectId(), path });
 
@@ -98,7 +98,7 @@ export function filesCalls({ id, name, assertLive, checkOnMachine, readOnMachine
         'files.write': async (path, text, options) => {
             const version = options?.version === undefined ? {} : { version: options.version };
 
-            inProject(path);
+            pathInProject(path);
 
             return (await extensionRequest(callScope().link, 'extension.fileWrite', { id, projectId: currentProjectId(), path, text, ...version })).version;
         },
@@ -109,7 +109,7 @@ export function filesCalls({ id, name, assertLive, checkOnMachine, readOnMachine
             const scope = callScope();
             const between = stillOn(scope);
 
-            inProject(path);
+            pathInProject(path);
 
             if (held === null) {
                 throw new Refused('limit', fileTooLargeMessage(path));
@@ -153,7 +153,7 @@ export function filesCalls({ id, name, assertLive, checkOnMachine, readOnMachine
         'files.find': async (options = {}) => {
             const { folder, globs, extensions, limit } = options;
 
-            inProject(folder ?? '.');
+            pathInProject(folder ?? '.');
 
             // Named one by one, so no key of the options stands in for the extension or the project.
             return extensionRequest(callScope().link, 'extension.fileFind', {
@@ -247,10 +247,11 @@ export function fileAreas({ settle, hold, checkOnMachine }: ProjectCallHost): Pi
 
                 return stop;
             }),
-        open: (path) =>
-            settle('files.open', async () => {
+        open: (path, at) => {
+            assertShape(openAtProblem(at));
+
+            return settle('files.open', async () => {
                 const scope = callScope();
-                const folder = projectFolder();
                 // A person sees what opens, so the machine judges the real path as for a read, without reading the file.
                 const { full, kind } = await checkOnMachine(scope.link, path);
 
@@ -260,7 +261,10 @@ export function fileAreas({ settle, hold, checkOnMachine }: ProjectCallHost): Pi
 
                 assertScope(scope);
 
-                void openFileLink(folder, { path: full, directory: false }, scope.endpointId);
-            })
+                const place = at === undefined ? {} : { line: at.line, ...(at.column === undefined ? {} : { column: at.column }) };
+
+                await openLocatedFile(full, { path: full, directory: false, ...place }, scope.endpointId);
+            });
+        }
     };
 }

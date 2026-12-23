@@ -10,7 +10,6 @@ import {
     extensionProvidesProblems,
     HOST_PROVIDER_KINDS,
     needsHost,
-    projectSettingKey,
     proposedPackWarning,
     proposedPartsOf,
     proposedRefusal,
@@ -91,10 +90,6 @@ describe('a point of the client', () => {
         expect(proposedSlotRefusal({}, { canvasMenu: true }, false)).toBeNull();
         expect(extensionProvidesProblems({ proposed: ['viewAccessory', 'canvasFloors'] })).toEqual([]);
         expect(proposedRefusal({ proposed: ['canvasFloors'] }, 'installed')).toContain('(canvasFloors)');
-    });
-
-    test('keeps the setting of a project under a key of its own in what the extension stores on the machine', () => {
-        expect(projectSettingKey('project-1', 'service')).toBe('project:project-1:setting.service');
     });
 });
 

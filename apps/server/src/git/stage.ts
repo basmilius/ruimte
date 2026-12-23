@@ -2,7 +2,7 @@ import type { GitDiscardResult } from '@ruimte/contracts';
 import { git, gitOrThrow, toplevel, verifyRev } from './run.ts';
 
 // Paths come from a status of ours, so they mean themselves and never a glob git would expand.
-function literal(paths: readonly string[]): string[] {
+export function literal(paths: readonly string[]): string[] {
     return paths.map((path) => `:(literal)${path}`);
 }
 

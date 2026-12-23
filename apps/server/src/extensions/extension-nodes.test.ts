@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { ProjectViewSchema, type ProjectCanvasView, type ProjectContent } from '@ruimte/contracts';
+import { nodeDataVersion } from '@ruimte/contracts/extension-storage';
 import { extensionNodes, ownNodesOf } from './extension-nodes.ts';
 import { ExtensionRefusal } from './refusal.ts';
 
@@ -46,7 +47,15 @@ describe('the nodes of an extension in server/', () => {
             ])
         );
         expect(ownNodesOf(held.content, 'acme.trackline', 'issue')).toEqual([
-            { id: 'TRK-1', type: 'issue', title: 'TRK-1', data: { key: 'TRK-1' }, dataVersion: 2, view: { id: 'view-1' } }
+            {
+                id: 'TRK-1',
+                type: 'issue',
+                title: 'TRK-1',
+                data: { key: 'TRK-1' },
+                version: nodeDataVersion({ key: 'TRK-1' }),
+                dataVersion: 2,
+                view: { id: 'view-1' }
+            }
         ]);
         expect(ownNodesOf(held.content, 'acme.trackline', undefined).map((node) => [node.id, node.dataVersion])).toEqual([
             ['TRK-1', 2],
@@ -68,7 +77,15 @@ describe('the nodes of an extension in server/', () => {
 
         expect(held.writes).toBe(1);
         expect(ownNodesOf(held.content, 'acme.trackline', undefined)).toEqual([
-            { id: 'TRK-1', type: 'issue', title: 'TRK-1 done', data: { key: 'TRK-1', done: true }, dataVersion: 3, view: { id: 'view-1' } }
+            {
+                id: 'TRK-1',
+                type: 'issue',
+                title: 'TRK-1 done',
+                data: { key: 'TRK-1', done: true },
+                version: nodeDataVersion({ key: 'TRK-1', done: true }),
+                dataVersion: 3,
+                view: { id: 'view-1' }
+            }
         ]);
     });
 

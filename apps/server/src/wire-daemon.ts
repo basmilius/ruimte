@@ -100,6 +100,7 @@ export async function wireDaemon({ runtime, launcher, seams, shutdown }: WireInp
     stores.lifecycle.on('closed', (nodeId) => {
         extensions.chatChanges.forget(nodeId);
         extensions.events.forget(nodeId);
+        extensions.exits.ended(nodeId, null);
     });
     const computer = provide('computer', createComputer(runtime, stores.computerStore, stores.lifecycle, later));
     const stats = provide('stats', await wireUsageStats(home, identity, machine.auth, launcher));
@@ -211,6 +212,12 @@ export async function wireDaemon({ runtime, launcher, seams, shutdown }: WireInp
         extensions.events.chatEvent(event);
     });
     sessions.observe((event) => extensions.events.sessionEvent(event));
+    sessions.observeLifecycle((session, phase) => {
+        if (phase === 'created') {
+            extensions.exits.started(session.id, extensions.terminals.get(session.id));
+        }
+    });
+    sessions.observeExit((sessionId, exitCode) => extensions.exits.ended(sessionId, exitCode));
     projects.store.index.onViews = (projectId, before, after) => extensions.events.viewsChanged(projectId, before, after);
     artifacts.store.onPublished = (published) => extensions.events.artifactPublished(published);
     routines.runs.onEnded = (run) => extensions.events.routineEnded(run);

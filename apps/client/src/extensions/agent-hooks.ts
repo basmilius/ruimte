@@ -9,6 +9,8 @@ import { endpointKey, endpointOfNode } from '@/state/keys';
 import { useSessions } from '@/state/sessions';
 import { useSnoozes } from '@/state/snooze';
 import { useTasks } from '@/state/tasks';
+import { useProjectNodes } from '@/state/view-nodes';
+import type { ProjectAgent } from '../../../../packages/extension/project';
 
 /*
  * The node of this id on the canvas a surface draws on, or a chat or terminal open as a view of its own. Each reads only
@@ -63,4 +65,28 @@ export function useSubagentsOf(id: string): SubagentInfo[] {
     const row = structure === undefined || order === undefined ? undefined : { structure, order, ...(before === undefined ? {} : { subagentsBefore: before }) };
 
     return subagentsOf(row, tasks);
+}
+
+/* Every agent of the project in front, on any canvas or in a view of its own, as `agents.list` answers them. */
+export function useProjectAgents(): ProjectAgent[] {
+    const nodes = useProjectNodes();
+    const sessions = useSessions((state) => state.byKey);
+    const chats = useChats((state) => state.statusByKey);
+    const snoozes = useSnoozes((state) => state.byKey);
+    const endpointId = useEndpointId();
+
+    return nodes.flatMap(({ title, ...node }): ProjectAgent[] => {
+        if (node.kind !== 'chat' && node.kind !== 'terminal') {
+            return [];
+        }
+
+        // What a CLI left behind when its shell went on is no agent any more.
+        if (node.kind === 'terminal' && sessions[endpointKey(endpointOfNode(node, endpointId), node.id)]?.agent?.live !== true) {
+            return [];
+        }
+
+        const agent = agentInfoOf(node, undefined, { sessions, chats, snoozes, endpointId });
+
+        return agent === undefined ? [] : [{ id: node.id, title, kind: node.kind, provider: agent.provider, status: agent.status, activity: agent.activity }];
+    });
 }

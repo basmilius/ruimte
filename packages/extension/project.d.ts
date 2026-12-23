@@ -27,21 +27,29 @@ export type ExtensionErrorCode =
     | 'failed';
 
 /**
- * What a call that can fail answers: its value, or why not. Only a wrong argument or an invalid registration throws, and a
- * person's dismissal answers `null` or `false`. A call with nothing to answer, a `Result<void>`, answers `{ ok: true, value: undefined }`
- * with the key `value` there.
+ * What a call that can fail answers: its value, or why not. Only a wrong argument or an invalid registration throws. That includes a
+ * text or a list longer than its call says it takes, with a message that names the argument and the limit. A person's dismissal
+ * answers `null` or `false`. A call with nothing to answer, a `Result<void>`, answers `{ ok: true, value: undefined }` with the key
+ * `value` there.
  */
 export type Result<Value, Code extends string = ExtensionErrorCode> = { ok: true; value: Value } | { ok: false; error: { code: Code; message: string } };
 
-/** What {@link unwrap} throws: the error of a Result, with its `code`. */
-export interface ExtensionError<Code extends string = ExtensionErrorCode> extends Error {
-    code: Code;
+/**
+ * A failure of your own to throw, with the code whoever called reads and words for a person: `throw new ExtensionError('conflict',
+ * { t: 'release.exists', values: { tag } })`. Thrown by a method of `defineServer` it reaches the client as that code, with the
+ * words in the language of the app as `message`; thrown by the `run` of an action it reaches the person as a toast. {@link unwrap}
+ * throws the error of a Result as one of these too, so a call that `server/` was refused keeps its code across to the client.
+ */
+export class ExtensionError<Code extends string = ExtensionErrorCode> extends Error {
+    constructor(code: Code, text: Text);
+    readonly code: Code;
+    /** As it was given. `message` holds the same words, or the key while nobody looked it up. */
+    readonly text: Text;
 }
 
 /**
  * The value of a Result, or a throw of its error as an {@link ExtensionError}. For code where a failure ends the work, such
- * as the `run` of an action, whose throw reaches the person as a toast, or a method of `defineServer`, whose throw the client
- * reads as `failed` with its message.
+ * as the `run` of an action or a method of `defineServer`.
  */
 export function unwrap<Value, Code extends string = ExtensionErrorCode>(result: Result<Value, Code>): Value;
 
@@ -102,16 +110,44 @@ export interface DatabaseConnectionRef {
     id: string;
 }
 
-/** A project as a hook, a slot and an event tell of it. `folder` is null for a project with no folder a person sees, such as Chats. */
+/**
+ * A project, the same on both sides, so what `useProject()` answers goes to a method of `server/` as it is. `folder` is its full
+ * path on the machine, and null for a project with no folder a person sees, such as Chats. Every project `server/` is told of
+ * has one, and any call in a project without one answers `no-project`.
+ */
 export interface ProjectInfo extends ProjectRef {
     name: string;
     folder: string | null;
 }
 
+/**
+ * What an extension keeps under one name, by keys of its own of at most 256 characters. A value is kept as JSON. On a machine one value
+ * is at most 4 MB of it and everything one extension keeps there 32 MB; a `set` past either answers `limit` and keeps what was
+ * there. Needs no permission.
+ */
+export interface KeyStore {
+    /** Undefined for a key never written or deleted. */
+    get<Value>(key: string): Promise<Result<Value | undefined>>;
+    set<Value>(key: string, value: Value): Promise<Result<void>>;
+    delete(key: string): Promise<Result<void>>;
+    /** Every key that holds a value, in alphabetical order. */
+    keys(): Promise<Result<string[]>>;
+    /** Calls back after anyone changed this key, also this extension itself, so read it again there. Answers how to stop. */
+    watch(key: string, listener: () => void): () => void;
+}
+
+/** What a field of the settings keeps: a switch a boolean, a number a number, and any other a string. */
+export type SettingValue = boolean | number | string;
+
 /** What an agent may do without asking, from asking for everything to asking for nothing. */
 export type AgentMode = 'supervised' | 'auto-accept-edits' | 'auto' | 'full-access';
 
-/** Where an agent is, the same word everywhere it shows. */
+/**
+ * Where an agent is, the same word everywhere it shows. `running` is a turn of its own, from the message that starts it until it
+ * ends, while it writes, runs a tool or waits for one. An agent that waits only for others it handed work to, or left a command
+ * running, is `idle` with an {@link AgentActivity} that says so. `needsYou` waits on a person, and `stopped` has ended: a chat that is
+ * not running, a terminal whose agent or shell is gone.
+ */
 export type AgentStatus = 'idle' | 'running' | 'needsYou' | 'stopped';
 
 /**
@@ -133,6 +169,16 @@ export interface AgentInfo {
     cwd: string | null;
     branch: string | null;
     worktree: string | null;
+}
+
+/** A chat, or a terminal with an agent in it, on a canvas or as a view of its own. */
+export interface ProjectAgent extends NodeRef {
+    title: string;
+    kind: 'chat' | 'terminal';
+    /** The CLI it runs on, or null until the chat reported which. */
+    provider: string | null;
+    status: AgentStatus;
+    activity: AgentActivity;
 }
 
 /** A sub-agent at work for a chat. `node` is the node of a task the chat gave, `paused` while that task waits for a limit to lift. */
@@ -247,9 +293,9 @@ export interface WriteBytesOptions extends WriteOptions {
 export interface PickFiles {
     /** The folder of the project to look under; the project folder by default. */
     folder?: string;
-    /** Globs, such as `*.md` or `src/**`, of which a path relative to the project folder matches one. */
+    /** Globs, such as `*.md` or `src/**`, of which a path relative to the project folder matches one. At most 50, of 512 characters each. */
     globs?: string[];
-    /** Extensions without the dot, such as `ts` or `d.ts`, of which a file ends in one. One with the dot throws. */
+    /** Extensions without the dot, such as `ts` or `d.ts`, of which a file ends in one. One with the dot throws. At most 50. */
     extensions?: string[];
 }
 
@@ -344,7 +390,7 @@ export interface ProjectFiles {
 }
 
 export interface GitFileStatus {
-    /** Relative to the root of the repository. */
+    /** Relative to the project folder, as every path of git. It starts with `../` for a file of the repository above that folder. */
     path: string;
     state: 'staged' | 'unstaged' | 'untracked' | 'conflicted';
     /** The porcelain letter, such as `M`, `A`, `D` or `?`. */
@@ -357,6 +403,10 @@ export interface GitFileStatus {
 export interface GitStatus {
     /** False outside a repository, with everything below empty. */
     repository: boolean;
+    /**
+     * Where the root of the repository is, relative to the project folder: `.` for that folder itself, `packages/lib` for one in it
+     * and `..` when the project is a folder of a larger repository. Null outside a repository.
+     */
     root: string | null;
     branch: string | null;
     upstream: string | null;
@@ -365,6 +415,18 @@ export interface GitStatus {
     files: GitFileStatus[];
     /** More files changed than `files` holds. */
     truncated: boolean;
+}
+
+/** A repository of the project. */
+export interface GitRepository {
+    /** The folder of the project that names it as `repository` in every other call; `.` for the one the project folder is in. */
+    folder: string;
+    /** What the Git panel calls it. */
+    name: string;
+    /** As `status` answers it. */
+    root: string;
+    /** The branch it has out, or null for none. */
+    branch: string | null;
 }
 
 export interface GitFileDiff {
@@ -377,14 +439,32 @@ export interface GitFileDiff {
     kind: 'add' | 'update' | 'delete' | null;
 }
 
+/** A branch or a tag on a commit, named as `refs` and `tags` name it. */
+export interface GitCommitRef {
+    name: string;
+    kind: 'local' | 'remote' | 'tag';
+}
+
 export interface GitCommit {
     hash: string;
     shortHash: string;
     subject: string;
+    /** What the message says below its subject, empty for a message of one line. */
+    body: string;
     author: string;
     /** Epoch milliseconds of the author date. */
     at: number;
-    refs: string[];
+    refs: GitCommitRef[];
+}
+
+export interface GitTag {
+    name: string;
+    /** The commit it names, also for an annotated tag. */
+    commit: string;
+    /** What an annotated tag says, or null for a tag that is only a name. */
+    message: string | null;
+    /** Epoch milliseconds of the tag, or of its commit for a tag that is only a name. */
+    at: number;
 }
 
 export interface GitRef {
@@ -433,19 +513,31 @@ export interface GitComparison {
 }
 
 /**
- * The repository of the project. Looking needs `git.read`, and `stage`, `unstage`, `commit`, `createBranch` and `fetch` need
- * `git.write`. `repository` is a folder in the project, the project folder by default, also past any symlink. A path is relative
- * to the root of that repository, as `status` answers it. Nothing here pushes, moves the checkout to another branch, brings
- * branches together or throws work away: a person or an agent may be at work there.
+ * The repositories of the project. Looking needs `git.read`, and `stage`, `unstage`, `commit`, `createBranch` and `fetch` need
+ * `git.write`. `repository` is a folder in the project, the project folder by default, and names the repository it is in. Every
+ * path a call takes and answers is relative to the project folder, as in `files`, whatever repository it is of; `../` leads to a
+ * file of the repository above it, which only git reaches. A path that is not in that repository answers `refused`. Nothing here
+ * pushes, moves the checkout to another branch, brings branches together or throws work away: a person or an agent may be at work
+ * there.
  */
 export interface ProjectGit {
     status(options?: { repository?: string }): Promise<Result<GitStatus>>;
+    /**
+     * The repositories of the project, as the Git panel lists them: the one the project folder is in first, then its submodules and
+     * those one folder down. 24 at most, and none in a project without git.
+     */
+    repositories(): Promise<Result<GitRepository[]>>;
     /** What changed in one file of the working tree, or in the index with `staged`. */
     diff(path: string, options?: { repository?: string; staged?: boolean }): Promise<Result<GitFileDiff>>;
-    /** The newest commits first, 30 by default. */
-    log(options?: { repository?: string; limit?: number }): Promise<Result<GitCommit[]>>;
+    /**
+     * The commits of the checkout, the newest first. `path` keeps those that changed one file, or something under one folder, by the
+     * name it has now. `limit` is 30 by default and 1000 at most.
+     */
+    log(options?: { repository?: string; path?: string; limit?: number }): Promise<Result<GitCommit[]>>;
     /** The branches, the newest first: the local ones, then those of remotes as they were last fetched. 200 at most. */
     refs(options?: { repository?: string }): Promise<Result<GitRef[]>>;
+    /** The tags, the newest first, as they were last fetched. 200 at most. */
+    tags(options?: { repository?: string }): Promise<Result<GitTag[]>>;
     /**
      * A text file as a commit holds it, whatever is on disk now. `at` is a branch, a tag or a commit, `HEAD` by default. A path the
      * commit does not have answers `not-found`, a file over 512 KiB `limit`, and a folder, a submodule or a file that is no text
@@ -454,19 +546,22 @@ export interface ProjectGit {
     blob(path: string, options?: { repository?: string; at?: string }): Promise<Result<GitBlob>>;
     /**
      * What differs between two branches, tags or commits, read without touching the checkout. By default what `to` adds since the
-     * two parted; `tips` holds the one against the other. `limit` is how many commits of each side, 30 by default.
+     * two parted; `tips` holds the one against the other. `path` narrows the files and the commits to one file or folder. `limit` is
+     * how many commits of each side, 30 by default and 1000 at most.
      */
-    compare(from: string, to: string, options?: { repository?: string; tips?: boolean; limit?: number }): Promise<Result<GitComparison>>;
-    /** Needs `git.write`. Puts the changes of these files in the index, a file that is gone too. */
+    compare(from: string, to: string, options?: { repository?: string; tips?: boolean; path?: string; limit?: number }): Promise<Result<GitComparison>>;
+    /** Needs `git.write`. Puts the changes of these files in the index, a file that is gone too. 1000 paths at most. */
     stage(paths: string[], options?: { repository?: string }): Promise<Result<void>>;
-    /** Needs `git.write`. Takes the changes of these files out of the index. The files stay as they are. */
+    /** Needs `git.write`. Takes the changes of these files out of the index. The files stay as they are. 1000 paths at most. */
     unstage(paths: string[], options?: { repository?: string }): Promise<Result<void>>;
     /**
-     * Needs `git.write`. Commits what is staged, whoever staged it, and answers the new commit. It is the commit of the Git panel:
-     * the hooks of the repository run, it is signed when git is set up to, and a hook that refuses answers `refused` with what it
-     * said. `signal` ends it and its hooks.
+     * Needs `git.write`. Commits what is staged, whoever staged it, and answers the new commit. With `paths`, 1000 at most, it commits
+     * exactly those files as they are on disk, a new or a deleted one too, and everything else that is staged stays staged and out of
+     * the commit; while a merge waits to be finished git cannot, and it answers `refused`. It is the commit of the Git panel: the hooks
+     * of the repository run, it is signed when git is set up to, and a hook that refuses answers `refused` with what it said. `signal`
+     * ends it and its hooks.
      */
-    commit(message: string, options?: { repository?: string; signal?: AbortSignal }): Promise<Result<{ hash: string }>>;
+    commit(message: string, options?: { repository?: string; paths?: string[]; signal?: AbortSignal }): Promise<Result<{ hash: string }>>;
     /**
      * Needs `git.write`. Makes a branch at `from`, or at the commit the checkout is on, and answers that commit. The checkout stays
      * on its own branch. A name that is taken answers `exists`.
@@ -489,8 +584,8 @@ export interface WorktreeRef {
 export interface WorktreeInfo extends WorktreeRef {
     /** The name of its repository in the Git panel, or null when the project has one. */
     repository: string | null;
-    /** Absolute on the machine, mostly outside the project folder, where `files` does not reach; null when the folder is gone. */
-    path: string | null;
+    /** Its folder on the machine, mostly outside the project folder, where `files` does not reach; null when the folder is gone. */
+    absolutePath: string | null;
     /** The chats and terminals that work in it. */
     nodes: NodeRef[];
     /** The branch it was made from, or null for one made outside Ruimte. */
@@ -504,6 +599,7 @@ export interface WorktreeInfo extends WorktreeRef {
 export interface WorktreeDiff {
     branch: string;
     from: string | null;
+    /** Each with the path the same file has in the project. */
     files: Omit<GitFileDiff, 'kind'>[];
 }
 
@@ -520,7 +616,7 @@ export interface ProjectWorktrees {
      * Makes a worktree of `repository`, a folder in the project and the project folder by default. A new branch starts at `base`, or at
      * the commit the checkout is on. For a branch that has a worktree it answers that one, with `created` false.
      */
-    create(branch: string, options?: { base?: string; repository?: string }): Promise<Result<{ branch: string; path: string; created: boolean }>>;
+    create(branch: string, options?: { base?: string; repository?: string }): Promise<Result<{ branch: string; absolutePath: string; created: boolean }>>;
 }
 
 /** A chat's thread as `chats.read` answers it. */
@@ -602,7 +698,10 @@ export interface ProjectChats {
      */
     send(chat: NodeRef, text: string): Promise<Result<{ turn: TurnRef; queued: boolean }>>;
     inspect(chat: NodeRef): Promise<Result<ChatState>>;
-    /** The messages of the person and the agents that hold `query`, over every chat of the project. At most `limit`, 200 without one. */
+    /**
+     * The messages of the person and the agents that hold `query`, at most 256 characters, over every chat of the project. At most
+     * `limit`, which is 200 without one and 500 at most.
+     */
     search(query: string, options?: { limit?: number }): Promise<Result<FoundMessages>>;
     /** What a turn changed. Null for a turn without a record of that, such as one outside a git repository. */
     turnDiff(chat: NodeRef, turn: TurnRef): Promise<Result<TurnDiff | null>>;
@@ -686,6 +785,7 @@ export interface AgentRunOptions {
 export interface AgentStartOptions {
     prompt?: string;
     provider?: string;
+    /** At most 200 characters. */
     title?: string;
     mode?: AgentMode;
     /** The canvas it goes on. Without one, `client/` takes the canvas in front, and `server/` makes a view of its own. */
@@ -699,6 +799,11 @@ export interface AgentStartOptions {
 }
 
 export interface ProjectAgents {
+    /**
+     * Needs `agents.status`. Every agent of the project as it is now: each chat, and each terminal with an agent in it. `agent.status`
+     * tells what changes after that, so a listener that starts reads this first. A terminal that runs only a shell is not in it.
+     */
+    list(): Promise<Result<ProjectAgent[]>>;
     /**
      * Needs `agents.run`. One hidden prompt on a CLI of the person, in the project folder, with the answer whole. Once `signal`
      * aborts, the CLI stops and the call answers `cancelled`.
@@ -999,14 +1104,14 @@ export interface ProjectDevices {
     open(node: NodeRef, url: string): Promise<Result<void>>;
     /** One permission of an app, or all of them without `permission`. */
     permission(node: NodeRef, app: string, decision: 'grant' | 'revoke' | 'reset', permission?: DevicePermission): Promise<Result<void>>;
-    /** A push to an app on a simulator, with `text` as its alert. */
+    /** A push to an app on a simulator, with `text` as its alert, at most 16,384 characters. */
     push(node: NodeRef, app: string, text: string): Promise<Result<void>>;
     /**
      * Enrolls Face ID or a fingerprint, or answers a check. `sensor` is the one of the platform without it: a face on iOS, a finger
      * on Android.
      */
     biometric(node: NodeRef, event: 'enroll' | 'unenroll' | 'match' | 'nomatch', options?: { sensor?: 'face' | 'finger' }): Promise<Result<void>>;
-    /** Puts text on the clipboard of the device. No call reads it, since it may hold what the person copied. */
+    /** Puts text on the clipboard of the device, at most 1,048,576 characters. No call reads it, since it may hold what the person copied. */
     setClipboard(node: NodeRef, text: string): Promise<Result<void>>;
     /** Installs an app from the project, such as an `.app` folder or an `.apk`, held to it as `files.readBytes` is. */
     install(node: NodeRef, path: string): Promise<Result<void>>;
@@ -1018,7 +1123,12 @@ export interface ProjectDevices {
 }
 
 export interface OpenTerminal {
-    /** A profile of this extension, by its id. Without one it is a plain shell. */
+    /**
+     * What a shell runs there instead of waiting for input, and the terminal ends with it: `terminal.exited` then has its exit code, and
+     * `read` still answers what it printed. It is kept in no project file, so after the machine restarted the terminal is a plain shell.
+     */
+    command?: string;
+    /** A profile of this extension, by its id. Without one it is a plain shell. Not beside `command`, which throws. */
     profile?: string;
     title?: string;
     cwd?: string;
@@ -1027,13 +1137,14 @@ export interface OpenTerminal {
 }
 
 export interface ProjectTerminals {
-    /** Needs `terminals.read`. What the terminal shows now. */
+    /** Needs `terminals.read`. What the terminal shows now with what scrolled off, also after its command ended. */
     read(terminal: NodeRef): Promise<Result<string>>;
-    /** Needs `terminals.control`. Opens a terminal and starts it, so `write` reaches it at once. */
+    /** Needs `terminals.control`. Opens a terminal and starts it, so `write` reaches it at once. `terminal.exited` tells when it ended. */
     open(options?: OpenTerminal): Promise<Result<NodeRef>>;
     /**
      * Needs `terminals.control`. Types `text` as it is, so end a line with `\n` to run it. Answers `refused` for a terminal this
-     * extension did not open itself, and while an agent in it waits for the person.
+     * extension did not open itself, and while an agent in it waits for the person. At most 65,536 characters
+     * in one call.
      */
     write(terminal: NodeRef, text: string): Promise<Result<void>>;
     /**
@@ -1041,6 +1152,11 @@ export interface ProjectTerminals {
      * screen is gone. Answers `refused` for a terminal this extension did not open itself.
      */
     stop(terminal: NodeRef): Promise<Result<boolean>>;
+    /**
+     * Needs `terminals.control`. Ends it as `stop` does and takes it off its canvas or out of the sidebar, without asking a person.
+     * Answers `refused` for a terminal this extension did not open itself, and `not-found` for one that is gone.
+     */
+    close(terminal: NodeRef): Promise<Result<void>>;
 }
 
 /**
@@ -1229,7 +1345,9 @@ export interface ProjectLanguage {
 
 /**
  * A view `views.create` makes. A terminal and a chat have calls of their own, `terminals.open` and `agents.start`, each behind
- * its own permission. A `file` is held to the project as `files.readText` is, and a `database` view shows the rows of one table.
+ * its own permission. A `file` is held to the project as `files.readText` is, and a `database` view shows the rows of one table. A
+ * `name` is at most 120 characters. It is a plain string and no {@link Text}, since it lands in the project, which others read in
+ * their own language without your extension; the same holds for a title, a note and the words of a drawing or a diagram.
  */
 export type NewView =
     | { kind: 'canvas' | 'drawing' | 'diagram' | 'subheader'; name: string }
@@ -1264,7 +1382,7 @@ export interface ContextSource {
 
 /** What an agent reads along a line. Needs `context.read`. */
 export interface ProjectContext {
-    /** Each node in `nodes` and every node on `view`, each once. Naming neither reads nothing. */
+    /** Each node in `nodes`, at most 100, and every node on `view`, each once. Naming neither reads nothing. */
     read(of: { nodes?: NodeRef[]; view?: ViewRef }): Promise<Result<ContextSource[]>>;
 }
 
@@ -1277,6 +1395,8 @@ export interface ExtensionNode<Data = Json> extends NodeRef {
     data: Data;
     /** The `dataVersion` of `defineNode` the data was written in, 1 for a node from before any version. */
     dataVersion: number;
+    /** Names this `data`, to hand `canvas.update` so it changes only what was read. */
+    version: string;
     /** The canvas it stands on. */
     view: ViewRef;
 }
@@ -1306,6 +1426,11 @@ export interface NodePatch<Data = Json> {
      * JSON answers `limit`, since it lands in the project file a team commits. Any other node answers `refused`.
      */
     data?: Data;
+    /**
+     * The version of `canvas.ownNodes` this `data` was made from. The update answers `conflict` once the node holds other data, and
+     * changes nothing of it. Without one it writes over whatever is there.
+     */
+    version?: string;
     /** The `dataVersion` the shape of `data` belongs to, so a client does not migrate it again; without one the node keeps the version it had. */
     dataVersion?: number;
 }
@@ -1338,7 +1463,8 @@ export interface TextPatch {
 /**
  * The canvases of the project. Everything that changes one needs `canvas.write`, and what makes a node answers `no-canvas` where
  * there is no canvas for it. In `client/` a write lands in the canvas a person has open, where they can undo it; from `server/`
- * a client that has the project open shows it at once. A canvas holds at most 500 nodes, and one more answers `limit`.
+ * a client that has the project open shows it at once. A canvas holds at most 500 nodes, and one more answers `limit`. A title is at
+ * most 200 characters.
  */
 export interface ProjectCanvas {
     /** Needs `context.read`. Every node on every canvas of the project, or on `view` alone. */
@@ -1485,6 +1611,7 @@ export interface ProjectDrawings {
     edit(view: ViewRef, edit: DrawingEdit): Promise<Result<{ rev: number; added: string[] }>>;
 }
 
+/** Every `label` and `title` of a diagram is a plain string and no {@link Text}, since it lands in the project, where others read it without your extension. */
 export interface DiagramNode {
     id: string;
     label: string;
@@ -1588,8 +1715,18 @@ export interface ProjectEvents {
     'view.changed': { view: ViewInfo };
     /** In `server/` this needs `context.read`. */
     'view.removed': { view: ViewRef };
-    /** The agent in a chat or a terminal changed what it is doing. Needs `agents.status`. */
-    'agent.status': { node: NodeRef; status: AgentStatus };
+    /**
+     * The agent in a chat or a terminal changed what it is doing. One that goes says `stopped` last: its CLI ended, or its chat, its
+     * terminal or the whole project closed. Nothing comes for a machine that restarts, since `server/` starts anew with it, and a client
+     * follows it again: read `agents.list` there. Needs `agents.status`.
+     */
+    'agent.status': { node: NodeRef; status: AgentStatus; activity: AgentActivity };
+    /**
+     * A terminal this extension opened ended, once each time it ran. `exitCode` is that of its shell or of the `command` it was opened
+     * with, and null when it was cut short: by `stop` or `close`, or because a person closed it or its project. It never comes before
+     * the answer of `open`. Needs `terminals.control`.
+     */
+    'terminal.exited': { terminal: NodeRef; exitCode: number | null };
     /**
      * A chat's turn ended, which waiting on a person does not do. `end` is `stopped` when someone cut it short and `failed` when it
      * ran into an error or a limit. Needs `chats.read`.
@@ -1612,8 +1749,14 @@ export interface ProjectEvents {
      * the machine could not name them all or git's own state moved. Only while the project is open. Needs `git.read`.
      */
     'git.changed': { paths: string[] | null };
-    /** In `client/` the window went to this project; in `server/` its first client opened it, and this needs `projects.read`. */
+    /**
+     * In `client/` the window went to this project; in `server/` its first client opened it, and this needs `projects.read`. One that is
+     * open already when a listener starts comes first, a moment later, on both sides.
+     */
     'project.opened': { project: ProjectInfo };
-    /** In `client/` the window left this project; in `server/` its last client closed it, and this needs `projects.read`. */
+    /**
+     * In `client/` the window left this project; in `server/` its last client closed it, and this needs `projects.read`. A client that only
+     * loses its connection closes nothing, so neither side hears it then.
+     */
     'project.closed': { project: ProjectRef };
 }

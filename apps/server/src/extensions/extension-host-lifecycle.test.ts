@@ -137,7 +137,7 @@ describe('ExtensionHost under forced orders', () => {
         expect((await call).error).toBe('The extension stopped');
     });
 
-    test('what a stopped process still says reaches nobody', async () => {
+    test('what a stopped process still says reaches nobody, and what it still asks is too late', async () => {
         const gated = gatedHost({ manifest: { id: 'acme.one', permissions: { 'chats.read': 'Counts chats' } } });
         const { host, gates } = gated;
         const heard: string[] = [];
@@ -162,7 +162,9 @@ describe('ExtensionHost under forced orders', () => {
         await gates.drain();
 
         expect(heard).toEqual([]);
-        expect(child?.told.filter((message) => message.type === 'answer')).toEqual([]);
+        expect(child?.told.filter((message) => message.type === 'answer')).toEqual([
+            { type: 'answer', id: 9, error: 'The extension stopped', code: 'unavailable' }
+        ]);
     });
 
     test('storage writes released in any order all stay, around a restart', async () => {

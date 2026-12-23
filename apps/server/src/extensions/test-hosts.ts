@@ -4,15 +4,16 @@
  */
 import { existsSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import { ExtensionError } from '@ruimte/contracts/extension-client';
 import { EXTENSION_PROJECT_CALL_NAMES } from '@ruimte/contracts/extension-project-calls';
-import { decorationsWithin, definedLanguageOf, editorDecorationsOf, projectSettingKey } from '@ruimte/contracts/extension-providers';
+import { decorationsWithin, definedLanguageOf, editorDecorationsOf } from '@ruimte/contracts/extension-providers';
+import { machineSettingKey, projectSettingKey } from '@ruimte/contracts/extension-storage';
 import type * as PublicClient from '../../../../packages/extension/client';
 import type * as PublicTesting from '../../../../packages/extension/testing';
-import { clientApi, type ClientApi } from './test-client.ts';
+import { clientApi, settingField, type ClientApi } from './test-client.ts';
 import { render } from './test-dom.ts';
 import { TestHost } from './test-host.ts';
 import { loadFresh } from './test-loader.ts';
-import { wire } from './test-project.ts';
 
 let current: { host: TestHost; api: ClientApi } | null = null;
 
@@ -30,21 +31,27 @@ function currentApi(): ClientApi {
 function forwarded(): typeof PublicClient {
     const template = clientApi(new TestHost({}, process.cwd()));
 
-    return Object.fromEntries(
-        Object.entries(template).map(([name, member]) => [
-            name,
-            typeof member === 'function'
-                ? (...args: unknown[]) => (currentApi()[name as keyof ClientApi] as (...values: unknown[]) => unknown)(...args)
-                : new Proxy(member as object, {
-                      get: (_target, key) => {
-                          const target = currentApi()[name as keyof ClientApi] as object;
-                          const value: unknown = Reflect.get(target, key);
+    const forward = (name: string, member: unknown): unknown => {
+        // A class keeps its identity, so `new` and `instanceof` work on what a test imports.
+        if (member === ExtensionError) {
+            return member;
+        }
 
-                          return typeof value === 'function' ? value.bind(target) : value;
-                      }
-                  })
-        ])
-    ) as typeof PublicClient;
+        if (typeof member === 'function') {
+            return (...args: unknown[]) => (currentApi()[name as keyof ClientApi] as (...values: unknown[]) => unknown)(...args);
+        }
+
+        return new Proxy(member as object, {
+            get: (_target, key) => {
+                const target = currentApi()[name as keyof ClientApi] as object;
+                const value: unknown = Reflect.get(target, key);
+
+                return typeof value === 'function' ? value.bind(target) : value;
+            }
+        });
+    };
+
+    return Object.fromEntries(Object.entries(template).map(([name, member]) => [name, forward(name, member)])) as typeof PublicClient;
 }
 
 export const client = forwarded();
@@ -55,6 +62,18 @@ function entryIn(folder: string, entry: string | undefined): string | null {
     }
 
     return ['index.ts', 'index.tsx'].map((name) => join(folder, 'client', name)).find((path) => existsSync(path)) ?? null;
+}
+
+/* A person choosing a field of the settings page, kept where that field says. */
+function choose(host: TestHost, key: string, value: PublicClient.SettingValue): void {
+    if (settingField(host, 'settings', key)?.scope === 'machine') {
+        host.keep('machine', '', machineSettingKey(key), value);
+
+        return;
+    }
+
+    host.settings[key] = value;
+    host.changed();
 }
 
 function publicHost(host: TestHost, api: ClientApi): PublicTesting.TestHost {
@@ -92,7 +111,7 @@ function publicHost(host: TestHost, api: ClientApi): PublicTesting.TestHost {
             const full = host.inProject(path);
             const name = full.slice(Math.max(full.lastIndexOf('/'), full.lastIndexOf('\\')) + 1);
             const dot = name.lastIndexOf('.');
-            const file = { path: full, name, extension: dot <= 0 ? '' : name.slice(dot + 1).toLowerCase() };
+            const file = { path: host.keyOf(path), absolutePath: full, name, extension: dot <= 0 ? '' : name.slice(dot + 1).toLowerCase() };
             const editor = host.enterEditor(path);
             // The marks of each source apart, so one that fails or takes its time holds up no other, as in the editor itself.
             const marks = new Map<string, PublicTesting.TestEditorDecoration[]>();
@@ -107,8 +126,8 @@ function publicHost(host: TestHost, api: ClientApi): PublicTesting.TestHost {
                 }
             };
             const marksOf = async (source: PublicTesting.TestDefinition): Promise<PublicTesting.TestEditorDecoration[]> => {
-                const provide = source.provide as (file: PublicClient.FileInfo) => unknown;
-                const found = editorDecorationsOf(await provide({ ...file }));
+                const provide = source.provide as (file: PublicClient.FileInfo, context: PublicClient.BaseContext) => unknown;
+                const found = editorDecorationsOf(await provide({ ...file }, host.baseContext()));
 
                 // A test that gave the file no text says nothing of how long it is.
                 return (typeof text === 'string' ? decorationsWithin(found, text) : found).map((mark) => ({ decoration: source.id, ...mark }));
@@ -152,14 +171,9 @@ function publicHost(host: TestHost, api: ClientApi): PublicTesting.TestHost {
         select: (ids) => host.select(ids),
         setLanguage: (language) => host.setLanguage(language),
         say: (text) => host.say(text),
-        setSetting(key, value) {
-            host.settings[key] = value;
-            host.changed();
-        },
-        setProjectSetting(key, value) {
-            host.storage.machine[projectSettingKey(host.project?.id ?? '', key)] = value;
-            host.changed();
-        },
+        setSetting: (key, value) => choose(host, key, value),
+        setProjectSetting: (key, value) => host.keep('machine', '', projectSettingKey(host.project?.id ?? '', key), value),
+        openProject: (project) => host.openProject(project),
         setAgent: (id, agent) => host.setAgent(id, agent),
         setCanvasView(view) {
             host.canvasView = { ...host.canvasView, ...view, visible: { ...host.canvasView.visible, ...view.visible } };
@@ -167,13 +181,7 @@ function publicHost(host: TestHost, api: ClientApi): PublicTesting.TestHost {
         },
         focused: host.focused,
         setStorage(scope, key, value) {
-            if (value === undefined) {
-                delete host.storage[scope][key];
-            } else {
-                host.storage[scope][key] = wire(value);
-            }
-
-            host.changed();
+            host.keep(scope, host.project?.id ?? '', key, value);
         },
         changeFile: (path) => host.changeFile(path),
         reconnect() {
@@ -306,6 +314,14 @@ export async function createTestHost(options: PublicTesting.TestHostOptions = {}
 
     if (entry !== null) {
         await loadFresh(entry, { '@ruimte/extension/client': api });
+    }
+
+    // Only now is it known which of the settings a test gave the machine keeps.
+    for (const [key, value] of Object.entries(options.settings ?? {})) {
+        if (settingField(host, 'settings', key)?.scope === 'machine') {
+            delete host.settings[key];
+            choose(host, key, value);
+        }
     }
 
     return publicHost(host, api);

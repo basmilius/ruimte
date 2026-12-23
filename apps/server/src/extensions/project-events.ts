@@ -3,11 +3,8 @@ import { isDeepStrictEqual } from 'node:util';
 import { isWithin } from '@adecore/utils/path';
 import {
     EXTENSION_PROJECT_EVENTS,
-    extensionAgentStatus,
-    extensionTerminalStatus,
     extensionViewInfo,
     isHiddenView,
-    type ExtensionAgentStatus,
     type ExtensionProjectEvent,
     type LaunchStatus,
     type ProjectView,
@@ -22,6 +19,8 @@ import type { GitStatusWatcher } from '../git/status-watcher.ts';
 import type { SessionEvent, SessionSink } from '../wire.ts';
 import type { ExtensionHost } from './extension-host.ts';
 import { canvasesOf, nodeInfosOf } from './node-info.ts';
+import { readingOfChat, readingOfTerminal, type AgentReading } from './project-agents.ts';
+import type { TerminalExit } from './terminal-exits.ts';
 
 /* One event a client follows for one extension, in one project. */
 export interface ClientWatch {
@@ -45,6 +44,8 @@ type TurnEnd = ProjectEvents['chat.turnFinished']['end'];
 
 // By the state of a turn item; one that still runs has no end.
 const TURN_ENDS: Readonly<Record<string, TurnEnd | undefined>> = { done: 'done', aborted: 'stopped', error: 'failed' };
+
+const STOPPED: AgentReading = { status: 'stopped', activity: null };
 
 // The name this holds its git watches under, beside the clients that watch a status panel.
 const GIT_WATCHER = 'extension-events';
@@ -73,7 +74,7 @@ export class ExtensionProjectEvents {
     private readonly deps: ProjectEventsDeps;
     private readonly watches = new Map<string, Map<string, ClientWatch>>();
     private readonly sinks = new ClientSinks((clientId) => this.detachAll(clientId));
-    private readonly statuses = new Map<string, ExtensionAgentStatus>();
+    private readonly agents = new Map<string, { projectId: string; reading: AgentReading }>();
     private readonly turns = new Map<string, string | null>();
     private readonly settled = new Map<string, { id: string; end: TurnEnd }>();
     // The folder followed for each project whose git someone follows.
@@ -136,12 +137,13 @@ export class ExtensionProjectEvents {
         }
     }
 
-    emit<Name extends ExtensionProjectEvent>(name: Name, projectId: string, payload: EventPayload<Name>): void {
-        this.deps.host.forwardEvent(name, { ...payload, project: 'project' in payload ? payload.project : { id: projectId } });
+    /* `only` names the one extension an event about its own doing is for. */
+    emit<Name extends ExtensionProjectEvent>(name: Name, projectId: string, payload: EventPayload<Name>, only?: string): void {
+        this.deps.host.forwardEvent(name, { ...payload, project: 'project' in payload ? payload.project : { id: projectId } }, only);
 
         for (const [clientId, held] of this.watches) {
             for (const watch of held.values()) {
-                if (watch.event === name && watch.projectId === projectId) {
+                if (watch.event === name && watch.projectId === projectId && (only === undefined || watch.id === only)) {
                     this.sinks.to(clientId, { event: 'extension.projectEvent', payload: { id: watch.id, projectId, name, payload: { ...payload } } });
                 }
             }
@@ -176,11 +178,15 @@ export class ExtensionProjectEvents {
             return;
         }
 
-        const { status, requests, activeTurnId } = change.info;
+        const { activeTurnId } = change.info;
         const turn = this.turns.get(chatId) ?? null;
 
         this.turns.set(chatId, activeTurnId);
-        this.agentStatus(projectId, chatId, extensionAgentStatus(status, (requests?.length ?? 0) > 0));
+
+        // A hidden agent of another one is in no list a person or an extension sees.
+        if (change.info.hidden !== true) {
+            this.agentStatus(projectId, chatId, readingOfChat(change.info));
+        }
 
         // The turn in flight ended, which waiting on a person does not do: it keeps its turn until it goes on.
         if (turn !== null && turn !== activeTurnId) {
@@ -215,25 +221,40 @@ export class ExtensionProjectEvents {
         const projectId = this.deps.projectOfNode(sessionId);
 
         if (projectId !== null) {
-            this.agentStatus(projectId, sessionId, extensionTerminalStatus({ attached: true, agent }, (agent?.requests?.length ?? 0) > 0));
+            this.agentStatus(projectId, sessionId, readingOfTerminal(agent) ?? STOPPED);
         }
     }
 
-    /* Only a change of the word an extension reads; a chat says far more about itself than that. */
-    private agentStatus(projectId: string, nodeId: string, status: ExtensionAgentStatus): void {
-        if (this.statuses.get(nodeId) === status) {
+    /*
+     * Only a change of the words an extension reads; a chat says far more about itself than that. One that is stopped when it
+     * is first heard of changed nothing, such as a chat read back from disk or a shell whose agent left before.
+     */
+    private agentStatus(projectId: string, nodeId: string, reading: AgentReading): void {
+        const known = this.agents.get(nodeId)?.reading ?? STOPPED;
+
+        if (known.status === reading.status && known.activity === reading.activity) {
             return;
         }
 
-        this.statuses.set(nodeId, status);
-        this.emit('agent.status', projectId, { node: { id: nodeId }, status });
+        this.agents.set(nodeId, { projectId, reading });
+        this.emit('agent.status', projectId, { node: { id: nodeId }, ...reading });
     }
 
-    /* A node that closed keeps nothing here. */
+    /* A node that closed keeps nothing here, and its agent says so last. Its project may no longer know it by then. */
     forget(nodeId: string): void {
-        this.statuses.delete(nodeId);
+        const known = this.agents.get(nodeId);
+
+        if (known !== undefined) {
+            this.agentStatus(known.projectId, nodeId, STOPPED);
+        }
+
+        this.agents.delete(nodeId);
         this.turns.delete(nodeId);
         this.settled.delete(nodeId);
+    }
+
+    terminalExited({ extension, projectId, nodeId, exitCode }: TerminalExit): void {
+        this.emit('terminal.exited', projectId, { terminal: { id: nodeId }, exitCode }, extension);
     }
 
     /* Not the session it runs in nor where: its output is `launches.read`'s to give. */

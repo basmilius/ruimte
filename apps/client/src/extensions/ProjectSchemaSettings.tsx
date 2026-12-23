@@ -4,7 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { useMachineStorage } from '@/extensions/host/machine-storage';
 import { SettingFieldRow } from '@/extensions/SchemaSettings';
 import { useProjectSettingsSubject } from '@/project/project-settings-subject';
-import { projectSettingRowId, useContributions, type SettingField } from '@/state/extension-registry';
+import { projectSettingRowId, useContributions, type SettingField, type SettingValue } from '@/state/extension-registry';
 import { useToasts } from '@/state/toasts';
 import { machineTransport } from '@/transport';
 
@@ -12,7 +12,7 @@ function Field({ section, extension, name, field }: { section: string; extension
     const { t } = useTranslation('shell');
     const { project, endpointId } = useProjectSettingsSubject();
     // The machine the dialog's project lives on, which is not always the one in front.
-    const [value, write] = useMachineStorage<boolean | string>(
+    const [value, write] = useMachineStorage<SettingValue>(
         machineTransport(endpointId),
         endpointId,
         extension,

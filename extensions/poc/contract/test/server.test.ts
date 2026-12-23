@@ -47,6 +47,14 @@ const openWorld: OpenServerWorld = async (permissions, { provenance, language, a
     return {
         project: 'project-a',
         call: (method, ...args) => server.call(method as never, ...(args as [never])),
+        from: (project) => server.callFrom(project),
+        chooses: async (key, value, project) => {
+            if (project === undefined) {
+                server.setSetting(key, value);
+            } else {
+                server.setProjectSetting(key, value, { id: project });
+            }
+        },
         fire: (name, payload) => server.fire(name as 'launch.status', payload as never),
         chatChanged: (chatId, seq, item) => server.fire('chat.event', { project: { id: 'project-a' }, chat: { id: chatId }, seq, change: 'item', item }),
         stopProcess: () => server.dispose(),
@@ -55,11 +63,15 @@ const openWorld: OpenServerWorld = async (permissions, { provenance, language, a
         emitted: async () => server.emitted,
         notified: async () =>
             server.asked.flatMap(({ method, args, result }) => {
-                const [sent] = args as { title: Text; body: Text; opens: { id: string } }[];
+                const [sent] = args as { title: Text; body: Text; opens?: { id: string } | { panel: string } }[];
 
-                return method === 'notifications.send' && result.ok && sent !== undefined
-                    ? [{ title: server.say(sent.title), body: server.say(sent.body), opens: sent.opens.id }]
-                    : [];
+                if (method !== 'notifications.send' || !result.ok || sent === undefined) {
+                    return [];
+                }
+
+                const { title, body, opens } = sent;
+
+                return [{ title: server.say(title), body: server.say(body), opens: opens === undefined ? null : 'panel' in opens ? opens.panel : opens.id }];
             }),
         personTerminal: PERSON_TERMINAL,
         typed: async (id) => terminal(id)?.written.join('') ?? '',
@@ -74,7 +86,7 @@ const openWorld: OpenServerWorld = async (permissions, { provenance, language, a
         profile: async (id) => server.profile(id).title,
         launches: async (source) => ({ title: server.launchSource(source).title, launches: await server.launchSource(source).list() }),
         languageServers: async () => server.languageServers,
-        nodeContext: (type, data) => server.nodeContext(type, data),
+        nodeContext: (type, data) => server.nodeContext(type, data, { id: 'probe-1', title: 'Probe', view: { id: 'probe-view' } }),
         launchChanges: async (source) => server.launchSource(source).changes,
         unfollowLaunches: (source) => server.launchSource(source).stop(),
         machines: async (source) => ({ title: server.machineSource(source).title, candidates: await server.machineSource(source).list() }),

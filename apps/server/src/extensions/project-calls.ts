@@ -123,6 +123,10 @@ export class ExtensionProjectCalls {
             throw new ExtensionRefusal('invalid-input', 'A person picks a profile, so the terminal names one');
         }
 
+        if (start.command !== undefined && start.profile !== undefined) {
+            throw new ExtensionRefusal('invalid-input', 'A terminal runs a command or a profile, not both');
+        }
+
         return this.machine().terminals().open(id, start, grant.check);
     }
 

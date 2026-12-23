@@ -5,7 +5,9 @@ import {
     isCanvasView,
     isHiddenCanvasView,
     MAX_CANVAS_NODES,
+    nodeDataConflict,
     nodeDataProblem,
+    nodeDataVersion,
     storedPathOf,
     type NodeAccent,
     type ProjectCanvasView,
@@ -288,6 +290,7 @@ export function canvasCalls(host: ProjectCallHost): WindowCalls<'canvas'> {
                                   title: typeof title === 'string' ? title : node.title,
                                   data: data ?? null,
                                   dataVersion: typeof dataVersion === 'number' ? dataVersion : 1,
+                                  version: nodeDataVersion(data),
                                   view: { id: view.id }
                               }
                           ];
@@ -469,10 +472,17 @@ export function canvasCalls(host: ProjectCallHost): WindowCalls<'canvas'> {
             }
 
             const { canvas, node: current } = held;
-            const { title, x, y, width, height, color, data, dataVersion } = patch;
+            const { title, x, y, width, height, color, data, dataVersion, version } = patch;
+            const raw = rawOf(current);
 
-            if (data !== undefined && rawOf(current).extension !== id) {
+            if ((data !== undefined || version !== undefined) && raw.extension !== id) {
                 throw new Refused('refused', `${node.id} is no node of ${id}, so its data is not its to write`);
+            }
+
+            const conflict = nodeDataConflict(node.id, raw.data, version);
+
+            if (conflict !== null) {
+                throw new Refused('conflict', conflict);
             }
 
             if (color !== undefined && current.kind === 'unknown') {

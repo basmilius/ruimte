@@ -7,6 +7,7 @@ import { plugin } from 'bun';
 import { afterAll, afterEach } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { ExtensionError } from '@ruimte/contracts/extension-client';
 import { proposedModuleRefusal } from '@ruimte/contracts/extension-providers';
 import type * as PublicServer from '../../../../packages/extension/server';
 import type * as PublicTesting from '../../../../packages/extension/testing';
@@ -78,7 +79,10 @@ const server = {
     machine: forwarded('machine'),
     languageServers: forwarded('languageServers'),
     log: forwarded('log'),
-    unwrap: through('unwrap')
+    settings: forwarded('settings'),
+    callerProject: through('callerProject'),
+    unwrap: through('unwrap'),
+    ExtensionError
 } satisfies Server;
 
 const testing = { createTestHost, createTestServer, refusal } satisfies typeof PublicTesting;

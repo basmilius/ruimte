@@ -89,7 +89,7 @@ class GatedChild extends EventEmitter {
     readonly stdin = new PassThrough();
     readonly stdout = new PassThrough();
     readonly stderr = new PassThrough();
-    readonly told: { type: string; id?: number; name?: string; method?: string; result?: unknown }[] = [];
+    readonly told: { type: string; id?: number; name?: string; method?: string; result?: unknown; error?: string; code?: string }[] = [];
     // Events written to it after it was killed, which no process would read.
     readonly toldAfterKill: string[] = [];
     readonly id: string;

@@ -217,7 +217,7 @@ export const canvasCalls: ProjectCallHandlers<'canvas'> = {
             return context.machine.nodes().update(context.extension, context.projectId, id, patch, context.grant.check);
         }
 
-        if (patch.data !== undefined) {
+        if (patch.data !== undefined || patch.version !== undefined) {
             throw new ExtensionRefusal('refused', `${id} is no node of ${context.extension}, so its data is not its to write`);
         }
 

@@ -51,7 +51,7 @@ export function projectFolder(): string {
 }
 
 /* A file request stays inside the project folder, whatever an extension asks for. */
-export function inProject(path: string): string {
+export function pathInProject(path: string): string {
     const full = extensionProjectPath(projectFolder(), path);
 
     if (full === null) {
@@ -63,7 +63,7 @@ export function inProject(path: string): string {
 
 /* The same for a read, where the machine also holds the real path, past any symlink, to the real project folder. */
 export function readInProject(path: string): { path: string; within: string } {
-    return { path: inProject(path), within: projectFolder() };
+    return { path: pathInProject(path), within: projectFolder() };
 }
 
 /*
@@ -74,19 +74,6 @@ export function assertBoundedFiles(link: Transport): void {
     if (!machineAnswers(link.connection, 'extension.call')) {
         throw new Refused('unavailable', 'This machine cannot keep a file request inside the project folder');
     }
-}
-
-/*
- * The folder a `git.*` call runs in, which the machine holds by its real path to the real project folder, so a symlink
- * in the project cannot lead to another repository. `within` came with `extension.fileCheck`; a machine before it would
- * leave it out without a word.
- */
-export function inRepository(link: Transport, repository: string | undefined): { cwd: string; within: string } {
-    if (!machineAnswers(link.connection, 'extension.fileCheck')) {
-        throw new Refused('unavailable', 'This machine cannot keep a git call inside the project folder');
-    }
-
-    return { cwd: inProject(repository ?? '.'), within: projectFolder() };
 }
 
 /* What a call answers, or `cancelled` once its signal aborts; the work itself stops at its next step. */

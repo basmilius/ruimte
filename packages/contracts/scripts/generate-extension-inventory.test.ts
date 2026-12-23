@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { EXTENSION_CALLS_WITHOUT_PERMISSION, EXTENSION_CLIENT_PERMISSIONS, EXTENSION_SERVER_PERMISSIONS } from '../src/extension-client.ts';
 import { EXTENSION_SLOT_NAMES } from '../src/extension-vocabularies.generated.ts';
-import { checkInventory, inventoryProblems, readInventory, render, rowsOf, scenariosOf } from './generate-extension-inventory.ts';
+import { checkInventory, inventoryProblems, readInventory, render, rowsOf, scenariosOf, spelledOut } from './generate-extension-inventory.ts';
 
 const DECLARATIONS = `
 /** Needs the permission \`clock\`. */
@@ -48,6 +48,37 @@ describe('the rows read from a .d.ts of @ruimte/extension', () => {
             { id: 'server/call/files.peek', permission: 'files.read' },
             { id: 'server/call/files.watch', permission: 'files.read', stops: true },
             { id: 'server/event/chat.event', permission: 'chats.read' }
+        ]);
+    });
+
+    test('are a call of each area for the members of a shape several areas share', () => {
+        const shapes = `
+export interface KeyStore {
+    /** Costs $1 to read. */
+    get(key: string): Promise<string>;
+    watch(key: string, listener: () => void): () => void;
+}
+
+export interface ChosenSettings {
+    get(key: string): Promise<string>;
+}
+
+export interface ServerProjectApi extends ProjectApi {
+    projectSettings: ChosenSettings;
+}
+
+export const settings: ChosenSettings;
+
+export const storage: {
+    machine: KeyStore;
+};
+`;
+
+        expect(rowsOf('server', spelledOut(shapes, shapes)).map((row) => `${row.id}${row.stops === true ? ' stops' : ''}`)).toEqual([
+            'server/call/projectSettings.get',
+            'server/call/settings.get',
+            'server/call/storage.machine.get',
+            'server/call/storage.machine.watch stops'
         ]);
     });
 });

@@ -1,5 +1,6 @@
 import { gridPoint, joinGroupUnder, UNKNOWN_KIND, type ProjectCanvasView, type ProjectContent, type ProjectNode } from '@ruimte/contracts';
 import { nodeDataProblem } from '@ruimte/contracts/extension-client';
+import { nodeDataConflict, nodeDataVersion } from '@ruimte/contracts/extension-storage';
 import type { ExtensionNode, NodePatch, TextPatch } from '../../../../packages/extension/project';
 import { movedTo, resized, settled } from '../canvas/layout.ts';
 import { canvasFull, MAX_CANVAS_NODES } from '../canvas/nodes.ts';
@@ -52,6 +53,7 @@ export function ownNodesOf(content: Pick<ProjectContent, 'views'>, extension: st
                 type: node.raw.type,
                 title: node.title,
                 data: node.raw.data ?? null,
+                version: nodeDataVersion(node.raw.data),
                 // A node from before any version counts as 1, as `defineNode` reads it.
                 dataVersion: typeof node.raw.dataVersion === 'number' ? node.raw.dataVersion : 1,
                 view: { id: view.id }
@@ -158,8 +160,14 @@ export function extensionNodes(store: ExtensionNodesStore): ExtensionNodesPort {
                     throw new ExtensionRefusal('not-found', `No node ${nodeId} on a canvas of this project`);
                 }
 
-                if (patch.data !== undefined && !isOwnNode(node, extension)) {
+                if ((patch.data !== undefined || patch.version !== undefined) && !isOwnNode(node, extension)) {
                     throw new ExtensionRefusal('refused', `${nodeId} is no node of ${extension}, so its data is not its to write`);
+                }
+
+                const conflict = nodeDataConflict(nodeId, node.raw?.data, patch.version);
+
+                if (conflict !== null) {
+                    throw new ExtensionRefusal('conflict', conflict);
                 }
 
                 return { content: withCanvas(content, patched(canvas, node, patch)), result: undefined };
