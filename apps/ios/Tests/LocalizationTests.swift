@@ -13,6 +13,7 @@ final class LocalizationTests: XCTestCase {
         "Packages/RuimtePulsar/Sources/RuimtePulsar/Localizable.xcstrings",
         "Packages/RuimteTransport/Sources/RuimteTransport/Localizable.xcstrings",
         "Packages/RuimteVoice/Sources/RuimteVoice/Localizable.xcstrings",
+        "Watch/Localizable.xcstrings",
     ]
 
     func testEveryStringHasADutchTranslation() throws {

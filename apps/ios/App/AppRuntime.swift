@@ -92,6 +92,7 @@ final class AppRuntime {
     }
 
     func start() async {
+        WatchRelay.start(for: self)
         if let startupTask {
             await startupTask.value
             return

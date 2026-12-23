@@ -5,6 +5,7 @@ options:
   developmentLanguage: en
   deploymentTarget:
     iOS: '27.0'
+    watchOS: '27.0'
   createIntermediateGroups: true
 packages:
   LucideSwift:
@@ -29,6 +30,8 @@ packages:
     path: Packages/RuimteIntelligentUI
   RuimteVoice:
     path: Packages/RuimteVoice
+  RuimteWatchLink:
+    path: Packages/RuimteWatchLink
 configFiles:
   Debug: Configuration/Build.xcconfig
   Release: Configuration/Build.xcconfig
@@ -39,6 +42,7 @@ settings:
     CURRENT_PROJECT_VERSION: 1
     VERSIONING_SYSTEM: apple-generic
     IPHONEOS_DEPLOYMENT_TARGET: '27.0'
+    WATCHOS_DEPLOYMENT_TARGET: '27.0'
     TARGETED_DEVICE_FAMILY: '1,2'
     CODE_SIGN_STYLE: Automatic
     SWIFT_EMIT_LOC_STRINGS: YES
@@ -60,6 +64,8 @@ targets:
       - package: RuimteTransport
       - package: RuimteIntelligentUI
       - package: RuimteVoice
+      - package: RuimteWatchLink
+        product: RuimteWatchLink
       - package: SwiftTerm
       - package: Highlightr
       - package: Sentry
@@ -67,6 +73,8 @@ targets:
       - target: RuimteNotificationService
         embed: true
       - target: RuimteActivityWidget
+        embed: true
+      - target: RuimteWatch
         embed: true
     settings:
       base:
@@ -163,6 +171,40 @@ targets:
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         NSExtension:
           NSExtensionPointIdentifier: com.apple.widgetkit-extension
+  RuimteWatch:
+    type: application
+    platform: watchOS
+    sources:
+      - path: Watch
+      - path: App/Assets.xcassets
+      - path: App/Design/Spinner.swift
+      - path: App/PrivacyInfo.xcprivacy
+      - path: ../../assets/AppIcon.icon
+        type: file
+        buildPhase: resources
+    dependencies:
+      - package: RuimteWatchLink
+        products: [RuimteWatchLink, RuimteWatchModel]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: app.ruimte.mobile.watchkitapp
+        # The project sets the iPhone and the iPad for every target.
+        TARGETED_DEVICE_FAMILY: '4'
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: WatchAccent
+        SKIP_INSTALL: YES
+    info:
+      path: Watch/Info.plist
+      properties:
+        CFBundleDisplayName: Ruimte
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        ITSAppUsesNonExemptEncryption: false
+        WKApplication: true
+        WKCompanionAppBundleIdentifier: app.ruimte.mobile
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationPortraitUpsideDown
   RuimteTests:
     type: bundle.unit-test
     platform: iOS
@@ -178,6 +220,8 @@ targets:
       - package: RuimteShared
       - package: RuimteTransport
       - package: RuimteVoice
+      - package: RuimteWatchLink
+        product: RuimteWatchLink
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: app.ruimte.mobile.tests
@@ -212,3 +256,7 @@ schemes:
         RuimteUITests: [test]
     test:
       targets: [RuimteUITests]
+  RuimteWatch:
+    build:
+      targets:
+        RuimteWatch: all

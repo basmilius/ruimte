@@ -125,6 +125,7 @@ xcrun devicectl device install app --device <udid> \
 swift test --package-path apps/ios/Packages/RuimtePulsar --scratch-path /tmp/ruimte-ios-pulsar-build
 swift test --package-path apps/ios/Packages/RuimteShared --scratch-path /tmp/ruimte-ios-shared-build
 swift test --package-path apps/ios/Packages/RuimteTransport --scratch-path /tmp/ruimte-ios-transport-build
+swift test --package-path apps/ios/Packages/RuimteWatchLink --scratch-path /tmp/ruimte-ios-watch-link-build
 bun run check
 ```
 
@@ -195,6 +196,24 @@ Alert content uses ephemeral X25519, HKDF-SHA256 and AES-256-GCM, with routing f
 A finished turn of a chat takes a reply, sent with `chat.send` under a `requestId` made from the push, so a machine that knows the field takes a repeat once. A reply that did not go out waits in the chat's draft. In both approval categories Open in Ruimte comes first, since Double Tap on an Apple Watch runs the first action that is not destructive. Responses that arrive before the account is restored wait in a queue.
 
 A Live Activity is one overview per machine, counting working agents and those that need you, and ends when neither remains. Review on a row opens the terminal or chat and grants no permission. Machine names, phases, counts and timing are plaintext on purpose; alerts and read receipts stay encrypted. iPad Live Activities are out of scope.
+
+## The Apple Watch app
+
+`RuimteWatch` (`Watch`) is a companion that works only through the iPhone, since watchOS gives an app no WebRTC and no sockets. It is embedded in the iPhone app. `Packages/RuimteWatchLink` holds what both sides share: `RuimteWatchLink` the messages, `RuimteWatchModel` the state of the watch and the hold of one second. Neither knows a machine or the wire. `App/WatchRelay` is the iPhone's end.
+
+The iPhone leaves the state of the Inbox as the application context while the app is on screen, and an empty one after a sign-out. A command goes with `sendMessageData`, which starts the iPhone app in the background. The relay links for that command alone, since a machine sends no push to a client with an open link.
+
+Rules of the relay (`WatchDesk`):
+
+- It knows five commands: `now`, `approve`, `answer`, `send` and `show`. Nothing is passed through, and `show` only leads to a place on the iPhone. "Always allow" does not exist.
+- It reads the request again before a decision and refuses one that changed, was answered or is older than 20 seconds. The watch echoes the `revision` it showed.
+- Every write has an id. `WatchLedger` keeps its outcome for an hour, also over a restart, so a repeat does nothing twice.
+- Only a command or change the watch holds whole can be allowed. Anything else can be denied, or shown on the iPhone.
+- It answers chats alone. A terminal only says that it needs you.
+
+An answer without an outcome is never sent again: the watch reads first and asks what became of it. An answer given out of reach is not queued. Double Tap opens and sends, and never allows.
+
+To measure, run a Debug build on both devices, give an answer, and open the stopwatch on the watch's page without requests, or the Timings row at the end of the list. On the iPhone they stand under Watch timings in Settings. Each command shows when it started, when the link was up, when the machine answered and its outcome, for the watch and the iPhone. It holds no content of a request. `RUIMTE_WATCH_SAMPLE` opens a Debug build on a sample state (`WatchSample`).
 
 ## Xcode Cloud and TestFlight
 

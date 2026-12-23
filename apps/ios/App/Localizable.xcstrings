@@ -163,6 +163,16 @@
         }
       }
     },
+    "Continue here from your Apple Watch." : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ga hier verder vanaf je Apple Watch."
+          }
+        }
+      }
+    },
     "Use the other version" : {
       "localizations" : {
         "nl" : {

@@ -137,6 +137,13 @@ struct MobileSettings: View {
                     Label(String(localized: "About"), lucideIcon: "info")
                 }
                 .accessibilityIdentifier("settings.about")
+                #if DEBUG
+                    NavigationLink {
+                        WatchTimingPage()
+                    } label: {
+                        Label("Watch timings", lucideIcon: "timer")
+                    }
+                #endif
             }
         }
         .navigationTitle("Settings")
