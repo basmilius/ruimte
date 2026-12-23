@@ -90,6 +90,13 @@ private final class MediaWorkLifetime: Sendable {
         return (info, data)
     }
 
+    /// Runs `body` and waits until every piece it set reading ahead for is in or failed.
+    private func settled(_ body: () async throws -> Void) async rethrows {
+        let (events, continuation) = AsyncStream<Int>.makeStream()
+        try await MediaWork.$lifetime.withValue(MediaWorkLifetime(continuation), operation: body)
+        for await _ in events {}
+    }
+
     @Test func aClosedRangeIsReadExactlyInPieces() async throws {
         let machine = MediaMachine(size: 100)
         let source = MachineMediaSource(client: machine, path: "/v.mp4", chunkBytes: 8)
@@ -185,14 +192,16 @@ private final class MediaWorkLifetime: Sendable {
         let source = MachineMediaSource(client: machine, path: "/v.mp4", chunkBytes: 8, ahead: 1, readAheadPieces: .max)
         _ = try await read(source, offset: 0, length: 8)
         machine.refuse = 1
-        await #expect(throws: MachineClientError.server(code: "busy", message: "Try again")) {
-            _ = try await read(source, offset: 8, length: 8)
+        await settled {
+            await #expect(throws: MachineClientError.server(code: "busy", message: "Try again")) {
+                _ = try await read(source, offset: 8, length: 8)
+            }
         }
-        for _ in 0..<200 { await Task.yield() }
         #expect(machine.asked.map(\.offset) == [0, 8])
-        let result = try await read(source, offset: 8, length: 8)
-        #expect(result.data == machine.bytes.subdata(in: 8..<16))
-        for _ in 0..<200 { await Task.yield() }
+        try await settled {
+            let result = try await read(source, offset: 8, length: 8)
+            #expect(result.data == machine.bytes.subdata(in: 8..<16))
+        }
         #expect(Set(machine.asked.map(\.offset)) == Set(stride(from: 0, to: 100, by: 8)))
     }
 
@@ -200,8 +209,7 @@ private final class MediaWorkLifetime: Sendable {
         let machine = MediaMachine(size: 100)
         machine.refuseOnce = [16]
         let source = MachineMediaSource(client: machine, path: "/v.mp4", chunkBytes: 8, ahead: 2, readAheadPieces: .max)
-        _ = try await read(source, offset: 0, length: 16)
-        for _ in 0..<2_000 { await Task.yield() }
+        try await settled { _ = try await read(source, offset: 0, length: 16) }
         #expect(machine.asked.filter { $0.offset == 16 }.count == 2)
         #expect(Set(machine.asked.map(\.offset)) == Set(stride(from: 0, to: 100, by: 8)))
         // The first piece came before the file was pinned and never reached the spool; every piece after it did.
@@ -214,42 +222,39 @@ private final class MediaWorkLifetime: Sendable {
     @Test func readingAheadFollowsASeekForwardAndAsksNothingTwiceOnASeekBack() async throws {
         let machine = MediaMachine(size: 200)
         let source = MachineMediaSource(client: machine, path: "/v.mp4", chunkBytes: 8, ahead: 1, readAheadPieces: 2)
-        _ = try await read(source, offset: 0, length: 16)
-        for _ in 0..<200 { await Task.yield() }
+        try await settled { _ = try await read(source, offset: 0, length: 16) }
         #expect(machine.asked.map(\.offset) == [0, 8, 16, 24])
-        _ = try await read(source, offset: 80, length: 16)
-        for _ in 0..<200 { await Task.yield() }
+        try await settled { _ = try await read(source, offset: 80, length: 16) }
         #expect(machine.asked.map(\.offset) == [0, 8, 16, 24, 80, 88, 96, 104])
-        let back = try await read(source, offset: 8, length: 24)
-        for _ in 0..<200 { await Task.yield() }
-        #expect(back.data == machine.bytes.subdata(in: 8..<32))
+        try await settled {
+            let back = try await read(source, offset: 8, length: 24)
+            #expect(back.data == machine.bytes.subdata(in: 8..<32))
+        }
         #expect(machine.asked.count == 8)
     }
 
-    @Test func aCancelledSourceAsksNothingMoreAndGoes() async throws {
+    // The machine holds the pieces ahead until the source is let go of, so no speed decides how far reading ahead came.
+    @Test(arguments: [true, false])
+    func aSourceNobodyHoldsStopsReadingAhead(cancelled: Bool) async throws {
         let machine = MediaMachine(size: 1_000)
+        let (events, arrivals) = AsyncStream<Int>.makeStream()
+        machine.arrivals = arrivals
+        machine.holdFrom = 16
         var source: MachineMediaSource? = MachineMediaSource(
             client: machine, path: "/v.mp4", chunkBytes: 8, ahead: 3, readAheadPieces: .max)
-        _ = try await read(try #require(source), offset: 0, length: 16)
+        _ = try await MediaWork.$lifetime.withValue(MediaWorkLifetime(arrivals)) {
+            try await read(try #require(source), offset: 0, length: 16)
+        }
+        var iterator = events.makeAsyncIterator()
+        let firstAhead = await iterator.next()
+        #expect(firstAhead != nil)
         weak let gone = source
-        source?.cancel()
-        let asked = machine.asked.count
+        if cancelled { source?.cancel() }
         source = nil
-        for _ in 0..<200 { await Task.yield() }
-        #expect(machine.asked.count == asked)
         #expect(gone == nil)
-    }
-
-    @Test func aSourceNobodyHoldsStopsReadingAhead() async throws {
-        let machine = MediaMachine(size: 1_000)
-        var source: MachineMediaSource? = MachineMediaSource(
-            client: machine, path: "/v.mp4", chunkBytes: 8, ahead: 3, readAheadPieces: .max)
-        _ = try await read(try #require(source), offset: 0, length: 16)
-        weak let gone = source
-        source = nil
-        for _ in 0..<2_000 { await Task.yield() }
-        #expect(gone == nil)
-        #expect(machine.asked.count < 20)
+        machine.releaseHeld()
+        while await iterator.next() != nil {}
+        #expect(machine.asked.allSatisfy { $0.offset <= 32 })
     }
 
     @Test func aReadOnACancelledSourceFails() async throws {
