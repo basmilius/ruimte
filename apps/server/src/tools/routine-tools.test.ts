@@ -7,6 +7,7 @@ import type { AgentHost } from '../agent-calls/host.ts';
 import { ProviderRegistry } from '../providers/registry.ts';
 import { agentRoutines } from '../routines/agent-host.ts';
 import { scheduleText } from '../routines/routine-words.ts';
+import { RoutineError } from '../routines/routine-store.ts';
 import type { Routines } from '../routines/routines.ts';
 import { parseSchedule, routineToolkit } from './routine-tools.ts';
 import { externalToolCall, launchReading, toolAnswer, toolCall } from './tool-test-helpers.ts';
@@ -67,10 +68,14 @@ const cleanup: Routine = {
 function fakeRoutines(): Pick<Routines, 'list' | 'saveByAgent' | 'pause' | 'resume' | 'runNow'> {
     return {
         list: async () => ({ routines: entries, revs: { p1: 3 }, timeZone: 'Europe/Amsterdam' }),
-        saveByAgent: async (_projectId, routine, ceiling, madeBy, shared = false) => {
+        saveByAgent: async (_projectId, routine, builtFrom, ceiling, madeBy, shared = false) => {
             const bounded = routine.kind === 'agent' ? { ...routine, mode: narrowerMode(routine.mode, ceiling) } : routine;
             const existing = entries.find((candidate) => candidate.routine.id === routine.id);
             const placed = existing?.shared ?? shared;
+
+            if ((existing?.routine ?? null) !== builtFrom) {
+                throw new RoutineError('rev-conflict', `${routine.id} is another routine now`);
+            }
 
             saves.push({ routine: bounded, ceiling, madeBy, shared: placed });
 
@@ -207,8 +212,32 @@ describe('the routine tools', () => {
         ]);
     });
 
+    test('gives a new routine the next id when another one took its own while it was made', async () => {
+        const list = host.routines!.list;
+        const taken = { ...cleanup, id: 'nightly-digest', title: 'Nightly digest' } as Routine;
+        let lists = 0;
+
+        host.routines!.list = async (projectId) => {
+            const answer = await list(projectId);
+
+            lists += 1;
+
+            // Right after the first look, as two creates at once see the same list.
+            if (lists === 1) {
+                entries = [...entries, entry(taken, {})];
+            }
+
+            return answer;
+        };
+
+        const lines = await call('routine_new', { title: 'Nightly digest', at: 'daily 23:00', prompt: 'Digest the day.' });
+
+        expect(lines[0]).toStartWith('saved\tnightly-digest-2\t');
+        expect(saves.map(({ routine }) => routine.id)).toEqual(['nightly-digest-2']);
+    });
+
     test('names an external MCP client as the maker by the name it is read by, not by its actor id', async () => {
-        await host.routines!.save('p1', report, 'supervised', 'external-cred-1', false, 'MCP · Hosted bot');
+        await host.routines!.save('p1', report, report, 'supervised', 'external-cred-1', false, 'MCP · Hosted bot');
         expect(saves[0]!.madeBy).toEqual({ chatId: 'external-cred-1', title: 'MCP · Hosted bot', at: 1_000 });
     });
 

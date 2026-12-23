@@ -7,10 +7,11 @@ import type { Routines } from './routines.ts';
  */
 export interface RoutineAgentHost {
     list(projectId: string): Promise<RoutineListResult>;
-    /* `shared` places a new routine; one that exists stays in the file it is in. */
+    /* `shared` places a new routine; one that exists stays in the file it is in. `rev-conflict` once it is no longer `builtFrom`. */
     save(
         projectId: string,
         routine: Routine,
+        builtFrom: Routine | null,
         ceiling: RuntimeMode,
         caller: string,
         shared: boolean,
@@ -32,9 +33,9 @@ export function agentRoutines(
 ): RoutineAgentHost {
     return {
         list: (projectId) => routines.list(projectId),
-        save: async (projectId, routine, ceiling, caller, shared, title) => {
+        save: async (projectId, routine, builtFrom, ceiling, caller, shared, title) => {
             const madeBy = { chatId: caller, title: title ?? (await titleOf(caller)) ?? caller, at: now() };
-            const saved = await routines.saveByAgent(projectId, routine, ceiling, madeBy, shared);
+            const saved = await routines.saveByAgent(projectId, routine, builtFrom, ceiling, madeBy, shared);
             return { routine: saved.routine, shared: saved.shared };
         },
         pause: (projectId, routineId) => routines.pause(projectId, routineId),
