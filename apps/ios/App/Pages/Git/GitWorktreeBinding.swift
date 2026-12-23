@@ -144,11 +144,11 @@ enum GitWorktreeBinding {
                 ])
             ).decoded(as: WorktreeAddResult.self)
             let bound = (path: result.worktree.path, branch: result.worktree.branch)
-            await workspace.edit {
+            let outcome = await workspace.edit {
                 GitWorktreeBinding.bind($0, viewID: group.viewID, groupID: group.id, worktree: bound)
             }
-            problem = workspace.problem
-            return workspace.problem == nil
+            problem = outcome.isKept ? nil : workspace.problem
+            return outcome.isKept
         } catch {
             problem = error.localizedDescription
             return false
@@ -157,8 +157,10 @@ enum GitWorktreeBinding {
 
     func unbind() async {
         guard let group else { return }
-        await workspace.edit { GitWorktreeBinding.bind($0, viewID: group.viewID, groupID: group.id, worktree: nil) }
-        problem = workspace.problem
+        let outcome = await workspace.edit {
+            GitWorktreeBinding.bind($0, viewID: group.viewID, groupID: group.id, worktree: nil)
+        }
+        problem = outcome.isKept ? nil : workspace.problem
     }
 }
 

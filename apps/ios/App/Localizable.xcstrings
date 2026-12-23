@@ -1,6 +1,86 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "Could not end this terminal" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kon deze terminal niet beëindigen"
+          }
+        }
+      }
+    },
+    "Open this on your computer" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open dit op je computer"
+          }
+        }
+      }
+    },
+    "Saving your version replaces the other one." : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Als je jouw versie opslaat, vervangt die de andere."
+          }
+        }
+      }
+    },
+    "Something you deleted is still running on your machine." : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Iets wat je hebt verwijderd draait nog op je machine."
+          }
+        }
+      }
+    },
+    "This app cannot show this kind of view." : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Deze app kan dit soort weergave niet tonen."
+          }
+        }
+      }
+    },
+    "This note changed while you were editing" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Deze notitie is veranderd terwijl je haar bewerkte"
+          }
+        }
+      }
+    },
+    "Your changes are not saved yet." : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Je wijzigingen zijn nog niet opgeslagen."
+          }
+        }
+      }
+    },
+    "Use the other version" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Andere versie gebruiken"
+          }
+        }
+      }
+    },
     "Approve this routine first." : {
       "localizations" : {
         "nl" : {

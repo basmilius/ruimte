@@ -108,11 +108,10 @@ final class ChatModel {
             .apply(
                 .chatEvent,
                 raw: { [weak self] payload in
-                    guard let self, !self.loading, let envelope = try? payload.decoded(as: ChatEventEnvelope.self),
-                        envelope.chatId == self.chatID
+                    guard let self, self.isAttached,
+                        let envelope = try? payload.decoded(as: ChatEventEnvelope.self),
+                        envelope.chatId == self.chatID, self.follows(envelope.seq.map { Int($0) })
                     else { return }
-                    // Before applying, so an event that reloads the thread whole clears it again.
-                    if let seq = envelope.seq { self.lastSeq = Int(seq) }
                     self.apply(envelope.event)
                 }),
             .apply(.accountsChanged, as: AccountsSnapshot.self) { [weak self] snapshot in
@@ -141,7 +140,9 @@ final class ChatModel {
                 self.limits = limits
             },
             .rejected(.chatEvent) { [weak self] payload in
-                guard let self, payload["chatId"]?.stringValue == self.chatID, !self.loading else { return }
+                guard let self, payload["chatId"]?.stringValue == self.chatID, self.isAttached,
+                    self.follows(payload["seq"]?.numberValue.map { Int($0) })
+                else { return }
                 self.reloadOverUnreadEvent()
             },
         ],
@@ -156,6 +157,7 @@ final class ChatModel {
                 self.generation += 1
                 self.attachTask?.cancel()
                 self.loading = false
+                self.isAttached = false
                 error = nil
             }
         })
@@ -169,6 +171,9 @@ final class ChatModel {
     /// The place of the last event applied here in the chat's stream, offered as `since` on the next attach so the
     /// machine answers only what came after it.
     @ObservationIgnored private(set) var lastSeq: Int?
+    /// Whether the machine answered the last attach on this link. Until then the thread here may miss events, and one
+    /// applied over that gap would move `lastSeq` past it for good.
+    @ObservationIgnored private var isAttached = false
     @ObservationIgnored private var generation = 0
     /// One reattach per connection is enough, since the snapshot brings the thread up to date. A machine that keeps
     /// sending unreadable events would otherwise cause a reattach on every one.
@@ -304,6 +309,7 @@ final class ChatModel {
         output.stop()
         live.stop()
         loading = false
+        isAttached = false
         let held = attachment
         attachment = nil
         Task { await held?.release() }
@@ -313,6 +319,7 @@ final class ChatModel {
         generation += 1
         let current = generation
         attachTask?.cancel()
+        isAttached = false
         loading = true
         attachTask = Task { [weak self] in
             guard let self else { return }
@@ -386,7 +393,22 @@ final class ChatModel {
                 subagents: snapshot.subagents ?? [], workflows: snapshot.workflows ?? [], bookmarks: bookmarks,
                 visuals: visuals)
         }
+        isAttached = true
         lastSeq = snapshot.seq.map { Int($0) }
+    }
+
+    /// Takes an event's place in the stream. The machine numbers every event it logs one after the other, so another
+    /// number than the next means the thread here misses something, and it loads again whole.
+    private func follows(_ seq: Int?) -> Bool {
+        // A preview or a passing status has no number.
+        guard let seq else { return true }
+        if let lastSeq, seq != lastSeq + 1 {
+            self.lastSeq = nil
+            attach()
+            return false
+        }
+        lastSeq = seq
+        return true
     }
 
     /// A machine without bookmarks or visuals sends none, and then this chat has none.

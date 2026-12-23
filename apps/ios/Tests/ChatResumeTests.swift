@@ -95,6 +95,43 @@ import XCTest
         XCTAssertEqual(model.items.map(\.id), ["a", "b"])
     }
 
+    func testAGapInTheStreamReadsTheWholeThreadAgain() async {
+        let machine = ResumeMachine()
+        machine.attachResults = [
+            snapshot([message("a", "Hello")], seq: 4),
+            snapshot([message("a", "Hello"), message("b", "Missed"), message("c", "Third")], seq: 6),
+        ]
+        let model = await started(machine)
+        machine.emit(.object(["type": .string("item"), "item": message("c", "Third")]), seq: 6)
+        await machine.settle()
+
+        XCTAssertEqual(machine.attaches.count, 2)
+        XCTAssertNil(machine.attaches.last?["since"])
+        XCTAssertEqual(model.items.map(\.id), ["a", "b", "c"])
+        XCTAssertEqual(model.lastSeq, 6)
+    }
+
+    func testEventsAfterAFailedAttachLeaveThePlaceInTheStreamAlone() async {
+        let machine = ResumeMachine()
+        machine.attachResults = [snapshot([message("a", "Hello")], seq: 4)]
+        let model = await started(machine)
+
+        machine.attachFails = true
+        machine.setConnected(false)
+        machine.setConnected(true)
+        await machine.settle()
+        XCTAssertNotNil(model.error)
+        machine.emit(.object(["type": .string("item"), "item": message("c", "Third")]), seq: 6)
+        XCTAssertEqual(model.lastSeq, 4)
+        XCTAssertEqual(model.items.map(\.id), ["a"])
+
+        machine.attachFails = false
+        machine.setConnected(false)
+        machine.setConnected(true)
+        await machine.settle()
+        XCTAssertEqual(machine.attaches.last?["since"], .number(4))
+    }
+
     func testItemsOfANewerMachineKeepTheirPlaceAndNoneCanBeAnswered() async throws {
         let machine = ResumeMachine()
         let future = ChatWire.item(["id": .string("future"), "kind": .string("future-kind")])
@@ -136,6 +173,7 @@ import XCTest
 
 @MainActor private final class ResumeMachine: MachineRequesting {
     var attachResults: [JSONValue] = []
+    var attachFails = false
     private(set) var attaches: [JSONValue] = []
     private var handlers: [WireEvent: [@MainActor @Sendable (JSONValue) -> Void]] = [:]
     private var rejected: [@MainActor @Sendable (JSONValue) -> Void] = []
@@ -148,6 +186,7 @@ import XCTest
         await Task.yield()
         if type == .chatAttach {
             attaches.append(payload)
+            if attachFails { throw MachineClientError.timeout("chat.attach") }
             return attachResults.isEmpty
                 ? .object(["info": ChatWire.info(), "items": .array([])]) : attachResults.removeFirst()
         }

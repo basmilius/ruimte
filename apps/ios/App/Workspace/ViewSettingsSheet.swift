@@ -189,8 +189,10 @@ struct ViewSettingsSheet: View {
         Task {
             defer { saving = false }
             let address = ViewSettings.address(address)
-            await workspace.updateView(item.id) { ViewSettings.applying(name: name, address: address, to: $0) }
-            if workspace.problem == nil { dismiss() }
+            let outcome = await workspace.updateView(item.id) {
+                ViewSettings.applying(name: name, address: address, to: $0)
+            }
+            if outcome.isKept { dismiss() }
         }
     }
 }

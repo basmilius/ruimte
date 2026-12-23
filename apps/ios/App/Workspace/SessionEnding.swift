@@ -7,6 +7,13 @@ import RuimteTransport
 /// with `session.kill`, so its shell and whatever runs in it end. The agents they opened go with them. A turn only stops
 /// with `chat.cancel`, and the chat stays.
 enum SessionEnding {
+    struct Session: Codable, Hashable, Sendable {
+        enum Kind: String, Codable, Sendable { case chat, terminal }
+
+        let kind: Kind
+        let id: String
+    }
+
     static func sessions(in item: ProjectItem, kind: String) -> [String] {
         if item.kind == kind { return [item.id] }
         return item.nodes.filter { $0.kind == kind }.map(\.id)
@@ -34,6 +41,10 @@ enum SessionEnding {
         var chats: [String] = []
         var terminals: [String] = []
         var warning: String?
+
+        var sessions: [Session] {
+            chats.map { Session(kind: .chat, id: $0) } + terminals.map { Session(kind: .terminal, id: $0) }
+        }
     }
 
     @MainActor static func question(for item: ProjectItem, client: any MachineRequesting) async -> Question {
@@ -51,20 +62,15 @@ enum SessionEnding {
             warning: warning(chats: chats.count, terminals: terminals.count, agents: agents))
     }
 
-    /// Ends the terminals once they left the project. A shell that already ended has nothing to end, so a refusal
-    /// changes nothing.
-    @MainActor static func endTerminals(_ terminals: [String], client: any MachineRequesting) async {
-        for id in terminals {
-            _ = try? await client.request(.sessionKill, payload: .object(["sessionId": .string(id)]))
-        }
-    }
-
-    /// Ends the sessions once they left the project. A chat this machine never loaded has nothing to end either.
-    @MainActor static func end(_ question: Question, session: SharedMachineSession) async {
-        for id in question.chats {
-            session.forgetChat(id)
-            _ = try? await session.rpc.request(.chatKill, payload: .object(["chatId": .string(id)]))
-        }
-        await endTerminals(question.terminals, client: session.rpc)
+    /// Ends one session. One the machine no longer has is ended already, so that refusal is no failure.
+    @MainActor static func end(_ session: Session, client: any MachineRequesting) async throws {
+        do {
+            switch session.kind {
+            case .chat: _ = try await client.request(.chatKill, payload: .object(["chatId": .string(session.id)]))
+            case .terminal:
+                _ = try await client.request(.sessionKill, payload: .object(["sessionId": .string(session.id)]))
+            }
+        } catch MachineClientError.server(code: "chat-not-found", message: _) {
+        } catch MachineClientError.server(code: "session-not-found", message: _) {}
     }
 }

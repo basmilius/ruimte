@@ -244,13 +244,14 @@ struct MachineDevicesPage: View {
         var id = DeviceViews.existing(in: workspace.storedViews, device: device)
         if id == nil {
             let view = DeviceViews.view(for: device)
-            await workspace.edit { $0.setting("views", .array($0.list("views") + [view])) }
+            do {
+                try await workspace.addNow(view.stableID) { $0.setting("views", .array($0.list("views") + [view])) }
+            } catch {
+                problem = error.localizedDescription
+                workspace.stop()
+                return
+            }
             id = view.stableID
-        }
-        if let failure = workspace.problem {
-            problem = failure
-            workspace.stop()
-            return
         }
         problem = nil
         openWorkspace(workspace, view: id)

@@ -285,13 +285,10 @@ struct CanvasPage: View {
             Button(pending.confirmLabel, role: .destructive) {
                 removal = nil
                 Task {
-                    await workspace.updateView(viewID) { view in
+                    let outcome = await workspace.updateView(viewID, ending: pending.question) { view in
                         pending.ids.reduce(view) { canvasWithoutNode($0, id: $1) }
                     }
-                    if workspace.problem == nil {
-                        selection.removeAll { pending.ids.contains($0) }
-                        await SessionEnding.end(pending.question, session: workspace.session)
-                    }
+                    if outcome.isKept { selection.removeAll { pending.ids.contains($0) } }
                 }
             }
             Button("Cancel", role: .cancel) {}
@@ -415,8 +412,10 @@ struct CanvasPage: View {
         let ids = selection
         let groupID = "group-" + UUID().uuidString
         Task {
-            await workspace.updateView(viewID) { CanvasEditing.grouping($0, ids: ids, groupID: groupID) ?? $0 }
-            guard workspace.problem == nil, nodes.contains(where: { $0.stableID == groupID }) else { return }
+            let outcome = await workspace.updateView(viewID) {
+                CanvasEditing.grouping($0, ids: ids, groupID: groupID) ?? $0
+            }
+            guard outcome.isKept, nodes.contains(where: { $0.stableID == groupID }) else { return }
             selection = [groupID]
             selectingMore = false
         }
@@ -426,8 +425,10 @@ struct CanvasPage: View {
         let kind = nodes.first { $0.stableID == id }?.text("kind") ?? "node"
         let copyID = kind + "-" + UUID().uuidString
         Task {
-            await workspace.updateView(viewID) { CanvasEditing.duplicating($0, id: id, copyID: copyID) ?? $0 }
-            if workspace.problem == nil, nodes.contains(where: { $0.stableID == copyID }) { selection = [copyID] }
+            let outcome = await workspace.updateView(viewID) {
+                CanvasEditing.duplicating($0, id: id, copyID: copyID) ?? $0
+            }
+            if outcome.isKept, nodes.contains(where: { $0.stableID == copyID }) { selection = [copyID] }
         }
     }
 
@@ -638,12 +639,12 @@ private struct CanvasLinkSheet: View {
                     ForEach(targets, id: \.stableID) { node in
                         Button {
                             Task {
-                                await workspace.updateView(viewID) {
+                                let outcome = await workspace.updateView(viewID) {
                                     CanvasEditing.linking($0, from: sourceID, to: node.stableID) {
                                         "edge-" + UUID().uuidString
                                     }
                                 }
-                                if workspace.problem == nil { done() }
+                                if outcome.isKept { done() }
                             }
                         } label: {
                             Label {
@@ -793,10 +794,10 @@ private struct CanvasGroupSheet: View {
                     Button("Group") {
                         let ids = nodes.map(\.stableID).filter { picked.contains($0) }
                         Task {
-                            await workspace.updateView(viewID) {
+                            let outcome = await workspace.updateView(viewID) {
                                 CanvasEditing.grouping($0, ids: ids, groupID: "group-" + UUID().uuidString) ?? $0
                             }
-                            if workspace.problem == nil { done() }
+                            if outcome.isKept { done() }
                         }
                     }
                     .disabled(picked.isEmpty)

@@ -38,8 +38,8 @@ import RuimteTransport
             "id": .string(id), "kind": .string("file"), "name": .string((path as NSString).lastPathComponent),
             "path": .string(stored),
         ])
-        await workspace.edit { $0.setting("views", .array($0.list("views") + [view])) }
-        if workspace.problem == nil { openView?(id) }
+        let outcome = await workspace.edit { $0.setting("views", .array($0.list("views") + [view])) }
+        if outcome.isKept { openView?(id) }
     }
 }
 

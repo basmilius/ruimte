@@ -142,8 +142,9 @@ struct DesignPage: View {
         catalog.problem = nil
         accountFor = nil
         let entry = DesignFiles.chat(agent: agent, count: design.chats.count, account: account)
-        await workspace.edit { DesignFiles.adding(entry, to: design, in: $0) }
-        guard workspace.problem == nil else { return }
+        let outcome = await workspace.edit { DesignFiles.adding(entry, to: design, in: $0) }
+        // Picking the chat starts it.
+        guard outcome == .saved else { return }
         AppUsage.count(.chatStarted)
         picked = entry.stableID
     }

@@ -104,13 +104,12 @@ final class DiagramAgentModel {
                 let account = try await catalog.prepare(provider: provider, project: workspace.document)
                 let view = NewChat.projectView(id: id, provider: provider, account: account)
                 let item = target.item
-                await workspace.edit { document in
+                try await workspace.addNow(id) { document in
                     var views = document.list("views")
                     let items = views.compactMap(\.projectItem)
                     views.insert(view, at: DiagramAgentPrompt.insertion(after: item, in: items))
                     return document.setting("views", .array(views))
                 }
-                if let failure = workspace.problem { throw MachineClientError.invalid(failure) }
                 guard let created = workspace.item(id) else {
                     throw MachineClientError.invalid(String(localized: "That chat is no longer in this project."))
                 }

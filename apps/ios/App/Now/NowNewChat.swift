@@ -113,9 +113,10 @@ final class NowNewChatModel {
         }
         guard self.machineID == machineID, self.projectID == projectID, self.catalog === catalog else { return nil }
         let view = NewChat.projectView(id: id, provider: provider, account: account)
-        await workspace.edit { $0.setting("views", .array($0.list("views") + [view])) }
-        if let failure = workspace.problem {
-            problem = failure
+        do {
+            try await workspace.addNow(id) { $0.setting("views", .array($0.list("views") + [view])) }
+        } catch {
+            problem = error.localizedDescription
             return nil
         }
         AppUsage.count(.chatStarted)

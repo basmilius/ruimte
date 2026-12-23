@@ -195,8 +195,8 @@ struct CanvasAddSheet: View {
                 var extra: [String: JSONValue] = ["provider": .string(provider), "providerFixed": .bool(true)]
                 if let account { extra["account"] = .string(account) }
                 choosingAccount = false
-                await place(extra, title: AgentDirectory.shared.name(provider))
-                if workspace.problem == nil { AppUsage.count(.chatStarted) }
+                let outcome = await place(extra, title: AgentDirectory.shared.name(provider))
+                if outcome == .saved { AppUsage.count(.chatStarted) }
             } catch {
                 catalog.problem = error.localizedDescription
             }
@@ -211,19 +211,22 @@ struct CanvasAddSheet: View {
         }
     }
 
-    private func place(_ extra: [String: JSONValue], title: String) async {
+    @discardableResult private func place(_ extra: [String: JSONValue], title: String) async -> EditOutcome {
         let typed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         let id = kind + "-" + UUID().uuidString
         var fields = extra
         fields["id"] = .string(id)
-        await workspace.updateView(viewID) { [kind, center] view in
+        let outcome = await workspace.updateView(viewID) { [kind, center] view in
             let node = newCanvasNode(
                 kind: kind, title: typed.isEmpty ? title : typed, after: view.list("nodes"), extra: fields,
                 center: center)
             return view.setting("nodes", .array(view.list("nodes") + [node]))
         }
-        guard workspace.problem == nil else { return }
-        added(id)
-        dismiss()
+        // The node only stands on the canvas now; its session starts once a person opens it.
+        if outcome.isKept {
+            added(id)
+            dismiss()
+        }
+        return outcome
     }
 }

@@ -17,7 +17,8 @@ final class CanvasTerminalPreviews {
     @ObservationIgnored private let client: any MachineRequesting
     @ObservationIgnored private var followed: [String: Followed] = [:]
     @ObservationIgnored private var pending = Set<String>()
-    @ObservationIgnored private var publishing: Task<Void, Never>?
+    @ObservationIgnored private var cancelPublish: (() -> Void)?
+    @ObservationIgnored private let scheduler: any TransportScheduling
     @ObservationIgnored private lazy var live = LiveResource(
         client: client,
         events: [
@@ -51,7 +52,10 @@ final class CanvasTerminalPreviews {
         func send(source: Terminal, data: ArraySlice<UInt8>) {}
     }
 
-    init(client: any MachineRequesting) { self.client = client }
+    init(client: any MachineRequesting, scheduler: any TransportScheduling = TaskTransportScheduler()) {
+        self.client = client
+        self.scheduler = scheduler
+    }
     isolated deinit { stopAll() }
 
     /// Follows these sessions and lets go of the rest.
@@ -80,7 +84,9 @@ final class CanvasTerminalPreviews {
 
     func stopAll() {
         follow([])
-        publishing?.cancel()
+        cancelPublish?()
+        cancelPublish = nil
+        pending.removeAll()
     }
 
     private func attachAll() async {
@@ -114,11 +120,10 @@ final class CanvasTerminalPreviews {
     /// Output comes in bursts; the cards read the screen at most four times a second.
     private func publish(_ id: String) {
         pending.insert(id)
-        guard publishing == nil else { return }
-        publishing = Task { [weak self] in
-            try? await Task.sleep(for: .milliseconds(250))
-            guard let self, !Task.isCancelled else { return }
-            publishing = nil
+        guard cancelPublish == nil else { return }
+        cancelPublish = scheduler.after(milliseconds: 250) { [weak self] in
+            guard let self else { return }
+            cancelPublish = nil
             let ids = pending
             pending.removeAll()
             var moved = Set<String>()

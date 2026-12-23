@@ -3,6 +3,34 @@ import Observation
 import RuimtePulsar
 import RuimteTransport
 
+/// Where an edit of the project stands once `edit` returns.
+enum EditOutcome: Equatable, Sendable {
+    case saved
+    /// The machine cannot be reached. The edit is kept on this phone and goes out once it can.
+    case pending
+    /// The machine refused it or changed the same thing; `problem` or `conflict` says which.
+    case failed
+
+    /// Whether the edit stands, so what a person was doing is done.
+    var isKept: Bool { self != .failed }
+
+    /// Whether a view just added may open. A chat, terminal or design starts on the machine as soon as it does, so that
+    /// waits until the machine holds the view.
+    func opens(_ kind: String) -> Bool {
+        ["chat", "terminal", "design"].contains(kind) ? self == .saved : isKept
+    }
+}
+
+/// An edit the machine does not hold yet, as it waits on disk.
+struct PendingProject: Codable, Equatable, Sendable {
+    var base: JSONValue
+    var document: JSONValue
+    var revision: Int
+    /// False once the document is saved and only the endings wait.
+    var unsaved: Bool
+    var endings: [SessionEnding.Session]
+}
+
 @MainActor @Observable
 final class MobileWorkspace {
     typealias Schedule = @MainActor (Duration, @escaping @MainActor () async -> Void) -> Task<Void, Never>
@@ -47,6 +75,16 @@ final class MobileWorkspace {
     private var revision = 0
     private var stopped = true
     private var pendingSave = false
+    /// The sessions of what a person deleted, which end once the deletion is saved.
+    private var endings: [SessionEnding.Session] = []
+    private var isEnding = false
+    /// A deleted chat or terminal the machine did not end when asked again.
+    private(set) var endingFailed = false
+    @ObservationIgnored private var saveTask: Task<Void, Never>?
+    @ObservationIgnored private let store: UnsavedWork
+    /// Each open copy of a project keeps its own edits, so one never writes over another's.
+    @ObservationIgnored private let part = UUID().uuidString
+    @ObservationIgnored private var keptOnDisk = false
     private var localTask: Task<Void, Never>?
     @ObservationIgnored private var cameraTask: Task<Void, Never>?
     @ObservationIgnored private var pendingCameras: [String: JSONValue] = [:]
@@ -69,11 +107,14 @@ final class MobileWorkspace {
         }
         return titles
     }
+    /// Whether edits wait on this phone for the machine to be back.
+    var hasUnsavedEdits: Bool { ready && pendingSave && !saving && conflict == nil && problem == nil }
     var storageKey: String { "ruimte.ios.workspace.\(session.machine.id).\(projectID)" }
 
     /// `summary` is the project's row where it was picked, so its page has its title and kind before it opens.
     init(
         session: SharedMachineSession, projectID: String, summary: ProjectSummary? = nil,
+        store: UnsavedWork = .shared,
         schedule: @escaping Schedule = { delay, action in
             Task {
                 do { try await Task.sleep(for: delay) } catch { return }
@@ -85,6 +126,7 @@ final class MobileWorkspace {
         self.session = session
         self.projectID = projectID
         self.summary = summary
+        self.store = store
         self.schedule = schedule
     }
 
@@ -117,6 +159,8 @@ final class MobileWorkspace {
             let result = try await session.openProject(projectID).decoded(as: ProjectOpenResult.self)
             guard !stopped, !Task.isCancelled else { return }
             let incoming = result.document
+            let kept = ready ? [] : await keptEdits()
+            guard !stopped, !Task.isCancelled else { return }
             summary = result.summary
             if ready {
                 receive(incoming)
@@ -131,10 +175,11 @@ final class MobileWorkspace {
                     local["activeViewId"]?.stringValue
                     ?? items.first(where: { !$0.isDivider })?.id
                 ready = true
+                restore(kept, onto: incoming)
                 reconcileSelection()
             }
-            problem = nil
-            if pendingSave && conflict == nil { await save() }
+            if conflict == nil { problem = nil }
+            await save()
         } catch { if !Task.isCancelled && session.connected { problem = error.localizedDescription } }
     }
 
@@ -150,10 +195,15 @@ final class MobileWorkspace {
 
     func receive(_ incoming: JSONValue) {
         guard Self.revision(of: incoming) > revision else { return }
+        adopt(incoming)
+    }
+
+    private func adopt(_ incoming: JSONValue) {
         do {
             document = try MobileProjectMerge.merge(base: base, local: document, remote: incoming) ?? incoming
             base = incoming
             revision = Self.revision(of: incoming)
+            if pendingSave { keep() }
             reconcileSelection()
         } catch {
             conflict = incoming
@@ -169,7 +219,10 @@ final class MobileWorkspace {
         self.conflict = nil
         problem = nil
         pendingSave = false
+        endings.removeAll { item($0.id) != nil }
+        keep()
         reconcileSelection()
+        Task { await endSessions() }
     }
 
     func keepLocal() async {
@@ -178,20 +231,59 @@ final class MobileWorkspace {
         revision = Self.revision(of: conflict)
         self.conflict = nil
         pendingSave = true
+        keep()
         await save()
     }
 
-    func edit(_ change: (JSONValue) -> JSONValue) async {
+    /// Changes the project and saves it. The sessions in `ending` end once the machine holds the change.
+    @discardableResult func edit(
+        ending question: SessionEnding.Question? = nil, _ change: (JSONValue) -> JSONValue
+    ) async -> EditOutcome {
         document = change(document)
         reconcileSelection()
         pendingSave = true
-        await save()
+        if let question { endLater(question.sessions) }
+        keep()
+        return await save()
     }
 
-    func save() async {
-        guard !saving, conflict == nil, session.rpc.isConnected else { return }
-        saving = true
-        defer { saving = false }
+    /// Adds a view that is used right away, and throws unless the machine holds it now. The view is taken out again
+    /// then, so what a person was told did not work does not turn up later.
+    func addNow(_ id: String, _ change: (JSONValue) -> JSONValue) async throws {
+        let outcome = await edit(change)
+        guard outcome != .saved else { return }
+        let failure =
+            outcome == .pending
+            ? MachineClientError.disconnected
+            : .invalid(problem ?? String(localized: "Your last change is not saved yet. Try again in a moment."))
+        document = document.setting("views", .array(views.filter { $0.stableID != id }))
+        // A save that started meanwhile carries the view, and then its removal has to follow.
+        pendingSave = saving || document != base
+        if !pendingSave { problem = nil }
+        keep()
+        reconcileSelection()
+        throw failure
+    }
+
+    /// Sends what waits, or joins the save under way, which takes the newest edit along.
+    @discardableResult func save() async -> EditOutcome {
+        if saveTask == nil, pendingSave, conflict == nil, session.rpc.isConnected {
+            saving = true
+            saveTask = Task { await sendPending() }
+        }
+        while let saveTask { await saveTask.value }
+        await endSessions()
+        if conflict != nil { return .failed }
+        if !pendingSave { return .saved }
+        return session.rpc.isConnected ? .failed : .pending
+    }
+
+    private func sendPending() async {
+        defer {
+            saving = false
+            saveTask = nil
+            keep()
+        }
         var rev = RevSave()
         while pendingSave && conflict == nil && session.rpc.isConnected {
             let outcome = await rev.send(
@@ -209,7 +301,10 @@ final class MobileWorkspace {
                         return (sent, Int(try result.decoded(as: ProjectSaveResult.self).rev))
                     } catch {
                         pendingSave = true
-                        problem = error.localizedDescription
+                        // Without a link the edit only waits, which is no problem to solve.
+                        if session.rpc.isConnected, error as? MachineClientError != .disconnected {
+                            problem = error.localizedDescription
+                        }
                         throw error
                     }
                 },
@@ -222,6 +317,91 @@ final class MobileWorkspace {
             }
             problem = nil
         }
+    }
+
+    /// Writes what the machine does not hold yet to disk, or clears it once nothing waits.
+    private func keep() {
+        if !pendingSave && endings.isEmpty {
+            guard keptOnDisk else { return }
+            keptOnDisk = false
+            store.remove(place(part))
+        } else {
+            keptOnDisk = true
+            store.write(
+                PendingProject(
+                    base: base, document: document, revision: revision, unsaved: pendingSave, endings: endings),
+                to: place(part))
+        }
+    }
+
+    private func place(_ part: String) -> UnsavedWork.Place {
+        UnsavedWork.Place(machineID: session.machine.id, area: .project, key: projectID, part: part)
+    }
+
+    private func keptEdits() async -> [UnsavedWork.Entry<PendingProject>] {
+        await store.entries(machineID: session.machine.id, area: .project, key: projectID)
+    }
+
+    /// Lays the edits kept on disk over the project as the machine has it now. This copy keeps them from here on. One
+    /// that clashes with another stays on disk for the next time the project opens.
+    private func restore(_ kept: [UnsavedWork.Entry<PendingProject>], onto incoming: JSONValue) {
+        var taken: [String] = []
+        for entry in kept {
+            let edit = entry.value
+            if edit.unsaved {
+                if pendingSave {
+                    guard conflict == nil,
+                        let merged = try? MobileProjectMerge.merge(
+                            base: edit.base, local: edit.document, remote: document)
+                    else { continue }
+                    document = merged
+                } else {
+                    document = edit.document
+                    base = edit.base
+                    revision = edit.revision
+                    pendingSave = true
+                    adopt(incoming)
+                }
+            }
+            endLater(edit.endings)
+            taken.append(entry.part)
+        }
+        guard !taken.isEmpty else { return }
+        // Its own copy is written before the others go, so the edit is on disk throughout.
+        keep()
+        for part in taken { store.remove(place(part)) }
+    }
+
+    private func endLater(_ sessions: [SessionEnding.Session]) {
+        endings += sessions.filter { !endings.contains($0) }
+    }
+
+    private var deletionsAreSaved: Bool {
+        !pendingSave && !saving && conflict == nil && session.rpc.isConnected
+    }
+
+    /// Ends the sessions of what was deleted, once the machine holds the deletion. One that fails is asked once more now,
+    /// and again on every new link.
+    func endSessions() async {
+        guard !isEnding, !endings.isEmpty, deletionsAreSaved else { return }
+        isEnding = true
+        defer { isEnding = false }
+        var failures: [SessionEnding.Session: Int] = [:]
+        while deletionsAreSaved, let next = endings.first(where: { failures[$0, default: 0] < 2 }) {
+            // The machine's version may have brought it back, and then it keeps running.
+            if item(next.id) == nil {
+                if next.kind == .chat { session.forgetChat(next.id) }
+                do {
+                    try await SessionEnding.end(next, client: client)
+                } catch {
+                    failures[next, default: 0] += 1
+                    continue
+                }
+            }
+            endings.removeAll { $0 == next }
+        }
+        endingFailed = endings.contains { failures[$0, default: 0] >= 2 } && session.rpc.isConnected
+        keep()
     }
 
     /// Reopen retrieves the conflicting revision without discarding this client's edits. True when they merged onto
@@ -331,8 +511,12 @@ final class MobileWorkspace {
         }
     }
 
-    func updateView(_ id: String, change: (JSONValue) -> JSONValue) async {
-        await edit { $0.setting("views", .array(self.views.map { $0.stableID == id ? change($0) : $0 })) }
+    @discardableResult func updateView(
+        _ id: String, ending question: SessionEnding.Question? = nil, change: (JSONValue) -> JSONValue
+    ) async -> EditOutcome {
+        await edit(ending: question) {
+            $0.setting("views", .array(self.views.map { $0.stableID == id ? change($0) : $0 }))
+        }
     }
 
     var items: [ProjectItem] { storedViews.map(ProjectItem.init) }

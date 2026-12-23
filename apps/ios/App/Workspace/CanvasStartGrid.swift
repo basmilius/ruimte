@@ -174,17 +174,18 @@ struct CanvasStartGrid: View {
                 let account = try await catalog.prepare(provider: provider, project: workspace.document)
                 var extra: [String: JSONValue] = ["provider": .string(provider), "providerFixed": .bool(true)]
                 if let account { extra["account"] = .string(account) }
-                await workspace.updateView(viewID) { view in
+                let outcome = await workspace.updateView(viewID) { view in
                     view.setting(
                         "nodes",
                         .array(
                             view.list("nodes") + [
                                 newCanvasNode(
-                                    kind: "chat", title: AgentDirectory.shared.name(provider), after: view.list("nodes"),
+                                    kind: "chat", title: AgentDirectory.shared.name(provider),
+                                    after: view.list("nodes"),
                                     extra: extra)
                             ]))
                 }
-                if workspace.problem == nil {
+                if outcome.isKept {
                     chatProvider = nil
                     added()
                 }
@@ -198,7 +199,7 @@ struct CanvasStartGrid: View {
     private func insert(kind: String, title: String, extra: [String: JSONValue] = [:]) {
         saving = true
         Task {
-            await workspace.updateView(viewID) { view in
+            let outcome = await workspace.updateView(viewID) { view in
                 view.setting(
                     "nodes",
                     .array(
@@ -207,7 +208,7 @@ struct CanvasStartGrid: View {
                         ]))
             }
             saving = false
-            if workspace.problem == nil { added() }
+            if outcome.isKept { added() }
         }
     }
 }

@@ -346,6 +346,10 @@ struct FileContentPage: View {
     @State private var state = RemotePageState()
     @State private var file: FsReadResult?
     @State private var edit = FileEditModel()
+    @State private var drafts = TextDraftKeeper()
+    /// The edit on screen came back from an earlier visit, so its file may have moved on since.
+    @State private var restoredEdit = false
+    @Environment(\.scenePhase) private var scenePhase
     @State private var changes = FileChangeMarksModel()
     @State private var deleting: String?
     @State private var note: String?
@@ -427,7 +431,7 @@ struct FileContentPage: View {
             .toolbar {
                 if edit.editing {
                     ToolbarItem(placement: .cancellationAction) {
-                        Button("Cancel") { edit.cancel() }.disabled(edit.saving)
+                        Button("Cancel") { discardEdit() }.disabled(edit.saving)
                     }
                     ToolbarItem(placement: .topBarTrailing) {
                         Menu {
@@ -457,6 +461,7 @@ struct FileContentPage: View {
                 await changes.load(client: client, path: path)
             }
             .task(id: path) {
+                await restoreEdit()
                 let style = MachinePath(inferring: path)
                 let parent = style.parent(path)
                 await RemotePageLifecycle.run(
@@ -465,7 +470,14 @@ struct FileContentPage: View {
                     watch: { fsWatch(path: parent) }, load: load)
             }
             // Only a pause, and not on the way into full screen: the page comes back without reading the file again.
-            .onDisappear { if !fullScreen { player?.pause() } }
+            .onDisappear {
+                drafts.keep(draft)
+                if !fullScreen { player?.pause() }
+            }
+            .onChange(of: edit.text) { _, _ in drafts.changed(draft) }
+            .onChange(of: scenePhase) { _, phase in
+                if phase != .active { drafts.keep(draft) }
+            }
             .onChange(of: file) { _, _ in
                 if let initialLine { reader.scrollTo(initialLine, anchor: .center) }
             }
@@ -531,7 +543,7 @@ struct FileContentPage: View {
                             Button(String(localized: "Review changes")) { diff = target }
                         }
                         Button(String(localized: "Reload")) {
-                            edit.cancel()
+                            discardEdit()
                             Task { await load() }
                         }
                         Button(String(localized: "Overwrite")) {
@@ -658,8 +670,30 @@ struct FileContentPage: View {
         }
     }
 
+    /// The edit as it waits on disk while it is not saved; nil without one.
+    private var draft: TextDraft? {
+        edit.editing && edit.changed
+            ? TextDraft(text: edit.text, original: edit.original, mtime: edit.mtime) : nil
+    }
+
+    private func discardEdit() {
+        edit.cancel()
+        drafts.keep(nil)
+    }
+
+    /// Opens the edit this file was left with, over the version it was read at.
+    private func restoreEdit() async {
+        guard let project else { return }
+        let place = UnsavedWork.Place(machineID: project.workspace.session.machine.id, area: .file, key: path)
+        guard let kept = await drafts.restore(place), !edit.editing else { return }
+        edit.begin(text: kept.original, mtime: kept.mtime ?? 0)
+        edit.text = kept.text
+        restoredEdit = true
+    }
+
     private func save(overwrite: Bool = false) async {
         if await edit.save(client: client, path: path, overwrite: overwrite) {
+            drafts.keep(draft)
             note = String(localized: "Saved.")
             await load()
         }
@@ -755,6 +789,10 @@ struct FileContentPage: View {
             let result = try await readFile()
             try stillTheLatest()
             file = result
+            if restoredEdit {
+                restoredEdit = false
+                if edit.editing, result.mtime != edit.mtime { edit.stale = true }
+            }
         }
     }
 

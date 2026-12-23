@@ -121,6 +121,14 @@ struct WorkspacePage: View {
                         Button("Try saving again") { Task { await workspace.save() } }
                     }.padding().background(.thinMaterial)
                 }
+                if workspace.endingFailed {
+                    HStack {
+                        Text("Something you deleted is still running on your machine.").font(.caption)
+                        Spacer()
+                        Button("Try again") { Task { await workspace.endSessions() } }
+                    }.padding().background(.thinMaterial)
+                }
+                UnsavedEditsNote(workspace: workspace)
             }
         }
         .navigationTitle(isSidebar ? "" : workspace.title)
@@ -276,13 +284,10 @@ struct WorkspacePage: View {
             Button(pending.item.kind == "chat" ? "Delete chat" : "Delete view", role: .destructive) {
                 deleteView = nil
                 Task {
-                    await workspace.edit { document in
+                    await workspace.edit(ending: pending.question) { document in
                         var views = document.list("views").filter { $0.stableID != pending.item.id }
                         if views.isEmpty && !workspace.isScratch { views = [newCanvas()] }
                         return document.setting("views", .array(views))
-                    }
-                    if workspace.problem == nil {
-                        await SessionEnding.end(pending.question, session: workspace.session)
                     }
                 }
             }
@@ -528,8 +533,8 @@ struct WorkspacePage: View {
         guard workspace.ready, let kind = navigation.pendingKind else { return }
         navigation.pendingKind = nil
         let item = NewViewFactory.view(kind: kind, existing: workspace.views)
-        await workspace.edit { $0.setting("views", .array($0.list("views") + [item])) }
-        if workspace.problem == nil { openView(item.stableID) }
+        let outcome = await workspace.edit { $0.setting("views", .array($0.list("views") + [item])) }
+        if outcome.opens(kind) { openView(item.stableID) }
     }
 
     private var listedViews: [ProjectItem] {
@@ -717,6 +722,19 @@ func newCanvasNode(
     return .object(node)
 }
 
+/// Says that edits wait on this phone, for as long as they do.
+struct UnsavedEditsNote: View {
+    let workspace: MobileWorkspace
+
+    var body: some View {
+        if workspace.hasUnsavedEdits {
+            Text("Your changes are not saved yet.")
+                .font(.caption).foregroundStyle(MobileStyle.muted)
+                .frame(maxWidth: .infinity).padding(8).background(.thinMaterial)
+        }
+    }
+}
+
 struct WorkspaceOpeningStatus: View {
     let workspace: MobileWorkspace
     let failure: String
@@ -759,6 +777,8 @@ struct ProjectItemPage: View {
     @State private var renaming = false
     @State private var renameText = ""
     @State private var ending = false
+    @State private var endingProblem: String?
+    @Environment(\.projectNavigator) private var navigator
     @State private var ready = false
     @State private var problem: String?
     @State private var selectedMember: String?
@@ -808,6 +828,10 @@ struct ProjectItemPage: View {
             }
         }
         .modifier(MobilePageSurface())
+        .safeAreaInset(edge: .top, spacing: 0) {
+            // Beside the project's list, the list says it already.
+            if navigator?.placement != .beside { UnsavedEditsNote(workspace: workspace) }
+        }
         .accessibilityIdentifier("workspace.destination.\(item.id)")
         .navigationDestination(item: $selectedMember) { id in
             if let node = workspace.item(id) {
@@ -829,11 +853,16 @@ struct ProjectItemPage: View {
         }
         .alert("End this terminal?", isPresented: $ending) {
             Button("End terminal", role: .destructive) {
-                Task { await SessionEnding.endTerminals([current.id], client: workspace.client) }
+                Task { _ = await endTerminal() }
             }
             Button("Cancel", role: .cancel) {}
         } message: {
             Text("Its shell ends on the machine, with everything running in it. The view stays, to start it again.")
+        }
+        .alert("Could not end this terminal", isPresented: $endingProblem.isPresent(), presenting: endingProblem) { _ in
+            Button("OK", role: .cancel) {}
+        } message: { problem in
+            Text(problem)
         }
     }
 
@@ -859,9 +888,20 @@ struct ProjectItemPage: View {
         }
     }
 
+    private func endTerminal() async -> Bool {
+        do {
+            try await SessionEnding.end(
+                SessionEnding.Session(kind: .terminal, id: current.id), client: workspace.client)
+            return true
+        } catch {
+            endingProblem = error.localizedDescription
+            return false
+        }
+    }
+
     /// An ended shell starts over as a new session under the same id, as the desktop restarts it.
     private func restartTerminal() async {
-        _ = try? await workspace.client.request(.sessionKill, payload: .object(["sessionId": .string(current.id)]))
+        guard await endTerminal() else { return }
         do {
             try await workspace.ensureSession(current)
         } catch {
@@ -919,7 +959,7 @@ struct ProjectItemPage: View {
                 client: workspace.client, path: absolutePath(current.path ?? ""),
                 project: FilesProject(workspace: workspace),
                 isView: current.isView, projectName: projectTitle)
-        case "note": NotePage(workspace: workspace, nodeID: current.id, bodyText: current.body ?? "")
+        case "note": NotePage(workspace: workspace, nodeID: current.id, preview: item.body ?? "")
         case "drawing":
             DrawingEditorPage(
                 client: workspace.client, machineID: workspace.session.machine.id,
@@ -965,6 +1005,10 @@ struct ProjectItemPage: View {
                     String(localized: "Not on this machine"), lucideIcon: "package",
                     description: Text("Output stays on the machine that made it."))
             }
+        case let kind where ProjectKinds.row(kind) != nil:
+            ContentUnavailableView(
+                String(localized: "Open this on your computer"), lucideIcon: "monitor",
+                description: Text("This app cannot show this kind of view."))
         default:
             ContentUnavailableView(
                 String(localized: "A newer view"), lucideIcon: "circle-question-mark",
@@ -1011,48 +1055,6 @@ struct ProjectItemPage: View {
             ready = true
             problem = nil
         } catch { if !Task.isCancelled { problem = error.localizedDescription } }
-    }
-}
-
-struct NotePage: View {
-    let workspace: MobileWorkspace
-    let nodeID: String
-    @State var bodyText: String
-    @State private var editing = false
-    var body: some View {
-        Group {
-            if editing {
-                TextEditor(text: $bodyText).padding()
-            } else {
-                ScrollView {
-                    Text((try? AttributedString(markdown: bodyText)) ?? AttributedString(bodyText)).frame(
-                        maxWidth: .infinity, alignment: .leading
-                    ).padding().textSelection(.enabled)
-                }
-            }
-        }.toolbar {
-            Button(editing ? "Save" : "Edit") {
-                if editing {
-                    Task {
-                        if let view = workspace.views.first(where: {
-                            $0.list("nodes").contains(where: { $0.stableID == nodeID })
-                        }) {
-                            await workspace.updateView(view.stableID) {
-                                $0.setting(
-                                    "nodes",
-                                    .array(
-                                        $0.list("nodes").map {
-                                            $0.stableID == nodeID ? $0.setting("body", .string(bodyText)) : $0
-                                        }))
-                            }
-                        }
-                        if workspace.problem == nil { editing = false }
-                    }
-                } else {
-                    editing = true
-                }
-            }
-        }
     }
 }
 

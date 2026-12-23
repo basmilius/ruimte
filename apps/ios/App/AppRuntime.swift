@@ -322,6 +322,7 @@ final class AppRuntime {
         if forgetPairing {
             pairings.forget(machineID: id)
             lanDoors.forget(machineID: id)
+            UnsavedWork.shared.forget(machineID: id)
         }
     }
 

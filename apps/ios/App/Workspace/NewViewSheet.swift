@@ -267,11 +267,12 @@ struct NewViewSheet: View {
         if !typed.isEmpty {
             item = item.setting("name", .string(typed)).setting("titleSource", .string("user"))
         }
-        await workspace.edit { $0.setting("views", .array($0.list("views") + [item])) }
-        guard workspace.problem == nil else { return }
-        if kind == "chat" { AppUsage.count(.chatStarted) }
+        let outcome = await workspace.edit { $0.setting("views", .array($0.list("views") + [item])) }
+        guard outcome.isKept else { return }
+        if kind == "chat", outcome == .saved { AppUsage.count(.chatStarted) }
         // A subheader named here is done; one without words asks for them as before.
-        if let result = NewViewFactory.result(for: item), !(kind == "subheader" && !typed.isEmpty) {
+        if outcome.opens(kind), let result = NewViewFactory.result(for: item), !(kind == "subheader" && !typed.isEmpty)
+        {
             made(result)
         }
         dismiss()
@@ -296,10 +297,12 @@ struct NewViewSheet: View {
         let item = DesignFiles.view(
             agent: agent.kind, name: title,
             path: DesignFiles.freeFolder(workspace.views, name: title, onDisk: onDisk), account: account)
-        await workspace.edit { $0.setting("views", .array($0.list("views") + [item])) }
-        guard workspace.problem == nil else { return }
-        AppUsage.count(.chatStarted)
-        made(.view(item.stableID))
+        let outcome = await workspace.edit { $0.setting("views", .array($0.list("views") + [item])) }
+        guard outcome.isKept else { return }
+        if outcome.opens("design") {
+            AppUsage.count(.chatStarted)
+            made(.view(item.stableID))
+        }
         dismiss()
     }
 
