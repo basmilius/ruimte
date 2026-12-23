@@ -673,8 +673,10 @@ const CALLS: TestCalls = {
         answer(project, from, to) {
             project.nodeOnCanvas(from);
             project.nodeOnCanvas(to);
-            project.addEdge(from.id, to.id);
-            project.changed();
+            project.tellingNodes(() => {
+                project.addEdge(from.id, to.id);
+                project.changed();
+            });
         }
     },
     'canvas.unlink': {
@@ -685,8 +687,10 @@ const CALLS: TestCalls = {
             const at = between(from.id, to.id) >= 0 ? between(from.id, to.id) : between(to.id, from.id);
 
             if (at >= 0) {
-                project.edges.splice(at, 1);
-                project.changed();
+                project.tellingNodes(() => {
+                    project.edges.splice(at, 1);
+                    project.changed();
+                });
             }
         }
     },
@@ -714,7 +718,7 @@ const CALLS: TestCalls = {
             );
         }
     },
-    'canvas.moveToView': { answer: moveToView },
+    'canvas.moveToView': { answer: (project, items, view, options) => project.tellingNodes(() => moveToView(project, items, view, options)) },
     'views.list': { answer: (project) => project.views.map((view) => ({ ...view })) },
     'views.create': {
         answer(project, view) {
@@ -745,7 +749,7 @@ const CALLS: TestCalls = {
             project.tell('view.changed', () => ({ view: { ...found } }));
         }
     },
-    'views.duplicate': { answer: duplicateView },
+    'views.duplicate': { answer: (project, view) => project.tellingNodes(() => duplicateView(project, view)) },
     'views.setIcon': {
         answer(project, view, icon) {
             const found = project.viewNamed(view);

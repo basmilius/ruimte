@@ -1,10 +1,10 @@
 import { relative, resolve, sep } from 'node:path';
-import { isDeepStrictEqual } from 'node:util';
 import { isWithin } from '@adecore/utils/path';
 import {
     EXTENSION_PROJECT_EVENTS,
     extensionViewInfo,
     isHiddenView,
+    refDifferences,
     type ExtensionProjectEvent,
     type LaunchStatus,
     type ProjectView,
@@ -52,18 +52,6 @@ const GIT_WATCHER = 'extension-events';
 
 function keyOf({ id, projectId, event }: ClientWatch): string {
     return JSON.stringify([id, projectId, event]);
-}
-
-/* What was added, changed and removed between two lists of refs. */
-function differences<Item extends { id: string }>(before: readonly Item[], after: readonly Item[]): { added: Item[]; changed: Item[]; removed: Item[] } {
-    const old = new Map(before.map((item) => [item.id, item]));
-    const kept = new Set(after.map((item) => item.id));
-
-    return {
-        added: after.filter((item) => !old.has(item.id)),
-        changed: after.filter((item) => old.has(item.id) && !isDeepStrictEqual(old.get(item.id), item)),
-        removed: before.filter((item) => !kept.has(item.id))
-    };
 }
 
 /*
@@ -281,8 +269,8 @@ export class ExtensionProjectEvents {
             return;
         }
 
-        const views = differences<ViewInfo>(placed(before), placed(after));
-        const nodes = differences<NodeInfo>(nodesOf(before), nodesOf(after));
+        const views = refDifferences(placed(before), placed(after));
+        const nodes = refDifferences(nodesOf(before), nodesOf(after));
 
         views.added.forEach((view) => this.emit('view.added', projectId, { view }));
         views.changed.forEach((view) => this.emit('view.changed', projectId, { view }));

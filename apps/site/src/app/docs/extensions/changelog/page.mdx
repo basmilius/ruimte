@@ -45,6 +45,7 @@ This is the shape API 1 is meant to keep. An extension from an earlier preview h
 - `view.opened` is the view in front, which was `view.changed`. `view.changed` now says a view got another name or icon, beside `view.added` and `view.removed`.
 - `routine.finished`, `artifact.published` and `git.changed` are new. The client also hears `chat.event`, `launch.status` and `project.closed`, and the server part `chat.turnFinished` and the events of nodes and views, with `context.read`.
 
+- `node.changed` comes for a node that moves to another canvas, joins or leaves a group, or is hidden with one. The client told a move as `node.removed` and `node.added`. It no longer comes for the text of a note or the data of a node, as the server part never told those.
 - A listener that throws, or refuses the promise it answers, is a line in the log, and every other listener still hears the event. In the server part it ended the process.
 - A server part with `"autostart": true` starts again right after a crash, until the third in a row. It stayed down until a client called it.
 

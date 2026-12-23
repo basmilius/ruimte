@@ -571,6 +571,19 @@ var EXTENSION_CLIENT_PERMISSIONS = {
   FileDocument: "files.read"
 };
 var EXTENSION_CLIENT_EVENT_PERMISSIONS = Object.fromEntries(Object.entries(EXTENSION_PROJECT_EVENTS).flatMap(([event, { client }]) => client === null ? [] : [[event, client]]));
+function refDifferences(before, after) {
+  const old = new Map(before.map((item) => [item.id, item]));
+  const kept = new Set(after.map(({ id }) => id));
+  const textOf = (item) => JSON.stringify({ ...item, agent: undefined });
+  return {
+    added: after.filter(({ id }) => !old.has(id)),
+    changed: after.filter((item) => {
+      const known = old.get(item.id);
+      return known !== undefined && known !== item && textOf(known) !== textOf(item);
+    }),
+    removed: before.filter(({ id }) => !kept.has(id))
+  };
+}
 function extensionClientEventPermission(event) {
   return Object.hasOwn(EXTENSION_CLIENT_EVENT_PERMISSIONS, event) ? EXTENSION_CLIENT_EVENT_PERMISSIONS[event] ?? null : null;
 }
@@ -13414,6 +13427,7 @@ class ProjectState {
   madeFolders = new Set;
   fileVersions = new Map;
   nextId = 1;
+  tellingNodes = false;
   constructor(project, files = null) {
     this.project = project;
     this.files = files;
@@ -13594,6 +13608,23 @@ class TestProject {
       side.hear(this.state, name, payloadOf(side.on(this.state)));
     }
   }
+  tellingNodes(change) {
+    if (this.state.tellingNodes) {
+      return change();
+    }
+    const read = () => [...this.nodes.keys()].map((id) => this.info(id));
+    const before = read();
+    this.state.tellingNodes = true;
+    try {
+      return change();
+    } finally {
+      this.state.tellingNodes = false;
+      const { added, changed, removed } = refDifferences(before, read());
+      added.forEach(({ id }) => this.tell("node.added", (side) => ({ node: side.info(id) })));
+      changed.forEach(({ id }) => this.tell("node.changed", (side) => ({ node: side.info(id) })));
+      removed.forEach(({ id }) => this.tell("node.removed", () => ({ node: { id } })));
+    }
+  }
   heardFromServer(_name, _payload) {}
   viewGone(_state, _id, _at) {}
   viewAgent(_id) {
@@ -13614,12 +13645,11 @@ class TestProject {
     }
   }
   takeOut(ids) {
-    const gone = ids.filter((id) => this.nodes.delete(id));
-    refill(this.edges, this.edges.filter((edge) => !gone.includes(edge.from) && !gone.includes(edge.to)));
-    this.changed();
-    for (const id of gone) {
-      this.tell("node.removed", () => ({ node: { id } }));
-    }
+    this.tellingNodes(() => {
+      const gone = ids.filter((id) => this.nodes.delete(id));
+      refill(this.edges, this.edges.filter((edge) => !gone.includes(edge.from) && !gone.includes(edge.to)));
+      this.changed();
+    });
   }
   removeView(id) {
     const at = this.views.findIndex((view) => view.id === id);
@@ -13866,10 +13896,11 @@ class TestProject {
   placeNode(kind, viewId, bounds, details) {
     this.assertRoom(viewId);
     const id = this.freeId(kind);
-    this.nodes.set(id, { id, kind, title: "", text: "", color: null, bounds, viewId, groupId: null, hidden: false, ...details });
-    this.createdIds.push(id);
-    this.changed();
-    this.tell("node.added", (side) => ({ node: side.info(id) }));
+    this.tellingNodes(() => {
+      this.nodes.set(id, { id, kind, title: "", text: "", color: null, bounds, viewId, groupId: null, hidden: false, ...details });
+      this.createdIds.push(id);
+      this.changed();
+    });
     this.made(id);
     return { id };
   }
@@ -13882,11 +13913,13 @@ class TestProject {
     if (frame === null) {
       return null;
     }
-    const group = this.placeNode("group", viewId, { x: frame.x, y: frame.y, width: frame.w, height: frame.h }, { title: DEFAULT_TITLES.group });
-    for (const member of members) {
-      this.changeNode(member.id, { groupId: group.id });
-    }
-    return group;
+    return this.tellingNodes(() => {
+      const group = this.placeNode("group", viewId, { x: frame.x, y: frame.y, width: frame.w, height: frame.h }, { title: DEFAULT_TITLES.group });
+      for (const member of members) {
+        this.changeNode(member.id, { groupId: group.id });
+      }
+      return group;
+    });
   }
   addChatView(title, provider, hidden = false) {
     const view = hidden ? { id: `chat-${this.chats.size + 1}` } : this.addView("chat", title);
@@ -13938,9 +13971,10 @@ class TestProject {
   changeNode(id, change) {
     const node = this.nodes.get(id);
     if (node !== undefined) {
-      Object.assign(node, change);
-      this.changed();
-      this.tell("node.changed", (side) => ({ node: side.info(id) }));
+      this.tellingNodes(() => {
+        Object.assign(node, change);
+        this.changed();
+      });
     }
   }
   addEdge(from, to) {
@@ -14482,8 +14516,10 @@ var CALLS = {
     answer(project, from, to) {
       project.nodeOnCanvas(from);
       project.nodeOnCanvas(to);
-      project.addEdge(from.id, to.id);
-      project.changed();
+      project.tellingNodes(() => {
+        project.addEdge(from.id, to.id);
+        project.changed();
+      });
     }
   },
   "canvas.unlink": {
@@ -14492,8 +14528,10 @@ var CALLS = {
       const between = (one, other) => project.edges.findIndex((edge) => edge.from === one && edge.to === other);
       const at = between(from.id, to.id) >= 0 ? between(from.id, to.id) : between(to.id, from.id);
       if (at >= 0) {
-        project.edges.splice(at, 1);
-        project.changed();
+        project.tellingNodes(() => {
+          project.edges.splice(at, 1);
+          project.changed();
+        });
       }
     }
   },
@@ -14514,7 +14552,7 @@ var CALLS = {
       return project.placeNode(kind, viewId, { ...bounds, x: bounds.x + DUPLICATE_OFFSET, y: bounds.y + DUPLICATE_OFFSET }, { title, text, color, ...path === undefined ? {} : { path }, ...url === undefined ? {} : { url } });
     }
   },
-  "canvas.moveToView": { answer: moveToView },
+  "canvas.moveToView": { answer: (project, items, view, options) => project.tellingNodes(() => moveToView(project, items, view, options)) },
   "views.list": { answer: (project) => project.views.map((view) => ({ ...view })) },
   "views.create": {
     answer(project, view) {
@@ -14539,7 +14577,7 @@ var CALLS = {
       project.tell("view.changed", () => ({ view: { ...found } }));
     }
   },
-  "views.duplicate": { answer: duplicateView },
+  "views.duplicate": { answer: (project, view) => project.tellingNodes(() => duplicateView(project, view)) },
   "views.setIcon": {
     answer(project, view, icon) {
       const found = project.viewNamed(view);

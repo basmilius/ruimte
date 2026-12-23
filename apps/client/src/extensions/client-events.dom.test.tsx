@@ -45,6 +45,59 @@ test('follows the canvas that has the focus when the focus moves to another cell
     expect(added).toEqual([nodeId as string]);
 });
 
+/* Every node and view event from here on, as `name id view`. */
+function placesHeard(): { heard: string[]; stop: () => void } {
+    const heard: string[] = [];
+    const stops = [
+        onClientEvent('node.added', ({ node }) => void heard.push(`added ${node.id} ${node.view.id}`)),
+        onClientEvent('node.changed', ({ node }) => void heard.push(`changed ${node.id} ${node.view.id}`)),
+        onClientEvent('node.removed', ({ node }) => void heard.push(`removed ${node.id}`))
+    ];
+
+    return { heard, stop: () => stops.forEach((stop) => stop()) };
+}
+
+test('tells a node that moves to another canvas as changed, whether that canvas is on screen or not', async () => {
+    const nodeId = (await act(async () => focusedCanvas().getState().addNode('note', { x: 0, y: 0 }))) as string;
+    const { heard, stop } = placesHeard();
+    const node = focusedCanvas().getState().nodes[nodeId]!;
+
+    await act(async () => {
+        focusedCanvas().setState({ nodes: {}, order: [] });
+        useDocument.setState({ views: [MAIN, { ...OTHER, nodes: [node] }] });
+    });
+
+    expect(heard).toEqual([`changed ${nodeId} ${OTHER.id}`]);
+
+    await act(async () => {
+        useDocument.setState({ views: [MAIN, OTHER] });
+        focusedCanvas().setState({ nodes: { [nodeId]: node }, order: [nodeId] });
+    });
+    stop();
+
+    expect(heard).toEqual([`changed ${nodeId} ${OTHER.id}`, `changed ${nodeId} ${MAIN.id}`]);
+});
+
+test('tells a node that a group takes in or hides, and says nothing of the text of a note', async () => {
+    const nodeId = (await act(async () => focusedCanvas().getState().addNode('note', { x: 0, y: 0 }))) as string;
+    const store = focusedCanvas();
+    const { heard, stop } = placesHeard();
+    const note = store.getState().nodes[nodeId]!;
+    const group = { ...note, id: 'group-1', kind: 'group', x: note.x - 100, y: note.y - 100, w: note.w + 200, h: note.h + 200 } as typeof note;
+
+    await act(async () => store.setState({ nodes: { [nodeId]: note, [group.id]: group }, order: [group.id, nodeId] }));
+    expect(heard.toSorted()).toEqual([`added ${group.id} ${MAIN.id}`, `changed ${nodeId} ${MAIN.id}`]);
+
+    heard.length = 0;
+    await act(async () => store.setState({ hidden: new Set([nodeId]) }));
+    expect(heard).toEqual([`changed ${nodeId} ${MAIN.id}`]);
+
+    heard.length = 0;
+    await act(async () => store.setState(({ nodes }) => ({ nodes: { ...nodes, [nodeId]: { ...nodes[nodeId]!, body: 'Plans' } } })));
+    stop();
+    expect(heard).toEqual([]);
+});
+
 test('tells a listener of the project that was open already, a moment after it started, and nothing once it stopped before', async () => {
     const heard: string[] = [];
     const project = useProject.getState().current?.projectId ?? '';

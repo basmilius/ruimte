@@ -11,7 +11,8 @@ import {
     extensionCallPermission,
     extensionProjectPath,
     FS_LIST_MAX_ENTRIES,
-    missingPermissionMessage
+    missingPermissionMessage,
+    refDifferences
 } from '@ruimte/contracts/extension-client';
 import { extensionValueFromJson, extensionValueToJson } from '@ruimte/contracts/extension-project-calls';
 import { allowsProposed, extensionRunRefusal } from '@ruimte/contracts/extension-providers';
@@ -184,6 +185,8 @@ export class ProjectState {
     readonly madeFolders = new Set<string>();
     readonly fileVersions = new Map<string, number>();
     nextId = 1;
+    // Whether a change is under way that tells of its nodes when it is done.
+    tellingNodes = false;
 
     constructor(project: ProjectState['project'], files: ProjectState['files'] = null) {
         this.project = project;
@@ -438,6 +441,30 @@ export abstract class TestProject {
         }
     }
 
+    /* Tells of the nodes `change` added, changed and removed, once for all it does, by the rule both hosts tell them by. */
+    tellingNodes<Value>(change: () => Value): Value {
+        if (this.state.tellingNodes) {
+            return change();
+        }
+
+        const read = (): NodeInfo[] => [...this.nodes.keys()].map((id) => this.info(id));
+        const before = read();
+
+        this.state.tellingNodes = true;
+
+        try {
+            return change();
+        } finally {
+            this.state.tellingNodes = false;
+
+            const { added, changed, removed } = refDifferences(before, read());
+
+            added.forEach(({ id }) => this.tell('node.added', (side) => ({ node: side.info(id) })));
+            changed.forEach(({ id }) => this.tell('node.changed', (side) => ({ node: side.info(id) })));
+            removed.forEach(({ id }) => this.tell('node.removed', () => ({ node: { id } })));
+        }
+    }
+
     protected abstract hear(state: ProjectState, name: string, payload: object): void;
 
     /* What `emit` of `server/` says, which reaches every window. */
@@ -486,17 +513,15 @@ export abstract class TestProject {
 
     /* Takes nodes off their canvas with the lines to them. */
     protected takeOut(ids: readonly string[]): void {
-        const gone = ids.filter((id) => this.nodes.delete(id));
+        this.tellingNodes(() => {
+            const gone = ids.filter((id) => this.nodes.delete(id));
 
-        refill(
-            this.edges,
-            this.edges.filter((edge) => !gone.includes(edge.from) && !gone.includes(edge.to))
-        );
-        this.changed();
-
-        for (const id of gone) {
-            this.tell('node.removed', () => ({ node: { id } }));
-        }
+            refill(
+                this.edges,
+                this.edges.filter((edge) => !gone.includes(edge.from) && !gone.includes(edge.to))
+            );
+            this.changed();
+        });
     }
 
     /* Takes a view out of the project with all it holds. */
@@ -876,10 +901,11 @@ export abstract class TestProject {
 
         const id = this.freeId(kind);
 
-        this.nodes.set(id, { id, kind, title: '', text: '', color: null, bounds, viewId, groupId: null, hidden: false, ...details });
-        this.createdIds.push(id);
-        this.changed();
-        this.tell('node.added', (side) => ({ node: side.info(id) }));
+        this.tellingNodes(() => {
+            this.nodes.set(id, { id, kind, title: '', text: '', color: null, bounds, viewId, groupId: null, hidden: false, ...details });
+            this.createdIds.push(id);
+            this.changed();
+        });
         this.made(id);
 
         return { id };
@@ -901,13 +927,15 @@ export abstract class TestProject {
             return null;
         }
 
-        const group = this.placeNode('group', viewId, { x: frame.x, y: frame.y, width: frame.w, height: frame.h }, { title: DEFAULT_TITLES.group });
+        return this.tellingNodes(() => {
+            const group = this.placeNode('group', viewId, { x: frame.x, y: frame.y, width: frame.w, height: frame.h }, { title: DEFAULT_TITLES.group });
 
-        for (const member of members) {
-            this.changeNode(member.id, { groupId: group.id });
-        }
+            for (const member of members) {
+                this.changeNode(member.id, { groupId: group.id });
+            }
 
-        return group;
+            return group;
+        });
     }
 
     /* A chat in a view of its own. A hidden one no list of views shows, as the machine keeps one an extension draws. */
@@ -982,9 +1010,10 @@ export abstract class TestProject {
         const node = this.nodes.get(id);
 
         if (node !== undefined) {
-            Object.assign(node, change);
-            this.changed();
-            this.tell('node.changed', (side) => ({ node: side.info(id) }));
+            this.tellingNodes(() => {
+                Object.assign(node, change);
+                this.changed();
+            });
         }
     }
 

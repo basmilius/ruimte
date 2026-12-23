@@ -1787,9 +1787,12 @@ export interface ProjectApi {
 export interface ProjectEvents {
     /** In `server/` this needs `context.read`. */
     'node.added': { node: NodeInfo };
-    /** In `server/` this needs `context.read`. */
+    /**
+     * Something of its {@link NodeInfo} is another: its canvas, place, title, color, group, lines, or whether a group hides it. Not what
+     * its agent does, which `agent.status` tells, and not its data or the text of a note. In `server/` this needs `context.read`.
+     */
     'node.changed': { node: NodeInfo };
-    /** In `server/` this needs `context.read`. */
+    /** It left the project; one that moved to another canvas changed. In `server/` this needs `context.read`. */
     'node.removed': { node: NodeRef };
     /** In `server/` this needs `context.read`. */
     'view.added': { view: ViewInfo };

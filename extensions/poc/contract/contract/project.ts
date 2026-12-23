@@ -961,6 +961,40 @@ export function projectContract(open: OpenProjectWorld): void {
             expect(await ids({ view: { id: 'gone' } })).toEqual([]);
         });
 
+        test('tells a node that moves to another canvas, gets a line or joins a group as changed, and nothing of the text of a note', async () => {
+            const world = await open(granted(['canvas.write', 'context.read', 'views.write']));
+            const { api, canvas } = world;
+            const note = valueOf(await api.canvas.createNote('Short', { view: canvas }));
+            const other = valueOf(await api.canvas.createNote('Other', { view: canvas }));
+
+            await world.follow(['node.added', 'node.changed', 'node.removed']);
+
+            let told = 0;
+            const since = async (): Promise<string[]> => {
+                const heard = await world.heard();
+                const lines = heard.slice(told).map(({ name, payload }) => `${name} ${(payload as { node: Project.NodeRef }).node.id}`);
+
+                told = heard.length;
+
+                return lines.toSorted();
+            };
+
+            valueOf(await api.canvas.writeNote(note, 'Longer'));
+            expect(await since()).toEqual([]);
+
+            valueOf(await api.canvas.link(note, other));
+            expect(await since()).toEqual([`node.changed ${note.id}`, `node.changed ${other.id}`].toSorted());
+
+            const group = valueOf(await api.canvas.group([note, other]));
+
+            expect(await since()).toEqual([`node.added ${group.id}`, `node.changed ${note.id}`, `node.changed ${other.id}`].toSorted());
+
+            const next = valueOf(await api.views.create({ kind: 'canvas', name: 'Next' }));
+
+            valueOf(await api.canvas.moveToView([note, other], next));
+            expect(await since()).toEqual([`node.changed ${note.id}`, `node.changed ${other.id}`].toSorted());
+        });
+
         test('writes text on a canvas, colors and copies a node and moves nodes to another canvas, and cuts no line without being told', async () => {
             const { api, canvas } = await open(granted(['canvas.write', 'context.read', 'views.write']));
             const place = { view: canvas };

@@ -58,8 +58,8 @@ Both parts of an extension hear these. The client hears the project in front. Th
 | Event | Tells | When | Permission |
 | --- | --- | --- | --- |
 | `node.added` | `node` | A node appears on a canvas | `context.read` in the server part |
-| `node.changed` | `node` | Anything of a node changes: its place, size, title or data | `context.read` in the server part |
-| `node.removed` | `node` | A node leaves its canvas | `context.read` in the server part |
+| `node.changed` | `node` | Anything you read of a node changes: its canvas, place, size, title, color, group, lines, or whether a group hides it. Not its data or the text of a note | `context.read` in the server part |
+| `node.removed` | `node` | A node leaves the project. One that moves to another canvas is `node.changed` | `context.read` in the server part |
 | `view.added` | `view` | A view appears in the sidebar | `context.read` in the server part |
 | `view.changed` | `view` | A view gets another name or icon | `context.read` in the server part |
 | `view.removed` | `view` | A view is gone | `context.read` in the server part |

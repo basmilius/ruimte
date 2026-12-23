@@ -42,6 +42,7 @@ import { buildExtension, packExtension } from './pack.ts';
 import { terminalStopRefusal, terminalWriteRefusal } from './policy.ts';
 import { ExtensionProblems } from './problems.ts';
 import { projectAgents } from './project-agents.ts';
+import { ExtensionProjectEvents } from './project-events.ts';
 import type { ExtensionFilesPort } from './project-files.ts';
 import type { ExtensionGitPort } from './project-git.ts';
 import { ExtensionRefusal, extensionFailureOf } from './refusal.ts';
@@ -529,6 +530,17 @@ const openWorld: OpenServerWorld = async (
         }
     });
     hosts.push(host);
+
+    // A write to the project tells of its nodes as on the machine, to the host of this world rather than the daemon's own.
+    const events = new ExtensionProjectEvents({
+        host,
+        projectOfNode: (nodeId) => projects.index.locate(nodeId)?.projectId ?? null,
+        folderOf: (id) => projects.index.folderOf(id),
+        openProjects: () => [],
+        git: () => ({ subscribe: () => () => undefined, watch: async () => undefined, unwatch: () => undefined })
+    });
+
+    projects.index.onViews = (id, before, after) => events.viewsChanged(id, before, after);
 
     if (linked) {
         await host.linked((await buildExtension(folder)).outdir);

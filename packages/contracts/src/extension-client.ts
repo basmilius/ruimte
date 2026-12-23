@@ -223,6 +223,33 @@ export const EXTENSION_CLIENT_EVENT_PERMISSIONS: Readonly<Record<string, string>
     Object.entries(EXTENSION_PROJECT_EVENTS).flatMap(([event, { client }]) => (client === null ? [] : [[event, client]]))
 );
 
+/* What a list of refs lost, gained and changed. */
+export interface RefDifferences<Item> {
+    added: Item[];
+    changed: Item[];
+    removed: Item[];
+}
+
+/*
+ * What `node.*` and `view.*` tell of on either side, from what an extension reads of each thing before and after, over every canvas
+ * at once, so a node that moves between two is one that changed. What its agent does is told by `agent.status` alone.
+ */
+export function refDifferences<Item extends { id: string; agent?: unknown }>(before: readonly Item[], after: readonly Item[]): RefDifferences<Item> {
+    const old = new Map(before.map((item) => [item.id, item]));
+    const kept = new Set(after.map(({ id }) => id));
+    const textOf = (item: Item): string => JSON.stringify({ ...item, agent: undefined });
+
+    return {
+        added: after.filter(({ id }) => !old.has(id)),
+        changed: after.filter((item) => {
+            const known = old.get(item.id);
+
+            return known !== undefined && known !== item && textOf(known) !== textOf(item);
+        }),
+        removed: before.filter(({ id }) => !kept.has(id))
+    };
+}
+
 /* The permission a client event takes, or null for one that tells only what is on screen. */
 export function extensionClientEventPermission(event: string): string | null {
     return Object.hasOwn(EXTENSION_CLIENT_EVENT_PERMISSIONS, event) ? (EXTENSION_CLIENT_EVENT_PERMISSIONS[event] ?? null) : null;
