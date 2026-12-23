@@ -25,8 +25,7 @@
         "reset": "Back to the last version"
     },
     "where": {
-        "above": "The repository starts in {{root}}. Slipway reads all of its commits and keeps the changelog in {{path}}.",
-        "unknown": "The project folder does not lie under {{root}} by name, so Slipway cannot commit the changelog here."
+        "above": "The project is one folder of this repository. Slipway reads all commits of the repository and keeps the changelog in {{path}} of the project."
     },
     "group": {
         "breaking": "Breaking changes",
@@ -108,7 +107,7 @@
     },
     "push": {
         "title": "Push it yourself",
-        "body": "Slipway pushes nothing. Run this in {{root}}. It tags the commit and pushes it.",
+        "body": "Slipway pushes nothing. Run this in the repository {{name}}. It tags the commit and pushes it.",
         "copy": "Copy",
         "copied": "Copied the commands"
     },
@@ -119,14 +118,10 @@
     },
     "follow": { "failed": "The checklist and the diagram are not up to date. {{detail}}" },
     "refused": {
-        "machine": "{{detail}}",
         "detached": "The checkout is on no branch. Check out the branch you release from first.",
         "branchExists": "A branch for this version is already there. Rename or remove it, then try again.",
-        "changelogChanged": "{{detail}} has changes Slipway did not make. Commit or undo them first.",
-        "changelogOutside": "The project folder does not lie under {{detail}} by name. Open the project by its real path.",
-        "hook": "The commit was refused, so the changelog is written and staged but not committed. {{detail}}",
-        "nothingNew": "{{detail}} already holds these notes, and it is committed.",
-        "othersStaged": "A commit would take these staged files along. Commit or unstage them first: {{detail}}",
-        "tooManyChanges": "So many files changed that Slipway cannot tell what is staged. Commit some of them first."
+        "changelogChanged": "{{path}} has changes Slipway did not make. Commit or undo them first.",
+        "hook": "The commit was refused, so the changelog is written but not committed. {{detail}}",
+        "nothingNew": "{{path}} already holds these notes, and it is committed."
     }
 }

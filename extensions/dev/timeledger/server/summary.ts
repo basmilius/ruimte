@@ -1,19 +1,32 @@
-import type { SummarySettings } from '../shared/api';
+import { settings, unwrap } from '@ruimte/extension/server';
 import { addDays, dayOf } from '../shared/days';
+import { SUMMARY_DEFAULTS } from '../shared/summary';
 
-export const DEFAULT_SUMMARY: SummarySettings = { enabled: false, weekday: 5, time: '17:00' };
+export interface SummarySettings {
+    enabled: boolean;
+    /** 1 for Monday to 7 for Sunday. */
+    weekday: number;
+    time: string;
+}
 
 /** A summary this late is old news, such as after a holiday with the machine off. */
 export const LATEST = 3 * 24 * 60 * 60_000;
 
-export function isSummarySettings(value: SummarySettings): boolean {
-    return (
-        typeof value.enabled === 'boolean' &&
-        Number.isInteger(value.weekday) &&
-        value.weekday >= 1 &&
-        value.weekday <= 7 &&
-        /^([01]\d|2[0-3]):[0-5]\d$/.test(value.time)
-    );
+export async function readSummary(): Promise<SummarySettings> {
+    const [enabled, weekday, time] = await Promise.all([settings.get<boolean>('summary'), settings.get<string>('weekday'), settings.get<string>('time')]);
+
+    return {
+        enabled: unwrap(enabled) ?? SUMMARY_DEFAULTS.summary,
+        weekday: Number(unwrap(weekday) ?? SUMMARY_DEFAULTS.weekday),
+        time: unwrap(time) ?? SUMMARY_DEFAULTS.time
+    };
+}
+
+/** Calls back after the person changed when the summary comes, or whether it does. */
+export function watchSummary(listener: () => void): void {
+    for (const key of Object.keys(SUMMARY_DEFAULTS)) {
+        settings.watch(key, listener);
+    }
 }
 
 /** The last moment up to `now` that the weekly summary was due, on the clock of the machine. */

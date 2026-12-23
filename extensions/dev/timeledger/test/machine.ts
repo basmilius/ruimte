@@ -1,4 +1,5 @@
 import { setSystemTime } from 'bun:test';
+import type { AgentActivity, AgentStatus, ProjectAgent } from '@ruimte/extension/server';
 import { createTestServer, type TestServer, type TestServerOptions } from '@ruimte/extension/testing';
 import type server from '../server';
 
@@ -15,22 +16,11 @@ export const SHOP = { id: 'shop', name: 'Shop', folder: '/work/shop' };
 export const BLOG = { id: 'blog', name: 'Blog', folder: '/work/blog' };
 
 export function statusOn(branch: string) {
-    return { repository: true, root: SHOP.folder, branch, upstream: null, ahead: 0, behind: 0, files: [], truncated: false };
+    return { repository: true, root: '.', branch, upstream: null, ahead: 0, behind: 0, files: [], truncated: false };
 }
 
-export function chatState(id: string, state: { working: boolean; background?: number; subagents?: number }) {
-    return {
-        id,
-        title: id,
-        provider: 'claude',
-        model: 'opus',
-        mode: 'auto' as const,
-        queued: 0,
-        waitsOn: null,
-        subagents: 0,
-        background: 0,
-        ...state
-    };
+export function agentThat(id: string, activity: AgentActivity): ProjectAgent {
+    return { id, title: id, kind: 'chat', provider: 'claude', status: activity === 'turn' ? 'running' : 'idle', activity };
 }
 
 /** A machine at `at`, with Shop open on `main` and no agent at work. */
@@ -43,8 +33,7 @@ export async function startMachine({ answers, ...options }: TestServerOptions = 
         answers: {
             'git.status': () => statusOn('main'),
             'worktrees.list': () => [],
-            'chats.list': () => [],
-            'chats.inspect': ({ id }) => chatState(id, { working: true }),
+            'agents.list': () => [],
             ...answers
         }
     });
@@ -77,8 +66,8 @@ export function sleep(ms: number): void {
     setSystemTime(Date.now() + ms);
 }
 
-export async function report(machine: Machine, node: string, status: 'running' | 'idle' | 'needsYou' | 'stopped', project = SHOP.id): Promise<void> {
-    machine.fire('agent.status', { project: { id: project }, node: { id: node }, status });
+export async function report(machine: Machine, node: string, status: AgentStatus, project = SHOP.id): Promise<void> {
+    machine.fire('agent.status', { project: { id: project }, node: { id: node }, status, activity: status === 'running' ? 'turn' : null });
     await turn();
 }
 

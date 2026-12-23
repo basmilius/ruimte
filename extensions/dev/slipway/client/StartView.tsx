@@ -25,7 +25,6 @@ export function StartView({ survey, onStart }: { survey: Survey; onStart(draft: 
             commits: survey.commits.length,
             notes: draftNotes(changes),
             beforePolish: null,
-            written: null,
             commit: null,
             branch: null,
             report: null,

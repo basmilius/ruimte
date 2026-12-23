@@ -1,5 +1,5 @@
 import { afterEach, expect, setSystemTime, test } from 'bun:test';
-import { BLOG, chatState, HOUR, MINUTE, pass, report, rowsOf, SHOP, sleep, startMachine, statusOn, turn } from './machine';
+import { agentThat, BLOG, HOUR, MINUTE, pass, report, rowsOf, SHOP, sleep, startMachine, statusOn, turn, type Machine } from './machine';
 
 afterEach(() => {
     setSystemTime();
@@ -49,7 +49,16 @@ test('puts an agent in a worktree under its branch, and follows a checkout', asy
         answers: {
             'git.status': () => statusOn(branch),
             'worktrees.list': () => [
-                { branch: 'feat/cart', repository: null, path: '/worktrees/cart', nodes: [{ id: 'b' }], from: 'main', changed: 0, untracked: 0, ahead: 0 }
+                {
+                    branch: 'feat/cart',
+                    repository: null,
+                    absolutePath: '/worktrees/cart',
+                    nodes: [{ id: 'b' }],
+                    from: 'main',
+                    changed: 0,
+                    untracked: 0,
+                    ahead: 0
+                }
             ]
         }
     });
@@ -87,7 +96,7 @@ test('divides work over midnight between the two days', async () => {
     expect(await rowsOf(machine)).toEqual(['2026-12-21 Shop main 30', '2026-12-22 Shop main 30']);
 });
 
-test('keeps the hours over a restart and picks up a chat that still works', async () => {
+test('keeps the hours over a restart and picks up an agent that still works', async () => {
     const before = await startMachine();
 
     await report(before, 'a', 'running');
@@ -96,12 +105,7 @@ test('keeps the hours over a restart and picks up a chat that still works', asyn
     const after = await startMachine(
         {
             storage: before.storage,
-            answers: {
-                'chats.list': () => [
-                    { id: 'a', provider: 'claude', status: 'running', model: null, cwd: SHOP.folder },
-                    { id: 'b', provider: 'claude', status: 'idle', model: null, cwd: SHOP.folder }
-                ]
-            }
+            answers: { 'agents.list': () => [agentThat('a', 'turn'), agentThat('b', null)] }
         },
         new Date(2026, 11, 21, 10, 20)
     );
@@ -111,17 +115,17 @@ test('keeps the hours over a restart and picks up a chat that still works', asyn
     expect(await rowsOf(after)).toEqual(['2026-12-21 Shop main 30']);
 });
 
-test('does not start a chat that stopped while it was looked up', async () => {
+test('does not start an agent that stopped while it was looked up', async () => {
     let answer = (): void => undefined;
     const asked = new Promise<void>((resolve) => {
         answer = resolve;
     });
     const machine = await startMachine({
         answers: {
-            'chats.list': async () => {
+            'agents.list': async () => {
                 await asked;
 
-                return [{ id: 'a', provider: 'claude', status: 'running', model: null, cwd: SHOP.folder }];
+                return [agentThat('a', 'turn')];
             }
         }
     });
@@ -134,31 +138,15 @@ test('does not start a chat that stopped while it was looked up', async () => {
     expect(await rowsOf(machine)).toEqual([]);
 });
 
-test('leaves out a chat that only has a command running', async () => {
-    let working = true;
-    const machine = await startMachine({
-        answers: {
-            'chats.inspect': ({ id }) => chatState(id, { working, background: 1 })
-        }
-    });
-
-    await report(machine, 'a', 'running');
-    await pass(machine, 10 * MINUTE);
-    working = false;
-    await pass(machine, HOUR);
-    working = true;
-    await pass(machine, 10 * MINUTE);
-
-    // Each change shows at the next look, half a minute later: one end too late and one start too late.
-    expect(await rowsOf(machine)).toEqual(['2026-12-21 Shop main 20']);
-});
-
-test('stops for a terminal that is removed', async () => {
+test('counts an agent whose sub-agents work, and none that only has a command running', async () => {
     const machine = await startMachine();
+    const agent = { project: { id: SHOP.id }, node: { id: 'a' }, status: 'idle' } as const;
 
-    await report(machine, 'a', 'running');
+    machine.fire('agent.status', { ...agent, activity: 'delegating' });
+    await turn();
     await pass(machine, 10 * MINUTE);
-    machine.fire('node.removed', { project: { id: SHOP.id }, node: { id: 'a' } });
+    machine.fire('agent.status', { ...agent, activity: 'background' });
+    await turn();
     await pass(machine, HOUR);
 
     expect(await rowsOf(machine)).toEqual(['2026-12-21 Shop main 10']);
@@ -185,7 +173,7 @@ test('keeps a correction, adds later work to it and goes back to what was counte
     expect(await machine.call('correct', entry, 25 * 60)).toMatchObject({ ok: false });
 });
 
-test('says the totals of a project', async () => {
+test('says the totals of the project in front', async () => {
     const machine = await startMachine({}, new Date(2026, 11, 20, 12));
 
     await report(machine, 'a', 'running');
@@ -195,7 +183,11 @@ test('says the totals of a project', async () => {
     await report(machine, 'a', 'running');
     await pass(machine, 30 * MINUTE);
 
-    expect(await machine.call('totals', SHOP.id)).toEqual({ ok: true, value: { all: 90, week: 30, today: 30, running: true } });
+    expect(await machine.call('totals')).toEqual({ ok: true, value: { all: 90, week: 30, today: 30, running: true } });
+
+    machine.callFrom(BLOG);
+
+    expect(await machine.call('totals')).toMatchObject({ value: { all: 0, running: false } });
 });
 
 test('tells an agent the hours of its own project', async () => {
@@ -210,11 +202,18 @@ test('tells an agent the hours of its own project', async () => {
     expect(await machine.tool('hours').run({ week: 'last' })).toContain('2026-12-21');
 });
 
+async function chooseSummary(machine: Machine, time: string): Promise<void> {
+    machine.setSetting('summary', true);
+    machine.setSetting('weekday', '1');
+    machine.setSetting('time', time);
+    await turn();
+}
+
 test('sends the summary once, at the time the person picked', async () => {
     const machine = await startMachine();
     const sent = () => machine.asked.filter(({ method }) => method === 'notifications.send');
 
-    await machine.call('saveSummary', { enabled: true, weekday: 1, time: '11:00' });
+    await chooseSummary(machine, '11:00');
     await report(machine, 'a', 'running');
     await pass(machine, HOUR);
 
@@ -225,7 +224,7 @@ test('sends the summary once, at the time the person picked', async () => {
     expect(sent()).toHaveLength(1);
     expect(sent()[0]).toMatchObject({
         result: { ok: true },
-        args: [{ title: { t: 'summary.title', values: { total: '2:00' } }, body: 'Shop 2:00', opens: { id: 'view-1' } }]
+        args: [{ title: { t: 'summary.title', values: { total: '2:00' } }, body: 'Shop 2:00', opens: { panel: 'week' } }]
     });
 });
 
@@ -236,15 +235,14 @@ test('sends a summary that came due during sleep, and none the person did not as
     await report(machine, 'a', 'running');
     await pass(machine, HOUR);
     await report(machine, 'a', 'idle');
-    await machine.call('saveSummary', { enabled: true, weekday: 1, time: '09:30' });
+    await chooseSummary(machine, '09:30');
     await pass(machine, MINUTE);
 
     expect(sent()).toBe(0);
 
-    await machine.call('saveSummary', { enabled: true, weekday: 1, time: '17:00' });
+    await chooseSummary(machine, '17:00');
     sleep(20 * HOUR);
     await pass(machine, MINUTE);
 
     expect(sent()).toBe(1);
-    expect(await machine.call('saveSummary', { enabled: true, weekday: 1, time: '25:00' })).toMatchObject({ ok: false });
 });

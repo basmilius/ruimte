@@ -73,7 +73,7 @@ describe('Boardwalk', () => {
 
         expect(await host.run(host.action('add-card'), 'emptyCanvas')).toEqual({
             ok: false,
-            error: { code: 'failed', message: 'Boardwalk did not ask for the permission canvas.write in its manifest' }
+            error: { code: 'permission-denied', message: 'Boardwalk did not ask for the permission canvas.write in its manifest' }
         });
     });
 

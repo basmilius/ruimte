@@ -101,13 +101,13 @@ describe('Trackline on the machine', () => {
         const allowed = await connected({ storage: { chats: { 'TRK-101': 'chat-1' } } });
         const refused = await connected({ storage: { chats: { 'TRK-101': 'chat-1' } }, manifest: { permissions: WITHOUT_STATUS } });
 
-        allowed.fire('agent.status', { ...chat, status: 'running' });
-        refused.fire('agent.status', { ...chat, status: 'running' });
+        allowed.fire('agent.status', { ...chat, status: 'running', activity: 'turn' });
+        refused.fire('agent.status', { ...chat, status: 'running', activity: 'turn' });
 
         expect(await working(allowed)).toBe(true);
         expect(await working(refused)).toBe(false);
 
-        allowed.fire('agent.status', { ...chat, status: 'idle' });
+        allowed.fire('agent.status', { ...chat, status: 'idle', activity: null });
 
         expect(await working(allowed)).toBe(false);
         expect(allowed.emitted).toEqual([{ name: 'issues.changed' }, { name: 'issues.changed' }]);

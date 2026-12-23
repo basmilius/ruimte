@@ -1,65 +1,42 @@
-import { agents, canvas, getServer, host, type ProjectInfo } from '@ruimte/extension/client';
+import { agents, canvas, getServer, host, unwrap, type Result } from '@ruimte/extension/client';
 import type { Api } from '../server';
-import type { ProjectAt, Scope } from '../server/types';
+import type { Scope } from '../server/types';
 import { panel } from './rail';
 
-/** `server/` throws a key of `locales/`, and any other message has no such key, so it reads as itself. */
 export function tellFailure(message: string): void {
-    host.notify({ t: message }, { tone: 'error' });
+    host.notify(message, { tone: 'error' });
 }
 
-export function projectAt(project: ProjectInfo): ProjectAt | null {
-    return project.folder === null || project.id === '' ? null : { id: project.id, folder: project.folder };
-}
+/** What a button of the panel does: a refusal reaches the person as a toast, in the words `server/` gave it. */
+async function told(asked: Promise<Result<unknown>>): Promise<void> {
+    const answer = await asked;
 
-export async function run(project: ProjectAt, scope: Scope): Promise<void> {
-    const started = await getServer<Api>().run(project, scope);
-
-    if (!started.ok) {
-        tellFailure(started.error.message);
+    if (!answer.ok) {
+        tellFailure(answer.error.message);
     }
 }
 
-export async function runAt(project: ProjectAt, path: string, line: number): Promise<void> {
-    const started = await getServer<Api>().runAt(project, path, line);
-
-    if (!started.ok) {
-        tellFailure(started.error.message);
-    }
+export function run(scope: Scope): Promise<void> {
+    return told(getServer<Api>().run(scope));
 }
 
-export async function stop(project: ProjectAt): Promise<void> {
-    const stopped = await getServer<Api>().stop(project);
-
-    if (!stopped.ok) {
-        tellFailure(stopped.error.message);
-    }
+export function runAt(path: string, line: number): Promise<void> {
+    return told(getServer<Api>().runAt(path, line));
 }
 
-/** What an action does: the panel shows the run it starts. */
-export async function fromAction(info: ProjectInfo, begin: (project: ProjectAt) => Promise<void>): Promise<void> {
-    const project = projectAt(info);
+export function stop(): Promise<void> {
+    return told(getServer<Api>().stop());
+}
 
-    if (project === null) {
-        tellFailure('error.noFolder');
-
-        return;
-    }
-
+/** What an action does: the panel shows the run it starts, and Ruimte tells the person what it throws. */
+export async function fromAction(asked: Promise<Result<unknown>>): Promise<void> {
     panel.open();
-    await begin(project);
+    unwrap(await asked);
 }
 
-export async function askAgent(project: ProjectAt, id: string): Promise<void> {
-    const brief = await getServer<Api>().brief(project, id);
-
-    if (!brief.ok) {
-        tellFailure(brief.error.message);
-
-        return;
-    }
-
-    const chat = await agents.start(brief.value);
+export async function askAgent(id: string): Promise<void> {
+    const brief = await getServer<Api>().brief(id);
+    const chat = brief.ok ? await agents.start(brief.value) : brief;
 
     if (!chat.ok) {
         tellFailure(chat.error.message);

@@ -31,6 +31,10 @@ export type Scope =
 
 export interface PendingRun {
     readonly id: string;
+
+    /** Of the project, which the report writes its files under. */
+    readonly folder: string;
+
     readonly scope: Scope;
     readonly startedAt: number;
 }
@@ -50,20 +54,19 @@ export interface FinishedRun {
 }
 
 export interface Bench {
-    readonly folder: string;
     readonly results: readonly TestResult[];
     readonly running: PendingRun | null;
     readonly last: FinishedRun | null;
     readonly terminal: NodeRef | null;
 }
 
-/** The project as a client names it, since a method is not told which project the window has open. */
+/** A project that has a folder, which its tests run in. */
 export interface ProjectAt {
     readonly id: string;
     readonly folder: string;
 }
 
-export interface Overview extends Omit<Bench, 'folder'> {
+export interface Overview extends Bench {
     readonly files: readonly string[];
     readonly truncated: boolean;
 }

@@ -14,18 +14,14 @@ export interface Change {
 }
 
 export interface Repository {
-    /** The folder of the project the git calls name it by: `.` or one folder down. */
+    /** The folder of the project the git calls name it by. */
     folder: string;
     name: string;
-    root: string;
     branch: string | null;
-    upstream: string | null;
-
-    /** Where its changelog goes, relative to the project folder. */
     changelog: string;
 
-    /** The same file as the repository names it, or null when the folder does not lie under the root by name. */
-    changelogInRepository: string | null;
+    /** The project is a folder of it, so its commits are of more than the project. */
+    startsAbove: boolean;
 }
 
 /** The headings of the notes, in their order. They go into a file of the project, so they do not follow the language of the window. */

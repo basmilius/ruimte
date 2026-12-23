@@ -9,13 +9,13 @@ describe('Pulseboard on the machine', () => {
     test('counts a turn each time a chat or a terminal starts to work, once however often it is said', async () => {
         const server = await createTestServer<PulseboardServer>({ storage: { turns: 5 } });
 
-        server.fire('agent.status', { project: PROJECT, node: CHAT, status: 'running' });
-        server.fire('agent.status', { project: PROJECT, node: CHAT, status: 'running' });
-        server.fire('agent.status', { project: PROJECT, node: { id: 'chat-2' }, status: 'running' });
-        server.fire('agent.status', { project: PROJECT, node: CHAT, status: 'idle' });
-        server.fire('agent.status', { project: PROJECT, node: CHAT, status: 'running' });
-        server.fire('agent.status', { project: PROJECT, node: { id: 'terminal-1' }, status: 'running' });
-        server.fire('agent.status', { project: PROJECT, node: { id: 'terminal-1' }, status: 'needsYou' });
+        server.fire('agent.status', { project: PROJECT, node: CHAT, status: 'running', activity: 'turn' });
+        server.fire('agent.status', { project: PROJECT, node: CHAT, status: 'running', activity: 'turn' });
+        server.fire('agent.status', { project: PROJECT, node: { id: 'chat-2' }, status: 'running', activity: 'turn' });
+        server.fire('agent.status', { project: PROJECT, node: CHAT, status: 'idle', activity: null });
+        server.fire('agent.status', { project: PROJECT, node: CHAT, status: 'running', activity: 'turn' });
+        server.fire('agent.status', { project: PROJECT, node: { id: 'terminal-1' }, status: 'running', activity: 'turn' });
+        server.fire('agent.status', { project: PROJECT, node: { id: 'terminal-1' }, status: 'needsYou', activity: null });
 
         expect(await server.call('turns')).toEqual({ ok: true, value: 9 });
         expect(server.storage).toEqual({ turns: 9 });
@@ -26,7 +26,7 @@ describe('Pulseboard on the machine', () => {
             manifest: { permissions: { 'chats.read': 'Shows', 'notificationChannels.provide': 'Lists' } }
         });
 
-        server.fire('agent.status', { project: PROJECT, node: CHAT, status: 'running' });
+        server.fire('agent.status', { project: PROJECT, node: CHAT, status: 'running', activity: 'turn' });
 
         expect(await server.call('turns')).toEqual({ ok: true, value: 0 });
         expect(server.logs).toContain('agent.status needs the permission agents.status in manifest.json');

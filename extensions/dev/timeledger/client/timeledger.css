@@ -21,8 +21,7 @@
 .timeledger-head,
 .timeledger-bar,
 .timeledger-exports,
-.timeledger-buttons,
-.timeledger-when {
+.timeledger-buttons {
     display: flex;
     align-items: center;
     gap: 8px;

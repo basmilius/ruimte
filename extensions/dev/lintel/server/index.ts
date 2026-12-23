@@ -1,4 +1,5 @@
 import {
+    callerProject,
     defineProblemSource,
     defineServer,
     inProject,
@@ -18,8 +19,6 @@ export const SOURCE = 'rules';
 const MAX_FILES = 300;
 
 interface Following {
-    /* Where the project is on the machine, which a file `client/` asks about is under. */
-    folder: string;
     /* How many problems Lintel said each file has, which a later check takes back when it is clean or gone. */
     reported: Map<string, number>;
     stopWatching(): void;
@@ -121,7 +120,7 @@ onEvent('project.opened', ({ project }) => {
         return;
     }
 
-    const followed: Following = { folder: project.folder, reported: new Map(), stopWatching: () => undefined, checking: null, changed: null };
+    const followed: Following = { reported: new Map(), stopWatching: () => undefined, checking: null, changed: null };
 
     following.set(project.id, followed);
     void inProject(project)
@@ -169,19 +168,17 @@ const api = defineServer({
         return { files: followed.reported.size, problems: [...followed.reported.values()].reduce((sum, count) => sum + count, 0) };
     },
     /*
-     * The lines of one file the rules find something on, for the margin of its editor: read now, so a file saved a
-     * moment ago answers as it is. Nothing for a file outside the open projects or one Lintel does not check.
+     * The lines of one file of the project in front the rules find something on, for the margin of its editor: read now, so a
+     * file saved a moment ago answers as it is. Nothing for one Lintel does not check.
      */
     async marks(path: string) {
-        const at = path.replaceAll('\\', '/');
-        const open = [...following].find(([, followed]) => at.startsWith(`${followed.folder.replaceAll('\\', '/')}/`));
+        const project = callerProject();
 
-        if (open === undefined || !CHECKED.some((end) => at.endsWith(`.${end}`))) {
+        if (project === null || !CHECKED.some((end) => path.endsWith(`.${end}`))) {
             return [];
         }
 
-        const [projectId, followed] = open;
-        const read = await inProject({ id: projectId }).files.readText(at.slice(followed.folder.length + 1));
+        const read = await inProject(project).files.readText(path);
 
         return (read.ok ? problemsIn(read.value) : []).map((problem) => ({ line: problem.line, severity: problem.severity }));
     },

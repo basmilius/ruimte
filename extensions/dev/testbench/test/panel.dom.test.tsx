@@ -1,4 +1,5 @@
 import { expect, test } from 'bun:test';
+import { ExtensionError } from '@ruimte/extension/client';
 import { createTestHost, type TestHost, type TestHostOptions } from '@ruimte/extension/testing';
 import { parseReport } from '../server/report';
 import type { Overview } from '../server/types';
@@ -52,7 +53,7 @@ test('before a run, the panel lists the test files and runs them all', async () 
 
     await screen.click('Run all tests');
 
-    expect(called).toEqual([['run', { id: 'shop', folder: FOLDER }, { kind: 'all' }]]);
+    expect(called).toEqual([['run', { kind: 'all' }]]);
 });
 
 test('without test files it says how to start', async () => {
@@ -104,7 +105,7 @@ test('failing files stand open, and a failing test shows its output and goes to 
 
     await screen.click('Open file (line 7)');
 
-    expect(host.opened).toContainEqual({ kind: 'file', id: 'src/cart.test.ts' });
+    expect(host.opened).toContainEqual({ kind: 'file', id: 'src/cart.test.ts', params: { line: 7 } });
 
     await screen.click('Ask an agent');
     await screen.until(() => host.notifications.length > 0);
@@ -131,7 +132,7 @@ test('follows a run to its end and keeps the tree on screen meanwhile', async ()
     const { host, called, now } = await open(RAN);
     const screen = await host.render(host.panel('tests'));
 
-    now.overview = { ...RAN, running: { id: 'run-1', scope: { kind: 'file', path: 'src/cart.test.ts' }, startedAt: 0 } };
+    now.overview = { ...RAN, running: { id: 'run-1', folder: FOLDER, scope: { kind: 'file', path: 'src/cart.test.ts' }, startedAt: 0 } };
     host.emit('results.changed', { project: 'shop', failing: 2 });
 
     expect(screen.text()).toContain('mail.test.ts');
@@ -175,12 +176,13 @@ test('the editor marks a failing test and runs the one at the cursor', async () 
 
     expect(editor.decorations()).toEqual([{ decoration: 'failures', line: 5, endLine: 5, kind: 'error' }]);
 
-    const file = { path: `${FOLDER}/src/cart.test.ts`, name: 'cart.test.ts', extension: 'ts' };
+    const file = { path: 'src/cart.test.ts', absolutePath: `${FOLDER}/src/cart.test.ts`, name: 'cart.test.ts', extension: 'ts' };
+    const code = { path: 'src/cart.ts', absolutePath: `${FOLDER}/src/cart.ts`, name: 'cart.ts', extension: 'ts' };
     const selection = { path: 'src/cart.test.ts', line: 3, column: 1, endLine: 3, endColumn: 1, text: '' };
 
     expect(await host.run(host.action('run-test'), 'editorMenu', { file, selection })).toEqual({ ok: true, value: undefined });
-    expect(called.at(-1)).toEqual(['runAt', { id: 'shop', folder: FOLDER }, 'src/cart.test.ts', 3]);
-    expect(host.slot(host.action('run-file'), 'editorToolbar', { file: { path: `${FOLDER}/src/cart.ts`, name: 'cart.ts', extension: 'ts' } })).toBeNull();
+    expect(called.at(-1)).toEqual(['runAt', 'src/cart.test.ts', 3]);
+    expect(host.slot(host.action('run-file'), 'editorToolbar', { file: code })).toBeNull();
 
     editor.select({ line: 9 });
     // `select` answers before React drew it, and nothing on the page tells which line it is.
@@ -198,7 +200,7 @@ test('a refused run tells the person why, in their language', async () => {
                 overview: () => EMPTY,
                 failing: () => 0,
                 run: () => {
-                    throw new Error('error.running');
+                    throw new ExtensionError('conflict', { t: 'error.running' });
                 }
             }
         }
@@ -206,5 +208,5 @@ test('a refused run tells the person why, in their language', async () => {
 
     await host.run(host.action('run-all'), 'commandPalette');
 
-    expect(host.notifications).toMatchObject([{ text: 'Er is nog een run bezig. Stop die eerst.', tone: 'error' }]);
+    expect(host.notifications).toMatchObject([{ detail: 'Er is nog een run bezig. Stop die eerst.', tone: 'error' }]);
 });

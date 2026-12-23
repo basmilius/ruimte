@@ -8,10 +8,8 @@
     "description": "Keeps the hours your agents work on each project, per branch and per day, also with no window open.",
     "color": "#0f766e",
     "permissions": {
-        "agents.status": "Hears when an agent starts and stops working, which is what it counts",
-        "chats.read": "Finds the chats that already work when it starts, and leaves out one that only has a command running. It does not read your messages",
+        "agents.status": "Sees which agents work and hears when one starts and stops, which is what it counts",
         "clock": "Counts every half minute, and sends the weekly summary on time",
-        "context.read": "Stops counting a terminal you remove, and finds a view for the weekly summary to open",
         "git.read": "Puts the hours under the branch you are on",
         "worktrees.read": "Puts the hours of an agent in a worktree under the branch of that worktree",
         "projects.read": "Shows the names of your projects beside their hours",

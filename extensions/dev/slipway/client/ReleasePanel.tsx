@@ -1,14 +1,12 @@
 import { host, useLocale, useProject, useStorage } from '@ruimte/extension/client';
 import { Banner, Button, IconButton, ScrollArea, Select, Spinner } from '@ruimte/extension/ui';
 import { useState } from 'react';
-import type { Place, Survey } from '../server';
-import type { Repository } from '../shared/release';
+import type { Survey } from '../server';
 import { useDrafts } from './draft';
 import { DraftView } from './DraftView';
 import { NoticeGlyph, RefreshGlyph } from './icons';
 import { StartView } from './StartView';
 import { useSurvey } from './useSurvey';
-import { whyNot } from './words';
 import './slipway.css';
 
 const OTHER = '\0other';
@@ -21,18 +19,18 @@ export default function ReleasePanel() {
         return <p className="slipway-empty">{t('empty.noFolder')}</p>;
     }
 
-    return <Release key={project.id} place={{ id: project.id, folder: project.folder }} />;
+    return <Release key={project.id} />;
 }
 
-function Release({ place }: { place: Place }) {
+function Release() {
     const { t } = useLocale();
     const [folder, setFolder] = useStorage('repository', '.', 'project');
     const [starts, setStarts] = useState<Record<string, string>>({});
-    const { drafts, handleOf } = useDrafts(place);
+    const { drafts, handleOf } = useDrafts();
     const pins = { ...starts, ...Object.fromEntries(Object.entries(drafts).map(([each, draft]) => [each, draft.since])) };
-    const { survey, busy, refresh } = useSurvey(place, folder, pins);
+    const { surveyed, busy, refresh } = useSurvey(folder, pins);
 
-    if (survey.state === 'loading') {
+    if (surveyed.state === 'loading') {
         return (
             <p className="slipway-empty">
                 <Spinner size={16} /> {t('loading')}
@@ -40,12 +38,10 @@ function Release({ place }: { place: Place }) {
         );
     }
 
-    if (survey.state === 'failed' || !survey.answer.done) {
-        const message = survey.state === 'failed' ? survey.message : survey.answer.done ? '' : whyNot(t, survey.answer);
-
+    if (surveyed.state === 'failed') {
         return (
             <div className="slipway-panel">
-                <Banner icon={NoticeGlyph} tone="error" placement="inline" message={message}>
+                <Banner icon={NoticeGlyph} tone="error" placement="inline" message={surveyed.message}>
                     <Button size="sm" variant="secondary" disabled={busy} onClick={refresh}>
                         {t('retry')}
                     </Button>
@@ -59,7 +55,8 @@ function Release({ place }: { place: Place }) {
         );
     }
 
-    const { repositories, repository } = survey.answer.value;
+    const { survey } = surveyed;
+    const { repositories, repository } = survey;
 
     if (repository === null) {
         return <p className="slipway-empty">{t('empty.noRepository')}</p>;
@@ -86,30 +83,18 @@ function Release({ place }: { place: Place }) {
                     </div>
                     <IconButton icon={RefreshGlyph} label={t('refresh')} size="sm" busy={busy} disabled={busy} onClick={refresh} />
                 </header>
-                <WhereNote repository={repository} />
+                {repository.startsAbove && <p className="slipway-hint">{t('where.above', { path: repository.changelog })}</p>}
                 {handle.draft === null ? (
                     <>
-                        <Since survey={survey.answer.value} onChoose={(since) => setStarts({ ...starts, [repository.folder]: since })} />
-                        <StartView survey={survey.answer.value} onStart={handle.start} />
+                        <Since survey={survey} onChoose={(since) => setStarts({ ...starts, [repository.folder]: since })} />
+                        <StartView survey={survey} onStart={handle.start} />
                     </>
                 ) : (
-                    <DraftView key={handle.draft.id} place={place} repository={repository} survey={survey.answer.value} draft={handle.draft} handle={handle} />
+                    <DraftView key={handle.draft.id} repository={repository} survey={survey} draft={handle.draft} handle={handle} />
                 )}
             </div>
         </ScrollArea>
     );
-}
-
-/** What differs when the repository starts above the project: its commits are of the whole, the changelog is of this folder. */
-function WhereNote({ repository }: { repository: Repository }) {
-    const { t } = useLocale();
-    const path = repository.changelogInRepository;
-
-    if (path === 'CHANGELOG.md') {
-        return null;
-    }
-
-    return <p className="slipway-hint">{path === null ? t('where.unknown', { root: repository.root }) : t('where.above', { root: repository.root, path })}</p>;
 }
 
 function Since({ survey, onChoose }: { survey: Survey; onChoose(since: string): void }) {

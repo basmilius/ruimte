@@ -73,7 +73,6 @@
         "noName": "Your test command has no {name}, so it cannot run a single test. Add it in the settings of this project.",
         "noTestHere": "There is no test at or above the cursor.",
         "noFailure": "That test no longer fails.",
-        "noFolder": "Open a project with a folder to run its tests.",
-        "windows": "Testbench does not run tests on Windows yet."
+        "noFolder": "Open a project with a folder to run its tests."
     }
 }

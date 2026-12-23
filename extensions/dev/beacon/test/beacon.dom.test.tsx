@@ -112,7 +112,7 @@ describe('Beacon', () => {
 
         expect(await host.run(host.action('check-page'), 'nodeHeader', { node: { id: 'browser-1' } })).toEqual({
             ok: false,
-            error: { code: 'failed', message: 'Beacon did not ask for the permission browser.read in its manifest' }
+            error: { code: 'permission-denied', message: 'Beacon did not ask for the permission browser.read in its manifest' }
         });
     });
 

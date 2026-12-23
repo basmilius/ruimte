@@ -57,14 +57,13 @@ describe('Lintel in the window', () => {
         await settled(() => marks().length === 1);
 
         expect(marks()).toEqual([{ line: 1, kind: 'muted' }]);
-        expect(await server.call('marks', '/project/logo.png')).toEqual({ ok: true, value: [] });
-        expect(await server.call('marks', '/elsewhere/app.ts')).toEqual({ ok: true, value: [] });
+        expect(await server.call('marks', 'logo.png')).toEqual({ ok: true, value: [] });
     });
 
     test("checks the file a person works on from the editor's toolbar, its status bar and the menus of the editor and of the file", async () => {
         const server = await createTestServer<LintelServer>({ files: { 'src/app.ts': '// TODO: one\n// FIXME: two\n' } });
         const host = await createTestHost({ project: { id: 'project-1', folder: '/project' }, answers: { server } });
-        const file = { path: '/project/src/app.ts', name: 'app.ts', extension: 'ts' };
+        const file = { path: 'src/app.ts', absolutePath: '/project/src/app.ts', name: 'app.ts', extension: 'ts' };
         const check = host.action('check-file');
 
         server.fire('project.opened', { project: { id: 'project-1', name: 'Project', folder: '/project' } });

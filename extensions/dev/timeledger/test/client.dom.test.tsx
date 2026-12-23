@@ -1,6 +1,6 @@
 import { afterEach, expect, setSystemTime, test } from 'bun:test';
 import { createTestHost, type TestHostOptions } from '@ruimte/extension/testing';
-import { HOUR, pass, report, SHOP, startMachine, type Machine } from './machine';
+import { HOUR, pass, report, SHOP, startMachine, turn, type Machine } from './machine';
 
 afterEach(() => {
     setSystemTime();
@@ -53,7 +53,7 @@ test('a person corrects an entry, and a time that is none is refused', async () 
     host.emit('ledger.changed');
     await panel.until(() => panel.text().includes('1:45') && panel.text().includes('corrected'));
 
-    expect(await machine.call('totals', SHOP.id)).toMatchObject({ value: { all: 105 } });
+    expect(await machine.call('totals')).toMatchObject({ value: { all: 105 } });
 });
 
 test('a week goes to a file and to Output', async () => {
@@ -139,21 +139,14 @@ test('the node shows the running total and follows it', async () => {
 });
 
 test('a person turns the weekly summary on', async () => {
-    const machine = await startMachine();
+    const machine = await workedAnHour();
     const host = await hostOn(machine);
-    const settings = await host.render(await settingsPage(host.definitions));
 
-    await settings.click(settings.container.querySelector('[role="switch"]') ?? 'Send a weekly summary');
+    host.setSetting('weekday', '1');
+    host.setSetting('time', '11:00');
+    host.setSetting('summary', true);
+    await turn();
+    await pass(machine, 2 * HOUR);
 
-    expect(await machine.call('summary')).toEqual({ ok: true, value: { enabled: true, weekday: 5, time: '17:00' } });
+    expect(machine.asked.filter(({ method }) => method === 'notifications.send')).toHaveLength(1);
 });
-
-async function settingsPage(definitions: { kind: string; definition: { component?: () => Promise<{ default: React.ComponentType<never> }> } }[]) {
-    const page = definitions.find(({ kind }) => /settings/i.test(kind))?.definition.component;
-
-    if (page === undefined) {
-        throw new Error(`No settings page among ${definitions.map(({ kind }) => kind).join(', ')}`);
-    }
-
-    return (await page()).default;
-}

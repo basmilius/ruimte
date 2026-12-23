@@ -1,180 +1,138 @@
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
-import { inProject, log, machine, onDispose, unwrap, type NodeRef } from '@ruimte/extension/server';
+import { ExtensionError, inProject, log, machine, onEvent, unwrap, type NodeRef, type ProjectRef } from '@ruimte/extension/server';
 import { COMMAND_KEY, DEFAULT_COMMAND, DEFAULT_NAME_FLAG, NAME_FLAG_KEY } from '../shared/test-command';
 import { benchOf, change, reportProblems } from './benches';
-import { commandFor, quote, scriptFor, type RunPaths } from './command';
-import { parseReport, withoutColors } from './report';
+import { commandFor } from './command';
+import { parseReport } from './report';
 import { failuresOf, mergeResults } from './results';
-import type { PendingRun, ProjectAt, Scope, TestResult } from './types';
+import type { Bench, FinishedRun, PendingRun, ProjectAt, Scope, TestResult } from './types';
 
-const LOOK_EVERY_MS = 400;
 const MAX_TAIL = 3000;
-const INTERRUPT = '\u0003';
 
-const watches = new Map<string, ReturnType<typeof setInterval>>();
-const starting = new Set<string>();
+const starting = new Map<string, Promise<void>>();
 
-function folderOf(project: ProjectAt): string {
+function folderOf(project: ProjectRef): string {
     return join(machine.dataFolder, 'runs', encodeURIComponent(project.id));
 }
 
-function pathsOf(project: ProjectAt, run: string): RunPaths {
-    const folder = join(folderOf(project), run);
-
-    return {
-        script: join(folder, 'run.sh'),
-        report: join(folder, 'report.xml'),
-        output: join(folder, 'output.txt'),
-        exit: join(folder, 'exit')
-    };
+function reportOf(project: ProjectRef, run: PendingRun): string {
+    return join(folderOf(project), `${run.id}.xml`);
 }
 
-function readIfThere(path: string): string {
-    return existsSync(path) ? readFileSync(path, 'utf8') : '';
+function lastOf(run: PendingRun, outcome: FinishedRun['outcome'], exitCode: number | null, tail = ''): FinishedRun {
+    const finishedAt = Date.now();
+
+    return { scope: run.scope, finishedAt, durationMs: finishedAt - run.startedAt, outcome, exitCode, tail };
 }
 
-function unwatch(project: ProjectAt): void {
-    clearInterval(watches.get(project.id));
-    watches.delete(project.id);
-}
-
-async function finish(project: ProjectAt, run: PendingRun, paths: RunPaths): Promise<void> {
-    const exitCode = Number(readFileSync(paths.exit, 'utf8').trim());
-    const reported = parseReport(readIfThere(paths.report), project.folder);
-    const head = await inProject(project).git.log({ limit: 1 });
-    const before = await benchOf(project);
-
-    if (before.running?.id !== run.id) {
-        return;
-    }
-
+async function read(project: ProjectRef, bench: Bench, run: PendingRun, exitCode: number | null): Promise<void> {
+    const path = reportOf(project, run);
+    const reported = existsSync(path) ? parseReport(readFileSync(path, 'utf8'), run.folder) : null;
+    const { git, terminals } = inProject(project);
+    const head = await git.log({ limit: 1 });
     const commit = head.ok ? (head.value[0]?.hash ?? null) : null;
     const isBroken = reported === null || (exitCode !== 0 && failuresOf(reported).length === 0);
     const results: readonly TestResult[] =
-        reported === null || reported.length === 0 ? before.results : mergeResults(before.results, reported, run.scope, commit);
-    const finishedAt = Date.now();
+        reported === null || reported.length === 0 ? bench.results : mergeResults(bench.results, reported, run.scope, commit);
+    const printed = isBroken && bench.terminal !== null ? await terminals.read(bench.terminal) : null;
+    const tail = printed?.ok ? printed.value.trim().slice(-MAX_TAIL) : '';
+    const next = await change(project, { results, running: null, last: lastOf(run, isBroken ? 'broken' : 'done', exitCode, tail) });
 
-    const bench = await change(project, {
-        results,
-        running: null,
-        last: {
-            scope: run.scope,
-            finishedAt,
-            durationMs: finishedAt - run.startedAt,
-            outcome: isBroken ? 'broken' : 'done',
-            exitCode,
-            tail: isBroken ? withoutColors(readIfThere(paths.output)).trim().slice(-MAX_TAIL) : ''
-        }
-    });
-
-    await reportProblems(project, bench, before.results);
+    await reportProblems(project, next, bench.results);
 }
 
-/** Waits for the end of a run, also one that outlived the server part that started it. */
-export function follow(project: ProjectAt, run: PendingRun): void {
-    if (watches.has(project.id)) {
+async function finish(project: ProjectRef, terminal: NodeRef, exitCode: number | null): Promise<void> {
+    // A command can end before the run that opened its terminal is written down.
+    await starting.get(project.id);
+
+    const bench = await benchOf(project);
+
+    if (bench.running === null || bench.terminal?.id !== terminal.id) {
         return;
     }
 
-    const paths = pathsOf(project, run.id);
-
-    const look = () => {
-        if (!existsSync(paths.exit)) {
-            return;
-        }
-
-        unwatch(project);
-        finish(project, run, paths).catch((error: unknown) => log.error('A finished run could not be read', error));
-    };
-
-    watches.set(project.id, setInterval(look, LOOK_EVERY_MS));
+    if (exitCode === null) {
+        // Cut short, by Stop or by the person closing the terminal.
+        await change(project, { running: null, last: lastOf(bench.running, 'stopped', null) });
+    } else {
+        await read(project, bench, bench.running, exitCode);
+    }
 }
 
-async function typeInto(project: ProjectAt, known: NodeRef | null, text: string): Promise<NodeRef> {
+onEvent('terminal.exited', ({ project, terminal, exitCode }) => {
+    finish(project, terminal, exitCode).catch((error: unknown) => log.error('A finished run could not be read', error));
+});
+
+/** Takes up a run that ended while no server part was there to hear it, as far as its report tells. */
+export async function resume(project: ProjectRef, bench: Bench): Promise<void> {
+    if (bench.running !== null && existsSync(reportOf(project, bench.running))) {
+        await read(project, bench, bench.running, 0);
+    }
+}
+
+async function openFor(project: ProjectRef, last: NodeRef | null, command: string): Promise<NodeRef> {
     const { terminals } = inProject(project);
 
-    if (known !== null && (await terminals.write(known, text)).ok) {
-        return known;
+    if (last !== null) {
+        // One the person closed already is as good as closed.
+        await terminals.close(last);
     }
 
-    const opened = unwrap(await terminals.open({ title: 'Testbench' }));
-
-    unwrap(await terminals.write(opened, text));
-
-    return opened;
+    return unwrap(await terminals.open({ title: 'Testbench', command }));
 }
 
 async function begin(project: ProjectAt, scope: Scope): Promise<void> {
     const bench = await benchOf(project);
 
     if (bench.running !== null) {
-        throw new Error('error.running');
+        throw new ExtensionError('conflict', { t: 'error.running' });
     }
 
     const { projectSettings } = inProject(project);
     const template = unwrap(await projectSettings.get<string>(COMMAND_KEY)) ?? DEFAULT_COMMAND;
     const nameFlag = unwrap(await projectSettings.get<string>(NAME_FLAG_KEY)) ?? DEFAULT_NAME_FLAG;
-    const run: PendingRun = { id: crypto.randomUUID(), scope, startedAt: Date.now() };
-    const paths = pathsOf(project, run.id);
-    const command = commandFor(template, nameFlag, scope, paths.report);
+    const run: PendingRun = { id: crypto.randomUUID(), folder: project.folder, scope, startedAt: Date.now() };
+    const command = commandFor(template, nameFlag, scope, reportOf(project, run));
 
     rmSync(folderOf(project), { recursive: true, force: true });
-    mkdirSync(join(folderOf(project), run.id), { recursive: true });
-    writeFileSync(paths.script, scriptFor(project.folder, command, paths));
+    mkdirSync(folderOf(project), { recursive: true });
 
-    const terminal = await typeInto(project, bench.terminal, `sh ${quote(paths.script)}\n`);
-
-    await change(project, { running: run, terminal });
-    follow(project, run);
+    await change(project, { running: run, terminal: await openFor(project, bench.terminal, command) });
 }
 
 export async function start(project: ProjectAt, scope: Scope): Promise<void> {
-    if (machine.platform === 'win32') {
-        throw new Error('error.windows');
-    }
-
     if (starting.has(project.id)) {
-        throw new Error('error.running');
+        throw new ExtensionError('conflict', { t: 'error.running' });
     }
 
-    starting.add(project.id);
+    const beginning = begin(project, scope);
+
+    // Whoever waits for the start only wants it over; why it failed goes to whoever asked for the run.
+    starting.set(
+        project.id,
+        beginning.catch(() => undefined)
+    );
 
     try {
-        await begin(project, scope);
+        await beginning;
     } finally {
         starting.delete(project.id);
     }
 }
 
-/** Presses Ctrl-C in the terminal, so its shell stays for the next run. */
-export async function stop(project: ProjectAt): Promise<void> {
+/** Ends the command, and `terminal.exited` settles the run. */
+export async function stop(project: ProjectRef): Promise<void> {
     const { running, terminal } = await benchOf(project);
 
     if (running === null) {
         return;
     }
 
-    unwatch(project);
+    const stopped = terminal === null ? null : await inProject(project).terminals.stop(terminal);
 
-    if (terminal !== null) {
-        const interrupted = await inProject(project).terminals.write(terminal, INTERRUPT);
-
-        if (!interrupted.ok) {
-            log.info(`The terminal of the run is gone: ${interrupted.error.message}`);
-        }
+    // It ended while no server part was there to hear it, so no event comes.
+    if (!stopped?.ok || !stopped.value) {
+        await change(project, { running: null, last: lastOf(running, 'stopped', null) });
     }
-
-    const finishedAt = Date.now();
-
-    await change(project, {
-        running: null,
-        last: { scope: running.scope, finishedAt, durationMs: finishedAt - running.startedAt, outcome: 'stopped', exitCode: null, tail: '' }
-    });
 }
-
-onDispose(() => {
-    for (const watch of watches.values()) {
-        clearInterval(watch);
-    }
-});

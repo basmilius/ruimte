@@ -1,14 +1,13 @@
 import { files, useLocale } from '@ruimte/extension/client';
 import { Button, IconButton, ListRow } from '@ruimte/extension/ui';
 import { useState, type ReactNode } from 'react';
-import type { ProjectAt, TestResult, TestState } from '../server/types';
+import type { TestResult, TestState } from '../server/types';
 import { ChevronIcon, PlayIcon } from './icons';
 import { askAgent, run, tellFailure } from './runs';
 import { StateIcon } from './StateIcon';
 import { stateOf, type Branch, type FileBranch } from './tree';
 
 export interface BenchState {
-    readonly project: ProjectAt;
     readonly isRunning: boolean;
     isOpen(id: string, initially: boolean): boolean;
     toggle(id: string, open: boolean): void;
@@ -28,8 +27,8 @@ interface RowProps {
     readonly children?: ReactNode;
 }
 
-async function open(path: string): Promise<void> {
-    const opened = await files.open(path);
+async function open(path: string, line: number | null): Promise<void> {
+    const opened = await files.open(path, line === null ? undefined : { line });
 
     if (!opened.ok) {
         tellFailure(opened.error.message);
@@ -62,7 +61,7 @@ function RunButton({ label, isRunning, onRun }: { label: string; isRunning: bool
     );
 }
 
-function Failure({ result, project }: { result: TestResult; project: ProjectAt }) {
+function Failure({ result }: { result: TestResult }) {
     const { t } = useLocale();
     const [isAsking, setIsAsking] = useState(false);
     const line = result.failedAt ?? result.line;
@@ -71,7 +70,7 @@ function Failure({ result, project }: { result: TestResult; project: ProjectAt }
         setIsAsking(true);
 
         try {
-            await askAgent(project, result.id);
+            await askAgent(result.id);
         } finally {
             setIsAsking(false);
         }
@@ -84,7 +83,7 @@ function Failure({ result, project }: { result: TestResult; project: ProjectAt }
                 <Button size="xs" variant="secondary" disabled={isAsking} onClick={() => void ask()}>
                     {t('failure.ask')}
                 </Button>
-                <Button size="xs" variant="ghost" onClick={() => void open(result.file)}>
+                <Button size="xs" variant="ghost" onClick={() => void open(result.file, line)}>
                     {line === null ? t('failure.open') : t('failure.openLine', { line })}
                 </Button>
             </div>
@@ -94,7 +93,6 @@ function Failure({ result, project }: { result: TestResult; project: ProjectAt }
 
 function BranchRows({ branch, depth, bench }: { branch: Branch; depth: number; bench: BenchState }) {
     const { t, format } = useLocale();
-    const { project, isRunning } = bench;
 
     if (branch.kind === 'suite') {
         const isOpen = bench.isOpen(branch.id, true);
@@ -136,11 +134,11 @@ function BranchRows({ branch, depth, bench }: { branch: Branch; depth: number; b
             >
                 <RunButton
                     label={t('action.runNamed', { name: result.name })}
-                    isRunning={isRunning}
-                    onRun={() => void run(project, { kind: 'test', path: result.file, name: result.name })}
+                    isRunning={bench.isRunning}
+                    onRun={() => void run({ kind: 'test', path: result.file, name: result.name })}
                 />
             </Row>
-            {isOpen && <Failure result={result} project={project} />}
+            {isOpen && <Failure result={result} />}
         </li>
     );
 }
@@ -163,11 +161,7 @@ export function FileRows({ file, bench }: { file: FileBranch; bench: BenchState 
                 isOpen={isOpen}
                 onToggle={hasTests ? () => bench.toggle(file.path, !isOpen) : undefined}
             >
-                <RunButton
-                    label={t('action.runNamed', { name })}
-                    isRunning={bench.isRunning}
-                    onRun={() => void run(bench.project, { kind: 'file', path: file.path })}
-                />
+                <RunButton label={t('action.runNamed', { name })} isRunning={bench.isRunning} onRun={() => void run({ kind: 'file', path: file.path })} />
             </Row>
             {isOpen && (
                 <ul>

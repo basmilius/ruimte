@@ -1,7 +1,7 @@
 import { useEditorSelection, useLocale, useStorage, views } from '@ruimte/extension/client';
 import { Banner, Button, IconButton, Pill, ScrollArea, Spinner } from '@ruimte/extension/ui';
 import { useState } from 'react';
-import type { Overview, ProjectAt, Scope } from '../server/types';
+import type { Overview, Scope } from '../server/types';
 import { isTestFile } from '../shared/test-files';
 import { CursorIcon, PlayIcon, StopIcon, TerminalIcon, WarningIcon } from './icons';
 import { Message } from './Message';
@@ -55,7 +55,7 @@ function Summary({ overview }: { overview: Overview }) {
     );
 }
 
-export function Tests({ project, overview }: { project: ProjectAt; overview: Overview }) {
+export function Tests({ overview }: { overview: Overview }) {
     const { t } = useLocale();
     const selection = useEditorSelection();
     const [failingOnly, setFailingOnly] = useStorage('failingOnly', false, 'computer');
@@ -69,12 +69,12 @@ export function Tests({ project, overview }: { project: ProjectAt; overview: Ove
         <>
             <div className="testbench-bar">
                 {running === null ? (
-                    <Button size="sm" variant="primary" disabled={!hasTests} onClick={() => void run(project, { kind: 'all' })}>
+                    <Button size="sm" variant="primary" disabled={!hasTests} onClick={() => void run({ kind: 'all' })}>
                         <PlayIcon />
                         {t('action.runAll')}
                     </Button>
                 ) : (
-                    <Button size="sm" variant="secondary" onClick={() => void stop(project)}>
+                    <Button size="sm" variant="secondary" onClick={() => void stop()}>
                         <StopIcon />
                         {t('run.stop')}
                     </Button>
@@ -83,7 +83,7 @@ export function Tests({ project, overview }: { project: ProjectAt; overview: Ove
                     size="sm"
                     label={t('action.runTest')}
                     disabled={underCursor === null || running !== null}
-                    onClick={() => underCursor !== null && void runAt(project, underCursor.path, underCursor.line)}
+                    onClick={() => underCursor !== null && void runAt(underCursor.path, underCursor.line)}
                 >
                     <CursorIcon />
                 </IconButton>
@@ -119,7 +119,6 @@ export function Tests({ project, overview }: { project: ProjectAt; overview: Ove
                                 key={file.path}
                                 file={file}
                                 bench={{
-                                    project,
                                     isRunning: running !== null,
                                     isOpen: (id, initially) => toggled[id] ?? initially,
                                     toggle: (id, open) => setToggled({ ...toggled, [id]: open })

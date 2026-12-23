@@ -4,7 +4,7 @@
         "permissions": {
             "git.read": "Leest de commits en branches sinds je laatste versie",
             "git.write": "Commit de changelog en maakt de releasebranch als je erom vraagt",
-            "files.read": "Zoekt de repositories in het project en leest de changelog",
+            "files.read": "Leest de changelog voordat het erin schrijft",
             "files.write": "Schrijft de release notes in CHANGELOG.md als je erom vraagt",
             "agents.run": "Laat een van je agents de notes bijschaven als je erom vraagt",
             "artifacts.write": "Publiceert de release notes in Output als je erom vraagt",
@@ -39,8 +39,7 @@
         "reset": "Terug naar de laatste versie"
     },
     "where": {
-        "above": "De repository begint in {{root}}. Slipway leest alle commits daarvan en houdt de changelog bij in {{path}}.",
-        "unknown": "De projectmap ligt volgens zijn naam niet onder {{root}}, dus Slipway kan de changelog hier niet committen."
+        "above": "Het project is één map van deze repository. Slipway leest alle commits van de repository en houdt de changelog bij in {{path}} van het project."
     },
     "group": {
         "breaking": "Breaking changes",
@@ -122,7 +121,7 @@
     },
     "push": {
         "title": "Push het zelf",
-        "body": "Slipway pusht niets. Voer dit uit in {{root}}. Het tagt de commit en pusht die.",
+        "body": "Slipway pusht niets. Voer dit uit in de repository {{name}}. Het tagt de commit en pusht die.",
         "copy": "Kopieer",
         "copied": "Commando's gekopieerd"
     },
@@ -133,14 +132,10 @@
     },
     "follow": { "failed": "De checklist en het diagram lopen achter. {{detail}}" },
     "refused": {
-        "machine": "{{detail}}",
         "detached": "De checkout staat op geen branch. Check eerst de branch uit waarvan je releaset.",
         "branchExists": "Er is al een branch voor deze versie. Hernoem of verwijder die en probeer het opnieuw.",
-        "changelogChanged": "{{detail}} heeft wijzigingen die niet van Slipway zijn. Commit ze of maak ze eerst ongedaan.",
-        "changelogOutside": "De projectmap ligt volgens zijn naam niet onder {{detail}}. Open het project via het echte pad.",
-        "hook": "De commit is geweigerd. De changelog is geschreven en gestaged, maar niet gecommit. {{detail}}",
-        "nothingNew": "{{detail}} bevat deze notes al en is gecommit.",
-        "othersStaged": "Een commit zou deze gestagede bestanden meenemen. Commit ze of haal ze eerst uit de stage: {{detail}}",
-        "tooManyChanges": "Er zijn zoveel bestanden gewijzigd dat Slipway niet kan zien wat er gestaged is. Commit er eerst een paar."
+        "changelogChanged": "{{path}} heeft wijzigingen die niet van Slipway zijn. Commit ze of maak ze eerst ongedaan.",
+        "hook": "De commit is geweigerd. De changelog is geschreven, maar niet gecommit. {{detail}}",
+        "nothingNew": "{{path}} bevat deze notes al en is gecommit."
     }
 }

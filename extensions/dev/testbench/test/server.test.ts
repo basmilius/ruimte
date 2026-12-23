@@ -1,56 +1,51 @@
-import { afterEach, beforeEach, expect, jest, test } from 'bun:test';
-import { readFileSync, writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { expect, test } from 'bun:test';
+import { writeFileSync } from 'node:fs';
 import { createTestServer, refusal, type TestServer, type TestServerOptions } from '@ruimte/extension/testing';
 import type { Api } from '../server';
 import { REPORT } from './report-fixture';
 
-const PROJECT = { id: 'shop', folder: '/work/shop' };
+const PROJECT = { id: 'shop', name: 'Shop', folder: '/work/shop' };
 const CART = "describe('cart', () => {\n    test('adds a line', () => {});\n\n\n    test('rounds \"up\" <half>', () => {});\n});\n";
-const COMMIT = { hash: 'abc', shortHash: 'abc', subject: 'feat: cart', author: 'Someone', at: 1, refs: [] };
-
-beforeEach(() => {
-    jest.useFakeTimers();
-});
-
-afterEach(() => {
-    jest.useRealTimers();
-});
+const COMMIT = { hash: 'abc', shortHash: 'abc', subject: 'feat: cart', body: '', author: 'Someone', at: 1, refs: [] };
 
 function serve(options: TestServerOptions = {}): Promise<TestServer<Api>> {
     return createTestServer<Api>({
-        project: { ...PROJECT, name: 'Shop' },
+        project: PROJECT,
         files: { 'src/cart.test.ts': CART, 'src/cart.ts': '', 'src/mail.test.ts': '' },
         ...options,
         answers: { 'git.log': () => [COMMIT], ...options.answers }
     });
 }
 
-function scriptOf(machine: TestServer<Api>): string {
-    const typed = machine.terminals.at(-1)?.written.findLast((text) => text.startsWith('sh ')) ?? '';
-
-    return typed.slice("sh '".length, -"'\n".length);
+function commandOf(machine: TestServer<Api>): string {
+    return machine.terminals.at(-1)?.command ?? '';
 }
 
-/** Leaves what the script of a run leaves, and lets the server part look. */
-async function end(machine: TestServer<Api>, run: { report?: string; output?: string; exit: number }): Promise<void> {
-    const folder = dirname(scriptOf(machine));
-
-    if (run.report !== undefined) {
-        writeFileSync(join(folder, 'report.xml'), run.report);
-    }
-
-    writeFileSync(join(folder, 'output.txt'), run.output ?? '');
-    writeFileSync(join(folder, 'exit'), `${run.exit}\n`);
-    jest.advanceTimersByTime(1000);
-
+async function settle(): Promise<void> {
     for (let turn = 0; turn < 50; turn++) {
         await Promise.resolve();
     }
 }
 
+/** Leaves the report the command of a run leaves, and ends its terminal. */
+async function end(machine: TestServer<Api>, run: { report?: string; exit: number | null }): Promise<void> {
+    const report = /'([^']+\.xml)'/.exec(commandOf(machine))?.[1];
+    const terminal = machine.terminals.at(-1);
+
+    if (report === undefined || terminal === undefined) {
+        throw new Error('Nothing runs');
+    }
+
+    if (run.report !== undefined) {
+        writeFileSync(report, run.report);
+    }
+
+    machine.fire('terminal.exited', { project: PROJECT, terminal: { id: terminal.id }, exitCode: run.exit });
+    await settle();
+}
+
 async function overview(machine: TestServer<Api>) {
-    const answer = await machine.call('overview', PROJECT);
+    const answer = await machine.call('overview');
 
     if (!answer.ok) {
         throw new Error(answer.error.message);
@@ -62,7 +57,7 @@ async function overview(machine: TestServer<Api>) {
 async function ranAll(options: TestServerOptions = {}): Promise<TestServer<Api>> {
     const machine = await serve(options);
 
-    expect(await machine.call('run', PROJECT, { kind: 'all' })).toEqual({ ok: true, value: null });
+    expect(await machine.call('run', { kind: 'all' })).toMatchObject({ ok: true });
     await end(machine, { report: REPORT, exit: 1 });
 
     return machine;
@@ -79,13 +74,13 @@ test('lists the test files of a project before anything ran', async () => {
     });
 });
 
-test('a run types into a terminal of its own, keeps the results and fills Problems', async () => {
+test('a run is the command of a terminal of its own, keeps the results and fills Problems', async () => {
     const machine = await serve();
 
-    await machine.call('run', PROJECT, { kind: 'all' });
+    await machine.call('run', { kind: 'all' });
 
     expect((await overview(machine)).running?.scope).toEqual({ kind: 'all' });
-    expect(readFileSync(scriptOf(machine), 'utf8')).toContain('bun test --reporter=junit');
+    expect(commandOf(machine)).toStartWith('bun test --reporter=junit');
 
     await end(machine, { report: REPORT, exit: 1 });
 
@@ -106,27 +101,17 @@ test('a run types into a terminal of its own, keeps the results and fills Proble
     expect(machine.emitted.at(-1)).toEqual({ name: 'results.changed', payload: { project: 'shop', failing: 2 } });
 });
 
-test('the next run uses the same terminal, and only one run goes at a time', async () => {
+test('the next run closes the terminal of the last one, and only one run goes at a time', async () => {
     const machine = await ranAll();
+    const first = machine.terminals.at(-1)?.id;
 
-    await machine.call('run', PROJECT, { kind: 'file', path: 'src/cart.test.ts' });
+    await machine.call('run', { kind: 'file', path: 'src/cart.test.ts' });
 
-    expect(machine.terminals).toHaveLength(1);
-    expect(machine.terminals[0]?.written).toHaveLength(2);
-    expect(await machine.call('run', PROJECT, { kind: 'all' })).toMatchObject({ ok: false, error: { message: 'error.running' } });
-});
-
-test('opens another terminal once the first one ended', async () => {
-    const machine = await ranAll();
-    const [first] = machine.terminals;
-
-    if (first !== undefined) {
-        first.stopped = true;
-    }
-
-    await machine.call('run', PROJECT, { kind: 'all' });
-
-    expect(machine.terminals).toHaveLength(2);
+    expect(machine.asked.find((call) => call.method === 'terminals.close')?.args).toEqual([{ id: first }]);
+    expect(await machine.call('run', { kind: 'all' })).toMatchObject({
+        ok: false,
+        error: { code: 'conflict', message: 'A run is still going. Stop it first.' }
+    });
 });
 
 test('runs the test at a line of the editor with the command of the project', async () => {
@@ -134,17 +119,17 @@ test('runs the test at a line of the editor with the command of the project', as
 
     machine.setProjectSetting('command', 'check {files} {name} --out {report}');
     machine.setProjectSetting('nameFlag', '--only');
-    await machine.call('runAt', PROJECT, 'src/cart.test.ts', 3);
+    await machine.call('runAt', 'src/cart.test.ts', 3);
 
-    expect(readFileSync(scriptOf(machine), 'utf8')).toContain("check './src/cart.test.ts' --only 'adds a line' --out");
-    expect(await (await serve()).call('runAt', PROJECT, 'src/mail.test.ts', 1)).toMatchObject({ error: { message: 'error.noTestHere' } });
+    expect(commandOf(machine)).toStartWith("check './src/cart.test.ts' --only 'adds a line' --out");
+    expect(await (await serve()).call('runAt', 'src/mail.test.ts', 1)).toMatchObject({ error: { code: 'not-found' } });
 });
 
 test('a command that breaks off says so and keeps the earlier results', async () => {
-    const machine = await ranAll();
+    const machine = await ranAll({ answers: { 'terminals.read': () => 'check: not found\n' } });
 
-    await machine.call('run', PROJECT, { kind: 'all' });
-    await end(machine, { output: '\u001b[31mcheck: not found\u001b[0m\n', exit: 127 });
+    await machine.call('run', { kind: 'all' });
+    await end(machine, { exit: 127 });
 
     const { last, results } = await overview(machine);
 
@@ -152,15 +137,15 @@ test('a command that breaks off says so and keeps the earlier results', async ()
     expect(results).toHaveLength(5);
 });
 
-test('stop interrupts the command and forgets its end', async () => {
+test('stop ends the command, and nothing it left is read', async () => {
     const machine = await serve();
 
-    await machine.call('run', PROJECT, { kind: 'all' });
-    await machine.call('stop', PROJECT);
+    await machine.call('run', { kind: 'all' });
+    await machine.call('stop');
 
-    expect(machine.terminals[0]?.written.at(-1)).toBe('\u0003');
+    expect(machine.asked.some((call) => call.method === 'terminals.stop')).toBe(true);
 
-    await end(machine, { report: REPORT, exit: 1 });
+    await end(machine, { report: REPORT, exit: null });
 
     expect(await overview(machine)).toMatchObject({ results: [], running: null, last: { outcome: 'stopped' } });
 });
@@ -170,15 +155,23 @@ test('a run without a report in its command starts nothing', async () => {
 
     machine.setProjectSetting('command', 'check');
 
-    expect(await machine.call('run', PROJECT, { kind: 'all' })).toMatchObject({ error: { message: 'error.noReport' } });
+    expect(await machine.call('run', { kind: 'all' })).toMatchObject({ error: { code: 'refused' } });
     expect(machine.terminals).toEqual([]);
+});
+
+test('without a project in front nothing is answered', async () => {
+    const machine = await serve();
+
+    machine.callFrom(null);
+
+    expect(await machine.call('overview')).toMatchObject({ error: { code: 'no-project' } });
 });
 
 test('a new server part brings back the results and their problems', async () => {
     const first = await ranAll();
     const again = await serve({ storage: { ...first.storage } });
 
-    again.fire('project.opened', { project: { ...PROJECT, name: 'Shop' } });
+    again.fire('project.opened', { project: PROJECT });
 
     expect((await overview(again)).results).toHaveLength(5);
     expect(again.problems[0]?.files).toHaveLength(2);
@@ -188,12 +181,12 @@ test('a new server part brings back the results and their problems', async () =>
 test('marks a failing test where it stands now', async () => {
     const machine = await ranAll();
 
-    expect(await machine.call('marks', '/work/shop/src/cart.test.ts')).toEqual({ ok: true, value: [5] });
+    expect(await machine.call('marks', 'src/cart.test.ts')).toEqual({ ok: true, value: [5] });
 
     machine.writeFile('src/cart.test.ts', `\n\n${CART}`);
 
-    expect(await machine.call('marks', '/work/shop/src/cart.test.ts')).toEqual({ ok: true, value: [7] });
-    expect(await machine.call('marks', '/elsewhere/a.test.ts')).toEqual({ ok: true, value: [] });
+    expect(await machine.call('marks', 'src/cart.test.ts')).toEqual({ ok: true, value: [7] });
+    expect(await machine.call('marks', 'src/new.test.ts')).toEqual({ ok: true, value: [] });
 });
 
 test('a brief for an agent holds the output and what changed', async () => {
@@ -201,7 +194,7 @@ test('a brief for an agent holds the output and what changed', async () => {
         answers: {
             'git.status': () => ({
                 repository: true,
-                root: '/work/shop',
+                root: '.',
                 branch: 'main',
                 upstream: null,
                 ahead: 0,
@@ -212,7 +205,7 @@ test('a brief for an agent holds the output and what changed', async () => {
             'git.diff': (path) => ({ path, diff: '-Math.round(total)\n+Math.floor(total)', added: 1, deleted: 1, binary: false, kind: 'update' })
         }
     });
-    const brief = await machine.call('brief', PROJECT, 'src/cart.test.ts > cart > totals > rounds "up" <half>');
+    const brief = await machine.call('brief', 'src/cart.test.ts > cart > totals > rounds "up" <half>');
 
     expect(brief).toMatchObject({ ok: true, value: { title: 'rounds "up" <half>' } });
     expect(brief.ok && brief.value.prompt).toContain('Received: 1');
@@ -227,7 +220,7 @@ test('a brief outside a repository still holds the output', async () => {
             }
         }
     });
-    const brief = await machine.call('brief', PROJECT, 'src/mail.test.ts > sends #2');
+    const brief = await machine.call('brief', 'src/mail.test.ts > sends #2');
 
     expect(brief.ok && brief.value.prompt).toContain('No route');
     expect(brief.ok && brief.value.prompt).toContain('no changes');

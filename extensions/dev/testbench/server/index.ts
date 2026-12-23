@@ -1,9 +1,20 @@
-import { defineAgentTool, defineProblemSource, defineServer, inProject, log, onEvent, unwrap } from '@ruimte/extension/server';
+import {
+    callerProject,
+    defineAgentTool,
+    defineProblemSource,
+    defineServer,
+    ExtensionError,
+    inProject,
+    log,
+    onEvent,
+    unwrap,
+    type ProjectRef
+} from '@ruimte/extension/server';
 import { TEST_FILE_GLOBS } from '../shared/test-files';
-import { announce, benchAround, benchOf, reportProblems } from './benches';
+import { announce, benchOf, reportProblems } from './benches';
 import { briefFor } from './brief';
 import { failuresOf, tellFailures } from './results';
-import { follow, start, stop } from './runner';
+import { resume, start, stop } from './runner';
 import { declarationAt, lineOfTest } from './source';
 import type { Brief, Overview, ProjectAt, Scope } from './types';
 
@@ -24,12 +35,10 @@ defineAgentTool<{ file?: string }>({
     run: async ({ file }, { project }) => tellFailures(await benchOf(project), file)
 });
 
-async function restore(project: ProjectAt): Promise<void> {
-    const bench = await benchOf(project);
+async function restore(project: ProjectRef): Promise<void> {
+    await resume(project, await benchOf(project));
 
-    if (bench.running !== null) {
-        follow(project, bench.running);
-    }
+    const bench = await benchOf(project);
 
     if (failuresOf(bench.results).length > 0) {
         await reportProblems(project, bench, []);
@@ -42,63 +51,70 @@ onEvent('project.opened', ({ project }) => {
     restore(project).catch((error: unknown) => log.error('The last results did not come back', error));
 });
 
+/** The project the window that called has in front. */
+function caller(): ProjectAt {
+    const project = callerProject();
+
+    if (project === null || project.folder === null) {
+        throw new ExtensionError('no-project', { t: 'error.noFolder' });
+    }
+
+    return { id: project.id, folder: project.folder };
+}
+
 const api = defineServer({
-    async overview(project: ProjectAt): Promise<Overview> {
-        const { results, running, last, terminal } = await benchOf(project);
+    async overview(): Promise<Overview> {
+        const project = caller();
+        const bench = await benchOf(project);
         const { paths, truncated } = unwrap(await inProject(project).files.find({ globs: TEST_FILE_GLOBS, limit: MAX_FILES }));
 
-        return { files: paths, truncated, results, running, last, terminal };
+        return { files: paths, truncated, ...bench };
     },
 
-    async run(project: ProjectAt, scope: Scope): Promise<void> {
-        await start(project, scope);
+    async run(scope: Scope): Promise<void> {
+        await start(caller(), scope);
     },
 
-    async runAt(project: ProjectAt, path: string, line: number): Promise<void> {
+    async runAt(path: string, line: number): Promise<void> {
+        const project = caller();
         const declaration = declarationAt(unwrap(await inProject(project).files.readText(path)), line);
 
         if (declaration === null) {
-            throw new Error('error.noTestHere');
+            throw new ExtensionError('not-found', { t: 'error.noTestHere' });
         }
 
         await start(project, { kind: 'test', path, name: declaration.name });
     },
 
-    async stop(project: ProjectAt): Promise<void> {
-        await stop(project);
+    async stop(): Promise<void> {
+        await stop(caller());
     },
 
-    async failing(project: ProjectAt): Promise<number> {
-        return failuresOf((await benchOf(project)).results).length;
+    async failing(): Promise<number> {
+        return failuresOf((await benchOf(caller())).results).length;
     },
 
-    /** The lines of the failing tests in a file, by its path on the machine, which is all an editor tells of it. */
+    /** The lines of the failing tests in a file of the project. */
     async marks(path: string): Promise<number[]> {
-        const around = benchAround(path);
-
-        if (around === null) {
-            return [];
-        }
-
-        const { project, bench } = around;
-        const relative = path.slice(bench.folder.length + 1);
-        const failures = failuresOf(bench.results).filter((result) => result.file === relative);
+        const project = caller();
+        const failures = failuresOf((await benchOf(project)).results).filter((result) => result.file === path);
 
         if (failures.length === 0) {
             return [];
         }
 
-        const text = unwrap(await inProject(project).files.readText(relative));
+        const text = unwrap(await inProject(project).files.readText(path));
         const lines = failures.map((failure) => lineOfTest(text, failure.name, failure.line)).filter((line) => line !== null);
 
         return [...new Set(lines)];
     },
 
-    async brief(project: ProjectAt, id: string): Promise<Brief> {
+    async brief(id: string): Promise<Brief> {
+        const project = caller();
         const failure = failuresOf((await benchOf(project)).results).find((result) => result.id === id);
 
         if (failure === undefined) {
-            throw new Error('error.noFailure');
+            throw new ExtensionError('not-found', { t: 'error.noFailure' });
         }
 
         return briefFor(failure, inProject(project).git);

@@ -1,13 +1,12 @@
 import { agents, canvas, files, getServer, host, useLocale, useViews, views, type Result } from '@ruimte/extension/client';
 import { Banner, Button, Field, FormError, Input, Pill, Spinner, TextArea } from '@ruimte/extension/ui';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import type { Api, Outcome, Place, Survey } from '../server';
+import type { Api, Survey } from '../server';
 import type { Checklist } from '../shared/checklist';
 import { draftNotes, isVersion, pushCommands, readChange, tagFor, type Repository } from '../shared/release';
 import { pictureOf, stepsDone, type Draft, type DraftHandle } from './draft';
 import { NoticeGlyph } from './icons';
 import { notesInAnswer, POLISH_PROMPT } from './polish';
-import { whyNot } from './words';
 
 type Work = 'polish' | 'changelog' | 'branch' | 'report' | 'canvas';
 
@@ -17,19 +16,7 @@ function today(): string {
     return [now.getFullYear(), now.getMonth() + 1, now.getDate()].map((part) => String(part).padStart(2, '0')).join('-');
 }
 
-export function DraftView({
-    place,
-    repository,
-    survey,
-    draft,
-    handle
-}: {
-    place: Place;
-    repository: Repository;
-    survey: Survey;
-    draft: Draft;
-    handle: DraftHandle;
-}) {
+export function DraftView({ repository, survey, draft, handle }: { repository: Repository; survey: Survey; draft: Draft; handle: DraftHandle }) {
     const { t } = useLocale();
     const allViews = useViews();
     const [working, setWorking] = useState<Work | null>(null);
@@ -44,8 +31,8 @@ export function DraftView({
 
     useEffect(() => () => polishing.current?.abort(), []);
 
-    /** Runs one step at a time and answers its value, or null with the reason under the step. */
-    const run = async <Value,>(work: Work, step: () => Promise<Result<Outcome<Value>>>): Promise<Value | null> => {
+    /** Runs one step at a time, and puts the reason under the step when it fails. */
+    const run = async <Value,>(work: Work, step: () => Promise<Result<Value>>): Promise<Result<Value>> => {
         setWorking(work);
         setProblem(null);
 
@@ -54,21 +41,9 @@ export function DraftView({
 
         if (!answer.ok) {
             setProblem({ work, text: answer.error.message });
-
-            return null;
         }
 
-        if (!answer.value.done) {
-            if (answer.value.written !== undefined) {
-                handle.change({ written: answer.value.written });
-            }
-
-            setProblem({ work, text: whyNot(t, answer.value) });
-
-            return null;
-        }
-
-        return answer.value.value;
+        return answer;
     };
 
     const draftAgain = async () => {
@@ -133,11 +108,14 @@ export function DraftView({
             return;
         }
 
-        const { version, notes, written } = draft;
-        const value = await run('changelog', () => server.commitChangelog(place, { folder: repository.folder, version, notes, written, date: today() }));
+        const { version, notes } = draft;
 
-        if (value !== null) {
-            handle.change({ commit: { hash: value.hash, branch: value.branch }, written: null, beforePolish: null }, { follow: true });
+        const made = await run('changelog', () =>
+            server.commitChangelog({ repository: repository.folder, path: repository.changelog, version, notes, date: today() })
+        );
+
+        if (made.ok) {
+            handle.change({ commit: made.value, beforePolish: null }, { follow: true });
         }
     };
 
@@ -148,18 +126,18 @@ export function DraftView({
             return;
         }
 
-        const value = await run('branch', () => server.makeBranch(place, { folder: repository.folder, name: releaseBranch, from }));
+        const made = await run('branch', () => server.makeBranch({ repository: repository.folder, name: releaseBranch, from }));
 
-        if (value !== null) {
+        if (made.ok) {
             handle.change({ branch: releaseBranch }, { follow: true });
         }
     };
 
     const publish = async () => {
-        const value = await run('report', () => server.publish(place, { id: draft.id, version: draft.version, notes: draft.notes }));
+        const published = await run('report', () => server.publish({ id: draft.id, version: draft.version, notes: draft.notes }));
 
-        if (value !== null) {
-            handle.change({ report: value.number }, { follow: true });
+        if (published.ok) {
+            handle.change({ report: published.value.number }, { follow: true });
         }
     };
 
@@ -184,7 +162,7 @@ export function DraftView({
         const next = { ...draft, diagram: created.value.id };
 
         const drawn = await run('canvas', () =>
-            server.follow(place, {
+            server.follow({
                 id: next.id,
                 version: next.version,
                 done: stepsDone(next),
@@ -192,27 +170,26 @@ export function DraftView({
             })
         );
 
-        if (drawn?.diagram === true) {
+        if (!drawn.ok) {
+            return;
+        }
+
+        if (drawn.value.diagram) {
             handle.change({ diagram: created.value.id });
-        } else if (drawn !== null) {
+        } else {
             setProblem({ work: 'canvas', text: t('diagram.gone') });
         }
     };
 
     const showChecklist = async () => {
-        setWorking('canvas');
-        setProblem(null);
-        const there = await server.checklist(place, draft.id);
-        setWorking(null);
+        const there = await run('canvas', () => server.checklist(draft.id));
 
-        if (!there.ok || !there.value.done) {
-            setProblem({ work: 'canvas', text: there.ok ? (there.value.done ? '' : whyNot(t, there.value)) : there.error.message });
-
+        if (!there.ok) {
             return;
         }
 
-        if (there.value.value !== null) {
-            canvas.reveal(there.value.value);
+        if (there.value !== null) {
+            canvas.reveal(there.value);
 
             return;
         }
@@ -376,14 +353,14 @@ function StepRow({
     );
 }
 
-function PushGuide({ repository, draft, commit }: { repository: Repository; draft: Draft; commit: { hash: string; branch: string } }) {
+function PushGuide({ repository, draft, commit }: { repository: Repository; draft: Draft; commit: NonNullable<Draft['commit']> }) {
     const { t } = useLocale();
 
     const commands = pushCommands({
         hash: commit.hash,
         branch: commit.branch,
         releaseBranch: draft.branch,
-        upstream: repository.upstream,
+        upstream: commit.upstream,
         tag: tagFor(draft.since, draft.version)
     });
 
@@ -395,7 +372,7 @@ function PushGuide({ repository, draft, commit }: { repository: Repository; draf
     return (
         <section aria-label={t('push.title')}>
             <strong>{t('push.title')}</strong>
-            <p className="slipway-hint">{t('push.body', { root: repository.root })}</p>
+            <p className="slipway-hint">{t('push.body', { name: repository.name })}</p>
             <pre className="slipway-code">{commands}</pre>
             <Button size="sm" variant="secondary" onClick={() => void copy()}>
                 {t('push.copy')}

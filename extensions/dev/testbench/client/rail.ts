@@ -1,6 +1,6 @@
-import { definePanel, getServer, onEvent, onServerEvent } from '@ruimte/extension/client';
+import { currentProject, definePanel, getServer, onEvent, onServerEvent } from '@ruimte/extension/client';
 import type { Api } from '../server';
-import type { Events, ProjectAt } from '../server/types';
+import type { Events } from '../server/types';
 
 export const panel = definePanel({
     id: 'tests',
@@ -10,40 +10,23 @@ export const panel = definePanel({
     component: () => import('./Panel')
 });
 
-let front: string | null = null;
-
 function showFailing(failing: number): void {
     panel.setBadge(failing === 0 ? null : String(failing));
 }
 
-/** The badge counts for the project in front, which only a hook and an event tell. */
-export async function follow(project: ProjectAt): Promise<void> {
-    if (front === project.id) {
-        return;
-    }
+// The badge counts for the project in front, of which the one already open comes first.
+onEvent('project.opened', async ({ project }) => {
+    const failing = await getServer<Api>().failing();
 
-    front = project.id;
-
-    const failing = await getServer<Api>().failing(project);
-
-    if (front === project.id) {
+    if (currentProject()?.id === project.id) {
         showFailing(failing.ok ? failing.value : 0);
     }
-}
-
-onEvent('project.opened', ({ project }) => {
-    if (project.folder === null) {
-        front = null;
-        showFailing(0);
-
-        return;
-    }
-
-    void follow({ id: project.id, folder: project.folder });
 });
 
+onEvent('project.closed', () => showFailing(0));
+
 onServerEvent<Events['results.changed']>('results.changed', ({ project, failing }) => {
-    if (project === front) {
+    if (currentProject()?.id === project) {
         showFailing(failing);
     }
 });

@@ -1,4 +1,15 @@
-import { defineAction, defineCommand, defineEditorDecoration, defineFileIcon, defineLanguage, files, getServer, host, onEvent } from '@ruimte/extension/client';
+import {
+    defineAction,
+    defineCommand,
+    defineEditorDecoration,
+    defineFileIcon,
+    defineLanguage,
+    files,
+    getServer,
+    host,
+    onEvent,
+    unwrap
+} from '@ruimte/extension/client';
 import type { LintelServer } from '../server/index';
 
 // The file a project turns Lintel's rules on and off in. `server/` names the same id for the server it adds.
@@ -18,6 +29,11 @@ const KINDS = { error: 'error', warning: 'warning', information: 'info', hint: '
 const marks = defineEditorDecoration({
     id: 'problems',
     provide: async (file) => {
+        // Outside the project no rule of it holds.
+        if (file.path === null) {
+            return [];
+        }
+
         const found = await getServer<LintelServer>().marks(file.path);
 
         return found.ok ? found.value.map(({ line, severity }) => ({ line, kind: KINDS[severity] })) : [];
@@ -50,7 +66,7 @@ async function follow(): Promise<void> {
     unfollow = watching.value;
 }
 
-void follow();
+// The project already open comes first.
 onEvent('project.opened', () => void follow());
 
 // Where a person works on a file: its toolbar, its status bar and the menus of the editor and of the file's row.
@@ -60,14 +76,10 @@ defineAction({
     icon: 'list-checks',
     slots: { editorToolbar: true, editorMenu: true, fileMenu: true, editorStatusBar: ({ file }) => ({ title: `Lintel: ${file.extension || 'file'}` }) },
     run: async ({ file }) => {
-        const found = await getServer<LintelServer>().marks(file.path);
-
-        if (!found.ok) {
-            throw new Error(found.error.message);
-        }
+        const found = file.path === null ? [] : unwrap(await getServer<LintelServer>().marks(file.path));
 
         marks.refresh();
-        host.notify(found.value.length === 0 ? `Lintel found nothing in ${file.name}` : `Lintel found ${found.value.length} in ${file.name}`);
+        host.notify(found.length === 0 ? `Lintel found nothing in ${file.name}` : `Lintel found ${found.length} in ${file.name}`);
     }
 });
 

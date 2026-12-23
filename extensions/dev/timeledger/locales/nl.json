@@ -2,10 +2,8 @@
     "manifest": {
         "description": "Houdt bij hoeveel uur je agents aan elk project werken, per branch en per dag, ook zonder open venster.",
         "permissions": {
-            "agents.status": "Hoort wanneer een agent begint en stopt met werken, want dat telt Timeledger",
-            "chats.read": "Zoekt bij het starten de chats die al werken, en slaat een chat over waarin alleen nog een commando loopt. Je berichten leest Timeledger niet",
+            "agents.status": "Ziet welke agents werken en hoort wanneer er een begint of stopt, want dat telt Timeledger",
             "clock": "Telt elke halve minuut en stuurt de weeksamenvatting op tijd",
-            "context.read": "Stopt met tellen voor een terminal die je weghaalt, en zoekt een view die de weeksamenvatting opent",
             "git.read": "Zet de uren bij de branch waarop je werkt",
             "worktrees.read": "Zet de uren van een agent in een worktree bij de branch van die worktree",
             "projects.read": "Toont de namen van je projecten bij hun uren",
@@ -71,10 +69,18 @@
         "title": "Weeksamenvatting",
         "enabled": "Stuur een weeksamenvatting",
         "enabledHint": "Een melding met de uren van de laatste zeven dagen, per project.",
-        "when": "Dag en tijd",
-        "whenHint": "Op de klok van de machine die telt.",
         "day": "Dag",
-        "time": "Tijd"
+        "time": "Tijd",
+        "timeHint": "Op de klok van de machine die telt."
+    },
+    "weekday": {
+        "1": "Maandag",
+        "2": "Dinsdag",
+        "3": "Woensdag",
+        "4": "Donderdag",
+        "5": "Vrijdag",
+        "6": "Zaterdag",
+        "7": "Zondag"
     },
     "summary": {
         "title": "{{total}} uur in de laatste zeven dagen"

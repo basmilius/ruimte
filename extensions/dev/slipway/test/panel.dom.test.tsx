@@ -1,8 +1,8 @@
 import { describe, expect, test } from 'bun:test';
 import type { Json } from '@ruimte/extension/client';
-import { createTestHost, createTestServer, type TestHostAnswers, type TestScreen } from '@ruimte/extension/testing';
+import { createTestHost, createTestServer, refusal, type TestHostAnswers, type TestScreen } from '@ruimte/extension/testing';
 import type server from '../server';
-import { changed, gitAnswers, HISTORY, repositoryAt, type FakeRepository } from './fake-git';
+import { fakeRepository, gitAnswers, HISTORY, type FakeRepository } from './fake-git';
 
 const project = { id: 'shop', name: 'Shop', folder: '/work/shop' };
 
@@ -24,7 +24,7 @@ const published = {
 };
 
 function shop(options: Partial<FakeRepository> = {}): FakeRepository {
-    return repositoryAt(project.folder, { commits: HISTORY, ...options });
+    return fakeRepository({ commits: HISTORY, ...options });
 }
 
 function field(panel: TestScreen, tag: 'input' | 'textarea'): HTMLInputElement {
@@ -82,9 +82,9 @@ describe('the panel', () => {
                     commitChangelog: async () => {
                         await gate.promise;
 
-                        return { done: true, value: { hash: 'abc1234', branch: 'main', path: 'CHANGELOG.md' } };
+                        return { hash: 'abc1234', branch: 'main', upstream: null };
                     },
-                    follow: () => ({ done: true, value: { diagram: false } })
+                    follow: () => ({ diagram: false })
                 }
             }
         });
@@ -111,11 +111,11 @@ describe('the panel', () => {
     });
 
     test('says under the step why a commit did not happen', async () => {
-        const { panel } = await open(shop({ files: [changed('src/a.ts')] }));
-        await panel.until(() => panel.find('Draft notes'));
-        await panel.click('Draft notes');
+        const { panel } = await open(shop({ hook: 'Lint failed' }), {}, 'nl');
+        await panel.until(() => panel.find('Maak een opzet'));
+        await panel.click('Maak een opzet');
         await panel.click('Commit');
-        await panel.until(() => panel.text().includes('Commit or unstage them first: src/a.ts'));
+        await panel.until(() => panel.text().includes('De changelog is geschreven, maar niet gecommit. Lint failed'));
     });
 
     test('puts what the agent wrote in the notes, and takes it back', async () => {
@@ -171,30 +171,26 @@ describe('the panel', () => {
     });
 
     test('shows what failed, and reads again', async () => {
-        const repository = shop();
-        const answers = gitAnswers({ '.': repository });
-        const machine = await createTestServer<typeof server>({ project, answers });
-        const survey = { fails: true };
-        const host = await createTestHost({
+        const answers = gitAnswers({ '.': shop() });
+        const log = { fails: true };
+        const machine = await createTestServer<typeof server>({
             project,
             answers: {
-                server: {
-                    survey: async (...args: Parameters<typeof server.survey>) => {
-                        if (survey.fails) {
-                            throw new Error('Git is locked');
-                        }
-
-                        const answer = await machine.call('survey', ...args);
-
-                        return answer.ok ? answer.value : null;
+                ...answers,
+                'git.log': (options) => {
+                    if (log.fails) {
+                        throw refusal('failed', 'Git is locked');
                     }
+
+                    return HISTORY.slice(0, options?.limit);
                 }
             }
         });
+        const host = await createTestHost({ project, answers: { server: machine } });
         const panel = await host.render(host.panel('release'));
         await panel.until(() => panel.text().includes('Git is locked'));
 
-        survey.fails = false;
+        log.fails = false;
         await panel.click('Try again');
         await panel.until(() => panel.find('Draft notes'));
     });
@@ -248,9 +244,9 @@ describe('what follows the release', () => {
         });
         const picture = { title: 'Release 1.3.0', nodes: [{ id: 'notes', label: 'Notes' }], edges: [] };
 
-        expect(await machine.call('follow', project, { id: 'r1', version: '1.3.0', done: ['notes'], diagram: { view: 'flow', picture } })).toEqual({
+        expect(await machine.call('follow', { id: 'r1', version: '1.3.0', done: ['notes'], diagram: { view: 'flow', picture } })).toEqual({
             ok: true,
-            value: { done: true, value: { diagram: true } }
+            value: { diagram: true }
         });
         expect(machine.nodes.map((node) => node.data)).toEqual([{ release: 'r1', version: '1.3.0', done: ['push', 'notes'], extra: [] }, checklist('r2')]);
         expect(machine.asked.find((call) => call.method === 'diagrams.write')?.result.ok).toBe(true);

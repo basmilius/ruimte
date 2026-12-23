@@ -1,6 +1,6 @@
 import { inProject, log, serverEvents, storage, type ProjectRef } from '@ruimte/extension/server';
 import { failuresOf, problemsOf } from './results';
-import type { Bench, Events, ProjectAt } from './types';
+import type { Bench, Events } from './types';
 
 const PROBLEM_SOURCE = 'tests';
 const events = serverEvents<Events>();
@@ -8,15 +8,12 @@ const loading = new Map<string, Promise<Bench>>();
 const benches = new Map<string, Bench>();
 
 function keyOf(project: ProjectRef): string {
-    return `project:${project.id}`;
+    return `bench.${project.id}`;
 }
 
-async function load(project: ProjectAt): Promise<Bench> {
+async function load(project: ProjectRef): Promise<Bench> {
     const kept = await storage.machine.get<Bench>(keyOf(project));
-    const bench = {
-        ...((kept.ok ? kept.value : undefined) ?? { results: [], running: null, last: null, terminal: null }),
-        folder: project.folder
-    };
+    const bench = (kept.ok ? kept.value : undefined) ?? { results: [], running: null, last: null, terminal: null };
 
     benches.set(project.id, bench);
 
@@ -24,7 +21,7 @@ async function load(project: ProjectAt): Promise<Bench> {
 }
 
 /** What is known of a project, read from storage the first time. */
-export async function benchOf(project: ProjectAt): Promise<Bench> {
+export async function benchOf(project: ProjectRef): Promise<Bench> {
     const loaded = loading.get(project.id) ?? load(project);
 
     loading.set(project.id, loaded);
@@ -34,20 +31,11 @@ export async function benchOf(project: ProjectAt): Promise<Bench> {
     return benches.get(project.id) ?? first;
 }
 
-/** The bench a file on the machine belongs to: that of the deepest project folder around it. */
-export function benchAround(path: string): { project: ProjectAt; bench: Bench } | null {
-    const [deepest] = [...benches]
-        .filter(([, bench]) => path.startsWith(`${bench.folder}/`))
-        .toSorted(([, left], [, right]) => right.folder.length - left.folder.length);
-
-    return deepest === undefined ? null : { project: { id: deepest[0], folder: deepest[1].folder }, bench: deepest[1] };
-}
-
 export function announce(project: ProjectRef, bench: Bench): void {
     events.emit('results.changed', { project: project.id, failing: failuresOf(bench.results).length });
 }
 
-export async function change(project: ProjectAt, patch: Partial<Omit<Bench, 'folder'>>): Promise<Bench> {
+export async function change(project: ProjectRef, patch: Partial<Bench>): Promise<Bench> {
     const next = { ...(await benchOf(project)), ...patch };
 
     benches.set(project.id, next);

@@ -28,14 +28,6 @@ export interface LedgerTotals {
     running: boolean;
 }
 
-export interface SummarySettings {
-    enabled: boolean;
-    /** 1 for Monday to 7 for Sunday. */
-    weekday: number;
-    /** `HH:MM` on the clock of the machine. */
-    time: string;
-}
-
 export interface LedgerEvents {
     'ledger.changed': undefined;
 }

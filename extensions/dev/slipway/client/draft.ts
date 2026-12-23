@@ -1,9 +1,9 @@
 import { getServer, host, useLocale, useStorage, useViews } from '@ruimte/extension/client';
-import { useEffect, useRef } from 'react';
-import type { Api, Place } from '../server';
+import type { Api } from '../server';
 import { STEPS, type Step } from '../shared/checklist';
 import { drawRelease, type Picture } from '../shared/diagram';
-import type { Say } from './words';
+
+type Say = (key: string, values?: Record<string, string | number>) => string;
 
 export interface Draft {
     id: string;
@@ -19,10 +19,7 @@ export interface Draft {
     /** The notes as the person had them, until they keep what the agent wrote. */
     beforePolish: string | null;
 
-    /** The version of the changelog file a commit that failed left behind. */
-    written: string | null;
-
-    commit: { hash: string; branch: string } | null;
+    commit: { hash: string; branch: string; upstream: string | null } | null;
     branch: string | null;
     report: number | null;
     diagram: string | null;
@@ -60,7 +57,7 @@ export function pictureOf(draft: Draft, t: Say): Picture {
 export interface DraftHandle {
     draft: Draft | null;
 
-    /** Changes what is there now, also after an `await`, and brings the checklist and the diagram along when `follow` says so. */
+    /** Changes what is kept by then, also after an `await`, and brings the checklist and the diagram along when `follow` says so. */
     change(patch: Partial<Draft>, options?: { follow?: boolean }): void;
 
     start(draft: Draft): void;
@@ -68,59 +65,46 @@ export interface DraftHandle {
 }
 
 /** The drafts of the project, one per repository, kept on the machine. */
-export function useDrafts(place: Place): { drafts: Record<string, Draft>; handleOf(folder: string): DraftHandle } {
+export function useDrafts(): { drafts: Record<string, Draft>; handleOf(folder: string): DraftHandle } {
     const [drafts, setDrafts] = useStorage<Record<string, Draft>>('drafts', NO_DRAFTS, 'project');
     const { t } = useLocale();
     const views = useViews();
-    const latest = useRef(drafts);
-
-    useEffect(() => {
-        latest.current = drafts;
-    }, [drafts]);
-
-    const save = (next: Record<string, Draft>) => {
-        // The setter takes a value and no function, so a step that waited needs the drafts as they are by then.
-        latest.current = next;
-        setDrafts(next);
-    };
 
     const follow = async (draft: Draft) => {
         const isThere = draft.diagram !== null && views.some((view) => view.id === draft.diagram);
 
-        const answer = await getServer<Api>().follow(place, {
+        const answer = await getServer<Api>().follow({
             id: draft.id,
             version: draft.version,
             done: stepsDone(draft),
             diagram: draft.diagram === null || !isThere ? null : { view: draft.diagram, picture: pictureOf(draft, t) }
         });
 
-        if (!answer.ok || !answer.value.done) {
-            host.notify(
-                { t: 'follow.failed', values: { detail: answer.ok ? (answer.value.done ? '' : answer.value.detail) : answer.error.message } },
-                { tone: 'error' }
-            );
+        if (!answer.ok) {
+            host.notify({ t: 'follow.failed', values: { detail: answer.error.message } }, { tone: 'error' });
         }
     };
 
-    const handleOf = (folder: string): DraftHandle => ({
-        draft: drafts[folder] ?? null,
-        change: (patch, options = {}) => {
-            const current = latest.current[folder];
+    const handleOf = (folder: string): DraftHandle => {
+        const draft = drafts[folder] ?? null;
 
-            if (current === undefined) {
-                return;
-            }
+        return {
+            draft,
+            change: (patch, options = {}) => {
+                setDrafts((kept) => {
+                    const current = kept[folder];
 
-            const next = { ...current, ...patch };
-            save({ ...latest.current, [folder]: next });
+                    return current === undefined ? kept : { ...kept, [folder]: { ...current, ...patch } };
+                });
 
-            if (options.follow === true) {
-                void follow(next);
-            }
-        },
-        start: (draft) => save({ ...latest.current, [folder]: draft }),
-        discard: () => save(Object.fromEntries(Object.entries(latest.current).filter(([each]) => each !== folder)))
-    });
+                if (options.follow === true && draft !== null) {
+                    void follow({ ...draft, ...patch });
+                }
+            },
+            start: (started) => setDrafts((kept) => ({ ...kept, [folder]: started })),
+            discard: () => setDrafts((kept) => Object.fromEntries(Object.entries(kept).filter(([each]) => each !== folder)))
+        };
+    };
 
     return { drafts, handleOf };
 }

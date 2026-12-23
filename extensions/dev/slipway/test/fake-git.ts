@@ -1,8 +1,17 @@
 import type { GitCommit, GitFileStatus, GitStatus } from '@ruimte/extension/client';
 import { refusal, type TestProjectAnswers } from '@ruimte/extension/testing';
 
+/** A name that starts as a version is a tag, any other a branch. */
 export function commitOf(hash: string, subject: string, refs: string[] = []): GitCommit {
-    return { hash: hash.padEnd(40, '0'), shortHash: hash, subject, author: 'Robin', at: 0, refs };
+    return {
+        hash: hash.padEnd(40, '0'),
+        shortHash: hash,
+        subject,
+        body: '',
+        author: 'Robin',
+        at: 0,
+        refs: refs.map((name) => ({ name, kind: /^v\d/.test(name) ? 'tag' : 'local' }))
+    };
 }
 
 export function changed(path: string, state: GitFileStatus['state'] = 'staged'): GitFileStatus {
@@ -10,7 +19,9 @@ export function changed(path: string, state: GitFileStatus['state'] = 'staged'):
 }
 
 export interface FakeRepository {
-    root: string;
+    /** Where it starts, when that is not the folder that names it. */
+    root: string | null;
+
     branch: string | null;
     commits: GitCommit[];
     branches: string[];
@@ -22,11 +33,11 @@ export interface FakeRepository {
     messages: string[];
 }
 
-export function repositoryAt(root: string, options: Partial<FakeRepository> = {}): FakeRepository {
-    return { root, branch: 'main', commits: [], branches: ['main'], files: [], hook: null, messages: [], ...options };
+export function fakeRepository(options: Partial<FakeRepository> = {}): FakeRepository {
+    return { root: null, branch: 'main', commits: [], branches: ['main'], files: [], hook: null, messages: [], ...options };
 }
 
-/** Git as Slipway sees it: the repository each folder of the project is in. A folder that is not named is in none. */
+/** Git as Slipway sees it: the repositories of the project by the folder that names them. */
 export function gitAnswers(folders: Record<string, FakeRepository>): TestProjectAnswers {
     const at = (options?: { repository?: string }): FakeRepository => {
         const repository = folders[options?.repository ?? '.'];
@@ -39,26 +50,32 @@ export function gitAnswers(folders: Record<string, FakeRepository>): TestProject
     };
 
     return {
+        'git.repositories': () =>
+            Object.entries(folders).map(([folder, { root, branch }]) => ({ folder, name: folder === '.' ? 'shop' : folder, root: root ?? folder, branch })),
         'git.status': (options): GitStatus => {
-            const repository = folders[options?.repository ?? '.'];
+            const { root, branch, files } = at(options);
 
             return {
-                repository: repository !== undefined,
-                root: repository?.root ?? null,
-                branch: repository?.branch ?? null,
-                upstream: repository === undefined ? null : `origin/${repository.branch}`,
+                repository: true,
+                root: root ?? options?.repository ?? '.',
+                branch,
+                upstream: `origin/${branch}`,
                 ahead: 0,
                 behind: 0,
-                files: repository?.files ?? [],
+                files,
                 truncated: false
             };
         },
         'git.log': (options) => at(options).commits,
+        'git.tags': (options) =>
+            at(options).commits.flatMap(({ hash, refs }) =>
+                refs.filter((ref) => ref.kind === 'tag').map(({ name }) => ({ name, commit: hash, message: null, at: 0 }))
+            ),
         'git.refs': (options) =>
             at(options).branches.map((name) => ({ name, kind: 'local', current: false, default: name === 'main', commit: null, at: 0, inWorktree: false })),
         'git.compare': (from, to, options) => {
             const { commits } = at(options);
-            const start = commits.findIndex((commit) => commit.refs.includes(from));
+            const start = commits.findIndex((commit) => commit.refs.some((ref) => ref.name === from));
 
             if (start === -1) {
                 throw refusal('not-found', `Git knows no ${from}`);
@@ -74,10 +91,6 @@ export function gitAnswers(folders: Record<string, FakeRepository>): TestProject
                 onlyInTo: { commits: commits.slice(0, start), truncated: false }
             };
         },
-        'git.stage': (paths, options) => {
-            const repository = at(options);
-            repository.files = [...repository.files.filter((file) => !paths.includes(file.path)), ...paths.map((path) => changed(path))];
-        },
         'git.commit': (message, options) => {
             const repository = at(options);
 
@@ -86,7 +99,7 @@ export function gitAnswers(folders: Record<string, FakeRepository>): TestProject
             }
 
             const commit = commitOf('ccccccc', message);
-            repository.files = repository.files.filter((file) => file.state !== 'staged');
+            repository.files = repository.files.filter((file) => !(options?.paths ?? []).includes(file.path));
             repository.commits = [commit, ...repository.commits];
             repository.messages.push(message);
 

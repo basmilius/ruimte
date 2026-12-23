@@ -1,17 +1,25 @@
-import { defineAgentTool, defineNodeContext, defineServer, inProject, log, onEvent, schedule, serverEvents, storage, unwrap } from '@ruimte/extension/server';
-import type { LedgerEvents, LedgerRow, LedgerTotals, LedgerWeek, SummarySettings } from '../shared/api';
+import {
+    callerProject,
+    defineAgentTool,
+    defineNodeContext,
+    defineServer,
+    inProject,
+    log,
+    onEvent,
+    schedule,
+    serverEvents,
+    storage,
+    unwrap,
+    type AgentActivity
+} from '@ruimte/extension/server';
+import type { LedgerEvents, LedgerRow, LedgerTotals, LedgerWeek } from '../shared/api';
 import { addDays, dayOf, isDay, mondayOf } from '../shared/days';
 import { clockOf, DAY_MINUTES } from '../shared/hours';
 import { ProjectBranches } from './branches';
 import { keyOf, Ledger, minutesOf, type Entry } from './ledger';
 import { LedgerStore } from './store';
-import { DEFAULT_SUMMARY, isSummarySettings, lastDue, LATEST, summaryFrom } from './summary';
+import { lastDue, LATEST, readSummary, summaryFrom, watchSummary } from './summary';
 import { agentId, Tracker } from './tracker';
-
-interface StoredSummary extends SummarySettings {
-    /** The due moment that is done with: sent, empty or too late. */
-    done: number;
-}
 
 const events = serverEvents<LedgerEvents>();
 const branches = new ProjectBranches();
@@ -42,52 +50,23 @@ function stopAgent(project: string, node: string): void {
     events.emit('ledger.changed');
 }
 
-function forgetAgent(project: string, node: string): void {
-    latest.delete(agentId(project, node));
-    terminals.delete(agentId(project, node));
-    tracker.stop(project, node, Date.now());
+/** Nobody works while only a command an agent left behind runs, such as a dev server. */
+function isAtWork(activity: AgentActivity): boolean {
+    return activity === 'turn' || activity === 'delegating';
 }
 
-/** An agent at work before this process started told its status to nobody. A chat can still be asked, a terminal cannot. */
-async function findWorkingChats(project: string): Promise<void> {
+/** An agent at work before this process started told its status to nobody. */
+async function findWorkingAgents(project: string): Promise<void> {
     const before = new Map(latest);
-    const chats = await inProject({ id: project }).chats.list();
+    const working = unwrap(await inProject({ id: project }).agents.list()).filter((agent) => isAtWork(agent.activity));
 
-    if (!chats.ok) {
-        log.error(`Could not look for working chats: ${chats.error.message}`);
+    for (const { id: node } of working) {
+        const id = agentId(project, node);
 
-        return;
-    }
-
-    for (const chat of chats.value) {
-        const id = agentId(project, chat.id);
-
-        if (chat.status === 'running' && latest.get(id) === before.get(id)) {
-            await startAgent(project, chat.id);
+        if (latest.get(id) === before.get(id)) {
+            await startAgent(project, node);
         }
     }
-}
-
-/** The working agents that turned out to be no chat, which need no second question. */
-const terminals = new Set<string>();
-
-/** A chat says `running` as well while only a command it left behind runs, such as a dev server, and nobody works then. */
-async function lookAtChats(): Promise<void> {
-    await Promise.all(
-        tracker.agents.map(async ({ project, node }) => {
-            if (terminals.has(agentId(project, node))) {
-                return;
-            }
-
-            const state = await inProject({ id: project }).chats.inspect({ id: node });
-
-            if (state.ok) {
-                tracker.report(project, node, state.value.working || state.value.subagents > 0, Date.now());
-            } else if (state.error.code === 'not-found') {
-                terminals.add(agentId(project, node));
-            }
-        })
-    );
 }
 
 const names = new Map<string, string>();
@@ -136,27 +115,31 @@ function sumOf(entries: readonly Entry[]): number {
     return entries.reduce((sum, entry) => sum + minutesOf(entry), 0);
 }
 
-async function readSummary(): Promise<StoredSummary> {
-    return unwrap(await storage.machine.get<StoredSummary>('summary')) ?? { ...DEFAULT_SUMMARY, done: 0 };
-}
+/** Keeps the due moment that is done with: sent, empty or too late. */
+const DONE = 'summaryDone';
 
 const RETRY_AFTER = 10 * 60_000;
 
 let lastTry = 0;
 
+/** The moment that already went by this week is not one the person asked for. */
+async function startSummary(): Promise<void> {
+    unwrap(await storage.machine.set(DONE, lastDue(await readSummary(), Date.now())));
+}
+
 async function sendSummary(now: number): Promise<void> {
     const summary = await readSummary();
     const due = lastDue(summary, now);
+    const done = unwrap(await storage.machine.get<number>(DONE)) ?? 0;
 
-    if (!summary.enabled || due <= summary.done || now - lastTry < RETRY_AFTER) {
+    if (!summary.enabled || due <= done || now - lastTry < RETRY_AFTER) {
         return;
     }
 
     lastTry = now;
 
     if (now - due > LATEST || (await announce(summaryFrom(due)))) {
-        // Read again, since the person may have changed the settings while it went out.
-        unwrap(await storage.machine.set('summary', { ...(await readSummary()), done: due }));
+        unwrap(await storage.machine.set(DONE, due));
     }
 }
 
@@ -177,17 +160,13 @@ async function announce(from: string): Promise<boolean> {
 
     const body = projects.map(([id, minutes]) => `${names.get(id) ?? id} ${clockOf(minutes)}`).join(', ');
 
-    // A notification belongs to a project and opens a view of it, so the busiest project that has one carries the summary.
+    // A notification belongs to a project, so the busiest one this machine still has carries the summary.
     for (const [id] of projects) {
-        const { notifications, views } = inProject({ id });
-        const listed = await views.list();
-        const view = listed.ok ? listed.value.find(({ kind }) => kind !== 'separator' && kind !== 'subheader') : undefined;
-
-        if (view === undefined) {
-            continue;
-        }
-
-        const sent = await notifications.send({ title: { t: 'summary.title', values: { total: clockOf(total) } }, body, opens: { id: view.id } });
+        const sent = await inProject({ id }).notifications.send({
+            title: { t: 'summary.title', values: { total: clockOf(total) } },
+            body,
+            opens: { panel: 'week' }
+        });
 
         if (sent.ok) {
             return true;
@@ -214,8 +193,6 @@ schedule({
         looking = true;
 
         try {
-            await lookAtChats();
-
             if (ledger.changed) {
                 await store.save();
                 events.emit('ledger.changed');
@@ -235,25 +212,24 @@ function inBackground(work: Promise<void>): void {
     work.catch((e: unknown) => log.error('Something went wrong while counting', e));
 }
 
+watchSummary(() => inBackground(startSummary()));
+
 onEvent('project.opened', ({ project }) => {
     inBackground(rememberName(project.id, project.name));
-    inBackground(findWorkingChats(project.id));
+    inBackground(findWorkingAgents(project.id));
 });
 
-onEvent('agent.status', ({ project, node, status }) => {
-    if (status === 'running') {
+onEvent('agent.status', ({ project, node, activity }) => {
+    if (isAtWork(activity)) {
         inBackground(startAgent(project.id, node.id));
     } else {
         stopAgent(project.id, node.id);
     }
 });
 
-onEvent('node.removed', ({ project, node }) => forgetAgent(project.id, node.id));
-onEvent('view.removed', ({ project, view }) => forgetAgent(project.id, view.id));
-
 onEvent('git.changed', ({ project, paths }) => {
     // Another branch comes as a change of git's own state, which names no paths.
-    if (paths === null && tracker.agents.some((agent) => agent.project === project.id)) {
+    if (paths === null && tracker.worksOn(project.id)) {
         inBackground(branches.refresh(project.id, settle));
     }
 });
@@ -311,7 +287,10 @@ const api = defineServer({
 
         return { from, today, rows: rowsOf(ledger.week(from)) };
     },
-    async totals(project: string): Promise<LedgerTotals> {
+    /** The hours of the project in front of the window that asks. */
+    async totals(): Promise<LedgerTotals> {
+        const project = callerProject()?.id;
+
         await upToDate();
 
         const today = dayOf(Date.now());
@@ -342,21 +321,6 @@ const api = defineServer({
         ledger.correct({ project, branch }, day, minutes);
         events.emit('ledger.changed');
         await store.save();
-    },
-    async summary(): Promise<SummarySettings> {
-        const { enabled, weekday, time } = await readSummary();
-
-        return { enabled, weekday, time };
-    },
-    async saveSummary({ enabled, weekday, time }: SummarySettings): Promise<void> {
-        const settings = { enabled, weekday, time };
-
-        if (!isSummarySettings(settings)) {
-            throw new Error('Give the time as hours and minutes, such as 17:00');
-        }
-
-        // The moment that already went by this week is not one the person asked for.
-        unwrap(await storage.machine.set('summary', { ...settings, done: lastDue(settings, Date.now()) }));
     }
 });
 

@@ -88,7 +88,6 @@
         "noName": "In je testcommando staat geen {name}, dus het kan niet één test draaien. Voeg het toe in de instellingen van dit project.",
         "noTestHere": "Er staat geen test bij of boven de cursor.",
         "noFailure": "Die test faalt niet meer.",
-        "noFolder": "Open een project met een map om de tests te draaien.",
-        "windows": "Testbench draait nog geen tests op Windows."
+        "noFolder": "Open een project met een map om de tests te draaien."
     }
 }

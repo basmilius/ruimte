@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { commandFor, scriptFor } from '../server/command';
+import { commandFor } from '../server/command';
 import { parseReport } from '../server/report';
 import { mergeResults, problemsOf } from '../server/results';
 import { declarationAt, lineOfTest } from '../server/source';
@@ -121,11 +121,5 @@ describe('the command', () => {
         expect(() => commandFor('check', '-t', { kind: 'all' }, '/r')).toThrow('error.noReport');
         expect(() => commandFor('check {report}', '-t', { kind: 'file', path: 'a' }, '/r')).toThrow('error.noFiles');
         expect(() => commandFor('check {files} {report}', '-t', { kind: 'test', path: 'a', name: 'b' }, '/r')).toThrow('error.noName');
-    });
-
-    test('the script moves the exit code in place last', () => {
-        const script = scriptFor(FOLDER, 'check', { script: '/r/run.sh', report: '/r/report.xml', output: '/r/output.txt', exit: '/r/exit' });
-
-        expect(script.trimEnd().split('\n').at(-1)).toBe("mv '/r/exit.part' '/r/exit'");
     });
 });

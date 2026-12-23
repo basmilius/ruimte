@@ -1,13 +1,11 @@
 import { storage, unwrap } from '@ruimte/extension/server';
 import type { Entry, Ledger } from './ledger';
 
-/** The months there are, since storage cannot list its keys. */
-const MONTHS = 'months';
+const HOURS = 'hours.';
 
 /** Keeps the ledger as one value per month, so a write stays small after years of work. */
 export class LedgerStore {
     readonly #ledger: Ledger;
-    readonly #months = new Set<string>();
     #loading: Promise<void> | null = null;
     #saving: Promise<void> = Promise.resolve();
 
@@ -36,10 +34,9 @@ export class LedgerStore {
     }
 
     async #read(): Promise<void> {
-        const months = unwrap(await storage.machine.get<string[]>(MONTHS)) ?? [];
-        const stored = await Promise.all(months.map(async (month) => unwrap(await storage.machine.get<Entry[]>(keyOfMonth(month))) ?? []));
+        const months = unwrap(await storage.machine.keys()).filter((key) => key.startsWith(HOURS));
+        const stored = await Promise.all(months.map(async (key) => unwrap(await storage.machine.get<Entry[]>(key)) ?? []));
 
-        months.forEach((month) => this.#months.add(month));
         this.#ledger.merge(stored.flat());
     }
 
@@ -49,16 +46,8 @@ export class LedgerStore {
         const changed = this.#ledger.takeChanged();
 
         try {
-            // The list goes first: a month in it without a value reads as empty, one that is not in it would be lost.
-            if (changed.some((month) => !this.#months.has(month))) {
-                const months = [...new Set([...this.#months, ...changed])].sort();
-
-                unwrap(await storage.machine.set(MONTHS, months));
-                months.forEach((month) => this.#months.add(month));
-            }
-
             for (const month of changed) {
-                unwrap(await storage.machine.set(keyOfMonth(month), this.#ledger.month(month)));
+                unwrap(await storage.machine.set(`${HOURS}${month}`, this.#ledger.month(month)));
             }
         } catch (e) {
             changed.forEach((month) => this.#ledger.markChanged(month));
@@ -66,8 +55,4 @@ export class LedgerStore {
             throw e;
         }
     }
-}
-
-function keyOfMonth(month: string): string {
-    return `hours.${month}`;
 }

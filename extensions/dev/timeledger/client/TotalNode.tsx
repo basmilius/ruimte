@@ -1,4 +1,4 @@
-import { useLocale, useProject } from '@ruimte/extension/client';
+import { useLocale } from '@ruimte/extension/client';
 import { Button } from '@ruimte/extension/ui';
 import { clockOf } from '../shared/hours';
 import { useLedger } from './server';
@@ -6,15 +6,14 @@ import './timeledger.css';
 
 export default function TotalNode() {
     const { t } = useLocale();
-    const project = useProject();
     const ledger = useLedger();
-    const totals = ledger.totals.use(project.id);
+    const totals = ledger.totals.use();
 
     if (!totals.ok) {
         return (
             <div className="timeledger-node" role="alert">
                 <span>{totals.error.message}</span>
-                <Button size="sm" variant="secondary" onClick={() => ledger.totals.reload(project.id)}>
+                <Button size="sm" variant="secondary" onClick={() => ledger.totals.reload()}>
                     {t('panel.retry')}
                 </Button>
             </div>
