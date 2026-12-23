@@ -2,6 +2,7 @@ import { afterAll, afterEach, describe, expect, test } from 'bun:test';
 import { mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { copyExtension } from './copy-test-helpers.ts';
 import { ExtensionHost } from './extension-host.ts';
 import { packExtension } from './pack.ts';
 import { machineWith } from './project-calls-test-helpers.ts';
@@ -32,8 +33,12 @@ function hostIn(name: string): { host: ExtensionHost; home: string } {
     return { host, home };
 }
 
+function copyOf(folder: string): string {
+    return copyExtension(join(EXTENSIONS, folder), join(root, 'sources'));
+}
+
 async function packOf(folder: string): Promise<string> {
-    const { path } = await packExtension(join(EXTENSIONS, folder));
+    const { path } = await packExtension(copyOf(folder));
 
     return readFileSync(path).toString('base64');
 }
@@ -41,7 +46,7 @@ async function packOf(folder: string): Promise<string> {
 /* Trackline uses proposed parts, so it runs as `ruimte extension dev` links it. */
 async function linkTrackline(host: ExtensionHost): Promise<void> {
     await packOf('dev/trackline');
-    await host.linked(join(EXTENSIONS, 'dev/trackline', 'dist'));
+    await host.linked(join(copyOf('dev/trackline'), 'dist'));
 }
 
 async function until(condition: () => boolean): Promise<void> {
@@ -51,13 +56,7 @@ async function until(condition: () => boolean): Promise<void> {
 }
 
 afterEach(() => hosts.splice(0).forEach((host) => host.stopAll()));
-afterAll(() => {
-    rmSync(root, { recursive: true, force: true });
-
-    for (const [folder] of [...PRODUCTS, ...POCS, ...PROPOSED]) {
-        rmSync(join(EXTENSIONS, folder, 'dist'), { recursive: true, force: true });
-    }
-});
+afterAll(() => rmSync(root, { recursive: true, force: true }));
 
 describe('the development extensions', () => {
     test.each([...PRODUCTS, ...POCS])('%s packs and installs', async (folder, id) => {
@@ -76,7 +75,7 @@ describe('the development extensions', () => {
         );
         expect(await host.list()).toEqual([]);
 
-        expect(await host.linked(join(EXTENSIONS, folder, 'dist'))).toBe(id);
+        expect(await host.linked(join(copyOf(folder), 'dist'))).toBe(id);
         expect((await host.list())[0]).toMatchObject({ provenance: 'dev-link', enabled: true });
         expect((await host.list())[0]?.refused).toBeUndefined();
     });
@@ -173,7 +172,7 @@ describe('the development extensions', () => {
         hosts.push(host);
         // Linked, as `bun dev` does: Beacon uses proposed parts, which no install takes.
         await packOf('dev/beacon');
-        await host.linked(join(EXTENSIONS, 'dev/beacon', 'dist'));
+        await host.linked(join(copyOf('dev/beacon'), 'dist'));
         await host.calls.runAction('dev.beacon', 'project', 'browser.inspect', {});
 
         expect(ran).toEqual(['browser.inspect']);
