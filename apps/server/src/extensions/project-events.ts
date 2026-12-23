@@ -332,7 +332,17 @@ export class ExtensionProjectEvents {
         for (const [projectId, folder] of wanted) {
             if (!this.repositories.has(projectId)) {
                 this.repositories.set(projectId, folder);
-                void bestEffort('Following git for an extension', git.watch(GIT_WATCHER, folder));
+                void bestEffort(
+                    'Following git for an extension',
+                    git.watch(GIT_WATCHER, folder).catch((e: unknown) => {
+                        // Not followed after all, so the next time someone starts to follow or a project opens it is tried again.
+                        if (this.repositories.get(projectId) === folder) {
+                            this.repositories.delete(projectId);
+                        }
+
+                        throw e;
+                    })
+                );
             }
         }
     }

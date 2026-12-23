@@ -6,7 +6,12 @@ import { ExtensionProjectEvents } from './project-events.ts';
 import { ExtensionRefusal } from './refusal.ts';
 
 /* The events of a machine with two projects open, what `server/` was told of them and what the client `phone` was sent. */
-function eventsOf({ follows = [], refused = [], held = ['p1', 'p2'] }: { follows?: ExtensionProjectEvent[]; refused?: string[]; held?: string[] } = {}) {
+function eventsOf({
+    follows = [],
+    refused = [],
+    held = ['p1', 'p2'],
+    broken = []
+}: { follows?: ExtensionProjectEvent[]; refused?: string[]; held?: string[]; broken?: string[] } = {}) {
     const told: { name: string; payload: unknown }[] = [];
     // Those handed to one extension alone.
     const only: { name: string; extension: string }[] = [];
@@ -42,6 +47,10 @@ function eventsOf({ follows = [], refused = [], held = ['p1', 'p2'] }: { follows
                 return () => undefined;
             },
             watch: async (_clientId: string, folder: string) => {
+                if (broken.includes(folder)) {
+                    throw new Error('Git did not answer');
+                }
+
                 watched.push(folder);
 
                 return null as never;
@@ -250,5 +259,21 @@ describe('git.changed', () => {
         events.unwatch('phone', watch);
 
         expect(watched).toEqual([]);
+    });
+
+    test('is tried again for a repository that could not be watched, the next time what is followed changes', async () => {
+        const folder = resolve('/work/p1');
+        const broken = [folder];
+        const { events, watched } = eventsOf({ broken });
+
+        await events.watch('phone', { id: 'acme.builds', projectId: 'p1', event: 'git.changed' });
+        await new Promise((done) => setImmediate(done));
+
+        expect(watched).toEqual([]);
+
+        broken.pop();
+        events.followGit();
+
+        expect(watched).toEqual([folder]);
     });
 });
