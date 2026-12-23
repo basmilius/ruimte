@@ -97,6 +97,28 @@ private func state(_ requests: [WatchRequest], at date: Date = noon, online: Boo
         #expect(scene.model.requests.map(\.title) == ["new", "old", "newest"])
     }
 
+    @Test func aNotificationReadsItsMachineWhileAReadOfEveryMachineStillWaits() async {
+        let scene = Scene()
+        scene.model.receive(state([]))
+        scene.phone.holding = true
+        let slow = Task { await scene.model.activate() }
+        await scene.phone.waitUntilHeld()
+        #expect(scene.model.checking)
+
+        scene.phone.holding = false
+        let request = approval("a")
+        scene.phone.answer = {
+            WatchReply(commandID: $0.id, outcome: .done, snapshot: state([request], at: noon.addingTimeInterval(1)))
+        }
+        await scene.model.notified(about: "mac")
+        #expect(scene.model.requests == [request])
+        #expect(scene.model.canAnswer(request))
+
+        scene.phone.release()
+        await slow.value
+        #expect(!scene.model.checking)
+    }
+
     @Test func aRequestOpensForAnAnswerOnlyOnceItsMachineWasRead() async {
         let request = approval("a")
         let scene = Scene([request])

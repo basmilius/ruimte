@@ -2,6 +2,7 @@ import Foundation
 import Observation
 import RuimteWatchLink
 import RuimteWatchModel
+@preconcurrency import UserNotifications
 @preconcurrency import WatchConnectivity
 
 /// The way to the Ruimte app on the iPhone. A message starts that app in the background when it does not run.
@@ -85,6 +86,22 @@ private final class PhoneBridge: NSObject, WCSessionDelegate, Sendable {
     func session(_ session: WCSession, didReceiveApplicationContext context: [String: Any]) {
         guard let data = context[WatchLink.contextKey] as? Data else { return }
         Task { @MainActor in received(data) }
+    }
+}
+
+/// Without this watchOS silences a notification from the iPhone while the app is open. The buttons under it still run on
+/// the iPhone.
+final class WatchNotifications: NSObject, UNUserNotificationCenterDelegate, Sendable {
+    @MainActor weak var model: WatchModel?
+
+    func userNotificationCenter(
+        _ center: UNUserNotificationCenter, willPresent notification: UNNotification,
+        withCompletionHandler completionHandler: @escaping @Sendable (UNNotificationPresentationOptions) -> Void
+    ) {
+        // The iPhone files its notifications under the machine they are about.
+        let machineID = notification.request.content.threadIdentifier
+        completionHandler([.banner, .sound])
+        Task { @MainActor in await model?.notified(about: machineID) }
     }
 }
 

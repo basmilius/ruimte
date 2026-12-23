@@ -22,6 +22,8 @@ public final class WatchModel {
     public private(set) var exchange: WatchExchange?
     /// Whether a read is under way.
     public var reading: Bool { !reads.isEmpty }
+    /// Whether the state on screen is still being checked, so an empty one says nothing yet.
+    public var checking: Bool { phone == .connecting || reading }
     /// Why the last read brought nothing.
     public private(set) var readFailed = false
     private var stored: WatchSnapshot?
@@ -159,6 +161,11 @@ public final class WatchModel {
     public func read(_ machineID: String? = nil) async {
         guard phone == .reachable, !reads.values.contains(machineID) else { return }
         _ = await ask(WatchNow(machineID: machineID))
+    }
+
+    /// A notification came in while the app is open. Only its machine is read, which waits for no other.
+    public func notified(about machineID: String) async {
+        await read(stored?.machine(machineID) == nil ? nil : machineID)
     }
 
     /// A request came on screen. Its buttons open once its machine was read.

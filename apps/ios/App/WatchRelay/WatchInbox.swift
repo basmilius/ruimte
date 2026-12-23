@@ -46,10 +46,16 @@ import RuimteWatchLink
         await read(model.feeds.filter { $0.value.session.connected && !isCurrent($0.key) }.map(\.key))
     }
 
-    func read(_ machineIDs: [String]) async {
+    /// `progress` runs after each machine that answered, since one out of reach takes the whole `connectTimeout`.
+    func read(_ machineIDs: [String], progress: @escaping @MainActor () -> Void = {}) async {
         await withTaskGroup(of: Void.self) { group in
-            for id in machineIDs { group.addTask { await self.read(id) } }
+            for id in machineIDs { group.addTask { await self.read(id, progress: progress) } }
         }
+    }
+
+    private func read(_ machineID: String, progress: @MainActor () -> Void) async {
+        await read(machineID)
+        if !Task.isCancelled, isCurrent(machineID) { progress() }
     }
 
     private func read(_ machineID: String) async {
@@ -76,11 +82,14 @@ import RuimteWatchLink
         } catch {}
     }
 
-    func snapshot(last: WatchSnapshot?) -> WatchSnapshot {
+    /// A machine in `unread` was not asked or did not answer yet, so it is online if the watch last had it so.
+    func snapshot(last: WatchSnapshot?, unread: Set<String> = []) -> WatchSnapshot {
         let current = Set(runtime.machines.map(\.id).filter(isCurrent))
         let machines = runtime.machines.map { machine in
             WatchMachine(
-                id: machine.id, name: machine.name, online: current.contains(machine.id),
+                id: machine.id, name: machine.name,
+                online: current.contains(machine.id)
+                    || unread.contains(machine.id) && last?.machine(machine.id)?.online ?? true,
                 readAt: current.contains(machine.id)
                     ? .now : reads[machine.id]?.at ?? last?.machine(machine.id)?.readAt)
         }

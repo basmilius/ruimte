@@ -210,7 +210,9 @@ A Live Activity is one overview per machine, counting working agents and those t
 
 `RuimteWatch` (`Watch`) is a companion that works only through the iPhone, since watchOS gives an app no WebRTC and no sockets. It is embedded in the iPhone app. `Packages/RuimteWatchLink` holds what both sides share: `RuimteWatchLink` the messages, `RuimteWatchModel` the state of the watch and the hold of one second. Neither knows a machine or the wire. `App/WatchRelay` is the iPhone's end.
 
-The iPhone leaves the state of the Inbox as the application context while the app is on screen, and an empty one after a sign-out. A command goes with `sendMessageData`, which starts the iPhone app in the background. The relay links for that command alone, since a machine sends no push to a client with an open link.
+The iPhone leaves the state of the Inbox as the application context while the app is on screen, and an empty one after a sign-out. A command goes with `sendMessageData`, which starts the iPhone app in the background. The relay links for that command alone, since a machine sends no push to a client with an open link. A read of every machine leaves the state after each one that answers, so a machine out of reach holds up no other.
+
+The watch reads when the wrist comes up and when a notification arrives while its app is open (`WatchNotifications`). It never polls, since every read is a link that holds back pushes.
 
 Rules of the relay (`WatchDesk`):
 

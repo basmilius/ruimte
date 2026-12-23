@@ -202,12 +202,16 @@ import os
             inbox.release()
             runtime.connections.setScene(scene, foreground: false)
         }
-        let machineIDs = now.machineID.map { [$0] } ?? runtime.machines.map(\.id)
+        let all = runtime.machines.map(\.id)
+        let machineIDs = now.machineID.map { [$0] } ?? all
         _ = await WatchLimit.run(WatchInbox.readTimeout, sleep: { try await Task.sleep(for: $0) }) { [inbox] in
-            await inbox.read(machineIDs)
+            await inbox.read(machineIDs) { [weak self] in
+                guard let self else { return }
+                publish(inbox.snapshot(last: last, unread: Set(all)))
+            }
         }
         mark(command.id, .answered)
-        let snapshot = inbox.snapshot(last: last)
+        let snapshot = inbox.snapshot(last: last, unread: Set(all).subtracting(machineIDs))
         publish(snapshot)
         return WatchReply(
             commandID: command.id, outcome: .done, settled: settled, snapshot: (try? snapshot.fitted()) ?? snapshot)

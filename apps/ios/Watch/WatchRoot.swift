@@ -58,7 +58,7 @@ struct RetryButton: View {
     @Environment(WatchModel.self) private var model
 
     var body: some View {
-        if model.phone == .connecting || model.reading {
+        if model.checking {
             BusyBar(title: "Checking")
         } else {
             Button {

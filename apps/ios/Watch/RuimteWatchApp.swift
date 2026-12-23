@@ -1,9 +1,13 @@
 import RuimteWatchLink
 import RuimteWatchModel
 import SwiftUI
+import UserNotifications
 
 @main
 struct RuimteWatchApp: App {
+    /// The notification center holds its delegate weakly.
+    private static let notifications = WatchNotifications()
+
     @State private var phone: PhoneLink
     @State private var model: WatchModel
     @State private var navigation = WatchNavigation()
@@ -27,6 +31,8 @@ struct RuimteWatchApp: App {
         let model = WatchModel(channel: phone, store: SnapshotFile(), log: log)
         _model = State(initialValue: model)
         phone.connect(model)
+        Self.notifications.model = model
+        UNUserNotificationCenter.current().delegate = Self.notifications
     }
 
     var body: some Scene {
