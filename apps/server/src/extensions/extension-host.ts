@@ -1175,6 +1175,8 @@ export class ExtensionHost {
             this.options.followed?.();
 
             if (first && name === 'project.opened') {
+                // Its runtime tells a listener that starts later, so it hears of the closing too, under the same permission.
+                running.subscriptions.add('project.closed');
                 void this.tellOpenProjects(id, running);
             }
 

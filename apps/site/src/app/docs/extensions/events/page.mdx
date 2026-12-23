@@ -74,7 +74,7 @@ Both parts of an extension hear these. The client hears the project in front. Th
 | `project.opened` | `project`, with its `id`, `name` and `folder` | The window goes to a project, or in the server part its first client opens it | `projects.read` in the server part |
 | `project.closed` | `project` | The window leaves a project, or in the server part its last client closes it | `projects.read` in the server part |
 
-A project that is open already when you start to follow `project.opened` comes first, a moment later, on both sides. So one listener covers the project of now and every one after it. A connection that drops closes no project, and neither side hears `project.closed` for it.
+A project that is open already when you start to follow `project.opened` comes first, a moment later, on both sides. So one listener covers the project of now and every one after it. Each listener gets this of its own, also one you add later. A connection that drops closes no project, and neither side hears `project.closed` for it.
 
 `agent.status` tells what changes. Read `agents.list()` for how things stand when you start, see [Following agents](/docs/extensions/chats-and-agents#following-agents).
 

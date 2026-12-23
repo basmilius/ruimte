@@ -509,6 +509,9 @@ class TestMachine extends TestProject {
                 if (first && message.name === 'project.opened') {
                     const { core } = this;
 
+                    // Its runtime tells a listener that starts later, so it hears of the closing too, as the machine has it.
+                    this.subscriptions.add('project.closed');
+
                     queueMicrotask(() => {
                         for (const project of core === this.core ? this.openProjects() : []) {
                             this.fire('project.opened', { project });

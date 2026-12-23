@@ -1290,6 +1290,20 @@ export function serverContract(open: OpenServerWorld): void {
             }
         });
 
+        test('tells every listener that starts later of the projects open by then, and the ones before it nothing twice', async () => {
+            const world = await open({ 'projects.read': 'Follows projects' });
+
+            await world.call('machineHeard');
+            world.projectIs(true);
+            expect(await world.call('opensHeard')).toEqual({ ok: true, value: [world.project] });
+            expect(await world.call('opensHeard')).toEqual({ ok: true, value: [world.project] });
+            world.projectIs(false);
+            expect(await world.call('opensHeard')).toEqual({ ok: true, value: [] });
+            expect(await world.call('machineHeard')).toMatchObject({
+                value: { heard: [{ 'project.opened': { project: { id: world.project } } }, { 'project.closed': { project: { id: world.project } } }] }
+            });
+        });
+
         test('hears a launch change and a project open and close in a shape of its own, each only with its permission', async () => {
             const allowed = await open({ 'launches.read': 'Follows launches', 'projects.read': 'Follows projects' });
             const refused = await open({});

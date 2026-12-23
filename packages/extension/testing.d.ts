@@ -617,7 +617,7 @@ export interface TestServer<Api> extends TestServerProject {
     };
     /**
      * Hands a machine event to `onEvent`, if the manifest has its permission, as the machine would. `project.opened` comes by
-     * itself for each project once `server/` follows it, as does what an extension does in a project. A test host hears nothing of
+     * itself to each listener for each project open when it starts, as does what an extension does in a project. A test host hears nothing of
      * this; use its own `fire`.
      */
     fire<Name extends keyof ServerEvents>(name: Name, payload: ServerEvents[Name]): void;

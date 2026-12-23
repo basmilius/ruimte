@@ -552,6 +552,19 @@ const providerApi = defineServer({
     async machineHeard() {
         return { heard: heardOfMachine, elsewhere: heardElsewhere };
     },
+    /* What a listener that starts now hears of the projects open already, also one that follows another project alone. */
+    async opensHeard() {
+        const heard: string[] = [];
+        const stops = [
+            onEvent('project.opened', ({ project }) => void heard.push(project.id)),
+            onEvent('project.opened', ({ project }) => void heard.push(`elsewhere ${project.id}`), { project: { id: 'another-project' } })
+        ];
+
+        await new Promise((resolve) => setImmediate(resolve));
+        stops.forEach((stop) => stop());
+
+        return heard;
+    },
     async reports(projectId: string, source: string, reported: { path: string; problems: object[] }[]) {
         const answer = await inProject({ id: projectId }).problems.report(source, reported as never);
 

@@ -1305,7 +1305,13 @@ export function projectContract(open: OpenProjectWorld): void {
                 }
             }
 
-            expect(await allowed.heard()).toEqual(allowed.events.map((name) => ({ name, payload: expect.objectContaining(EVENTS[name]) })));
+            // A test server has a project open from the start, which it tells of too.
+            const { project: opened } = EVENTS['project.opened'];
+            const heard = (await allowed.heard()).filter(
+                ({ name, payload }) => name !== 'project.opened' || (payload as { project: { id: string } }).project.id === opened.id
+            );
+
+            expect(heard).toEqual(allowed.events.map((name) => ({ name, payload: expect.objectContaining(EVENTS[name]) })));
             expect(await refused.heard()).toEqual([]);
         });
     });

@@ -775,6 +775,7 @@ function thrownFailure(e) {
 function createServerApi(options) {
   const { ask, send, permissions, provides } = options;
   const listeners = new Map;
+  const openProjects = new Map;
   const tools = new Map;
   const nodeContexts = new Map;
   const watchers = new Map;
@@ -947,6 +948,13 @@ function createServerApi(options) {
       group.add(heard);
       listeners.set(name, group);
       send({ type: "subscribe", name });
+      if (name === "project.opened" && openProjects.size > 0) {
+        queueMicrotask(() => {
+          for (const payload of group.has(heard) ? [...openProjects.values()] : []) {
+            tell(name, () => heard(payload));
+          }
+        });
+      }
       return () => {
         group.delete(heard);
       };
@@ -1093,6 +1101,12 @@ ${project.id}`;
       return command.run(args, { project });
     },
     deliver(name, payload) {
+      const { project } = payload;
+      if (name === "project.opened" && project !== undefined) {
+        openProjects.set(project.id, payload);
+      } else if (name === "project.closed" && project !== undefined) {
+        openProjects.delete(project.id);
+      }
       for (const listener of listeners.get(name) ?? []) {
         tell(name, () => listener(payload));
       }

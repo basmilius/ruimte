@@ -188,6 +188,8 @@ export function thrownFailure(e: unknown): { code: PublicServer.ExtensionErrorCo
 export function createServerApi(options: ServerApiOptions): ServerCore {
     const { ask, send, permissions, provides } = options;
     const listeners = new Map<string, Set<Listener>>();
+    // What the machine told of each project open now, by its id. It tells the closing too to whoever follows the opening.
+    const openProjects = new Map<string, object>();
     const tools = new Map<string, { run(input: unknown, context: PublicServer.AgentToolContext): unknown }>();
     const nodeContexts = new Map<string, NodeContextReader>();
     // What follows each key, by its name in the file.
@@ -402,6 +404,15 @@ export function createServerApi(options: ServerApiOptions): ServerCore {
             listeners.set(name, group);
             send({ type: 'subscribe', name });
 
+            // The machine tells a process of them once, so a listener that starts later hears here of those it told.
+            if (name === 'project.opened' && openProjects.size > 0) {
+                queueMicrotask(() => {
+                    for (const payload of group.has(heard) ? [...openProjects.values()] : []) {
+                        tell(name, () => heard(payload));
+                    }
+                });
+            }
+
             return () => {
                 group.delete(heard);
             };
@@ -586,6 +597,14 @@ export function createServerApi(options: ServerApiOptions): ServerCore {
             return command.run(args, { project });
         },
         deliver(name, payload) {
+            const { project } = payload as { project?: Ref };
+
+            if (name === 'project.opened' && project !== undefined) {
+                openProjects.set(project.id, payload as object);
+            } else if (name === 'project.closed' && project !== undefined) {
+                openProjects.delete(project.id);
+            }
+
             for (const listener of listeners.get(name) ?? []) {
                 tell(name, () => listener(payload));
             }
