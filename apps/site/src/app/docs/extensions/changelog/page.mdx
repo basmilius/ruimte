@@ -157,8 +157,23 @@ This is the shape API 1 is meant to keep. An extension from an earlier preview h
 - `@ruimte/extension/ui` lists the components it has, the ones in [the reference](/docs/extensions/reference/ui). `format` of `useLocale` is `LocaleFormat`, with what it promises.
 - A person can approve every launch of your source at once, on the card that asks for the first one.
 
+### Components
+
+- A component of `@ruimte/extension/ui` that takes an `icon` takes the name of a [Lucide](https://lucide.dev/icons) icon, so an extension needs no icon package. See [Styling](/docs/extensions/styling).
+- `Checkbox` and `EmptyState` are new in `@ruimte/extension/ui`.
+- `Markdown` in `@ruimte/extension/client` draws markdown from a string as a chat does. See [Markdown from a string](/docs/extensions/host#markdown-from-a-string).
+- `.use()` of `useServer` keeps its last answer on screen while it asks again. It showed the loading state of the surface each time. `.reload()` answers a promise that settles once the new answer is in. See [An answer that stays](/docs/extensions/server#an-answer-that-stays).
+- `schedule` skips a turn while the last run is still going, so two runs never overlap.
+- `import './panel.css'` typechecks without a `css.d.ts` of your own.
+
 ### Tests
 
+- A test host with a test server under `answers.server` shares its projects and hears its `emit`. See [Both parts together](/docs/extensions/testing#both-parts-together).
+- `projects` gives a test server more projects, each with `answers` of its own, and `inProject` reads one.
+- `clock.advance` moves `Date` too, and `clock.sleep` is the computer asleep.
+- `restart()` starts the server part again on what it kept, `failStorage` makes writes fail, and `renderSettings` draws your settings.
+- `project.opened` comes by itself in a test server.
+- `click` and `type` take the exact name first, and throw with the candidates when more than one is left. `select` of `openEditor` answers a promise.
 - `createTestHost` takes `provenance: 'installed'`, as `createTestServer` does, and rejects an extension that uses a proposed part.
 - `answers` of both hosts names a call by its path and gets the arguments your extension gave: `'launches.start': (launch) => ...`, where it was `answers['machine.run']`.
 - Without an answer, both hosts answer from the project you seed: its canvases, views, files, terminals and chats. `createTestHost` takes `files` too.

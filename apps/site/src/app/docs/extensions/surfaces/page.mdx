@@ -105,7 +105,7 @@ export default function Counter() {
 }
 ```
 
-The setter takes the next data, or a function that makes it from the data as it is then. Your server part, an agent or another window can change the data too. Next data you made from an older version then writes nothing, and the setter answers `false`. A function always starts from the newest.
+The setter takes the next data, or a function that makes it from the data as it is then. Your server part, an agent or another window can change the data too. Next data you made from an older version then writes nothing, and the setter answers `false`. Two components of one node that write in the same moment meet this too, and the last one answers `false`. A function always starts from the newest, so hand one over wherever more than one place writes.
 
 A person adds it from the Extensions submenu of the canvas menu, or from the command palette. `addFrom` places that "Add" elsewhere.
 

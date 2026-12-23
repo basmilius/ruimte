@@ -86,6 +86,7 @@ export const SECTIONS: readonly NavigationSection[] = [
                 pages: [
                     { title: 'Overview', href: '/docs/extensions' },
                     { title: 'Getting started', href: '/docs/extensions/getting-started' },
+                    { title: 'From idea to pack', href: '/docs/extensions/how-to/whole' },
                     { title: 'The manifest', href: '/docs/extensions/manifest' }
                 ]
             },

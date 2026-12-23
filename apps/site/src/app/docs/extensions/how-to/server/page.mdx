@@ -186,7 +186,7 @@ export default function Tickets() {
 
 When `tickets` throws, `ok` is false and `error` holds the message. An `ExtensionError` also brings its code, so the panel can tell a missing key, `refused`, from a tracker that is down, `failed`.
 
-`.use()` keeps its answer, a failure too, so the panel asks only once. That is why `save` calls `server.tickets.reload()`: it drops the kept answer, and the panel asks the server part again with the new key. A connection to the machine that comes back drops every kept answer the same way. A call goes to the machine the window works on, so on another computer the panel still reads the key from that machine.
+`.use()` keeps its answer, a failure too, so the panel asks only once. That is why `save` calls `server.tickets.reload()`, which asks the server part again with the new key. The panel shows the last answer until the new one is there. When the connection to the machine comes back, every kept answer is asked for again the same way. A call goes to the machine the window works on, so on another computer the panel still reads the key from that machine.
 
 ## Watch it work
 

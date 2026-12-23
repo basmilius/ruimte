@@ -247,14 +247,23 @@ Ruimte keeps what a person chooses on the machine, per project, with what your e
 const service = useProjectSetting<string>('service');
 ```
 
-The server part reads the same field with `projectSettings.get`, in the project you name. It answers `undefined` for a field nobody changed, since the default lives in your client part:
+The server part reads the same field with `projectSettings.get`, in the project you name. It answers `undefined` for a field nobody changed, since `defineProjectSettings` runs in your client part. Keep the default in [`shared/`](/docs/extensions/server#code-both-parts-use), so the field and the server part cannot come to differ:
 
 ```ts
+// shared/settings.ts
+export const DEFAULT_SERVICE = 'web';
+```
+
+```ts
+// server/index.ts
 import { inProject, unwrap } from '@ruimte/extension/server';
+import { DEFAULT_SERVICE } from '../shared/settings';
 
 const { projectSettings } = inProject(project);
-const service = unwrap(await projectSettings.get<string>('service')) ?? 'web';
+const service = unwrap(await projectSettings.get<string>('service')) ?? DEFAULT_SERVICE;
 ```
+
+The field in `client/` then says `default: DEFAULT_SERVICE`. A field with the `machine` scope of `defineExtensionSettings` works the same way.
 
 The keys of all your sections are one set, so `useProjectSetting` finds a field in any of them.
 

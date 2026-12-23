@@ -96,7 +96,9 @@ if (sources.ok) {
 }
 ```
 
-The agent runs in the project folder, on the person's own CLI and plan.
+The agent runs in the project folder, on the person's own CLI and plan, for 3 minutes at most.
+
+Use it for an answer, never for work on files. Nobody is there to approve anything, so the CLI refuses whatever it would ask the person for. Most CLIs can only read this way. Claude Code also does what the person's own settings of it allow without asking, so a prompt that asks for a change may get one. Ask for text, and write the file yourself with `files.write`. For an agent that works on files, use `agents.start`, which the person sees.
 
 Hand `agents.run` or `agents.stream` a `signal` to let go of an answer you no longer need. Once it aborts, the CLI stops and the call answers `cancelled`. A stream ends with that error as its last piece, and no text comes after it:
 

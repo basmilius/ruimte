@@ -98,6 +98,14 @@ Every slot also gets the base context: the `project`, the `view` in front, the `
 
 <SlotTable />
 
+`panel` of `panelHeader` is the long id of the panel in the header. A panel of an extension has the id of its extension in front, so `main` of `acme.standup` is `extension:acme.standup/main`. A slot function that wants one panel compares with that:
+
+```ts
+slots: {
+    panelHeader: ({ panel }) => panel === 'extension:acme.standup/main'
+}
+```
+
 ## The command palette
 
 `commandPalette` puts an action in the palette. `definePaletteSource` adds rows for what a person types, from your own search:

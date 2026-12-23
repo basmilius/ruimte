@@ -188,14 +188,66 @@ test('the panel greets, and counts per project', async () => {
 });
 ```
 
-`click` and `type` take the words a person reads, or an element. Each waits for what React does after it. `until(check)` waits until `check` neither throws nor answers false. Pass `node` for the node `useNodeData` reads, and `params` for what a panel or view gets. A surface that throws while it draws makes `render` reject, as a missing permission for `useAgents` does.
+`click` and `type` take the words a person reads, or an element. A button, link or field with exactly that name comes first, so `click('Save')` leaves "Save as…" alone. Only when none has it does a name that holds the words count. When more than one is left, the call throws and lists them, and you pass the element instead. Each waits for what React does after it, and so does `select` of `openEditor`, which you `await`. `until(check)` waits until `check` neither throws nor answers false. Pass `node` for the node `useNodeData` reads, and `params` for what a panel or view gets. A surface that throws while it draws makes `render` reject, as a missing permission for `useAgents` does.
 
-`answers.server` stands in for your server part as `useServer` and `getServer` reach it. It goes under `answers`, never beside it. Give it methods, or a test server from `createTestServer`, so the client and the server part run together in one test. With a test server, its `storage` is what `storage.machine` keeps, the `machine` storage of `useStorage`, as on one machine.
+`answers.server` stands in for your server part as `useServer` and `getServer` reach it. It goes under `answers`, never beside it. Give it methods, or a test server, which runs [both parts together](#both-parts-together).
 
 The page needs `@happy-dom/global-registrator`, which a new project already has:
 
 ```bash
 bun add -d @happy-dom/global-registrator
+```
+
+### The settings page
+
+`renderSettings()` opens your page under Settings, Extensions and draws your component, or each field with its label. `type` and `click` change a field as a person does. `renderSettings('project')` draws the sections of `defineProjectSettings` for the project in front:
+
+```tsx
+const settings = await host.renderSettings('project');
+
+await settings.type('Service', 'api');
+```
+
+Ruimte draws the fields with its own components. Here they are plain inputs, so test what a field does and not how it looks.
+
+## Both parts together
+
+Hand a test server to a test host, and the host is a window of that machine:
+
+```tsx
+const machine = await createTestServer<typeof server>({
+    project: {
+        id: 'shop',
+        name: 'Shop'
+    }
+});
+const host = await createTestHost({
+    answers: {
+        server: machine
+    }
+});
+```
+
+They share the projects with their views, nodes, files and terminals, and `storage.machine`. A view the client part makes is there for the server part, `emit` reaches `useServerEvent` by itself, and `callerProject()` is the project the host has open. An answer of the test server counts for the host too. A `fire` stays on its own side.
+
+Give the server more projects with `projects`, and go to one with `openProject`. Each can have its own `answers`, which come before those of the test, so one call can answer differently per project. `machine.inProject(project)` reads one:
+
+```ts
+const machine = await createTestServer<typeof server>({
+    project: {
+        id: 'shop'
+    },
+    projects: [
+        {
+            id: 'blog',
+            answers: {
+                'git.log': () => []
+            }
+        }
+    ]
+});
+
+expect(machine.inProject({ id: 'blog' }).canvas.notes()).toEqual([]);
 ```
 
 ## Another language
@@ -247,9 +299,28 @@ test('pokes a chat at most 20 times an hour', async () => {
 });
 ```
 
-Storage and secrets live in memory, `clock.advance('5m')` runs every `schedule` that falls due, and `fire` hands a machine event to `onEvent` only with its permission. A call checks its arguments as the machine does and throws for one of the wrong shape. `machine.dataFolder` is a fresh folder of each test server's own, removed once the tests are done. `emitted` lists what `emit` said; an `emit` without a payload has none there, as a client hears it.
+Storage and secrets live in memory, and `fire` hands a machine event to `onEvent` only with its permission. A call checks its arguments as the machine does and throws for one of the wrong shape. `emitted` lists what `emit` said; an `emit` without a payload has none there, as a client hears it.
 
 `call` calls from the project of the test, which is what `callerProject()` answers. `callFrom(project)` names another for the calls after it, and `callFrom(null)` calls with no project in front. `setSetting(key, value)` chooses a setting with the `machine` scope as a person would.
+
+`clock.advance('5m')` lets time pass. `Date` moves with it, and every `schedule` that falls due on the way runs at its own time, each waited for. Under `jest.useFakeTimers()` your own timers move too. `clock.sleep('8h')` is the computer asleep: `Date` moves and nothing runs.
+
+`restart()` ends the server part and starts it again, as a new build or a crash does. `onDispose` runs, `server/index.ts` loads afresh, and what it kept is still there: storage, secrets, the projects and `dataFolder`, a folder of this test server's own that goes once the tests are done. `failStorage(error)` makes every write of `storage` and `secrets` fail with that error until you pass null, and a test host has it for its own storage:
+
+```ts
+await machine.call('add', 'Milk');
+await machine.restart();
+
+expect(await machine.call('list')).toMatchObject({
+    value: ['Milk']
+});
+
+machine.failStorage(refusal('failed', 'The disk is full'));
+
+expect(await machine.call('add', 'Eggs')).toMatchObject({
+    ok: false
+});
+```
 
 A test server opens terminals itself. `terminals` lists each one with the profile it runs, what that profile's `spawn` described and what `terminals.write` typed into it, and `stopped` after `terminals.stop`. A `command` stands there too, and nothing runs it: fire `terminal.exited` yourself to say how it ended. `asked` lists every call to the machine with what it answered, which is where a test reads what `notifications.send` sent. Give `terminals` in the options for one a person opened, which refuses a write, and set `needsYou` on one for an agent that waits. `profile(id)` asks a terminal profile what the machine asks it:
 
@@ -286,7 +357,7 @@ expect(source.changes).toBe(1);
 expect(after?.fingerprint).not.toBe(before?.fingerprint);
 ```
 
-`list` leaves out a launch the machine would not take, and `logs` says why. `fire('project.opened', { project })` and `fire('launch.status', { project, ... })` hand over the machine events of the same name.
+`list` leaves out a launch the machine would not take, and `logs` says why. `project.opened` comes by itself for every project once the server part follows it, as in Ruimte. `fire('launch.status', { project, ... })` hands over what happens on the machine otherwise.
 
 Give the nodes of your own types in the test's project under `nodes`. `canvas.ownNodes` reads them and `canvas.update` changes them in place, so `nodes` shows what a sync wrote. `dispose()` runs every `onDispose`, as a stop of the process does:
 
@@ -371,15 +442,15 @@ Imports of `@ruimte/extension` and React become what Ruimte supplies, so they ad
 ## The command line
 
 ```text
-ruimte extension create    scaffold a project
+ruimte extension create    write a new project and install its packages
 ruimte extension dev       build on save and load it into the running Ruimte
 ruimte extension test      bun test against a test host
-ruimte extension pack      build a .rex
+ruimte extension pack      check the manifest and build a .rex in dist/
 ruimte extension publish   pack and open a pull request on the store
 ruimte extension logs      what the server part wrote
 ```
 
-`dev` and `logs` use the machine whose home is in `RUIMTE_HOME`, `~/.ruimte` when it is not set. To work against another machine on this computer, such as a dev machine, give its home and port: `RUIMTE_HOME=~/.ruimte-dev ruimte extension dev --port 4211`, and `RUIMTE_HOME=~/.ruimte-dev ruimte extension logs`.
+Each explains its options with `--help`. `dev` and `logs` use the machine whose home is in `RUIMTE_HOME`, `~/.ruimte` when it is not set. To work against another machine on this computer, such as a dev machine, give its home and port: `RUIMTE_HOME=~/.ruimte-dev ruimte extension dev --port 4211`, and `RUIMTE_HOME=~/.ruimte-dev ruimte extension logs`.
 
 `publish` packs, forks the store's repository and opens a pull request with your `.rex`. It needs the [GitHub CLI](https://cli.github.com), signed in. The store opens later, and until then a `.rex` you share by hand is the way to hand an extension on.
 

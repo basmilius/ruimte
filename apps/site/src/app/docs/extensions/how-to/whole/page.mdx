@@ -1,0 +1,357 @@
+export const metadata = { title: 'From idea to pack' };
+
+# From idea to pack
+
+<p className="lead">One small extension from start to finish: a panel, a server part, a setting, code they share, tests and a pack.</p>
+
+The idea: code is full of lines that say `TODO`. A panel lists them, a click opens the line, and a button hands one to an agent. Some teams write another word, so a person picks it per project.
+
+## Decide what runs where
+
+Each piece has one place where it belongs:
+
+| Piece | Where | Why |
+| --- | --- | --- |
+| Finding the lines | `server/` | The machine has the files |
+| The list and its buttons | `client/` | A person looks at it |
+| The word to look for | A project setting | It differs per project |
+| The type of a line, and the default word | `shared/` | Both parts need them |
+
+This one could do without a server part, since `files.search` works in the client too. It has one so you see how the two talk.
+
+## Create the project
+
+```bash
+bunx ruimte extension create --yes --name "Loose ends" --id acme.loose-ends --parts both --surface panel
+cd loose-ends
+```
+
+This writes the project and installs its packages. Leave out the options and it asks for each instead.
+
+## Ask for what you need
+
+Every permission in `manifest.json` comes with a reason, which the person reads before the install:
+
+```json
+{
+    "id": "acme.loose-ends",
+    "name": "Loose ends",
+    "version": "1.0.0",
+    "api": "1.0",
+    "publisher": "Acme",
+    "description": "Lists what your code still has to do, and hands one to an agent.",
+    "color": "#0891b2",
+    "permissions": {
+        "files.read": "Looks for the word you mark work with",
+        "git.read": "Looks again when your code changes",
+        "agents.start": "Starts a chat about a line when you ask",
+        "projectSettings.provide": "Lets you pick that word per project"
+    },
+    "provides": {
+        "projectSettings": ["word"]
+    }
+}
+```
+
+## Share what both parts use
+
+`shared/todo.ts` takes the place of the `shared/name.ts` that `create` made. It imports from neither part, so both can import it:
+
+```ts
+export interface Todo {
+    path: string;
+    line: number;
+    text: string;
+}
+
+export const DEFAULT_WORD = 'TODO';
+
+/* What stands after the word, without the marks that end a comment. */
+export function textAfter(word: string, line: string): string {
+    return line
+        .slice(line.indexOf(word) + word.length)
+        .replace(/^[\s:]+/, '')
+        .replace(/\s*(\*\/|-->)?\s*$/, '');
+}
+```
+
+## Find the lines
+
+`server/index.ts` asks which project called, reads the word and searches. `projectSettings.get` answers `undefined` until someone picked a word, which is where the shared default comes in:
+
+```ts
+import { callerProject, defineServer, ExtensionError, inProject, unwrap } from '@ruimte/extension/server';
+import { DEFAULT_WORD, textAfter, type Todo } from '../shared/todo';
+
+const api = defineServer({
+    async todos(): Promise<Todo[]> {
+        const project = callerProject();
+
+        if (project === null) {
+            throw new ExtensionError('no-project', 'Open a project with a folder first.');
+        }
+
+        const { files, projectSettings } = inProject(project);
+        const word = unwrap(await projectSettings.get<string>('word')) ?? DEFAULT_WORD;
+        const found = unwrap(await files.search(word, { caseSensitive: true }));
+
+        return found.matches.map(({ path, line, text }) => ({
+            path,
+            line,
+            text: textAfter(word, text)
+        }));
+    }
+});
+
+export type Api = typeof api;
+export default api;
+```
+
+`unwrap` throws when a call failed, and the panel gets that failure with its code and its words.
+
+## Define the panel and the setting
+
+`client/index.ts` replaces what `create` wrote there:
+
+```ts
+import { definePanel, defineProjectSettings } from '@ruimte/extension/client';
+import { DEFAULT_WORD } from '../shared/todo';
+
+definePanel({
+    id: 'todos',
+    title: 'Loose ends',
+    icon: 'list-todo',
+    component: () => import('./Todos')
+});
+
+defineProjectSettings({
+    id: 'word',
+    fields: [
+        {
+            key: 'word',
+            type: 'text',
+            label: 'Word that marks work',
+            default: DEFAULT_WORD
+        }
+    ]
+});
+```
+
+## Draw the list
+
+`client/Todos.tsx` takes the place of `client/Main.tsx`. It has something to show when the search fails, when it finds nothing and when it finds lines. While the first answer is on its way, Ruimte shows its own loading state:
+
+```tsx
+import { useEffect } from 'react';
+import { agents, files, host, useEvent, useProjectSetting, useServer } from '@ruimte/extension/client';
+import { Banner, Button, EmptyState, IconButton, ListRow, ScrollArea } from '@ruimte/extension/ui';
+import type { Api } from '../server';
+import type { Todo } from '../shared/todo';
+import './todos.css';
+
+async function handOver(todo: Todo): Promise<void> {
+    const chat = await agents.start({
+        title: todo.text,
+        prompt: `Do what this line asks: ${todo.path}:${todo.line}, "${todo.text}".`
+    });
+
+    if (!chat.ok) {
+        host.notify(chat.error.message, {
+            tone: 'error'
+        });
+    }
+}
+
+export default function Todos() {
+    const { todos } = useServer<Api>();
+    const word = useProjectSetting<string>('word');
+    const found = todos.use();
+
+    useEvent('git.changed', () => void todos.reload());
+    useEffect(() => void todos.reload(), [word]);
+
+    if (!found.ok) {
+        return (
+            <Banner
+                icon="circle-alert"
+                tone="error"
+                placement="inline"
+                message={found.error.message}
+            >
+                <Button
+                    size="sm"
+                    onClick={() => void todos.reload()}
+                >
+                    Try again
+                </Button>
+            </Banner>
+        );
+    }
+
+    if (found.value.length === 0) {
+        return (
+            <EmptyState icon="list-todo">
+                No line in this project says {word}.
+            </EmptyState>
+        );
+    }
+
+    return (
+        <ScrollArea className="loose-ends">
+            {found.value.map((todo) => (
+                <ListRow
+                    key={`${todo.path}:${todo.line}`}
+                    variant="inset"
+                >
+                    <button
+                        type="button"
+                        className="loose-ends-line"
+                        onClick={() => void files.open(todo.path, { line: todo.line })}
+                    >
+                        {todo.text}
+                        <small>
+                            {todo.path}:{todo.line}
+                        </small>
+                    </button>
+                    <IconButton
+                        icon="bot"
+                        size="xs"
+                        label={`Hand "${todo.text}" to an agent`}
+                        onClick={() => void handOver(todo)}
+                    />
+                </ListRow>
+            ))}
+        </ScrollArea>
+    );
+}
+```
+
+`reload` asks the server part again and leaves the list on screen until the new one is there. It runs when the code changes and when the person picks another word.
+
+`client/todos.css` draws the line with Ruimte's own [tokens](/docs/extensions/styling#type-spacing-and-corners):
+
+```css
+.loose-ends {
+    height: 100%;
+    padding: var(--spacing);
+}
+
+.loose-ends-line {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    border: 0;
+    background: none;
+    color: var(--text);
+    font: inherit;
+    text-align: start;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.loose-ends-line small {
+    padding-inline-start: calc(var(--spacing) * 2);
+    color: var(--text-faint);
+    font-size: var(--text-2xs);
+}
+```
+
+## See it
+
+```bash
+bun run dev
+```
+
+Open the Loose ends panel in the rail. Write a `TODO` in a file and save it, and the line shows up. Then open the settings of the project, pick another word under Loose ends, and the panel follows.
+
+## Test both parts together
+
+`test/todos.dom.test.tsx` takes the place of the test `create` wrote. It hands the test server to the test host, so the panel calls the real server part and both see one project:
+
+```tsx
+import { expect, test } from 'bun:test';
+import { createTestHost, createTestServer } from '@ruimte/extension/testing';
+import type server from '../server';
+
+const project = {
+    id: 'shop',
+    name: 'Shop',
+    folder: '/work/shop'
+};
+
+async function open(files: Record<string, string>) {
+    const machine = await createTestServer<typeof server>({
+        project,
+        files
+    });
+    const host = await createTestHost({
+        project,
+        answers: {
+            server: machine
+        }
+    });
+    const panel = await host.render(host.panel('todos'));
+
+    return { machine, host, panel };
+}
+
+test('lists each line, and lists again once the code changes', async () => {
+    const { machine, host, panel } = await open({
+        'src/cart.ts': '// TODO: round the total\n'
+    });
+
+    expect(panel.text()).toContain('round the total');
+
+    machine.writeFile('src/cart.ts', '');
+    host.fire('git.changed', {
+        paths: ['src/cart.ts']
+    });
+    await panel.until(() => panel.text().includes('No line in this project says TODO.'));
+});
+
+test('hands a line to an agent', async () => {
+    const { host, panel } = await open({
+        'src/cart.ts': '// TODO: round the total\n'
+    });
+
+    await panel.click('Hand "round the total" to an agent');
+
+    expect(host.agents.calls[0]?.args).toMatchObject([
+        {
+            title: 'round the total'
+        }
+    ]);
+});
+
+test('looks for the word the person picked for the project', async () => {
+    const { host, panel } = await open({
+        'src/cart.ts': '// TODO: round the total\n// FIXME: the tax is off\n'
+    });
+    const settings = await host.renderSettings('project');
+
+    await settings.type('Word that marks work', 'FIXME');
+    await panel.until(() => panel.text().includes('the tax is off'));
+
+    expect(panel.text()).not.toContain('round the total');
+});
+```
+
+```bash
+bun run test
+```
+
+## Pack it
+
+Draw your own `assets/icon.svg`, then:
+
+```bash
+bun run pack
+```
+
+The `.rex` lands in `dist/`. Install it from Settings, Extensions, **Install from disk**, and read what it asks for as the person who gets it will.
+
+## Where to go next
+
+- [Settings and storage](/docs/extensions/settings) for what to keep, and where.
+- [Testing and packing](/docs/extensions/testing) for a clock, a second project and a write that fails.
+- [Slots and actions](/docs/extensions/slots) to put the same action in Ruimte's own menus.

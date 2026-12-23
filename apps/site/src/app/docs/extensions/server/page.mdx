@@ -61,9 +61,51 @@ const api = defineServer({
 
 `callerProject()` answers the project in front of the window that called, also after an `await`. The machine says which one it is, so a method needs no project among its arguments. It answers null when that window has no project with a folder in front, and outside a method. A call that `unwrap` throws for keeps its code on the way to the client.
 
+A method has 50 seconds. After that the call answers `timeout`, and the method runs on, since nobody can know how far it got. For longer work, start it, answer at once, and tell the client with `emit` when it is done. A failure after the answer has nobody to go to either, so catch it and `emit` that too.
+
 Outside a component, such as in a command's `run`, `getServer<Api>()` calls the same methods; see [Add a command](/docs/extensions/how-to/command#call-the-server-part). [Server and secrets](/docs/extensions/how-to/server) builds a panel on a server part that calls an outside service with a stored key:
 
 <TicketsPanel />
+
+### An answer that stays
+
+`.use()` in a component keeps the answer for its arguments, a failure too. Three things make it ask again: `.reload()` with the same arguments, an event you name under [`reloadOn`](/docs/extensions/events#between-your-parts), and the connection to the machine coming back. The last answer stays on screen until the new one is there, so nothing a person types in goes away.
+
+Only the first answer for its arguments shows the loading state of the surface. New arguments, such as another week, are a first answer too. Pass them through `useDeferredValue` or a transition of React to keep the old week on screen meanwhile.
+
+`.reload()` answers a promise that settles once the new answer is in, which is what a busy button waits for:
+
+```tsx
+export default function Week() {
+    const { entries } = useServer<Api>();
+    const [busy, setBusy] = useState(false);
+    const found = entries.use();
+
+    const refresh = async () => {
+        setBusy(true);
+        await entries.reload();
+        setBusy(false);
+    };
+
+    return (
+        <>
+            <IconButton
+                icon="refresh-cw"
+                label="Refresh"
+                busy={busy}
+                onClick={() => void refresh()}
+            />
+            {found.ok ? <Entries entries={found.value} /> : found.error.message}
+        </>
+    );
+}
+```
+
+## Code both parts use
+
+`client/` and `server/` run in different places, so neither can import code from the other, and `pack` refuses a client part that tries. Types cross with `import type`. For anything else, make a folder `shared/` beside them: a default, a parser, a function that counts. Each part gets its own copy in the pack.
+
+`shared/` runs in a page and on the machine, so it imports nothing from `@ruimte/extension/client` or `/server`, no `node:` module and nothing of the page. It holds no state the two could share either. For that there is [storage](/docs/extensions/settings#storage).
 
 ## Events
 
@@ -174,6 +216,28 @@ schedule({
     run: () => sync()
 });
 ```
+
+The first run comes one `every` after the call, so call the work yourself when it should happen at the start too. A restart of the server part counts from there again.
+
+A run that is still going when the next one is due makes that one drop out, so two runs never overlap. While the computer sleeps nothing runs, and it does not make up for the runs it slept through. Work that has to happen at a time of day compares `Date.now()` with when it last ran, which you keep in `storage.machine`:
+
+```ts
+schedule({
+    id: 'daily',
+    every: '10m',
+    run: async () => {
+        const last = unwrap(await storage.machine.get<string>('last'));
+        const today = new Date().toDateString();
+
+        if (last !== today && new Date().getHours() >= 9) {
+            await report();
+            unwrap(await storage.machine.set('last', today));
+        }
+    }
+});
+```
+
+A run that throws writes its reason to the [log](#logging), and the next one comes as usual.
 
 ## What agents read of your nodes
 
