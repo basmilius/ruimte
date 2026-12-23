@@ -16321,6 +16321,9 @@ function clientApi(host) {
       });
       return {
         open: (params) => {
+          for (const other of Object.values(host.panels)) {
+            other.open = false;
+          }
           Object.assign(state(), { open: true, params });
           host.opened.push({ kind: "panel", id: panel.id, params });
           host.changed();
@@ -16827,9 +16830,12 @@ function clientApi(host) {
       },
       async pick(options) {
         const title = host.say(options.title);
-        const labels = options.items.map((item) => host.say(options.label(item)));
-        const answer = host.ask("pick", title, ask(host.answers.pick, { title, labels }, null));
-        return answer === null ? null : options.items[labels.indexOf(answer)] ?? null;
+        const items = [...options.items];
+        const labels = items.map((item) => host.say(options.label(item)));
+        const answer = ask(host.answers.pick, { title, labels }, null);
+        const at = typeof answer === "string" ? labels.indexOf(answer) : answer ?? -1;
+        host.ask("pick", title, labels[at] ?? null);
+        return items[at] ?? null;
       },
       openUrl(url) {
         host.opened.push({ kind: "url", id: url });
@@ -17122,8 +17128,8 @@ class TestHost extends TestProject {
     }
     this.swapProject(given);
     this.openEditors = [];
-    this.selection = [];
     this.activeViewId = this.views[0]?.id ?? null;
+    this.select([]);
     this.changed();
     if (before !== null) {
       this.deliver("project.closed", { project: { id: before.id } });
@@ -17360,6 +17366,9 @@ class TestHost extends TestProject {
     }
   }
   select(ids) {
+    if (ids.length === this.selection.length && ids.every((id, index) => id === this.selection[index])) {
+      return;
+    }
     this.selection = [...ids];
     this.changed();
     this.deliver("selection.changed", { nodes: this.selection.map((id) => this.info(id)) });
@@ -17371,6 +17380,7 @@ class TestHost extends TestProject {
     this.activeViewId = id;
     this.changed();
     this.deliver("view.opened", { view: { id } });
+    this.select([]);
   }
   agentOf(id, canvas) {
     const node = this.nodes.get(id);

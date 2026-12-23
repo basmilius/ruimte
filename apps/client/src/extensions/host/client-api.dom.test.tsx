@@ -725,6 +725,60 @@ describe('the client API', () => {
         focusedCanvas().getState().toggleLock('move');
     });
 
+    test('changes the place and the size of a node only while the person locked neither, and as a step they can undo', async () => {
+        const { api } = loaded({ 'canvas.write': 'Writes' });
+        const nodeAt = (id: string, kind: string, x: number, w: number) => ({ id, kind, title: id, x, y: 0, w, h: 200 }) as CanvasNode;
+        const placeOf = (id: string) => {
+            const { x, y, w, h } = focusedCanvas().getState().nodes[id]!;
+
+            return { x, y, w, h };
+        };
+        const group = { ...nodeAt('group', 'group', 0, 400), members: ['one'] } as CanvasNode;
+
+        useProject.setState({ current: PROJECT });
+        useDocument.setState({ views: [emptyCanvas('view-1', 'Plan')], activeViewId: 'view-1' });
+        defaultCanvases.of('view-1');
+        defaultCanvases.focus('view-1');
+        focusedCanvas().setState({
+            viewId: 'view-1',
+            nodes: { group, one: nodeAt('one', 'note', 40, 100), two: nodeAt('two', 'note', 600, 200) },
+            order: ['group', 'one', 'two'],
+            texts: {},
+            lines: {},
+            edges: [],
+            past: [],
+            future: []
+        });
+
+        const refused = { ok: false, error: { code: 'refused' } };
+        const done = { ok: true as const, value: undefined };
+
+        focusedCanvas().getState().toggleLock('move');
+
+        expect(await api.canvas.update({ id: 'two' }, { title: 'Moved', x: 700 })).toMatchObject(refused);
+        expect(focusedCanvas().getState().nodes.two!.title).toBe('two');
+        expect(await api.canvas.update({ id: 'two' }, { width: 300 })).toEqual(done);
+        expect(placeOf('two')).toEqual({ x: 600, y: 0, w: 300, h: 200 });
+
+        focusedCanvas().getState().toggleLock('move');
+        focusedCanvas().getState().toggleLock('resize');
+
+        expect(await api.canvas.update({ id: 'two' }, { title: 'Grown', height: 300 })).toMatchObject(refused);
+        expect(focusedCanvas().getState().nodes.two!.title).toBe('two');
+        expect(await api.canvas.update({ id: 'two' }, { x: 700 })).toEqual(done);
+        expect(placeOf('two')).toEqual({ x: 700, y: 0, w: 300, h: 200 });
+
+        focusedCanvas().getState().toggleLock('resize');
+        focusedCanvas().getState().undo();
+        focusedCanvas().getState().undo();
+
+        expect(placeOf('two')).toEqual({ x: 600, y: 0, w: 200, h: 200 });
+
+        // As the machine moves a group, and as a person drags one.
+        expect(await api.canvas.update({ id: 'group' }, { y: 1000 })).toEqual(done);
+        expect(placeOf('one')).toEqual({ x: 40, y: 1000, w: 100, h: 200 });
+    });
+
     test('saves what the window holds before the machine writes a canvas that is not on screen', async () => {
         const { api } = loaded({ 'canvas.write': 'Writes' });
         const machine = new FakeMachine();

@@ -74,34 +74,48 @@ export function canvasIdOf(nodeId: string): string | null {
     return canvases().find((view) => nodesOfView(view).some((node) => node.id === nodeId))?.id ?? null;
 }
 
-/*
- * The canvas on screen a new node goes on, or null for one no cell of this window shows, which the machine writes: a canvas on
- * screen holds changes the machine does not have yet, and there a person can undo what the extension made.
- */
-function canvasFor({ near, view }: NodePlace = {}): CanvasState | null {
+/* The canvas a place names, or null where it names none. A place that is not there is refused, never swapped for another. */
+function namedCanvasId({ near, view }: NodePlace): string | null {
     const beside = near?.[0]?.id;
     const holding = beside === undefined ? null : canvasIdOf(beside);
 
     currentProjectId();
 
+    if (view !== undefined && !canvases().some((each) => each.id === view.id)) {
+        throw new Refused('no-canvas', `${view.id} is no canvas of this project`);
+    }
+
     if (beside !== undefined && (holding === null || (view !== undefined && view.id !== holding))) {
         throw notOnCanvas(beside);
     }
 
-    const viewId = view?.id ?? holding;
-
-    if (viewId === null) {
-        return canvasInFront();
-    }
-
-    if (!canvases().some((each) => each.id === viewId)) {
-        throw new Refused('no-canvas', `${viewId} is no canvas of this project`);
-    }
-
-    return onScreen(viewId);
+    return view?.id ?? holding;
 }
 
-function onScreen(viewId: string): CanvasState | null {
+/* The canvas a chat or a terminal goes on: the one its place names, else the one in front. Null for a view of its own, with no canvas in front. */
+export function agentCanvasId(place: NodePlace): string | null {
+    const named = namedCanvasId(place);
+
+    if (named !== null) {
+        return named;
+    }
+
+    const { activeViewId } = useDocument.getState();
+
+    return canvases().some((view) => view.id === activeViewId) ? activeViewId : null;
+}
+
+/*
+ * The canvas on screen a new node goes on, or null for one no cell of this window shows, which the machine writes: a canvas on
+ * screen holds changes the machine does not have yet, and there a person can undo what the extension made.
+ */
+function canvasFor(place: NodePlace = {}): CanvasState | null {
+    const viewId = namedCanvasId(place);
+
+    return viewId === null ? canvasInFront() : onScreen(viewId);
+}
+
+export function onScreen(viewId: string): CanvasState | null {
     const canvas = liveCanvas(viewId);
 
     return canvas?.viewId === viewId ? canvas : null;
@@ -212,6 +226,28 @@ function withRoom(canvas: CanvasState, adding = 1): CanvasState {
 function assertMovable(canvas: CanvasState): void {
     if (canvas.locks.move) {
         throw new Refused('refused', 'The person locked what stands on this canvas in its place');
+    }
+}
+
+/* A size as a step the person can undo. One they are dragging themselves keeps the step they began. */
+function resizeOnScreen(nodeId: string, size: { w: number; h: number }): void {
+    const canvas = canvasOfNode(nodeId)?.getState();
+    const node = canvas?.nodes[nodeId];
+
+    if (canvas === undefined || node === undefined) {
+        return;
+    }
+
+    const dragging = canvas.resizing !== null;
+
+    if (!dragging) {
+        canvas.setResizing(nodeId);
+    }
+
+    canvas.resizeNode(nodeId, { x: node.x, y: node.y, ...size });
+
+    if (!dragging) {
+        canvas.setResizing(null);
     }
 }
 
@@ -489,6 +525,17 @@ export function canvasCalls(host: ProjectCallHost): WindowCalls<'canvas'> {
                 throw new Refused('refused', `${node.id} draws its own look, so it takes no color`);
             }
 
+            const moves = x !== undefined || y !== undefined;
+            const resizes = width !== undefined || height !== undefined;
+
+            if (moves) {
+                assertMovable(canvas);
+            }
+
+            if (resizes && canvas.locks.resize) {
+                throw new Refused('refused', 'The person locked the size of what stands on this canvas');
+            }
+
             // A node of an extension is kept as `unknown`, which `renameNode` leaves alone; its title lives in `raw`.
             if (current.kind === 'unknown' && (title !== undefined || data !== undefined)) {
                 canvas.updateExtensionNode(node.id, {
@@ -500,8 +547,13 @@ export function canvasCalls(host: ProjectCallHost): WindowCalls<'canvas'> {
                 canvas.renameNode(node.id, title);
             }
 
-            if (x !== undefined || y !== undefined || width !== undefined || height !== undefined) {
-                canvas.resizeNode(node.id, { x: x ?? current.x, y: y ?? current.y, w: width ?? current.w, h: height ?? current.h });
+            if (resizes) {
+                resizeOnScreen(node.id, { w: width ?? current.w, h: height ?? current.h });
+            }
+
+            // Apart from the size, which a person can lock on its own, and with what a group holds.
+            if (moves) {
+                canvas.placeNodes({ [node.id]: { x: x ?? current.x, y: y ?? current.y } });
             }
 
             if (color !== undefined) {

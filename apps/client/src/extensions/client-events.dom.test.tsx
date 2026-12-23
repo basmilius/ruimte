@@ -45,6 +45,34 @@ test('follows the canvas that has the focus when the focus moves to another cell
     expect(added).toEqual([nodeId as string]);
 });
 
+test('tells the selection of the canvas that gets the focus when it is another one', async () => {
+    const heard: string[][] = [];
+
+    await act(async () =>
+        useDocument.setState({
+            layout: {
+                columns: [
+                    { size: 0.5, cells: [{ viewId: MAIN.id, size: 1 }] },
+                    { size: 0.5, cells: [{ viewId: OTHER.id, size: 1 }] }
+                ],
+                focus: { column: 0, cell: 0 }
+            }
+        })
+    );
+
+    const nodeId = (await act(async () => focusedCanvas().getState().addNode('note', { x: 0, y: 0 }))) as string;
+
+    await act(async () => focusedCanvas().getState().select([nodeId]));
+
+    const stop = onClientEvent('selection.changed', ({ nodes }) => void heard.push(nodes.map((node) => node.id)));
+
+    await act(async () => useDocument.getState().focusTowards('right'));
+    await act(async () => useDocument.getState().focusTowards('left'));
+    stop();
+
+    expect(heard).toEqual([[], [nodeId]]);
+});
+
 /* Every node and view event from here on, as `name id view`. */
 function placesHeard(): { heard: string[]; stop: () => void } {
     const heard: string[] = [];

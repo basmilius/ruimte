@@ -89,6 +89,28 @@ describe('the prompt an extension asks', () => {
         expect(await second).toBeNull();
     });
 
+    test('answers the place of the choice a person made among two that read the same, and starts the next question at the first', async () => {
+        mounted = mount();
+        await mounted.render(<HostDialogs />);
+
+        const { answer } = await ask({ title: 'Which branch?', choices: ['main', 'main'] });
+
+        await until(() => okButton() !== null);
+        await clickOn(document.querySelector('[role="dialog"] [role="combobox"]'));
+        await until(() => document.querySelectorAll('[role="option"]').length === 2);
+        await clickOn(document.querySelectorAll('[role="option"]')[1] ?? null);
+        await clickOn(okButton());
+
+        expect(await answer).toBe('1');
+
+        const { answer: next } = await ask({ title: 'Which tag?', choices: ['one', 'two'] });
+
+        await until(() => document.querySelector('[role="dialog"]')?.textContent?.includes('Which tag?') === true);
+        await clickOn(okButton());
+
+        expect(await next).toBe('0');
+    });
+
     test('shows what a person types into a field that is not masked', async () => {
         mounted = mount();
         await mounted.render(<HostDialogs />);

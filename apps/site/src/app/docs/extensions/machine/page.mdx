@@ -133,7 +133,7 @@ Every one of them answers `refused` while an agent operates the device or the pe
 
 `terminals.read(terminal)` answers what a terminal shows, with `terminals.read`.
 
-`terminals.open()` opens a terminal on the canvas in front, beside the nodes you name under `near`, with `terminals.control`. From the server part, without `near`, the terminal is a view of its own. The machine makes the terminal and starts it, so the call answers a promise. With `profile` it runs a [terminal profile](/docs/extensions/server#terminal-profiles) of your extension instead of a plain shell.
+`terminals.open()` opens a terminal, with `terminals.control`. Name a node under `near` and the terminal goes beside it, on the canvas that node is on. Without `near` it goes on the canvas in front. It is a view of its own when no canvas is in front, and always from the server part. The machine makes the terminal and starts it, so the call answers a promise. With `profile` it runs a [terminal profile](/docs/extensions/server#terminal-profiles) of your extension instead of a plain shell.
 
 `terminals.write(terminal, text)` types into a terminal, with `terminals.control` as well. The text goes in as it is, so end a line with `\n` to run it:
 

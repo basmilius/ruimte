@@ -848,9 +848,12 @@ export interface AgentStartOptions {
     /** At most 200 characters. */
     title?: string;
     mode?: AgentMode;
-    /** The canvas it goes on. Without one, `client/` takes the canvas in front, and `server/` makes a view of its own. */
+    /**
+     * The canvas it goes on; `no-canvas` for a view that is not there or is no canvas. Without one and without `near`, `client/`
+     * takes the canvas in front, and `server/` makes a view of its own, as `client/` does with no canvas in front.
+     */
     view?: ViewRef;
-    /** Beside the first of these, on its canvas. */
+    /** Beside the first of these, on its canvas; `not-found` for a node on no canvas, or on another one than `view`. */
     near?: NodeRef[];
     /** The folder of another project this machine knows, which it works in as a view of that project; `not-found` for any other folder. */
     folder?: string;
@@ -1206,7 +1209,10 @@ export interface OpenTerminal {
     profile?: string;
     title?: string;
     cwd?: string;
-    /** Beside the first of these, on its canvas. Without one, `client/` takes the canvas in front, and `server/` makes a view of its own. */
+    /**
+     * Beside the first of these, on its canvas, in front or not; `not-found` for a node on no canvas. Without one, `client/` takes
+     * the canvas in front, and `server/` makes a view of its own, as `client/` does with no canvas in front.
+     */
     near?: NodeRef[];
 }
 
@@ -1581,7 +1587,7 @@ export interface ProjectCanvas {
      * Lines up nodes of one canvas, in front or not, from the left top of the box they stand in. All of them move or none: nodes on
      * different canvases answer `refused`, and one that is gone `not-found`. A group takes along what it holds, so a group named
      * with a node inside it answers `refused`. So does a canvas on screen whose nodes the person locked in place, here and for a
-     * place in `updateText`.
+     * place in `update` and `updateText`. A size in `update` answers `refused` where they locked the sizes.
      */
     arrange(nodes: NodeRef[], layout: 'row' | 'column' | 'grid'): Promise<Result<void>>;
     /** A group around nodes of one canvas, which it answers. Nodes on different canvases answer `refused`, as `arrange` does. */

@@ -1,5 +1,5 @@
 import { windowSaved, type ProjectCallHost, type WindowCalls } from '@/extensions/host/project/calls';
-import { besideNode, canvasInFront, createdNode } from '@/extensions/host/project/canvas';
+import { agentCanvasId, besideNode, createdNode, onScreen } from '@/extensions/host/project/canvas';
 import { callScope, currentProjectId } from '@/extensions/host/project/scope';
 import { readNodeText } from '@/extensions/host/project/threads';
 import { Refused } from '@/extensions/host/refused';
@@ -13,12 +13,19 @@ export function terminalsCalls({ id }: ProjectCallHost): WindowCalls<'terminals'
         'terminals.open': async (options = {}) => {
             const { near, command, profile, title, cwd } = options;
             const beside = near?.[0]?.id;
-            const canvas = canvasInFront();
+            const viewId = agentCanvasId(near === undefined ? {} : { near });
             const { link } = callScope();
 
             if (!machineAnswers(link.connection, 'extension.terminalOpen')) {
                 if (profile !== undefined || command !== undefined) {
                     throw new Refused('unavailable', 'This machine starts no terminal with a profile or a command');
+                }
+
+                const canvas = viewId === null ? null : onScreen(viewId);
+
+                // An older machine leaves the terminal to this window, which makes one only on a canvas it shows.
+                if (canvas === null) {
+                    throw new Refused('unavailable', 'This machine opens a terminal only on a canvas on screen');
                 }
 
                 return createdNode(
@@ -32,7 +39,7 @@ export function terminalsCalls({ id }: ProjectCallHost): WindowCalls<'terminals'
             const { nodeId } = await extensionRequest(link, 'extension.terminalOpen', {
                 id,
                 projectId: currentProjectId(),
-                ...(canvas.viewId === null ? {} : { viewId: canvas.viewId }),
+                ...(viewId === null ? {} : { viewId }),
                 ...(beside === undefined ? {} : { beside }),
                 ...(command === undefined ? {} : { command }),
                 ...(profile === undefined ? {} : { profile }),

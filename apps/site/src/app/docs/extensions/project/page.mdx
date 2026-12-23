@@ -169,6 +169,8 @@ await canvas.update(note.value, {
 
 A `color` of `null` takes the color off. A node of an extension draws its own look, so it answers `refused` for a color.
 
+A person can lock the places or the sizes on a canvas they have on screen. A call that moves something there answers `refused`, and so does a new size. Nothing of the `canvas.update` lands then, also not its title.
+
 `canvas.arrange` and `canvas.group` take nodes of one canvas, in front or not. Nodes on two canvases answer `refused` and nothing moves. `canvas.arrange` starts at the left top of the box the nodes stand in.
 
 `canvas.createText` puts text on the canvas itself, in no node. `canvas.texts` reads those texts with `context.read`, and `canvas.updateText` changes the words, the place or the color of one:

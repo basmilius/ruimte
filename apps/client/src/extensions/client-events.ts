@@ -38,6 +38,16 @@ function start(): void {
 
     let following: StoreApi<CanvasState> | null = null;
     let stopCanvas = (): void => undefined;
+    let selected: readonly string[] = focusedCanvas().getState().selection;
+    // By its ids, whichever canvas has the focus: a view that is no canvas has nothing selected.
+    const tellSelection = ({ selection }: CanvasState): void => {
+        if (selection === selected || (selection.length === selected.length && selection.every((id, index) => id === selected[index]))) {
+            return;
+        }
+
+        selected = selection;
+        emit('selection.changed', { nodes: selection.map(nodeInfoOf) });
+    };
     const followCanvas = (): void => {
         const canvas = focusedCanvas();
 
@@ -47,11 +57,8 @@ function start(): void {
 
         following = canvas;
         stopCanvas();
-        stopCanvas = canvas.subscribe((state, previous) => {
-            if (state.selection !== previous.selection) {
-                emit('selection.changed', { nodes: state.selection.map(nodeInfoOf) });
-            }
-        });
+        stopCanvas = canvas.subscribe(tellSelection);
+        tellSelection(canvas.getState());
     };
 
     followCanvas();

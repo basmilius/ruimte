@@ -274,8 +274,8 @@ export class TestHost extends TestProject {
 
         this.swapProject(given);
         this.openEditors = [];
-        this.selection = [];
         this.activeViewId = this.views[0]?.id ?? null;
+        this.select([]);
         this.changed();
 
         if (before !== null) {
@@ -620,6 +620,10 @@ export class TestHost extends TestProject {
     }
 
     select(ids: readonly string[]): void {
+        if (ids.length === this.selection.length && ids.every((id, index) => id === this.selection[index])) {
+            return;
+        }
+
         this.selection = [...ids];
         this.changed();
         this.deliver('selection.changed', { nodes: this.selection.map((id) => this.info(id)) });
@@ -634,6 +638,8 @@ export class TestHost extends TestProject {
         this.activeViewId = id;
         this.changed();
         this.deliver('view.opened', { view: { id } });
+        // A canvas that leaves the screen forgets what was selected on it.
+        this.select([]);
     }
 
     /* The agent of a node on this canvas, or of a chat or terminal open as a view of its own. */

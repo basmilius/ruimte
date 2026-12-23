@@ -736,30 +736,44 @@ const openWorld: OpenClientWorld = async (permissions, seed = {}) => {
 
         return { text };
     });
-    // A canvas node where the client names the canvas, a chat view of its own where it names none.
+    // A node on the canvas the client names, a view of its own where it names none. It reaches the window as a change of the project does.
+    const putSession = (kind: 'chat' | 'terminal', viewId: string | undefined, title: string): string => {
+        const nodeId = `${kind}-${crypto.randomUUID()}`;
+
+        nodes.push({ id: nodeId, kind, title, text: '', ...(viewId === undefined ? {} : { view: viewId }) });
+
+        if (viewId === undefined) {
+            putView({ id: nodeId, kind, name: title, node: { id: nodeId, kind, title } } as unknown as ProjectView);
+
+            return nodeId;
+        }
+
+        const node = { id: nodeId, kind, title, x: 0, y: 800, w: 480, h: 320 } as CanvasNode;
+
+        if (viewId === focusedCanvas().getState().viewId) {
+            focusedCanvas().setState((state) => ({ nodes: { ...state.nodes, [nodeId]: node }, order: [...state.order, nodeId] }));
+        } else {
+            useDocument.setState(({ views }) => ({
+                views: views.map((view) => (view.id === viewId && view.kind === 'canvas' ? ({ ...view, nodes: [...view.nodes, node] } as ProjectView) : view))
+            }));
+        }
+
+        return nodeId;
+    };
+
     answer('extension.agentStart', ({ viewId, title }) => {
-        const nodeId = viewId === undefined ? 'chat-view' : 'chat-node';
+        const nodeId = putSession('chat', viewId, title ?? 'Chat');
 
         chats.set(nodeId, '');
-        nodes.push({ id: nodeId, kind: 'chat', title: title ?? 'Chat', text: '' });
         startedChats.add(nodeId);
 
         return { nodeId };
     });
-    // The machine makes the terminal and keeps who opened it, which is all it goes by when one is typed into.
-    answer('extension.terminalOpen', ({ title }) => {
-        const nodeId = `terminal-${opened.size + 1}`;
+    // The machine keeps who opened the terminal, which is all it goes by when one is typed into.
+    answer('extension.terminalOpen', ({ viewId, title }) => {
+        const nodeId = putSession('terminal', viewId, title ?? 'Terminal');
 
         opened.add(nodeId);
-        nodes.push({ id: nodeId, kind: 'terminal', title: title ?? 'Terminal', text: '' });
-        // It reaches the window as a change of the project does.
-        focusedCanvas().setState((state) => ({
-            nodes: {
-                ...state.nodes,
-                [nodeId]: { id: nodeId, kind: 'terminal', title: title ?? 'Terminal', x: 0, y: 800, w: 480, h: 320 } as CanvasNode
-            },
-            order: [...state.order, nodeId]
-        }));
 
         return { nodeId };
     });
@@ -859,9 +873,10 @@ const openWorld: OpenClientWorld = async (permissions, seed = {}) => {
     });
     // A person says yes to what the extension asks, as a test host answers by default, and types or picks what the seed says.
     const { person } = seed;
+    const pickOf = (choices: readonly string[]): string => String(typeof person?.pick === 'number' ? person.pick : choices.indexOf(person?.pick ?? ''));
     const stopDialogs = useHostDialog.subscribe(({ request }) =>
         request?.answer(
-            seed.declines === true ? null : request.choices !== undefined ? (person?.pick ?? '') : request.field !== undefined ? (person?.prompt ?? '') : ''
+            seed.declines === true ? null : request.choices !== undefined ? pickOf(request.choices) : request.field !== undefined ? (person?.prompt ?? '') : ''
         )
     );
     const stopOverlays = useOverlays.subscribe(({ open }) => {
@@ -1165,6 +1180,12 @@ const openWorld: OpenClientWorld = async (permissions, seed = {}) => {
         focused: () => [...focused],
         revealed: () => [...revealed],
         inFront: () => useDocument.getState().activeViewId,
+        panel: () => {
+            const { open: shown, kind } = useUi.getState().panel;
+            const own = `extension:${ID}/`;
+
+            return shown && kind.startsWith(own) ? kind.slice(own.length) : null;
+        },
         opened: () => [...outside],
         // As the files panel draws it, from the pack at `base`.
         async fileIcon(path) {

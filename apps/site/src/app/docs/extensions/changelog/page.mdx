@@ -44,7 +44,7 @@ This is the shape API 1 is meant to keep. An extension from an earlier preview h
 - `project.opened` also comes for a project that is open already when you start to listen, on both sides.
 - `view.opened` is the view in front, which was `view.changed`. `view.changed` now says a view got another name or icon, beside `view.added` and `view.removed`.
 - `routine.finished`, `artifact.published` and `git.changed` are new. The client also hears `chat.event`, `launch.status` and `project.closed`, and the server part `chat.turnFinished` and the events of nodes and views, with `context.read`.
-
+- `selection.changed` also comes when another view comes in front with another selection.
 - `node.changed` comes for a node that moves to another canvas, joins or leaves a group, or is hidden with one. The client told a move as `node.removed` and `node.added`. It no longer comes for the text of a note or the data of a node, as the server part never told those.
 - A listener that throws, or refuses the promise it answers, is a line in the log, and every other listener still hears the event. In the server part it ended the process.
 - A server part with `"autostart": true` starts again right after a crash, until the third in a row. It stayed down until a client called it.
@@ -100,6 +100,8 @@ This is the shape API 1 is meant to keep. An extension from an earlier preview h
 - `canvas.remove` also takes texts, and answers `not-found` when nothing you name is on the canvas in front. It answered `true`.
 - A view tells its `icon` in `views.list`, `useViews`, a slot's context and the events. A separator has an empty `name` on both sides.
 - `drawings.read` and `diagrams.read` need `context.read`, `drawings.edit` and `diagrams.write` need `canvas.write`. See [Drawings and diagrams](/docs/extensions/project#drawings-and-diagrams).
+- `canvas.update` answers `refused` for a place or a size the person locked on a canvas on screen. A group it moves takes along what it holds, and the person can undo it.
+- `close()` of a panel closes that panel alone, and `host.pick` tells two items with the same label apart.
 - A canvas takes at most 500 nodes from an extension, a project 100 views, and a note 256 KB. More answers `limit`.
 
 ### Git, worktrees and the editor
@@ -123,6 +125,7 @@ This is the shape API 1 is meant to keep. An extension from an earlier preview h
 ### Terminals, browsers, devices, databases and code
 
 - `terminals.open({ command })` runs one command, and `terminal.exited` tells how it ended. See [Terminals](/docs/extensions/machine#terminals).
+- `terminals.open({ near })` in the client puts the terminal on the canvas of the node beside it, and `agents.start` answers `no-canvas` for a `view` that is no canvas. Each used the canvas in front or a view of its own instead.
 - `terminals.stop` ends what runs in a terminal your extension opened, and `terminals.close` also takes the terminal away. `browser.stop` ends a load.
 - `artifacts.open` in the client shows something in Output.
 - `devices.record` films the screen with `devices.read`. With `devices.control` an extension can also start a device, swipe, type, press buttons, install and close apps, open links, and change settings and permissions. See [Devices](/docs/extensions/machine#devices).

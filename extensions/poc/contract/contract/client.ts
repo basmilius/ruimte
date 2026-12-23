@@ -103,8 +103,11 @@ export interface WorldSeed {
     provides?: Record<string, string[]>;
     /* The plan windows the machine reports, as `useUsageLimits` reads them. */
     limits?: ReturnType<typeof Client.useUsageLimits>;
-    /* What a person answers: the text they type, the label they pick and what they close an overlay with. They say yes to a confirmation. */
-    person?: { prompt: string; pick: string; overlay: Client.Json };
+    /*
+     * What a person answers: the text they type, the item they pick by its label or its place in the list, and what they close an
+     * overlay with. They say yes to a confirmation.
+     */
+    person?: { prompt: string; pick: string | number; overlay: Client.Json };
     /* The person says no to every confirmation. */
     declines?: true;
     /*
@@ -196,6 +199,8 @@ export interface ClientWorld {
     /* Each node `canvas.reveal` went to, and the view in front now. */
     revealed(): string[];
     inFront(): string | null;
+    /* The panel of this extension that is open, by the id it gave it. */
+    panel(): string | null;
     /* What `host.openUrl` and `host.openSettings` opened, in order: the address, or `settings`. */
     opened(): string[];
     /* The icon of its pack this extension gives a file, by the file's path, or null for one it gives none. */
@@ -556,6 +561,29 @@ export function clientContract(open: OpenClientWorld): void {
             expect(heard).toEqual([['note-1']]);
         });
 
+        test('hears that nothing is selected once another view comes in front, and not again while that stays so', async () => {
+            const world = await open(
+                {},
+                {
+                    views: [
+                        { id: 'page', kind: 'browser', name: 'Page' },
+                        { id: 'other', kind: 'browser', name: 'Other' }
+                    ]
+                }
+            );
+            const heard: string[] = [];
+
+            world.api.onEvent('view.opened', ({ view }) => void heard.push(`opened ${view?.id}`));
+            world.api.onEvent('selection.changed', ({ nodes }) => void heard.push(`selected ${nodes.map((node) => node.id).join()}`));
+
+            world.select(['note-1']);
+            world.select(['note-1']);
+            await act(async () => world.api.views.open({ id: 'page' }));
+            await act(async () => world.api.views.open({ id: 'other' }));
+
+            expect(heard).toEqual(['selected note-1', 'opened page', 'selected ', 'opened other']);
+        });
+
         test('hears of the project that is open already, and the window leaving it and going to one', async () => {
             const world = await open({});
             const heard: string[] = [];
@@ -749,6 +777,47 @@ export function clientContract(open: OpenClientWorld): void {
 
             expect([onCanvas.ok, alone.ok]).toEqual([true, true]);
             expect(world.started()).toEqual(['canvas', 'view']);
+        });
+
+        test('puts a terminal and an agent on the canvas of the node beside it or the one named, and refuses any other place', async () => {
+            const world = await open(
+                { 'agents.start': 'Starts', 'canvas.write': 'Writes', 'context.read': 'Reads', 'terminals.control': 'Opens' },
+                {
+                    views: [{ id: 'page', kind: 'browser', name: 'Page' }],
+                    nodes: [{ id: 'far-1', kind: 'terminal', title: 'Far', text: '', view: 'plan' }]
+                }
+            );
+            const { agents, canvas, terminals, views } = world.api;
+            const placeOf = async (made: Client.Result<Client.NodeRef>): Promise<string | null> => {
+                const nodes = await canvas.nodes();
+
+                return made.ok && nodes.ok ? (nodes.value.find(({ id }) => id === made.value.id)?.view.id ?? null) : 'not made';
+            };
+            const codeOf = async (made: Promise<Client.Result<Client.NodeRef>>): Promise<string> => {
+                const answer = await made;
+
+                return answer.ok ? 'made' : answer.error.code;
+            };
+            const near = [{ id: 'far-1' }];
+
+            expect(await placeOf(await terminals.open({ near }))).toBe('plan');
+            expect(await placeOf(await agents.start({ near }))).toBe('plan');
+            expect(await placeOf(await agents.start({ view: { id: 'plan' } }))).toBe('plan');
+            expect(await placeOf(await terminals.open())).toBe(SEED.view.id);
+
+            for (const view of [{ id: 'page' }, { id: 'gone' }]) {
+                expect(await codeOf(agents.start({ view }))).toBe('no-canvas');
+            }
+
+            for (const place of [{ near: [{ id: 'gone' }] }, { near, view: { id: SEED.view.id } }]) {
+                expect(await codeOf(agents.start(place))).toBe('not-found');
+            }
+
+            expect(await codeOf(terminals.open({ near: [{ id: 'gone' }] }))).toBe('not-found');
+
+            views.open({ id: 'page' });
+            expect(await placeOf(await terminals.open())).toBeNull();
+            expect(await placeOf(await terminals.open({ near }))).toBe('plan');
         });
 
         test('moves what an older version of a node stored up before it draws', async () => {
@@ -2966,6 +3035,27 @@ export function clientContract(open: OpenClientWorld): void {
             api.host.notify('Done');
 
             expect(world.notified()).toEqual(['Done']);
+        });
+
+        test('answers the item a person picked, also among items that read the same', async () => {
+            const world = await open({}, { person: { prompt: '', pick: 1, overlay: null } });
+            const items = [{ id: 'first' }, { id: 'second' }, { id: 'third' }];
+
+            expect(await world.api.host.pick({ title: 'Which?', items, label: () => 'main' })).toBe(items[1]!);
+            expect(await world.api.host.pick({ title: 'Which?', items: [], label: () => 'main' })).toBeNull();
+        });
+
+        test('closes the panel of its handle alone, and leaves the one a person has in front', async () => {
+            const world = await open({});
+            const [one, other] = ['one', 'other'].map((id) => world.api.definePanel({ id, title: id, component: LAZY }));
+
+            one!.open();
+            expect(world.panel()).toBe('one');
+            other!.open();
+            one!.close();
+            expect(world.panel()).toBe('other');
+            other!.close();
+            expect(world.panel()).toBeNull();
         });
     });
 }

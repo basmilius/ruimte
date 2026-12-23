@@ -236,6 +236,7 @@ const openWorld: OpenClientWorld = async (permissions, seed = {}) => {
         focused: () => [...host.focused],
         revealed: () => host.canvas.revealed(),
         inFront: () => host.views().find((view) => view.active)?.id ?? null,
+        panel: () => Object.entries(host.panels).find(([, panel]) => panel.open)?.[0] ?? null,
         opened: () => host.opened.flatMap(({ kind, id }) => (kind === 'settings' ? [kind] : kind === 'url' ? [id ?? ''] : [])),
         fileIcon: async (path) => host.fileIconOf(path),
         // An extension under test is never one Ruimte ships, which alone gets a section of its own.

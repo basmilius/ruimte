@@ -1,10 +1,9 @@
 import { readChatPreferences } from '@adecore/agents-react/chat';
 import type { ExtensionResult } from '@ruimte/contracts';
 import { stoppable, windowSaved, type ProjectCallHost, type WindowCalls } from '@/extensions/host/project/calls';
-import { canvasIdOf } from '@/extensions/host/project/canvas';
+import { agentCanvasId } from '@/extensions/host/project/canvas';
 import { callScope, currentProjectId, RUN_STOPPED } from '@/extensions/host/project/scope';
 import { extensionRequest } from '@/extensions/machine-request';
-import { useDocument } from '@/state/document';
 import { onDrawnChatShow } from '@/state/drawn-chat-shows';
 import { fireAndForget } from '@/transport-api/transport';
 import type * as PublicClient from '../../../../../../packages/extension/client';
@@ -38,22 +37,23 @@ export function agentsCalls({ id }: ProjectCallHost): WindowCalls<'agents'> {
         // A chat a person can see, follow and stop: on the canvas in front, or a view of its own with none there.
         'agents.start': async (options = {}) => {
             const { near, view, folder, hidden, prompt, provider, title, mode } = options;
-            const { views, activeViewId } = useDocument.getState();
             const beside = near?.[0]?.id;
-            const named = view?.id ?? (beside === undefined ? null : canvasIdOf(beside)) ?? activeViewId;
             // A chat in another project's folder is a view of that project, and one the extension draws stands on no canvas.
-            const placed = folder === undefined && hidden !== true && named !== null && views.find((each) => each.id === named)?.kind === 'canvas';
+            const viewId =
+                folder !== undefined || hidden === true
+                    ? null
+                    : agentCanvasId({ ...(near === undefined ? {} : { near }), ...(view === undefined ? {} : { view }) });
 
             // The canvas and the node beside it may be ones only this window has so far.
-            if (placed) {
+            if (viewId !== null) {
                 await windowSaved();
             }
 
             const { nodeId } = await extensionRequest(callScope().link, 'extension.agentStart', {
                 id,
                 projectId: currentProjectId(),
-                ...(placed ? { viewId: named } : {}),
-                ...(placed && beside !== undefined ? { beside } : {}),
+                ...(viewId === null ? {} : { viewId }),
+                ...(viewId === null || beside === undefined ? {} : { beside }),
                 ...(provider === undefined ? {} : { provider }),
                 ...(title === undefined ? {} : { title }),
                 ...(prompt === undefined ? {} : { prompt }),

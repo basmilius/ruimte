@@ -82,7 +82,7 @@ Two more are the window's own:
 
 | Event | Tells | When |
 | --- | --- | --- |
-| `selection.changed` | `nodes` | The selection on the canvas changes |
+| `selection.changed` | `nodes` | The selection on the canvas in front changes, or another view with another selection comes in front |
 | `view.opened` | `view`, null while no view is in front | Another view comes in front |
 
 Each names what it is about by a ref, `{ id }`, which every call that takes a node, chat or view takes as it is. Without the permission of an event you hear nothing of it, and the terminal of `ruimte extension dev` says why. In the client the events of nodes and views tell what is on screen and need none, but a node carries its `agent` only with `agents.status`.

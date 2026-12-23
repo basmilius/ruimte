@@ -1566,7 +1566,12 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
                     usePanelParams.setState(({ params: all }) => ({ params: { ...all, [kind]: params } }));
                     useUi.getState().setPanel({ open: true, kind });
                 }),
-                close: whileLive(() => useUi.getState().setPanel({ open: false })),
+                // One panel shows at a time, and another one a person has open is not this extension's to close.
+                close: whileLive(() => {
+                    if (useUi.getState().panel.kind === kind) {
+                        useUi.getState().setPanel({ open: false });
+                    }
+                }),
                 setBadge: whileLive((text: string | null) => {
                     badge = text;
                     again();
@@ -2562,10 +2567,11 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
                     }
                 }),
             async pick<Item>({ title, items, label }: { title: ExtensionText; items: readonly Item[]; label: (item: Item) => ExtensionText }) {
-                const words = items.map((item) => say(label(item)));
-                const answer = await ask({ title: say(title), choices: words });
+                // As they were when it asked, whatever the extension does with its array while the person thinks.
+                const asked = [...items];
+                const answer = await ask({ title: say(title), choices: asked.map((item) => say(label(item))) });
 
-                return answer === null ? null : (items[words.indexOf(answer)] ?? null);
+                return answer === null ? null : (asked[Number(answer)] ?? null);
             },
             openUrl: whileLive((url: string) => {
                 window.open(url, '_blank', 'noopener');

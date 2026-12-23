@@ -727,6 +727,11 @@ export function clientApi(host: TestHost) {
 
             return {
                 open: (params?: Params) => {
+                    // One panel shows at a time, so it takes the place of the one that was open.
+                    for (const other of Object.values(host.panels)) {
+                        other.open = false;
+                    }
+
                     Object.assign(state(), { open: true, params });
                     host.opened.push({ kind: 'panel', id: panel.id, params });
                     host.changed();
@@ -1404,10 +1409,14 @@ export function clientApi(host: TestHost) {
             },
             async pick<Item>(options: { title: PublicClient.Text; items: readonly Item[]; label(item: Item): PublicClient.Text }): Promise<Item | null> {
                 const title = host.say(options.title);
-                const labels = options.items.map((item) => host.say(options.label(item)));
-                const answer = host.ask('pick', title, ask(host.answers.pick, { title, labels }, null));
+                const items = [...options.items];
+                const labels = items.map((item) => host.say(options.label(item)));
+                const answer = ask(host.answers.pick, { title, labels }, null);
+                const at = typeof answer === 'string' ? labels.indexOf(answer) : (answer ?? -1);
 
-                return answer === null ? null : (options.items[labels.indexOf(answer)] ?? null);
+                host.ask('pick', title, labels[at] ?? null);
+
+                return items[at] ?? null;
             },
             openUrl(url: string): void {
                 host.opened.push({ kind: 'url', id: url });

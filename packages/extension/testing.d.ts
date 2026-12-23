@@ -139,8 +139,11 @@ export interface TestHostAnswers extends Omit<TestProjectAnswers, 'usage.limits'
     confirm?: boolean | ((options: { title: string; body: string }) => boolean);
     /** Null, by default, is a dismissed prompt. */
     prompt?: string | null | ((options: { title: string; placeholder?: string; initial?: string; masked?: boolean }) => string | null);
-    /** The label of the item the person picks, as `label` wrote it. Null, by default, is a dismissed picker. */
-    pick?: string | null | ((options: { title: string; labels: string[] }) => string | null);
+    /**
+     * The item the person picks: its label, as `label` wrote it, or its place in the list from 0, which tells items with the same
+     * label apart. Null, by default, is a dismissed picker.
+     */
+    pick?: string | number | null | ((options: { title: string; labels: string[] }) => string | number | null);
     /** The path of the folder the person picks for `host.pickFolder`; null is a closed picker. Unanswered, it answers `unavailable`, as in a browser. */
     pickFolder?: string | null;
     /**
@@ -437,7 +440,7 @@ export interface TestHost {
     dialogs: { kind: 'confirm' | 'prompt' | 'pick' | 'folder' | 'save' | 'file'; title: string; body?: string; answer: unknown }[];
     /** What opened: a panel, view or overlay of the extension by its id, a file by its path with the place in it as `params`, something in Output by its id, a url, or settings. */
     opened: { kind: 'panel' | 'view' | 'overlay' | 'file' | 'artifact' | 'url' | 'settings'; id?: string; params?: unknown }[];
-    /** Each panel's state, by the id it gave `definePanel`. */
+    /** Each panel's state, by the id it gave `definePanel`. At most one is open, as in the app. */
     panels: Record<string, { title: string; badge: string | null; open: boolean; params: unknown }>;
     /** What `host.copy` copied as text, in order. */
     copied: string[];

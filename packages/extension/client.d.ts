@@ -54,7 +54,9 @@ export type LazyComponent<Props = {}> = () => Promise<{ default: ComponentType<P
 export type Surface<Props = {}> = { component: LazyComponent<Props> } | { frame: string };
 
 export interface PanelHandle<Params = void> {
+    /** One panel shows at a time, so it takes the place of the one a person has open. */
     open(params: Params): void;
+    /** Closes this panel. Another one a person has open stays. */
     close(): void;
     setBadge(text: string | null): void;
     setTitle(title: Text): void;
@@ -642,7 +644,10 @@ export interface LocaleFormat {
 
 /** What a client hears: what happens in the project in front, and what this window shows of it. */
 export interface ClientEvents extends ProjectEvents {
-    /** What a person has selected on the canvas in front. */
+    /**
+     * What a person has selected on the canvas in front, also when another canvas comes in front with another selection. Empty
+     * once a view that is no canvas comes in front.
+     */
     'selection.changed': { nodes: NodeInfo[] };
     /** The view in front is another one; null while no view is in front. */
     'view.opened': { view: ViewRef | null };
@@ -846,7 +851,7 @@ export const host: {
     confirm(options: { title: Text; body: Text; danger?: boolean }): Promise<boolean>;
     /** `masked` hides what the person types, for a key or a password. Null when the person dismissed it. */
     prompt(options: { title: Text; placeholder?: Text; initial?: string; masked?: boolean }): Promise<string | null>;
-    /** Null when the person dismissed it. */
+    /** The item the person picked, also where two have the same label. Null when they dismissed it. */
     pick<Item>(options: { title: Text; items: readonly Item[]; label(item: Item): Text }): Promise<Item | null>;
     openUrl(url: string): void;
     /**
