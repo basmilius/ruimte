@@ -13475,6 +13475,7 @@ class ProjectState {
   fileVersions = new Map;
   nextId = 1;
   tellingNodes = false;
+  toldNodes = [];
   constructor(project, files = null) {
     this.project = project;
     this.files = files;
@@ -13670,6 +13671,14 @@ class TestProject {
       added.forEach(({ id }) => this.tell("node.added", (side) => ({ node: side.info(id) })));
       changed.forEach(({ id }) => this.tell("node.changed", (side) => ({ node: side.info(id) })));
       removed.forEach(({ id }) => this.tell("node.removed", () => ({ node: { id } })));
+      this.state.toldNodes.splice(0).forEach((told) => told());
+    }
+  }
+  afterNodes(run) {
+    if (this.state.tellingNodes) {
+      this.state.toldNodes.push(run);
+    } else {
+      run();
     }
   }
   heardFromServer(_name, _payload) {}
@@ -13956,7 +13965,7 @@ class TestProject {
       this.createdIds.push(id);
       this.changed();
     });
-    this.made(id);
+    this.afterNodes(() => this.made(id));
     return { id };
   }
   addGroup(ids, viewId) {

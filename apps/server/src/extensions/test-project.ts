@@ -187,6 +187,8 @@ export class ProjectState {
     nextId = 1;
     // Whether a change is under way that tells of its nodes when it is done.
     tellingNodes = false;
+    // What waits until that change told them.
+    readonly toldNodes: (() => void)[] = [];
 
     constructor(project: ProjectState['project'], files: ProjectState['files'] = null) {
         this.project = project;
@@ -462,6 +464,16 @@ export abstract class TestProject {
             added.forEach(({ id }) => this.tell('node.added', (side) => ({ node: side.info(id) })));
             changed.forEach(({ id }) => this.tell('node.changed', (side) => ({ node: side.info(id) })));
             removed.forEach(({ id }) => this.tell('node.removed', () => ({ node: { id } })));
+            this.state.toldNodes.splice(0).forEach((told) => told());
+        }
+    }
+
+    /* Runs once the nodes of the change under way are told, so nobody hears of one as selected before it is there. */
+    private afterNodes(run: () => void): void {
+        if (this.state.tellingNodes) {
+            this.state.toldNodes.push(run);
+        } else {
+            run();
         }
     }
 
@@ -918,7 +930,7 @@ export abstract class TestProject {
             this.createdIds.push(id);
             this.changed();
         });
-        this.made(id);
+        this.afterNodes(() => this.made(id));
 
         return { id };
     }

@@ -1,7 +1,7 @@
 import { EXTENSION_MACHINE_EVENTS } from '@ruimte/contracts';
 import type { StoreApi } from 'zustand';
 import { onMachineEvent, type MachineEvent } from '@/extensions/machine-events';
-import { followProjectNodes } from '@/extensions/project-nodes';
+import { followProjectPlaces, type PlacesFollowed } from '@/extensions/project-nodes';
 import { nodeInfoOf, projectInfoOf } from '@/extensions/slots';
 import { defaultCanvases, focusedCanvas, type CanvasState } from '@/state/canvas';
 import { useDocument } from '@/state/document';
@@ -29,21 +29,25 @@ function emit<Name extends keyof WindowEvents>(name: Name, event: WindowEvents[N
     }
 }
 
-let started = false;
+let places: PlacesFollowed | null = null;
 
-/* Started with the first listener, so an app with no extension listening does none of this work. */
-function start(): void {
-    if (started) {
-        return;
+/* What tells of a node or view already there, after the ones that are new in the same turn. */
+function afterPlaces(changing: boolean, tell: () => void): void {
+    if (places === null) {
+        tell();
+    } else {
+        places.after(changing, tell);
     }
+}
 
-    started = true;
-
+function followSelection(): () => void {
     let following: StoreApi<CanvasState> | null = null;
     let stopCanvas = (): void => undefined;
     let selected: readonly string[] = focusedCanvas().getState().selection;
     // By its ids, whichever canvas has the focus: a view that is no canvas has nothing selected.
-    const tellSelection = ({ selection }: CanvasState): void => {
+    const tellSelection = (): void => {
+        const { selection } = focusedCanvas().getState();
+
         if (selection === selected || (selection.length === selected.length && selection.every((id, index) => id === selected[index]))) {
             return;
         }
@@ -60,23 +64,48 @@ function start(): void {
 
         following = canvas;
         stopCanvas();
-        stopCanvas = canvas.subscribe(tellSelection);
-        tellSelection(canvas.getState());
+        stopCanvas = canvas.subscribe((state, previous) => {
+            if (state.selection !== previous.selection) {
+                afterPlaces(state.nodes !== previous.nodes, tellSelection);
+            }
+        });
+        afterPlaces(false, tellSelection);
     };
 
     followCanvas();
-    followProjectNodes(emit);
+
     /*
      * The registry, not `activeViewId`: the document names the new view before the registry moves its focus there,
      * and a reload makes a new editor for a view whose id stays.
      */
-    defaultCanvases.subscribeShape(followCanvas);
-    useDocument.subscribe((state, previous) => {
+    const stopShape = defaultCanvases.subscribeShape(followCanvas);
+
+    return () => {
+        stopShape();
+        stopCanvas();
+    };
+}
+
+function followOpened(): () => void {
+    let opened = useDocument.getState().activeViewId;
+    const tellOpened = (): void => {
+        const { activeViewId } = useDocument.getState();
+
+        if (activeViewId !== opened) {
+            opened = activeViewId;
+            emit('view.opened', { view: activeViewId === null ? null : { id: activeViewId } });
+        }
+    };
+
+    return useDocument.subscribe((state, previous) => {
         if (state.activeViewId !== previous.activeViewId) {
-            emit('view.opened', { view: state.activeViewId === null ? null : { id: state.activeViewId } });
+            afterPlaces(state.views !== previous.views, tellOpened);
         }
     });
-    useProject.subscribe((state, previous) => {
+}
+
+function followProject(): () => void {
+    return useProject.subscribe((state, previous) => {
         if (state.current?.projectId === previous.current?.projectId) {
             return;
         }
@@ -91,6 +120,44 @@ function start(): void {
     });
 }
 
+const NODE_EVENTS = ['node.added', 'node.changed', 'node.removed'] as const;
+const VIEW_EVENTS = ['view.added', 'view.changed', 'view.removed'] as const;
+// What the window watches for the other events, each only while something listens to one of them.
+const FOLLOWS: readonly { events: readonly (keyof WindowEvents)[]; follow: () => () => void }[] = [
+    { events: ['selection.changed'], follow: followSelection },
+    { events: ['view.opened'], follow: followOpened },
+    { events: ['project.opened', 'project.closed'], follow: followProject }
+];
+const stops = new Map<(typeof FOLLOWS)[number], () => void>();
+
+function heard(events: readonly (keyof WindowEvents)[]): boolean {
+    return events.some((name) => (listeners.get(name)?.size ?? 0) > 0);
+}
+
+/* Follows what some extension listens to and no more: every node of the project is read again on each change of one. */
+function followListeners(): void {
+    const nodes = heard(NODE_EVENTS);
+
+    if (nodes || heard(VIEW_EVENTS)) {
+        places ??= followProjectPlaces(emit);
+        places.followNodes(nodes);
+    } else {
+        places?.stop();
+        places = null;
+    }
+
+    for (const each of FOLLOWS) {
+        const stop = stops.get(each);
+
+        if (!heard(each.events)) {
+            stop?.();
+            stops.delete(each);
+        } else if (stop === undefined) {
+            stops.set(each, each.follow());
+        }
+    }
+}
+
 /* Follows an event of the window for an extension, from this window or from the machine of the project in front. */
 export function onExtensionEvent<Name extends keyof ClientEvents>(id: string, name: Name, listener: (event: ClientEvents[Name]) => void): () => void {
     // Told apart here once, which the types of a name out of either list cannot follow.
@@ -102,12 +169,11 @@ function isMachineEvent(name: string): name is MachineEvent {
 }
 
 export function onClientEvent<Name extends keyof WindowEvents>(name: Name, listener: (event: WindowEvents[Name]) => void): () => void {
-    start();
-
     const group = listeners.get(name) ?? new Set<Listener>();
 
     group.add(listener as Listener);
     listeners.set(name, group);
+    followListeners();
 
     if (name === 'project.opened') {
         tellOpenProject(group, listener as Listener);
@@ -115,6 +181,7 @@ export function onClientEvent<Name extends keyof WindowEvents>(name: Name, liste
 
     return () => {
         group.delete(listener as Listener);
+        followListeners();
     };
 }
 

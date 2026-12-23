@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, spyOn, test } from 'bun:test';
 import type { ProjectCanvasView } from '@ruimte/contracts';
 import { act } from 'react';
 import { onClientEvent } from '@/extensions/client-events';
-import { focusedCanvas } from '@/state/canvas';
+import { defaultCanvases, focusedCanvas } from '@/state/canvas';
 import { useDocument } from '@/state/document';
 import { useProject } from '@/state/project';
 import { openCanvasPage, type CanvasPage } from '../../testing/canvas-page';
@@ -71,6 +71,58 @@ test('tells the selection of the canvas that gets the focus when it is another o
     stop();
 
     expect(heard).toEqual([[], [nodeId]]);
+});
+
+test('tells the nodes a person adds or takes away before the selection that comes with them', async () => {
+    const heard: string[] = [];
+    const stops = [
+        onClientEvent('selection.changed', ({ nodes }) => void heard.push(`selected ${nodes.map((node) => node.id).join()}`)),
+        onClientEvent('node.added', ({ node }) => void heard.push(`added ${node.id}`)),
+        onClientEvent('node.removed', ({ node }) => void heard.push(`removed ${node.id}`))
+    ];
+    const nodeId = (await act(async () => focusedCanvas().getState().addNode('note', { x: 0, y: 0 }))) as string;
+
+    await act(async () => focusedCanvas().getState().undo());
+    stops.forEach((stop) => stop());
+
+    expect(heard).toEqual([`added ${nodeId}`, `selected ${nodeId}`, `removed ${nodeId}`, 'selected ']);
+});
+
+test('reads the nodes of the project only while something follows them, and starts from what stands there then', async () => {
+    const canvases = spyOn(defaultCanvases, 'subscribe');
+    const heard: string[] = [];
+    const others = [onClientEvent('project.opened', () => undefined), onClientEvent('view.opened', () => undefined)];
+
+    try {
+        expect(canvases).not.toHaveBeenCalled();
+
+        const views = onClientEvent('view.added', () => undefined);
+        const selection = onClientEvent('selection.changed', ({ nodes }) => void heard.push(`selected ${nodes.length}`));
+
+        expect(canvases).not.toHaveBeenCalled();
+
+        const nodeId = (await act(async () => focusedCanvas().getState().addNode('note', { x: 0, y: 0 }))) as string;
+        const first = onClientEvent('node.added', ({ node }) => void heard.push(`added ${node.id}`));
+        const second = onClientEvent('node.removed', ({ node }) => void heard.push(`removed ${node.id}`));
+
+        expect(canvases).toHaveBeenCalledTimes(1);
+        first();
+        await act(async () => focusedCanvas().getState().undo());
+        second();
+        second();
+        await act(async () => focusedCanvas().getState().redo());
+        expect(heard).toEqual(['selected 1', `removed ${nodeId}`, 'selected 0']);
+
+        const again = onClientEvent('node.added', ({ node }) => void heard.push(`added ${node.id}`));
+
+        await act(async () => undefined);
+        expect(canvases).toHaveBeenCalledTimes(2);
+        expect(heard).toHaveLength(3);
+        [again, views, selection].forEach((stop) => stop());
+    } finally {
+        others.forEach((stop) => stop());
+        canvases.mockRestore();
+    }
 });
 
 /* Every node and view event from here on, as `name id view`. */

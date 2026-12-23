@@ -597,6 +597,42 @@ export function clientContract(open: OpenClientWorld): void {
             expect(heard).toEqual([`opened ${SEED.project.id}`, 'selected 0']);
         });
 
+        test('hears of a new node, group or view before that it is selected or in front', async () => {
+            const world = await open({ 'canvas.write': 'Writes', 'views.write': 'Adds views' });
+            const { api } = world;
+            const heard: string[] = [];
+
+            api.onEvent('selection.changed', ({ nodes }) => void heard.push(`selected ${nodes.map((node) => node.id).join()}`));
+            api.onEvent('view.opened', ({ view }) => void heard.push(`opened ${view?.id}`));
+            api.onEvent('node.added', ({ node }) => void heard.push(`node ${node.id}`));
+            api.onEvent('view.added', ({ view }) => void heard.push(`view ${view.id}`));
+
+            const saw = async (make: () => Promise<Client.Result<{ id: string }>>): Promise<{ id: string; heard: string[] }> => {
+                heard.length = 0;
+
+                let id = '';
+
+                await act(async () => {
+                    const made = await make();
+
+                    id = made.ok ? made.value.id : made.error.message;
+                });
+
+                return { id, heard: [...heard] };
+            };
+            const note = await saw(() => api.canvas.createNote('Short'));
+
+            expect(note.heard).toEqual([`node ${note.id}`, `selected ${note.id}`]);
+
+            const group = await saw(() => api.canvas.group([{ id: note.id }]));
+
+            expect(group.heard).toEqual([`node ${group.id}`, `selected ${group.id}`]);
+
+            const view = await saw(() => api.views.create({ kind: 'canvas', name: 'Next' }));
+
+            expect(view.heard.slice(0, 2)).toEqual([`view ${view.id}`, `opened ${view.id}`]);
+        });
+
         test('hears that nothing is selected once another view comes in front, and not again while that stays so', async () => {
             const world = await open(
                 {},
