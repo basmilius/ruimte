@@ -7,6 +7,7 @@ import { currentEndpointId, useEndpointId } from '@/state/current-endpoint';
 import { useDocument } from '@/state/document';
 import { useContributions } from '@/state/extension-registry';
 import { useProject } from '@/state/project';
+import { textDrafts, useTextDrafts } from '@/state/text-drafts';
 import { machineTransport } from '@/transport';
 import { orNull } from '@/transport-api/transport';
 import type * as PublicClient from '../../../../packages/extension/client';
@@ -17,7 +18,8 @@ type EditorSelection = PublicClient.EditorSelection;
 interface OpenEditor {
     readonly path: string;
     readonly element: HTMLElement;
-    selection(): EditorSelection;
+    /* Null while the machine has yet to say whether what the editor holds now is an extension's to read. */
+    selection(): EditorSelection | null;
 }
 
 const editors = new Set<OpenEditor>();
@@ -69,8 +71,11 @@ function listen(element: HTMLElement, name: (typeof SELECTING)[number], listener
     return () => element.removeEventListener(name, listener);
 }
 
-/* Follows an editor until the function it answers is called. Its selection stays one object while neither its range nor its text changes. */
-export function followEditorSelection(editor: Editor, path: string, element: HTMLElement): () => void {
+/*
+ * Follows an editor until the function it answers is called. Its selection stays one object while neither its range nor its
+ * text changes, and is null while `isOpen` answers false.
+ */
+export function followEditorSelection(editor: Editor, path: string, element: HTMLElement, isOpen: () => boolean = () => true): () => void {
     // A change of the text keeps the range at times, so the range alone does not say whether the text is still right.
     let stale = false;
     let range = editor.getSelection();
@@ -79,6 +84,10 @@ export function followEditorSelection(editor: Editor, path: string, element: HTM
         path,
         element,
         selection() {
+            if (!isOpen()) {
+                return null;
+            }
+
             const now = editor.getSelection();
             const kept = sameRange(now, range);
 
@@ -171,7 +180,10 @@ async function isReadable(endpointId: string, projectId: string, path: string, r
     return false;
 }
 
-/* Lets extensions with `editor.read` read the selection of this editor, once the machine said its file is theirs to read. */
+/*
+ * Lets extensions with `editor.read` read the selection of this editor, once the machine said its file is theirs to read. It is
+ * asked again for every text that comes from the disk, since a folder or a link may lead elsewhere by then.
+ */
 export function useEditorSelectionSource(editor: Editor | null, file: string, surface: RefObject<HTMLElement | null>): void {
     const readers = useContributions((state) => state.editorReaders);
     const endpointId = useEndpointId();
@@ -197,17 +209,59 @@ export function useEditorSelectionSource(editor: Editor | null, file: string, su
             return;
         }
 
+        const draft = () => textDrafts.draft(endpointId, file);
+        let last = draft();
+        // The text from the disk the machine answered for. Compared where the selection is read, since the editor tells of a
+        // reload before this hears of it.
+        let judged: { disk: string | undefined } | null = null;
         let stop: (() => void) | null = null;
+        let asked = 0;
         let live = true;
+        const judge = async (): Promise<void> => {
+            const turn = ++asked;
+            const readable = await isReadable(endpointId, projectId, file, readers);
 
-        void isReadable(endpointId, projectId, file, readers).then((readable) => {
-            if (live && readable) {
-                stop = followEditorSelection(editor, relativeTo(folder, file), element);
+            if (!live || turn !== asked) {
+                return;
             }
+
+            if (!readable) {
+                stop?.();
+                stop = null;
+
+                return;
+            }
+
+            judged = { disk: draft()?.disk };
+            stop ??= followEditorSelection(editor, relativeTo(folder, file), element, () => judged !== null && judged.disk === draft()?.disk);
+            changed();
+        };
+        const stopDrafts = useTextDrafts.subscribe(() => {
+            const before = last;
+
+            last = draft();
+
+            if (last === undefined || last.disk === before?.disk) {
+                return;
+            }
+
+            // A save: the disk got what the editor held already.
+            if (last.disk === before?.text) {
+                if (judged !== null && judged.disk === before.disk) {
+                    judged = { disk: last.disk };
+                }
+
+                return;
+            }
+
+            void judge();
         });
+
+        void judge();
 
         return () => {
             live = false;
+            stopDrafts();
             stop?.();
         };
     }, [editor, endpointId, file, folder, projectId, readers, surface]);
