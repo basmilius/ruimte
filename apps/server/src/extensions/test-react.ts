@@ -12,6 +12,8 @@ export interface ReactModule {
     createContext<Value>(initial: Value): { Provider: unknown };
     useContext<Value>(context: { Provider: unknown }): Value;
     useEffect(effect: () => void | (() => void), deps?: readonly unknown[]): void;
+    useLayoutEffect(effect: () => void | (() => void), deps?: readonly unknown[]): void;
+    useRef<Value>(initial: Value): { current: Value };
     useState<Value>(initial: Value): [Value, (next: Value) => void];
     useSyncExternalStore<Value>(subscribe: (listener: () => void) => () => void, snapshot: () => Value): Value;
     use<Value>(promise: Promise<Value>): Value;

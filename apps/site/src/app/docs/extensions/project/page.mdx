@@ -89,6 +89,8 @@ render(readme.value);
 | `cancelled` | The `signal` you passed stopped the call. |
 | `failed` | Anything else; `message` says what. |
 
+A later minor can add a code, so [treat one you do not know as `failed`](/docs/extensions/manifest#what-a-minor-may-add).
+
 Where a failure ends the work, such as in the `run` of an action, `unwrap` gives the value or throws the error with its `code` on it. An action shows the person what it throws:
 
 ```ts

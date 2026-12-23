@@ -329,6 +329,23 @@ export function serverContract(open: OpenServerWorld): void {
             expect(await world.call('followedKeys')).toEqual({ ok: true, value: ['storage count', 'storage count'] });
         });
 
+        test('logs a listener that throws or refuses, tells the others and stays up', async () => {
+            const world = await open({ 'launches.read': 'Reads' });
+
+            await world.call('breaksListeners');
+            world.launchIs('launch-1', 'exited', 1);
+            await world.call('keep', 'broken', 1);
+
+            expect(await world.call('heard')).toEqual({ ok: true, value: ['launch-1 heard', 'broken heard'] });
+            // One that ended would have loaded a second time by now.
+            expect(await world.call('loads')).toEqual({ ok: true, value: [1, 1] });
+
+            const logs = (await world.logs()).join('\n');
+
+            expect(logs).toContain('A listener of launch.status failed:');
+            expect(logs).toContain('A listener of storage.machine.watch failed:');
+        });
+
         test('names the limit of a value and of a key, and keeps nothing past either', async () => {
             const world = await open({});
 

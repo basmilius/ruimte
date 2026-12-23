@@ -13,6 +13,7 @@ This is the shape API 1 is meant to keep. An extension from an earlier preview h
 ### The version
 
 - `api` in the manifest is a major and a minor, such as `"1.0"`. An extension installs and loads when its major is Ruimte's and its minor is at most Ruimte's, so an older Ruimte refuses one that needs a newer call, with a reason. A bare `1` no longer installs, links or loads. See [The API version](/docs/extensions/manifest#the-api-version).
+- A later minor can add an error code, a `status`, an `activity`, a `kind` or a `state`. Give a `switch` over one a `default`. See [What a minor may add](/docs/extensions/manifest#what-a-minor-may-add).
 
 ### One set of calls for a project
 
@@ -43,6 +44,9 @@ This is the shape API 1 is meant to keep. An extension from an earlier preview h
 - `project.opened` also comes for a project that is open already when you start to listen, on both sides.
 - `view.opened` is the view in front, which was `view.changed`. `view.changed` now says a view got another name or icon, beside `view.added` and `view.removed`.
 - `routine.finished`, `artifact.published` and `git.changed` are new. The client also hears `chat.event`, `launch.status` and `project.closed`, and the server part `chat.turnFinished` and the events of nodes and views, with `context.read`.
+
+- A listener that throws, or refuses the promise it answers, is a line in the log, and every other listener still hears the event. In the server part it ended the process.
+- A server part with `"autostart": true` starts again right after a crash, until the third in a row. It stayed down until a client called it.
 
 ### Results
 

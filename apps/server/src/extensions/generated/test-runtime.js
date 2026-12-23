@@ -718,6 +718,16 @@ var SAVE_FILE_NAME_MAX_BYTES = 200;
 function fileTooLargeMessage(name) {
   return `${name} is larger than ${EXTENSION_FILE_MAX_BYTES / 1024 / 1024} MiB`;
 }
+function runListener(listener, failed) {
+  try {
+    const answer = listener();
+    if (answer instanceof Promise) {
+      answer.catch(failed);
+    }
+  } catch (e) {
+    failed(e);
+  }
+}
 function assertShape(problem) {
   if (problem !== null) {
     throw new TypeError(problem);
@@ -9637,7 +9647,7 @@ function createInProject(options) {
   const watchFiles = async (projectId, path, listener) => {
     const watch = nextWatch;
     nextWatch += 1;
-    watches.set(watch, listener);
+    watches.set(watch, (change) => options.tell("files.watch", () => listener(change)));
     const watching = await call(projectId, "files.watch", [path, watch]);
     if (!watching.ok) {
       watches.delete(watch);
@@ -9764,18 +9774,19 @@ function createServerApi(options) {
   let agentsDescribed = Promise.resolve();
   const disposers = [];
   const typed = (method, args, signal) => ask(method, args, signal);
-  const watchKey = (key, listener) => {
+  const tell = (what, listener) => runListener(listener, (e) => options.log.error(`A listener of ${what} failed:`, e));
+  const watchKey = (what, key, listener) => {
     const group = watchers.get(key) ?? new Set;
-    const heard = () => listener();
+    const heard = () => tell(what, listener);
     group.add(heard);
     watchers.set(key, group);
     return () => {
       group.delete(heard);
     };
   };
-  const chosen = (keyOf) => ({
+  const chosen = (what, keyOf) => ({
     get: async (key) => await options.storage.get(keyOf(key)),
-    watch: (key, listener) => watchKey(keyOf(key), listener)
+    watch: (key, listener) => watchKey(`${what}.watch`, keyOf(key), listener)
   });
   const machineStore = {
     async get(key) {
@@ -9793,10 +9804,10 @@ function createServerApi(options) {
     keys: async () => mapResult(await options.storage.keys(), (keys) => extensionKeysIn(keys, null)),
     watch(key, listener) {
       assertStorageKey("storage.machine.watch", key);
-      return watchKey(key, listener);
+      return watchKey("storage.machine.watch", key, listener);
     }
   };
-  const project = createInProject({ id: provides.id, permissions, ask, chosen });
+  const project = createInProject({ id: provides.id, permissions, ask, chosen: (keyOf) => chosen("projectSettings", keyOf), tell });
   const mayDefine = (define, id) => {
     const permission = extensionPointOf("server", define)?.point.permission;
     if (permission !== undefined && !permissions.has(permission)) {
@@ -9916,11 +9927,7 @@ function createServerApi(options) {
     onEvent(name, listener, filter) {
       const group = listeners.get(name) ?? new Set;
       const only = filter?.project?.id;
-      const heard = only === undefined ? listener : (payload) => {
-        if (payload.project?.id === only) {
-          listener(payload);
-        }
-      };
+      const heard = only === undefined ? listener : (payload) => payload.project?.id === only ? listener(payload) : undefined;
       group.add(heard);
       listeners.set(name, group);
       send({ type: "subscribe", name });
@@ -9941,7 +9948,7 @@ function createServerApi(options) {
       nodeContexts.set(nodeType, read);
     },
     storage: { machine: machineStore },
-    settings: chosen(machineSettingKey),
+    settings: chosen("settings", machineSettingKey),
     secrets: {
       get: async (key) => await options.secrets.get(key),
       set: (key, value) => options.secrets.set(key, value),
@@ -10071,7 +10078,7 @@ ${project.id}`;
     },
     deliver(name, payload) {
       for (const listener of listeners.get(name) ?? []) {
-        listener(payload);
+        tell(name, () => listener(payload));
       }
     },
     fileChanged: project.fileChanged,
@@ -15930,6 +15937,13 @@ function renderedMemberKinds(host, target) {
 function useHost(host) {
   react().useSyncExternalStore((listener) => host.subscribe(listener), () => host.snapshot());
 }
+function useLatest(listener) {
+  const latest = react().useRef(listener);
+  react().useLayoutEffect(() => {
+    latest.current = listener;
+  }, [latest, listener]);
+  return latest;
+}
 function overlaps(bounds, area) {
   return bounds.x < area.x + area.width && area.x < bounds.x + bounds.width && bounds.y < area.y + area.height && area.y < bounds.y + bounds.height;
 }
@@ -16125,7 +16139,7 @@ function projectAreas(host, assertHeld = () => {
     ...areas,
     files: {
       ...areas.files,
-      watch: (path, listener) => settle("files.watch", [path], () => host.watchFiles(path, (paths) => listener({ paths }))),
+      watch: (path, listener) => settle("files.watch", [path], () => host.watchFiles(path, (paths) => host.runHeard("files.watch", () => listener({ paths })))),
       open(path, at) {
         assertShape(openAtProblem(at));
         return settle("files.open", at === undefined ? [path] : [path, at], () => {
@@ -16173,7 +16187,7 @@ function projectAreas(host, assertHeld = () => {
     agents: {
       ...areas.agents,
       stream: (prompt, options) => streamAgent(host, assertHeld, prompt, options),
-      onShow: (listener) => host.listen("agents.onShow", whileHeld(listener))
+      onShow: (listener) => host.listen("agents.onShow", (chat) => host.runHeard("agents.onShow", () => listener(chat)))
     },
     canvas: {
       ...areas.canvas,
@@ -16240,9 +16254,10 @@ function clientApi(host) {
     }
   };
   const useServerEvent = (name, listener) => {
-    react().useEffect(() => host.listen(`server:${name}`, listener), [name, listener]);
+    const latest = useLatest(listener);
+    react().useEffect(() => host.listen(`server:${name}`, (payload) => host.runHeard(`useServerEvent ${name}`, () => latest.current(payload))), [name, latest]);
   };
-  const onServerEvent = (name, listener) => host.listen(`server:${name}`, listener);
+  const onServerEvent = (name, listener) => host.listen(`server:${name}`, (payload) => host.runHeard(`onServerEvent ${name}`, () => listener(payload)));
   const actionHandle = (id) => ({
     actionId: id,
     run: async (context) => {
@@ -16610,7 +16625,8 @@ function clientApi(host) {
       };
     },
     useEvent(name, listener) {
-      react().useEffect(() => host.follow("useEvent", name, listener), [name, listener]);
+      const latest = useLatest(listener);
+      react().useEffect(() => host.follow("useEvent", name, (event) => latest.current(event)), [name, latest]);
     },
     onEvent: (name, listener) => host.follow("onEvent", name, listener),
     useAgents() {
@@ -16834,7 +16850,7 @@ function store(host, scope) {
         const next = JSON.stringify(host.storage[scope][key] ?? null);
         if (next !== text) {
           text = next;
-          listener();
+          host.runHeard(`${path}.watch`, listener);
         }
       });
     }
@@ -17122,6 +17138,9 @@ class TestHost extends TestProject {
       listener();
     }
   }
+  runHeard(what, listener) {
+    runListener(listener, (e) => this.logs.push(`${what}: ${errorText(e)}`));
+  }
   listen(name, listener) {
     const group = this.listeners.get(name) ?? new Set;
     group.add(listener);
@@ -17180,13 +17199,14 @@ class TestHost extends TestProject {
         return;
       };
     }
-    const stop = this.listen(event, listener);
+    const heard = (payload) => this.runHeard(`${what} ${event}`, () => listener(payload));
+    const stop = this.listen(event, heard);
     if (event === "project.opened" && this.project !== null) {
       const project = { ...this.project };
       let following = true;
       queueMicrotask(() => {
         if (following && this.project?.id === project.id) {
-          listener({ project });
+          heard({ project });
         }
       });
       return () => {

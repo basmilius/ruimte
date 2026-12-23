@@ -281,7 +281,8 @@ const NODE_FILES: ExtensionHostFiles = {
 /*
  * Runs each extension's `server/` as a process of its own, as the person who runs the machine: a crash
  * stays out of the daemon and its sessions. It starts on the first call, or with the machine for
- * `autostart`. After three crashes in a row, with no call answered between them, it stays down until a person turns it on again.
+ * `autostart`, which also starts again after a crash. After three crashes in a row, with no call answered between them, it stays
+ * down until a person turns it on again.
  *
  * Stopping one is the host's to do, unlike a person's own processes: it started this one and nothing
  * else depends on it.
@@ -1916,6 +1917,11 @@ export class ExtensionHost {
         this.crashes.set(id, (this.crashes.get(id) ?? 0) + 1);
         this.changed();
         this.options.providersChanged?.(id);
+
+        // No call comes to start one that only follows events, so it would hear nothing until the machine restarts.
+        if (startsWithMachine(running.manifest) && (this.crashes.get(id) ?? 0) < MAX_CRASHES) {
+            void this.runningFor(id).catch((e: unknown) => console.warn(`Extension ${id} did not start again: ${errorText(e)}`));
+        }
     }
 
     private failPending(running: Running, reason: Error): void {

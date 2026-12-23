@@ -197,6 +197,17 @@ export function useHost(host: TestHost): void {
     );
 }
 
+/* The listener of the last draw, as in Ruimte: one written inline is another each draw, and following it anew would tell of the open project each time. */
+function useLatest<Listener>(listener: Listener): { current: Listener } {
+    const latest = react().useRef(listener);
+
+    react().useLayoutEffect(() => {
+        latest.current = listener;
+    }, [latest, listener]);
+
+    return latest;
+}
+
 function overlaps(bounds: PublicClient.CanvasArea, area: PublicClient.CanvasArea): boolean {
     return bounds.x < area.x + area.width && area.x < bounds.x + bounds.width && bounds.y < area.y + area.height && area.y < bounds.y + bounds.height;
 }
@@ -512,7 +523,7 @@ function projectAreas(host: TestHost, assertHeld: () => void = () => undefined):
             ...areas.files,
             // Called back by `changeFile` of the test host, and by a write, for this path or anything under it.
             watch: (path: string, listener: (change: PublicClient.FileChange) => void) =>
-                settle('files.watch', [path], () => host.watchFiles(path, (paths) => listener({ paths }))),
+                settle('files.watch', [path], () => host.watchFiles(path, (paths) => host.runHeard('files.watch', () => listener({ paths })))),
             open(path: string, at?: { line: number; column?: number }) {
                 assertShape(openAtProblem(at));
 
@@ -576,7 +587,7 @@ function projectAreas(host: TestHost, assertHeld: () => void = () => undefined):
             ...areas.agents,
             stream: (prompt: string, options?: PublicClient.AgentRunOptions) => streamAgent(host, assertHeld, prompt, options),
             // Not a client event, so `fire` cannot reach it; `showChat` does.
-            onShow: (listener: (chat: NodeRef) => void) => host.listen('agents.onShow', whileHeld(listener) as (payload: never) => void)
+            onShow: (listener: (chat: NodeRef) => void) => host.listen('agents.onShow', (chat: NodeRef) => host.runHeard('agents.onShow', () => listener(chat)))
         },
         canvas: {
             ...areas.canvas,
@@ -673,10 +684,15 @@ export function clientApi(host: TestHost) {
         }
     };
     const useServerEvent = <Payload>(name: string, listener: (payload: Payload) => void): void => {
-        react().useEffect(() => host.listen(`server:${name}`, listener as (payload: never) => void), [name, listener]);
+        const latest = useLatest(listener);
+
+        react().useEffect(
+            () => host.listen(`server:${name}`, (payload: Payload) => host.runHeard(`useServerEvent ${name}`, () => latest.current(payload))),
+            [name, latest]
+        );
     };
     const onServerEvent = <Payload>(name: string, listener: (payload: Payload) => void): (() => void) =>
-        host.listen(`server:${name}`, listener as (payload: never) => void);
+        host.listen(`server:${name}`, (payload: Payload) => host.runHeard(`onServerEvent ${name}`, () => listener(payload)));
     const actionHandle = (id: string): PublicClient.ActionHandle & { actionId: string } => ({
         actionId: id,
         run: async (context?: object) => {
@@ -1163,7 +1179,9 @@ export function clientApi(host: TestHost) {
             };
         },
         useEvent<Name extends keyof PublicClient.ClientEvents>(name: Name, listener: (event: PublicClient.ClientEvents[Name]) => void): void {
-            react().useEffect(() => host.follow('useEvent', name, listener as (payload: never) => void), [name, listener]);
+            const latest = useLatest(listener);
+
+            react().useEffect(() => host.follow('useEvent', name, (event: PublicClient.ClientEvents[Name]) => latest.current(event)), [name, latest]);
         },
         onEvent: <Name extends keyof PublicClient.ClientEvents>(name: Name, listener: (event: PublicClient.ClientEvents[Name]) => void) =>
             host.follow('onEvent', name, listener as (payload: never) => void),
@@ -1471,7 +1489,7 @@ function store(host: TestHost, scope: PublicClient.StorageScope): PublicClient.K
 
                 if (next !== text) {
                     text = next;
-                    listener();
+                    host.runHeard(`${path}.watch`, listener);
                 }
             });
         }

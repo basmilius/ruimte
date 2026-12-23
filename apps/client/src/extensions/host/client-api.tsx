@@ -49,6 +49,7 @@ import {
     renderProblem,
     renderUnavailable,
     resolveStoredPath,
+    runListener,
     saveFileProblem,
     type ExtensionManifest,
     type ExtensionRenderFormat,
@@ -1113,6 +1114,15 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
                 run(...args);
             }
         };
+    // One that throws or refuses would otherwise end whatever told it, and the listeners after it hear nothing.
+    const tell = (what: string, listener: () => unknown): void => {
+        if (live()) {
+            runListener(listener, (e) => {
+                reportFailure(what)(e instanceof Error ? e.message : String(e));
+                console.error(`${what} of ${extension.manifest.name} failed`, e);
+            });
+        }
+    };
     const ask = (request: Parameters<typeof askHost>[0]): ReturnType<typeof askHost> => (live() ? askHost(request) : Promise.resolve(null));
     const attempt = <Value,>(what: string, run: () => Value): ExtensionResult<Value> => {
         try {
@@ -1329,7 +1339,7 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
         // A listener written inline is another one each draw, so it is read when the event comes rather than followed anew.
         const heard = useEffectEvent((payload: unknown): void => {
             // What `emit` was given in `server/`, which only the extension knows the shape of.
-            listener(payload as Payload);
+            tell(`useServerEvent ${name}`, () => listener(payload as Payload));
         });
 
         useEffect(
@@ -1384,14 +1394,8 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
     const onServerEvent = <Payload,>(name: string, listener: (payload: Payload) => void): (() => void) =>
         followMachineInFront((link) =>
             onServerMessages(id, link, (said, payload) => {
-                if (said !== name || !live()) {
-                    return;
-                }
-
-                try {
-                    listener(payload as Payload);
-                } catch (e) {
-                    reportFailure(`onServerEvent ${name}`)(e instanceof Error ? e.message : String(e));
+                if (said === name) {
+                    tell(`onServerEvent ${name}`, () => listener(payload as Payload));
                 }
             })
         );
@@ -1441,7 +1445,7 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
                         const kept = scope === 'machine' ? key : projectId === undefined ? null : `${projectKeyPrefix(projectId)}${key}`;
 
                         if (change.id === id && change.key === kept) {
-                            whileLive(listener)();
+                            tell(`storage.${scope}.watch`, listener);
                         }
                     })
                 );
@@ -1525,6 +1529,7 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
         live,
         assertLive,
         reportFailure,
+        tell,
         checkOnMachine,
         readOnMachine,
         may: (permission) => hasPermission(extension, permission)
@@ -2367,7 +2372,9 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
         useEvent<Name extends keyof PublicClient.ClientEvents>(name: Name, listener: (event: PublicClient.ClientEvents[Name]) => void) {
             const extensionNow = useReader(extension);
             // Read when the event comes, since following it anew for a listener written inline would tell of the open project on every draw.
-            const heard = useEffectEvent((event: PublicClient.ClientEvents[Name]): void => listener(readableBy(extensionNow, event)));
+            const heard = useEffectEvent((event: PublicClient.ClientEvents[Name]): void =>
+                tell(`useEvent ${name}`, () => listener(readableBy(extensionNow, event)))
+            );
 
             useEffect(() => {
                 const refusal = eventRefusal(extensionNow, name);
@@ -2391,15 +2398,7 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
                 return () => undefined;
             }
 
-            const stop = onExtensionEvent(id, name, (event) => {
-                try {
-                    listener(readableBy(extension, event));
-                } catch (e) {
-                    reportFailure(`onEvent ${name}`)(e instanceof Error ? e.message : String(e));
-
-                    throw e;
-                }
-            });
+            const stop = onExtensionEvent(id, name, (event) => tell(`onEvent ${name}`, () => listener(readableBy(extension, event))));
 
             hold(stop);
 
@@ -2436,7 +2435,7 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
                 watch(key: string, listener: () => void): () => void {
                     assertStorageKey('storage.computer.watch', key);
 
-                    const stop = watchExtensionStorage(computerKey(id, key), whileLive(listener));
+                    const stop = watchExtensionStorage(computerKey(id, key), () => tell('storage.computer.watch', listener));
 
                     hold(stop);
 

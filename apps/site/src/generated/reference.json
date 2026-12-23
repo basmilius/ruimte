@@ -5,7 +5,7 @@
             {
                 "name": "ExtensionErrorCode",
                 "kind": "type",
-                "doc": "Why a call came back without its answer. `permission-denied`: the manifest does not ask for the permission. `no-project`: no project with a folder is open. `no-canvas`: no canvas is in front. `not-found`: what it names is not there. `outside-project`: a path leaves the project folder. `refused`: the machine or the person said no. `exists`: the name is taken. `conflict`: a file changed while the call ran, or is no longer the version a write named. `limit`: too many calls in a while, or more than one call takes. `timeout`: no answer in time. `unavailable`: this window, the machine or `server/` cannot do it, now or at all, such as a print in a browser. `cancelled`: the call's `signal` stopped it. `failed`: anything else, with its message.",
+                "doc": "Why a call came back without its answer. `permission-denied`: the manifest does not ask for the permission. `no-project`: no project with a folder is open. `no-canvas`: no canvas is in front. `not-found`: what it names is not there. `outside-project`: a path leaves the project folder. `refused`: the machine or the person said no. `exists`: the name is taken. `conflict`: a file changed while the call ran, or is no longer the version a write named. `limit`: too many calls in a while, or more than one call takes. `timeout`: no answer in time. `unavailable`: this window, the machine or `server/` cannot do it, now or at all, such as a print in a browser. `cancelled`: the call's `signal` stopped it. `failed`: anything else, with its message. A newer Ruimte may add one, so treat a code you do not know as `failed`.",
                 "code": "export type ExtensionErrorCode =\n    | 'permission-denied'\n    | 'no-project'\n    | 'no-canvas'\n    | 'not-found'\n    | 'outside-project'\n    | 'exists'\n    | 'conflict'\n    | 'refused'\n    | 'limit'\n    | 'timeout'\n    | 'unavailable'\n    | 'cancelled'\n    | 'failed';"
             },
             {
@@ -119,13 +119,13 @@
             {
                 "name": "AgentStatus",
                 "kind": "type",
-                "doc": "Where an agent is, the same word everywhere it shows. `running` is a turn of its own, from the message that starts it until it ends, while it writes, runs a tool or waits for one. An agent that waits only for others it handed work to, or left a command running, is `idle` with an {@link AgentActivity} that says so. `needsYou` waits on a person, and `stopped` has ended: a chat that is not running, a terminal whose agent or shell is gone.",
+                "doc": "Where an agent is, the same word everywhere it shows. `running` is a turn of its own, from the message that starts it until it ends, while it writes, runs a tool or waits for one. An agent that waits only for others it handed work to, or left a command running, is `idle` with an {@link AgentActivity} that says so. `needsYou` waits on a person, and `stopped` has ended: a chat that is not running, a terminal whose agent or shell is gone. A newer Ruimte may add one, so give a `switch` over it a `default`.",
                 "code": "export type AgentStatus = 'idle' | 'running' | 'needsYou' | 'stopped';"
             },
             {
                 "name": "AgentActivity",
                 "kind": "type",
-                "doc": "What an agent works on, as its node shows it: a turn of its own, agents it handed work to, or only commands it left running. Null while it works on nothing, and while it waits on a person.",
+                "doc": "What an agent works on, as its node shows it: a turn of its own, agents it handed work to, or only commands it left running. Null while it works on nothing, and while it waits on a person. A newer Ruimte may add one: read one you do not know as at work.",
                 "code": "export type AgentActivity = 'turn' | 'delegating' | 'background' | null;"
             },
             {
@@ -162,7 +162,7 @@
                 "name": "ViewInfo",
                 "kind": "interface",
                 "doc": "A view of the project, as `views.list`, a hook, a slot's context and an event tell of it.",
-                "code": "export interface ViewInfo extends ViewRef {\n    kind: string;\n    /** Empty for a separator, which has none. */\n    name: string;\n    /** The Lucide name somebody picked for it, as `views.setIcon` takes it, or null while it wears the mark of its kind. */\n    icon: string | null;\n}"
+                "code": "export interface ViewInfo extends ViewRef {\n    /** Such as `canvas`, `chat`, `drawing`, `file` or `separator`; a newer Ruimte may add one. */\n    kind: string;\n    /** Empty for a separator, which has none. */\n    name: string;\n    /** The Lucide name somebody picked for it, as `views.setIcon` takes it, or null while it wears the mark of its kind. */\n    icon: string | null;\n}"
             },
             {
                 "name": "NodeColor",
@@ -425,7 +425,7 @@
             {
                 "name": "PlanStepState",
                 "kind": "type",
-                "doc": null,
+                "doc": "Where a step of a plan is. A newer Ruimte may add one.",
                 "code": "export type PlanStepState = 'open' | 'active' | 'done' | 'failed' | 'skipped' | 'blocked' | 'warning' | 'info';"
             },
             {
@@ -468,7 +468,7 @@
                 "name": "LaunchSummary",
                 "kind": "interface",
                 "doc": null,
-                "code": "export interface LaunchSummary extends LaunchRef {\n    name: string;\n    kind: 'service' | 'task' | 'group';\n    /** Null when it has not run since the machine started, and for a group. */\n    state: 'starting' | 'running' | 'stopping' | 'exited' | null;\n    exitCode: number | null;\n    /** Whether a person approved it on this machine; only then does it start. */\n    approved: boolean;\n    port: number | null;\n    url: string | null;\n    /** The launches a group starts. */\n    members: LaunchRef[];\n    /** What a person calls the launch source of an extension that lists it; null for a launch of the project's own files. */\n    source: string | null;\n}"
+                "code": "export interface LaunchSummary extends LaunchRef {\n    name: string;\n    /** A newer Ruimte may add one, here and to `state`. */\n    kind: 'service' | 'task' | 'group';\n    /** Null when it has not run since the machine started, and for a group. */\n    state: 'starting' | 'running' | 'stopping' | 'exited' | null;\n    exitCode: number | null;\n    /** Whether a person approved it on this machine; only then does it start. */\n    approved: boolean;\n    port: number | null;\n    url: string | null;\n    /** The launches a group starts. */\n    members: LaunchRef[];\n    /** What a person calls the launch source of an extension that lists it; null for a launch of the project's own files. */\n    source: string | null;\n}"
             },
             {
                 "name": "LaunchCommand",
@@ -492,7 +492,7 @@
                 "name": "RoutineSummary",
                 "kind": "interface",
                 "doc": null,
-                "code": "export interface RoutineSummary extends RoutineRef {\n    title: string;\n    kind: 'agent' | 'command' | 'launch';\n    approved: boolean;\n    paused: boolean;\n    /** Epoch milliseconds of its next run, or null when none is due. */\n    next: number | null;\n    lastRun: { state: 'skipped' | 'starting' | 'running' | 'needsYou' | 'limit' | 'done' | 'failed'; at: number } | null;\n}"
+                "code": "export interface RoutineSummary extends RoutineRef {\n    title: string;\n    /** A newer Ruimte may add one, here and to the `state` of a run. */\n    kind: 'agent' | 'command' | 'launch';\n    approved: boolean;\n    paused: boolean;\n    /** Epoch milliseconds of its next run, or null when none is due. */\n    next: number | null;\n    lastRun: { state: 'skipped' | 'starting' | 'running' | 'needsYou' | 'limit' | 'done' | 'failed'; at: number } | null;\n}"
             },
             {
                 "name": "RoutineSchedule",
@@ -564,7 +564,7 @@
                 "name": "DeviceInfo",
                 "kind": "interface",
                 "doc": null,
-                "code": "export interface DeviceInfo {\n    name: string;\n    platform: 'ios' | 'android';\n    kind: 'simulator' | 'physical';\n    runtime: string;\n}"
+                "code": "export interface DeviceInfo {\n    name: string;\n    /** A newer Ruimte may add one, here and to `kind`. */\n    platform: 'ios' | 'android';\n    kind: 'simulator' | 'physical';\n    runtime: string;\n}"
             },
             {
                 "name": "DeviceState",
@@ -666,7 +666,7 @@
                 "name": "ProcessAlert",
                 "kind": "interface",
                 "doc": "What the machine warns the person of about a terminal or a chat.",
-                "code": "export interface ProcessAlert {\n    node: NodeRef;\n    /**\n     * `silent`: an agent at work wrote nothing for long. `busy-after-turn`: it still computes after its turn. `memory`: a process\n     * takes much memory. `agent-gone`: the agent is no longer there. `orphan`: a process stayed behind after its terminal.\n     */\n    kind: 'silent' | 'busy-after-turn' | 'memory' | 'agent-gone' | 'orphan';\n    process: string | null;\n    /** Epoch milliseconds. */\n    since: number;\n    /** Percent of one core for `busy-after-turn`, bytes for `memory`. */\n    value: number | null;\n}"
+                "code": "export interface ProcessAlert {\n    node: NodeRef;\n    /**\n     * `silent`: an agent at work wrote nothing for long. `busy-after-turn`: it still computes after its turn. `memory`: a process\n     * takes much memory. `agent-gone`: the agent is no longer there. `orphan`: a process stayed behind after its terminal. A newer\n     * Ruimte may add one.\n     */\n    kind: 'silent' | 'busy-after-turn' | 'memory' | 'agent-gone' | 'orphan';\n    process: string | null;\n    /** Epoch milliseconds. */\n    since: number;\n    /** Percent of one core for `busy-after-turn`, bytes for `memory`. */\n    value: number | null;\n}"
             },
             {
                 "name": "ProjectProcesses",
@@ -887,7 +887,7 @@
             {
                 "name": "ProjectApi",
                 "kind": "interface",
-                "doc": "What an extension does in one project, the same on both sides. In `client/` each area is an export of its own for the project in front; in `server/`, `inProject(project)` answers them for that project. A call without its permission answers `permission-denied`, and in `client/` one with no project open answers `no-project`. A call that answers a bare array answers all there is. One that may leave something out answers an object with `truncated`.",
+                "doc": "What an extension does in one project, the same on both sides. In `client/` each area is an export of its own for the project in front; in `server/`, `inProject(project)` answers them for that project. A call without its permission answers `permission-denied`, and in `client/` one with no project open answers `no-project`. A call that answers a bare array answers all there is. One that may leave something out answers an object with `truncated`. A `kind`, a `state`, a `status`, an `end` and an error code that Ruimte answers can grow: a minor version may add a value to the ones its type lists, and a machine newer than your build sends it. Give a `switch` over one a `default`. A value you hand to a call is held to the list.",
                 "code": "export interface ProjectApi {\n    files: ProjectFiles;\n    git: ProjectGit;\n    worktrees: ProjectWorktrees;\n    canvas: ProjectCanvas;\n    views: ProjectViews;\n    drawings: ProjectDrawings;\n    diagrams: ProjectDiagrams;\n    chats: ProjectChats;\n    plans: ProjectPlans;\n    agents: ProjectAgents;\n    launches: ProjectLaunches;\n    routines: ProjectRoutines;\n    artifacts: ProjectArtifacts;\n    terminals: ProjectTerminals;\n    browser: ProjectBrowser;\n    devices: ProjectDevices;\n    database: ProjectDatabase;\n    language: ProjectLanguage;\n    context: ProjectContext;\n    processes: ProjectProcesses;\n    usage: ProjectUsage;\n    providers: ProjectProviders;\n}"
             },
             {
@@ -1402,7 +1402,7 @@
             {
                 "name": "useEvent",
                 "kind": "function",
-                "doc": "Follows an event of the window. One that needs a permission the manifest does not ask for is never heard, and the reason shows in the terminal of `ruimte extension dev`, as the machine does for `onEvent` of `server/`. As there, a project already open when you start to follow `project.opened` comes first, a moment later.",
+                "doc": "Follows an event of the window. One that needs a permission the manifest does not ask for is never heard, and the reason shows in the terminal of `ruimte extension dev`, as the machine does for `onEvent` of `server/`. As there, a project already open when you start to follow `project.opened` comes first, a moment later. A listener that throws, or refuses the promise it answers, shows in that terminal too, and every other one still hears.",
                 "code": "export function useEvent<Name extends keyof ClientEvents>(name: Name, listener: (event: ClientEvents[Name]) => void): void;"
             },
             {
@@ -1719,7 +1719,7 @@
             {
                 "name": "onEvent",
                 "kind": "function",
-                "doc": "Follows a machine event, behind its permission; any other name is refused. With `filter.project` only the events of that project are heard. Set `\"autostart\": true` to follow them with no client open.",
+                "doc": "Follows a machine event, behind its permission; any other name is refused. With `filter.project` only the events of that project are heard. Set `\"autostart\": true` to follow them with no client open. A listener that throws, or refuses the promise it answers, is a line in the log, and every other one still hears.",
                 "code": "export function onEvent<Name extends keyof ServerEvents>(\n    name: Name,\n    listener: (event: ServerEvents[Name]) => void,\n    filter?: { project?: ProjectRef }\n): () => void;"
             },
             {

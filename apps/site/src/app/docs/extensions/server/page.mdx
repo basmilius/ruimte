@@ -6,7 +6,7 @@ export const metadata = { title: 'The server part' };
 
 <p className="lead">`server/index.ts` runs as one process on the machine, as the person who runs Ruimte. Use it for work that should go on without a window, or needs the machine itself.</p>
 
-Ruimte starts it on the first call from a client, and stops it with the machine. A crash starts it again on the next call; after three crashes in a row, Settings marks it as crashed until the person turns it on again.
+Ruimte starts it on the first call from a client, and stops it with the machine. After a crash it starts again on the next call, or at once with `"autostart": true`. After three crashes in a row, Settings marks it as crashed until the person turns it on again.
 
 ## What clients call
 
@@ -140,6 +140,8 @@ onEvent('agent.status', ({ project, node, status }) => {
 ```
 
 These are [the events](/docs/extensions/events#the-events) the client hears of a project, with the same names and payloads. Here they come from every project of the machine, so each also names its `project`. The table there names the permission each one needs. Any other name is refused, and the log says why. To follow them while no client is open, set `"autostart": true` in the manifest.
+
+A listener that throws, or whose promise is refused, is a line in the log. Your other listeners still hear the event, and the server part keeps running. The same goes for `files.watch` and the `watch` of `storage` and `settings`.
 
 A third argument narrows an event to one project:
 

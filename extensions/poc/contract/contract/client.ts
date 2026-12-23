@@ -2030,6 +2030,53 @@ export function clientContract(open: OpenClientWorld): void {
             expect(heard).toBe(1);
         });
 
+        test('tells every listener by itself, also after one that throws and one that refuses', async () => {
+            const world = await open(
+                { 'files.read': 'Reads', 'launches.read': 'Reads' },
+                { views: [SEED.view, { id: 'other', kind: 'drawing', name: 'Other' }] }
+            );
+            const { api } = world;
+            const heard: string[] = [];
+            const broken = (): never => {
+                throw new Error('Broken');
+            };
+            const refusing = async (): Promise<void> => broken();
+            const Follows = () => {
+                api.useEvent('launch.status', broken);
+                api.useServerEvent('said', broken);
+                api.useServerEvent('said', () => void heard.push('useServerEvent'));
+
+                return null;
+            };
+
+            await world.render(Follows);
+
+            for (const listener of [broken, refusing]) {
+                api.onEvent('view.opened', listener);
+                api.onEvent('launch.status', listener);
+                api.onServerEvent('said', listener);
+                api.storage.computer.watch('count', listener);
+                api.storage.machine.watch('count', listener);
+                await api.files.watch('notes', listener);
+            }
+
+            api.onEvent('view.opened', () => void heard.push('view.opened'));
+            api.onEvent('launch.status', () => void heard.push('launch.status'));
+            api.onServerEvent('said', () => void heard.push('onServerEvent'));
+            api.storage.computer.watch('count', () => void heard.push('computer'));
+            api.storage.machine.watch('count', () => void heard.push('machine'));
+            await api.files.watch('notes', () => void heard.push('files'));
+
+            api.views.open({ id: 'other' });
+            await world.fromMachine('launch.status', { launch: { id: 'launch-1' }, state: 'running', exitCode: null });
+            await world.fromServerEvent('said', null);
+            expect(await api.storage.computer.set('count', 1)).toMatchObject({ ok: true });
+            await world.fromServer({ storage: 'count', value: 1 });
+            await world.fileChanged('notes/today.md');
+
+            expect(heard.toSorted()).toEqual(['computer', 'files', 'launch.status', 'machine', 'onServerEvent', 'useServerEvent', 'view.opened']);
+        });
+
         test('saves and picks no file where no dialog can, and throws for a name that is a path', async () => {
             const world = await open({});
             const file = { name: 'report.bin', bytes: new Uint8Array([1, 2]), mime: 'application/octet-stream' };

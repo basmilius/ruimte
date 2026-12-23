@@ -70,21 +70,13 @@ export function agentsCalls({ id }: ProjectCallHost): WindowCalls<'agents'> {
 
 /* What of the agents only a window has: the pieces as they come, and a person who asks to see a chat it draws. */
 export function agentAreas(host: ProjectCallHost): Pick<typeof PublicClient.agents, 'stream' | 'onShow'> {
-    const { id, hold, reportFailure } = host;
+    const { id, hold, tell } = host;
 
     return {
         stream: (prompt, options) => streamed(host, prompt, options),
         // Stopped with the extension too, so a chat of one turned off opens as a view of its own again.
         onShow(listener) {
-            const stop = onDrawnChatShow(id, (chatId) => {
-                try {
-                    listener({ id: chatId });
-                } catch (e) {
-                    reportFailure('agents.onShow')(e instanceof Error ? e.message : String(e));
-
-                    throw e;
-                }
-            });
+            const stop = onDrawnChatShow(id, (chatId) => tell('agents.onShow', () => listener({ id: chatId })));
 
             hold(stop);
 

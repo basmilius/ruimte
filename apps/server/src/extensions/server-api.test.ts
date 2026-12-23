@@ -1,7 +1,61 @@
 import { expect, test } from 'bun:test';
+import { machineSettingKey } from '@ruimte/contracts/extension-storage';
 import { createServerApi } from './server-api.ts';
 
 const VALUES = { get: () => undefined, set: () => undefined, delete: () => undefined, keys: () => [] };
+
+test('logs a listener that throws or refuses, and tells every other one', async () => {
+    const failures: string[] = [];
+    const heard: string[] = [];
+    const core = createServerApi({
+        dataFolder: '',
+        platform: 'linux',
+        permissions: new Set(['files.read']),
+        provides: { id: 'acme.probe' },
+        proposedAllowed: false,
+        ask: async () => ({ ok: true, value: undefined }),
+        clock: { every: () => undefined },
+        send: () => undefined,
+        storage: VALUES as never,
+        secrets: VALUES as never,
+        log: { info: () => undefined, error: (message, e) => void failures.push(`${message} ${(e as Error).message}`) }
+    });
+    const { server } = core;
+    const broken = (): never => {
+        throw new Error('Broken');
+    };
+    const refusing = async (): Promise<void> => broken();
+    const { files } = server.inProject({ id: 'project-a' });
+
+    for (const listener of [broken, refusing]) {
+        server.onEvent('project.closed', listener);
+        server.storage.machine.watch('count', listener);
+        server.settings.watch('color', listener);
+        await files.watch('notes.md', listener);
+    }
+
+    server.onEvent('project.closed', () => void heard.push('event'));
+    server.storage.machine.watch('count', () => void heard.push('storage'));
+
+    core.deliver('project.closed', { project: { id: 'project-a' } });
+    core.storageChanged('count');
+    core.storageChanged(machineSettingKey('color'));
+    core.fileChanged(1, null);
+    core.fileChanged(2, null);
+    await Promise.resolve();
+
+    expect(heard).toEqual(['event', 'storage']);
+    expect(failures.toSorted()).toEqual([
+        'A listener of files.watch failed: Broken',
+        'A listener of files.watch failed: Broken',
+        'A listener of project.closed failed: Broken',
+        'A listener of project.closed failed: Broken',
+        'A listener of settings.watch failed: Broken',
+        'A listener of settings.watch failed: Broken',
+        'A listener of storage.machine.watch failed: Broken',
+        'A listener of storage.machine.watch failed: Broken'
+    ]);
+});
 
 test('a task that falls due while its last run is still going skips that turn, and runs again after it, a failed one too', async () => {
     const due: (() => Promise<void>)[] = [];

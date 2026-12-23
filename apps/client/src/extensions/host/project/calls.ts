@@ -35,6 +35,8 @@ export interface ProjectCallHost {
     live(): boolean;
     assertLive(): void;
     reportFailure(what: string): (text: string) => void;
+    /* Runs a listener of the extension by itself, while its load is in place, with its failure said under `what`. */
+    tell(what: string, listener: () => unknown): void;
     /* Where a path really leads, judged on the machine as a read is, without reading it. */
     checkOnMachine(link: Transport, path: string): Promise<{ full: string; kind: 'file' | 'directory' | 'missing' }>;
     readOnMachine(link: Transport, path: string): Promise<{ path: string; within: string }>;

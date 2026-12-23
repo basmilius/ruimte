@@ -296,6 +296,39 @@ describe('ExtensionHost counting crashes', () => {
         expect(gated.children).toHaveLength(3);
     });
 
+    test('starts one that runs with the machine again after a crash, until the third in a row', async () => {
+        const gated = gatedHost({ manifest: { id: 'acme.one', autostart: true } });
+        const starting = gated.host.startAutostarted();
+
+        await gated.gates.drain();
+        await starting;
+
+        for (const started of [2, 3, 3]) {
+            const [child] = gated.live('acme.one');
+
+            child!.exited = true;
+            child!.emit('exit', 1);
+            await gated.gates.drain();
+
+            expect(gated.children).toHaveLength(started);
+        }
+
+        const listing = gated.host.list();
+
+        await gated.gates.drain();
+
+        expect((await listing)[0]?.status).toBe('crashed');
+    });
+
+    test('leaves one that starts on a call down after a crash', async () => {
+        const gated = gatedHost();
+
+        await crashOnCall(gated);
+        await gated.gates.drain();
+
+        expect(gated.children).toHaveLength(1);
+    });
+
     test('starts counting again after a call it answered', async () => {
         const gated = gatedHost();
 

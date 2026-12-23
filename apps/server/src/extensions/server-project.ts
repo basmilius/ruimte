@@ -20,6 +20,8 @@ interface InProjectOptions {
     ask(method: string, args: unknown[], signal?: AbortSignal): Promise<Result<unknown>>;
     /* The settings kept under the keys `keyOf` makes of theirs, in what this extension stores. */
     chosen(keyOf: (key: string) => string): PublicServer.ChosenSettings;
+    /* Runs a listener of the extension by itself, with its failure logged under `what`. */
+    tell(what: string, listener: () => unknown): void;
 }
 
 /* What `files.watch` asked for, by the number the machine names it under. */
@@ -95,7 +97,7 @@ export function createInProject(options: InProjectOptions): InProject {
 
         nextWatch += 1;
         // Before the ask, so a change the machine reports with its answer is heard.
-        watches.set(watch, listener);
+        watches.set(watch, (change) => options.tell('files.watch', () => listener(change)));
 
         const watching = await call(projectId, 'files.watch', [path, watch]);
 

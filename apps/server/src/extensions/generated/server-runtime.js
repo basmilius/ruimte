@@ -470,6 +470,16 @@ function missingPermissionMessage(extension, permission) {
 }
 var EXTENSION_FILE_MAX_BYTES = 32 * 1024 * 1024;
 var EXTENSION_TEXT_MAX_BYTES = 2 * 1024 * 1024;
+function runListener(listener, failed) {
+  try {
+    const answer = listener();
+    if (answer instanceof Promise) {
+      answer.catch(failed);
+    }
+  } catch (e) {
+    failed(e);
+  }
+}
 var FILE_NAME_BYTES = new TextEncoder;
 var EXTENSION_IMAGE_MAX_PIXELS = 32 * 1000 * 1000;
 
@@ -642,7 +652,7 @@ function createInProject(options) {
   const watchFiles = async (projectId, path, listener) => {
     const watch = nextWatch;
     nextWatch += 1;
-    watches.set(watch, listener);
+    watches.set(watch, (change) => options.tell("files.watch", () => listener(change)));
     const watching = await call(projectId, "files.watch", [path, watch]);
     if (!watching.ok) {
       watches.delete(watch);
@@ -780,18 +790,19 @@ function createServerApi(options) {
   let agentsDescribed = Promise.resolve();
   const disposers = [];
   const typed = (method, args, signal) => ask(method, args, signal);
-  const watchKey = (key, listener) => {
+  const tell = (what, listener) => runListener(listener, (e) => options.log.error(`A listener of ${what} failed:`, e));
+  const watchKey = (what, key, listener) => {
     const group = watchers.get(key) ?? new Set;
-    const heard = () => listener();
+    const heard = () => tell(what, listener);
     group.add(heard);
     watchers.set(key, group);
     return () => {
       group.delete(heard);
     };
   };
-  const chosen = (keyOf) => ({
+  const chosen = (what, keyOf) => ({
     get: async (key) => await options.storage.get(keyOf(key)),
-    watch: (key, listener) => watchKey(keyOf(key), listener)
+    watch: (key, listener) => watchKey(`${what}.watch`, keyOf(key), listener)
   });
   const machineStore = {
     async get(key) {
@@ -809,10 +820,10 @@ function createServerApi(options) {
     keys: async () => mapResult(await options.storage.keys(), (keys) => extensionKeysIn(keys, null)),
     watch(key, listener) {
       assertStorageKey("storage.machine.watch", key);
-      return watchKey(key, listener);
+      return watchKey("storage.machine.watch", key, listener);
     }
   };
-  const project = createInProject({ id: provides.id, permissions, ask, chosen });
+  const project = createInProject({ id: provides.id, permissions, ask, chosen: (keyOf) => chosen("projectSettings", keyOf), tell });
   const mayDefine = (define, id) => {
     const permission = extensionPointOf("server", define)?.point.permission;
     if (permission !== undefined && !permissions.has(permission)) {
@@ -932,11 +943,7 @@ function createServerApi(options) {
     onEvent(name, listener, filter) {
       const group = listeners.get(name) ?? new Set;
       const only = filter?.project?.id;
-      const heard = only === undefined ? listener : (payload) => {
-        if (payload.project?.id === only) {
-          listener(payload);
-        }
-      };
+      const heard = only === undefined ? listener : (payload) => payload.project?.id === only ? listener(payload) : undefined;
       group.add(heard);
       listeners.set(name, group);
       send({ type: "subscribe", name });
@@ -957,7 +964,7 @@ function createServerApi(options) {
       nodeContexts.set(nodeType, read);
     },
     storage: { machine: machineStore },
-    settings: chosen(machineSettingKey),
+    settings: chosen("settings", machineSettingKey),
     secrets: {
       get: async (key) => await options.secrets.get(key),
       set: (key, value) => options.secrets.set(key, value),
@@ -1087,7 +1094,7 @@ ${project.id}`;
     },
     deliver(name, payload) {
       for (const listener of listeners.get(name) ?? []) {
-        listener(payload);
+        tell(name, () => listener(payload));
       }
     },
     fileChanged: project.fileChanged,

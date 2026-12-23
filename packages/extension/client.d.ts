@@ -651,7 +651,8 @@ export interface ClientEvents extends ProjectEvents {
 /**
  * Follows an event of the window. One that needs a permission the manifest does not ask for is never heard, and the reason
  * shows in the terminal of `ruimte extension dev`, as the machine does for `onEvent` of `server/`. As there, a project already
- * open when you start to follow `project.opened` comes first, a moment later.
+ * open when you start to follow `project.opened` comes first, a moment later. A listener that throws, or refuses the promise it
+ * answers, shows in that terminal too, and every other one still hears.
  */
 export function useEvent<Name extends keyof ClientEvents>(name: Name, listener: (event: ClientEvents[Name]) => void): void;
 /** The same as `useEvent` outside a component. Answers how to stop. */

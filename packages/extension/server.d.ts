@@ -89,7 +89,8 @@ export function callerProject(): ProjectInfo | null;
 
 /**
  * Follows a machine event, behind its permission; any other name is refused. With `filter.project` only the events of that
- * project are heard. Set `"autostart": true` to follow them with no client open.
+ * project are heard. Set `"autostart": true` to follow them with no client open. A listener that throws, or refuses the promise it
+ * answers, is a line in the log, and every other one still hears.
  */
 export function onEvent<Name extends keyof ServerEvents>(
     name: Name,

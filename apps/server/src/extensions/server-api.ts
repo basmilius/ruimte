@@ -4,7 +4,7 @@
  * pipes and files (`server-runtime.ts`); `createTestServer` hands in memory and a clock a test turns.
  */
 import { AsyncLocalStorage } from 'node:async_hooks';
-import { ExtensionError, missingPermissionMessage, unwrapExtensionResult } from '@ruimte/contracts/extension-client';
+import { ExtensionError, missingPermissionMessage, runListener, unwrapExtensionResult } from '@ruimte/contracts/extension-client';
 import { extensionAgentKind, extensionPointOf, extensionPointRefusal } from '@ruimte/contracts/extension-providers';
 import { isExtensionErrorCode } from '@ruimte/contracts/extension-results';
 import { assertStorageKey, extensionKeysIn, machineSettingKey } from '@ruimte/contracts/extension-storage';
@@ -207,10 +207,12 @@ export function createServerApi(options: ServerApiOptions): ServerCore {
     let agentsDescribed: Promise<void> = Promise.resolve();
     const disposers: (() => unknown)[] = [];
     const typed = <Value>(method: string, args: unknown[], signal?: AbortSignal) => ask(method, args, signal) as Promise<Result<Value>>;
-    const watchKey = (key: string, listener: () => void): (() => void) => {
+    // A throw nobody catches would end the process of `server/`, with every other listener in it.
+    const tell = (what: string, listener: () => unknown): void => runListener(listener, (e) => options.log.error(`A listener of ${what} failed:`, e));
+    const watchKey = (what: string, key: string, listener: () => void): (() => void) => {
         const group = watchers.get(key) ?? new Set();
         // Of its own, so one listener that follows a key twice stops only the watch it stops.
-        const heard = (): void => listener();
+        const heard = (): void => tell(what, listener);
 
         group.add(heard);
         watchers.set(key, group);
@@ -219,9 +221,9 @@ export function createServerApi(options: ServerApiOptions): ServerCore {
             group.delete(heard);
         };
     };
-    const chosen = (keyOf: (key: string) => string): PublicServer.ChosenSettings => ({
+    const chosen = (what: 'settings' | 'projectSettings', keyOf: (key: string) => string): PublicServer.ChosenSettings => ({
         get: async <Value extends PublicServer.SettingValue>(key: string) => (await options.storage.get(keyOf(key))) as Result<Value | undefined>,
-        watch: (key, listener) => watchKey(keyOf(key), listener)
+        watch: (key, listener) => watchKey(`${what}.watch`, keyOf(key), listener)
     });
     const machineStore: PublicServer.KeyStore = {
         // What was set under the key, which only the extension knows the shape of.
@@ -244,10 +246,10 @@ export function createServerApi(options: ServerApiOptions): ServerCore {
         watch(key, listener) {
             assertStorageKey('storage.machine.watch', key);
 
-            return watchKey(key, listener);
+            return watchKey('storage.machine.watch', key, listener);
         }
     };
-    const project = createInProject({ id: provides.id, permissions, ask, chosen });
+    const project = createInProject({ id: provides.id, permissions, ask, chosen: (keyOf) => chosen('projectSettings', keyOf), tell });
 
     /* A provider registers at the top of the module, where a Result has nobody to read it, so one it may not register throws. */
     const mayDefine = (define: string, id: string): void => {
@@ -394,11 +396,7 @@ export function createServerApi(options: ServerApiOptions): ServerCore {
             const heard: Listener =
                 only === undefined
                     ? (listener as Listener)
-                    : (payload) => {
-                          if ((payload as { project?: Ref }).project?.id === only) {
-                              (listener as Listener)(payload);
-                          }
-                      };
+                    : (payload) => ((payload as { project?: Ref }).project?.id === only ? (listener as Listener)(payload) : undefined);
 
             group.add(heard);
             listeners.set(name, group);
@@ -425,7 +423,7 @@ export function createServerApi(options: ServerApiOptions): ServerCore {
             nodeContexts.set(nodeType, read as unknown as NodeContextReader);
         },
         storage: { machine: machineStore },
-        settings: chosen(machineSettingKey),
+        settings: chosen('settings', machineSettingKey),
         secrets: {
             get: async (key: string) => (await options.secrets.get(key)) as Result<string | undefined>,
             set: (key: string, value: string) => options.secrets.set(key, value),
@@ -589,7 +587,7 @@ export function createServerApi(options: ServerApiOptions): ServerCore {
         },
         deliver(name, payload) {
             for (const listener of listeners.get(name) ?? []) {
-                listener(payload);
+                tell(name, () => listener(payload));
             }
         },
         fileChanged: project.fileChanged,

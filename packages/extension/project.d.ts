@@ -9,7 +9,8 @@
  * path leaves the project folder. `refused`: the machine or the person said no. `exists`: the name is taken. `conflict`: a file
  * changed while the call ran, or is no longer the version a write named. `limit`: too many calls in a while, or more than one call
  * takes. `timeout`: no answer in time. `unavailable`: this window, the machine or `server/` cannot do it, now or at all, such as a
- * print in a browser. `cancelled`: the call's `signal` stopped it. `failed`: anything else, with its message.
+ * print in a browser. `cancelled`: the call's `signal` stopped it. `failed`: anything else, with its message. A newer Ruimte may add
+ * one, so treat a code you do not know as `failed`.
  */
 export type ExtensionErrorCode =
     | 'permission-denied'
@@ -146,13 +147,13 @@ export type AgentMode = 'supervised' | 'auto-accept-edits' | 'auto' | 'full-acce
  * Where an agent is, the same word everywhere it shows. `running` is a turn of its own, from the message that starts it until it
  * ends, while it writes, runs a tool or waits for one. An agent that waits only for others it handed work to, or left a command
  * running, is `idle` with an {@link AgentActivity} that says so. `needsYou` waits on a person, and `stopped` has ended: a chat that is
- * not running, a terminal whose agent or shell is gone.
+ * not running, a terminal whose agent or shell is gone. A newer Ruimte may add one, so give a `switch` over it a `default`.
  */
 export type AgentStatus = 'idle' | 'running' | 'needsYou' | 'stopped';
 
 /**
  * What an agent works on, as its node shows it: a turn of its own, agents it handed work to, or only commands it left running.
- * Null while it works on nothing, and while it waits on a person.
+ * Null while it works on nothing, and while it waits on a person. A newer Ruimte may add one: read one you do not know as at work.
  */
 export type AgentActivity = 'turn' | 'delegating' | 'background' | null;
 
@@ -234,6 +235,7 @@ export interface NodeInfo extends NodeRef {
 
 /** A view of the project, as `views.list`, a hook, a slot's context and an event tell of it. */
 export interface ViewInfo extends ViewRef {
+    /** Such as `canvas`, `chat`, `drawing`, `file` or `separator`; a newer Ruimte may add one. */
     kind: string;
     /** Empty for a separator, which has none. */
     name: string;
@@ -801,6 +803,7 @@ export interface PlanSummary extends PlanRef {
     createdAt: number;
 }
 
+/** Where a step of a plan is. A newer Ruimte may add one. */
 export type PlanStepState = 'open' | 'active' | 'done' | 'failed' | 'skipped' | 'blocked' | 'warning' | 'info';
 
 /** A step, a section around steps or a text between them. */
@@ -878,6 +881,7 @@ export interface ProjectAgents {
 
 export interface LaunchSummary extends LaunchRef {
     name: string;
+    /** A newer Ruimte may add one, here and to `state`. */
     kind: 'service' | 'task' | 'group';
     /** Null when it has not run since the machine started, and for a group. */
     state: 'starting' | 'running' | 'stopping' | 'exited' | null;
@@ -925,6 +929,7 @@ export interface LaunchPatch extends Partial<LaunchCommand> {
 
 export interface RoutineSummary extends RoutineRef {
     title: string;
+    /** A newer Ruimte may add one, here and to the `state` of a run. */
     kind: 'agent' | 'command' | 'launch';
     approved: boolean;
     paused: boolean;
@@ -1023,6 +1028,7 @@ export interface BrowserState {
 
 export interface DeviceInfo {
     name: string;
+    /** A newer Ruimte may add one, here and to `kind`. */
     platform: 'ios' | 'android';
     kind: 'simulator' | 'physical';
     runtime: string;
@@ -1292,7 +1298,8 @@ export interface ProcessAlert {
     node: NodeRef;
     /**
      * `silent`: an agent at work wrote nothing for long. `busy-after-turn`: it still computes after its turn. `memory`: a process
-     * takes much memory. `agent-gone`: the agent is no longer there. `orphan`: a process stayed behind after its terminal.
+     * takes much memory. `agent-gone`: the agent is no longer there. `orphan`: a process stayed behind after its terminal. A newer
+     * Ruimte may add one.
      */
     kind: 'silent' | 'busy-after-turn' | 'memory' | 'agent-gone' | 'orphan';
     process: string | null;
@@ -1743,6 +1750,10 @@ export interface ProjectDiagrams {
  * in front; in `server/`, `inProject(project)` answers them for that project. A call without its permission answers
  * `permission-denied`, and in `client/` one with no project open answers `no-project`. A call that answers a bare array answers all
  * there is. One that may leave something out answers an object with `truncated`.
+ *
+ * A `kind`, a `state`, a `status`, an `end` and an error code that Ruimte answers can grow: a minor version may add a value to the
+ * ones its type lists, and a machine newer than your build sends it. Give a `switch` over one a `default`. A value you hand to a call
+ * is held to the list.
  */
 export interface ProjectApi {
     files: ProjectFiles;

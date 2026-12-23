@@ -16,6 +16,7 @@ import {
     isExtensionSlotName,
     isUint8Array,
     missingPermissionMessage,
+    runListener,
     wordsOver,
     type ExtensionWords
 } from '@ruimte/contracts/extension-client';
@@ -348,6 +349,11 @@ export class TestHost extends TestProject {
         }
     }
 
+    /* A listener by itself, as the client runs it: one that throws or refuses is a line in `logs`, and the next still hears. */
+    runHeard(what: string, listener: () => unknown): void {
+        runListener(listener, (e) => this.logs.push(`${what}: ${errorText(e)}`));
+    }
+
     listen(name: string, listener: Listener): () => void {
         const group = this.listeners.get(name) ?? new Set();
 
@@ -426,7 +432,8 @@ export class TestHost extends TestProject {
             return () => undefined;
         }
 
-        const stop = this.listen(event, listener);
+        const heard = (payload: unknown): void => this.runHeard(`${what} ${event}`, () => (listener as (event: unknown) => unknown)(payload));
+        const stop = this.listen(event, heard);
 
         // As in Ruimte, a project open already comes first, once whoever follows it is done with what it was at.
         if (event === 'project.opened' && this.project !== null) {
@@ -435,7 +442,7 @@ export class TestHost extends TestProject {
 
             queueMicrotask(() => {
                 if (following && this.project?.id === project.id) {
-                    (listener as (event: unknown) => void)({ project });
+                    heard({ project });
                 }
             });
 

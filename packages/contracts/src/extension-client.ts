@@ -454,6 +454,22 @@ export function fileTooLargeMessage(name: string): string {
     return `${name} is larger than ${EXTENSION_FILE_MAX_BYTES / 1024 / 1024} MiB`;
 }
 
+/*
+ * Runs one listener of an extension by itself: what it throws, or the promise it refuses, goes to `failed`, so the listeners after
+ * it still hear and the process of `server/` lives on.
+ */
+export function runListener(listener: () => unknown, failed: (e: unknown) => void): void {
+    try {
+        const answer = listener();
+
+        if (answer instanceof Promise) {
+            answer.catch(failed);
+        }
+    } catch (e) {
+        failed(e);
+    }
+}
+
 /* An argument of the wrong shape, the one thing a call of the client API throws for, in the client host and the test host alike. */
 export function assertShape(problem: string | null): void {
     if (problem !== null) {

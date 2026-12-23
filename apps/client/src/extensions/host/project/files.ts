@@ -209,7 +209,7 @@ export function filesCalls({ id, name, assertLive, checkOnMachine, readOnMachine
 }
 
 /* What of the files only a window has: a listener it calls itself, and an editor to open one in. */
-export function fileAreas({ settle, hold, checkOnMachine }: ProjectCallHost): Pick<typeof PublicClient.files, 'watch' | 'open'> {
+export function fileAreas({ settle, hold, tell, checkOnMachine }: ProjectCallHost): Pick<typeof PublicClient.files, 'watch' | 'open'> {
     return {
         watch: (path, listener) =>
             settle('files.watch', async () => {
@@ -218,6 +218,7 @@ export function fileAreas({ settle, hold, checkOnMachine }: ProjectCallHost): Pi
                 const { full, kind } = await checkOnMachine(scope.link, path);
                 // A file is followed through its folder, as in `server/`: a save that swaps the file in would leave a watch of the file itself behind.
                 const watched = kind === 'directory' ? full : dirnameOf(full);
+                const changed = (paths: string[] | null): void => tell('files.watch', () => listener({ paths }));
 
                 // Awaited and bound to the real project folder, so a watch that answers is one that exists.
                 await scope.link.request('fs.watch', { path: watched, within: folder });
@@ -227,20 +228,20 @@ export function fileAreas({ settle, hold, checkOnMachine }: ProjectCallHost): Pi
                     // A watcher above it that could not name every change may have changed it too.
                     if (changedPaths === undefined) {
                         if (root === full || isUnderFolder(full, root) || isUnderFolder(root, full)) {
-                            listener({ paths: null });
+                            changed(null);
                         }
 
                         return;
                     }
 
-                    const touched = changedPaths.filter((changed) => changed === full || isUnderFolder(changed, full));
+                    const touched = changedPaths.filter((each) => each === full || isUnderFolder(each, full));
 
                     if (touched.length > 0) {
-                        listener({ paths: touched.map((changed) => relativeTo(folder, changed)) });
+                        changed(touched.map((each) => relativeTo(folder, each)));
                     }
                 });
                 // Counted with every other reader of the folder, so letting go of it leaves the files panel's watch alone.
-                const held = folderWatches.watch(scope.endpointId, watched, () => listener({ paths: null }));
+                const held = folderWatches.watch(scope.endpointId, watched, () => changed(null));
                 const stop = (): void => {
                     stopListening();
                     held.release();

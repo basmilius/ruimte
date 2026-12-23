@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
+import { afterEach, beforeEach, describe, expect, spyOn, test } from 'bun:test';
 import { ThemeScope } from '@adecore/ui';
 import { BYTES_CHUNK_MAX, EMPTY_DIAGRAM, EXTENSION_FILE_MAX_BYTES, type ExtensionManifest, type ProjectSummary } from '@ruimte/contracts';
 import { base64Of } from '@ruimte/contracts/base64';
@@ -125,6 +125,30 @@ describe('the client API', () => {
         useDocument.setState({ activeViewId: 'two' });
 
         expect(heard).toEqual(['one']);
+    });
+
+    test('says a listener that throws or refuses in the dev terminal', async () => {
+        const machine = new FakeMachine();
+        const { extension, api } = loaded();
+        const quiet = spyOn(console, 'error').mockImplementation(() => undefined);
+
+        extension.dev = true;
+        disconnect = connectFakeMachine(machine);
+        useDocument.setState({ activeViewId: 'one' });
+        api.onEvent('view.opened', () => {
+            throw new Error('Threw');
+        });
+        api.onEvent('view.opened', async () => {
+            throw new Error('Refused');
+        });
+        useDocument.setState({ activeViewId: 'two' });
+        await Promise.resolve();
+        quiet.mockRestore();
+
+        expect(machine.requests('extension.log').map(({ text }) => text)).toEqual([
+            '[client] error: onEvent view.opened: Threw',
+            '[client] error: onEvent view.opened: Refused'
+        ]);
     });
 
     test('answers outside-project for a path that leaves the project with backslashes', async () => {

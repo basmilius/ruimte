@@ -75,6 +75,18 @@ const api = defineServer({
     async deaf() {
         stopHearing();
     },
+    async breaksListeners() {
+        const broken = (): never => {
+            throw new Error('Broken');
+        };
+
+        onEvent('launch.status', broken);
+        onEvent('launch.status', async () => broken());
+        onEvent('launch.status', ({ launch }) => hear(`${launch.id} heard`));
+        storage.machine.watch('broken', broken);
+        storage.machine.watch('broken', async () => broken());
+        storage.machine.watch('broken', () => hear('broken heard'));
+    },
     async loads() {
         return [loads, unwrap(await storage.machine.get<number>('loads'))];
     },

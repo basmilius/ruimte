@@ -48,6 +48,27 @@ export const metadata = { title: 'The manifest' };
 
 An extension installs and loads when its major is Ruimte's and its minor is at most Ruimte's. One that asks for `"1.2"` runs on a Ruimte with `1.2` or `1.4`, and not on one with `1.1` or `2.0`; Settings, Extensions says why on its row. A bare major, such as `1`, is the form of an earlier preview. Ruimte refuses it and asks you to rebuild the extension for `"1.0"`. A Ruimte of 0.32.0-beta.13 or before takes only a bare major, so it refuses a `"1.0"` extension as a pack without a valid `manifest.json`; update Ruimte there.
 
+### What a minor may add
+
+A minor adds calls, events and optional fields. It can also add a value to a list Ruimte answers with: an error code, the `status` or `activity` of an agent, a `kind` or a `state`. Your extension then meets a word that its types do not have. Give a `switch` over one of these a `default`:
+
+```ts
+function labelOf(status: AgentStatus): string {
+    switch (status) {
+        case 'running':
+            return 'At work';
+
+        case 'needsYou':
+            return 'Waits for you';
+
+        default:
+            return 'Quiet';
+    }
+}
+```
+
+Read an error code you do not know as `failed`, and show its `message`. A minor never takes a value away or changes what one means.
+
 ## What it provides
 
 `provides` lists what an extension supplies, per kind, by id:
