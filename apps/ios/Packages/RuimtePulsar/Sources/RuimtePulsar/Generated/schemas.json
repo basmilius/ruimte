@@ -87832,6 +87832,9 @@
     "properties": {
       "present": {
         "type": "boolean"
+      },
+      "outlivesLink": {
+        "type": "boolean"
       }
     },
     "required": [
@@ -87892,6 +87895,9 @@
     "type": "object",
     "properties": {
       "present": {
+        "type": "boolean"
+      },
+      "outlivesLink": {
         "type": "boolean"
       }
     },
@@ -88000,6 +88006,9 @@
     "type": "object",
     "properties": {
       "present": {
+        "type": "boolean"
+      },
+      "outlivesLink": {
         "type": "boolean"
       }
     },
@@ -88213,6 +88222,9 @@
       "viewId": {
         "type": "string",
         "minLength": 1
+      },
+      "outlivesLink": {
+        "type": "boolean"
       }
     },
     "required": [

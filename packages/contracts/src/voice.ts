@@ -35,7 +35,9 @@ export type VoiceError = z.infer<typeof VoiceErrorSchema>;
 
 export const VoiceKeyStatusSchema = z.object({
     // Whether the machine holds an OpenAI key for Voice; the key itself never leaves the machine.
-    present: z.boolean()
+    present: z.boolean(),
+    // Whether `voice.start` takes `outlivesLink`; absent on a machine that ends a session with its link.
+    outlivesLink: z.boolean().optional()
 });
 
 export const VoiceSetKeyPayloadSchema = z.object({
@@ -126,7 +128,9 @@ export const VoiceStartPayloadSchema = z.object({
     voice: LiveVoiceSchema.optional(),
     // IANA, for the clock the daemon gives the model.
     timeZone: z.string().min(1).max(64),
-    viewId: z.string().min(1).optional()
+    viewId: z.string().min(1).optional(),
+    // For a watch, whose iPhone links only to start and stop: the session goes on once this link is gone, for a while.
+    outlivesLink: z.boolean().optional()
 });
 export type VoiceStartPayload = z.infer<typeof VoiceStartPayloadSchema>;
 

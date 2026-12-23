@@ -36,7 +36,7 @@ export function voiceArea(deps: VoiceDeps): Area {
 }
 
 function registerRequests(dispatcher: Dispatcher, { keys, preferences, sessions }: VoiceDeps): void {
-    dispatcher.register('voice.keyStatus', async () => ({ present: await keys.has() }));
+    dispatcher.register('voice.keyStatus', async () => ({ present: await keys.has(), outlivesLink: true }));
     dispatcher.register(
         'voice.setKey',
         async ({ key }) => {

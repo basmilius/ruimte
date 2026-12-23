@@ -7,7 +7,7 @@ import type { ClientConnection } from '../wire.ts';
 import { LiveError } from './openai-live.ts';
 import { FakeChats, FakeClock, FakeLive, settle, type FakeSocket } from './voice-fakes.ts';
 import { VOICE_CLOCK_MS, VOICE_CONTEXT_DEBOUNCE_MS, VOICE_START_DEADLINE_MS } from './voice-session.ts';
-import { MAX_VOICE_SESSIONS, VoiceSessions } from './voice-sessions.ts';
+import { MAX_VOICE_SESSIONS, VOICE_WITHOUT_LINK_MS, VoiceSessions } from './voice-sessions.ts';
 
 const KEY = 'sk-test-voice-0123456789abcdef';
 
@@ -529,6 +529,32 @@ describe('a running session', () => {
         expect(voice.size).toBe(1);
         // The owner is gone, so it hears nothing of the end.
         expect(phases(first.owner)).toEqual(['active']);
+    });
+
+    test('a session that outlives its link goes on, until another link with its id and scene stops it', async () => {
+        const voice = sessions();
+        const { owner, attach, result } = await started(voice, client('client-1'), startPayload({ outlivesLink: true }));
+        const other = client('client-2');
+        await expect(voice.stop(other, { sceneId: 'scene-1', sessionId: result.sessionId })).rejects.toMatchObject({ code: 'forbidden' });
+        owner.closed = true;
+        voice.channelClosed('client-1');
+        await settle();
+        expect(attach.socket.sentOf('session.close')).toEqual([]);
+        await expect(voice.stop(other, { sceneId: 'scene-2', sessionId: result.sessionId })).rejects.toMatchObject({ code: 'forbidden' });
+        await stopped(voice, other, result.sessionId, attach);
+        await settle();
+        expect(voice.size).toBe(0);
+    });
+
+    test('a session without its link ends by itself in the end', async () => {
+        const voice = sessions();
+        const { owner, attach } = await started(voice, client('client-1'), startPayload({ outlivesLink: true }));
+        owner.closed = true;
+        voice.channelClosed('client-1');
+        clock.advance(VOICE_WITHOUT_LINK_MS - 1);
+        expect(attach.socket.sentOf('session.close')).toEqual([]);
+        clock.advance(1);
+        expect(attach.socket.sentOf('session.close')).toHaveLength(1);
     });
 
     test('a sideband that drops fails the session', async () => {

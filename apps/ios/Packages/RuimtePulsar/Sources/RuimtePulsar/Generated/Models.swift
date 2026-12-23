@@ -16672,23 +16672,28 @@ public struct ProviderInstallCommands: Codable, Sendable, Equatable {
 
 public struct VoiceKeyStatus: Codable, Sendable, Equatable {
     public let `present`: Bool
+    public let `outlivesLink`: Bool?
 
-    public init(`present`: Bool) {
+    public init(`present`: Bool, `outlivesLink`: Bool? = nil) {
         self.`present` = `present`
+        self.`outlivesLink` = `outlivesLink`
     }
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         `present` = try container.decode(Bool.self, forKey: .`present`)
+        `outlivesLink` = try container.decodeIfPresent(Bool.self, forKey: .`outlivesLink`)
     }
 
     public func encode(to encoder: Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
         try container.encode(`present`, forKey: .`present`)
+        try container.encodeIfPresent(`outlivesLink`, forKey: .`outlivesLink`)
     }
 
     private enum CodingKeys: String, CodingKey {
         case `present` = "present"
+        case `outlivesLink` = "outlivesLink"
     }
 }
 

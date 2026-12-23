@@ -156,6 +156,11 @@ export class VoiceSession {
         return this.#phase === 'starting' || this.#phase === 'active';
     }
 
+    /* Only an active one: a start whose link went has nobody left to give its answer to. */
+    get outlivesLink(): boolean {
+        return this.#phase === 'active' && this.#start.payload.outlivesLink === true;
+    }
+
     get status(): VoiceStatusEvent {
         return {
             sessionId: this.id,
