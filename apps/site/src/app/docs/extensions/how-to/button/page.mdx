@@ -67,10 +67,14 @@ defineAction({
             throw new Error(answer.error.message);
         }
 
-        await canvas.createNote(answer.value.text, {
+        const note = await canvas.createNote(answer.value.text, {
             title: 'Why it fails',
             near: [node]
         });
+
+        if (!note.ok) {
+            throw new Error(note.error.message);
+        }
     }
 });
 ```
@@ -118,9 +122,11 @@ defineAction({
             title: 'Summary'
         });
 
-        if (note.ok) {
-            canvas.reveal(note.value);
+        if (!note.ok) {
+            throw new Error(note.error.message);
         }
+
+        canvas.reveal(note.value);
     }
 });
 ```

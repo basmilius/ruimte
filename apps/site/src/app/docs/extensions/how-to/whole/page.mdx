@@ -162,6 +162,18 @@ async function handOver(todo: Todo): Promise<void> {
     }
 }
 
+async function show(todo: Todo): Promise<void> {
+    const opened = await files.open(todo.path, {
+        line: todo.line
+    });
+
+    if (!opened.ok) {
+        host.notify(opened.error.message, {
+            tone: 'error'
+        });
+    }
+}
+
 export default function Todos() {
     const { todos } = useServer<Api>();
     const word = useProjectSetting<string>('word');
@@ -206,7 +218,7 @@ export default function Todos() {
                     <button
                         type="button"
                         className="loose-ends-line"
-                        onClick={() => void files.open(todo.path, { line: todo.line })}
+                        onClick={() => void show(todo)}
                     >
                         {todo.text}
                         <small>

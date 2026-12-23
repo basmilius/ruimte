@@ -132,12 +132,20 @@ defineExtensionSettings({
 ```tsx
 import { useState } from 'react';
 import { Button, Field, Input } from '@ruimte/extension/ui';
-import { useServer } from '@ruimte/extension/client';
+import { host, useServer } from '@ruimte/extension/client';
 import type { Api } from '../server';
 
 export default function Settings() {
     const server = useServer<Api>();
     const [key, setKey] = useState('');
+
+    const save = async () => {
+        const saved = await server.saveKey(key);
+
+        host.notify(saved.ok ? 'Saved the tracker key' : saved.error.message, {
+            tone: saved.ok ? 'neutral' : 'error'
+        });
+    };
 
     return (
         <Field
@@ -152,7 +160,7 @@ export default function Settings() {
                 />
                 <Button
                     variant="secondary"
-                    onClick={() => void server.saveKey(key)}
+                    onClick={() => void save()}
                 >
                     Save
                 </Button>

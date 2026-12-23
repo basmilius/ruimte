@@ -120,9 +120,13 @@ defineAction({
             throw new Error(answer.error.message);
         }
 
-        await canvas.createNote(answer.value.text, {
+        const note = await canvas.createNote(answer.value.text, {
             title: 'Standup'
         });
+
+        if (!note.ok) {
+            throw new Error(note.error.message);
+        }
     }
 });
 ```

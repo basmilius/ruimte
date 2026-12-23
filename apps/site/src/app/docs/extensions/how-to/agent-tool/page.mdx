@@ -69,6 +69,11 @@ defineAgentTool<{ state?: 'open' | 'closed' }>({
                 Authorization: `Bearer ${key}`
             }
         });
+
+        if (!response.ok) {
+            return `The tracker answered ${response.status}. Tell the person, or try again later.`;
+        }
+
         const tickets: { key: string; state: string; title: string }[] = await response.json();
 
         return tickets.map((ticket) => `${ticket.key}\t${ticket.state}\t${ticket.title}`).join('\n');
@@ -76,7 +81,7 @@ defineAgentTool<{ state?: 'open' | 'closed' }>({
 });
 ```
 
-A tool answers in text, since an agent reads text. Anything else is sent as JSON. The second argument says who asked: `project` is the project the agent works in, with its `id`, `name` and `folder`, and `caller` is the node of its terminal or chat, as a ref. Write a failure as an answer the agent can act on, like the missing key above.
+A tool answers in text, since an agent reads text. Anything else is sent as JSON. The second argument says who asked: `project` is the project the agent works in, with its `id`, `name` and `folder`, and `caller` is the node of its terminal or chat, as a ref. Write a failure as an answer the agent can act on, like the missing key and the tracker's error above.
 
 ## How an agent finds it
 

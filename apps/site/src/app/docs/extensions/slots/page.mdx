@@ -161,12 +161,14 @@ defineTemplate({
             title: 'Review'
         });
 
-        if (note.ok) {
-            await canvas.update(note.value, {
-                x: at.x,
-                y: at.y
-            });
+        if (!note.ok) {
+            throw new Error(note.error.message);
         }
+
+        await canvas.update(note.value, {
+            x: at.x,
+            y: at.y
+        });
     }
 });
 ```

@@ -101,6 +101,12 @@ const counter = await canvas.createNode('counter', {
         count: 10
     }
 });
+
+if (!counter.ok) {
+    host.notify(counter.error.message, {
+        tone: 'error'
+    });
+}
 ```
 
 ## Let agents read it
