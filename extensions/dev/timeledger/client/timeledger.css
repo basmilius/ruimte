@@ -1,0 +1,201 @@
+.timeledger-panel {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    padding: 12px;
+    font-size: 13px;
+    color: var(--text);
+    transition: opacity 120ms;
+}
+
+.timeledger-panel[aria-busy='true'] {
+    opacity: 0.6;
+}
+
+.timeledger-panel small,
+.timeledger-node dt {
+    font-size: 12px;
+    color: var(--text-muted);
+}
+
+.timeledger-head,
+.timeledger-bar,
+.timeledger-exports,
+.timeledger-buttons,
+.timeledger-when {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.timeledger-range {
+    flex: 1;
+    text-align: center;
+    font-weight: 500;
+}
+
+.timeledger-bar {
+    justify-content: space-between;
+    min-height: 28px;
+}
+
+.timeledger-exports {
+    flex-wrap: wrap;
+    padding-top: 12px;
+    border-top: 1px solid var(--border);
+}
+
+.timeledger-week {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    padding: 12px;
+    border-radius: 8px;
+    background: var(--surface-sunken);
+}
+
+.timeledger-total {
+    display: flex;
+    align-items: baseline;
+    gap: 6px;
+    color: var(--text-muted);
+}
+
+.timeledger-total strong,
+.timeledger-node > strong {
+    font-size: 24px;
+    font-weight: 600;
+    line-height: 1.2;
+    color: var(--text);
+    font-variant-numeric: tabular-nums;
+}
+
+.timeledger-chart {
+    display: grid;
+    grid-template-columns: repeat(7, 1fr);
+    gap: 6px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    font-size: 12px;
+    text-align: center;
+    color: var(--text-muted);
+}
+
+.timeledger-chart [aria-current] {
+    font-weight: 600;
+    color: var(--text);
+}
+
+.timeledger-column {
+    display: flex;
+    align-items: flex-end;
+    height: 56px;
+    margin-bottom: 4px;
+    border-bottom: 1px solid var(--border-strong);
+}
+
+.timeledger-column > span {
+    width: 100%;
+    border-radius: 3px 3px 0 0;
+    background: var(--accent);
+}
+
+.timeledger-day {
+    display: flex;
+    justify-content: space-between;
+    margin: 0;
+    padding: 4px 44px 4px 8px;
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--text-muted);
+    font-variant-numeric: tabular-nums;
+}
+
+.timeledger-day span:first-child::first-letter {
+    text-transform: uppercase;
+}
+
+.timeledger-day span:first-child {
+    display: inline-block;
+}
+
+.timeledger-entry {
+    gap: 8px;
+}
+
+.timeledger-name {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.timeledger-time {
+    font-variant-numeric: tabular-nums;
+}
+
+.timeledger-running {
+    display: inline-block;
+    flex: none;
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--status-running);
+}
+
+.timeledger-form {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin: 4px 0 8px;
+    padding: 12px;
+    border-radius: 8px;
+    background: var(--surface-raised);
+}
+
+.timeledger-buttons {
+    flex-wrap: wrap;
+}
+
+.timeledger-empty {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 8px;
+    padding: 24px 16px;
+    font-size: 13px;
+    text-align: center;
+    color: var(--text-muted);
+}
+
+.timeledger-empty strong {
+    font-weight: 500;
+    color: var(--text);
+}
+
+.timeledger-node {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    height: 100%;
+    padding: 12px;
+    font-size: 13px;
+    text-align: center;
+    color: var(--text-muted);
+}
+
+.timeledger-node dl {
+    display: flex;
+    gap: 24px;
+    margin: 6px 0 0;
+}
+
+.timeledger-node dd {
+    margin: 0;
+    color: var(--text);
+    font-variant-numeric: tabular-nums;
+}

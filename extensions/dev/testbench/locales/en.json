@@ -1,0 +1,79 @@
+{
+    "panel": {
+        "title": "Tests",
+        "loading": "Looking for tests",
+        "failed": "Your tests could not be listed",
+        "again": "Try again",
+        "noProject": "No project folder",
+        "truncated": "Only the first 2000 test files are listed."
+    },
+    "action": {
+        "open": "Open the tests",
+        "runAll": "Run all tests",
+        "runFile": "Run the tests in this file",
+        "runTest": "Run the test at the cursor",
+        "runNamed": "Run {{name}}"
+    },
+    "run": {
+        "all": "all tests",
+        "running": "Running {{scope}}",
+        "ended": "Ran {{scope}}, {{at}}",
+        "stopped": "Stopped {{scope}}, {{at}}",
+        "stop": "Stop",
+        "terminal": "Open the terminal of the run",
+        "broken": "The test command failed with code {{code}}",
+        "brokenHint": "This is the end of what it printed. You can change the command in the settings of this project."
+    },
+    "count": {
+        "failed_one": "{{count}} failed",
+        "failed_other": "{{count}} failed",
+        "passed_one": "{{count}} passed",
+        "passed_other": "{{count}} passed",
+        "skipped_one": "{{count}} skipped",
+        "skipped_other": "{{count}} skipped"
+    },
+    "state": {
+        "passed": "Passed",
+        "failed": "Failed",
+        "skipped": "Skipped",
+        "unknown": "Not run yet"
+    },
+    "filter": {
+        "failing": "Failing only",
+        "all": "Show all tests"
+    },
+    "empty": {
+        "title": "No tests yet",
+        "body": "Add a file such as cart.test.ts and it shows here.",
+        "noFailures": "Nothing fails",
+        "noFailuresBody": "Every test that ran passed or was skipped."
+    },
+    "failure": {
+        "ask": "Ask an agent",
+        "open": "Open file",
+        "openLine": "Open file (line {{line}})",
+        "noOutput": "This test failed without output."
+    },
+    "chat": {
+        "started": "An agent is looking at the test",
+        "show": "Show"
+    },
+    "settings": {
+        "title": "Testbench",
+        "description": "How your tests run.",
+        "command": "Test command",
+        "commandHint": "It has to write a JUnit XML report to {report}. Testbench fills in the file for {files} and the test for {name}.",
+        "nameFlag": "Option for one test",
+        "nameFlagHint": "What stands before the name of a test in your command. The name goes in as a regular expression."
+    },
+    "error": {
+        "running": "A run is still going. Stop it first.",
+        "noReport": "Your test command has no {report}, so Testbench cannot read the results. Add it in the settings of this project.",
+        "noFiles": "Your test command has no {files}, so it can only run all tests. Add it in the settings of this project.",
+        "noName": "Your test command has no {name}, so it cannot run a single test. Add it in the settings of this project.",
+        "noTestHere": "There is no test at or above the cursor.",
+        "noFailure": "That test no longer fails.",
+        "noFolder": "Open a project with a folder to run its tests.",
+        "windows": "Testbench does not run tests on Windows yet."
+    }
+}

@@ -53,6 +53,9 @@ describe('ruimte extension test', () => {
         ['dev/boardwalk', []],
         ['dev/beacon', []],
         ['dev/pulseboard', []],
+        ['dev/testbench', []],
+        ['dev/timeledger', []],
+        ['dev/slipway', []],
         ...CONTRACT_RUNS.map((files): [string, readonly string[]] => ['poc/contract', files])
     ])('runs the tests of extensions/%s %p against the test host', async (name, files) => {
         const { code, output } = await extensionTest(join(EXTENSIONS, name), files);

@@ -1,0 +1,94 @@
+{
+    "manifest": {
+        "description": "Draait de tests van je project en houdt elk resultaat in beeld: in een paneel, naast je code en bij Problemen. Geef een falende test met één klik aan een agent.",
+        "permissions": {
+            "files.read": "Zoekt je testbestanden en de test waar je cursor in staat",
+            "editor.read": "Weet op welke regel je staat, om de test daar te draaien",
+            "terminals.control": "Opent een eigen terminal en draait daarin je testcommando",
+            "projects.read": "Haalt je laatste resultaten terug als je een project opent",
+            "projectSettings.provide": "Zet je testcommando bij de instellingen van een project",
+            "editorDecorations.provide": "Markeert falende tests in de kantlijn van de editor",
+            "problemSources.provide": "Zet falende tests bij Problemen",
+            "git.read": "Zoekt de wijzigingen waardoor een test kan falen",
+            "agents.start": "Start een chat over een falende test als je daarom vraagt",
+            "tools.provide": "Laat je agents lezen welke tests falen"
+        }
+    },
+    "panel": {
+        "title": "Tests",
+        "loading": "Tests zoeken",
+        "failed": "Je tests konden niet worden opgehaald",
+        "again": "Opnieuw proberen",
+        "noProject": "Geen projectmap",
+        "truncated": "Alleen de eerste 2000 testbestanden staan in de lijst."
+    },
+    "action": {
+        "open": "Tests openen",
+        "runAll": "Alle tests draaien",
+        "runFile": "Tests in dit bestand draaien",
+        "runTest": "Test bij de cursor draaien",
+        "runNamed": "{{name}} draaien"
+    },
+    "run": {
+        "all": "alle tests",
+        "running": "Bezig met {{scope}}",
+        "ended": "Laatste run: {{scope}}, {{at}}",
+        "stopped": "Gestopt: {{scope}}, {{at}}",
+        "stop": "Stoppen",
+        "terminal": "Terminal van de run openen",
+        "broken": "Het testcommando stopte met code {{code}}",
+        "brokenHint": "Dit is het einde van de uitvoer. Je kunt het commando wijzigen in de instellingen van dit project."
+    },
+    "count": {
+        "failed_one": "{{count}} gefaald",
+        "failed_other": "{{count}} gefaald",
+        "passed_one": "{{count}} geslaagd",
+        "passed_other": "{{count}} geslaagd",
+        "skipped_one": "{{count}} overgeslagen",
+        "skipped_other": "{{count}} overgeslagen"
+    },
+    "state": {
+        "passed": "Geslaagd",
+        "failed": "Gefaald",
+        "skipped": "Overgeslagen",
+        "unknown": "Nog niet gedraaid"
+    },
+    "filter": {
+        "failing": "Alleen gefaald",
+        "all": "Alle tests tonen"
+    },
+    "empty": {
+        "title": "Nog geen tests",
+        "body": "Voeg een bestand toe zoals cart.test.ts en het staat hier.",
+        "noFailures": "Er faalt niets",
+        "noFailuresBody": "Elke test die draaide is geslaagd of overgeslagen."
+    },
+    "failure": {
+        "ask": "Vraag een agent",
+        "open": "Bestand openen",
+        "openLine": "Bestand openen (regel {{line}})",
+        "noOutput": "Deze test faalde zonder uitvoer."
+    },
+    "chat": {
+        "started": "Een agent bekijkt de test",
+        "show": "Tonen"
+    },
+    "settings": {
+        "title": "Testbench",
+        "description": "Hoe je tests draaien.",
+        "command": "Testcommando",
+        "commandHint": "Het moet een JUnit XML-rapport schrijven naar {report}. Testbench vult het bestand in bij {files} en de test bij {name}.",
+        "nameFlag": "Optie voor één test",
+        "nameFlagHint": "Wat in je commando voor de naam van een test staat. De naam gaat mee als reguliere expressie."
+    },
+    "error": {
+        "running": "Er is nog een run bezig. Stop die eerst.",
+        "noReport": "In je testcommando staat geen {report}, dus Testbench kan de resultaten niet lezen. Voeg het toe in de instellingen van dit project.",
+        "noFiles": "In je testcommando staat geen {files}, dus het kan alleen alle tests draaien. Voeg het toe in de instellingen van dit project.",
+        "noName": "In je testcommando staat geen {name}, dus het kan niet één test draaien. Voeg het toe in de instellingen van dit project.",
+        "noTestHere": "Er staat geen test bij of boven de cursor.",
+        "noFailure": "Die test faalt niet meer.",
+        "noFolder": "Open een project met een map om de tests te draaien.",
+        "windows": "Testbench draait nog geen tests op Windows."
+    }
+}

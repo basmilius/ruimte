@@ -1,0 +1,84 @@
+.slipway-scroll {
+    height: 100%;
+}
+
+.slipway-panel,
+.slipway-checklist {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    padding: 12px;
+    color: var(--text);
+}
+
+.slipway-checklist {
+    gap: 6px;
+}
+
+.slipway-empty {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 0;
+    padding: 12px;
+    color: var(--text-muted);
+}
+
+.slipway-hint {
+    margin: 0;
+    color: var(--text-muted);
+    font-size: 12px;
+    overflow-wrap: anywhere;
+}
+
+.slipway-header,
+.slipway-row,
+.slipway-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.slipway-grow {
+    flex: 1;
+    min-width: 0;
+}
+
+.slipway-notes {
+    min-height: 220px;
+}
+
+.slipway-steps {
+    border: 1px solid var(--border);
+    border-radius: 8px;
+}
+
+.slipway-step {
+    padding: 8px 10px;
+}
+
+.slipway-step + .slipway-step {
+    border-top: 1px solid var(--border);
+}
+
+.slipway-code {
+    margin: 8px 0;
+    padding: 8px;
+    border-radius: 6px;
+    background: var(--surface-sunken);
+    font-size: 12px;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
+.slipway-check {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 28px;
+    overflow-wrap: anywhere;
+}
+
+.slipway-check input {
+    accent-color: var(--accent);
+}

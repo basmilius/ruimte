@@ -1,0 +1,27 @@
+{
+    "id": "dev.testbench",
+    "name": "Testbench",
+    "version": "0.1.0",
+    "api": "1.0",
+    "publisher": "Ruimte",
+    "category": "Testing",
+    "description": "Runs the tests of your project and keeps each result in view: in a panel, beside your code and in Problems. Hand a failing test to an agent in one click.",
+    "color": "#0f766e",
+    "permissions": {
+        "files.read": "Finds your test files, and the test your cursor is in",
+        "editor.read": "Knows which line you are on, to run the test there",
+        "terminals.control": "Opens a terminal of its own and runs your test command in it",
+        "projects.read": "Brings back your last results when you open a project",
+        "projectSettings.provide": "Adds your test command to the settings of a project",
+        "editorDecorations.provide": "Marks failing tests in the margin of the editor",
+        "problemSources.provide": "Lists failing tests in Problems",
+        "git.read": "Finds the changes that may have broken a test",
+        "agents.start": "Starts a chat about a failing test when you ask for one",
+        "tools.provide": "Lets your agents read which tests fail"
+    },
+    "provides": {
+        "projectSettings": ["command"],
+        "editorDecorations": ["failures"],
+        "problemSources": ["tests"]
+    }
+}
