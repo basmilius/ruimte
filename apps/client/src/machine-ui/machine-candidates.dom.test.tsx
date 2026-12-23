@@ -159,6 +159,24 @@ describe('Settings > Machines with a place an extension can start a machine in',
         expect(everything()).toContain('You see what runs on this computer before anything starts.');
     });
 
+    test('a start in a state this version does not know keeps the list, and can be stopped but not started twice', async () => {
+        machine.answerFromNewer('extension.machineList', () => ({
+            candidates: [
+                { ...WORKBENCH, state: 'warming-up' },
+                { ...WORKBENCH, id: 'attic', title: 'attic' }
+            ]
+        }));
+        await open();
+        await until(() => row('attic') !== null);
+
+        expect(row('workbench')?.textContent).toContain('Unknown state');
+
+        await clickOn(row('workbench'));
+        await until(() => buttonWithText('Stop') !== null);
+
+        expect(buttonWithText('Start')).toBeNull();
+    });
+
     test('shows what would run and starts only after a yes, which names what was shown', async () => {
         await open();
         await until(() => row('workbench') !== null);

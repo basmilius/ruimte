@@ -1,18 +1,20 @@
 import { Button, Icon, messageOf } from '@adecore/ui';
 import { DetailHeader, SettingsRow } from '@adecore/ui/settings';
-import type { MachineCandidate, MachineStartProgram } from '@ruimte/contracts';
+import type { MachineStartProgram } from '@ruimte/contracts';
 import { Container } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { titleHere } from '@/i18n/title-here';
 import {
     openStartedMachine,
+    startStateOf,
     underWay,
     useCandidateActions,
     useCandidateJoin,
     type CandidateActions,
     type CandidateJoin,
-    type CandidateMachine
+    type CandidateMachine,
+    type ListedCandidate
 } from '@/machine-ui/machine-candidates';
 import { SettingsSection } from '@/machines/SettingsSection';
 import { HeldProgram } from '@/surface/HeldCommand';
@@ -30,7 +32,7 @@ function Program({ program }: { program: MachineStartProgram }) {
 }
 
 interface MachineCandidateDetailProps {
-    candidate: MachineCandidate;
+    candidate: ListedCandidate;
     actions: CandidateActions;
     join: CandidateJoin;
     /* Where what is held for a yes was read, when that is no file of the project on screen. */
@@ -41,7 +43,7 @@ interface MachineCandidateDetailProps {
 
 interface ProjectCandidateDetailProps {
     projectId: string;
-    candidate: MachineCandidate;
+    candidate: ListedCandidate;
     machine: CandidateMachine;
     /* The folder the quiet machine was asked about, which is no project on screen. */
     folder?: string;
@@ -159,6 +161,9 @@ export function MachineCandidateDetail({ candidate, actions, join, heldDescripti
                     <SettingsRow muted label={t('machines.sources.running.label')} description={t('machines.sources.running.description')} />
                 )}
                 {!candidate.running && !underWay(candidate) && candidate.state !== 'held' && startRow}
+                {startStateOf(candidate) === 'unknown' && (
+                    <SettingsRow label={t('machines.sources.unknown.label')} description={t('machines.sources.unknown.description')} control={stopButton} />
+                )}
                 {candidate.state === 'preparing' && <SettingsRow label={t('machines.sources.preparing.label', { source })} control={stopButton} />}
                 {candidate.state === 'starting' && <SettingsRow label={t('machines.sources.starting.label')} control={stopButton} />}
                 {candidate.state === 'joining' && !join.needsSignIn && join.failure === null && (

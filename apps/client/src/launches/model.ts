@@ -1,6 +1,7 @@
 import {
     isPathBelow,
     launchCwdOf,
+    type FromMachine,
     type GitRepo,
     type LaunchConfigEntry,
     type LaunchesDocument,
@@ -27,6 +28,17 @@ export interface LaunchView {
 }
 
 export const EMPTY_DOCUMENT: LaunchesDocument = { rev: 0, launches: [], approved: [] };
+
+/* What a machine sent as this client shows it: an extension's launch of a kind a later machine knows reads as a task. */
+export function documentRead(document: FromMachine<LaunchesDocument>): LaunchesDocument {
+    const { sourced, ...rest } = document;
+
+    if (sourced === undefined) {
+        return rest;
+    }
+
+    return { ...rest, sourced: sourced.map((launch) => ({ ...launch, kind: launch.kind === 'service' ? 'service' : 'task' })) };
+}
 
 /*
  * Every launch a person can start: those of the project's files, then what an extension lists. An extension's launch is

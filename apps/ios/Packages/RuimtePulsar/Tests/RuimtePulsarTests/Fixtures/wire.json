@@ -3076,6 +3076,118 @@
   ],
   "tolerated": [
     {
+      "schema": "request.launches.read.result",
+      "input": {
+        "rev": 1,
+        "launches": [],
+        "approved": [],
+        "sourced": [
+          {
+            "id": "dev.harbor:compose:web",
+            "name": "web",
+            "kind": "future-kind",
+            "command": "bun dev",
+            "source": {
+              "extension": "dev.harbor",
+              "id": "compose",
+              "title": "Harbor"
+            }
+          }
+        ]
+      },
+      "output": {
+        "rev": 1,
+        "launches": [],
+        "approved": [],
+        "sourced": [
+          {
+            "id": "dev.harbor:compose:web",
+            "name": "web",
+            "kind": "future-kind",
+            "command": "bun dev",
+            "source": {
+              "extension": "dev.harbor",
+              "id": "compose",
+              "title": "Harbor"
+            }
+          }
+        ]
+      },
+      "degraded": [
+        {
+          "kind": "unknown-word",
+          "path": [
+            "sourced",
+            0,
+            "kind"
+          ],
+          "name": "SourcedLaunchKind",
+          "word": "future-kind"
+        }
+      ]
+    },
+    {
+      "schema": "request.extension.machineList.result",
+      "input": {
+        "candidates": [
+          {
+            "source": {
+              "extension": "dev.harbor",
+              "id": "machine",
+              "title": "Harbor"
+            },
+            "id": "workbench",
+            "title": "workbench",
+            "place": "harbor/workbench:1",
+            "running": false,
+            "state": "future-state",
+            "lines": [],
+            "join": "future-join"
+          }
+        ]
+      },
+      "output": {
+        "candidates": [
+          {
+            "source": {
+              "extension": "dev.harbor",
+              "id": "machine",
+              "title": "Harbor"
+            },
+            "id": "workbench",
+            "title": "workbench",
+            "place": "harbor/workbench:1",
+            "running": false,
+            "state": "future-state",
+            "lines": [],
+            "join": "future-join"
+          }
+        ]
+      },
+      "degraded": [
+        {
+          "kind": "unknown-word",
+          "path": [
+            "candidates",
+            0,
+            "state"
+          ],
+          "name": "MachineStartState",
+          "word": "future-state"
+        },
+        {
+          "kind": "unknown-word",
+          "path": [
+            "candidates",
+            0,
+            "join"
+          ],
+          "name": "MachineStartJoin",
+          "word": "future-join"
+        }
+      ]
+    },
+    {
       "schema": "request.chat.attach.result",
       "input": {
         "info": {

@@ -1,5 +1,5 @@
 import { messageOf } from '@adecore/ui';
-import type { MachineCandidate } from '@ruimte/contracts';
+import { MachineStartStateSchema, type FromMachine, type MachineCandidate, type MachineStartState } from '@ruimte/contracts';
 import i18next from 'i18next';
 import { useEffect, useState } from 'react';
 import { useHostFolders, type HostFolder } from '@/machine-ui/host-folders';
@@ -16,15 +16,23 @@ import { peekHostLink } from '@/transport/host-transport';
 import { useEndpointConnection } from '@/transport/status';
 import { joinStartedMachine, openAccountMachine, refreshAccountMachines } from '@/workspace/account-machines';
 
+/* A place as this client reads it, whose start a newer machine may name in a state of its own. */
+export type ListedCandidate = FromMachine<MachineCandidate>;
+
 /* Which place of which source, as the row and the detail name it. */
-export function candidateKey(candidate: MachineCandidate): string {
+export function candidateKey(candidate: ListedCandidate): string {
     return [candidate.source.extension, candidate.source.id, candidate.id].join('\n');
 }
 
-const UNDER_WAY: readonly MachineCandidate['state'][] = ['preparing', 'starting', 'joining'];
+export function startStateOf(candidate: ListedCandidate): MachineStartState | 'unknown' {
+    return MachineStartStateSchema.options.find((state) => state === candidate.state) ?? 'unknown';
+}
 
-export function underWay(candidate: MachineCandidate): boolean {
-    return UNDER_WAY.includes(candidate.state);
+// One this version does not know may still run something, so no second start is offered beside it.
+const UNDER_WAY: readonly (MachineStartState | 'unknown')[] = ['preparing', 'starting', 'joining', 'unknown'];
+
+export function underWay(candidate: ListedCandidate): boolean {
+    return UNDER_WAY.includes(startStateOf(candidate));
 }
 
 /*
@@ -39,7 +47,7 @@ function linkOf(machine: CandidateMachine): Transport | null {
 
 interface Listed {
     projectId: string;
-    candidates: MachineCandidate[];
+    candidates: ListedCandidate[];
 }
 
 /* Lists what the sources have in a project on `link` and follows every start after, until the caller lets go. */
@@ -86,7 +94,7 @@ function followCandidates(link: Transport, projectId: string, listed: (update: (
  * on that computer asks: a start runs programs there, and its machine answers these requests to nobody else. A window
  * on another machine, and the web client, list none.
  */
-export function useMachineCandidates(): { projectId: string | null; candidates: readonly MachineCandidate[] } {
+export function useMachineCandidates(): { projectId: string | null; candidates: readonly ListedCandidate[] } {
     const projectId = useProject((s) => (s.currentEndpointId === LOCAL_ENDPOINT_ID ? (s.current?.projectId ?? null) : null));
     const answers = useMachineAnswers(LOCAL_ENDPOINT_ID, 'extension.machineList');
     const status = useEndpointConnection(LOCAL_ENDPOINT_ID).status;
@@ -109,7 +117,7 @@ export function useMachineCandidates(): { projectId: string | null; candidates: 
 /* A place of the quiet machine, for the folder of `host-folders.ts` it was listed for. */
 export interface HostCandidate {
     folder: HostFolder;
-    candidate: MachineCandidate;
+    candidate: ListedCandidate;
 }
 
 /* The same places on the quiet machine of mode `none`, for every folder a person picked there, in the order they picked. */
@@ -168,7 +176,7 @@ export interface CandidateJoin {
  * Finishes what a start left for a client: the new machine signed itself onto the account, and a client signed in to it
  * posts that. Whoever looks at the place does, so a start whose window closed in between is finished by the next one.
  */
-export function useCandidateJoin(projectId: string, candidate: MachineCandidate, machine: CandidateMachine = 'local'): CandidateJoin {
+export function useCandidateJoin(projectId: string, candidate: ListedCandidate, machine: CandidateMachine = 'local'): CandidateJoin {
     const accountId = usePulsarAccount((s) => s.account?.id ?? null);
     const [failure, setFailure] = useState<string | null>(null);
     const [attempt, setAttempt] = useState(0);
@@ -216,7 +224,7 @@ export interface CandidateActions {
  * events. The quiet machine is on no account, so a start there names the account this app is signed in to, which the
  * new machine joins.
  */
-export function useCandidateActions(projectId: string, candidate: MachineCandidate, machine: CandidateMachine = 'local'): CandidateActions {
+export function useCandidateActions(projectId: string, candidate: ListedCandidate, machine: CandidateMachine = 'local'): CandidateActions {
     const [failure, setFailure] = useState<string | null>(null);
     const accountId = usePulsarAccount((s) => s.account?.id ?? null);
     const target = { projectId, extension: candidate.source.extension, source: candidate.source.id, candidate: candidate.id };

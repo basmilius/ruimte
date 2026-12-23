@@ -24,6 +24,10 @@ export type MachineSourceRef = z.infer<typeof MachineSourceRefSchema>;
 export const MachineStartStateSchema = z.enum(['idle', 'preparing', 'held', 'starting', 'joining', 'done', 'failed', 'stopped']);
 export type MachineStartState = z.infer<typeof MachineStartStateSchema>;
 
+/* `signed` while `joining`: the new machine agreed and a client has to post it. `joined` once one said it did. */
+export const MachineStartJoinSchema = z.enum(['signed', 'joined']);
+export type MachineStartJoin = z.infer<typeof MachineStartJoinSchema>;
+
 /* One program a start runs on this machine, as a person reads it before saying yes. */
 export const MachineStartProgramSchema = z.object({
     // What the source calls the step; absent for the one that has the new machine join the account.
@@ -59,8 +63,7 @@ export const MachineCandidateSchema = z.object({
     held: MachineStartHeldSchema.optional(),
     lines: z.array(z.string()),
     failure: z.string().optional(),
-    // `signed` while `joining`: the new machine agreed and a client has to post it. `joined` once one said it did.
-    join: z.enum(['signed', 'joined']).optional(),
+    join: MachineStartJoinSchema.optional(),
     // The project's folder where the new machine lives, as the source described the start, which a client offers to open there.
     folder: z.string().optional(),
     // The id of the new machine, once it signed itself onto the account.

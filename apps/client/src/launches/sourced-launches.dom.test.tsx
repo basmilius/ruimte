@@ -3,6 +3,7 @@ import type { LaunchApproval, LaunchesDocument, LaunchSourceFailure } from '@rui
 import i18next from 'i18next';
 import { act } from 'react';
 import { startLaunchApprovalWatch } from '@/launches/approval-watch';
+import { documentRead, shownLaunches } from '@/launches/model';
 import { useLaunchApprovals } from '@/state/launch-approvals';
 import { useUi } from '@/state/ui';
 import { clickOn, mount, until, type Mounted } from '../../testing/dom';
@@ -149,6 +150,24 @@ describe('the launches an extension lists', () => {
             ['launches.approveSource', { projectId: PROJECT_ID, extension: 'dev.harbor', source: 'compose' }]
         ]);
         expect(machine.requests('launch.start')).toEqual([{ projectId: PROJECT_ID, launchId: WEB }]);
+    });
+
+    test('one of a kind this version does not know shows as a task, and takes no other launch with it', async () => {
+        machine.answerFromNewer('launches.read', () => ({
+            ...DOCUMENT,
+            sourced: [
+                { ...DOCUMENT.sourced![0], kind: 'watcher' },
+                { id: 'dev.harbor:compose:api', name: 'api', kind: 'service', command: 'bun run api', source: SOURCE }
+            ]
+        }));
+
+        const read = await machine.request('launches.read', { projectId: PROJECT_ID });
+
+        expect(shownLaunches(documentRead(read)).map(({ name, kind }) => [name, kind])).toEqual([
+            ['Tests', 'task'],
+            ['web', 'task'],
+            ['api', 'service']
+        ]);
     });
 
     test('say where they come from above their output', async () => {

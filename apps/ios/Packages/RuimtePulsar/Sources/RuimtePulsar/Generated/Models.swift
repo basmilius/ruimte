@@ -10054,14 +10054,14 @@ public struct LaunchesDocumentAfterSettle: Codable, Sendable, Equatable {
 public struct LaunchesDocumentSourcedItem: Codable, Sendable, Equatable {
     public let `id`: String
     public let `name`: String
-    public let `kind`: LaunchesDocumentSourcedItemKind
+    public let `kind`: String
     public let `command`: String
     public let `cwd`: String?
     public let `env`: [String: String]?
     public let `url`: String?
     public let `source`: LaunchesDocumentSourcedItemSource
 
-    public init(`id`: String, `name`: String, `kind`: LaunchesDocumentSourcedItemKind, `command`: String, `cwd`: String? = nil, `env`: [String: String]? = nil, `url`: String? = nil, `source`: LaunchesDocumentSourcedItemSource) {
+    public init(`id`: String, `name`: String, `kind`: String, `command`: String, `cwd`: String? = nil, `env`: [String: String]? = nil, `url`: String? = nil, `source`: LaunchesDocumentSourcedItemSource) {
         self.`id` = `id`
         self.`name` = `name`
         self.`kind` = `kind`
@@ -10076,7 +10076,7 @@ public struct LaunchesDocumentSourcedItem: Codable, Sendable, Equatable {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         `id` = try container.decode(String.self, forKey: .`id`)
         `name` = try container.decode(String.self, forKey: .`name`)
-        `kind` = try container.decode(LaunchesDocumentSourcedItemKind.self, forKey: .`kind`)
+        `kind` = try container.decode(String.self, forKey: .`kind`)
         `command` = try container.decode(String.self, forKey: .`command`)
         `cwd` = try container.decodeIfPresent(String.self, forKey: .`cwd`)
         `env` = try container.decodeIfPresent([String: String].self, forKey: .`env`)
@@ -10106,11 +10106,6 @@ public struct LaunchesDocumentSourcedItem: Codable, Sendable, Equatable {
         case `url` = "url"
         case `source` = "source"
     }
-}
-
-public enum LaunchesDocumentSourcedItemKind: String, CaseIterable, Codable, Sendable, Equatable {
-    case `service` = "service"
-    case `task` = "task"
 }
 
 public struct LaunchesDocumentSourcedItemSource: Codable, Sendable, Equatable {

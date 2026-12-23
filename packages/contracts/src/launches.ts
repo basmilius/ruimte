@@ -93,6 +93,10 @@ export const LaunchSourceRefSchema = z.object({
 });
 export type LaunchSourceRef = z.infer<typeof LaunchSourceRefSchema>;
 
+/* A client shows one it does not know as a task (`src/tolerance.ts`), so a later kind costs no other launch its place. */
+export const SourcedLaunchKindSchema = z.enum(['service', 'task']);
+export type SourcedLaunchKind = z.infer<typeof SourcedLaunchKindSchema>;
+
 /*
  * A launch a source of an extension lists. It lives in no file: it is there while its source lists it, so a save never
  * holds one and a client keeps it apart from the launches it edits.
@@ -100,7 +104,7 @@ export type LaunchSourceRef = z.infer<typeof LaunchSourceRefSchema>;
 export const SourcedLaunchSchema = z.object({
     id: z.string().min(1),
     name: z.string().trim().min(1),
-    kind: z.enum(['service', 'task']),
+    kind: SourcedLaunchKindSchema,
     command: z.string(),
     // Relative to the project folder, POSIX; absent is the project folder itself.
     cwd: z.string().optional(),

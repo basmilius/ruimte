@@ -1,6 +1,6 @@
 import { Skeleton, Button, ErrorBoundary, Icon, SectionLabel } from '@adecore/ui';
 import { MasterDetail, MasterItem } from '@adecore/ui/settings';
-import type { MachineCandidate } from '@ruimte/contracts';
+import type { FromMachine, MachineCandidate } from '@ruimte/contracts';
 import { Laptop, Plus } from 'lucide-react';
 import { Fragment, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -31,7 +31,7 @@ interface ListedCandidate {
     projectId: string;
     /* The folder a person picked, for a place of the quiet machine. */
     folder?: string;
-    candidate: MachineCandidate;
+    candidate: FromMachine<MachineCandidate>;
 }
 
 // Two folders on the quiet machine can each have a place of the same source and id.

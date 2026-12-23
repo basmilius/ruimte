@@ -2157,7 +2157,12 @@
                 "joining": "Joining your account",
                 "done": "Started",
                 "failed": "Did not start",
-                "stopped": "Stopped"
+                "stopped": "Stopped",
+                "unknown": "Unknown state"
+            },
+            "unknown": {
+                "label": "This version of Ruimte cannot show how far the start is",
+                "description": "Update Ruimte to follow it."
             },
             "start": {
                 "label": "Start a machine here",

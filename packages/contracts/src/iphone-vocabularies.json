@@ -2095,13 +2095,5 @@
     "request.consent.list.result #/properties/requests/items/properties/defaults/properties/tier": ["machine", "read", "work"],
     "request.consent.answer.result #/properties/credential/anyOf/0/properties/kind": ["bearer", "oauth"],
     "request.consent.answer.result #/properties/credential/anyOf/0/properties/grant/properties/tier": ["machine", "read", "work"],
-    "request.extension.fileCheck.result #/properties/kind": ["directory", "file", "missing"],
-    "request.extension.machineList.result #/properties/candidates/items/properties/state": ["done", "failed", "held", "idle", "joining", "preparing", "starting", "stopped"],
-    "request.extension.machineList.result #/properties/candidates/items/properties/join": ["joined", "signed"],
-    "request.extension.machineStart.result #/properties/candidate/properties/state": ["done", "failed", "held", "idle", "joining", "preparing", "starting", "stopped"],
-    "request.extension.machineStart.result #/properties/candidate/properties/join": ["joined", "signed"],
-    "request.launches.read.result #/properties/sourced/items/properties/kind": ["service", "task"],
-    "event.extension.machineChanged #/properties/candidate/properties/state": ["done", "failed", "held", "idle", "joining", "preparing", "starting", "stopped"],
-    "event.extension.machineChanged #/properties/candidate/properties/join": ["joined", "signed"],
-    "event.launches.changed #/properties/document/properties/sourced/items/properties/kind": ["service", "task"]
+    "request.extension.fileCheck.result #/properties/kind": ["directory", "file", "missing"]
 }

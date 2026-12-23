@@ -1,13 +1,13 @@
 import { Icon } from '@adecore/ui';
 import { MasterItem } from '@adecore/ui/settings';
-import type { MachineCandidate } from '@ruimte/contracts';
 import { Container } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
+import { startStateOf, type ListedCandidate } from '@/machine-ui/machine-candidates';
 
 /* A place an extension can start a machine in, among the machines: no connection dot, since nothing is connected to yet. */
-export function MachineCandidateItem({ candidate, selected, onSelect }: { candidate: MachineCandidate; selected: boolean; onSelect(): void }) {
+export function MachineCandidateItem({ candidate, selected, onSelect }: { candidate: ListedCandidate; selected: boolean; onSelect(): void }) {
     const { t } = useTranslation('settings');
-    const state = candidate.running && candidate.state === 'idle' ? 'running' : candidate.state;
+    const state = candidate.running && candidate.state === 'idle' ? 'running' : startStateOf(candidate);
 
     return (
         <MasterItem selected={selected} onSelect={onSelect}>

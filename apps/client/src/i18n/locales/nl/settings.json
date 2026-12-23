@@ -2157,7 +2157,12 @@
                 "joining": "Komt op je account",
                 "done": "Gestart",
                 "failed": "Niet gestart",
-                "stopped": "Gestopt"
+                "stopped": "Gestopt",
+                "unknown": "Onbekende status"
+            },
+            "unknown": {
+                "label": "Deze versie van Ruimte kan niet tonen hoe ver de start is",
+                "description": "Werk Ruimte bij om de start te volgen."
             },
             "start": {
                 "label": "Hier een machine starten",

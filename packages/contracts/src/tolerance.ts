@@ -18,7 +18,9 @@ import { DesignPageResultSchema, type DesignPageResult, type DesignPageUnknownRe
 import { MergeProposalStrategySchema, type MergeProposalStrategy } from './git.ts';
 import { HostCheckStateSchema, HostStateSchema, HostUnreachableReasonSchema, type HostCheckState, type HostState, type HostUnreachableReason } from './host.ts';
 import { KeepAwakeModeSchema, type KeepAwakeMode } from './keep-awake.ts';
+import { SourcedLaunchKindSchema, type SourcedLaunchKind } from './launches.ts';
 import { TerminalShellSchema, type TerminalShell } from './machine-settings.ts';
+import { MachineStartJoinSchema, MachineStartStateSchema, type MachineStartJoin, type MachineStartState } from './machine-sources.ts';
 import { MachineUpdateStatusSchema } from './machine-update.ts';
 import { PortEndReasonSchema, type PortEndReason } from './port.ts';
 import { PROJECT_ICON_NAMES } from './project-icons.ts';
@@ -55,6 +57,10 @@ openValues(MergeProposalStrategySchema, 'MergeProposalStrategy', { words: 'strin
 openValues(HostStateSchema, 'HostState', { words: 'strings' });
 openValues(HostCheckStateSchema, 'HostCheckState', { words: 'strings' });
 openValues(HostUnreachableReasonSchema, 'HostUnreachableReason', { words: 'strings' });
+// What the extensions of a newer machine list may be of a kind, or in a state, of its own.
+openValues(SourcedLaunchKindSchema, 'SourcedLaunchKind', { words: 'strings' });
+openValues(MachineStartStateSchema, 'MachineStartState', { words: 'strings' });
+openValues(MachineStartJoinSchema, 'MachineStartJoin', { words: 'strings' });
 
 openValues(ReachabilitySchema, 'Reachability');
 openValues(EndpointNameSourceSchema, 'EndpointNameSource');
@@ -90,6 +96,8 @@ export type MachineOpenWords = {
     HostState: HostState;
     HostUnreachableReason: HostUnreachableReason;
     KeepAwakeMode: KeepAwakeMode;
+    MachineStartJoin: MachineStartJoin;
+    MachineStartState: MachineStartState;
     MachineUpdateStatus: z.infer<typeof MachineUpdateStatusSchema>;
     MergeProposalStrategy: MergeProposalStrategy;
     PortEndReason: PortEndReason;
@@ -97,6 +105,7 @@ export type MachineOpenWords = {
     ProjectSidebarViewKind: ProjectSidebarView['kind'];
     PushNotifyKind: PushNotifyKind;
     Reachability: Reachability;
+    SourcedLaunchKind: SourcedLaunchKind;
     TerminalShell: TerminalShell;
     TunnelProposalAction: TunnelProposalAction;
     VoiceActivityKind: VoiceActivityKind;

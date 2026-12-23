@@ -49972,7 +49972,7 @@
             },
             "state": {
               "type": "string",
-              "enum": [
+              "x-open-enum": [
                 "idle",
                 "preparing",
                 "held",
@@ -50040,7 +50040,7 @@
             },
             "join": {
               "type": "string",
-              "enum": [
+              "x-open-enum": [
                 "signed",
                 "joined"
               ]
@@ -50281,7 +50281,7 @@
           },
           "state": {
             "type": "string",
-            "enum": [
+            "x-open-enum": [
               "idle",
               "preparing",
               "held",
@@ -50349,7 +50349,7 @@
           },
           "join": {
             "type": "string",
-            "enum": [
+            "x-open-enum": [
               "signed",
               "joined"
             ]
@@ -59252,7 +59252,7 @@
             },
             "kind": {
               "type": "string",
-              "enum": [
+              "x-open-enum": [
                 "service",
                 "task"
               ]
@@ -99739,7 +99739,7 @@
           },
           "state": {
             "type": "string",
-            "enum": [
+            "x-open-enum": [
               "idle",
               "preparing",
               "held",
@@ -99807,7 +99807,7 @@
           },
           "join": {
             "type": "string",
-            "enum": [
+            "x-open-enum": [
               "signed",
               "joined"
             ]
@@ -101244,7 +101244,7 @@
                 },
                 "kind": {
                   "type": "string",
-                  "enum": [
+                  "x-open-enum": [
                     "service",
                     "task"
                   ]
