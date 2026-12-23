@@ -188,7 +188,7 @@ test('the panel greets, and counts per project', async () => {
 });
 ```
 
-`click` and `type` take the words a person reads, or an element. A button, link or field with exactly that name comes first, so `click('Save')` leaves "Save as…" alone. Only when none has it does a name that holds the words count. When more than one is left, the call throws and lists them, and you pass the element instead. Each waits for what React does after it, and so does `select` of `openEditor`, which you `await`. `until(check)` waits until `check` neither throws nor answers false. Pass `node` for the node `useNodeData` reads, and `params` for what a panel or view gets. A surface that throws while it draws makes `render` reject, as a missing permission for `useAgents` does.
+`click` and `type` take the words a person reads, or an element. A button, link or field with exactly that name comes first, so `click('Save')` leaves "Save as…" alone. Only when none has it does a name that holds the words count. When more than one is left, the call throws and lists them, and you pass the element instead. Each waits for what React does after it, and so does `select` of `openEditor`, which you `await`. `until(check)` waits until `check` neither throws nor answers false, and rejects after 3 seconds with what the page says. Pass `node` for the node `useNodeData` reads, and `params` for what a panel or view gets. A surface that throws while it draws makes `render` reject, as a missing permission for `useAgents` does.
 
 `answers.server` stands in for your server part as `useServer` and `getServer` reach it. It goes under `answers`, never beside it. Give it methods, or a test server, which runs [both parts together](#both-parts-together).
 

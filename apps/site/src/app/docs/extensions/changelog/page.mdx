@@ -180,6 +180,7 @@ This is the shape API 1 is meant to keep. An extension from an earlier preview h
 
 ### Tests
 
+- `until` waits as long as the work behind it takes, and gives up after 3 seconds. It gave up after 200 turns of the event loop, which a file read under load can take.
 - A test host with a test server under `answers.server` shares its projects and hears its `emit`. See [Both parts together](/docs/extensions/testing#both-parts-together).
 - `projects` gives a test server more projects, each with `answers` of its own, and `inProject` reads one.
 - `clock.advance` moves `Date` too, and `clock.sleep` is the computer asleep.

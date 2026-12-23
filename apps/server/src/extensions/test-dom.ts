@@ -1,15 +1,22 @@
 /*
  * The page of a test host: draws a surface with the project's own React into the page a `*.dom.test.tsx` file has,
- * and waits for what React does after each step, over turns of the event loop rather than a clock.
+ * and waits for what React does after each step, over turns of the event loop. A clock only says when to give up.
  */
+import { stat } from 'node:fs/promises';
 import type * as PublicTesting from '../../../../packages/extension/testing';
 import { fromProject, nodeContextOf, react, type ReactDomClient, type ReactModule } from './test-react.ts';
 
 type Screen = PublicTesting.TestScreen;
 type Field = HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement;
 
-// Turns of the event loop a step waits for React before it gives up; no wall clock is read.
-const MAX_TURNS = 200;
+/*
+ * How long what a test waits for may take before it fails. Turns of the event loop say nothing of that: two hundred pass
+ * in a fraction of a millisecond, and one lazy import takes more. It is under the 5 seconds `bun test` gives a test, so
+ * the failure still says what the page showed.
+ */
+const GIVE_UP_AFTER_NS = 3_000_000_000;
+// An answer that is asked again may never come, and what was on screen still is, so a step waits for it only this often.
+const ASKED_AGAIN_TURNS = 200;
 const SUSPENDED = 'ruimte-suspended';
 const PRESSABLE = 'button, a, [role="button"], [role="menuitem"], [role="tab"], [role="option"], [role="checkbox"], [role="switch"], summary, label';
 
@@ -38,6 +45,11 @@ async function step(module: ReactModule, work: () => unknown): Promise<void> {
 /* One turn of the event loop: `setImmediate`, which the fake timers of `bun test` leave running, unlike `setTimeout`. */
 function turn(module: ReactModule): Promise<void> {
     return step(module, () => new Promise((resolve) => setImmediate(resolve)));
+}
+
+/* A turn that goes through the disk as well, so work of a server part on it gets as long as the disk takes under load. */
+function diskTurn(module: ReactModule): Promise<void> {
+    return step(module, () => stat('.'));
 }
 
 /* Does something a person does outside a screen, and answers once every screen drew what it changed. */
@@ -128,23 +140,30 @@ function fieldIn(container: HTMLElement, name: string): Field | null {
 }
 
 async function settle(module: ReactModule, check: () => unknown, failure: () => string): Promise<void> {
-    let last: unknown = null;
+    // Bun's own clock, which the fake timers and the moved `Date` of a test leave alone.
+    const started = Bun.nanoseconds();
 
-    for (let turns = 0; turns < MAX_TURNS; turns++) {
+    for (;;) {
+        let last: unknown = null;
+
         try {
             if (check() !== false) {
                 return;
             }
-
-            last = null;
         } catch (e) {
             last = e;
         }
 
+        if (Bun.nanoseconds() - started > GIVE_UP_AFTER_NS) {
+            throw last instanceof Error ? last : new Error(failure());
+        }
+
         await turn(module);
     }
+}
 
-    throw last instanceof Error ? last : new Error(failure());
+function stillSuspended(): string {
+    return `It is still waiting for what it suspends on, after ${GIVE_UP_AFTER_NS / 1e9} seconds`;
 }
 
 function needsPage(): void {
@@ -225,17 +244,12 @@ export async function render(
     const after = async (): Promise<void> => {
         await turn(module);
 
-        // One that never answers holds up nothing, since what was on screen still is.
-        for (let turns = 0; turns < MAX_TURNS && isAsking(); turns++) {
-            await turn(module);
+        for (let turns = 0; turns < ASKED_AGAIN_TURNS && isAsking(); turns++) {
+            await diskTurn(module);
         }
 
         // A surface that still shows its fallback rejects the step, so a click never resolves on a page that is not there yet.
-        await settle(
-            module,
-            () => failure.error !== null || container.querySelector(SUSPENDED) === null,
-            () => `It is still waiting for what it suspends on, after ${MAX_TURNS} turns`
-        );
+        await settle(module, () => failure.error !== null || container.querySelector(SUSPENDED) === null, stillSuspended);
 
         if (failure.error !== null) {
             const { error } = failure;
@@ -262,11 +276,7 @@ export async function render(
                 )
             )
         );
-        await settle(
-            module,
-            () => failure.error !== null || first.committed,
-            () => `It is still waiting for what it suspends on, after ${MAX_TURNS} turns`
-        );
+        await settle(module, () => failure.error !== null || first.committed, stillSuspended);
         await after();
     } catch (e) {
         unmount();
@@ -323,7 +333,7 @@ export async function render(
             });
             await after();
         },
-        until: (check) => settle(module, check, () => `Still not so after ${MAX_TURNS} turns. The page says: ${textOf(container)}`),
+        until: (check) => settle(module, check, () => `Still not so after ${GIVE_UP_AFTER_NS / 1e9} seconds. The page says: ${textOf(container)}`),
         unmount
     };
 }

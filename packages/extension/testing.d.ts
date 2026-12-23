@@ -291,7 +291,10 @@ export interface TestScreen {
      * itself. In a `<select>` it picks the option with that label or value. Throws when more than one field is left, and names each.
      */
     type(target: string | Element, text: string): Promise<void>;
-    /** Waits until `check` neither throws nor answers false, over turns of the event loop rather than a clock. */
+    /**
+     * Waits until `check` neither throws nor answers false, however long the work behind it takes. After 3 seconds it rejects
+     * with the last throw, or with what the page says. Fake timers and `clock` do not hold it up.
+     */
     until(check: () => unknown): Promise<void>;
     unmount(): void;
 }

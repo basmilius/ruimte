@@ -922,14 +922,16 @@ export async function createTestServer<Api>(options: PublicTesting.TestServerOpt
                 list: async (project = {}) => {
                     const asked = machine.infoOf(project);
                     // A person reads this failure among the launches, in their own language.
-                    const answer = await machine.worded(() => machine.core.askLaunchSource(id, 'list', asked), machine.language);
-                    const listed = launchesListed(wire(answer), (reason) => {
-                        machine.logs.push(`${id} ${reason}`);
-                    });
+                    const answered = machine.worded(() => machine.core.askLaunchSource(id, 'list', asked), machine.language);
 
-                    await machine.core.askLaunchSource(id, 'watch', asked);
-
-                    return listed;
+                    try {
+                        return launchesListed(wire(await answered), (reason) => {
+                            machine.logs.push(`${id} ${reason}`);
+                        });
+                    } finally {
+                        // Also for one that failed, since its word of a change is what has the machine ask it again.
+                        await machine.core.askLaunchSource(id, 'watch', asked);
+                    }
                 },
                 stop: async (project = {}) => {
                     await machine.core.askLaunchSource(id, 'unwatch', machine.infoOf(project));

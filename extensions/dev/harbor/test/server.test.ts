@@ -197,7 +197,8 @@ describe('Harbor on the machine', () => {
         const permissions = { 'launchSources.provide': 'Lists', 'machineSources.provide': 'Lists', 'terminalProfiles.provide': 'Adds a shell' };
         const server = await createTestServer<HarborServer>({ manifest: { permissions }, files: { 'harbor.yaml': COMPOSE } });
 
-        expect(await server.launchSource('compose').list()).toEqual([]);
+        // What the person reads among the launches, so an empty list never passes for a project without services.
+        await expect(server.launchSource('compose').list()).rejects.toThrow('dev.harbor did not ask for the permission files.read in its manifest');
 
         server.fire('launch.status', { project: { id: 'project-1' }, launch: { id: 'dev.harbor:compose:web' }, state: 'running', exitCode: null });
 

@@ -2,7 +2,7 @@ import { afterEach, describe, expect, jest, test } from 'bun:test';
 import * as client from '@ruimte/extension/client';
 import { createTestHost, createTestServer, refusal, type TestNode, type TestScreen } from '@ruimte/extension/testing';
 import * as ui from '@ruimte/extension/ui';
-import { createElement, useState } from 'react';
+import { createElement, use, useEffect, useState } from 'react';
 import {
     clientContract,
     clientProjectWorld,
@@ -336,6 +336,34 @@ describe('a test host', () => {
 
         jest.advanceTimersByTime(1000);
         await screen.until(() => screen.text() === 'Done');
+    });
+
+    test('waits for work that takes many turns of the event loop, however few of them a fast computer needs', async () => {
+        const host = await createTestHost();
+        const slow = async (): Promise<void> => {
+            for (let turns = 0; turns < 2000; turns++) {
+                await new Promise((resolve) => setImmediate(resolve));
+            }
+        };
+        const Slow = (): string => {
+            const [done, setDone] = useState(false);
+
+            useEffect(() => void slow().then(() => setDone(true)), []);
+
+            return done ? 'done' : 'at work';
+        };
+        const first = slow();
+        // Suspends until the same work is done, as a surface with a lazy import does.
+        const Suspended = (): string => {
+            use(first);
+
+            return 'here';
+        };
+        const screen = await host.render(Slow);
+
+        await screen.until(() => screen.text() === 'done');
+
+        expect((await host.render(Suspended)).text()).toBe('here');
     });
 
     test('fails at once on an option or answer it would never read, and names where an answer goes', async () => {

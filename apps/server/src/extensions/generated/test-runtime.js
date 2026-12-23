@@ -1338,6 +1338,9 @@ function restoreTime() {
   }
 }
 
+// apps/server/src/extensions/test-dom.ts
+import { stat } from "fs/promises";
+
 // apps/server/src/extensions/test-react.ts
 import { realpathSync } from "fs";
 import { createRequire } from "module";
@@ -1482,7 +1485,8 @@ function nodeContextOf(module) {
 }
 
 // apps/server/src/extensions/test-dom.ts
-var MAX_TURNS = 200;
+var GIVE_UP_AFTER_NS = 3000000000;
+var ASKED_AGAIN_TURNS = 200;
 var SUSPENDED = "ruimte-suspended";
 var PRESSABLE = 'button, a, [role="button"], [role="menuitem"], [role="tab"], [role="option"], [role="checkbox"], [role="switch"], summary, label';
 var mounted = new Map;
@@ -1500,6 +1504,9 @@ async function step(module, work) {
 }
 function turn(module) {
   return step(module, () => new Promise((resolve) => setImmediate(resolve)));
+}
+function diskTurn(module) {
+  return step(module, () => stat("."));
 }
 async function drawn(work) {
   if (mounted.size === 0) {
@@ -1556,19 +1563,24 @@ function fieldIn(container, name) {
   return named((each) => each === name) ?? named((each) => each.includes(name));
 }
 async function settle(module, check, failure) {
-  let last = null;
-  for (let turns = 0;turns < MAX_TURNS; turns++) {
+  const started = Bun.nanoseconds();
+  for (;; ) {
+    let last = null;
     try {
       if (check() !== false) {
         return;
       }
-      last = null;
     } catch (e) {
       last = e;
     }
+    if (Bun.nanoseconds() - started > GIVE_UP_AFTER_NS) {
+      throw last instanceof Error ? last : new Error(failure());
+    }
     await turn(module);
   }
-  throw last instanceof Error ? last : new Error(failure());
+}
+function stillSuspended() {
+  return `It is still waiting for what it suspends on, after ${GIVE_UP_AFTER_NS / 1e9} seconds`;
 }
 function needsPage() {
   if (typeof document === "undefined") {
@@ -1628,10 +1640,10 @@ async function render(target, options = {}, isAsking = () => false) {
   };
   const after = async () => {
     await turn(module);
-    for (let turns = 0;turns < MAX_TURNS && isAsking(); turns++) {
-      await turn(module);
+    for (let turns = 0;turns < ASKED_AGAIN_TURNS && isAsking(); turns++) {
+      await diskTurn(module);
     }
-    await settle(module, () => failure.error !== null || container.querySelector(SUSPENDED) === null, () => `It is still waiting for what it suspends on, after ${MAX_TURNS} turns`);
+    await settle(module, () => failure.error !== null || container.querySelector(SUSPENDED) === null, stillSuspended);
     if (failure.error !== null) {
       const { error } = failure;
       failure.error = null;
@@ -1641,7 +1653,7 @@ async function render(target, options = {}, isAsking = () => false) {
   mounted.set(unmount, after);
   try {
     await step(module, () => root.render(module.createElement(Boundary, null, module.createElement(module.Suspense, { fallback: module.createElement(SUSPENDED) }, module.createElement(nodeContextOf(module).Provider, { value: options.node ?? null }, module.createElement(component, props)), module.createElement(Committed)))));
-    await settle(module, () => failure.error !== null || first.committed, () => `It is still waiting for what it suspends on, after ${MAX_TURNS} turns`);
+    await settle(module, () => failure.error !== null || first.committed, stillSuspended);
     await after();
   } catch (e) {
     unmount();
@@ -1684,7 +1696,7 @@ async function render(target, options = {}, isAsking = () => false) {
       });
       await after();
     },
-    until: (check) => settle(module, check, () => `Still not so after ${MAX_TURNS} turns. The page says: ${textOf(container)}`),
+    until: (check) => settle(module, check, () => `Still not so after ${GIVE_UP_AFTER_NS / 1e9} seconds. The page says: ${textOf(container)}`),
     unmount
   };
 }
@@ -15748,12 +15760,14 @@ async function createTestServer(options = {}) {
         },
         list: async (project = {}) => {
           const asked = machine.infoOf(project);
-          const answer = await machine.worded(() => machine.core.askLaunchSource(id, "list", asked), machine.language);
-          const listed = launchesListed(wire2(answer), (reason) => {
-            machine.logs.push(`${id} ${reason}`);
-          });
-          await machine.core.askLaunchSource(id, "watch", asked);
-          return listed;
+          const answered = machine.worded(() => machine.core.askLaunchSource(id, "list", asked), machine.language);
+          try {
+            return launchesListed(wire2(await answered), (reason) => {
+              machine.logs.push(`${id} ${reason}`);
+            });
+          } finally {
+            await machine.core.askLaunchSource(id, "watch", asked);
+          }
         },
         stop: async (project = {}) => {
           await machine.core.askLaunchSource(id, "unwatch", machine.infoOf(project));
