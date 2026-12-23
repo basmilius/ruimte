@@ -106,6 +106,113 @@ import UIKit
         for (type, problem) in design.invalid { print("design-invalid \(type): \(problem)") }
     }
 
+    /// A window with room for one column: the content on top, the sidebar in its place, and the palette, Git and
+    /// Machines in that width.
+    @Test(.enabled(if: folder != nil)) func narrow() async throws {
+        guard MobileDevice.isPad else { return }
+        let domain = "DesignPadSnapshots.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: domain))
+        defer { defaults.removePersistentDomain(forName: domain) }
+        let design = DesignMachines(
+            order: ["MacBook Pro", "Mac mini"],
+            answers: [
+                "MacBook Pro": { request, payload in
+                    DesignOutsideSample.answer(request, payload) ?? DesignPagesSample.answer(request, payload)
+                        ?? DesignSample.macBook(request, payload)
+                },
+                "Mac mini": DesignSample.macMini,
+            ],
+            offline: [])
+        defer { design.shutdown() }
+        let projects = UnifiedProjects(defaults: defaults)
+        let now = NowModel()
+        let router = PadRouter()
+        let controller = UIHostingController(
+            rootView: PadHome(
+                runtime: design.runtime, projects: projects, now: now, router: router, showSettings: {},
+                addMachine: {}))
+        controller.traitOverrides.horizontalSizeClass = .compact
+        let window = UIWindow.showing(controller, size: CGSize(width: 400, height: 820))
+        window.overrideUserInterfaceStyle = .dark
+        defer { window.close() }
+        projects.reconcile(runtime: design.runtime)
+        now.reconcile(runtime: design.runtime)
+        for _ in 0..<50 where now.board.needsYou.count < 2 || projects.open.count < 5 {
+            try await Task.sleep(for: .milliseconds(200))
+        }
+        #expect(router.compact)
+        try await shoot(window, name: "N1-inbox")
+        router.showSidebar()
+        try await shoot(window, name: "N2-sidebar")
+        #expect(router.column == .sidebar)
+
+        let ruimte = try #require(projects.open.first { $0.summary.projectId == "ruimte" })
+        router.openProject(ruimte.workspace(design.runtime), view: "composer-queue")
+        try await shoot(window, name: "N3-chat")
+        #expect(router.shownID == "composer-queue")
+        #expect(router.column == .detail)
+        router.toggle(.git)
+        try await shoot(window, name: "N4-git")
+        router.inspector = nil
+        router.detail = .machines
+        try await shoot(window, name: "N5-machines")
+        router.palette = true
+        router.paletteQuery = "comp"
+        try await shoot(window, name: "N6-palette")
+        router.palette = false
+
+        // Wider and narrow again, as a window a person drags.
+        router.show(view: "composer-queue")
+        window.frame.size.width = 1180
+        controller.traitOverrides.horizontalSizeClass = .regular
+        try await shoot(window, name: "N7-wide")
+        #expect(!router.compact)
+        #expect(router.shownID == "composer-queue")
+        window.frame.size.width = 400
+        controller.traitOverrides.horizontalSizeClass = .compact
+        try await shoot(window, name: "N8-narrow-again")
+        #expect(router.column == .detail)
+        #expect(router.shownID == "composer-queue")
+
+        // The inspector keeps standing over a resize, as a column and as a sheet.
+        window.frame.size.width = 1180
+        controller.traitOverrides.horizontalSizeClass = .regular
+        router.inspector = .git
+        try await shoot(window, name: "N9-wide-git")
+        window.frame.size.width = 400
+        controller.traitOverrides.horizontalSizeClass = .compact
+        try await shoot(window, name: "N10-narrow-git")
+        #expect(router.inspector == .git)
+        window.frame.size.width = 1180
+        controller.traitOverrides.horizontalSizeClass = .regular
+        try await shoot(window, name: "N11-wide-git-again")
+        #expect(router.inspector == .git)
+        router.inspector = nil
+        window.frame.size.width = 400
+        controller.traitOverrides.horizontalSizeClass = .compact
+        try await shoot(window, name: "N12-narrow-chat")
+
+        // The system's own way back tells the router.
+        let split = try #require(Self.split(in: controller))
+        let stack = try #require(split.viewController(for: .primary)?.navigationController ?? Self.stack(in: split))
+        stack.popViewController(animated: false)
+        try await shoot(window, name: "N13-back")
+        #expect(router.column == .sidebar)
+    }
+
+    private static func split(in controller: UIViewController) -> UISplitViewController? {
+        (controller as? UISplitViewController) ?? controller.children.lazy.compactMap(split(in:)).first
+    }
+
+    private static func stack(in controller: UIViewController) -> UINavigationController? {
+        (controller as? UINavigationController) ?? controller.children.lazy.compactMap(stack(in:)).first
+    }
+
+    private func shoot(_ window: UIWindow, name: String) async throws {
+        try await Task.sleep(for: .milliseconds(2000))
+        try save(window, name: name)
+    }
+
     private func save(_ window: UIWindow, name: String) throws {
         let image = UIGraphicsImageRenderer(bounds: window.bounds).image { _ in
             window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)

@@ -17,9 +17,12 @@ struct AppHome: View {
     @State private var voiceScene: VoiceScene
     @Environment(\.scenePhase) private var phase
     @AppStorage(Settings.appearance) private var appearance
+    /// Where a window a person asked for starts.
+    private let opening: ScenePlace?
 
-    init(runtime: AppRuntime, projects: UnifiedProjects = UnifiedProjects()) {
+    init(runtime: AppRuntime, projects: UnifiedProjects = UnifiedProjects(), opening: ScenePlace? = nil) {
         self.runtime = runtime
+        self.opening = opening
         _projects = State(initialValue: projects)
         let sceneID = UUID().uuidString
         _sceneID = State(initialValue: sceneID)
@@ -88,6 +91,11 @@ struct AppHome: View {
                     entries.map { ($0.target.machineID, $0.target.itemID, $0.target.projectID) })
             }
         }
+        .onChange(of: now.board) { _, board in
+            if now.loaded { NeedsYouWidgetRecorder.record(board) }
+        }
+        .modifier(SceneRestoration(runtime: runtime, router: router, padRouter: padRouter, opening: opening))
+        .environment(\.machineSessions, MachineSessions(runtime: runtime))
         .task(id: now.attentionKeys) { await runtime.notifications.syncBadge(liveKeys: now.attentionKeys) }
         .onOpenURL { url in
             if url == VoiceLiveAttributes.url {
@@ -105,7 +113,8 @@ struct AppHome: View {
             if enabled { onboarding.finish() }
         }
         .onChange(of: runtime.notifications.destination) { _, destination in
-            guard let destination else { return }
+            // Every window hears of it, and the first one takes it.
+            guard let destination, runtime.notifications.destination == destination else { return }
             settings = false
             addingMachine = false
             if MobileDevice.isPad {
@@ -120,7 +129,11 @@ struct AppHome: View {
         }
         .onChange(of: phase, initial: true) { _, current in
             runtime.connections.setScene(sceneID, foreground: current != .background)
-            if current == .active { Task { await runtime.notifications.syncBadge(liveKeys: now.attentionKeys) } }
+            if current == .active {
+                Task { await runtime.notifications.syncBadge(liveKeys: now.attentionKeys) }
+                // A quiet board changes nothing, and its widget would look older than it is.
+                if now.loaded { NeedsYouWidgetRecorder.record(now.board) }
+            }
             if current == .background, !runtime.machines.isEmpty { UsageWidgetRefresh.schedule() }
         }
         .onDisappear {

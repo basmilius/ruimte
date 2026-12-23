@@ -130,7 +130,7 @@ struct GitPatchView: View {
                     Text(verbatim: "\u{22EF}")
                     Text("\(gap) unchanged lines")
                 }
-                .foregroundStyle(MobileStyle.faint)
+                .foregroundStyle(MobileStyle.muted)
                 .padding(.leading, Self.numberWidth + Self.numberSpacing)
                 .padding(.vertical, 6)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -138,7 +138,7 @@ struct GitPatchView: View {
         } else if let line {
             let number = side == .removed ? line.old : side == .added ? line.new : (line.new ?? line.old)
             HStack(alignment: .firstTextBaseline, spacing: Self.numberSpacing) {
-                Text(number.map(String.init) ?? "").foregroundStyle(MobileStyle.faint)
+                Text(number.map(String.init) ?? "").foregroundStyle(MobileStyle.muted)
                     .frame(width: Self.numberWidth, alignment: .trailing)
                 Text(line.text.isEmpty ? " " : line.text)
                     .foregroundStyle(line.kind == .hunk ? MobileStyle.muted : MobileStyle.text)

@@ -32,10 +32,24 @@ final class NowModel {
         feeds.removeAll()
     }
 
+    /// Reads every machine again, and tries the ones that are away.
     func refresh() async {
         await withTaskGroup(of: Void.self) { group in
-            for feed in feeds.values { group.addTask { await feed.refresh() } }
+            for feed in feeds.values { group.addTask { await feed.retry() } }
         }
+    }
+
+    func reconnect(_ machineID: String) async { await feeds[machineID]?.retry() }
+
+    /// Whether no machine answered yet and at least one failed to, so the Inbox names them instead of waiting on.
+    var unanswered: Bool {
+        !loaded && feeds.values.contains { $0.session.lost || $0.problem != nil }
+    }
+
+    /// Why a connected machine gave no answer.
+    func problem(on machineID: String) -> String? {
+        guard let feed = feeds[machineID], feed.session.connected else { return nil }
+        return feed.problem
     }
 
     /// Reads again only the machines that cannot say when a project changed, which is what a clock is for.
@@ -277,6 +291,11 @@ final class NowFeed: MachineFeed {
     }
 
     func refresh() async { await live.refresh() }
+
+    /// A new link reads by itself once it is open, so a machine that is away is only tried again.
+    func retry() async {
+        if session.lost { session.tryAgain() } else { await refresh() }
+    }
 
     /// Whether the machine took `project.watch` on this link, so it says by itself when a project changed.
     var watching: Bool { live.isWatching }

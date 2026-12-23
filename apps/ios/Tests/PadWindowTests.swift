@@ -1,0 +1,430 @@
+import RuimtePulsar
+import RuimteShared
+import RuimteTransport
+import SwiftUI
+import Testing
+import UIKit
+
+@testable import Ruimte
+
+/// A runtime with one machine, which has no broker and no door, so it cannot be reached and never waits on a network.
+@MainActor private final class LoneMachine {
+    let connections = MachineConnections(monitorPaths: false)
+    let runtime: AppRuntime
+    let machine: Machine
+
+    init() {
+        machine = Machine(
+            id: "mac-\(UUID().uuidString)", name: "MacBook Pro", icon: nil, publicKey: DeviceKey().publicKey,
+            brokerUrl: nil, lastSeenAt: nil)
+        runtime = AppRuntime(connections: connections, deviceKey: DeviceKey())
+        runtime.machines = [machine]
+    }
+
+    func workspace(_ project: String = "app") -> MobileWorkspace {
+        MobileWorkspace(session: runtime.session(for: machine), projectID: project)
+    }
+}
+
+@MainActor @Suite struct PadColumnTests {
+    @Test func openingAnythingBringsTheContentInAWindowWithOneColumn() {
+        let mac = LoneMachine()
+        defer { mac.connections.shutdown() }
+        let router = PadRouter()
+        router.compact = true
+        router.showSidebar()
+        #expect(router.column == .sidebar)
+        #expect(router.sidebarShown)
+
+        router.detail = .now
+        #expect(router.column == .detail, "The page that was open already comes forward too")
+        #expect(!router.sidebarShown)
+
+        router.showSidebar()
+        router.openProject(mac.workspace(), view: "chat")
+        #expect(router.column == .detail)
+
+        router.showSidebar()
+        router.show(view: "chat")
+        #expect(router.column == .detail)
+    }
+
+    @Test func leavingTheProjectGoesBackToTheSidebar() {
+        let mac = LoneMachine()
+        defer { mac.connections.shutdown() }
+        let router = PadRouter()
+        router.compact = true
+        router.openProject(mac.workspace())
+        router.closeProject()
+        #expect(router.column == .sidebar)
+        #expect(router.detail == .now)
+    }
+
+    @Test func theToggleMovesTheColumnInANarrowWindowAndTheSidebarInAWideOne() {
+        let router = PadRouter()
+        router.sidebar = .all
+        router.toggleSidebar()
+        #expect(router.sidebar == .detailOnly)
+        #expect(router.column == .detail)
+        router.toggleSidebar()
+        #expect(router.sidebar == .all)
+
+        router.compact = true
+        router.toggleSidebar()
+        #expect(router.column == .sidebar)
+        #expect(router.sidebar == .all)
+        router.toggleSidebar()
+        #expect(router.column == .detail)
+    }
+
+    @Test func resizingKeepsThePlace() {
+        let fixture = ProjectRouterFixture()
+        defer { fixture.shutdown() }
+        let router = PadRouter()
+        router.openProject(fixture.workspace)
+        router.show(view: "notes")
+        router.compact = true
+        #expect(router.column == .detail)
+        #expect(router.shownID == "notes")
+        router.compact = false
+        #expect(router.detail == .project)
+        #expect(router.shownID == "notes")
+    }
+
+    @Test func aViewOpenedFromTheInspectorIsNotLeftUnderItsSheet() {
+        let fixture = ProjectRouterFixture()
+        defer { fixture.shutdown() }
+        let router = PadRouter()
+        router.openProject(fixture.workspace)
+        router.toggle(.files)
+        router.show(file: "/repo/pool.ts")
+        #expect(router.inspector == .files, "A column beside the content covers nothing")
+
+        router.inspectorCovers = true
+        #expect(router.showsInspector)
+        router.show(file: "/repo/pool.ts")
+        #expect(router.inspector == nil)
+    }
+
+    @Test func theInspectorLeavesTheContentRoomOrCoversIt() {
+        #expect(!PadInspectorFrame.fits(in: 400))
+        #expect(PadInspectorFrame.fits(in: 834))
+        #expect(PadInspectorFrame.width(340, in: 834) == 340)
+        #expect(PadInspectorFrame.width(900, in: 1180) == 520)
+        #expect(PadInspectorFrame.width(520, in: 700) == 380)
+        #expect(PadInspectorFrame.width(100, in: 834) == 300)
+    }
+
+    @Test func aSheetOfTheProjectShowsOverItsListOfViews() {
+        let mac = LoneMachine()
+        defer { mac.connections.shutdown() }
+        let router = PadRouter()
+        router.compact = true
+        _ = router.openForSheet(mac.workspace())
+        #expect(router.column == .sidebar)
+        #expect(router.browsing)
+    }
+}
+
+@MainActor @Suite struct PadCommandTests {
+    @Test func steppingGoesThroughTheViewsOfTheListAndAround() {
+        let fixture = ProjectRouterFixture()
+        defer { fixture.shutdown() }
+        let router = PadRouter()
+        #expect(!router.canStep)
+        router.openProject(fixture.workspace)
+        #expect(router.canStep)
+        router.show(view: "canvas")
+        router.step(1)
+        #expect(router.shownID == "notes")
+        router.step(1)
+        #expect(router.shownID == "canvas", "The divider is no view, and past the last comes the first")
+        router.step(-1)
+        #expect(router.shownID == "notes")
+    }
+
+    @Test func steppingFromANodeStartsAtItsCanvas() {
+        let fixture = ProjectRouterFixture()
+        defer { fixture.shutdown() }
+        let router = PadRouter()
+        router.openProject(fixture.workspace)
+        router.show(view: "chat")
+        router.step(1)
+        #expect(router.shownID == "notes")
+    }
+
+    @Test func needsYouOpensWhereItsButtonStandsAndTheInboxElsewhere() {
+        let fixture = ProjectRouterFixture()
+        defer { fixture.shutdown() }
+        let router = PadRouter()
+        router.showNeedsYou(waiting: ["other"])
+        #expect(!router.needsYou, "The Inbox lists them itself")
+
+        router.openProject(fixture.workspace)
+        router.show(view: "notes")
+        router.showNeedsYou(waiting: ["notes"])
+        #expect(!router.needsYou)
+        #expect(router.detail == .now)
+
+        router.show(view: "notes")
+        router.showNeedsYou(waiting: ["notes", "other"])
+        #expect(router.needsYou)
+        #expect(router.detail == .project)
+    }
+
+    @Test func filesComesBackWithItsProjectFromAnotherPage() {
+        let fixture = ProjectRouterFixture()
+        defer { fixture.shutdown() }
+        let router = PadRouter()
+        router.openProject(fixture.workspace)
+        router.toggle(.files)
+        router.detail = .now
+        router.toggle(.files)
+        #expect(router.showsInspector)
+        #expect(router.detail == .project)
+        router.toggle(.files)
+        #expect(router.inspector == nil)
+    }
+
+    @Test func everyShortcutHasAModifierAndItsOwnKey() {
+        #expect(PadKeys.all.allSatisfy { !$0.modifiers.isEmpty })
+        #expect(Set(PadKeys.all).count == PadKeys.all.count)
+    }
+
+    @Test func withoutATerminalInFrontTheSearchKeyOpensThePalette() {
+        let router = PadRouter()
+        PadCommandTarget(router: router, now: NowModel(), settings: {}).search()
+        #expect(router.palette)
+    }
+
+    @Test func theSearchKeyClearsTheTerminalThatHasTheKeyboard() {
+        let container = TerminalContainer(frame: CGRect(x: 0, y: 0, width: 200, height: 200))
+        let terminal = container.terminal
+        let controller = UIViewController()
+        let window = UIWindow.showing(controller)
+        defer { window.close() }
+        controller.view.addSubview(container)
+        var cleared = 0
+        terminal.onClear = { cleared += 1 }
+        #expect(terminal.becomeFirstResponder())
+
+        let router = PadRouter()
+        PadCommandTarget(router: router, now: NowModel(), settings: {}).search()
+        #expect(cleared == 1)
+        #expect(!router.palette)
+        terminal.resignFirstResponder()
+    }
+}
+
+@MainActor @Suite struct ScenePlaceTests {
+    @Test func aPlaceSurvivesItsStorageAndTheInboxIsNotNothing() {
+        let place = ScenePlace(machineID: "mac", projectID: "app", viewID: "chat", alone: true)
+        #expect(ScenePlace.read(ScenePlace.stored(place)) == place)
+        #expect(ScenePlace.read(ScenePlace.stored(nil)) == nil)
+        #expect(ScenePlace.read(Data("{".utf8)) == nil)
+    }
+
+    @Test func theIPadComesBackAtItsProjectAndView() throws {
+        let mac = LoneMachine()
+        defer { mac.connections.shutdown() }
+        let router = PadRouter()
+        #expect(router.place == nil)
+        router.openProject(mac.workspace(), view: "chat")
+        let place = try #require(router.place)
+        #expect(place == ScenePlace(machineID: mac.machine.id, projectID: "app", viewID: "chat", alone: true))
+
+        let next = PadRouter()
+        next.restore(place, runtime: mac.runtime)
+        #expect(next.place == place)
+        #expect(next.detail == .project)
+        #expect(!next.browsing)
+    }
+
+    @Test func theIPadComesBackAtItsMachine() throws {
+        let mac = LoneMachine()
+        defer { mac.connections.shutdown() }
+        let router = PadRouter()
+        router.machineID = mac.machine.id
+        router.detail = .machines
+        let place = try #require(router.place)
+        let next = PadRouter()
+        next.restore(place, runtime: mac.runtime)
+        #expect(next.detail == .machines)
+        #expect(next.machineID == mac.machine.id)
+    }
+
+    @Test func theIPhoneComesBackAtAProjectAViewOnItsOwnAndAMachine() throws {
+        let mac = LoneMachine()
+        defer { mac.connections.shutdown() }
+        let id = mac.machine.id
+        let project = PhoneRouter()
+        project.openProject(mac.workspace(), view: "chat")
+        let view = PhoneRouter()
+        view.show(ProjectViewTarget(machineID: id, projectID: "app", viewID: "chat", itemID: "chat"), from: .inbox)
+        let machine = PhoneRouter()
+        machine.tab = .machines
+        machine.showMachine(id)
+        for router in [project, view, machine] {
+            let place = try #require(router.place)
+            let next = PhoneRouter()
+            next.restore(place, runtime: mac.runtime)
+            #expect(next.place == place)
+            #expect(next.tab == router.tab)
+        }
+    }
+
+    @Test func aMachineThatLeftTheAccountIsGone() async {
+        let mac = LoneMachine()
+        defer { mac.connections.shutdown() }
+        #expect(
+            await ScenePlaceCheck.of(ScenePlace(machineID: "sold", projectID: "app"), runtime: mac.runtime) == .gone)
+        #expect(await ScenePlaceCheck.of(ScenePlace(machineID: mac.machine.id), runtime: mac.runtime) == .there)
+        let router = PadRouter()
+        router.restore(ScenePlace(machineID: "sold", projectID: "app"), runtime: mac.runtime)
+        #expect(router.detail == .now)
+    }
+
+    @Test func onlyAProjectThatIsStillOpenComesBack() async {
+        let machine = ScriptedMachine([
+            .projectList: { _ in
+                .object([
+                    "projects": .array([
+                        ProjectRowWire.summary("open"), ProjectRowWire.summary("closed", closed: 1_792_000_000_000),
+                        ProjectRowWire.summary("moved", available: false),
+                    ])
+                ])
+            }
+        ])
+        #expect(await ScenePlaceCheck.of(projectID: "open", client: machine) == .there)
+        #expect(await ScenePlaceCheck.of(projectID: "closed", client: machine) == .gone)
+        #expect(await ScenePlaceCheck.of(projectID: "moved", client: machine) == .gone)
+        #expect(await ScenePlaceCheck.of(projectID: "deleted", client: machine) == .gone)
+        #expect(machine.requests.allSatisfy { $0 == .projectList }, "Asking opens nothing on the machine")
+        machine.refusals = [.projectList: "offline"]
+        #expect(await ScenePlaceCheck.of(projectID: "open", client: machine) == .unknown)
+    }
+}
+
+@MainActor @Suite struct InboxMachinesTests {
+    @Test func aMachineThatCannotBeReachedIsNamedAndTriedAgain() async {
+        let mac = LoneMachine()
+        defer { mac.connections.shutdown() }
+        let now = NowModel()
+        #expect(!now.unanswered, "Nothing was tried yet")
+        now.reconcile(runtime: mac.runtime)
+        defer { now.stop() }
+        let session = mac.runtime.session(for: mac.machine)
+        #expect(session.lost)
+        #expect(now.unanswered)
+        #expect(now.problem(on: mac.machine.id) == nil, "Only a connected machine has a problem of its own")
+
+        await now.refresh()
+        #expect(session.lost, "A try that finds no way to the machine says so again")
+        await now.reconnect(mac.machine.id)
+        #expect(now.unanswered)
+    }
+}
+
+@Suite struct PaletteSelectionTests {
+    private let ids = ["view:a", "file:b", "command:c"]
+
+    @Test func theFirstRowIsMarkedUntilAnArrowMovesIt() {
+        #expect(PaletteSelection.current(nil, in: ids) == "view:a")
+        #expect(PaletteSelection.step(nil, by: 1, in: ids) == "file:b")
+        #expect(PaletteSelection.current("command:c", in: ids) == "command:c")
+    }
+
+    @Test func theSelectionCrossesGroupsAndStopsAtBothEnds() {
+        #expect(PaletteSelection.step("file:b", by: 1, in: ids) == "command:c")
+        #expect(PaletteSelection.step("command:c", by: 1, in: ids) == "command:c")
+        #expect(PaletteSelection.step("view:a", by: -1, in: ids) == "view:a")
+    }
+
+    @Test func aRowThatLeftHandsTheMarkToTheFirst() {
+        #expect(PaletteSelection.current("message:gone", in: ids) == "view:a")
+        #expect(PaletteSelection.current("view:a", in: []) == nil)
+        #expect(PaletteSelection.step("view:a", by: 1, in: []) == nil)
+    }
+
+    @Test func thePaletteStaysInsideItsWindowAndAboveTheKeyboard() {
+        #expect(PadPaletteFrame.size(in: CGSize(width: 1180, height: 820)) == CGSize(width: 600, height: 560))
+        for room in [
+            CGSize(width: 375, height: 700), CGSize(width: 1180, height: 360), CGSize(width: 320, height: 300),
+        ] {
+            let size = PadPaletteFrame.size(in: room)
+            #expect(size.width <= room.width - 2 * PadPaletteFrame.margin)
+            #expect(PadPaletteFrame.top(in: room) + size.height <= room.height - PadPaletteFrame.margin)
+        }
+    }
+}
+
+@MainActor @Suite struct LaunchAddressTests {
+    private func view(state: String, port: Int? = nil, url: String? = nil) throws -> LaunchView {
+        let book = LaunchWire.document(
+            [LaunchWire.entry("web", extra: url.map { ["url": .string($0)] } ?? [:])], approved: ["web"]
+        ).launchBook
+        let status = LaunchWire.status("web", state: state, port: port).launchStatus
+        return try #require(LaunchLogic.views(document: book, statuses: ["web": status])["web"])
+    }
+
+    @Test func aRunningLaunchHasItsOwnAddressOrTheOneOfItsPort() throws {
+        #expect(LaunchAddress(try view(state: "running", port: 5173))?.url == "http://localhost:5173")
+        let named = LaunchAddress(try view(state: "running", port: 5173, url: "https://app.test/"))
+        #expect(named?.url == "https://app.test/")
+        #expect(named?.short == "app.test")
+        #expect(LaunchAddress(try view(state: "exited", port: 5173)) == nil)
+        #expect(LaunchAddress(try view(state: "running")) == nil)
+    }
+
+    @Test func anAddressOnTheMachineOpensOnlyWhereItsPortsDo() throws {
+        let older = ScriptedMachine()
+        #expect(LaunchAddress(try view(state: "running", port: 5173))?.opens(on: older) == false)
+        #expect(LaunchAddress(try view(state: "running", url: "https://app.test"))?.opens(on: older) == true)
+    }
+}
+
+@MainActor @Suite struct MobileContrastTests {
+    private func ratio(_ front: UIColor, on back: UIColor, _ traits: UITraitCollection) -> Double {
+        func luminance(_ color: UIColor) -> Double {
+            var red: CGFloat = 0
+            var green: CGFloat = 0
+            var blue: CGFloat = 0
+            color.resolvedColor(with: traits).getRed(&red, green: &green, blue: &blue, alpha: nil)
+            let linear = [red, green, blue].map { Double($0 <= 0.03928 ? $0 / 12.92 : pow(($0 + 0.055) / 1.055, 2.4)) }
+            return 0.2126 * linear[0] + 0.7152 * linear[1] + 0.0722 * linear[2]
+        }
+        let values = [luminance(front), luminance(back)].sorted()
+        return (values[1] + 0.05) / (values[0] + 0.05)
+    }
+
+    private func traits(_ style: UIUserInterfaceStyle, _ contrast: UIAccessibilityContrast) -> UITraitCollection {
+        UITraitCollection {
+            $0.userInterfaceStyle = style
+            $0.accessibilityContrast = contrast
+        }
+    }
+
+    private let grounds = [
+        MobileStyle.surfaceColor, MobileStyle.panelColor, MobileStyle.canvasColor, MobileStyle.insetColor,
+    ]
+
+    @Test(arguments: [UIUserInterfaceStyle.light, .dark]) func increaseContrastReachesSevenToOneForText(
+        _ style: UIUserInterfaceStyle
+    ) {
+        let texts = [
+            MobileStyle.textColor, MobileStyle.mutedColor, MobileStyle.statusRunningColor, MobileStyle.statusErrorColor,
+            MobileStyle.statusNeedsYouColor, MobileStyle.statusIdleColor,
+        ]
+        for ground in grounds {
+            for text in texts { #expect(ratio(text, on: ground, traits(style, .high)) >= 7) }
+            for line in [MobileStyle.faintColor, MobileStyle.borderColor] {
+                #expect(ratio(line, on: ground, traits(style, .high)) >= 3)
+            }
+        }
+    }
+
+    @Test func theTokensStayWithoutIt() {
+        let color = MobileStyle.mutedColor.resolvedColor(with: traits(.light, .normal))
+        #expect(color == MobileStyle.adaptive(RuimteColors.muted).resolvedColor(with: traits(.light, .normal)))
+    }
+}

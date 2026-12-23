@@ -350,7 +350,7 @@ struct GitGroupHeader: View {
     var body: some View {
         HStack {
             Text(Self.title(group))
-            Text("\(count)").monospacedDigit().foregroundStyle(MobileStyle.faint)
+            Text("\(count)").monospacedDigit().foregroundStyle(MobileStyle.muted)
             Spacer()
             if group != "conflicted" {
                 Button(group == "staged" ? "Unstage all" : "Stage all", action: onStage)
@@ -382,7 +382,7 @@ struct GitRepoHeaderRow: View {
         HStack(spacing: 8) {
             Image(lucide: gitRepoIcon(checkout.kind), size: 13).foregroundStyle(MobileStyle.faint)
             Text(checkout.label).font(.caption).foregroundStyle(MobileStyle.muted).lineLimit(1)
-            Text("\(count)").font(.caption.monospacedDigit()).foregroundStyle(MobileStyle.faint)
+            Text("\(count)").font(.caption.monospacedDigit()).foregroundStyle(MobileStyle.muted)
             Spacer()
             if !conflicted {
                 Button(staged ? "Unstage" : "Stage", action: onStage)

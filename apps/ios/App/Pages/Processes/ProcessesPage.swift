@@ -119,7 +119,7 @@ struct ProcessesPage: View {
             TableColumn("Process", value: \.name) { row in
                 HStack(spacing: 8) {
                     Image(lucide: Self.icon(row.kind), size: 13).foregroundStyle(MobileStyle.muted)
-                    Text(row.name).foregroundStyle(row.process.readable ? MobileStyle.text : MobileStyle.faint)
+                    Text(row.name).foregroundStyle(row.process.readable ? MobileStyle.text : MobileStyle.muted)
                         .lineLimit(1)
                 }
             }
@@ -294,7 +294,7 @@ struct ProcessesPage: View {
                         HStack(spacing: 6) {
                             Text(named.title).lineLimit(1)
                             if group.hidden > 0 {
-                                Text("+\(group.hidden)").font(.caption).foregroundStyle(MobileStyle.faint)
+                                Text("+\(group.hidden)").font(.caption).foregroundStyle(MobileStyle.muted)
                                     .monospacedDigit()
                             }
                             if alerting {
@@ -304,7 +304,7 @@ struct ProcessesPage: View {
                         }
                         if !named.known {
                             Text(group.projectId.flatMap { projectNames[$0] } ?? String(localized: "another project"))
-                                .font(.caption).foregroundStyle(MobileStyle.faint).lineLimit(1)
+                                .font(.caption).foregroundStyle(MobileStyle.muted).lineLimit(1)
                         }
                     }
                 }
@@ -327,10 +327,10 @@ struct ProcessesPage: View {
         let highlighted = model.highlight?.pid == Int(process.pid) && model.highlight?.startTime == process.startTime
         return HStack(spacing: 9) {
             Image(lucide: "cpu", size: 15).foregroundStyle(MobileStyle.muted).frame(width: 18)
-            Text(process.name).foregroundStyle(process.readable ? MobileStyle.text : MobileStyle.faint)
+            Text(process.name).foregroundStyle(process.readable ? MobileStyle.text : MobileStyle.muted)
                 .lineLimit(1)
             if let family = process.family {
-                Text(family).font(.caption).foregroundStyle(MobileStyle.faint)
+                Text(family).font(.caption).foregroundStyle(MobileStyle.muted)
             }
             Spacer(minLength: 8)
             numbers(cpu: process.cpu, memory: process.memory)

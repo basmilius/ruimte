@@ -19,7 +19,7 @@ struct NoMachinesView: View {
 }
 
 /// Every machine as a card: how it is reached and how fast, the limits of its CLIs and an update when one is there. A
-/// machine opens its page; one that is away offers Retry. Add machine stands under the rows, and on the iPhone's
+/// machine opens its page; one that is away offers Reconnect. Add machine stands under the rows, and on the iPhone's
 /// Machines tab the plus as well.
 struct MachinesPage: View {
     let runtime: AppRuntime
@@ -101,7 +101,7 @@ private struct MachineItem: Identifiable {
 }
 
 /// A machine's row as the session it has stands.
-private struct MachineSessionRow: View {
+struct MachineSessionRow: View {
     @Bindable var session: SharedMachineSession
     let selected: Bool
     var counts: (projects: Int, working: Int)?
@@ -112,15 +112,13 @@ private struct MachineSessionRow: View {
             name: session.endpoint.label ?? session.machine.name, icon: session.icons.icon?.value,
             reach: reach, connected: session.connected, update: session.endpoint.update?.installable == true,
             limits: session.connected ? MachineLimits.card(session.usageWidget) : MachineLimits(),
-            selected: selected, open: open
+            selected: selected, retry: session.lost ? { session.tryAgain() } : nil, open: open
         )
         .accessibilityIdentifier("machines.\(session.machine.id)")
         .task(id: session.connected) {
             if session.connected { await session.endpoint.followLatency() }
         }
     }
-
-    private var retries: Bool { !session.connected && (session.failedAttempts > 0 || session.problem != nil) }
 
     /// Online with what it holds, as "Online · 4 projects · 3 agents working", or how it was last reached.
     private var reach: String {
@@ -130,13 +128,13 @@ private struct MachineSessionRow: View {
             return parts.joined(separator: " · ")
         }
         return MachineReach.line(
-            connected: session.connected, connecting: !retries, route: session.route,
+            connected: session.connected, connecting: !session.lost, route: session.route,
             latency: session.endpoint.latency, problem: session.problem, lastSeen: session.lastSeen)
     }
 }
 
-/// A machine in the list: its mark, its name over how it is reached, Update when one is there, Retry while it is
-/// away, and the limits of its accounts under the name.
+/// A machine in the list: its mark, its name over how it is reached, Update when one is there and Reconnect while it
+/// is away.
 struct MachineRow: View {
     let name: String
     let icon: String?
@@ -151,6 +149,18 @@ struct MachineRow: View {
     @ScaledMetric(relativeTo: .subheadline) private var column = MobileMetrics.statusColumn
 
     var body: some View {
+        // Beside the row's own button and not in it, so each has a tap and a name of its own.
+        HStack(spacing: 0) {
+            row
+            if let retry {
+                Button("Reconnect", action: retry)
+                    .buttonStyle(.mobileCapsuleSmall)
+                    .padding(.trailing, PageMetrics.margin)
+            }
+        }
+    }
+
+    private var row: some View {
         Button(action: open) {
             PageRow(title: name, subtitle: reach, muted: !connected, picked: selected) {
                 PageGlyph(icon: icon ?? "server", color: connected ? MobileStyle.text : MobileStyle.faint)
@@ -161,12 +171,8 @@ struct MachineRow: View {
                             .font(.caption.weight(.semibold))
                             .foregroundStyle(MobileStyle.statusRunning)
                     }
-                    if let retry {
-                        Button("Retry", action: retry).buttonStyle(.mobileCapsuleSmall)
-                    } else if connected {
-                        Circle().fill(MobileStyle.positive).frame(width: 6, height: 6)
-                    }
-                    PageChevron()
+                    if connected { Circle().fill(MobileStyle.positive).frame(width: 6, height: 6) }
+                    if retry == nil { PageChevron() }
                 }
             }
         }
@@ -189,7 +195,7 @@ struct MachineRow: View {
                                     .foregroundStyle(connected ? MobileStyle.text : MobileStyle.muted)
                                     .lineLimit(1).truncationMode(.tail)
                                 MobileStatus(
-                                    title: reach, color: connected ? MobileStyle.positive : MobileStyle.faint)
+                                    title: reach, color: connected ? MobileStyle.positive : MobileStyle.muted)
                             }
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -209,7 +215,7 @@ struct MachineRow: View {
             .buttonStyle(.plain)
             .accessibilityAddTraits(selected ? .isSelected : [])
             if let retry {
-                Button("Retry", action: retry).buttonStyle(.mobileCapsuleSmall)
+                Button("Reconnect", action: retry).buttonStyle(.mobileCapsuleSmall)
             }
         }
         .padding(.horizontal, MobileSpacing.cardPadding)
@@ -385,6 +391,17 @@ struct MobileMeter: View {
 }
 
 extension SharedMachineSession {
+    /// Down with at least one failed attempt, or no way to reach it at all.
+    var lost: Bool { MachineLost.isLost(connected: connected, failedAttempts: failedAttempts, problem: problem) }
+
+    /// Tries at once. A machine that had no way to be reached holds no link to open again, so it is held anew, which
+    /// also says again that it has none.
+    func tryAgain() {
+        reconnect()
+        retain()
+        release()
+    }
+
     /// When the machine was last there: for the address book or for this phone, whichever is later.
     var lastSeen: Date? {
         let book = machine.lastSeenAt.map { Date(timeIntervalSince1970: Double($0) / 1000) }
@@ -405,30 +422,45 @@ struct MachineRoutePage: View {
 }
 
 /// The machines on an iPad: the cards and the machine picked among them side by side, while the sidebar stays the
-/// project's.
+/// project's. In a window with one column the machine is pushed over the cards.
 struct PadMachinesPage: View {
     let runtime: AppRuntime
     @Bindable var router: PadRouter
     let addMachine: () -> Void
 
     var body: some View {
-        HStack(spacing: 0) {
+        if router.compact {
             NavigationStack {
-                MachinesPage(
-                    runtime: runtime, addMachine: addMachine, open: { router.machineID = $0 }, selectedID: shownID
-                )
-                .toolbar {
-                    if !router.sidebarShown {
-                        ToolbarItem(placement: .topBarLeading) { SidebarToggle(router: router, hides: false) }
+                list(selectedID: nil)
+                    .navigationDestination(item: $router.machineID) {
+                        MachineRoutePage(runtime: runtime, machineID: $0)
                     }
-                    ToolbarItem(placement: .topBarTrailing) {
-                        Button(action: addMachine) {
-                            Image(lucide: "plus").accessibilityLabel("Add machine")
-                        }
-                    }
+            }
+        } else {
+            columns
+        }
+    }
+
+    private func list(selectedID: String?) -> some View {
+        MachinesPage(
+            runtime: runtime, addMachine: addMachine, open: { router.machineID = $0 }, selectedID: selectedID
+        )
+        .toolbar {
+            if !router.sidebarShown && !router.compact {
+                ToolbarItem(placement: .topBarLeading) { SidebarToggle(router: router, hides: false) }
+            }
+            ToolbarItem(placement: .topBarTrailing) {
+                Button(action: addMachine) {
+                    Image(lucide: "plus").accessibilityLabel("Add machine")
                 }
             }
-            .frame(width: 340)
+        }
+    }
+
+    private var columns: some View {
+        HStack(spacing: 0) {
+            NavigationStack { list(selectedID: shownID) }
+                .frame(width: 340)
             MobileStyle.border.frame(width: 1).ignoresSafeArea()
             NavigationStack {
                 if let shownID {

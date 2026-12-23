@@ -343,10 +343,10 @@ private struct GitMergedBlockView: View {
         } label: {
             HStack(spacing: 8) {
                 Text(edited ? String(localized: "Edited by you") : GitConflictModel.blockLabel(kind))
-                    .font(.caption).foregroundStyle(kind == .stable ? MobileStyle.faint : MobileStyle.muted)
+                    .font(.caption).foregroundStyle(MobileStyle.muted)
                 Spacer(minLength: 8)
                 Text("\(lines.count) lines")
-                    .font(.caption.monospacedDigit()).foregroundStyle(MobileStyle.faint)
+                    .font(.caption.monospacedDigit()).foregroundStyle(MobileStyle.muted)
             }
         }
         .padding(.horizontal, PageMetrics.margin)
@@ -433,7 +433,7 @@ private struct GitConflictBlockView: View {
         VStack(alignment: .leading, spacing: 4) {
             Text(title).font(.caption).foregroundStyle(MobileStyle.muted).lineLimit(1).truncationMode(.middle)
             if lines.isEmpty {
-                Text("Empty on this side.").font(.caption).foregroundStyle(MobileStyle.faint)
+                Text("Empty on this side.").font(.caption).foregroundStyle(MobileStyle.muted)
             } else {
                 GitLinesView(lines: lines, tint: tint)
             }
@@ -459,7 +459,7 @@ private struct GitLinesView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .background((tint ?? MobileStyle.muted).opacity(0.08), in: RoundedRectangle(cornerRadius: 8))
             if lines.count > Self.shown {
-                Text("\(lines.count - Self.shown) more lines").font(.caption).foregroundStyle(MobileStyle.faint)
+                Text("\(lines.count - Self.shown) more lines").font(.caption).foregroundStyle(MobileStyle.muted)
             }
         }
     }

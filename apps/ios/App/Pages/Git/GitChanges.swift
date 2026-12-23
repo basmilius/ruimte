@@ -174,7 +174,7 @@ struct GitChangesList: View {
                             LucideIcon(name: gitRepoIcon(checkout.kind), size: 16).foregroundStyle(MobileStyle.muted)
                         } trailing: {
                             HStack(spacing: 7) {
-                                Text(checkout.conflictCount, format: .number).foregroundStyle(MobileStyle.faint)
+                                Text(checkout.conflictCount, format: .number).foregroundStyle(MobileStyle.muted)
                                 LucideIcon(name: "triangle-alert", size: 14).foregroundStyle(
                                     MobileStyle.statusNeedsYou)
                                 PageChevron()
@@ -241,7 +241,7 @@ struct GitChangesList: View {
                     LucideIcon(name: gitRepoIcon(checkout.kind), size: 16).foregroundStyle(MobileStyle.muted)
                 } trailing: {
                     HStack(spacing: 7) {
-                        Text(inside.count, format: .number).foregroundStyle(MobileStyle.faint)
+                        Text(inside.count, format: .number).foregroundStyle(MobileStyle.muted)
                         if checkout.ahead > 0 {
                             Text(verbatim: "\u{2191}\(checkout.ahead)").foregroundStyle(MobileStyle.statusNeedsYou)
                         }

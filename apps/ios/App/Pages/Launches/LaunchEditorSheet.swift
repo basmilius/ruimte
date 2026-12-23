@@ -361,7 +361,7 @@ struct LaunchImportSheet: View {
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 6) {
                     Text(launch.name)
-                    Text(LaunchEditing.source(suggestion)).font(.caption).foregroundStyle(MobileStyle.faint).lineLimit(
+                    Text(LaunchEditing.source(suggestion)).font(.caption).foregroundStyle(MobileStyle.muted).lineLimit(
                         1)
                 }
                 if let command = launch.command {
@@ -372,7 +372,7 @@ struct LaunchImportSheet: View {
                     Text("Not supported: \(reason)").font(.caption).foregroundStyle(MobileStyle.muted)
                 } else if suggestion.isPrivate {
                     Text("Stays on this machine. Its path is outside the project.").font(.caption)
-                        .foregroundStyle(MobileStyle.faint)
+                        .foregroundStyle(MobileStyle.muted)
                 }
             }
         }

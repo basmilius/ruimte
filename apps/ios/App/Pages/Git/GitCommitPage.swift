@@ -253,7 +253,7 @@ struct GitLineCounts: View {
 
     var body: some View {
         if file.binary {
-            Text("binary").font(.caption).foregroundStyle(MobileStyle.faint)
+            Text("binary").font(.caption).foregroundStyle(MobileStyle.muted)
         } else {
             HStack(spacing: 6) {
                 if file.added > 0 { Text("+\(file.added)").foregroundStyle(MobileStyle.positive) }

@@ -20,8 +20,7 @@ struct InboxPage: View {
                     NoMachinesView(
                         description: Text("Connect a machine to see what your agents are doing."), add: addMachine)
                 } else if !now.loaded && board.isEmpty {
-                    MobileLoadingRow(String(localized: "Connecting to your machines"))
-                        .frame(maxWidth: .infinity, minHeight: 120)
+                    InboxMachines(runtime: runtime, now: now)
                 } else {
                     InboxSections(
                         runtime: runtime, now: now, board: board, routines: scheduled.board(now: timeline.date),
@@ -71,6 +70,7 @@ struct InboxSections: View {
         } else {
             ForEach(waiting) { entry in
                 card(entry).padding(Self.cardPadding).pageListLoose()
+                    .swipeActions(edge: .trailing, allowsFullSwipe: true) { snoozeSwipe(entry) }
             }
         }
     }
@@ -122,12 +122,7 @@ struct InboxSections: View {
                                 .tint(MobileStyle.swipeQuiet)
                             }
                         } else {
-                            Button {
-                                snooze(entry, for: .hour)
-                            } label: {
-                                Label(String(localized: "Snooze"), lucideIcon: "alarm-clock")
-                            }
-                            .tint(MobileStyle.swipeQuiet)
+                            snoozeSwipe(entry)
                         }
                     }
                     .accessibilityIdentifier("now.\(entry.target.itemID)")
@@ -200,7 +195,17 @@ struct InboxSections: View {
         }
     }
 
-    private func menu(_ entry: ProjectViewEntry) -> some View {
+    private func snoozeSwipe(_ entry: ProjectViewEntry) -> some View {
+        Button {
+            snooze(entry, for: .hour)
+        } label: {
+            Label(String(localized: "Snooze"), lucideIcon: "alarm-clock")
+        }
+        .tint(MobileStyle.swipeQuiet)
+    }
+
+    @ViewBuilder private func menu(_ entry: ProjectViewEntry) -> some View {
+        OpenInNewWindowButton(place: ScenePlace(entry.target))
         NowEntryMenu(now: now, entry: entry) {
             open(entry.target)
         } openProject: {

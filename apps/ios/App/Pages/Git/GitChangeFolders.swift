@@ -213,7 +213,7 @@ struct GitChangeRows: View {
                             LucideIcon(name: "folder", size: 16).foregroundStyle(MobileStyle.muted)
                         } trailing: {
                             HStack(spacing: 7) {
-                                Text(inside.count, format: .number).foregroundStyle(MobileStyle.faint)
+                                Text(inside.count, format: .number).foregroundStyle(MobileStyle.muted)
                                 Circle().fill(MobileStyle.text).frame(width: 6, height: 6)
                                 PageChevron()
                             }
@@ -345,52 +345,21 @@ struct GitCommitDock: View {
             )
             .lineLimit(1...4)
             .focused($focused)
-            HStack(spacing: MobileSpacing.small) {
-                if model.provider != nil {
-                    Button {
-                        Task { await model.write(client: client) }
-                    } label: {
-                        Group {
-                            if model.writing {
-                                Spinner(size: 14, label: String(localized: "Writing"))
-                            } else {
-                                LucideIcon(name: "sparkles", size: 16)
-                            }
-                        }
-                        .frame(width: 36, height: 36)
-                        .background(MobileStyle.fill, in: .circle)
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(Text("Write the message with \(model.providerName)"))
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: MobileSpacing.small) {
+                    writeButton
+                    amendToggle
+                    Button(String(localized: "Details"), action: more)
+                        .buttonStyle(MobileCapsuleButtonStyle(size: .small))
+                    Spacer(minLength: 0)
+                    commitMenu
                 }
-                if model.amendTarget != nil {
-                    Button {
-                        Task { await model.setAmending(!model.amending, client: client) }
-                    } label: {
-                        HStack(spacing: 8) {
-                            GitCheckboxMark(on: model.amending)
-                            Text("Amend").font(.subheadline)
-                        }
-                        .frame(minHeight: 44).contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityAddTraits(model.amending ? .isSelected : [])
-                    .accessibilityHint(Text("Change the last commit instead of making a new one"))
+                HStack(spacing: MobileSpacing.small) {
+                    writeButton
+                    choices
+                    Spacer(minLength: 0)
+                    commitMenu
                 }
-                Button(String(localized: "Details"), action: more)
-                    .buttonStyle(MobileCapsuleButtonStyle(size: .small))
-                Spacer(minLength: 0)
-                Menu {
-                    Button(String(localized: "Commit and push"), lucideIcon: "arrow-up") { commit(push: true) }
-                        .disabled(model.amending)
-                } label: {
-                    Text("Commit")
-                } primaryAction: {
-                    commit(push: false)
-                }
-                .buttonStyle(MobileCapsuleButtonStyle(prominent: true))
-                .disabled(!model.ready || repositories.busy)
-                .accessibilityIdentifier("git.commit")
             }
         }
         .padding(.leading, MobileSpacing.large)
@@ -399,6 +368,76 @@ struct GitCommitDock: View {
         .padding(.horizontal, 14)
         .padding(.bottom, MobileSpacing.small)
         .task { await model.loadProvider(client: client) }
+    }
+
+    @ViewBuilder private var writeButton: some View {
+        if model.provider != nil {
+            Button {
+                Task { await model.write(client: client) }
+            } label: {
+                Group {
+                    if model.writing {
+                        Spinner(size: 14, label: String(localized: "Writing"))
+                    } else {
+                        LucideIcon(name: "sparkles", size: 16)
+                    }
+                }
+                .frame(width: 36, height: 36)
+                .background(MobileStyle.fill, in: .circle)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(Text("Write the message with \(model.providerName)"))
+        }
+    }
+
+    @ViewBuilder private var amendToggle: some View {
+        if model.amendTarget != nil {
+            Button {
+                Task { await model.setAmending(!model.amending, client: client) }
+            } label: {
+                HStack(spacing: 8) {
+                    GitCheckboxMark(on: model.amending)
+                    Text("Amend").font(.subheadline).fixedSize()
+                }
+                .frame(minHeight: 44).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityAddTraits(model.amending ? .isSelected : [])
+            .accessibilityHint(Text("Change the last commit instead of making a new one"))
+        }
+    }
+
+    /// Amend and Details behind one button, for an inspector too narrow for both beside Commit. An amend that is on
+    /// says so in place of the dots, since Commit then does something else.
+    private var choices: some View {
+        Menu {
+            if model.amendTarget != nil {
+                Toggle(
+                    String(localized: "Amend"),
+                    isOn: Binding(
+                        get: { model.amending },
+                        set: { amending in Task { await model.setAmending(amending, client: client) } }))
+            }
+            Button(String(localized: "Details"), action: more)
+        } label: {
+            if model.amending { Text("Amend") } else { Image(lucide: "ellipsis", size: 16) }
+        }
+        .buttonStyle(MobileCapsuleButtonStyle(size: .small))
+        .accessibilityLabel(model.amending ? Text("Amend") : Text("More"))
+    }
+
+    private var commitMenu: some View {
+        Menu {
+            Button(String(localized: "Commit and push"), lucideIcon: "arrow-up") { commit(push: true) }
+                .disabled(model.amending)
+        } label: {
+            Text("Commit").fixedSize()
+        } primaryAction: {
+            commit(push: false)
+        }
+        .buttonStyle(MobileCapsuleButtonStyle(prominent: true))
+        .disabled(!model.ready || repositories.busy)
+        .accessibilityIdentifier("git.commit")
     }
 
     private func commit(push: Bool) {

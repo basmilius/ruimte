@@ -21,6 +21,7 @@ struct LaunchesPage: View {
     @State private var store: ProjectLaunches
     @State private var sheet: LaunchSheet?
     @State private var output: String?
+    @State private var browsing: LaunchAddress?
     @State private var deleting: LaunchEntry?
     @State private var found: [LaunchSuggestion]?
     /// Named under the title on an iPhone, whose sheet stands over the project.
@@ -45,6 +46,7 @@ struct LaunchesPage: View {
         .navigationDestination(item: $output) { launchID in
             LaunchOutputPage(store: store, launchID: launchID)
         }
+        .navigationDestination(item: $browsing) { LaunchBrowserPage(address: $0, store: store) }
         .toolbar {
             // A button of its own beside Needs you, as the design draws it.
             ToolbarSpacer(.fixed, placement: .topBarTrailing)
@@ -177,7 +179,7 @@ struct LaunchesPage: View {
                             HStack(spacing: 6) {
                                 Text(launch.name).lineLimit(1)
                                 Image(lucide: launch.shared ? "users" : "lock", size: 12)
-                                    .foregroundStyle(MobileStyle.faint)
+                                    .foregroundStyle(MobileStyle.muted)
                                     .accessibilityLabel(launch.shared ? "Shared with team" : "Only on this machine")
                             }
                             TimelineView(.periodic(from: .now, by: 30)) { context in
@@ -195,15 +197,17 @@ struct LaunchesPage: View {
                 .buttonStyle(.plain)
                 LaunchRowAction(store: store, view: view)
             }
-            if view.live, let address = Self.address(view) {
-                HStack(spacing: 4) {
-                    Image(lucide: "globe", size: 11)
-                    Text(address)
+            if let address = LaunchAddress(view) {
+                LaunchAddressButton(address: address, client: store.client, open: { browsing = $0 }) {
+                    HStack(spacing: 4) {
+                        Image(lucide: "globe", size: 11)
+                        Text(address.short).lineLimit(1).truncationMode(.middle)
+                    }
+                    .font(.caption.monospaced()).foregroundStyle(MobileStyle.muted)
+                    .padding(.horizontal, 8).padding(.vertical, 3)
+                    .background(MobileStyle.inset, in: Capsule())
+                    .padding(.vertical, 6).contentShape(.rect)
                 }
-                .font(.caption.monospaced()).foregroundStyle(MobileStyle.muted)
-                .padding(.horizontal, 8).padding(.vertical, 3)
-                .background(MobileStyle.inset, in: Capsule())
-                .textSelection(.enabled)
                 .padding(.leading, 30)
             }
         }
@@ -248,11 +252,6 @@ struct LaunchesPage: View {
             parts.append(Format.elapsedShort(milliseconds: now - ended))
         }
         return parts.joined(separator: " · ")
-    }
-
-    static func address(_ view: LaunchView) -> String? {
-        if let url = view.status?.url ?? view.launch.url, !url.isEmpty { return LaunchLogic.shortAddress(url) }
-        return view.port.map { "localhost:\($0)" }
     }
 }
 

@@ -11,6 +11,98 @@
         }
       }
     },
+    "Next view" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Volgende weergave"
+          }
+        }
+      }
+    },
+    "Previous view" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vorige weergave"
+          }
+        }
+      }
+    },
+    "Show sidebar" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Toon zijbalk"
+          }
+        }
+      }
+    },
+    "Hide sidebar" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Verberg zijbalk"
+          }
+        }
+      }
+    },
+    "Open in new window" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open in nieuw venster"
+          }
+        }
+      }
+    },
+    "Opens in the browser" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Opent in de browser"
+          }
+        }
+      }
+    },
+    "Copy address" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kopieer adres"
+          }
+        }
+      }
+    },
+    "Shift Tab" : {
+      "comment" : "The Tab key with Shift held",
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Shift Tab"
+          }
+        }
+      }
+    },
+    "Control C" : {
+      "comment" : "The C key with Control held",
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Control C"
+          }
+        }
+      }
+    },
     "Open this on your computer" : {
       "localizations" : {
         "nl" : {

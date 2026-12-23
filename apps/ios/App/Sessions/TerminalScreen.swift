@@ -130,7 +130,6 @@ struct TerminalScreen: View {
                         localized: "terminal.clear", defaultValue: "Clear", comment: "Clears a terminal's scrollback"),
                     lucideIcon: "eraser"
                 ) { clearing = true }
-                .keyboardShortcut("k", modifiers: .command)
                 .disabled(!model.usable)
                 if let viewActions {
                     // Only an ended shell starts over, as on the desktop.
@@ -288,6 +287,8 @@ final class TerminalContainer: UIScrollView {
         alwaysBounceHorizontal = true
         isDirectionalLockEnabled = true
         terminal.accessibilityIdentifier = "terminal.screen"
+        // `TerminalKeyBar` has these keys, and SwiftTerm's own row would stand under it whenever the keyboard is up.
+        terminal.inputAccessoryView = nil
         terminal.changeScrollback(10000)
         focusTap.addTarget(self, action: #selector(focusTerminal))
         addGestureRecognizer(focusTap)
@@ -354,6 +355,21 @@ final class TerminalContainer: UIScrollView {
         guard terminal.isUserInteractionEnabled else { return }
         terminal.becomeFirstResponder()
     }
+
+    // The terminal's own shortcuts land here: SwiftTerm refuses every action it does not know, which passes them on to
+    // the next responder.
+    @objc func lineStart() { terminal.send(txt: "\u{1b}[H") }
+    @objc func lineEnd() { terminal.send(txt: "\u{1b}[F") }
+    @objc func wordBack() { terminal.send(txt: "\u{1b}b") }
+    @objc func wordForward() { terminal.send(txt: "\u{1b}f") }
+    @objc func eraseLine() { terminal.send(txt: "\u{15}") }
+    @objc func clearScrollback() { terminal.onClear?() }
+
+    /// Clears the terminal that has the keyboard; false when none has it. The palette has the same key in the menu bar,
+    /// which may get it first.
+    static func clearFocused() -> Bool {
+        UIApplication.shared.sendAction(#selector(clearScrollback), to: nil, from: nil, for: nil)
+    }
 }
 
 @MainActor
@@ -361,21 +377,24 @@ final class RemoteTerminalView: TerminalView {
     var onClear: (() -> Void)?
     override var keyCommands: [UIKeyCommand]? {
         (super.keyCommands ?? []) + [
-            UIKeyCommand(input: UIKeyCommand.inputLeftArrow, modifierFlags: .command, action: #selector(lineStart)),
-            UIKeyCommand(input: UIKeyCommand.inputRightArrow, modifierFlags: .command, action: #selector(lineEnd)),
-            UIKeyCommand(input: UIKeyCommand.inputLeftArrow, modifierFlags: .alternate, action: #selector(wordBack)),
             UIKeyCommand(
-                input: UIKeyCommand.inputRightArrow, modifierFlags: .alternate, action: #selector(wordForward)),
-            UIKeyCommand(input: "\u{08}", modifierFlags: .command, action: #selector(eraseLine)),
-            UIKeyCommand(input: "k", modifierFlags: .command, action: #selector(clearScrollback)),
+                input: UIKeyCommand.inputLeftArrow, modifierFlags: .command,
+                action: #selector(TerminalContainer.lineStart)),
+            UIKeyCommand(
+                input: UIKeyCommand.inputRightArrow, modifierFlags: .command,
+                action: #selector(TerminalContainer.lineEnd)),
+            UIKeyCommand(
+                input: UIKeyCommand.inputLeftArrow, modifierFlags: .alternate,
+                action: #selector(TerminalContainer.wordBack)),
+            UIKeyCommand(
+                input: UIKeyCommand.inputRightArrow, modifierFlags: .alternate,
+                action: #selector(TerminalContainer.wordForward)),
+            UIKeyCommand(
+                input: "\u{08}", modifierFlags: .command, action: #selector(TerminalContainer.eraseLine)),
+            UIKeyCommand(
+                input: "k", modifierFlags: .command, action: #selector(TerminalContainer.clearScrollback)),
         ]
     }
-    @objc private func lineStart() { send(txt: "\u{1b}[H") }
-    @objc private func lineEnd() { send(txt: "\u{1b}[F") }
-    @objc private func wordBack() { send(txt: "\u{1b}b") }
-    @objc private func wordForward() { send(txt: "\u{1b}f") }
-    @objc private func eraseLine() { send(txt: "\u{15}") }
-    @objc private func clearScrollback() { onClear?() }
 
     override func paste(_ sender: Any?) {
         guard let text = UIPasteboard.general.string else { return }

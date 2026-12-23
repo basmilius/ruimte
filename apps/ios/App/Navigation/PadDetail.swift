@@ -83,7 +83,8 @@ struct PadDetailColumn: View {
     /// project folder is open, each lit while it stands in the inspector. New chat and Search are the sidebar's; the
     /// project's launches and Output are in its menu.
     @ToolbarContentBuilder private var toolbar: some ToolbarContent {
-        if !router.sidebarShown {
+        // In a window with one column the system's back button leads to the sidebar.
+        if !router.sidebarShown && !router.compact {
             ToolbarItem(placement: .topBarLeading) { SidebarToggle(router: router, hides: false) }
         }
         if router.detail != .now {
@@ -192,6 +193,7 @@ private struct PadProjectCell<Bar: ToolbarContent>: View {
             shown
                 .modifier(MobilePageSurface())
                 .toolbar(content: toolbar)
+                .toolbarTitleMenu { OpenInNewWindowButton(place: router.place) }
         }
         .id(shownKey)
         .environment(\.projectNavigator, router)
@@ -205,17 +207,23 @@ private struct PadProjectCell<Bar: ToolbarContent>: View {
         // A view opened from the sidebar's projects, the Inbox or a notification leaves the project's page unpushed, so
         // the content opens the project and the view itself.
         .task { workspace.start() }
-        .task(id: workspace.ready) {
-            if workspace.ready, let id = navigation.pendingViewID {
-                navigation.pendingViewID = nil
-                if await workspace.arrival(of: id) { router.open(view: id, in: navigation, animation: nil) }
-            }
-            router.adoptActiveView()
+        // Not a task with an id: in a window with one column that one does not start again once the project is there.
+        .onChange(of: workspace.ready, initial: true) { _, ready in
+            guard ready else { return }
+            Task { await openPending() }
         }
         .onChange(of: workspace.views.map(\.stableID)) { _, _ in
             guard workspace.ready else { return }
             router.forget { workspace.item($0) != nil }
         }
+    }
+
+    private func openPending() async {
+        if let id = navigation.pendingViewID {
+            navigation.pendingViewID = nil
+            if await workspace.arrival(of: id) { router.open(view: id, in: navigation, animation: nil) }
+        }
+        router.adoptActiveView()
     }
 
     private var shownKey: String {

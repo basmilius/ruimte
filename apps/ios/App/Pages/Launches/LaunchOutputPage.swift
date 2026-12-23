@@ -13,6 +13,7 @@ struct LaunchOutputPage: View {
     @State private var deleting: LaunchEntry?
     @State private var deviceFinder: LaunchDeviceFinder
     @State private var shownDevice: DeviceInfo?
+    @State private var browsing: LaunchAddress?
     @Environment(\.dismiss) private var dismiss
 
     init(store: ProjectLaunches, launchID: String) {
@@ -59,6 +60,7 @@ struct LaunchOutputPage: View {
                     .navigationBarTitleDisplayMode(.inline)
             }
         }
+        .navigationDestination(item: $browsing) { LaunchBrowserPage(address: $0, store: store) }
         .onAppear { deviceFinder.follow(command: command) }
         .onChange(of: command) { _, command in deviceFinder.follow(command: command) }
         .onDisappear { deviceFinder.stop() }
@@ -111,15 +113,19 @@ struct LaunchOutputPage: View {
         .padding(.top, MobileSpacing.small)
     }
 
-    /// Where the command runs, what it is, and the address it answers on once running. The address is the machine's
-    /// own, which a phone cannot open, so it is only shown.
+    /// Where the command runs, what it is, and the address it answers on once running, which opens in the browser.
     private func commandCard(_ output: LaunchView) -> some View {
         let launch = output.launch
-        let address = output.phase == .running ? launch.url.map(LaunchLogic.shortAddress) : nil
+        let address = output.phase == .running ? LaunchAddress(output) : nil
         return VStack(alignment: .leading, spacing: 3) {
             Text(verbatim: LaunchPath.cwd(launch.cwd, in: store.folder)).foregroundStyle(MobileStyle.muted)
             Text(verbatim: "$ \(launch.command ?? "")")
-            if let address { Text(verbatim: address).foregroundStyle(MobileStyle.accent) }
+            if let address {
+                LaunchAddressButton(address: address, client: store.client, open: { browsing = $0 }) {
+                    Text(verbatim: address.short).foregroundStyle(MobileStyle.accent)
+                        .padding(.vertical, 6).contentShape(.rect)
+                }
+            }
         }
         .font(.footnote.monospaced())
         .lineLimit(1)

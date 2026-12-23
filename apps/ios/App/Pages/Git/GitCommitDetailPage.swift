@@ -197,7 +197,7 @@ private struct GitCommitRows: View {
                         LucideIcon(name: "folder", size: 16).foregroundStyle(MobileStyle.muted)
                     } trailing: {
                         HStack(spacing: 7) {
-                            Text(inside.count, format: .number).foregroundStyle(MobileStyle.faint)
+                            Text(inside.count, format: .number).foregroundStyle(MobileStyle.muted)
                             PageChevron()
                         }
                         .font(.footnote)

@@ -118,7 +118,7 @@ struct GitBranchRow: View {
                 }
                 Spacer(minLength: 8)
                 if elsewhere != nil {
-                    Text("worktree").font(.caption).foregroundStyle(MobileStyle.faint)
+                    Text("worktree").font(.caption).foregroundStyle(MobileStyle.muted)
                 }
             }.modifier(MobileSidebarLabel())
         }

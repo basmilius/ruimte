@@ -23,9 +23,9 @@ struct PadNowPage: View {
                 }
             } else if !now.loaded && board.isEmpty {
                 PageList {
-                    MobileLoadingRow(String(localized: "Connecting to your machines"))
-                        .frame(maxWidth: .infinity, minHeight: 160)
+                    InboxMachines(runtime: runtime, now: now)
                 }
+                .contentMargins(.horizontal, max(0, (width - MobileMetrics.chatColumn) / 2), for: .scrollContent)
             } else {
                 PageList {
                     InboxSections(

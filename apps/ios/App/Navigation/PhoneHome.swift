@@ -244,8 +244,7 @@ extension SettingsLink {
     }
 }
 
-/// What both homes keep up while they show: the routines, the Needs you widget, the account's picture and where Voice
-/// opens what it starts.
+/// What both homes keep up while they show: the routines, the account's picture and where Voice opens what it starts.
 struct HomeWatch: ViewModifier {
     let runtime: AppRuntime
     let now: NowModel
@@ -256,9 +255,6 @@ struct HomeWatch: ViewModifier {
     func body(content: Content) -> some View {
         content
             .modifier(ScheduledWatch(runtime: runtime, model: scheduled))
-            .onChange(of: now.board) { _, board in
-                if now.loaded { NeedsYouWidgetRecorder.record(board) }
-            }
             .task(id: runtime.account?.id) { await AccountPictures.shared.load(for: runtime.account) }
             .onAppear { voiceScene?.openTarget = openTarget }
     }

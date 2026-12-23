@@ -13,9 +13,10 @@ struct PadHome: View {
     let addMachine: () -> Void
     @State private var gitLines = ProjectGitLines()
     @State private var scheduled = ScheduledModel()
+    @Environment(\.horizontalSizeClass) private var sizeClass
 
     var body: some View {
-        NavigationSplitView(columnVisibility: $router.sidebar) {
+        NavigationSplitView(columnVisibility: $router.sidebar, preferredCompactColumn: $router.column) {
             PadSidebar(
                 runtime: runtime, projects: projects, now: now, scheduled: scheduled, router: router,
                 gitLines: gitLines, settingsLink: settingsLink, openPalette: { router.palette = true }, open: open
@@ -36,15 +37,10 @@ struct PadHome: View {
         .navigationSplitViewStyle(.balanced)
         // The sidebar and the content carry a toggle of their own (`SidebarToggle`), never the system's beside it.
         .toolbar(removing: .sidebarToggle)
-        .inspector(isPresented: inspectorShown) {
-            // The content's bar already holds Needs you, so the inspector's pages leave it out.
-            PadInspectorPane(router: router)
-                .environment(\.needsYou, nil)
-                .inspectorColumnWidth(min: 300, ideal: 340, max: 520)
-        }
+        .modifier(PadInspectorHost(router: router))
         .overlayPreferenceValue(SidebarBounds.self) { anchor in
             GeometryReader { geometry in
-                if let anchor, router.sidebar != .detailOnly {
+                if let anchor, !router.compact, router.sidebar != .detailOnly {
                     let bounds = geometry[anchor]
                     if bounds.minX >= 0 && bounds.maxX > 1 && bounds.maxX < geometry.size.width {
                         SidebarDivider().offset(x: bounds.maxX - 1)
@@ -65,23 +61,11 @@ struct PadHome: View {
                 }
             }
         }
-        // On the window rather than a page's bar, so the keys work whatever the content column shows.
-        .background {
-            Group {
-                Button("Search") { router.palette = true }
-                    .keyboardShortcut("k", modifiers: .command)
-                Button("New chat") {
-                    router.palette = false
-                    router.newChat = true
-                }
-                .keyboardShortcut(PadKeys.newChat, modifiers: [.command, .option])
-                Button("Settings") { closePalette(then: showSettings) }
-                    .keyboardShortcut(PadKeys.settings, modifiers: .command)
-            }
-            .opacity(0)
-            .allowsHitTesting(false)
-            .accessibilityHidden(true)
-        }
+        .focusedSceneValue(
+            \.padCommands,
+            PadCommandTarget(router: router, now: now, settings: { closePalette(then: showSettings) })
+        )
+        .onChange(of: sizeClass, initial: true) { _, size in router.compact = size == .compact }
         .onChange(of: router.palette) { _, shown in
             if !shown { router.paletteQuery = "" }
         }
@@ -98,10 +82,6 @@ struct PadHome: View {
             HomeWatch(runtime: runtime, now: now, scheduled: scheduled) { [router] in
                 router.project.map { (VoiceTarget($0.workspace, shown: $0.selectedViewID), $0.workspace.session) }
             })
-    }
-
-    private var inspectorShown: Binding<Bool> {
-        Binding(get: { router.showsInspector }, set: { if !$0 { router.inspector = nil } })
     }
 
     private var settingsLink: SettingsLink { SettingsLink(runtime: runtime, show: showSettings) }
@@ -121,18 +101,97 @@ struct PadHome: View {
     }
 }
 
-/// The keys of the iPad's own commands, the desktop's where it has one, which the palette names beside them.
-enum PadKeys {
-    static let newChat: KeyEquivalent = "n"
-    static let settings: KeyEquivalent = ","
+/// The inspector beside the content, or as a sheet over it where the content has no room to give. A column of its own
+/// and not the system's: that one comes back empty when a window grows from one column to several, and closes what
+/// stood in it. Outside the split view, so its bar does not run into the content's.
+private struct PadInspectorHost: ViewModifier {
+    let router: PadRouter
+    /// What a person dragged the column to.
+    @State private var width = PadInspectorFrame.ideal
+    @State private var dragged: CGFloat?
+    @State private var room: CGFloat = 0
 
-    static func shortcut(for action: PaletteCommand.Action) -> String? {
-        guard MobileDevice.isPad else { return nil }
-        switch action {
-        case .newChat: return "⌥⌘N"
-        case .settings: return "⌘,"
-        default: return nil
+    func body(content: Content) -> some View {
+        HStack(spacing: 0) {
+            content.frame(maxWidth: .infinity)
+            if router.showsInspector && !router.inspectorCovers {
+                pane
+                    .frame(width: shownWidth)
+                    .overlay(alignment: .leading) { handle }
+            }
         }
+        .onGeometryChange(for: CGFloat.self) {
+            $0.size.width
+        } action: {
+            room = $0
+        }
+        .onChange(of: beside, initial: true) { _, beside in router.inspectorCovers = !beside }
+        .mobileSheet(isPresented: covering) { pane }
+    }
+
+    /// The content's bar already holds Needs you, so the inspector's pages leave it out.
+    private var pane: some View {
+        PadInspectorPane(router: router).environment(\.needsYou, nil)
+    }
+
+    /// What the content has to share with the inspector, which the sidebar takes its part of while it shows.
+    private var shared: CGFloat { room - (router.compact || !router.sidebarShown ? 0 : PadInspectorFrame.sidebar) }
+
+    private var beside: Bool { !router.compact && PadInspectorFrame.fits(in: shared) }
+
+    private var shownWidth: CGFloat { PadInspectorFrame.width(dragged ?? width, in: shared) }
+
+    private var handle: some View {
+        Color.clear
+            .frame(width: 16)
+            .contentShape(Rectangle())
+            .hoverEffect(.highlight)
+            .offset(x: -8)
+            .gesture(
+                DragGesture(minimumDistance: 2, coordinateSpace: .global)
+                    .onChanged { dragged = PadInspectorFrame.width(width - $0.translation.width, in: shared) }
+                    .onEnded { _ in
+                        width = dragged ?? width
+                        dragged = nil
+                    }
+            )
+            .accessibilityHidden(true)
+    }
+
+    /// The sheet also goes when the window grows, which closes nothing.
+    private var covering: Binding<Bool> {
+        Binding(
+            get: { router.showsInspector && router.inspectorCovers },
+            set: { if !$0, router.inspectorCovers { router.inspector = nil } })
+    }
+}
+
+/// The width of the inspector's column in the room the content and it share.
+enum PadInspectorFrame {
+    static let ideal: CGFloat = 340
+    static let sidebar: CGFloat = 340
+    private static let minimum: CGFloat = 300
+    private static let maximum: CGFloat = 520
+    /// What the content keeps at least.
+    private static let content: CGFloat = 320
+
+    static func fits(in room: CGFloat) -> Bool { room >= minimum + content }
+
+    static func width(_ wanted: CGFloat, in room: CGFloat) -> CGFloat {
+        max(minimum, min(wanted, maximum, room - content))
+    }
+}
+
+/// The palette's place in the room a window leaves it above the keyboard: at most 600 by 560.
+enum PadPaletteFrame {
+    static let margin: CGFloat = 16
+
+    static func top(in room: CGSize) -> CGFloat { min(80, max(margin, room.height * 0.1)) }
+
+    static func size(in room: CGSize) -> CGSize {
+        CGSize(
+            width: max(0, min(600, room.width - 2 * margin)),
+            height: max(0, min(560, room.height - top(in: room) - margin)))
     }
 }
 
@@ -147,12 +206,17 @@ private struct PadPalette<Content: View>: View {
                 .ignoresSafeArea()
                 .onTapGesture(perform: close)
                 .accessibilityHidden(true)
-            content
-                .frame(width: 600, height: 560)
-                .background(MobileStyle.panel, in: RoundedRectangle(cornerRadius: 28))
-                .overlay(RoundedRectangle(cornerRadius: 28).stroke(MobileStyle.border))
-                .clipShape(RoundedRectangle(cornerRadius: 28))
-                .padding(.top, 80)
+            // The keyboard takes its part of the height here, so the palette shrinks above it.
+            GeometryReader { geometry in
+                let size = PadPaletteFrame.size(in: geometry.size)
+                content
+                    .frame(width: size.width, height: size.height)
+                    .background(MobileStyle.panel, in: RoundedRectangle(cornerRadius: 28))
+                    .overlay(RoundedRectangle(cornerRadius: 28).stroke(MobileStyle.border))
+                    .clipShape(RoundedRectangle(cornerRadius: 28))
+                    .padding(.top, PadPaletteFrame.top(in: geometry.size))
+                    .frame(maxWidth: .infinity, alignment: .top)
+            }
             Button("Close", action: close)
                 .keyboardShortcut(.cancelAction)
                 .opacity(0)
@@ -196,7 +260,7 @@ struct PadPaletteNavigator: PaletteNavigator {
 
     func openProject(_ workspace: MobileWorkspace) -> WorkspaceNavigation {
         close()
-        return router.openProject(workspace)
+        return router.openForSheet(workspace)
     }
 
     private func workspace(_ machineID: String, _ projectID: String) -> MobileWorkspace? {

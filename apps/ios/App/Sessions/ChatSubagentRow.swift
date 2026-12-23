@@ -143,16 +143,16 @@ private struct ChatSubagentOwnRow: View {
             let detail = [item.description, item.summary ?? "", item.subagentType ?? ""].first { !$0.isEmpty } ?? ""
             if !detail.isEmpty {
                 // Above the spacer, which would otherwise take half of what the line has left.
-                Text(detail).foregroundStyle(MobileStyle.faint).lineLimit(1).layoutPriority(0.5)
+                Text(detail).foregroundStyle(MobileStyle.muted).lineLimit(1).layoutPriority(0.5)
             }
             Spacer(minLength: 0)
             if item.background {
                 Text("background", comment: "A sub-agent that runs in the background, lowercase")
-                    .foregroundStyle(MobileStyle.faint).fixedSize().layoutPriority(1)
+                    .foregroundStyle(MobileStyle.muted).fixedSize().layoutPriority(1)
             }
             // A tool's name can be long, and the line still has to say which agent this is.
             if running, let tool = item.lastTool, !tool.isEmpty {
-                Text(tool).foregroundStyle(MobileStyle.faint).lineLimit(1).frame(maxWidth: 96).fixedSize()
+                Text(tool).foregroundStyle(MobileStyle.muted).lineLimit(1).frame(maxWidth: 96).fixedSize()
                     .layoutPriority(1)
             }
             Group {
@@ -161,10 +161,10 @@ private struct ChatSubagentOwnRow: View {
                     ChatElapsed(startedAt: item.startedAt)
                 } else if let outcome = ChatSubagents.outcome(item) {
                     Text(outcome).monospacedDigit().foregroundStyle(
-                        failed ? MobileStyle.statusError : MobileStyle.faint)
+                        failed ? MobileStyle.statusError : MobileStyle.muted)
                 }
             }
-            .foregroundStyle(MobileStyle.faint).fixedSize().layoutPriority(1)
+            .foregroundStyle(MobileStyle.muted).fixedSize().layoutPriority(1)
             Image(lucide: opens || !expanded ? "chevron-right" : "chevron-down", size: 12)
         }
         .font(.footnote).foregroundStyle(failed ? MobileStyle.statusError : MobileStyle.muted)
@@ -234,7 +234,7 @@ struct ChatTaskLine: View {
                     Text(duration).monospacedDigit()
                 }
             }
-            .font(.caption).foregroundStyle(MobileStyle.faint).fixedSize()
+            .font(.caption).foregroundStyle(MobileStyle.muted).fixedSize()
             Image(lucide: open ? "chevron-down" : "chevron-right", size: 12).foregroundStyle(MobileStyle.faint)
         }
         .font(.footnote)
