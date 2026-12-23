@@ -4,6 +4,7 @@ import i18next from 'i18next';
 import { act } from 'react';
 import { ExtensionsPane } from '@/extensions/ExtensionsPane';
 import { useInstalledExtensions } from '@/extensions/loader';
+import { contribute } from '@/state/extension-registry';
 import { useToasts } from '@/state/toasts';
 import { clickOn, mount, until, type Mounted } from '../../testing/dom';
 
@@ -101,6 +102,22 @@ describe('the list of extensions', () => {
         const places = ['Beacon', 'Lintel', 'Trackline'].map((word) => nav.indexOf(word));
 
         expect(places).toEqual([...places].sort((left, right) => left - right));
+    });
+
+    test('shows the settings of an extension above its permissions', async () => {
+        const remove = contribute('extensionSettings', { id: 'acme.dev', component: () => <p>Its own settings</p>, keywords: [] });
+
+        try {
+            await mounted.render(<ExtensionsPane />);
+            await clickOn(buttonNamed(mounted.host, 'Being built') ?? null);
+            await until(() => mounted.host.textContent?.includes('Its own settings') ?? false);
+
+            const page = mounted.host.textContent ?? '';
+
+            expect(page.indexOf('Its own settings')).toBeLessThan(page.indexOf('Asks for nothing extra.'));
+        } finally {
+            remove();
+        }
     });
 
     test('has no group of test extensions on a machine that names none', async () => {

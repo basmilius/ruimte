@@ -507,9 +507,9 @@ function InstalledDetail({ id, onRemoved }: { id: string; onRemoved: () => void 
                     />
                 )}
             </SettingsSection>
-            <PermissionsSection permissions={manifest.permissions} />
             {entry.enabled && <SchemaSettings id={id} />}
             {settings !== undefined && entry.enabled && createElement(settings.component)}
+            <PermissionsSection permissions={manifest.permissions} />
         </div>
     );
 }
