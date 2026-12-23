@@ -38,7 +38,8 @@ export function useSourceReview(endpointId: string, approval: LaunchApproval | u
     const total = approval?.sourceWaiting ?? 0;
     const base = { loading: step.busy, failure: step.failure, back: () => setOthers(null) };
 
-    if (approval === undefined || source === null) {
+    // What a changed card and the list beside it show is what the file said before.
+    if (approval === undefined || source === null || approval.changed) {
         return { ...base, offer: null, open: null, show: () => undefined };
     }
 

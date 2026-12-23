@@ -63,6 +63,8 @@ function Question({ ask, open }: { ask: CardAsk; open: boolean }) {
     const idle = card?.restart === true ? t('launchApproval.confirmRestart') : t('launchApproval.confirm');
     const asked = card === undefined ? t('launchApproval.headingUnnamed') : t('launchApproval.heading', { name: card.name });
     const runs = group && card !== undefined ? t('launchApproval.group', { name: card.name }) : t('launchApproval.body');
+    // Says why the launches are not drawn: they are not, or may not be, what the file says now.
+    const stale = approval?.changed === true ? t('launchApproval.changed', { name: approval.name }) : gone ? t('launchApproval.gone') : null;
 
     const approve = async (others?: readonly LaunchWaiting[]): Promise<void> => {
         if (approval === undefined) {
@@ -87,17 +89,17 @@ function Question({ ask, open }: { ask: CardAsk; open: boolean }) {
     return (
         <>
             <Dialog.Title className="shrink-0 break-words">{list?.heading ?? asked}</Dialog.Title>
-            <Dialog.Description className="mt-1 shrink-0 break-words">{list?.body ?? runs}</Dialog.Description>
+            <Dialog.Description className="mt-1 shrink-0 break-words">{stale ?? list?.body ?? runs}</Dialog.Description>
             {/* Only the launches scroll, so the answers stay in view however many there are. */}
-            <ScrollArea className="-mx-5 min-h-0" viewportClassName="px-5 py-3">
-                <HeldCommands held={list?.held ?? held} group={list !== null || group} />
-            </ScrollArea>
+            {stale === null && (
+                <ScrollArea className="-mx-5 min-h-0" viewportClassName="px-5 py-3">
+                    <HeldCommands held={list?.held ?? held} group={list !== null || group} />
+                </ScrollArea>
+            )}
             <div className="flex shrink-0 flex-col gap-2">
-                {source !== null && list === null && (
+                {source !== null && list === null && stale === null && (
                     <p className="text-xs break-words text-text-muted">{t('launchApproval.source', { name: titleHere(source) })}</p>
                 )}
-                {approval?.changed === true && <p className="text-xs text-status-needs-you">{t('launchApproval.changed', { name: approval.name })}</p>}
-                {gone && <p className="text-xs text-status-needs-you">{t('launchApproval.gone')}</p>}
                 {step.failure !== null && <FormError className="break-words">{step.failure}</FormError>}
                 {list === null && <SourceReviewButton review={review} disabled={locked} />}
             </div>

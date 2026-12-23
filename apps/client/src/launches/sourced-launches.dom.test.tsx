@@ -8,6 +8,7 @@ import { useDocument } from '@/state/document';
 import { useLaunchApprovals } from '@/state/launch-approvals';
 import { useToasts } from '@/state/toasts';
 import { useUi } from '@/state/ui';
+import { TransportError } from '@/transport-api/transport';
 import { clickOn, mount, until, type Mounted } from '../../testing/dom';
 import { buttonWithText, everything } from '../../testing/dom-helpers';
 import { FakeMachine } from '../../testing/fake-machine';
@@ -232,6 +233,97 @@ describe('the launches an extension lists', () => {
 
         expect(machine.requests('launches.approveSource')).toEqual([APPROVES_OTHERS]);
         expect(useToasts.getState().toasts.map((toast) => toast.description)).toContain('Changed while you read the list, so still waiting: api');
+    });
+
+    /* The file changed after the list was read: the start of the card holds again on a new card, with what the file says now. */
+    function changedUnderTheYes(): void {
+        const now = { ...HELD, command: "sh -c 'bun run dev --host'" };
+
+        machine.answer('launch.approve', () => {
+            machine.emit('launch.approvals', { approvals: [{ ...CARD, requestId: 'card-2', held: [now] }] });
+
+            return { accepted: true, start: { outcome: 'held' as const, held: [now], requestId: 'card-2' } };
+        });
+    }
+
+    async function openListInDialog(): Promise<void> {
+        await openMenu();
+        await act(async () => useDocument.getState().setActiveView(CHAT.id));
+        await clickOn(document.querySelector('[aria-label="Launch web"]'));
+        await until(() => buttonWithText('Approve all 3 from Harbor') !== null);
+        await clickOn(buttonWithText('Approve all 3 from Harbor'));
+        await until(() => buttonWithText('Approve all and start') !== null);
+    }
+
+    const dialogText = (): string => document.querySelector('[role="dialog"]')?.textContent ?? '';
+
+    test('say that nothing was approved or started when all of it changed, and ask again with what the file says now', async () => {
+        changedUnderTheYes();
+        machine.answer('launches.approveSource', () => ({ changed: [API, DB] }));
+        await openListInDialog();
+        await clickOn(buttonWithText('Approve all and start'));
+        await until(() => dialogText().includes('bun run dev --host'));
+
+        expect(useToasts.getState().toasts.at(-1)).toMatchObject({
+            title: 'Nothing from Harbor is approved or started',
+            description: 'Changed while you read the list, so still waiting: web, api, db'
+        });
+        expect(dialogText()).not.toContain("'bun run dev'");
+    });
+
+    test('say which part waits, the launch of the card that did not start included', async () => {
+        changedUnderTheYes();
+        await openListInDialog();
+        await clickOn(buttonWithText('Approve all and start'));
+        await until(() => dialogText().includes('bun run dev --host'));
+
+        expect(useToasts.getState().toasts.at(-1)).toMatchObject({
+            title: 'Not everything from Harbor is approved',
+            description: 'web did not start. Changed while you read the list, so still waiting: web'
+        });
+    });
+
+    test('say of a launch approved alone that it did not start when its start holds again', async () => {
+        changedUnderTheYes();
+        await openMenu();
+        await act(async () => useDocument.getState().setActiveView(CHAT.id));
+        await clickOn(document.querySelector('[aria-label="Launch web"]'));
+        await until(() => buttonWithText('Approve and start') !== null);
+        await clickOn(buttonWithText('Approve and start'));
+        await until(() => dialogText().includes('bun run dev --host'));
+
+        expect(useToasts.getState().toasts.at(-1)).toMatchObject({ title: 'web is not approved and did not start' });
+    });
+
+    test('name every launch when the machine refuses the card, whose old commands are gone from the dialog', async () => {
+        machine.answer('launch.approve', () => {
+            machine.emit('launch.approvals', { approvals: [{ ...CARD, changed: true }] });
+
+            throw new TransportError('launch-changed', 'What web runs changed');
+        });
+        await openListInDialog();
+        await clickOn(buttonWithText('Approve all and start'));
+        await until(() => dialogText().includes('Nothing from Harbor is approved or started'));
+
+        expect(dialogText()).toContain('still waiting: web, api, db');
+        expect(dialogText()).toContain('web changed since this card asked');
+        expect(dialogText()).not.toContain('bun run');
+        expect(machine.requests('launches.approveSource')).toEqual([]);
+    });
+
+    test('show no old command on a card whose launch changed', async () => {
+        await openMenu();
+        await clickOn(document.querySelector('[aria-label="Launch web"]'));
+        await until(() => buttonWithText('Approve and start') !== null);
+
+        // The panel beside the card shows the command too, as the machine last listed it.
+        const shown = (): number => everything().split("sh -c 'bun run dev'").length;
+        const withCard = shown();
+
+        await act(async () => machine.emit('launch.approvals', { approvals: [{ ...CARD, changed: true }] }));
+
+        expect(everything()).toContain('web changed since this card asked');
+        expect(shown()).toBe(withCard - 1);
     });
 
     test('ask the same in the dialog where no canvas is on screen', async () => {

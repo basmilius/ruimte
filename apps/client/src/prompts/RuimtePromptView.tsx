@@ -445,7 +445,6 @@ function LaunchApprovalCard({ endpointId, approval, props }: { endpointId: strin
     const source = oneSourceOf(approval.held);
     const idle = approval.restart ? t('launchApproval.confirmRestart') : t('launchApproval.confirm');
     const review = useSourceReview(endpointId, approval);
-    const changed = approval.changed && <p className="text-xs text-status-needs-you">{t('launchApproval.changed', { name: approval.name })}</p>;
 
     if (review.open !== null) {
         const { heading, body, confirm, held, others } = review.open;
@@ -459,14 +458,13 @@ function LaunchApprovalCard({ endpointId, approval, props }: { endpointId: strin
                 onDecline={review.back}
                 primary={{
                     label: sending ? t('launchApproval.confirming') : confirm,
-                    disabled: approval.changed,
+                    disabled: false,
                     busy: sending,
                     onClick: () => onAction(approveWithAction(others))
                 }}
             >
                 <p className="text-sm text-text">{body}</p>
                 <HeldCommands held={held} group />
-                {changed}
             </QuestionCard>
         );
     }
@@ -484,12 +482,17 @@ function LaunchApprovalCard({ endpointId, approval, props }: { endpointId: strin
                 onClick: () => onAction({ kind: 'choose', choiceId: PROPOSAL_CONFIRM })
             }}
         >
-            <p className="text-sm text-text">{group ? t('launchApproval.group', { name: approval.name }) : t('launchApproval.body')}</p>
-            <HeldCommands held={approval.held} group={group} />
-            {changed || (
-                <p className="text-xs text-text-muted">
-                    {source === null ? t('launchApproval.again') : t('launchApproval.source', { name: titleHere(source) })}
-                </p>
+            {approval.changed ? (
+                // Without what it asked about, which is no longer what the launch runs.
+                <p className="text-sm text-text">{t('launchApproval.changed', { name: approval.name })}</p>
+            ) : (
+                <>
+                    <p className="text-sm text-text">{group ? t('launchApproval.group', { name: approval.name }) : t('launchApproval.body')}</p>
+                    <HeldCommands held={approval.held} group={group} />
+                    <p className="text-xs text-text-muted">
+                        {source === null ? t('launchApproval.again') : t('launchApproval.source', { name: titleHere(source) })}
+                    </p>
+                </>
             )}
             <SourceReviewButton review={review} disabled={sending || props.disabled || approval.changed} />
         </QuestionCard>
