@@ -326,7 +326,7 @@ describe('approval', () => {
 
     test('an agent never approves, and never sets a mode wider than its own', async () => {
         const { routines } = await build();
-        const { routine } = await routines.saveByAgent(PROJECT, { ...morning, mode: 'full-access' }, 'auto-accept-edits', {
+        const { routine } = await routines.saveByAgent(PROJECT, { ...morning, mode: 'full-access' }, null, 'auto-accept-edits', {
             chatId: 'chat-agent',
             title: 'Morning summary',
             at: now
@@ -343,11 +343,35 @@ describe('approval', () => {
 
     test('a declined routine leaves the approvals until it changes', async () => {
         const { routines } = await build();
-        await routines.saveByAgent(PROJECT, morning, 'supervised', { chatId: 'chat-agent', title: 'x', at: now });
+        await routines.saveByAgent(PROJECT, morning, null, 'supervised', { chatId: 'chat-agent', title: 'x', at: now });
         const [entry] = (await routines.list(PROJECT)).routines;
         await routines.decline(PROJECT, 'morning', entry!.digest);
         expect((await routines.list(PROJECT)).routines[0]?.held).toBeUndefined();
-        await routines.saveByAgent(PROJECT, { ...morning, prompt: 'Another prompt.' }, 'supervised', { chatId: 'chat-agent', title: 'x', at: now });
+        await routines.saveByAgent(PROJECT, { ...morning, prompt: 'Another prompt.' }, entry!.routine, 'supervised', {
+            chatId: 'chat-agent',
+            title: 'x',
+            at: now
+        });
         expect((await routines.list(PROJECT)).routines[0]?.held).toBe('agent');
+    });
+
+    test('an agent writes over no routine that changed since it read it, and brings none back', async () => {
+        const { routines } = await build();
+        const madeBy = { chatId: 'chat-agent', title: 'x', at: now };
+        const edit = (from: Routine | null) => routines.saveByAgent(PROJECT, { ...morning, prompt: 'By the agent.' }, from, 'supervised', madeBy);
+        const { rev } = await routines.save(PROJECT, 0, morning, false);
+
+        // Only its title, which no digest holds.
+        const renamed = await routines.save(PROJECT, rev, { ...morning, title: 'By the person' }, false);
+        await expect(edit(morning)).rejects.toMatchObject({ code: 'rev-conflict' });
+        await expect(edit(null)).rejects.toMatchObject({ code: 'rev-conflict' });
+        expect((await routines.list(PROJECT)).routines[0]?.routine).toMatchObject({ title: 'By the person' });
+
+        const [listed] = (await routines.list(PROJECT)).routines;
+        await routines.remove(PROJECT, renamed.rev, morning.id);
+        await expect(edit(listed!.routine)).rejects.toMatchObject({ code: 'rev-conflict' });
+        expect((await routines.list(PROJECT)).routines).toEqual([]);
+        await edit(null);
+        expect((await routines.list(PROJECT)).routines).toHaveLength(1);
     });
 });

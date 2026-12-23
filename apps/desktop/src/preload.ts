@@ -54,6 +54,14 @@ const localMacBridge = {
     closeFilePreview: () => send('quick-look:close')
 } satisfies Pick<DesktopBridge, 'previewFile' | 'closeFilePreview' | 'revealComputerUse'>;
 
+/* The quiet machine beside a shell that runs no machine, which the page reaches for extensions alone. */
+const hostBridge = {
+    host: {
+        connection: () => invoke('host:connection'),
+        start: () => invoke('host:start')
+    }
+} satisfies Pick<DesktopBridge, 'host'>;
+
 const bridge = {
     extensions: {
         list: () => invoke('extensions:list'),
@@ -202,6 +210,7 @@ const bridge = {
         choose: (mode) => invoke('machine:choose', mode)
     },
     ...(machineMode === 'local' ? localMachineBridge : {}),
+    ...(machineMode === 'none' ? hostBridge : {}),
     ...(machineMode === 'local' && process.platform === 'darwin' ? localMacBridge : {}),
     pulsar: {
         addressBook: () => invoke('pulsar:address-book'),

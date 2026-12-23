@@ -24,6 +24,7 @@ class RoutineWatchers extends WatchedSinks<SessionEvent> {
 export interface RoutinesBundle {
     routines: Routines;
     store: RoutineStore;
+    runs: RoutineRunStore;
     watchers: RoutineWatchers;
     /* What an agent would run as a skill in a project, for a routine's prompt before its chat exists. */
     skills(payload: RoutineSkillsPayload): Promise<RoutineSkillsResult>;
@@ -228,5 +229,5 @@ export async function wireRoutines({ home, machineId, stores, agents, projects, 
         }
         return { skills: await chats.skillsIn(provider, folder, account) };
     };
-    return { routines, store, watchers, skills };
+    return { routines, store, runs, watchers, skills };
 }

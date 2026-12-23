@@ -1,4 +1,5 @@
 import { routineActions } from '../actions/routine-actions.ts';
+import { openerOf } from '../opener.ts';
 import { agentRoutines, type RoutineAgentHost } from '../routines/agent-host.ts';
 import { routineToolkit } from '../tools/routine-tools.ts';
 import { defineAgentFeature } from './feature.ts';
@@ -14,5 +15,15 @@ export const routineFeature = defineAgentFeature({
     name: 'routine',
     toolkit: routineToolkit,
     actions: routineActions,
-    host: ({ routines, store }) => ({ routines: agentRoutines(routines.routines, (id) => store.index.titleFor(id)) })
+    host: ({ routines, store, later }) => ({
+        routines: agentRoutines(routines.routines, async (caller) => {
+            const opener = openerOf(caller);
+
+            if (opener.kind !== 'extension') {
+                return store.index.titleFor(caller);
+            }
+
+            return (await later.extensions().host.list()).find(({ manifest }) => manifest.id === opener.id)?.manifest.name ?? opener.id;
+        })
+    })
 });

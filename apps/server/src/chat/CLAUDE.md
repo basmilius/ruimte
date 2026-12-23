@@ -21,6 +21,7 @@
 - A fork's summary is delivered through a `deliver-summary` entry, whose note id `summary-<turnId>` lands once.
 - A fork node deleted before anyone wrote in it takes its record and transcript copy along, never its worktree.
 - An agent forks only a chat it opened (`agent_fork`), after its last finished turn, on the original's CLI, account and model. That fork is the agent's child (no `relation`, one level deeper, the agent's mode as ceiling): it counts toward depth and the per-caller cap, ends with the agent, and takes work only through `task_new`, whose result wakes the agent once. A hidden agent's fork is hidden too.
+- An extension forks any chat of its project (`chats.fork`), and that fork has no opener: it is a sibling as one a person makes, under the original's mode, and the extension cannot stop its turns.
 
 ## What belongs to a chat
 

@@ -1,7 +1,8 @@
 import { useChats } from '@adecore/agents-react/state';
 import type { EventMap } from '@ruimte/contracts';
 import i18next from 'i18next';
-import { openSidebarTarget } from '@/project/sidebar-navigation';
+import { titleHere } from '@/i18n/title-here';
+import { openSidebarTarget, showSidebarProject } from '@/project/sidebar-navigation';
 import { revealNode } from '@/project/views';
 import { subscribeChatStatuses } from '@/state/chats';
 import { currentEndpointId } from '@/state/current-endpoint';
@@ -13,6 +14,7 @@ import { nodeStatus, nodeWaitAsk, useSessions } from '@/state/sessions';
 import { useSettings } from '@/state/settings';
 import { snoozeOf, useSnoozes } from '@/state/snooze';
 import { projectSoundKey, soundFor, type SoundChoice, type SoundEvent } from '@/state/sounds';
+import { useUi } from '@/state/ui';
 import { projectNodes } from '@/state/view-nodes';
 import { bringPromptToFront } from '@/surface/canvas/prompt-stack';
 import { watchEveryMachine } from '@/workspace/connections';
@@ -64,6 +66,52 @@ export function notifyRequested(endpointId: string, alert: EventMap['push.notifi
             playEventSound('alert', { endpointId, projectId: alert.projectId });
         })
         .catch((e: unknown) => console.warn('An alert was not announced', e));
+}
+
+/*
+ * What an extension's `server/` tells the person, always under the name of the extension. Nobody asked for it, so unlike a
+ * requested alert it stays away in quiet hours, and nothing brings it back when they end.
+ */
+export function notifyFromExtension(endpointId: string, notice: EventMap['extension.notification'], now: number): void {
+    const settings = useSettings.getState();
+    const { id, name, projectId, viewId, nodeId, panel, title, body } = notice;
+    const about = nodeId ?? viewId;
+    const seen = about !== undefined && endpointId === currentEndpointId() && seenNodeIds().has(about);
+
+    if (!mayNotify() || !settings.notifyEvents.alert || clientQuietState(settings, now).quiet || seen) {
+        return;
+    }
+
+    void claimAnnouncement(`ruimte-extension-${endpointId}-${id}-${about ?? panel ?? projectId}-${title}-${body}`)
+        .then((claimed) => {
+            if (!claimed) {
+                return;
+            }
+
+            // The system shows it under Ruimte's own icon, and an extension picks its name itself.
+            raiseNotification(
+                i18next.t('shell:notifications.fromExtension', { name, title: titleHere(notice) }),
+                { body: titleHere({ title: body, titles: notice.bodies }), silent: true },
+                () => {
+                    void openNotice(endpointId, notice);
+                }
+            );
+            playEventSound('alert', { endpointId, projectId });
+        })
+        .catch((e: unknown) => console.warn('A notification of an extension was not shown', e));
+}
+
+/* The project a notification of an extension is about, and in it the view, the node or the extension's own panel it names. */
+async function openNotice(endpointId: string, { id, projectId, viewId, nodeId, panel }: EventMap['extension.notification']): Promise<void> {
+    if (viewId !== undefined) {
+        await openSidebarTarget({ endpointId, projectId, viewId, nodeId });
+
+        return;
+    }
+
+    if ((await showSidebarProject(endpointId, projectId)) && panel !== undefined) {
+        useUi.getState().setPanel({ open: true, kind: `extension:${id}/${panel}` });
+    }
 }
 
 /* The sound an event makes in the project this window shows, or null for none. */
@@ -270,7 +318,11 @@ export function startAgentNotifications(now: () => number = Date.now): () => voi
     const offSettings = useSettings.subscribe(check);
     const offSnoozes = useSnoozes.subscribe(check);
     const offPush = watchEveryMachine((endpointId, transport) => transport.on('push.notification', (alert) => notifyRequested(endpointId, alert)));
+    const offExtensions = watchEveryMachine((endpointId, transport) =>
+        transport.on('extension.notification', (notice) => notifyFromExtension(endpointId, notice, now()))
+    );
     return () => {
+        offExtensions();
         window.removeEventListener('pointerdown', askOnce);
         offPush();
         offSessions();

@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { connect } from 'node:net';
 import { KeyedSerializer } from '@adecore/utils/async';
-import type { LaunchConfigKind, LaunchStartResult, LaunchState, LaunchStatus } from '@ruimte/contracts';
+import { oneSourceOf, type LaunchConfigKind, type LaunchStartResult, type LaunchState, type LaunchStatus } from '@ruimte/contracts';
 import { bestEffort } from '../best-effort.ts';
 import { ClientSinks } from '../client-sinks.ts';
 import { errorText } from '../error-text.ts';
@@ -9,7 +9,7 @@ import { countUsage } from '../stats/usage-stats.ts';
 import { realTimers } from '../timers.ts';
 import type { SessionSink } from '../wire.ts';
 import { partsOf, sameParts, type LaunchHolds, type LaunchPart } from './approval-requests.ts';
-import { LaunchError, launchHeldOf, startedMembersOf, type LaunchStore, type ResolvedLaunch } from './store.ts';
+import { LaunchError, launchHeldOf, sourceWaitingOf, startedMembersOf, type LaunchStore, type ResolvedLaunch } from './store.ts';
 
 export const STOP_GRACE_MS = 5_000;
 // How often a service that has not answered yet is asked again.
@@ -127,6 +127,7 @@ export class LaunchRunner {
     private readonly resolveEnv: LaunchEnvResolver;
     private readonly holds: LaunchHolds | null;
     private readonly sinks = new ClientSinks();
+    private readonly observers = new Set<(status: LaunchStatus) => void>();
     private readonly runs = new Map<string, Run>();
     // Per project, since a group starts several launches: a start checks what runs and only sets its run after awaits.
     private readonly starts = new KeyedSerializer();
@@ -220,9 +221,8 @@ export class LaunchRunner {
      * period, SIGTERM.
      */
     async stop(projectId: string, launchId: string, options: { force?: boolean } = {}): Promise<number> {
-        const members = await this.membersOf(projectId, launchId);
-        const running = members.flatMap((member) => {
-            const run = this.runs.get(launchSessionIdOf(projectId, member.launch.id));
+        const running = (await this.sessionsOf(projectId, launchId)).flatMap((sessionId) => {
+            const run = this.runs.get(sessionId);
             return run && run.state !== 'exited' ? [run] : [];
         });
         for (const run of running) {
@@ -358,6 +358,8 @@ export class LaunchRunner {
 
     private async runNow(projectId: string, launchId: string, options: LaunchStartOptions, restart: boolean): Promise<LaunchStartResult> {
         this.requireOpen(projectId);
+        await this.store.fresh(projectId, launchId);
+
         const { launch, members } = await this.launchAndMembers(projectId, launchId);
 
         for (const member of members) {
@@ -373,6 +375,9 @@ export class LaunchRunner {
         if (unapproved.length > 0) {
             // Only a person's yes counts, given on a card; `approve` is that yes from a client before the cards.
             if (options.actor !== 'person' || options.approve !== true) {
+                const held = unapproved.map(launchHeldOf);
+                const sourceWaiting = oneSourceOf(held) === null ? undefined : sourceWaitingOf(held, await this.store.resolveAll(projectId));
+
                 // A close that began while this start read the launches must not leave a card behind for a project that is gone.
                 this.requireOpen(projectId);
 
@@ -383,10 +388,11 @@ export class LaunchRunner {
                         name: launch.launch.name,
                         restart,
                         chatId: options.chatId ?? null,
-                        members
+                        members,
+                        sourceWaiting
                     }) ?? null;
 
-                return { outcome: 'held', held: unapproved.map(launchHeldOf), ...(requestId === null ? {} : { requestId }) };
+                return { outcome: 'held', held, ...(requestId === null ? {} : { requestId }) };
             }
 
             return this.approveAndStart(projectId, launchId, members, options, restart);
@@ -501,6 +507,24 @@ export class LaunchRunner {
 
         if (still) {
             throw new LaunchError('launch-stuck', `${still.name} did not stop within ${STOP_WAIT_MS / 1_000} seconds; Force stop ends it`);
+        }
+    }
+
+    /*
+     * The sessions a stop reaches. A launch that still runs after its source stopped listing it is in no list any more,
+     * and its own session is then all there is to stop.
+     */
+    private async sessionsOf(projectId: string, launchId: string): Promise<string[]> {
+        const own = launchSessionIdOf(projectId, launchId);
+
+        try {
+            return (await this.membersOf(projectId, launchId)).map((member) => launchSessionIdOf(projectId, member.launch.id));
+        } catch (e) {
+            if (e instanceof LaunchError && e.code === 'launch-not-found' && this.runs.has(own)) {
+                return [own];
+            }
+
+            throw e;
         }
     }
 
@@ -627,8 +651,23 @@ export class LaunchRunner {
         run.markExited();
     }
 
+    /* Hears every change of what a launch does, as each client does. */
+    observe(listener: (status: LaunchStatus) => void): () => void {
+        this.observers.add(listener);
+
+        return () => {
+            this.observers.delete(listener);
+        };
+    }
+
     private emit(run: Run): void {
-        this.sinks.emit({ event: 'launch.status', payload: statusOf(run) });
+        const status = statusOf(run);
+
+        this.sinks.emit({ event: 'launch.status', payload: status });
+
+        for (const observer of this.observers) {
+            observer(status);
+        }
     }
 }
 

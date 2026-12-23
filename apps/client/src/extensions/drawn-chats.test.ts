@@ -3,7 +3,7 @@ import type { InstalledClientExtension } from '@ruimte/desktop-bridge';
 import { chatDrawers } from './drawn-chats';
 
 function extension(id: string, enabled: boolean): InstalledClientExtension {
-    return { manifest: { id, name: id, version: '1.0.0', api: 1 }, base: `/__extensions/${id}/x/`, enabled, hasClient: true, dev: false };
+    return { manifest: { id, name: id, version: '1.0.0', api: '1.0' }, base: `/__extensions/${id}/x/`, enabled, hasClient: true, dev: false };
 }
 
 describe('which extensions draw their own chats', () => {

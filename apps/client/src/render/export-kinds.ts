@@ -34,6 +34,7 @@ export async function staged(request: KindExportRequest, target: RenderTarget, t
     return renderExport({
         target,
         within: request.within,
+        judge: request.judge,
         link: request.link,
         theme: request.theme,
         page: request.page,

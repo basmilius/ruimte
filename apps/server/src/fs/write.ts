@@ -10,12 +10,12 @@ import { ReadError, UTF8_BOM, inspect } from './read.ts';
 
 type WriteErrorCode = 'stale' | 'too-large' | 'not-text' | 'ruimte-state' | 'not-writable';
 
-class WriteError extends CodedError<WriteErrorCode> {}
+export class WriteError extends CodedError<WriteErrorCode> {}
 
 class BoundaryError extends CodedError<'outside-project' | 'git-state' | 'ruimte-state'> {}
 
 /* Keyed on dev and inode, so a hard link to a file shares the queue of the file itself. */
-const saves = new KeyedSerializer();
+export const saves = new KeyedSerializer();
 
 /*
  * Ruimte's own writes to one file take turns: a text save writes it in place, and a byte upload that swaps it would
@@ -33,6 +33,8 @@ export interface WriteBoundary {
     worktreesRoot: string;
     // The worktrees the daemon made for the repository a folder is in; they count wherever they are, since the worktree folder can change.
     registeredWorktrees?: (folder: string) => Promise<string[]>;
+    // More that is closed below a root, by its path there with `/` between names, as an extension's write keeps all of `.ruimte` closed.
+    closed?: (path: string) => boolean;
 }
 
 /*
@@ -132,15 +134,19 @@ export function rootOf(roots: readonly string[], real: string, path: string): st
     return root;
 }
 
-export function assertOpenGround(root: string, real: string, path: string, verb: string): void {
-    const refused = stateRefusal(relative(root, real).split(sep), path, verb);
+export function assertOpenGround(root: string, real: string, path: string, verb: string, closed?: (path: string) => boolean): void {
+    const segments = relative(root, real).split(sep);
+    const refused = stateRefusal(segments, path, verb);
     if (refused !== null) {
         throw new BoundaryError(refused.code, refused.message);
+    }
+    if (closed?.(segments.join('/')) === true) {
+        throw new BoundaryError('ruimte-state', `${path} is closed to this write and is not ${verb} from here`);
     }
 }
 
 /* What opening the file for writing may run into after the checks passed, in the codes a read answers with. */
-function openError(e: unknown, path: string): unknown {
+export function openError(e: unknown, path: string): unknown {
     const code = (e as NodeJS.ErrnoException).code;
     if (code === 'ENOENT') {
         return new ReadError('not-found', 'That file is not there');

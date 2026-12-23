@@ -34,6 +34,7 @@ export function createCanvasNodesSlice(
     | 'addExtensionNode'
     | 'updateExtensionNode'
     | 'groupSelection'
+    | 'placeNodes'
     | 'arrangeGroup'
     | 'deleteSelected'
     | 'toggleCollapse'
@@ -207,6 +208,40 @@ export function createCanvasNodesSlice(
             placed.nodes = droppedIntoGroups(placed, members, id);
             set((s) => ({ nodes: droppedIntoGroups(placed, [id]), order: [...s.order, id], selection: [id], ...remember(s) }));
             return id;
+        },
+        placeNodes(places) {
+            set((s) => {
+                const ids = Object.keys(places).filter((id) => s.nodes[id] !== undefined);
+
+                if (ids.length === 0) {
+                    return {};
+                }
+
+                const nodes = { ...s.nodes };
+                const texts = { ...s.texts };
+                const lines = { ...s.lines };
+
+                for (const id of ids) {
+                    const dx = places[id]!.x - s.nodes[id]!.x;
+                    const dy = places[id]!.y - s.nodes[id]!.y;
+
+                    for (const moved of [id, ...carriedByGroups(s.nodes, s.texts, [id], s.lines)]) {
+                        const node = s.nodes[moved];
+                        const text = s.texts[moved];
+                        const line = s.lines[moved];
+
+                        if (node !== undefined) {
+                            nodes[moved] = { ...node, x: node.x + dx, y: node.y + dy };
+                        } else if (text !== undefined) {
+                            texts[moved] = { ...text, x: text.x + dx, y: text.y + dy };
+                        } else if (line !== undefined) {
+                            lines[moved] = { ...line, x: line.x + dx, y: line.y + dy, endX: line.endX + dx, endY: line.endY + dy };
+                        }
+                    }
+                }
+
+                return { nodes: droppedIntoGroups({ nodes, texts, lines }, ids), texts, lines, ...remember(s) };
+            });
         },
         arrangeGroup(id) {
             const state = get();

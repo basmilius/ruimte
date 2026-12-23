@@ -1,0 +1,21 @@
+{
+    "id": "dev.timeledger",
+    "name": "Timeledger",
+    "version": "0.1.0",
+    "api": "1.0",
+    "publisher": "Timeledger",
+    "category": "Productivity",
+    "description": "Keeps the hours your agents work on each project, per branch and per day, also with no window open.",
+    "color": "#0f766e",
+    "permissions": {
+        "agents.status": "Sees which agents work and hears when one starts and stops, which is what it counts",
+        "clock": "Counts every half minute, and sends the weekly summary on time",
+        "git.read": "Puts the hours under the branch you are on",
+        "worktrees.read": "Puts the hours of an agent in a worktree under the branch of that worktree",
+        "projects.read": "Shows the names of your projects beside their hours",
+        "notifications.send": "Sends the weekly summary, once you turn it on",
+        "artifacts.write": "Puts a week in Output when you ask for it",
+        "tools.provide": "Lets your agents read the hours of the project they work in"
+    },
+    "autostart": true
+}

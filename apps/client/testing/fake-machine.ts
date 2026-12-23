@@ -147,7 +147,7 @@ export class FakeMachine implements PooledTransport {
     /* Checked against the event's schema, as a client checks what a machine sends, so a test cannot hand a view a shape no machine sends. */
     emit<E extends EventType>(event: E, payload: EventMap[E]): void {
         EVENT_SCHEMAS[event].parse(payload);
-        for (const handler of this.handlers.get(event) ?? []) {
+        for (const handler of [...(this.handlers.get(event) ?? [])]) {
             (handler as (payload: EventMap[E]) => void)(payload);
         }
     }

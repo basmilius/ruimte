@@ -276,6 +276,7 @@ async function scenePng(request: KindExportRequest, scene: Scene): Promise<Uint8
             fit
         },
         within: request.within,
+        judge: request.judge,
         link: request.link,
         theme: request.theme,
         page: request.page,

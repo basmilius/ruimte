@@ -25,7 +25,7 @@ A node needs no permission. The person adds it, and its data is the node's own:
     "id": "acme.counter",
     "name": "Counter",
     "version": "1.0.0",
-    "api": 1,
+    "api": "1.0",
     "publisher": "Acme",
     "description": "A number on the canvas you can count up.",
     "color": "#7c3aed"
@@ -72,7 +72,7 @@ export default function Counter() {
             <strong style={{ fontSize: 36 }}>{data.count}</strong>
             <Button
                 variant="secondary"
-                onClick={() => setData({ count: data.count + 1 })}
+                onClick={() => setData((last) => ({ count: last.count + 1 }))}
             >
                 +1
             </Button>
@@ -80,6 +80,8 @@ export default function Counter() {
     );
 }
 ```
+
+The setter takes a function, so two quick clicks count twice, also when another window changed the count in between.
 
 The data goes into the project file with the node. It survives a reload, shows on every computer that opens the project, and goes to git with the project if the view is shared. Keep it to what JSON can hold.
 
@@ -94,11 +96,17 @@ The command palette offers "Add Counter" as well. To offer it elsewhere, give `a
 Your code can add one as well, with `canvas.write`. It answers the new node, or `no-canvas` when no canvas is in front:
 
 ```ts
-const counter = canvas.createNode('counter', {
+const counter = await canvas.createNode('counter', {
     data: {
         count: 10
     }
 });
+
+if (!counter.ok) {
+    host.notify(counter.error.message, {
+        tone: 'error'
+    });
+}
 ```
 
 ## Let agents read it

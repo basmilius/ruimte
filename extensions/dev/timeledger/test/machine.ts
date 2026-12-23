@@ -1,0 +1,66 @@
+import { setSystemTime } from 'bun:test';
+import type { AgentActivity, AgentStatus, ProjectAgent } from '@ruimte/extension/server';
+import { createTestServer, type TestServer, type TestServerOptions } from '@ruimte/extension/testing';
+import type server from '../server';
+
+export type Machine = TestServer<typeof server>;
+
+export const MINUTE = 60_000;
+export const HOUR = 60 * MINUTE;
+
+/** Monday, December 21, 2026. */
+export const MONDAY = new Date(2026, 11, 21, 9);
+
+export const SHOP = { id: 'shop', name: 'Shop', folder: '/work/shop' };
+export const BLOG = { id: 'blog', name: 'Blog', folder: '/work/blog' };
+
+export function statusOn(branch: string) {
+    return { repository: true, root: '.', branch, upstream: null, ahead: 0, behind: 0, files: [], truncated: false };
+}
+
+export function agentThat(id: string, activity: AgentActivity): ProjectAgent {
+    return { id, title: id, kind: 'chat', provider: 'claude', status: activity === 'turn' ? 'running' : 'idle', activity };
+}
+
+/** A machine at `at`, with Shop open on `main` and no agent at work. */
+export async function startMachine({ answers, ...options }: TestServerOptions = {}, at = MONDAY): Promise<Machine> {
+    setSystemTime(at);
+
+    const machine = await createTestServer<typeof server>({
+        project: SHOP,
+        ...options,
+        answers: {
+            'git.status': () => statusOn('main'),
+            'worktrees.list': () => ({ worktrees: [], truncated: false }),
+            'agents.list': () => [],
+            ...answers
+        }
+    });
+
+    await turn();
+
+    return machine;
+}
+
+/** Lets the calls an event started answer. */
+export async function turn(): Promise<void> {
+    for (let i = 0; i < 20; i++) {
+        await new Promise((resolve) => setImmediate(resolve));
+    }
+}
+
+export async function report(machine: Machine, node: string, status: AgentStatus, project = SHOP.id): Promise<void> {
+    machine.fire('agent.status', { project: { id: project }, node: { id: node }, status, activity: status === 'running' ? 'turn' : null });
+    await turn();
+}
+
+/** Each row of the week as `day project branch h:mm`. */
+export async function rowsOf(machine: Machine, day: string | null = null): Promise<string[]> {
+    const week = await machine.call('week', day);
+
+    if (!week.ok) {
+        throw new Error(week.error.message);
+    }
+
+    return week.value.rows.map((row) => `${row.day} ${row.projectName} ${row.branch ?? '-'} ${row.minutes}`);
+}

@@ -72,9 +72,9 @@ export interface AgentForkInput {
     branch?: string;
 }
 
-/* Forks a chat an agent opened into a child of that agent; absent on a host that forks none. */
+/* Forks a chat an agent opened into a child of that agent, or without an opener into a sibling as a person's fork is; absent on a host that forks none. */
 export interface AgentForkHost {
-    fork(input: AgentForkInput, opener: ForkOpener): Promise<ChatForkResult & { title: string }>;
+    fork(input: AgentForkInput, opener?: ForkOpener): Promise<ChatForkResult & { title: string }>;
 }
 
 /* Where a Codex fork goes on after (the turn Codex named, the n-th turn when it named none, or all of it). */
@@ -504,7 +504,7 @@ export async function forkChat(deps: ChatForkDeps, payload: ChatForkPayload, ope
     );
 }
 
-export async function forkForAgent(deps: ChatForkDeps, input: AgentForkInput, opener: ForkOpener): Promise<ChatForkResult & { title: string }> {
+export async function forkForAgent(deps: ChatForkDeps, input: AgentForkInput, opener?: ForkOpener): Promise<ChatForkResult & { title: string }> {
     const source = await deps.source(input.chatId);
     if (source === null) {
         throw new ChatError('not-a-chat', `${input.chatId} runs no chat on this machine, so there is no conversation to fork`);

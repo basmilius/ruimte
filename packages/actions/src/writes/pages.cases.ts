@@ -26,7 +26,7 @@ export const cases: WriteCases = {
         restricted: operatedView
     },
     'browser.stop': {
-        actors: ['person', 'voice', 'agent'],
+        actors: ['person', 'voice', 'agent', 'extension'],
         input: { nodeId: 'browser-1' },
         refused: { 'no node': {} },
         restricted: operatedView

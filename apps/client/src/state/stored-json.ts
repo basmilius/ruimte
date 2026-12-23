@@ -11,6 +11,15 @@ export function browserStorage(): KeyValueStorage | null {
     }
 }
 
+/* The name of everything the browser keeps for this origin, or none where it keeps nothing. */
+export function storedKeys(): string[] {
+    try {
+        return typeof localStorage === 'undefined' ? [] : Array.from({ length: localStorage.length }, (_, index) => localStorage.key(index) ?? '');
+    } catch {
+        return [];
+    }
+}
+
 export interface StoredValue<Value, Stored = Value> {
     /* Null when nothing is stored, the storage refuses, or what is stored does not fit. */
     read(storage?: Pick<Storage, 'getItem'> | null): Value | null;

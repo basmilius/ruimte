@@ -86,6 +86,7 @@ export const SECTIONS: readonly NavigationSection[] = [
                 pages: [
                     { title: 'Overview', href: '/docs/extensions' },
                     { title: 'Getting started', href: '/docs/extensions/getting-started' },
+                    { title: 'From idea to pack', href: '/docs/extensions/how-to/whole' },
                     { title: 'The manifest', href: '/docs/extensions/manifest' }
                 ]
             },
@@ -118,8 +119,10 @@ export const SECTIONS: readonly NavigationSection[] = [
             {
                 title: 'Work with Ruimte',
                 pages: [
-                    { title: 'The project and the machine', href: '/docs/extensions/machine' },
+                    { title: 'The project', href: '/docs/extensions/project' },
+                    { title: 'What runs on the machine', href: '/docs/extensions/machine' },
                     { title: 'Chats and agents', href: '/docs/extensions/chats-and-agents' },
+                    { title: 'Dialogs, saving and rendering', href: '/docs/extensions/host' },
                     { title: 'The server part', href: '/docs/extensions/server' }
                 ]
             },
@@ -130,6 +133,7 @@ export const SECTIONS: readonly NavigationSection[] = [
             {
                 title: 'Reference',
                 pages: [
+                    { title: 'The project API', href: '/docs/extensions/reference/project' },
                     { title: '@ruimte/extension/client', href: '/docs/extensions/reference/client' },
                     { title: '@ruimte/extension/server', href: '/docs/extensions/reference/server' },
                     { title: '@ruimte/extension/ui', href: '/docs/extensions/reference/ui' },

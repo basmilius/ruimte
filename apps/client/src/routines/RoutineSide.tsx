@@ -10,6 +10,8 @@ import { useRoutineWhat } from '@/routines/routine-what';
 import { scheduleWords, weekdayClock } from '@/routines/words';
 import { endpointKey } from '@/state/keys';
 import { showRoutine } from '@/state/routines-stage';
+import { HeldProgram } from '@/surface/HeldCommand';
+import { HeldText } from '@/surface/HeldText';
 
 /*
  * The right column of the week, only while something waits on this machine, in any project: routines for
@@ -103,7 +105,17 @@ function ApprovalCard({ endpointId, entry, grouped }: { endpointId: string; entr
             </span>
             <span className="text-xs text-text-faint">{scheduleWords(entry.routine.schedule)}</span>
             <span className="text-xs text-text-muted">{origin}</span>
-            <span className={`truncate text-xs text-text-muted ${entry.routine.kind === 'command' ? 'font-mono' : ''}`}>{what}</span>
+            {entry.routine.kind !== 'command' && <span className="text-xs break-words text-text-muted">{what}</span>}
+            {entry.routine.kind === 'agent' && (
+                <p className="text-xs break-words whitespace-pre-wrap text-text">
+                    <HeldText text={entry.routine.prompt} />
+                </p>
+            )}
+            {entry.routine.kind === 'command' && (
+                <div className="text-xs">
+                    <HeldProgram command={entry.routine.command} cwd={entry.routine.cwd ?? '.'} />
+                </div>
+            )}
             {failure !== null && <FormError className="break-words">{failure}</FormError>}
             <span className="mt-1 flex items-center justify-end gap-1.5">
                 <Button size="sm" disabled={busy} onClick={decline}>

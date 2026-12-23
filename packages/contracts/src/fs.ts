@@ -115,8 +115,6 @@ export const FsGrepResultSchema = z.object({
 });
 export type FsGrepResult = z.infer<typeof FsGrepResultSchema>;
 
-// A directory longer than this is one nobody scrolls; the rest is a "more" row in the tree.
-export const FS_LIST_MAX_ENTRIES = 2000;
 // Past three levels a prefill costs more than the expand it saves.
 const FS_LIST_MAX_DEPTH = 3;
 
@@ -158,7 +156,9 @@ export const FsListResultSchema = z.object({
 export type FsListResult = z.infer<typeof FsListResultSchema>;
 
 export const FsWatchPayloadSchema = z.object({
-    path: z.string().min(1)
+    path: z.string().min(1),
+    // As for `fs.list`.
+    within: z.string().min(1).optional()
 });
 
 // The directories that changed under a watched root, coalesced over a settle window.
@@ -239,7 +239,9 @@ export const FsWritePayloadSchema = z.object({
 
 export const FsWriteResultSchema = z.object({
     size: z.number(),
-    mtime: z.number()
+    mtime: z.number(),
+    // The version of the file an upload of bytes published, as `fs.readBytes` names it; absent for a text save.
+    version: z.string().min(1).optional()
 });
 export type FsWriteResult = z.infer<typeof FsWriteResultSchema>;
 
@@ -288,13 +290,15 @@ export type FsReadBytesPayload = z.infer<typeof FsReadBytesPayloadSchema>;
  * Starts bytes on their way to a file under the boundary of `fs.readBytes`, sent with `fs.writePiece` and published by
  * `fs.writeCommit` from a file beside the target, never decoded as text. Without `replace` only a new file is made and a
  * name that is there is `exists`; with it a regular file there is swapped whole, and one that changed after this start
- * is `conflict`. Missing folders are made. An upload ends with its client and after a while without a piece.
+ * is `conflict`. `expectedVersion` replaces only the file a read named that version of. Missing folders are made. An upload ends with its client and after a while without a piece.
  */
 export const FsWriteBytesStartPayloadSchema = z.object({
     path: z.string().min(1),
     within: z.string().min(1),
     size: z.number().int().nonnegative().max(FS_WRITE_MAX_BYTES),
-    replace: z.boolean().optional()
+    replace: z.boolean().optional(),
+    // A machine from before `extension.fileWrite` drops it unread, so a client asks for that request first.
+    expectedVersion: z.string().min(1).optional()
 });
 export type FsWriteBytesStartPayload = z.infer<typeof FsWriteBytesStartPayloadSchema>;
 

@@ -9,6 +9,7 @@ import {
     isUnknownView,
     sessionNodesOfView,
     viewImageOf,
+    withDuplicatedView,
     withMovedView,
     withRenamedView,
     withView,
@@ -181,6 +182,37 @@ export const viewActions: ActionHandlers<ServerActionContext> = {
                 }
             };
         });
+    },
+    'view.duplicate': async ({ viewId }, { actor, context }) => {
+        const { host, place } = context;
+        const copied = await host.projects.mutate(place.projectId, (content) => {
+            const source = viewNamed(content, viewId, 'view duplicate');
+            const duplicated = withDuplicatedView(content.views, viewId, (prefix) => newId(prefix, content));
+            if (duplicated === null) {
+                throw new ToolRefusal('not-duplicable', `${viewId} is a ${source.kind} view; only a canvas, a drawing or a diagram can be duplicated`);
+            }
+            if (duplicated.views.length > MAX_PROJECT_VIEWS) {
+                throw new ToolRefusal('too-many-views', `This project has ${content.views.length} views and a project holds at most ${MAX_PROJECT_VIEWS}`);
+            }
+            const views = duplicated.views.map((view) => (view.id === duplicated.id ? { ...view, createdBy: actor.id } : view));
+            const copy = views.find((view) => view.id === duplicated.id)!;
+            return { content: { ...content, views }, result: { sourceViewId: viewId, viewId: copy.id, view: copy.name ?? copy.id, kind: kindOf(copy) } };
+        });
+
+        // The document names the copy first: a file no view owns is swept with the next write.
+        const files = copied.kind === 'drawing' ? host.drawings : copied.kind === 'diagram' ? host.diagrams : undefined;
+        try {
+            await files?.copy?.(place.projectId, viewId, copied.viewId);
+        } catch (e) {
+            // An empty view under the name of the copy says something that is not so.
+            await host.projects.mutate(place.projectId, (content) => ({
+                content: { ...content, views: content.views.filter((view) => view.id !== copied.viewId) },
+                result: undefined
+            }));
+            throw e;
+        }
+
+        return { output: copied };
     },
     'view.setIcon': async ({ viewId, icon: name }, { context }) => {
         const icon = name === null ? null : iconChoice(name);

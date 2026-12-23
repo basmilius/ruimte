@@ -1,7 +1,7 @@
 import type { ActionRegistry } from '@ruimte/actions';
 import { extensionActionCall, type ServerActionContext } from '../actions/context.ts';
 import type { AgentHost } from '../agent-calls/host.ts';
-import type { ExtensionHostOptions } from './extension-host.ts';
+import type { ExtensionChatsPort } from './calls/call.ts';
 import { outputOf } from './machine-actions.ts';
 import { ExtensionRefusal } from './refusal.ts';
 
@@ -20,13 +20,7 @@ interface ExtensionChatDeps {
  * waits makes nothing. With a `folder` it starts in the project the machine knows there, as a view of that project,
  * since an extension is trusted code that a person chose to run.
  */
-export function extensionChatStarter({
-    host,
-    actions,
-    folderOf,
-    projectOfFolder,
-    markDrawn
-}: ExtensionChatDeps): NonNullable<ExtensionHostOptions['startChat']> {
+export function extensionChatStarter({ host, actions, folderOf, projectOfFolder, markDrawn }: ExtensionChatDeps): ExtensionChatsPort['start'] {
     return async (id, start, check) => {
         const elsewhere = start.folder === undefined ? null : projectOfFolder(start.folder);
 

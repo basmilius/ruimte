@@ -24,8 +24,8 @@ async function showInFileManager(reveal: (path: string) => Promise<boolean>, pat
     }
 }
 
-/* One toast from the start of a `host.busy` to its outcome. */
-export function openBusyToast(title: string): OpenBusyToast {
+/* One toast from the start of a `host.busy` to its outcome, which `say` puts in the person's language. */
+export function openBusyToast(title: string, say: (text: PublicClient.Text) => string): OpenBusyToast {
     const id = useToasts.getState().show({ kind: 'progress', title });
     let settled = false;
 
@@ -39,8 +39,8 @@ export function openBusyToast(title: string): OpenBusyToast {
 
     return {
         handle: {
-            done: (text) => settle({ kind: 'success', title: text }),
-            fail: (text) => settle({ kind: 'error', title: text })
+            done: (text) => settle({ kind: 'success', title: say(text) }),
+            fail: (text) => settle({ kind: 'error', title: say(text) })
         },
         saved: (path) => {
             const shell = desktop();

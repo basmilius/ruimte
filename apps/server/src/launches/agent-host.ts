@@ -1,4 +1,4 @@
-import type { LaunchConfig, LaunchConfigEntry, LaunchConfigKind, LaunchStartResult, LaunchStatus } from '@ruimte/contracts';
+import type { LaunchConfig, LaunchConfigEntry, LaunchConfigKind, LaunchSourceFailure, LaunchStartResult, LaunchStatus } from '@ruimte/contracts';
 import type { LaunchApprovalRequests, UnheardOutcome } from './approval-requests.ts';
 import type { LaunchRunner } from './runner.ts';
 import type { AgentSave, AgentSaveOptions, LaunchStore } from './store.ts';
@@ -15,6 +15,8 @@ export interface LaunchReading {
     members: string[];
     /* Null for one that has not run since the daemon started, and for a group. */
     status: LaunchStatus | null;
+    /* What a person calls the source of an extension that lists it; null for a launch of the project's own files. */
+    source: string | null;
 }
 
 /* What an agent's save came to, as the store says it (`AgentSave`), without the rev the tools never show. */
@@ -35,6 +37,8 @@ export interface AgentLaunchStart extends LaunchStartResult {
  */
 export interface LaunchHost {
     list(projectId: string): Promise<LaunchReading[]>;
+    /* The launch sources of extensions that failed, so an agent does not read a missing launch as one that does not exist. */
+    failures(projectId: string): Promise<LaunchSourceFailure[]>;
     /* The screen and scrollback of the launch's terminal; null when it has not run since the daemon started. */
     text(projectId: string, launchId: string): Promise<string | null>;
     /* `chatId` is the AI chat of this machine that asks, under which a card for a held start stands; null raises the project's card. */
@@ -80,9 +84,10 @@ export function agentLaunches(
                     .map((status) => [status.launchId, status])
             );
             const approved = new Set(resolved.filter((entry) => entry.approved).map((entry) => entry.launch.id));
-            return resolved.map(({ launch, url, port }) => {
+            return resolved.map(({ launch, url, port, sourced }) => {
                 const members = launch.kind === 'group' ? (launch.launches ?? []) : [];
                 return {
+                    source: sourced?.source.title ?? null,
                     launchId: launch.id,
                     name: launch.name,
                     kind: launch.kind,
@@ -94,6 +99,7 @@ export function agentLaunches(
                 };
             });
         },
+        failures: async (projectId) => (await store.read(projectId)).sourceFailures ?? [],
         text: async (projectId, launchId) => {
             const sessionId = runner.sessionOf(projectId, launchId);
             return sessionId === null ? null : screenOf(sessionId);

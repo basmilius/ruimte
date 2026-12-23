@@ -1,4 +1,4 @@
-import { machineMode } from '@/desktop/bridge';
+import { desktop, machineMode } from '@/desktop/bridge';
 import { LOCAL_ENDPOINT_ID, useEndpoints, type Endpoint } from '@/state/endpoints';
 
 /*
@@ -8,6 +8,15 @@ import { LOCAL_ENDPOINT_ID, useEndpoints, type Endpoint } from '@/state/endpoint
  */
 export function hasLocalMachine(): boolean {
     return machineMode() === 'local';
+}
+
+/*
+ * Whether this app may run its quiet machine: the desktop app in machine mode `none`, beside itself, for extensions
+ * alone. It is a notion of its own, never "this machine": it is no endpoint, opens no project and is in no list, so
+ * everything above stays as it is without a machine (`transport/host-transport.ts`).
+ */
+export function hasQuietHost(): boolean {
+    return machineMode() === 'none' && desktop()?.host !== undefined;
 }
 
 export function hasOpenedMachine(): boolean {

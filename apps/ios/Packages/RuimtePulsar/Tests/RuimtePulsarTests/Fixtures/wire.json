@@ -260,15 +260,37 @@
     "extension.chatDocument",
     "extension.chatRead",
     "extension.clientFiles",
+    "extension.commandExpand",
+    "extension.composerItems",
     "extension.contextRead",
     "extension.databaseQuery",
+    "extension.fileCheck",
+    "extension.fileFind",
+    "extension.fileRead",
+    "extension.fileView",
+    "extension.fileWrite",
     "extension.install",
     "extension.list",
     "extension.log",
+    "extension.machineFolder",
+    "extension.machineJoined",
+    "extension.machineList",
+    "extension.machineRegistration",
+    "extension.machineStart",
+    "extension.machineStop",
+    "extension.notificationChannelSet",
+    "extension.notificationChannels",
+    "extension.projectCall",
+    "extension.referenceRead",
     "extension.remove",
     "extension.setEnabled",
     "extension.storageGet",
+    "extension.storageKeys",
     "extension.storageSet",
+    "extension.terminalOpen",
+    "extension.terminalProfiles",
+    "extension.unwatch",
+    "extension.watch",
     "fs.browse",
     "fs.create",
     "fs.delete",
@@ -347,6 +369,7 @@
     "language.log",
     "language.messageAnswer",
     "language.prefer",
+    "language.reportedProblems",
     "language.request",
     "language.restart",
     "language.rollback",
@@ -365,9 +388,11 @@
     "launch.start",
     "launch.stop",
     "launches.afterSettle",
+    "launches.approveSource",
     "launches.detect",
     "launches.read",
     "launches.save",
+    "launches.sourceWaiting",
     "nanogpt.configure",
     "nanogpt.status",
     "peer.artifactGet",
@@ -550,7 +575,10 @@
     "endpoint.updateInstall",
     "extension.agentChunk",
     "extension.changed",
+    "extension.machineChanged",
     "extension.message",
+    "extension.notification",
+    "extension.projectEvent",
     "extension.storageChanged",
     "fs.changed",
     "git.changed",
@@ -3047,6 +3075,118 @@
     }
   ],
   "tolerated": [
+    {
+      "schema": "request.launches.read.result",
+      "input": {
+        "rev": 1,
+        "launches": [],
+        "approved": [],
+        "sourced": [
+          {
+            "id": "dev.harbor:compose:web",
+            "name": "web",
+            "kind": "future-kind",
+            "command": "bun dev",
+            "source": {
+              "extension": "dev.harbor",
+              "id": "compose",
+              "title": "Harbor"
+            }
+          }
+        ]
+      },
+      "output": {
+        "rev": 1,
+        "launches": [],
+        "approved": [],
+        "sourced": [
+          {
+            "id": "dev.harbor:compose:web",
+            "name": "web",
+            "kind": "future-kind",
+            "command": "bun dev",
+            "source": {
+              "extension": "dev.harbor",
+              "id": "compose",
+              "title": "Harbor"
+            }
+          }
+        ]
+      },
+      "degraded": [
+        {
+          "kind": "unknown-word",
+          "path": [
+            "sourced",
+            0,
+            "kind"
+          ],
+          "name": "SourcedLaunchKind",
+          "word": "future-kind"
+        }
+      ]
+    },
+    {
+      "schema": "request.extension.machineList.result",
+      "input": {
+        "candidates": [
+          {
+            "source": {
+              "extension": "dev.harbor",
+              "id": "machine",
+              "title": "Harbor"
+            },
+            "id": "workbench",
+            "title": "workbench",
+            "place": "harbor/workbench:1",
+            "running": false,
+            "state": "future-state",
+            "lines": [],
+            "join": "future-join"
+          }
+        ]
+      },
+      "output": {
+        "candidates": [
+          {
+            "source": {
+              "extension": "dev.harbor",
+              "id": "machine",
+              "title": "Harbor"
+            },
+            "id": "workbench",
+            "title": "workbench",
+            "place": "harbor/workbench:1",
+            "running": false,
+            "state": "future-state",
+            "lines": [],
+            "join": "future-join"
+          }
+        ]
+      },
+      "degraded": [
+        {
+          "kind": "unknown-word",
+          "path": [
+            "candidates",
+            0,
+            "state"
+          ],
+          "name": "MachineStartState",
+          "word": "future-state"
+        },
+        {
+          "kind": "unknown-word",
+          "path": [
+            "candidates",
+            0,
+            "join"
+          ],
+          "name": "MachineStartJoin",
+          "word": "future-join"
+        }
+      ]
+    },
     {
       "schema": "request.chat.attach.result",
       "input": {

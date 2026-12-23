@@ -4,6 +4,7 @@ import type { AgentKind, GitActionKind, GitActionPhase } from '@ruimte/contracts
 import type { Area } from '../area.ts';
 import type { MachineHome } from '../disk/machine-home.ts';
 import { type Dispatcher, type UsageCount } from '../dispatcher.ts';
+import { refuseOutside } from '../fs/within.ts';
 import { GitActions } from '../git/actions.ts';
 import { authorPictures } from '../git/author-pictures.ts';
 import { blameFile } from '../git/blame.ts';
@@ -163,6 +164,7 @@ function registerRequests(dispatcher: Dispatcher, deps: GitDeps): void {
 
     dispatcher.register('git.status', async (payload) => {
         await refuse(payload.cwd);
+        await refuseOutside(payload.cwd, payload.within);
         return await statuses.status(payload.cwd);
     });
 
@@ -183,6 +185,7 @@ function registerRequests(dispatcher: Dispatcher, deps: GitDeps): void {
 
     dispatcher.register('git.diff', async (payload) => {
         await refuseFiles(payload.cwd, payload.path === undefined ? [] : [payload.path]);
+        await refuseOutside(payload.cwd, payload.within);
 
         if (payload.scope === 'commit' && payload.path === undefined) {
             return await diffCommit(payload.cwd, payload.commit ?? 'HEAD', leftOut);
@@ -284,6 +287,7 @@ function registerRequests(dispatcher: Dispatcher, deps: GitDeps): void {
 
     dispatcher.register('git.log', async (payload) => {
         await refuse(payload.cwd);
+        await refuseOutside(payload.cwd, payload.within);
         return await readLog(payload.cwd, payload.limit, payload.cursor);
     });
 

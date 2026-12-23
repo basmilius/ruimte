@@ -1,0 +1,21 @@
+{
+    "id": "dev.slipway",
+    "name": "Slipway",
+    "version": "0.1.0",
+    "api": "1.0",
+    "publisher": "Ruimte",
+    "category": "Releases",
+    "description": "Drafts release notes from your commits, then writes the changelog, commits it and makes the release branch when you say so. It never pushes.",
+    "color": "#1d4ed8",
+    "permissions": {
+        "git.read": "Reads the commits and branches since your last version",
+        "git.write": "Commits the changelog and makes the release branch when you ask",
+        "files.read": "Reads the changelog before it writes in it",
+        "files.write": "Writes the release notes into CHANGELOG.md when you ask",
+        "agents.run": "Has one of your agents polish the notes when you ask",
+        "artifacts.write": "Publishes the release notes to Output when you ask",
+        "views.write": "Makes the diagram that shows how far the release is",
+        "context.read": "Reads that diagram first, so what you moved or added stays",
+        "canvas.write": "Keeps the diagram and the checklist on your canvas up to date"
+    }
+}

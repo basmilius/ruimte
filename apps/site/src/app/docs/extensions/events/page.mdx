@@ -14,8 +14,8 @@ export const metadata = { title: 'Events' };
 import { useEvent } from '@ruimte/extension/client';
 
 export default function Activity() {
-    useEvent('chat.turnFinished', ({ chatId }) => {
-        console.info('finished', chatId);
+    useEvent('chat.turnFinished', ({ chat }) => {
+        console.info('finished', chat.id);
     });
 
     return null;
@@ -37,11 +37,11 @@ const stop = onEvent('node.added', ({ node }) => {
 An event often ends in something the person sees. Here a finished chat shows a toast, whose Show button brings the chat into view:
 
 ```ts
-onEvent('chat.turnFinished', ({ chatId }) => {
+onEvent('chat.turnFinished', ({ chat }) => {
     host.notify('A chat finished its turn', {
         action: {
             title: 'Show',
-            run: () => canvas.reveal({ id: chatId })
+            run: () => canvas.reveal(chat)
         }
     });
 });
@@ -53,19 +53,88 @@ onEvent('chat.turnFinished', ({ chatId }) => {
 
 ## The events
 
+Both parts of an extension hear these. The client hears the project in front. The [server part](/docs/extensions/server#events) hears every project of the machine, also with no window open, and each event there names its `project`.
+
+| Event | Tells | When | Permission |
+| --- | --- | --- | --- |
+| `node.added` | `node` | A node appears on a canvas | `context.read` in the server part |
+| `node.changed` | `node` | Anything you read of a node changes: its canvas, place, size, title, color, group, lines, or whether a group hides it. Not its data or the text of a note | `context.read` in the server part |
+| `node.removed` | `node` | A node leaves the project. One that moves to another canvas is `node.changed` | `context.read` in the server part |
+| `view.added` | `view` | A view appears in the sidebar | `context.read` in the server part |
+| `view.changed` | `view` | A view gets another name or icon | `context.read` in the server part |
+| `view.removed` | `view` | A view is gone | `context.read` in the server part |
+| `agent.status` | `node`, `status`, `activity` | The agent in a chat or terminal changes what it is doing. One that goes says `stopped` last | `agents.status` |
+| `terminal.exited` | `terminal`, `exitCode`, null when it was cut short | A terminal your extension opened ends | `terminals.control` |
+| `chat.turnFinished` | `chat`, `turn`, `end` | A turn of an AI chat ends: `done`, `stopped` when someone cut it short, or `failed` on an error or a limit | `chats.read` |
+| `chat.event` | `chat`, `seq`, `change`, `item` | Something new in a chat's thread. `change` is `item`, `text`, `info` or `reset` | `chats.read` |
+| `launch.status` | `launch`, `state`, `exitCode` | A launch starts, comes up, is being stopped or ends | `launches.read` |
+| `routine.finished` | `routine`, `runId`, `state` | A run of a routine ends, `done` or `failed` | `routines.read` |
+| `artifact.published` | `artifact`, `version` | A new version lands in Output | `artifacts.read` |
+| `git.changed` | `paths`, or null when Ruimte could not name them all | The working tree or the state of git changes, while the project is open | `git.read` |
+| `project.opened` | `project`, with its `id`, `name` and `folder` | The window goes to a project, or in the server part its first client opens it | `projects.read` in the server part |
+| `project.closed` | `project` | The window leaves a project, or in the server part its last client closes it | `projects.read` in the server part |
+
+A project that is open already when you start to follow `project.opened` comes first, a moment later, on both sides. So one listener covers the project of now and every one after it. Each listener gets this of its own, also one you add later. A connection that drops closes no project, and neither side hears `project.closed` for it.
+
+`agent.status` tells what changes. Read `agents.list()` for how things stand when you start, see [Following agents](/docs/extensions/chats-and-agents#following-agents).
+
+Two more are the window's own:
+
 | Event | Tells | When |
 | --- | --- | --- |
-| `node.added` | `node` | A node appears on the canvas |
-| `node.removed` | `id` | A node leaves the canvas |
-| `node.changed` | `node` | Anything of a node changes: its place, size, title or data |
-| `selection.changed` | `nodes` | The selection changes |
-| `view.changed` | `viewId` | Another view comes in front |
-| `project.opened` | `projectId` | The window opens a project |
-| `agent.status` | `nodeId`, `status` | An agent's status changes |
-| `chat.turnFinished` | `chatId` | An AI chat finishes a turn |
+| `selection.changed` | `nodes` | The selection on the canvas in front changes, or another view with another selection comes in front |
+| `view.opened` | `view`, null while no view is in front | Another view comes in front |
 
-These happen in the window. To follow the machine while no window is open, use `onEvent` in the [server part](/docs/extensions/server#events).
+You hear of a new node or view before you hear that it is selected or in front: `node.added` comes before `selection.changed`, and `view.added` before `view.opened`.
+
+Each names what it is about by a ref, `{ id }`, which every call that takes a node, chat or view takes as it is. Without the permission of an event you hear nothing of it, and the terminal of `ruimte extension dev` says why. In the client the events of nodes and views tell what is on screen and need none, but a node carries its `agent` only with `agents.status`.
 
 ## Between your parts
 
-The server part tells every window with `emit(name, payload)`, and a component hears it with `useServerEvent(name, listener)`.
+The server part tells every window with `emit(name, payload)`. A component hears it with `useServerEvent(name, listener)`, and code outside a component with `onServerEvent(name, listener)`, which answers how to stop:
+
+```ts
+import { onServerEvent } from '@ruimte/extension/client';
+
+const stop = onServerEvent<{ open: number }>('issues.changed', ({ open }) => panel.setBadge(String(open)));
+```
+
+Both hear the server part the calls of `useServer` and `getServer` reach: the one of the machine in front, and follow the window when it moves to another machine. In the app without a machine of its own, that is the quiet machine Ruimte runs for your server part, so an event comes from the server part a call just changed.
+
+Name the events in one type in the server part and import it in the client, so both sides check the name and the payload. `serverEvents<Events>()` gives the client `useEvent` in a component and `on` outside one, both typed, and the server part `emit`, typed the same way. `reloadOn` of `useServer` asks the server part again for every answer `.use()` kept once one of those events comes:
+
+```tsx
+import { serverEvents, useServer } from '@ruimte/extension/client';
+import type { Api, Events } from '../server';
+
+const events = serverEvents<Events>();
+
+export default function Tickets() {
+    const server = useServer<Api, Events>({ reloadOn: ['tickets.changed'] });
+    const tickets = server.tickets.use();
+
+    events.useEvent('tickets.changed', (payload) => {
+        if (payload !== undefined) {
+            console.info(`${payload.open} open`);
+        }
+    });
+
+    return <span>{tickets.ok ? tickets.value.length : tickets.error.message}</span>;
+}
+```
+
+Outside a component, `events.on('tickets.changed', listener)` hears the same, and answers how to stop.
+
+That goes for what every surface of your extension kept, not only this one's. Each asks again as it draws, and [shows its last answer until then](/docs/extensions/server#an-answer-that-stays).
+
+## When your extension stops
+
+`onDispose` runs once Ruimte lets go of your extension. In the client that is when a person turns it off or removes it, or `ruimte extension dev` loads a new build; closing or reloading a window does not. Ruimte does not wait for a promise it answers. The server part has its own `onDispose`, see [When Ruimte stops it](/docs/extensions/server#when-ruimte-stops-it).
+
+```ts
+const timer = setInterval(refresh, 60_000);
+
+onDispose(() => clearInterval(timer));
+```
+
+What a `define*` call or `onEvent` added goes with the extension by itself, so `onDispose` is for what Ruimte does not know of.

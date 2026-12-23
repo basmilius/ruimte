@@ -1,5 +1,5 @@
 import { BROWSER_LOAD_TIMEOUT_MS, BROWSER_START_TIMEOUT_MS, type BrowserDriveEvent, type BrowserDriveResult, type BrowserPageState } from '@ruimte/contracts';
-import { base64Of } from '@/base64';
+import { base64Of } from '@ruimte/contracts/base64';
 import { pageSnapshots } from '@/browser/page-snapshots';
 import { browserRegistry, useBrowser, type BrowserState } from '@/clients/browser/registry';
 import { endpointKey, isOfEndpoint, splitKey } from '@/state/keys';

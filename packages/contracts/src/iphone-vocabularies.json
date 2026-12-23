@@ -2094,5 +2094,6 @@
     "request.credential.update.result #/properties/credential/properties/grant/properties/tier": ["machine", "read", "work"],
     "request.consent.list.result #/properties/requests/items/properties/defaults/properties/tier": ["machine", "read", "work"],
     "request.consent.answer.result #/properties/credential/anyOf/0/properties/kind": ["bearer", "oauth"],
-    "request.consent.answer.result #/properties/credential/anyOf/0/properties/grant/properties/tier": ["machine", "read", "work"]
+    "request.consent.answer.result #/properties/credential/anyOf/0/properties/grant/properties/tier": ["machine", "read", "work"],
+    "request.extension.fileCheck.result #/properties/kind": ["directory", "file", "missing"]
 }

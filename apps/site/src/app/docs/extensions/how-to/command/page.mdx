@@ -24,7 +24,7 @@ Writing the note reads the canvas, asks an agent and writes on the canvas:
     "id": "acme.standup",
     "name": "Standup",
     "version": "1.2.0",
-    "api": 1,
+    "api": "1.0",
     "publisher": "Acme",
     "description": "Collects what every agent did since yesterday.",
     "color": "#0891b2",
@@ -38,7 +38,7 @@ Writing the note reads the canvas, asks an agent and writes on the canvas:
 
 ## A plain command
 
-`defineCommand` is a row in the palette with a title and what it runs. It gets no context:
+`defineCommand` is a row in the palette with a title and what it runs. Its `run` gets the `project`, `view`, `machine` and `theme` of the moment, which this one does not need:
 
 ```ts
 import { defineCommand, definePanel } from '@ruimte/extension/client';
@@ -112,8 +112,7 @@ defineAction({
             throw new Error(sources.error.message);
         }
 
-        const answer = await agents.run({
-            prompt: 'Write a standup: what was done, what is next, what is stuck.',
+        const answer = await agents.run('Write a standup: what was done, what is next, what is stuck.', {
             context: sources.value.map((source) => `# ${source.title}\n${source.text}`)
         });
 
@@ -121,10 +120,13 @@ defineAction({
             throw new Error(answer.error.message);
         }
 
-        canvas.createNote({
-            title: 'Standup',
-            text: answer.value.text
+        const note = await canvas.createNote(answer.value.text, {
+            title: 'Standup'
         });
+
+        if (!note.ok) {
+            throw new Error(note.error.message);
+        }
     }
 });
 ```

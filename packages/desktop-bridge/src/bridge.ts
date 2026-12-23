@@ -3,6 +3,7 @@ import type { SessionLoginCode } from '@ruimte/pulsar';
 import type { BrowserRouteBinding, BrowserRouteBlocked } from './browser.ts';
 import type { DatabaseSecretsBridge, OpenPathRequest, SavePathRequest } from './database.ts';
 import type { ExtensionsBridge } from './extensions.ts';
+import type { HostBridge } from './host.ts';
 import type { MachinePortsOpened, MachinePortsRequest, MachinePortsToPage, MachinePortsToShell } from './machine-ports.ts';
 import type { MachineModeBridge } from './machine.ts';
 import type { MenuSpec } from './menu.ts';
@@ -440,4 +441,6 @@ export interface DesktopBridge {
     pulsar?: PulsarBridge;
     /* Absent from a shell from before the mode, which always ran a machine. */
     machine?: MachineModeBridge;
+    /* Only in machine mode `none`: the quiet machine beside the app. Without it no extension's `server/` runs on this computer. */
+    host?: HostBridge;
 }

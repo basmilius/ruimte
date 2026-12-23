@@ -1,14 +1,6 @@
 import type { BytesReadHeader, BytesReadPayload, FsReadBytesPayload } from '@ruimte/contracts';
+import { bytesOfBase64 } from '@ruimte/contracts/base64';
 import type { Transport } from './transport';
-
-export function decodeBase64(data: string): Uint8Array<ArrayBuffer> {
-    const binary = atob(data);
-    const bytes = new Uint8Array(binary.length);
-    for (let i = 0; i < binary.length; i += 1) {
-        bytes[i] = binary.charCodeAt(i);
-    }
-    return bytes;
-}
 
 export interface BytesPiece extends BytesReadHeader {
     bytes: Uint8Array<ArrayBuffer>;
@@ -24,7 +16,7 @@ export async function readPiece(transport: Pick<Transport, 'request' | 'readByte
 
     const { data, ...header } = await transport.request('bytes.read', payload);
 
-    return { ...header, bytes: decodeBase64(data) };
+    return { ...header, bytes: bytesOfBase64(data) };
 }
 
 /* A piece of a file inside a folder, as `readPiece` reads one of a resource. */
@@ -35,5 +27,5 @@ export async function readFilePiece(transport: Pick<Transport, 'request' | 'read
 
     const { data, ...header } = await transport.request('fs.readBytes', payload);
 
-    return { ...header, bytes: decodeBase64(data) };
+    return { ...header, bytes: bytesOfBase64(data) };
 }

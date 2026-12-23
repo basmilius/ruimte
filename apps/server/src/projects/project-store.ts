@@ -323,6 +323,8 @@ export class ProjectStore {
     /* Which client has which project on screen. Only those hear `project.changed` and `project.showView`;
        every other client hears a change of the document as the rows of its sidebar (`announceChange`). */
     private readonly holds = new ProjectHolds();
+    /* The opens a client asked for that did not end yet, for `heldBy`. */
+    private readonly opening = new Map<string, Set<Promise<unknown>>>();
     private readonly wakes = new ProjectWakes();
     /* The clients that asked with `project.watch`, who hear a project change that no client holds. */
     private readonly listWatchers = new Set<string>();
@@ -524,6 +526,37 @@ export class ProjectStore {
 
     holdersOf(projectId: string): string[] {
         return this.holds.clientsOf(projectId);
+    }
+
+    /* An open of this client, which `heldBy` waits for until it ended. */
+    async whileOpening<Value>(clientId: string, open: () => Promise<Value>): Promise<Value> {
+        const running = open();
+        const all = this.opening.get(clientId) ?? new Set();
+
+        all.add(running);
+        this.opening.set(clientId, all);
+
+        try {
+            return await running;
+        } finally {
+            all.delete(running);
+
+            if (all.size === 0 && this.opening.get(clientId) === all) {
+                this.opening.delete(clientId);
+            }
+        }
+    }
+
+    /*
+     * Whether this client has the project open. A client on a fresh socket opens its project first and asks the rest right
+     * after, so one with an open still under way is judged once that ended.
+     */
+    async heldBy(clientId: string, projectId: string): Promise<boolean> {
+        if (!this.holds.has(clientId, projectId)) {
+            await Promise.allSettled(this.opening.get(clientId) ?? []);
+        }
+
+        return this.holds.has(clientId, projectId);
     }
 
     /* The folders of the projects this client has on screen, which is as far as a save from it may reach. */

@@ -7,6 +7,8 @@ import { ConnectedClients } from './clients/connected-clients.ts';
 import { removeRetiredFiles } from './disk/retired-files.ts';
 import { Dispatcher } from './dispatcher.ts';
 import { errorText } from './error-text.ts';
+import { terminalIdsOf } from './extensions/terminals.ts';
+import { hostRoleRefusal } from './host-role.ts';
 import { buildCatalog } from './mcp/catalog.ts';
 import { countUsages } from './stats/usage-stats.ts';
 import { noteActivity } from './telemetry/activity.ts';
@@ -88,13 +90,22 @@ export async function wireDaemon({ runtime, launcher, seams, shutdown }: WireInp
     let servedPort: number | null = null;
     provide('actions', createServerActions(AGENT_FEATURES));
     const catalog = buildCatalog(AGENT_TOOLKITS);
-    const extensions = provide('extensions', wireExtensions(home, later));
+    const extensions = provide('extensions', wireExtensions({ home, hostRole: config.hostRole }, seams, later));
 
     const machineModel = seams.machine.model();
     const machine = provide('machine', await wireMachine(config, later));
     const { identity } = machine;
     seams.redactions.secret(machine.access.localSecret);
     const stores = provide('stores', await loadAgentStores(home, seams.clock));
+    // Not the ids themselves: one an extension's terminal had may be a note by now.
+    stores.lifecycle.on('placed', (projectId) =>
+        extensions.terminals.places(projectId, terminalIdsOf({ views: [...(later.projects().store.index.viewsOf(projectId) ?? [])] }))
+    );
+    stores.lifecycle.on('closed', (nodeId) => {
+        extensions.chatChanges.forget(nodeId);
+        extensions.events.forget(nodeId);
+        extensions.exits.ended(nodeId, null);
+    });
     const computer = provide('computer', createComputer(runtime, stores.computerStore, stores.lifecycle, later));
     const stats = provide('stats', await wireUsageStats(home, identity, machine.auth, launcher));
     const providers = provide('providers', await wireProviders(config, () => computer.start(), stats.flush, seams));
@@ -109,7 +120,8 @@ export async function wireDaemon({ runtime, launcher, seams, shutdown }: WireInp
     const databases = provide('databases', await wireDatabases(home, machine.machineHome, projects.store, later));
     const remote = provide('remote', await wireRemote({ home, identity, machine, outbox: stores.outbox, later }));
     const work = provide('work', wireAgentWork({ home, identity, stores, agents, projects: projects.store, remote, providers, seams, later }));
-    const launches = provide('launches', wireLaunches({ home, stores, agents, work, projects: projects.store, later }));
+    const launches = provide('launches', wireLaunches({ home, stores, agents, work, projects: projects.store, sources: extensions.launchSources, later }));
+    launches.runner.observe((status) => extensions.events.launchStatus(status));
     const secrets = provide('secrets', wireSecrets({ home, stores, agents, launches, seams }));
     const routines = provide('routines', await wireRoutines({ home, machineId: identity.id, stores, agents, projects, launches, artifacts }));
     // Before the socket answers, so an agent whose project nobody opened since the restart still reads its links.
@@ -179,7 +191,7 @@ export async function wireDaemon({ runtime, launcher, seams, shutdown }: WireInp
     );
 
     const { sessions, chats } = agents;
-    const push = provide('push', wirePush(home, machine.auth, identity, agents, projects.store, work.snoozes, usage));
+    const push = provide('push', wirePush(home, machine.auth, identity, agents, projects.store, work.snoozes, usage, extensions.notificationChannels));
     sessions.observe((event) => push.consume(event));
     sessions.observe((event) => work.tasks.terminals.sessionEvent(event));
     chats.observe((event) => push.consume(event));
@@ -195,8 +207,24 @@ export async function wireDaemon({ runtime, launcher, seams, shutdown }: WireInp
     sessions.observe((event) => computer.observe(event));
     chats.observe((event) => computer.observe(event));
     chats.observe((event) => secrets.service.observe(event));
-    chats.observe((event) => extensions.host.forwardEvent(event.event, event.payload));
-    sessions.observe((event) => extensions.host.forwardEvent(event.event, event.payload));
+    chats.observe((event) => {
+        // Before an extension hears the event, so a read it answers with already knows the change.
+        if (event.event === 'chat.event') {
+            extensions.chatChanges.heard(event.payload);
+        }
+
+        extensions.events.chatEvent(event);
+    });
+    sessions.observe((event) => extensions.events.sessionEvent(event));
+    sessions.observeLifecycle((session, phase) => {
+        if (phase === 'created') {
+            extensions.exits.started(session.id, extensions.terminals.get(session.id));
+        }
+    });
+    sessions.observeExit((sessionId, exitCode) => extensions.exits.ended(sessionId, exitCode));
+    projects.store.index.onViews = (projectId, before, after) => extensions.events.viewsChanged(projectId, before, after);
+    artifacts.store.onPublished = (published) => extensions.events.artifactPublished(published);
+    routines.runs.onEnded = (run) => extensions.events.routineEnded(run);
     chats.observe((event) => agents.proposals.observe(event));
     chats.observe((event) => tunnels.proposals.observe(event));
     chats.observe((event) => git.mergeProposals.observe(event));
@@ -292,6 +320,9 @@ export async function wireDaemon({ runtime, launcher, seams, shutdown }: WireInp
     });
     for (const area of areas) {
         area.handlers?.(dispatcher);
+    }
+    if (config.hostRole) {
+        dispatcher.refuse(hostRoleRefusal);
     }
 
     const clients = provide(

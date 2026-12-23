@@ -3,7 +3,7 @@ import type { ActionHandlers, ActionName } from '@ruimte/actions';
 import { edgeKindCounts, edgeKindOf, isCanvasView, withItemsOnView, type EdgeKindCounts, type ProjectCanvasView } from '@ruimte/contracts';
 import { canvasLines, canvasNamed } from '../canvas/canvases.ts';
 import { isChatView } from '../canvas/chat-view.ts';
-import { nodeLines } from '../canvas/nodes.ts';
+import { canvasFull, MAX_CANVAS_NODES, nodeLines } from '../canvas/nodes.ts';
 import { agentCallOf, type ServerActionContext } from './context.ts';
 import { mayColor } from './node-actions.ts';
 
@@ -66,6 +66,10 @@ export const moveActions: ActionHandlers<ServerActionContext> = {
 
             if (move === null) {
                 throw new ToolRefusal('not-movable', `${ids.join(', ')} cannot move from ${source.id} to ${target.id}`, canvasLines(content));
+            }
+
+            if (target.nodes.length + move.nodeIds.length > MAX_CANVAS_NODES) {
+                throw canvasFull(target, move.nodeIds.length);
             }
 
             const chatView = isChatView(content, caller.caller);

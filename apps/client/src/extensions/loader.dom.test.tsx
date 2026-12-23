@@ -41,6 +41,7 @@ afterEach(async () => {
 
 afterAll(() => {
     removeDesktop();
+    delete (globalThis as { __helloRan?: unknown }).__helloRan;
     rmSync(folder, { recursive: true, force: true });
 });
 
@@ -51,6 +52,22 @@ async function untilUnderFakeClock(condition: () => boolean): Promise<void> {
     expect(condition()).toBe(true);
 }
 
+/*
+ * The module of an extension with the command `hello`, and a promise that it ran. Its files are imported from disk, which
+ * takes as long as the computer is busy, so a test waits on this rather than on a number of turns.
+ */
+function helloModule(id: string, before = ''): { module: string; ran: Promise<void> } {
+    const { promise, resolve } = Promise.withResolvers<void>();
+    const told = globalThis as { __helloRan?: Record<string, () => void> };
+
+    told.__helloRan = { ...told.__helloRan, [id]: resolve };
+
+    return {
+        module: `${before}globalThis.__ruimteExtension.for('${id}').client.defineCommand({ id: 'hello', title: 'Hello', run: () => undefined });\nglobalThis.__helloRan['${id}']();\n`,
+        ran: promise
+    };
+}
+
 function hasCommand(id: string, command = 'hello'): boolean {
     return useContributions.getState().commands.some((each) => each.id === `extension:${id}/${command}`);
 }
@@ -58,7 +75,7 @@ function hasCommand(id: string, command = 'hello'): boolean {
 /* An entry and a lazy panel that share a chunk, where the bundler puts the API and the top-level registration. */
 async function buildSplit(): Promise<InstalledClientExtension> {
     const project = join(folder, 'acme.split');
-    const manifest: ExtensionManifest = { id: 'acme.split', name: 'Split', version: '0.1.0', api: 1, permissions: {} };
+    const manifest: ExtensionManifest = { id: 'acme.split', name: 'Split', version: '0.1.0', api: '1.0', permissions: {} };
     const files: Record<string, string> = {
         'manifest.json': JSON.stringify(manifest),
         'client/index.ts': [
@@ -107,6 +124,41 @@ async function drawSide(): Promise<void> {
 }
 
 describe('loading extensions', () => {
+    test('loads no installed extension that uses a proposed part, says why on its row, and loads the same one under a dev link', async () => {
+        const written = writeExtension(
+            'acme.proposed',
+            "globalThis.__ruimteExtension.for('acme.proposed').client.defineCommand({ id: 'hello', title: 'Hello', run: () => undefined });\n"
+        );
+        const proposed = { ...written, manifest: { ...written.manifest, proposed: ['charts'] } };
+
+        installed = [proposed];
+        await syncExtensions();
+
+        expect(hasCommand('acme.proposed')).toBe(false);
+        expect(useInstalledExtensions.getState().failures['acme.proposed']).toBe(
+            'This extension uses a part of Ruimte that is not final yet (charts). It works while its author develops it, and an installed extension cannot use it.'
+        );
+
+        installed = [{ ...proposed, dev: true }];
+        await syncExtensions();
+
+        expect(hasCommand('acme.proposed')).toBe(true);
+        expect(useInstalledExtensions.getState().failures['acme.proposed']).toBeUndefined();
+    });
+
+    test('loads no extension made for a later minor of the API, also under a dev link, and says why on its row', async () => {
+        const written = writeExtension(
+            'acme.later',
+            "globalThis.__ruimteExtension.for('acme.later').client.defineCommand({ id: 'hello', title: 'Hello', run: () => undefined });\n"
+        );
+
+        installed = [{ ...written, manifest: { ...written.manifest, api: '1.9999' }, dev: true }];
+        await syncExtensions();
+
+        expect(hasCommand('acme.later')).toBe(false);
+        expect(useInstalledExtensions.getState().failures['acme.later']).toContain('needs version 1.9999 of the extension API');
+    });
+
     test('adds nothing an extension registers after it was turned off', async () => {
         installed = [
             writeExtension(
@@ -114,7 +166,7 @@ describe('loading extensions', () => {
                 [
                     "const { client } = globalThis.__ruimteExtension.for('acme.later');",
                     "globalThis.__registerLater = () => client.defineCommand({ id: 'hello', title: 'Hello', run: () => undefined });",
-                    "globalThis.__listenLater = () => client.onEvent('view.changed', () => undefined);",
+                    "globalThis.__listenLater = () => client.onEvent('view.opened', () => undefined);",
                     ''
                 ].join('\n')
             )
@@ -181,14 +233,10 @@ describe('loading extensions', () => {
     });
 
     test('takes down what another window turned off in the shell, without a machine to say so', async () => {
+        const shared = helloModule('acme.shared');
         let changed = (): void => undefined;
 
-        installed = [
-            writeExtension(
-                'acme.shared',
-                "globalThis.__ruimteExtension.for('acme.shared').client.defineCommand({ id: 'hello', title: 'Hello', run: () => undefined });\n"
-            )
-        ];
+        installed = [writeExtension('acme.shared', shared.module)];
         installDesktop({
             extensions: {
                 list: async () => installed,
@@ -203,6 +251,7 @@ describe('loading extensions', () => {
         const stop = startExtensions();
 
         try {
+            await shared.ran;
             await until(() => hasCommand('acme.shared'));
             turn('acme.shared', false);
             changed();
@@ -306,16 +355,40 @@ describe('loading extensions', () => {
     });
 
     test('loads the others while one waits on a top-level await that never ends', async () => {
-        installed = [
-            writeExtension('acme.stuck', 'await new Promise(() => undefined);\n'),
-            writeExtension(
-                'acme.free',
-                "globalThis.__ruimteExtension.for('acme.free').client.defineCommand({ id: 'hello', title: 'Hello', run: () => undefined });\n"
-            )
-        ];
+        const free = helloModule('acme.free');
+
+        installed = [writeExtension('acme.stuck', 'await new Promise(() => undefined);\n'), writeExtension('acme.free', free.module)];
 
         void syncExtensions();
+        await free.ran;
         await until(() => hasCommand('acme.free'));
+    });
+
+    test('lists what extensions add in one order, whichever loads first and after one reloads', async () => {
+        const first = helloModule('acme.first', 'await globalThis.__firstMayLoad;\n');
+        const second = helloModule('acme.second');
+        const order = (): string[] => useContributions.getState().commands.map((each) => each.id);
+        const settled = ['extension:acme.first/hello', 'extension:acme.second/hello'];
+        const gate = Promise.withResolvers<void>();
+
+        (globalThis as { __firstMayLoad?: Promise<void> }).__firstMayLoad = gate.promise;
+        installed = [writeExtension('acme.first', first.module), writeExtension('acme.second', second.module)];
+
+        const synced = syncExtensions();
+
+        await second.ran;
+        await until(() => hasCommand('acme.second'));
+        expect(order()).toEqual(settled.slice(1));
+        gate.resolve();
+        await synced;
+        expect(order()).toEqual(settled);
+
+        turn('acme.first', false);
+        await syncExtensions();
+        turn('acme.first', true);
+        await syncExtensions();
+        expect(order()).toEqual(settled);
+        delete (globalThis as { __firstMayLoad?: Promise<void> }).__firstMayLoad;
     });
 
     test('runs the code only once its stylesheet loaded', async () => {

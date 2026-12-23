@@ -7,7 +7,7 @@ import clsx from 'clsx';
 import { CalendarClock, CircleAlert, CirclePause, Clock, Folder, Hand, Play, Rocket, WifiOff } from 'lucide-react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { lookOfRun, type BlockLook } from '@/routines/agenda';
+import { canBeApproved, lookOfRun, type BlockLook } from '@/routines/agenda';
 import { blockClass } from '@/routines/look-class';
 import { runRoutineNow, setRoutinePaused } from '@/routines/routine-commands';
 import { useRoutineList } from '@/routines/routine-list';
@@ -18,6 +18,7 @@ import { useCanvas } from '@/state/canvas';
 import { useEndpointId } from '@/state/current-endpoint';
 import { useProject } from '@/state/project';
 import { showRoutine } from '@/state/routines-stage';
+import { HeldText } from '@/surface/HeldText';
 import { NodeHeaderControls, NodePlate } from '@/surface/nodes/node-chrome';
 
 const STRIP_RUNS = 14;
@@ -91,13 +92,24 @@ function RoutineOnCanvas({ endpointId, entry, timeZone }: { endpointId: string; 
             </NodeHeaderControls>
             <p className="text-lg font-semibold text-text">{scheduleWords(routine.schedule)}</p>
             {routine.kind === 'agent' && (
-                <div className="line-clamp-4 rounded-lg border border-border bg-surface-sunken bg-clip-padding px-3 py-2 text-text">
+                <div
+                    className={clsx(
+                        'rounded-lg border border-border bg-surface-sunken bg-clip-padding px-3 py-2 text-text',
+                        // One a person may still approve says itself how much it leaves out.
+                        !canBeApproved(entry) && 'line-clamp-4'
+                    )}
+                >
                     <RoutinePrompt endpointId={endpointId} entry={entry} />
                 </div>
             )}
             {routine.kind === 'command' && (
-                <p className="line-clamp-4 rounded-lg border border-border bg-surface-sunken bg-clip-padding px-3 py-2 font-mono text-code whitespace-pre-wrap text-text">
-                    {routine.command}
+                <p
+                    className={clsx(
+                        'rounded-lg border border-border bg-surface-sunken bg-clip-padding px-3 py-2 font-mono text-code whitespace-pre-wrap text-text',
+                        !canBeApproved(entry) && 'line-clamp-4'
+                    )}
+                >
+                    {canBeApproved(entry) ? <HeldText text={routine.command} /> : routine.command}
                 </p>
             )}
             <RoutineChips endpointId={endpointId} entry={entry} />

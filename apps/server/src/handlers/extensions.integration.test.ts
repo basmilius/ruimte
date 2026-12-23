@@ -1,10 +1,11 @@
 import { describe, expect, test } from 'bun:test';
 import { spawnSync } from 'node:child_process';
-import { closeSync, constants, mkdtempSync, openSync, rmSync } from 'node:fs';
+import { closeSync, constants, existsSync, mkdtempSync, openSync, readFileSync, rmSync } from 'node:fs';
 import { writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { ChatProvider } from '@adecore/agents/providers';
+import { ManualClock } from '@adecore/agents/testing';
 import type { ServerFrame } from '@ruimte/contracts';
 import type { Dispatcher } from '../dispatcher.ts';
 import type { ExtensionHost } from '../extensions/extension-host.ts';
@@ -34,20 +35,41 @@ function clientOf(id: string): Client {
     };
 }
 
-/* `extension.agentStream` and `extension.agentStop` on a CLI that runs `script` in a real shell. */
-function handlersFor(script: string): { stream(client: Client, runId?: string): Promise<unknown>; stop(client: Client, runId?: string): Promise<unknown> } {
+interface Runs {
+    clock: ManualClock;
+    stream(client: Client, runId?: string): Promise<unknown>;
+    run(client: Client, runId?: string): Promise<unknown>;
+    stop(client: Client, runId?: string): Promise<unknown>;
+}
+
+/* `extension.agentStream`, `extension.agentRun` and `extension.agentStop` on a CLI that runs `script` in a real shell. */
+function handlersFor(script: string): Runs {
+    const clock = new ManualClock();
     const handlers = new Map<string, Handler>();
     const provider = { kind: 'claude', name: 'Probe', command: ['sh'], oneShotArgs: () => ['-c', script] } as unknown as ChatProvider;
     const dispatcher = { register: (type: string, handler: Handler) => void handlers.set(type, handler) } as unknown as Dispatcher;
     const deps = {
         providers: { oneShotProvider: async () => provider } as unknown as ProviderRegistry,
-        folderOf: () => null
+        folderOf: () => tmpdir(),
+        clock
     } as unknown as ExtensionHandlerDeps;
 
-    extensionsArea({ host: {} as ExtensionHost, ...deps, readChat: async () => '', chatDocument: async () => null }).handlers?.(dispatcher);
+    extensionsArea({
+        host: { calls: { requirePermission: async () => undefined } } as unknown as ExtensionHost,
+        ...deps,
+        readChat: async () => ({ text: '', seq: 0, whole: true }),
+        chatDocument: async () => null
+    }).handlers?.(dispatcher);
+
+    const ask =
+        (type: string) =>
+        (client: Client, runId = 'run-1'): Promise<unknown> =>
+            (handlers.get(type) as Handler)({ runId, prompt: 'Hi', projectId: 'project-1' }, client);
 
     return {
-        stream: (client, runId = 'run-1') => (handlers.get('extension.agentStream') as Handler)({ runId, prompt: 'Hi', projectId: 'project-1' }, client),
+        clock,
+        stream: ask('extension.agentStream'),
+        run: ask('extension.agentRun'),
         stop: (client, runId = 'run-1') => (handlers.get('extension.agentStop') as Handler)({ runId }, client)
     };
 }
@@ -73,6 +95,58 @@ describe('extension.agentStream', () => {
 
         expect(await run.stream(client)).toEqual({});
         expect(client.chunks.join('')).toBe('answered');
+    });
+
+    test.each(['stream', 'run'] as const)('fails a %s whose CLI a signal ended that nobody asked for', async (kind) => {
+        const run = handlersFor('printf partial; kill -KILL $$');
+
+        await expect(run[kind](clientOf('client-a'))).rejects.toMatchObject({ code: 'failed', message: expect.stringContaining('Probe did not answer') });
+    });
+
+    test('ends without an error for a stop, whatever code the CLI leaves with', async () => {
+        const run = handlersFor("trap 'exit 3' TERM; printf started; while :; do read never < /dev/null; done");
+        const client = clientOf('client-a');
+        const running = run.stream(client);
+
+        await until(() => client.chunks.length > 0);
+        await run.stop(client);
+
+        expect(await running).toEqual({});
+    });
+
+    test.each([
+        ['stream', 'a stop'],
+        ['stream', 'its deadline'],
+        ['run', 'a stop'],
+        ['run', 'its deadline']
+    ] as const)('forces a %s to end that ignores %s', async (kind, why) => {
+        const folder = mkdtempSync(join(tmpdir(), 'ruimte-agent-deaf-'));
+        const pidFile = join(folder, 'pid');
+        // What it ignores, the process it becomes ignores too.
+        const run = handlersFor(`trap '' TERM; echo $$ > '${pidFile}.new'; mv '${pidFile}.new' '${pidFile}'; exec tail -f /dev/null`);
+        const client = clientOf('client-a');
+        const running = run[kind](client).then(
+            () => 'ended',
+            (e: { code?: string }) => e.code
+        );
+
+        try {
+            await until(() => existsSync(pidFile));
+
+            if (why === 'a stop') {
+                await run.stop(client);
+            } else {
+                run.clock.advance(180_000);
+            }
+
+            run.clock.advance(5_000);
+
+            expect(await running).toBe(why === 'its deadline' ? 'timeout' : kind === 'stream' ? 'ended' : 'failed');
+        } finally {
+            // One nothing forced to end would outlive the suite.
+            spawnSync('kill', ['-KILL', readFileSync(pidFile, 'utf8').trim()]);
+            rmSync(folder, { recursive: true, force: true });
+        }
     });
 
     test('streams only to the client that started it, which alone stops it, and refuses a second run under its id', async () => {

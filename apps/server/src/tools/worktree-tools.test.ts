@@ -1,6 +1,9 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
+import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { WorktreeMergePayload } from '@ruimte/contracts';
+import { extensionActionCall } from '../actions/context.ts';
+import { serverActions } from '../actions/server-actions-test-helpers.ts';
 import type { AgentHost } from '../agent-calls/host.ts';
 import type { AgentMerge, RepoWorktree } from '../git/worktree-host.ts';
 import type { WorktreeSet } from '../git/worktree-sets.ts';
@@ -18,7 +21,7 @@ function hostWith(worktrees: RepoWorktree[]): AgentHost {
     return {
         ...fx.host(),
         worktrees: {
-            list: async () => worktrees,
+            list: async () => ({ worktrees, truncated: false }),
             diff: async (path) => {
                 diffed.push(path);
                 return { files: [{ path: 'a.md', added: 1, deleted: 0, diff: '+a', binary: false }] } as never;
@@ -40,7 +43,7 @@ function hostWith(worktrees: RepoWorktree[]): AgentHost {
 function worktreeOf(repo: string, branch: string, nodeId?: string): RepoWorktree {
     const main = join(fx.folder, repo);
 
-    return { path: join(fx.worktree, repo, branch), branch, repo, main, ...(nodeId === undefined ? {} : { nodeId }) };
+    return { path: join(fx.worktree, repo, branch), branch, repo, checkout: main, main, ...(nodeId === undefined ? {} : { nodeId }) };
 }
 
 beforeEach(async () => {
@@ -53,6 +56,41 @@ beforeEach(async () => {
 
 afterEach(async () => {
     await fx.dispose();
+});
+
+describe('worktrees as an extension reads them', () => {
+    test('are those of the project folder, and never of a repository a person added from outside it', async () => {
+        const host = hostWith([worktreeOf('api', 'lexer'), { ...worktreeOf('elsewhere', 'parser'), outside: true }]);
+        const call = extensionActionCall(host, { projectId: fx.projectId, folder: fx.folder, standing: 'outside', canvasId: null }, 'acme.board');
+
+        expect(await serverActions.execute('worktree.list', {}, call)).toMatchObject({ status: 'completed', output: { worktrees: [{ branch: 'lexer' }] } });
+        expect(await serverActions.execute('worktree.diff', { branch: 'parser', repo: null }, call)).toMatchObject({ status: 'failed' });
+        expect(diffed).toEqual([]);
+        expect(await serverActions.execute('worktree.diff', { branch: 'lexer', repo: null }, call)).toMatchObject({ status: 'completed' });
+        expect(diffed).toEqual([join(fx.worktree, 'api', 'lexer')]);
+    });
+
+    test('name their repository by its folder in the project, which finds the worktree of a branch two of them have', async () => {
+        const root: RepoWorktree = { ...worktreeOf('.', 'both'), repo: 'api', main: fx.folder, checkout: fx.folder };
+        // The label of the first is the name of its folder, which may well be the path of the second.
+        const nested = worktreeOf('api', 'both');
+        const call = extensionActionCall(hostWith([root, nested]), { projectId: fx.projectId, folder: fx.folder, standing: 'outside', canvasId: null }, 'acme');
+        const diff = (repo: string) => serverActions.execute('worktree.diff', { branch: 'both', repo }, call);
+
+        await mkdir(join(fx.folder, 'api'));
+        fx.knobs.checkouts = [
+            { root: join(fx.folder, 'api'), main: join(fx.folder, 'api') },
+            { root: fx.folder, main: fx.folder }
+        ];
+
+        expect(await serverActions.execute('worktree.list', {}, call)).toMatchObject({ output: { worktrees: [{ repo: '.' }, { repo: 'api' }] } });
+        expect(await diff('.')).toMatchObject({ status: 'completed' });
+        expect(await diff('api')).toMatchObject({ status: 'completed' });
+        // Any folder in a repository names it, as in every call of git.
+        expect(await diff('api/src')).toMatchObject({ status: 'completed' });
+        expect(diffed).toEqual([root.path, nested.path, nested.path]);
+        expect(await diff('../other')).toMatchObject({ status: 'failed', error: { code: 'outside-project' } });
+    });
 });
 
 describe('worktree tools over several repositories', () => {

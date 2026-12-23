@@ -113,13 +113,18 @@ export const PERSON_AND_VOICE: readonly ActionActorKind[] = ['person', 'voice'];
 export const PERSON_VOICE_AND_AGENT: readonly ActionActorKind[] = ['person', 'voice', 'agent'];
 /* Every actor of a project's own: an extension runs only the actions that name it. */
 export const PERSON_VOICE_AGENT_AND_AUTOMATION: readonly ActionActorKind[] = ['person', 'voice', 'agent', 'automation'];
+/* Everyone a canvas is open to. */
+export const EVERY_ACTOR: readonly ActionActorKind[] = ['person', 'voice', 'agent', 'automation', 'extension'];
 /* What an extension with the permission may run, as an agent's verb, held to the fields an agent gives. */
 export const AGENT_AND_EXTENSION: readonly ActionActorKind[] = ['agent', 'extension'];
 export const PERSON_VOICE_AGENT_AND_EXTENSION: readonly ActionActorKind[] = ['person', 'voice', 'agent', 'extension'];
+/* What a person and Voice do and no agent has a verb for, and an extension with the permission does too, held to less of it where its call says so. */
+export const PERSON_VOICE_AND_EXTENSION: readonly ActionActorKind[] = ['person', 'voice', 'extension'];
 /* What a person's gesture, an agent's verb and an extension may all do, held to the fields an agent gives. */
 export const PERSON_AGENT_AND_EXTENSION: readonly ActionActorKind[] = ['person', 'agent', 'extension'];
 /* What only a client runs: no agent reaches a client, so an agent is left out. */
 export const CLIENT_ACTORS: readonly ActionActorKind[] = ['person', 'voice', 'automation'];
+export const CLIENT_ACTORS_AND_EXTENSION: readonly ActionActorKind[] = ['person', 'voice', 'automation', 'extension'];
 export const AGENT: readonly ActionActorKind[] = ['agent'];
 /* What an agent's verb starts, and Voice and an extension may start too: an AI Chat of the person's own CLI, held to the fields they may give. */
 export const AGENT_VOICE_AND_EXTENSION: readonly ActionActorKind[] = ['agent', 'voice', 'extension'];
@@ -323,7 +328,7 @@ export const agentReads = z.array(nodeId).nullable().describe('Nodes the new age
 export const drawnLine = z.object({ edgeId: z.string().nullable(), from: nodeId, to: nodeId });
 export const canvasLine = z.object({ edgeId: z.string(), from: nodeId, to: nodeId, label: z.string().nullable() });
 export const worktreeBranch = z.string().min(1).describe('The branch of the worktree');
-export const worktreeRepo = agentField(z.string().min(1)).describe(
+export const worktreeRepo = forActors(AGENT_AND_EXTENSION, z.string().min(1)).describe(
     'The repository of the worktree as worktree list names it; without it every repository is looked in'
 );
 

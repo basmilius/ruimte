@@ -149,6 +149,14 @@ describe('DiagramStore.write', () => {
         expect(await diagrams.save(projectId, 'view-a', 2, graph([]), 'c1')).toBe(3);
     });
 
+    test('a write on a rev the diagram moved on from is refused, and leaves what is there', async () => {
+        projects.release(projectId);
+        expect(await diagrams.write(projectId, 'view-a', graph([node('a')]), 0)).toBe(1);
+        expect(await diagrams.write(projectId, 'view-a', graph([node('b')]), 1)).toBe(2);
+        await expect(diagrams.write(projectId, 'view-a', graph([node('c')]), 1)).rejects.toMatchObject({ code: 'rev-conflict' });
+        expect(await diagrams.read(projectId, 'view-a')).toMatchObject({ rev: 2, nodes: [{ id: 'b' }] });
+    });
+
     test('an unknown id, a view that is not a diagram, a project nobody knows and a file that is not a diagram are refused', async () => {
         projects.release(projectId);
         await expect(diagrams.write(projectId, 'view-a', graph([node('a')], [['ghost', 'a']]))).rejects.toThrow('"ghost"');

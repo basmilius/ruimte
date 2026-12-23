@@ -88,15 +88,15 @@
         "description": "First-run tasks: how Ruimte works, agent CLIs and computer use."
     },
     "firstRun": {
-        "body": "Ruimte can run your projects and agents on this computer, or only open the machines on your account.",
+        "body": "Ruimte can run your projects and agents on this computer, or work only with containers and the machines on your account.",
         "choices": "How Ruimte runs on this computer",
         "local": {
             "title": "Run agents on this computer",
             "description": "Projects, terminals and agents run here. You can also open them from your other computers and your phone."
         },
         "none": {
-            "title": "Only connect to my machines",
-            "description": "Sign in and open the machines on your account. No agents run on this computer."
+            "title": "Only containers and my machines",
+            "description": "Sign in and open the machines on your account, or a folder in a container. No projects or agents run on this computer itself."
         },
         "note": "Ruimte restarts once to apply this. Change it later under Settings › Account.",
         "continue": "Continue",

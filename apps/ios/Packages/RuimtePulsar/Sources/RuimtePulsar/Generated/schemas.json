@@ -46800,6 +46800,10 @@
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "type": "object",
     "properties": {
+      "id": {
+        "type": "string",
+        "pattern": "^[a-z0-9][a-z0-9-]*\\.[a-z0-9][a-z0-9-]*$"
+      },
       "prompt": {
         "type": "string",
         "minLength": 1
@@ -46811,6 +46815,11 @@
       "provider": {
         "type": "string",
         "minLength": 1
+      },
+      "runId": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 64
       }
     },
     "required": [
@@ -46917,6 +46926,10 @@
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "type": "object",
     "properties": {
+      "id": {
+        "type": "string",
+        "pattern": "^[a-z0-9][a-z0-9-]*\\.[a-z0-9][a-z0-9-]*$"
+      },
       "runId": {
         "type": "string",
         "minLength": 1,
@@ -46962,6 +46975,16 @@
         "maxItems": 16,
         "type": "array",
         "items": {}
+      },
+      "projectId": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 256
+      },
+      "language": {
+        "type": "string",
+        "minLength": 2,
+        "maxLength": 35
       }
     },
     "required": [
@@ -48861,9 +48884,18 @@
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "type": "object",
     "properties": {
+      "id": {
+        "type": "string",
+        "pattern": "^[a-z0-9][a-z0-9-]*\\.[a-z0-9][a-z0-9-]*$"
+      },
       "chatId": {
         "type": "string",
         "minLength": 1
+      },
+      "since": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 9007199254740991
       }
     },
     "required": [
@@ -48876,6 +48908,14 @@
     "properties": {
       "text": {
         "type": "string"
+      },
+      "seq": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 9007199254740991
+      },
+      "whole": {
+        "type": "boolean"
       }
     },
     "required": [
@@ -48917,10 +48957,164 @@
       "files"
     ]
   },
+  "request.extension.commandExpand.payload": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "projectId": {
+        "type": "string",
+        "minLength": 1
+      },
+      "extension": {
+        "type": "string",
+        "pattern": "^[a-z0-9][a-z0-9-]*\\.[a-z0-9][a-z0-9-]*$"
+      },
+      "name": {
+        "type": "string",
+        "pattern": "^[a-z0-9][a-z0-9-]{0,63}$"
+      },
+      "args": {
+        "type": "string",
+        "maxLength": 10000
+      }
+    },
+    "required": [
+      "projectId",
+      "extension",
+      "name",
+      "args"
+    ]
+  },
+  "request.extension.commandExpand.result": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "text": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "text"
+    ]
+  },
+  "request.extension.composerItems.payload": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "projectId": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "required": [
+      "projectId"
+    ]
+  },
+  "request.extension.composerItems.result": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "references": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "extension": {
+              "type": "string",
+              "pattern": "^[a-z0-9][a-z0-9-]*\\.[a-z0-9][a-z0-9-]*$"
+            },
+            "reference": {
+              "type": "string",
+              "pattern": "^[a-z0-9][a-z0-9-]{0,63}$"
+            },
+            "title": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 80
+            },
+            "titles": {
+              "type": "object",
+              "propertyNames": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 20
+              },
+              "additionalProperties": {
+                "type": "string",
+                "maxLength": 400
+              }
+            },
+            "id": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            },
+            "name": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            }
+          },
+          "required": [
+            "extension",
+            "reference",
+            "title",
+            "id",
+            "name"
+          ]
+        }
+      },
+      "commands": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "extension": {
+              "type": "string",
+              "pattern": "^[a-z0-9][a-z0-9-]*\\.[a-z0-9][a-z0-9-]*$"
+            },
+            "name": {
+              "type": "string",
+              "pattern": "^[a-z0-9][a-z0-9-]{0,63}$"
+            },
+            "description": {
+              "type": "string",
+              "maxLength": 200
+            },
+            "descriptions": {
+              "type": "object",
+              "propertyNames": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 20
+              },
+              "additionalProperties": {
+                "type": "string",
+                "maxLength": 400
+              }
+            }
+          },
+          "required": [
+            "extension",
+            "name",
+            "description"
+          ]
+        }
+      }
+    },
+    "required": [
+      "references",
+      "commands"
+    ]
+  },
   "request.extension.contextRead.payload": {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "type": "object",
     "properties": {
+      "id": {
+        "type": "string",
+        "pattern": "^[a-z0-9][a-z0-9-]*\\.[a-z0-9][a-z0-9-]*$"
+      },
       "projectId": {
         "type": "string",
         "minLength": 1
@@ -48985,6 +49179,10 @@
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "type": "object",
     "properties": {
+      "id": {
+        "type": "string",
+        "pattern": "^[a-z0-9][a-z0-9-]*\\.[a-z0-9][a-z0-9-]*$"
+      },
       "projectId": {
         "type": "string",
         "minLength": 1
@@ -49031,6 +49229,234 @@
       "hasMore"
     ]
   },
+  "request.extension.fileCheck.payload": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string",
+        "pattern": "^[a-z0-9][a-z0-9-]*\\.[a-z0-9][a-z0-9-]*$"
+      },
+      "projectId": {
+        "type": "string",
+        "minLength": 1
+      },
+      "path": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "required": [
+      "id",
+      "projectId",
+      "path"
+    ]
+  },
+  "request.extension.fileCheck.result": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "kind": {
+        "type": "string",
+        "enum": [
+          "file",
+          "directory",
+          "missing"
+        ]
+      }
+    },
+    "required": [
+      "kind"
+    ]
+  },
+  "request.extension.fileFind.payload": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string",
+        "pattern": "^[a-z0-9][a-z0-9-]*\\.[a-z0-9][a-z0-9-]*$"
+      },
+      "projectId": {
+        "type": "string",
+        "minLength": 1
+      },
+      "folder": {
+        "type": "string",
+        "minLength": 1
+      },
+      "globs": {
+        "maxItems": 50,
+        "type": "array",
+        "items": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 512
+        }
+      },
+      "extensions": {
+        "maxItems": 50,
+        "type": "array",
+        "items": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        }
+      },
+      "limit": {
+        "type": "integer",
+        "exclusiveMinimum": 0,
+        "maximum": 5000
+      }
+    },
+    "required": [
+      "id",
+      "projectId"
+    ]
+  },
+  "request.extension.fileFind.result": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "paths": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      },
+      "truncated": {
+        "type": "boolean"
+      }
+    },
+    "required": [
+      "paths",
+      "truncated"
+    ]
+  },
+  "request.extension.fileRead.payload": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string",
+        "pattern": "^[a-z0-9][a-z0-9-]*\\.[a-z0-9][a-z0-9-]*$"
+      },
+      "projectId": {
+        "type": "string",
+        "minLength": 1
+      },
+      "path": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "required": [
+      "id",
+      "projectId",
+      "path"
+    ]
+  },
+  "request.extension.fileRead.result": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "text": {
+        "type": "string"
+      },
+      "version": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "required": [
+      "text",
+      "version"
+    ]
+  },
+  "request.extension.fileView.payload": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string",
+        "pattern": "^[a-z0-9][a-z0-9-]*\\.[a-z0-9][a-z0-9-]*$"
+      },
+      "projectId": {
+        "type": "string",
+        "minLength": 1
+      },
+      "path": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "required": [
+      "id",
+      "projectId",
+      "path"
+    ]
+  },
+  "request.extension.fileView.result": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "text": {
+        "type": "string"
+      },
+      "version": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "required": [
+      "text",
+      "version"
+    ]
+  },
+  "request.extension.fileWrite.payload": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string",
+        "pattern": "^[a-z0-9][a-z0-9-]*\\.[a-z0-9][a-z0-9-]*$"
+      },
+      "projectId": {
+        "type": "string",
+        "minLength": 1
+      },
+      "path": {
+        "type": "string",
+        "minLength": 1
+      },
+      "text": {
+        "type": "string"
+      },
+      "version": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "required": [
+      "id",
+      "projectId",
+      "path",
+      "text"
+    ]
+  },
+  "request.extension.fileWrite.result": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "version": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "required": [
+      "version"
+    ]
+  },
   "request.extension.install.payload": {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "type": "object",
@@ -49065,9 +49491,17 @@
             "pattern": "^\\d+\\.\\d+\\.\\d+(-[0-9A-Za-z.-]+)?$"
           },
           "api": {
-            "type": "integer",
-            "exclusiveMinimum": 0,
-            "maximum": 9007199254740991
+            "anyOf": [
+              {
+                "type": "integer",
+                "exclusiveMinimum": 0,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "string",
+                "pattern": "^[1-9]\\d{0,3}\\.(0|[1-9]\\d{0,3})$"
+              }
+            ]
           },
           "description": {
             "type": "string",
@@ -49113,6 +49547,31 @@
               "type": "string",
               "minLength": 1
             }
+          },
+          "provides": {
+            "type": "object",
+            "propertyNames": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 40
+            },
+            "additionalProperties": {
+              "maxItems": 32,
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^[a-z0-9][a-z0-9-]{0,63}$"
+              }
+            }
+          },
+          "proposed": {
+            "maxItems": 32,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 40
+            }
           }
         },
         "required": [
@@ -49121,6 +49580,10 @@
           "version",
           "api"
         ]
+      },
+      "apiVersion": {
+        "type": "string",
+        "pattern": "^[1-9]\\d{0,3}\\.(0|[1-9]\\d{0,3})$"
       },
       "hash": {
         "type": "string",
@@ -49152,7 +49615,14 @@
         "minimum": 0,
         "maximum": 9007199254740991
       },
+      "provenance": {
+        "type": "string",
+        "maxLength": 40
+      },
       "error": {
+        "type": "string"
+      },
+      "refused": {
         "type": "string"
       }
     },
@@ -49195,9 +49665,17 @@
                   "pattern": "^\\d+\\.\\d+\\.\\d+(-[0-9A-Za-z.-]+)?$"
                 },
                 "api": {
-                  "type": "integer",
-                  "exclusiveMinimum": 0,
-                  "maximum": 9007199254740991
+                  "anyOf": [
+                    {
+                      "type": "integer",
+                      "exclusiveMinimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    {
+                      "type": "string",
+                      "pattern": "^[1-9]\\d{0,3}\\.(0|[1-9]\\d{0,3})$"
+                    }
+                  ]
                 },
                 "description": {
                   "type": "string",
@@ -49243,6 +49721,31 @@
                     "type": "string",
                     "minLength": 1
                   }
+                },
+                "provides": {
+                  "type": "object",
+                  "propertyNames": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 40
+                  },
+                  "additionalProperties": {
+                    "maxItems": 32,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "pattern": "^[a-z0-9][a-z0-9-]{0,63}$"
+                    }
+                  }
+                },
+                "proposed": {
+                  "maxItems": 32,
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 40
+                  }
                 }
               },
               "required": [
@@ -49251,6 +49754,10 @@
                 "version",
                 "api"
               ]
+            },
+            "apiVersion": {
+              "type": "string",
+              "pattern": "^[1-9]\\d{0,3}\\.(0|[1-9]\\d{0,3})$"
             },
             "hash": {
               "type": "string",
@@ -49282,7 +49789,14 @@
               "minimum": 0,
               "maximum": 9007199254740991
             },
+            "provenance": {
+              "type": "string",
+              "maxLength": 40
+            },
             "error": {
+              "type": "string"
+            },
+            "refused": {
               "type": "string"
             }
           },
@@ -49322,6 +49836,750 @@
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "type": "object",
     "properties": {}
+  },
+  "request.extension.machineFolder.payload": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "folder": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "required": [
+      "folder"
+    ]
+  },
+  "request.extension.machineFolder.result": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "projectId": {
+        "type": "string",
+        "minLength": 1
+      },
+      "name": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "projectId",
+      "name"
+    ]
+  },
+  "request.extension.machineJoined.payload": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "projectId": {
+        "type": "string",
+        "minLength": 1
+      },
+      "extension": {
+        "type": "string",
+        "minLength": 1
+      },
+      "source": {
+        "type": "string",
+        "minLength": 1
+      },
+      "candidate": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "required": [
+      "projectId",
+      "extension",
+      "source",
+      "candidate"
+    ]
+  },
+  "request.extension.machineJoined.result": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {}
+  },
+  "request.extension.machineList.payload": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "projectId": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "required": [
+      "projectId"
+    ]
+  },
+  "request.extension.machineList.result": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "candidates": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "source": {
+              "type": "object",
+              "properties": {
+                "extension": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "id": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "title": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "titles": {
+                  "type": "object",
+                  "propertyNames": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 20
+                  },
+                  "additionalProperties": {
+                    "type": "string",
+                    "maxLength": 400
+                  }
+                }
+              },
+              "required": [
+                "extension",
+                "id",
+                "title"
+              ]
+            },
+            "id": {
+              "type": "string",
+              "minLength": 1
+            },
+            "title": {
+              "type": "string",
+              "minLength": 1
+            },
+            "place": {
+              "type": "string"
+            },
+            "running": {
+              "type": "boolean"
+            },
+            "state": {
+              "type": "string",
+              "x-open-enum": [
+                "idle",
+                "preparing",
+                "held",
+                "starting",
+                "joining",
+                "done",
+                "failed",
+                "stopped"
+              ]
+            },
+            "held": {
+              "type": "object",
+              "properties": {
+                "digest": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "programs": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "title": {
+                        "type": "string"
+                      },
+                      "command": {
+                        "type": "string"
+                      },
+                      "cwd": {
+                        "type": "string"
+                      },
+                      "env": {
+                        "type": "object",
+                        "propertyNames": {
+                          "type": "string"
+                        },
+                        "additionalProperties": {
+                          "type": "string"
+                        }
+                      },
+                      "join": {
+                        "type": "boolean"
+                      }
+                    },
+                    "required": [
+                      "command",
+                      "cwd"
+                    ]
+                  }
+                }
+              },
+              "required": [
+                "digest",
+                "programs"
+              ]
+            },
+            "lines": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "failure": {
+              "type": "string"
+            },
+            "join": {
+              "type": "string",
+              "x-open-enum": [
+                "signed",
+                "joined"
+              ]
+            },
+            "folder": {
+              "type": "string"
+            },
+            "machine": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "source",
+            "id",
+            "title",
+            "place",
+            "running",
+            "state",
+            "lines"
+          ]
+        }
+      }
+    },
+    "required": [
+      "candidates"
+    ]
+  },
+  "request.extension.machineRegistration.payload": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "projectId": {
+        "type": "string",
+        "minLength": 1
+      },
+      "extension": {
+        "type": "string",
+        "minLength": 1
+      },
+      "source": {
+        "type": "string",
+        "minLength": 1
+      },
+      "candidate": {
+        "type": "string",
+        "minLength": 1
+      },
+      "accountId": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 64
+      }
+    },
+    "required": [
+      "projectId",
+      "extension",
+      "source",
+      "candidate",
+      "accountId"
+    ]
+  },
+  "request.extension.machineRegistration.result": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "registration": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "icon": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "const": "lucide"
+                  },
+                  "value": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 64
+                  }
+                },
+                "required": [
+                  "kind",
+                  "value"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "brokerUrl": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 512,
+                "pattern": "^wss?:\\/\\/[^\\s]+$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "publicKey": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{43}$"
+          },
+          "issuedAt": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "signature": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{86}$"
+          },
+          "automatic": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "icon",
+          "publicKey",
+          "issuedAt",
+          "signature"
+        ]
+      }
+    },
+    "required": [
+      "registration"
+    ]
+  },
+  "request.extension.machineStart.payload": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "projectId": {
+        "type": "string",
+        "minLength": 1
+      },
+      "extension": {
+        "type": "string",
+        "minLength": 1
+      },
+      "source": {
+        "type": "string",
+        "minLength": 1
+      },
+      "candidate": {
+        "type": "string",
+        "minLength": 1
+      },
+      "approve": {
+        "type": "string",
+        "minLength": 1
+      },
+      "account": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 64
+      }
+    },
+    "required": [
+      "projectId",
+      "extension",
+      "source",
+      "candidate"
+    ]
+  },
+  "request.extension.machineStart.result": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "candidate": {
+        "type": "object",
+        "properties": {
+          "source": {
+            "type": "object",
+            "properties": {
+              "extension": {
+                "type": "string",
+                "minLength": 1
+              },
+              "id": {
+                "type": "string",
+                "minLength": 1
+              },
+              "title": {
+                "type": "string",
+                "minLength": 1
+              },
+              "titles": {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 20
+                },
+                "additionalProperties": {
+                  "type": "string",
+                  "maxLength": 400
+                }
+              }
+            },
+            "required": [
+              "extension",
+              "id",
+              "title"
+            ]
+          },
+          "id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "title": {
+            "type": "string",
+            "minLength": 1
+          },
+          "place": {
+            "type": "string"
+          },
+          "running": {
+            "type": "boolean"
+          },
+          "state": {
+            "type": "string",
+            "x-open-enum": [
+              "idle",
+              "preparing",
+              "held",
+              "starting",
+              "joining",
+              "done",
+              "failed",
+              "stopped"
+            ]
+          },
+          "held": {
+            "type": "object",
+            "properties": {
+              "digest": {
+                "type": "string",
+                "minLength": 1
+              },
+              "programs": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "title": {
+                      "type": "string"
+                    },
+                    "command": {
+                      "type": "string"
+                    },
+                    "cwd": {
+                      "type": "string"
+                    },
+                    "env": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {
+                        "type": "string"
+                      }
+                    },
+                    "join": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "command",
+                    "cwd"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "digest",
+              "programs"
+            ]
+          },
+          "lines": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "failure": {
+            "type": "string"
+          },
+          "join": {
+            "type": "string",
+            "x-open-enum": [
+              "signed",
+              "joined"
+            ]
+          },
+          "folder": {
+            "type": "string"
+          },
+          "machine": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "source",
+          "id",
+          "title",
+          "place",
+          "running",
+          "state",
+          "lines"
+        ]
+      }
+    },
+    "required": [
+      "candidate"
+    ]
+  },
+  "request.extension.machineStop.payload": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "projectId": {
+        "type": "string",
+        "minLength": 1
+      },
+      "extension": {
+        "type": "string",
+        "minLength": 1
+      },
+      "source": {
+        "type": "string",
+        "minLength": 1
+      },
+      "candidate": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "required": [
+      "projectId",
+      "extension",
+      "source",
+      "candidate"
+    ]
+  },
+  "request.extension.machineStop.result": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {}
+  },
+  "request.extension.notificationChannelSet.payload": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "extension": {
+        "type": "string",
+        "pattern": "^[a-z0-9][a-z0-9-]*\\.[a-z0-9][a-z0-9-]*$"
+      },
+      "channel": {
+        "type": "string",
+        "pattern": "^[a-z0-9][a-z0-9-]{0,63}$"
+      },
+      "on": {
+        "type": "boolean"
+      }
+    },
+    "required": [
+      "extension",
+      "channel",
+      "on"
+    ]
+  },
+  "request.extension.notificationChannelSet.result": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {}
+  },
+  "request.extension.notificationChannels.payload": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {}
+  },
+  "request.extension.notificationChannels.result": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "channels": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "extension": {
+              "type": "string",
+              "pattern": "^[a-z0-9][a-z0-9-]*\\.[a-z0-9][a-z0-9-]*$"
+            },
+            "id": {
+              "type": "string",
+              "pattern": "^[a-z0-9][a-z0-9-]{0,63}$"
+            },
+            "title": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 80
+            },
+            "titles": {
+              "type": "object",
+              "propertyNames": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 20
+              },
+              "additionalProperties": {
+                "type": "string",
+                "maxLength": 400
+              }
+            },
+            "on": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "extension",
+            "id",
+            "title",
+            "on"
+          ]
+        }
+      }
+    },
+    "required": [
+      "channels"
+    ]
+  },
+  "request.extension.projectCall.payload": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string",
+        "pattern": "^[a-z0-9][a-z0-9-]*\\.[a-z0-9][a-z0-9-]*$"
+      },
+      "projectId": {
+        "type": "string",
+        "minLength": 1
+      },
+      "call": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 120
+      },
+      "args": {
+        "maxItems": 16,
+        "type": "array",
+        "items": {}
+      },
+      "runId": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 64
+      }
+    },
+    "required": [
+      "id",
+      "projectId",
+      "call",
+      "args"
+    ]
+  },
+  "request.extension.projectCall.result": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "value": {}
+    }
+  },
+  "request.extension.referenceRead.payload": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "projectId": {
+        "type": "string",
+        "minLength": 1
+      },
+      "extension": {
+        "type": "string",
+        "pattern": "^[a-z0-9][a-z0-9-]*\\.[a-z0-9][a-z0-9-]*$"
+      },
+      "reference": {
+        "type": "string",
+        "pattern": "^[a-z0-9][a-z0-9-]{0,63}$"
+      },
+      "id": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 200
+      },
+      "name": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 200
+      }
+    },
+    "required": [
+      "projectId",
+      "extension",
+      "reference",
+      "id",
+      "name"
+    ]
+  },
+  "request.extension.referenceRead.result": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "text": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "text"
+    ]
   },
   "request.extension.remove.payload": {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -49374,7 +50632,7 @@
       "key": {
         "type": "string",
         "minLength": 1,
-        "maxLength": 256
+        "maxLength": 512
       }
     },
     "required": [
@@ -49389,6 +50647,34 @@
       "value": {}
     }
   },
+  "request.extension.storageKeys.payload": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string",
+        "pattern": "^[a-z0-9][a-z0-9-]*\\.[a-z0-9][a-z0-9-]*$"
+      }
+    },
+    "required": [
+      "id"
+    ]
+  },
+  "request.extension.storageKeys.result": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "keys": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      }
+    },
+    "required": [
+      "keys"
+    ]
+  },
   "request.extension.storageSet.payload": {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "type": "object",
@@ -49400,7 +50686,7 @@
       "key": {
         "type": "string",
         "minLength": 1,
-        "maxLength": 256
+        "maxLength": 512
       },
       "value": {}
     },
@@ -49410,6 +50696,218 @@
     ]
   },
   "request.extension.storageSet.result": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {}
+  },
+  "request.extension.terminalOpen.payload": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string",
+        "pattern": "^[a-z0-9][a-z0-9-]*\\.[a-z0-9][a-z0-9-]*$"
+      },
+      "projectId": {
+        "type": "string",
+        "minLength": 1
+      },
+      "profile": {
+        "type": "string",
+        "pattern": "^[a-z0-9][a-z0-9-]{0,63}$"
+      },
+      "picked": {
+        "type": "boolean"
+      },
+      "title": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 200
+      },
+      "cwd": {
+        "type": "string",
+        "minLength": 1
+      },
+      "command": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 65536
+      },
+      "viewId": {
+        "type": "string",
+        "minLength": 1
+      },
+      "beside": {
+        "type": "string",
+        "minLength": 1
+      },
+      "at": {
+        "type": "object",
+        "properties": {
+          "x": {
+            "type": "number"
+          },
+          "y": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "x",
+          "y"
+        ]
+      }
+    },
+    "required": [
+      "id",
+      "projectId"
+    ]
+  },
+  "request.extension.terminalOpen.result": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "nodeId": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "nodeId"
+    ]
+  },
+  "request.extension.terminalProfiles.payload": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "projectId": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "required": [
+      "projectId"
+    ]
+  },
+  "request.extension.terminalProfiles.result": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "profiles": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "extension": {
+              "type": "string",
+              "pattern": "^[a-z0-9][a-z0-9-]*\\.[a-z0-9][a-z0-9-]*$"
+            },
+            "id": {
+              "type": "string",
+              "pattern": "^[a-z0-9][a-z0-9-]{0,63}$"
+            },
+            "title": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 80
+            },
+            "titles": {
+              "type": "object",
+              "propertyNames": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 20
+              },
+              "additionalProperties": {
+                "type": "string",
+                "maxLength": 400
+              }
+            },
+            "icon": {
+              "type": "string",
+              "maxLength": 60
+            }
+          },
+          "required": [
+            "extension",
+            "id",
+            "title"
+          ]
+        }
+      }
+    },
+    "required": [
+      "profiles"
+    ]
+  },
+  "request.extension.unwatch.payload": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string",
+        "pattern": "^[a-z0-9][a-z0-9-]*\\.[a-z0-9][a-z0-9-]*$"
+      },
+      "projectId": {
+        "type": "string",
+        "minLength": 1
+      },
+      "event": {
+        "type": "string",
+        "enum": [
+          "agent.status",
+          "terminal.exited",
+          "chat.turnFinished",
+          "chat.event",
+          "launch.status",
+          "routine.finished",
+          "artifact.published",
+          "git.changed"
+        ]
+      }
+    },
+    "required": [
+      "id",
+      "projectId",
+      "event"
+    ]
+  },
+  "request.extension.unwatch.result": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {}
+  },
+  "request.extension.watch.payload": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string",
+        "pattern": "^[a-z0-9][a-z0-9-]*\\.[a-z0-9][a-z0-9-]*$"
+      },
+      "projectId": {
+        "type": "string",
+        "minLength": 1
+      },
+      "event": {
+        "type": "string",
+        "enum": [
+          "agent.status",
+          "terminal.exited",
+          "chat.turnFinished",
+          "chat.event",
+          "launch.status",
+          "routine.finished",
+          "artifact.published",
+          "git.changed"
+        ]
+      }
+    },
+    "required": [
+      "id",
+      "projectId",
+      "event"
+    ]
+  },
+  "request.extension.watch.result": {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "type": "object",
     "properties": {}
@@ -50119,6 +51617,10 @@
       "path": {
         "type": "string",
         "minLength": 1
+      },
+      "within": {
+        "type": "string",
+        "minLength": 1
       }
     },
     "required": [
@@ -50135,6 +51637,10 @@
     "type": "object",
     "properties": {
       "path": {
+        "type": "string",
+        "minLength": 1
+      },
+      "within": {
         "type": "string",
         "minLength": 1
       }
@@ -50182,6 +51688,10 @@
       },
       "mtime": {
         "type": "number"
+      },
+      "version": {
+        "type": "string",
+        "minLength": 1
       }
     },
     "required": [
@@ -50226,6 +51736,10 @@
       },
       "replace": {
         "type": "boolean"
+      },
+      "expectedVersion": {
+        "type": "string",
+        "minLength": 1
       }
     },
     "required": [
@@ -50269,6 +51783,10 @@
       },
       "mtime": {
         "type": "number"
+      },
+      "version": {
+        "type": "string",
+        "minLength": 1
       }
     },
     "required": [
@@ -51567,6 +53085,10 @@
       },
       "omitNewText": {
         "type": "boolean"
+      },
+      "within": {
+        "type": "string",
+        "minLength": 1
       }
     },
     "required": [
@@ -52002,6 +53524,10 @@
       },
       "cursor": {
         "type": "string"
+      },
+      "within": {
+        "type": "string",
+        "minLength": 1
       }
     },
     "required": [
@@ -52649,6 +54175,10 @@
     "type": "object",
     "properties": {
       "cwd": {
+        "type": "string",
+        "minLength": 1
+      },
+      "within": {
         "type": "string",
         "minLength": 1
       }
@@ -55346,6 +56876,24 @@
       "status"
     ]
   },
+  "request.language.reportedProblems.payload": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "projectId": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "required": [
+      "projectId"
+    ]
+  },
+  "request.language.reportedProblems.result": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {}
+  },
   "request.language.request.payload": {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "type": "object",
@@ -56677,6 +58225,40 @@
                       "type": "string"
                     }
                   },
+                  "source": {
+                    "type": "object",
+                    "properties": {
+                      "extension": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "id": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "title": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "titles": {
+                        "type": "object",
+                        "propertyNames": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 20
+                        },
+                        "additionalProperties": {
+                          "type": "string",
+                          "maxLength": 400
+                        }
+                      }
+                    },
+                    "required": [
+                      "extension",
+                      "id",
+                      "title"
+                    ]
+                  },
                   "name": {
                     "type": "string"
                   }
@@ -56687,6 +58269,11 @@
                   "cwd"
                 ]
               }
+            },
+            "sourceWaiting": {
+              "type": "integer",
+              "minimum": -9007199254740991,
+              "maximum": 9007199254740991
             },
             "restart": {
               "type": "boolean"
@@ -56773,6 +58360,40 @@
                   "additionalProperties": {
                     "type": "string"
                   }
+                },
+                "source": {
+                  "type": "object",
+                  "properties": {
+                    "extension": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "id": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "title": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "titles": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 20
+                      },
+                      "additionalProperties": {
+                        "type": "string",
+                        "maxLength": 400
+                      }
+                    }
+                  },
+                  "required": [
+                    "extension",
+                    "id",
+                    "title"
+                  ]
                 },
                 "name": {
                   "type": "string"
@@ -57015,6 +58636,40 @@
                 "type": "string"
               }
             },
+            "source": {
+              "type": "object",
+              "properties": {
+                "extension": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "id": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "title": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "titles": {
+                  "type": "object",
+                  "propertyNames": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 20
+                  },
+                  "additionalProperties": {
+                    "type": "string",
+                    "maxLength": 400
+                  }
+                }
+              },
+              "required": [
+                "extension",
+                "id",
+                "title"
+              ]
+            },
             "name": {
               "type": "string"
             }
@@ -57115,6 +58770,40 @@
                 "type": "string"
               }
             },
+            "source": {
+              "type": "object",
+              "properties": {
+                "extension": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "id": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "title": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "titles": {
+                  "type": "object",
+                  "propertyNames": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 20
+                  },
+                  "additionalProperties": {
+                    "type": "string",
+                    "maxLength": 400
+                  }
+                }
+              },
+              "required": [
+                "extension",
+                "id",
+                "title"
+              ]
+            },
             "name": {
               "type": "string"
             }
@@ -57211,6 +58900,66 @@
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "type": "object",
     "properties": {}
+  },
+  "request.launches.approveSource.payload": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "projectId": {
+        "type": "string",
+        "minLength": 1
+      },
+      "extension": {
+        "type": "string",
+        "minLength": 1
+      },
+      "source": {
+        "type": "string",
+        "minLength": 1
+      },
+      "launches": {
+        "minItems": 1,
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "launchId": {
+              "type": "string",
+              "minLength": 1
+            },
+            "digest": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "required": [
+            "launchId",
+            "digest"
+          ]
+        }
+      }
+    },
+    "required": [
+      "projectId",
+      "extension",
+      "source",
+      "launches"
+    ]
+  },
+  "request.launches.approveSource.result": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "changed": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      }
+    },
+    "required": [
+      "changed"
+    ]
   },
   "request.launches.detect.payload": {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -57495,6 +59244,141 @@
           "launchId",
           "approved"
         ]
+      },
+      "sourced": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string",
+              "minLength": 1
+            },
+            "name": {
+              "type": "string",
+              "minLength": 1
+            },
+            "kind": {
+              "type": "string",
+              "x-open-enum": [
+                "service",
+                "task"
+              ]
+            },
+            "command": {
+              "type": "string"
+            },
+            "cwd": {
+              "type": "string"
+            },
+            "env": {
+              "type": "object",
+              "propertyNames": {
+                "type": "string"
+              },
+              "additionalProperties": {
+                "type": "string"
+              }
+            },
+            "url": {
+              "type": "string"
+            },
+            "source": {
+              "type": "object",
+              "properties": {
+                "extension": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "id": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "title": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "titles": {
+                  "type": "object",
+                  "propertyNames": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 20
+                  },
+                  "additionalProperties": {
+                    "type": "string",
+                    "maxLength": 400
+                  }
+                }
+              },
+              "required": [
+                "extension",
+                "id",
+                "title"
+              ]
+            }
+          },
+          "required": [
+            "id",
+            "name",
+            "kind",
+            "command",
+            "source"
+          ]
+        }
+      },
+      "sourceFailures": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "extension": {
+              "type": "string",
+              "minLength": 1
+            },
+            "name": {
+              "type": "string",
+              "minLength": 1
+            },
+            "source": {
+              "type": "string",
+              "minLength": 1
+            },
+            "reason": {
+              "type": "string",
+              "minLength": 1
+            },
+            "said": {
+              "type": "object",
+              "properties": {
+                "title": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "titles": {
+                  "type": "object",
+                  "propertyNames": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 20
+                  },
+                  "additionalProperties": {
+                    "type": "string",
+                    "maxLength": 400
+                  }
+                }
+              },
+              "required": [
+                "title"
+              ]
+            }
+          },
+          "required": [
+            "extension",
+            "name",
+            "reason"
+          ]
+        }
       }
     },
     "required": [
@@ -57641,6 +59525,110 @@
     },
     "required": [
       "rev"
+    ]
+  },
+  "request.launches.sourceWaiting.payload": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "projectId": {
+        "type": "string",
+        "minLength": 1
+      },
+      "extension": {
+        "type": "string",
+        "minLength": 1
+      },
+      "source": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "required": [
+      "projectId",
+      "extension",
+      "source"
+    ]
+  },
+  "request.launches.sourceWaiting.result": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "launches": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "launchId": {
+              "type": "string"
+            },
+            "command": {
+              "type": "string"
+            },
+            "cwd": {
+              "type": "string"
+            },
+            "env": {
+              "type": "object",
+              "propertyNames": {
+                "type": "string"
+              },
+              "additionalProperties": {
+                "type": "string"
+              }
+            },
+            "source": {
+              "type": "object",
+              "properties": {
+                "extension": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "id": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "title": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "titles": {
+                  "type": "object",
+                  "propertyNames": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 20
+                  },
+                  "additionalProperties": {
+                    "type": "string",
+                    "maxLength": 400
+                  }
+                }
+              },
+              "required": [
+                "extension",
+                "id",
+                "title"
+              ]
+            },
+            "name": {
+              "type": "string"
+            },
+            "digest": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "launchId",
+            "command",
+            "cwd",
+            "digest"
+          ]
+        }
+      }
+    },
+    "required": [
+      "launches"
     ]
   },
   "request.nanogpt.configure.payload": {
@@ -97802,6 +99790,163 @@
     "type": "object",
     "properties": {}
   },
+  "event.extension.machineChanged": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "projectId": {
+        "type": "string",
+        "minLength": 1
+      },
+      "candidate": {
+        "type": "object",
+        "properties": {
+          "source": {
+            "type": "object",
+            "properties": {
+              "extension": {
+                "type": "string",
+                "minLength": 1
+              },
+              "id": {
+                "type": "string",
+                "minLength": 1
+              },
+              "title": {
+                "type": "string",
+                "minLength": 1
+              },
+              "titles": {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 20
+                },
+                "additionalProperties": {
+                  "type": "string",
+                  "maxLength": 400
+                }
+              }
+            },
+            "required": [
+              "extension",
+              "id",
+              "title"
+            ]
+          },
+          "id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "title": {
+            "type": "string",
+            "minLength": 1
+          },
+          "place": {
+            "type": "string"
+          },
+          "running": {
+            "type": "boolean"
+          },
+          "state": {
+            "type": "string",
+            "x-open-enum": [
+              "idle",
+              "preparing",
+              "held",
+              "starting",
+              "joining",
+              "done",
+              "failed",
+              "stopped"
+            ]
+          },
+          "held": {
+            "type": "object",
+            "properties": {
+              "digest": {
+                "type": "string",
+                "minLength": 1
+              },
+              "programs": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "title": {
+                      "type": "string"
+                    },
+                    "command": {
+                      "type": "string"
+                    },
+                    "cwd": {
+                      "type": "string"
+                    },
+                    "env": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {
+                        "type": "string"
+                      }
+                    },
+                    "join": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "command",
+                    "cwd"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "digest",
+              "programs"
+            ]
+          },
+          "lines": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "failure": {
+            "type": "string"
+          },
+          "join": {
+            "type": "string",
+            "x-open-enum": [
+              "signed",
+              "joined"
+            ]
+          },
+          "folder": {
+            "type": "string"
+          },
+          "machine": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "source",
+          "id",
+          "title",
+          "place",
+          "running",
+          "state",
+          "lines"
+        ]
+      }
+    },
+    "required": [
+      "projectId",
+      "candidate"
+    ]
+  },
   "event.extension.message": {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "type": "object",
@@ -97822,6 +99967,105 @@
       "name"
     ]
   },
+  "event.extension.notification": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string",
+        "pattern": "^[a-z0-9][a-z0-9-]*\\.[a-z0-9][a-z0-9-]*$"
+      },
+      "name": {
+        "type": "string"
+      },
+      "projectId": {
+        "type": "string",
+        "minLength": 1
+      },
+      "viewId": {
+        "type": "string",
+        "minLength": 1
+      },
+      "nodeId": {
+        "type": "string",
+        "minLength": 1
+      },
+      "panel": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 200
+      },
+      "title": {
+        "type": "string"
+      },
+      "body": {
+        "type": "string"
+      },
+      "titles": {
+        "type": "object",
+        "propertyNames": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 20
+        },
+        "additionalProperties": {
+          "type": "string",
+          "maxLength": 400
+        }
+      },
+      "bodies": {
+        "type": "object",
+        "propertyNames": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 20
+        },
+        "additionalProperties": {
+          "type": "string",
+          "maxLength": 400
+        }
+      }
+    },
+    "required": [
+      "id",
+      "name",
+      "projectId",
+      "title",
+      "body"
+    ]
+  },
+  "event.extension.projectEvent": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string",
+        "pattern": "^[a-z0-9][a-z0-9-]*\\.[a-z0-9][a-z0-9-]*$"
+      },
+      "projectId": {
+        "type": "string",
+        "minLength": 1
+      },
+      "name": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 120
+      },
+      "payload": {
+        "type": "object",
+        "propertyNames": {
+          "type": "string"
+        },
+        "additionalProperties": {}
+      }
+    },
+    "required": [
+      "id",
+      "projectId",
+      "name",
+      "payload"
+    ]
+  },
   "event.extension.storageChanged": {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "type": "object",
@@ -97833,7 +100077,7 @@
       "key": {
         "type": "string",
         "minLength": 1,
-        "maxLength": 256
+        "maxLength": 512
       },
       "value": {}
     },
@@ -98793,6 +101037,40 @@
                       "type": "string"
                     }
                   },
+                  "source": {
+                    "type": "object",
+                    "properties": {
+                      "extension": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "id": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "title": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "titles": {
+                        "type": "object",
+                        "propertyNames": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 20
+                        },
+                        "additionalProperties": {
+                          "type": "string",
+                          "maxLength": 400
+                        }
+                      }
+                    },
+                    "required": [
+                      "extension",
+                      "id",
+                      "title"
+                    ]
+                  },
                   "name": {
                     "type": "string"
                   }
@@ -98803,6 +101081,11 @@
                   "cwd"
                 ]
               }
+            },
+            "sourceWaiting": {
+              "type": "integer",
+              "minimum": -9007199254740991,
+              "maximum": 9007199254740991
             },
             "restart": {
               "type": "boolean"
@@ -99062,6 +101345,141 @@
               "launchId",
               "approved"
             ]
+          },
+          "sourced": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "name": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "kind": {
+                  "type": "string",
+                  "x-open-enum": [
+                    "service",
+                    "task"
+                  ]
+                },
+                "command": {
+                  "type": "string"
+                },
+                "cwd": {
+                  "type": "string"
+                },
+                "env": {
+                  "type": "object",
+                  "propertyNames": {
+                    "type": "string"
+                  },
+                  "additionalProperties": {
+                    "type": "string"
+                  }
+                },
+                "url": {
+                  "type": "string"
+                },
+                "source": {
+                  "type": "object",
+                  "properties": {
+                    "extension": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "id": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "title": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "titles": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 20
+                      },
+                      "additionalProperties": {
+                        "type": "string",
+                        "maxLength": 400
+                      }
+                    }
+                  },
+                  "required": [
+                    "extension",
+                    "id",
+                    "title"
+                  ]
+                }
+              },
+              "required": [
+                "id",
+                "name",
+                "kind",
+                "command",
+                "source"
+              ]
+            }
+          },
+          "sourceFailures": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "extension": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "name": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "source": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "reason": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "said": {
+                  "type": "object",
+                  "properties": {
+                    "title": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "titles": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 20
+                      },
+                      "additionalProperties": {
+                        "type": "string",
+                        "maxLength": 400
+                      }
+                    }
+                  },
+                  "required": [
+                    "title"
+                  ]
+                }
+              },
+              "required": [
+                "extension",
+                "name",
+                "reason"
+              ]
+            }
           }
         },
         "required": [

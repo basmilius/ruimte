@@ -4,12 +4,14 @@ import type { GitRepo, LaunchesDocument } from '@ruimte/contracts';
 import { GitBranch, Pencil, Play, Plus, Search, ShieldCheck, SquareTerminal } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { useProjectRepos } from '@/controllers/git-repos';
+import { titleHere } from '@/i18n/title-here';
 import type { Translate } from '@/i18n/translate';
 import { afterSettleCandidates, chooseAfterSettle, chooseLaunch, launchActions, showLaunchOutput, startLaunch } from '@/launches/actions';
 import { foundText, newSuggestions } from '@/launches/editing';
 import { LaunchApprovalDialog } from '@/launches/LaunchApprovalDialog';
 import { LaunchDot, LaunchStatusIcon } from '@/launches/LaunchControls';
-import { headlineOf, launchSections, type LaunchView } from '@/launches/model';
+import { headlineOf, launchSections, shownLaunches, sourceSections, type LaunchView } from '@/launches/model';
+import { SourceFailures } from '@/launches/SourceFailures';
 import { useLaunches, useLaunchMenuOpen, useLaunchSuggestions, useProjectLaunches } from '@/launches/state';
 import { useUi } from '@/state/ui';
 import { HeldCommands } from '@/surface/HeldCommand';
@@ -28,8 +30,9 @@ export function LaunchChip() {
         return null;
     }
 
-    const askedName = ask === null ? '' : (document?.launches.find((launch) => launch.id === ask.launchId)?.name ?? '');
-    const busyName = ask?.kind === 'busy' ? (document?.launches.find((launch) => launch.id === ask.busy.launchId)?.name ?? '') : '';
+    const launches = document === null ? [] : shownLaunches(document);
+    const askedName = ask === null ? '' : (launches.find((launch) => launch.id === ask.launchId)?.name ?? '');
+    const busyName = ask?.kind === 'busy' ? (launches.find((launch) => launch.id === ask.busy.launchId)?.name ?? '') : '';
     const busyPort = ask?.kind === 'busy' ? ask.busy.port : '';
 
     return (
@@ -100,6 +103,8 @@ export function LaunchMenu({ repos, showOutput = true }: { repos: readonly GitRe
     const { t } = useTranslation('launches');
     const { document, folder, views } = useProjectLaunches();
     const sections = document === null || folder === null ? [] : launchSections(document.launches, folder, repos);
+    const listed = document === null ? [] : sourceSections(document);
+    const any = sections.length > 0 || listed.length > 0;
 
     return (
         <>
@@ -114,9 +119,20 @@ export function LaunchMenu({ repos, showOutput = true }: { repos: readonly GitRe
                     })}
                 </Menu.Group>
             ))}
-            {sections.length > 0 && <Menu.Separator />}
+            {listed.map((section) => (
+                <Menu.Group key={`${section.source.extension}/${section.source.id}`}>
+                    <Menu.GroupLabel>{t('source.from', { name: titleHere(section.source) })}</Menu.GroupLabel>
+                    {section.launches.map((launch) => {
+                        const view = views.get(launch.id);
+                        // An extension lists it, so there is nothing of it to edit here.
+                        return view === undefined ? null : <LaunchRow key={launch.id} view={view} listed />;
+                    })}
+                </Menu.Group>
+            ))}
+            {document !== null && <SourceFailures document={document} className="flex max-w-72 flex-col gap-1 px-2 py-1.5" />}
+            {(any || (document?.sourceFailures ?? []).length > 0) && <Menu.Separator />}
             {document !== null && <AfterSettleMenu document={document} />}
-            {sections.length > 0 && showOutput && (
+            {any && showOutput && (
                 <Menu.Item onClick={() => showLaunchOutput()}>
                     <Icon icon={SquareTerminal} size={14} /> {t('showOutput')}
                 </Menu.Item>
@@ -220,7 +236,7 @@ function rowHint(view: LaunchView, now: number, t: Translate): string | null {
     return null;
 }
 
-function LaunchRow({ view }: { view: LaunchView }) {
+function LaunchRow({ view, listed = false }: { view: LaunchView; listed?: boolean }) {
     const { t } = useTranslation('launches');
     const now = useNow(30_000);
     const { launch } = view;
@@ -243,11 +259,13 @@ function LaunchRow({ view }: { view: LaunchView }) {
                     onClick={action.run}
                 />
             ))}
-            <Menu.RowAction
-                icon={Pencil}
-                label={t('editLaunch', { name: launch.name })}
-                onClick={() => useLaunches.getState().setDialog({ kind: 'edit', launchId: launch.id })}
-            />
+            {!listed && (
+                <Menu.RowAction
+                    icon={Pencil}
+                    label={t('editLaunch', { name: launch.name })}
+                    onClick={() => useLaunches.getState().setDialog({ kind: 'edit', launchId: launch.id })}
+                />
+            )}
         </Menu.Row>
     );
 }

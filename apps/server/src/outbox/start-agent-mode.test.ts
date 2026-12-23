@@ -409,7 +409,10 @@ describe('every reader of the mode reads a chat that left memory as the mode it 
             merged = 0;
             proposed = 0;
             const worktrees: WorktreeHost = {
-                list: async () => [{ path: join(root, 'worktrees', 'lexer'), branch: 'lexer', nodeId: 'chat-kid', repo: 'project', main: root }],
+                list: async () => ({
+                    worktrees: [{ path: join(root, 'worktrees', 'lexer'), branch: 'lexer', nodeId: 'chat-kid', repo: 'project', checkout: root, main: root }],
+                    truncated: false
+                }),
                 diff: () => Promise.reject(new Error('not used here')),
                 predict: async () => [],
                 setOf: async () => null,

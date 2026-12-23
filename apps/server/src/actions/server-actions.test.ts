@@ -484,7 +484,10 @@ describe('the daemon actions', () => {
 
         const stranger = as('extension:poc.machine');
 
-        expect(await serverActions.execute('browser.back', { nodeId: 'web-1' }, stranger)).toMatchObject({ status: 'failed', error: { code: 'not-linked' } });
+        expect(await serverActions.execute('browser.back', { nodeId: 'web-1' }, stranger)).toMatchObject({
+            status: 'failed',
+            error: { code: 'view-required' }
+        });
 
         const extension = as('extension:poc.machine');
 

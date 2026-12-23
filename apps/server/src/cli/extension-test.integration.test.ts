@@ -29,25 +29,36 @@ function scaffolded(name: string): string {
 
 afterAll(() => rmSync(root, { recursive: true, force: true }));
 
-/* The contract runs in two processes: its suspend test waits out every turn of the host, and together they ran
-   into the five seconds of a busy macOS runner. */
+/* The contract runs in a process per slow file: the suspend test waits out every turn of the host and the bytes test
+   fills more than one read carries, and with the rest they ran into the five seconds of a busy runner. */
 const CONTRACT_RUNS: readonly (readonly string[])[] = [
-    ['test/bytes.dom.test.ts', 'test/client.dom.test.ts', 'test/server.test.ts'],
+    ['test/client.dom.test.ts', 'test/server.test.ts'],
+    ['test/kit.dom.test.ts'],
+    ['test/bytes.dom.test.ts'],
     ['test/suspend.dom.test.ts']
 ];
 
 describe('ruimte extension test', () => {
     test('runs every test file of extensions/poc/contract in one of its runs', () => {
-        const files = readdirSync(join(EXTENSIONS, 'poc/contract/test')).map((name) => `test/${name}`);
+        const files = readdirSync(join(EXTENSIONS, 'poc/contract/test'))
+            .filter((name) => name.includes('.test.'))
+            .map((name) => `test/${name}`);
 
         expect(CONTRACT_RUNS.flat().toSorted()).toEqual(files.toSorted());
     });
 
     test.each<[string, readonly string[]]>([
         ['limits', []],
-        ['poc/server', []],
-        ['poc/agents', []],
-        ['poc/workspace', []],
+        ['devcontainers', []],
+        ['dev/trackline', []],
+        ['dev/harbor', []],
+        ['dev/lintel', []],
+        ['dev/boardwalk', []],
+        ['dev/beacon', []],
+        ['dev/pulseboard', []],
+        ['dev/testbench', []],
+        ['dev/timeledger', []],
+        ['dev/slipway', []],
         ...CONTRACT_RUNS.map((files): [string, readonly string[]] => ['poc/contract', files])
     ])('runs the tests of extensions/%s %p against the test host', async (name, files) => {
         const { code, output } = await extensionTest(join(EXTENSIONS, name), files);

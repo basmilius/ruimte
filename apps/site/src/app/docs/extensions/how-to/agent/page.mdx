@@ -17,19 +17,20 @@ client/index.ts
 client/AgentsCard.tsx
 ```
 
-Hearing events needs no permission. Reading every agent's status for the card does:
+Hearing that a chat finished takes `chats.read`, and reading every agent's status for the card takes `agents.status`:
 
 ```json
 {
     "id": "acme.watch",
     "name": "Watch",
     "version": "1.0.0",
-    "api": 1,
+    "api": "1.0",
     "publisher": "Acme",
     "description": "Tells you when an agent is done.",
     "color": "#16a34a",
     "permissions": {
-        "agents.status": "Shows which agents need you"
+        "agents.status": "Shows which agents need you",
+        "chats.read": "Tells you when a chat finishes"
     }
 }
 ```
@@ -41,11 +42,11 @@ In `client/index.ts`, `onEvent` listens for as long as the extension runs, and a
 ```ts
 import { canvas, defineSidebarCard, host, onEvent } from '@ruimte/extension/client';
 
-onEvent('chat.turnFinished', ({ chatId }) => {
+onEvent('chat.turnFinished', ({ chat }) => {
     host.notify('A chat finished its turn', {
         action: {
             title: 'Show',
-            run: () => canvas.reveal({ id: chatId })
+            run: () => canvas.reveal(chat)
         }
     });
 });
@@ -57,15 +58,15 @@ defineSidebarCard({
 });
 ```
 
-A chat's id is the id of its node, so `canvas.reveal` brings the chat into view. `reveal` needs no permission.
+A chat is named by the ref of its node, so `canvas.reveal` takes it as it is and brings the chat into view. `reveal` needs no permission.
 
 <AgentFinished />
 
-`chat.turnFinished` comes when an AI chat goes from working to done. `agent.status` comes on every change of a chat's or a terminal's status, with `nodeId` and `status`. [Events](/docs/extensions/events) lists the rest.
+`chat.turnFinished` comes when an AI chat goes from working to done. `agent.status` comes on every change of a chat's or a terminal's status, with `node`, `status` and `activity`. [Events](/docs/extensions/events) lists the rest.
 
 ## A card of agents
 
-`useAgents` gives every chat and terminal on the canvas in front with its `title` and its `status`: `idle`, `running`, `needsYou` or `stopped`. The card draws again on each change:
+`useAgents` gives every agent of the project in front with its `title` and its `status`: `idle`, `running`, `needsYou` or `stopped`. An agent is a chat, or a terminal with one in it. The card draws again on each change:
 
 ```tsx
 import { ListRow, Pill } from '@ruimte/extension/ui';
@@ -75,7 +76,7 @@ export default function AgentsCard() {
     const agents = useAgents();
 
     if (agents.length === 0) {
-        return <p>No agents on this canvas.</p>;
+        return <p>No agents in this project.</p>;
     }
 
     return agents.map((agent) => (
@@ -95,7 +96,7 @@ Ruimte draws the card at the foot of the sidebar, in a border of its own. The `t
 
 ## In a component
 
-Inside a component, `useEvent` listens while the component is on screen and stops by itself. `useChat(id)` follows one chat's `status`:
+Inside a component, `useEvent` listens while the component is on screen and stops by itself. `useChat(chat)` follows one chat's `status`:
 
 ```tsx
 import { useState } from 'react';
@@ -112,6 +113,6 @@ export default function Finished() {
 
 ## With no window open
 
-These events come from the window, so they stop when the person closes it. To follow the machine itself, listen in the [server part](/docs/extensions/server) with `onEvent('chat.status', listener)` and set `"autostart": true` in the manifest, so the server part starts with the machine.
+These events come from the window, so they stop when the person closes it. To follow the machine itself, listen in the [server part](/docs/extensions/server) with `onEvent('agent.status', listener)` and set `"autostart": true` in the manifest, so the server part starts with the machine. `inProject(project).agents.list()` answers the agents as they are when it starts, see [Following agents](/docs/extensions/chats-and-agents#following-agents).
 
 A chat that waits on the person already shows it in Ruimte's own Needs you list. Use a toast for what Ruimte does not say by itself.

@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { everyMs, MAX_SENDS_PER_HOUR, SendLimit } from './policy.ts';
+import { eventRefusal, everyMs, MAX_SENDS_PER_HOUR, SendLimit } from './policy.ts';
 
 describe('SendLimit', () => {
     test('lets a chat be sent to again once the oldest send is an hour old, and counts each chat apart', () => {
@@ -18,6 +18,17 @@ describe('SendLimit', () => {
 
         expect(limit.take('acme.builds', 'chat-1')).toBeNull();
         expect(limit.take('acme.builds', 'chat-1')).toMatchObject({ code: 'limit' });
+    });
+});
+
+describe('what an extension hears of a machine event', () => {
+    test('is behind the read permission of its area, and nothing for an event the API does not name', () => {
+        const all = new Set(['launches.read', 'projects.read']);
+
+        expect(['launch.status', 'project.opened', 'project.closed'].map((name) => eventRefusal(name, all))).toEqual([null, null, null]);
+        expect(eventRefusal('launch.status', new Set(['launches.run']))).toBe('launch.status needs the permission launches.read in manifest.json');
+        expect(eventRefusal('project.opened', new Set())).toBe('project.opened needs the permission projects.read in manifest.json');
+        expect(eventRefusal('launches.changed', all)).toBe('launches.changed is no event an extension can follow');
     });
 });
 

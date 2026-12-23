@@ -256,6 +256,21 @@ describe('a client that goes while a project opens', () => {
     });
 });
 
+describe('a client on a fresh socket', () => {
+    test('has the project it asked to open first, whatever it asks before that answered', async () => {
+        const clients = twoClients();
+        const opened = await request<{ summary: { projectId: string } }>(clients.b, 'project.open', { folder });
+        const { projectId } = opened.summary;
+        const reopening = request(clients.a, 'project.open', { projectId });
+        const held = store.heldBy(clients.a.connection.client.id, projectId);
+
+        expect(await held).toBe(true);
+        await reopening;
+        expect(await store.heldBy(clients.a.connection.client.id, 'another')).toBe(false);
+        expect(await store.heldBy('nobody', projectId)).toBe(false);
+    });
+});
+
 describe('a client that goes while it asks to watch the list', () => {
     test('is not left watching it', async () => {
         const dispatcher = new Dispatcher();

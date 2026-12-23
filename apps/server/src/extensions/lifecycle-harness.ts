@@ -4,6 +4,7 @@
  */
 import { EventEmitter } from 'node:events';
 import { PassThrough } from 'node:stream';
+import { ManualClock } from '@adecore/agents/testing';
 import type { ExtensionManifest } from '@ruimte/contracts';
 import { ExtensionHost, type ExtensionHostFiles } from './extension-host.ts';
 import type { ExtensionStore, StoredExtension } from './store.ts';
@@ -89,7 +90,7 @@ class GatedChild extends EventEmitter {
     readonly stdin = new PassThrough();
     readonly stdout = new PassThrough();
     readonly stderr = new PassThrough();
-    readonly told: { type: string; id?: number; name?: string; method?: string; result?: unknown }[] = [];
+    readonly told: { type: string; id?: number; name?: string; method?: string; result?: unknown; error?: string; code?: string }[] = [];
     // Events written to it after it was killed, which no process would read.
     readonly toldAfterKill: string[] = [];
     readonly id: string;
@@ -167,6 +168,7 @@ class FileMap extends Map<string, string> {
 
 export class GatedHost {
     readonly gates = new Gates();
+    readonly clock = new ManualClock();
     readonly host: ExtensionHost;
     readonly children: GatedChild[] = [];
     readonly files = new FileMap();
@@ -220,6 +222,7 @@ export class GatedHost {
                 gates.hold('store.remove', id, () => {
                     this.extensions.delete(id);
                 }),
+            isBuiltIn: () => false,
             link: (id: string) => gates.hold('store.link', id, () => this.stored(this.plans.get(id) as Plan).manifest),
             unlink: (id: string) => gates.hold('store.unlink', id, () => true),
             serverEntry: (extension: StoredExtension) => `/extensions/${extension.manifest.id}/server/index.js`,
@@ -252,8 +255,8 @@ export class GatedHost {
         this.host = new ExtensionHost({
             store: store as unknown as ExtensionStore,
             files,
-            now: () => 0,
-            asks: () => ({ 'chats.list': async () => [] }),
+            clock: this.clock,
+            openProjects: async () => [],
             addLanguageServer: (id, server) =>
                 gates.hold('languages.add', id, () => {
                     const servers = this.languageServers.get(id) ?? new Set();
@@ -281,7 +284,7 @@ export class GatedHost {
 
     private stored(plan: Plan): StoredExtension {
         return {
-            manifest: { name: plan.manifest.id, version: '0.1.0', api: 1, ...plan.manifest },
+            manifest: { name: plan.manifest.id, version: '0.1.0', api: '1.0', ...plan.manifest },
             hash: 'hash',
             enabled: true,
             folder: `/extensions/${plan.manifest.id}`

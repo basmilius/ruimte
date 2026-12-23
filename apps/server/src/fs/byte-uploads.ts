@@ -9,6 +9,7 @@ import type { FsWriteBytesStartPayload, FsWriteResult } from '@ruimte/contracts'
 import { bestEffort } from '../best-effort.ts';
 import { withCreateParent } from './create-parent.ts';
 import { deepestExisting } from './create.ts';
+import { versionOfStats } from './read.ts';
 import { assertOpenGround, inTurnOfFile, realRoots, rootOf, type WriteBoundary } from './write.ts';
 
 type ByteWriteErrorCode = 'bad-path' | 'exists' | 'conflict' | 'not-a-file' | 'not-a-directory' | 'not-writable';
@@ -29,6 +30,7 @@ interface FoundFile {
     readonly ino: number;
     readonly size: number;
     readonly mtimeMs: number;
+    readonly ctimeMs: number;
     readonly mode: number;
 }
 
@@ -50,7 +52,7 @@ interface Place {
 }
 
 function foundOf(entry: Stats | null): FoundFile | null {
-    return entry === null ? null : { dev: entry.dev, ino: entry.ino, size: entry.size, mtimeMs: entry.mtimeMs, mode: entry.mode };
+    return entry === null ? null : { dev: entry.dev, ino: entry.ino, size: entry.size, mtimeMs: entry.mtimeMs, ctimeMs: entry.ctimeMs, mode: entry.mode };
 }
 
 function sameFile(left: FoundFile | null, right: FoundFile | null): boolean {
@@ -80,7 +82,7 @@ async function locate(path: string, boundary: WriteBoundary): Promise<Place> {
     const real = join(base, ...missing);
     const root = rootOf(await realRoots(boundary), real, target);
 
-    assertOpenGround(root, real, target, 'written');
+    assertOpenGround(root, real, target, 'written', boundary.closed);
 
     const entry = await lstat(real).catch(() => null);
 
@@ -92,9 +94,14 @@ async function locate(path: string, boundary: WriteBoundary): Promise<Place> {
 }
 
 /* Judges the target of a byte upload at its start, and notes the file it would replace. */
-export async function planByteWrite(payload: FsWriteBytesStartPayload, boundary: WriteBoundary): Promise<ByteWrite> {
+export async function planByteWrite(payload: Omit<FsWriteBytesStartPayload, 'size'>, boundary: WriteBoundary): Promise<ByteWrite> {
     const { target, found } = await locate(payload.path, boundary);
-    const replace = payload.replace === true;
+    const { expectedVersion } = payload;
+    const replace = payload.replace === true || expectedVersion !== undefined;
+
+    if (expectedVersion !== undefined && (found === null || versionOfStats(found) !== expectedVersion)) {
+        throw new ByteWriteError('conflict', `${target} is no longer the file that was read`);
+    }
 
     if (found !== null && !replace) {
         throw new ByteWriteError('exists', `${target} is already there`);
@@ -182,6 +189,9 @@ export async function publishNew(temporary: string, real: string, hardLink: type
     }
 }
 
+/* What a published upload is on the disk, with the version a later write of it names. */
+type WrittenBytes = FsWriteResult & { version: string };
+
 /*
  * Publishes the bytes of an upload at the commit, against a boundary the client has now: the target is judged again on
  * real paths and still has to be the file, or the free name, the start found. The bytes go to a file of their own beside
@@ -193,7 +203,7 @@ export async function publishBytes(
     bytes: Uint8Array,
     boundary: WriteBoundary,
     noFollow: number = constants.O_NOFOLLOW ?? 0
-): Promise<FsWriteResult> {
+): Promise<WrittenBytes> {
     const place = await locate(write.path, boundary);
 
     assertUnchanged(write, place.found);
@@ -224,18 +234,20 @@ export async function publishBytes(
         const written = temporary;
         const found = write.found;
 
-        const publish = async (): Promise<FsWriteResult> => {
+        const publish = async (): Promise<WrittenBytes> => {
             assertUnchanged(write, foundOf(await lstat(place.real).catch(() => null)));
 
             if (found === null) {
                 await publishNew(written, place.real);
+                // The other name of a linked file goes before its version is taken, since losing it moves the inode's change time.
+                await bestEffort('fs.byteUpload.link', rm(written, { force: true }));
             } else {
                 await rename(written, place.real);
             }
 
             const published = await lstat(place.real);
 
-            return { size: published.size, mtime: Math.round(published.mtimeMs) };
+            return { size: published.size, mtime: Math.round(published.mtimeMs), version: versionOfStats(published) };
         };
 
         return await publishes.run(place.real, () => (found === null ? publish() : inTurnOfFile(found, publish)));

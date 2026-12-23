@@ -5,7 +5,7 @@ import { createTestHost } from '@ruimte/extension/testing';
 const PERMISSIONS = { 'files.read': 'Reads exports', 'files.write': 'Writes exports' };
 
 test('a test host hands bytes over as they are, each side with a copy of its own', async () => {
-    const written: { path: string; bytes: Uint8Array; options: { replace: boolean } }[] = [];
+    const written: { path: string; bytes: Uint8Array; options: client.WriteBytesOptions | undefined }[] = [];
     const served = Uint8Array.from([0xff, 0x00, 0x80]);
 
     await createTestHost({
@@ -15,6 +15,8 @@ test('a test host hands bytes over as they are, each side with a copy of its own
             'files.readBytes': (path) => (path === 'report.pdf' ? served : new Uint8Array()),
             'files.writeBytes': (path, bytes, options) => {
                 written.push({ path, bytes, options });
+
+                return `version ${written.length}`;
             }
         }
     });
@@ -35,11 +37,11 @@ test('a test host hands bytes over as they are, each side with a copy of its own
 
     bytes.fill(0);
 
-    expect(await write).toEqual({ ok: true, value: undefined });
-    expect(await client.files.writeBytes('export/new.pdf', new Uint8Array())).toEqual({ ok: true, value: undefined });
+    expect(await write).toEqual({ ok: true, value: 'version 1' });
+    expect(await client.files.writeBytes('export/new.pdf', new Uint8Array())).toEqual({ ok: true, value: 'version 2' });
     expect(written).toEqual([
         { path: 'export/report.pdf', bytes: Uint8Array.from([1, 2, 3]), options: { replace: true } },
-        { path: 'export/new.pdf', bytes: new Uint8Array(), options: { replace: false } }
+        { path: 'export/new.pdf', bytes: new Uint8Array(), options: undefined }
     ]);
 });
 

@@ -206,6 +206,11 @@ export class DeviceDriver {
         this.claims.take(caller, device);
     }
 
+    /* Refuses with `device-in-use` while an agent holds the device, and claims nothing. */
+    assertFree(device: DeviceInfo): void {
+        this.claims.assertFree(device);
+    }
+
     /* The claim ends when the terminal of its holder exits or its chat or node closes, so the device is free for another agent. */
     follow(lifecycle: NodeLifecycle): void {
         lifecycle.on('exited', (caller) => this.nodeClosed(caller));

@@ -6,6 +6,8 @@ import { z } from 'zod';
 
 /* What this machine ran of the routines, one record per run, under `$RUIMTE_HOME/routine-runs`. A removed routine keeps them. */
 export class RoutineRunStore {
+    /* Told of a run that ended, once. */
+    onEnded: ((run: RoutineRun) => void) | null = null;
     private readonly records: RecordDirectory<RoutineRun>;
 
     constructor(home: string) {
@@ -41,8 +43,18 @@ export class RoutineRunStore {
     }
 
     async put(run: RoutineRun): Promise<void> {
+        const before = this.records.get(run.runId);
+
         await this.records.write(run);
+
+        if (hasEnded(run) && (before === undefined || !hasEnded(before))) {
+            this.onEnded?.(run);
+        }
     }
+}
+
+function hasEnded({ state }: RoutineRun): boolean {
+    return state === 'done' || state === 'failed';
 }
 
 const AuthorSchema = RoutineMadeBySchema.extend({

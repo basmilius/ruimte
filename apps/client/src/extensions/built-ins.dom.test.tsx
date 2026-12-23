@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, test } from 'bun:test';
 import type { ExtensionManifest, ProjectSummary } from '@ruimte/contracts';
+import { base64Of } from '@ruimte/contracts/base64';
 import i18next from 'i18next';
 import { Component, createElement, type ReactNode } from 'react';
-import { base64Of } from '@/base64';
 import { defineBuiltIn } from '@/extensions/built-ins';
 import { settingsGroupsWith } from '@/settings/sections';
 import { startSharedStorage } from '@/shared-storage';
@@ -51,7 +51,7 @@ class Caught extends Component<{ caught: string[]; children?: ReactNode }, { fai
 }
 
 function manifest(id: string, permissions: Record<string, string> = {}): ExtensionManifest {
-    return { id, name: id, version: '1.0.0', api: 1, permissions };
+    return { id, name: id, version: '1.0.0', api: '1.0', permissions };
 }
 
 /* The API as a built-in's `@ruimte/extension/client` reaches it. */
@@ -151,7 +151,7 @@ describe('a built-in', () => {
     });
 
     test('gets a section of its own in the settings, where an installed extension keeps its page under Extensions', async () => {
-        const section = { group: 'workspace', after: 'views', label: 'section.label', description: 'section.description' } as const;
+        const section = { group: 'workspace', after: 'views', label: { t: 'section.label' }, description: { t: 'section.description' } } as const;
         const words = { section: { label: 'Acme', description: 'What Acme does.' } };
 
         takeOuts.push(
@@ -171,7 +171,7 @@ describe('a built-in', () => {
 
         installed.defineExtensionSettings({ component: async () => ({ default: () => null }), section });
         await until(() => useContributions.getState().settingsSections.some((each) => each.id === 'acme.section'));
-        await until(() => i18next.t('extension-acme.section:section.label') === 'Acme');
+        await until(() => i18next.t('extension-acme.section:label') === 'Acme');
 
         expect(useContributions.getState().settingsSections.map((each) => each.id)).not.toContain('acme.installed');
         expect(useContributions.getState().extensionSettings.map((each) => each.id)).toContain('acme.installed');

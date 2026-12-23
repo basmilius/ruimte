@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { spelledOut } from '../scripts/generate-extension-inventory.ts';
 import { BYTES_READ_MAX_BYTES } from './bytes.ts';
 import {
     EXTENSION_IMAGE_MAX_PIXELS,
@@ -10,9 +11,13 @@ import {
     EXTENSION_CALLS_WITHOUT_PERMISSION,
     EXTENSION_CLIENT_PERMISSIONS,
     EXTENSION_FILE_MAX_BYTES,
+    EXTENSION_SERVER_PERMISSIONS,
+    EXTENSION_TEXT_MAX_BYTES,
     extensionCallPermission,
     extensionProjectPath,
     extensionWord,
+    fileExtensionsProblem,
+    manifestInWords,
     pickFileProblem,
     printProblem,
     RENDER_MAX_NODES,
@@ -24,10 +29,12 @@ import {
     renderVectorProblem,
     SAVE_FILE_NAME_MAX_BYTES,
     saveFileProblem,
+    textInLanguage,
     wordsOver,
     writeBytesProblem
 } from './extension-client.ts';
-import { FS_WRITE_MAX_BYTES } from './fs.ts';
+import { languageProblem } from './extension-providers.ts';
+import { FS_READ_MAX_TEXT_BYTES, FS_WRITE_MAX_BYTES } from './fs.ts';
 
 describe('a path an extension names', () => {
     test.each([
@@ -46,7 +53,9 @@ describe('a path an extension names', () => {
         ['C:/', 'src/a.ts', 'C:\\src\\a.ts'],
         ['\\\\server\\share', '.', '\\\\server\\share'],
         ['\\\\server\\share\\', 'notes.md', '\\\\server\\share\\notes.md'],
-        ['/work/app', './src/./a.ts', '/work/app/src/a.ts']
+        ['/work/app', './src/./a.ts', '/work/app/src/a.ts'],
+        ['/work/app', '/work/app/docs/../assets/logo.png', '/work/app/assets/logo.png'],
+        ['C:\\work\\app', 'docs\\..\\assets\\logo.png', 'C:\\work\\app\\assets\\logo.png']
     ])('in %p, %p is %p', (folder, path, full) => {
         expect(extensionProjectPath(folder, path)).toBe(full);
     });
@@ -55,6 +64,7 @@ describe('a path an extension names', () => {
         ['/work/app', '/work/other/notes.md'],
         ['/work/app', '/work/app-two/notes.md'],
         ['/work/app', 'sub/../../x'],
+        ['/work/app', '/work/app/../app-two/x'],
         ['C:\\work\\app', 'D:\\work\\app\\notes.md'],
         ['C:\\work\\app', 'sub\\..\\..\\x'],
         ['C:\\work\\app', '/work/app/notes.md'],
@@ -74,16 +84,27 @@ interface DeclaredCall {
 }
 
 /*
- * The calls an `.d.ts` of `@ruimte/extension` declares: the members of its `export const area: {` objects and, when asked,
- * its `export function`s, each with the permission its doc comment names. A doc on the object covers its members.
+ * The calls an `.d.ts` of `@ruimte/extension` declares: the members of its `export const area: {` objects and of the areas of
+ * `ProjectApi`, and when asked its `export function`s, each with the permission its doc comment names. A doc on the object covers its members.
  */
-function declaredCalls(module: 'client' | 'server', options: { functions: boolean }): DeclaredCall[] {
+function declaredCalls(module: 'client' | 'server' | 'project', options: { functions: boolean }): DeclaredCall[] {
     const calls: DeclaredCall[] = [];
+    const files = ['client', 'server', 'project'].map((name) => readFileSync(join(import.meta.dir, '../../extension', `${name}.d.ts`), 'utf8'));
+    const declarations = spelledOut(files[['client', 'server', 'project'].indexOf(module)]!, files.join('\n'));
+    // The areas `ProjectApi` and what each side adds to it name, by the interface that holds the calls of each.
+    const areas = new Map(
+        [...declarations.matchAll(/^ {4}(\w+): ((?:Client|Server)?Project\w+|Client\w+|ChosenSettings);$/gm)].map((match) => [
+            match[2] as string,
+            match[1] as string
+        ])
+    );
     let area: { name: string; documented: string | null } | null = null;
+    // An object within an area, such as `computer` of `storage`.
+    let inner: string | null = null;
     let doc = '';
     let inDoc = false;
 
-    for (const line of readFileSync(join(import.meta.dir, '../../extension', `${module}.d.ts`), 'utf8').split('\n')) {
+    for (const line of declarations.split('\n')) {
         const trimmed = line.trim();
 
         if (inDoc || trimmed.startsWith('/**')) {
@@ -94,18 +115,24 @@ function declaredCalls(module: 'client' | 'server', options: { functions: boolea
 
         const documented = /Needs (?:the permission )?`([\w.]+)`/.exec(doc)?.[1] ?? null;
         const objectDocumented = /Needs the permission `([\w.]+)`/.exec(doc)?.[1] ?? null;
-        const open = /^export const (\w+): \{$/.exec(line);
+        const open = areas.get(/^export interface (\w+)(?: extends \w+)? \{$/.exec(line)?.[1] ?? '') ?? /^export const (\w+): (?:\w+ & )?\{$/.exec(line)?.[1];
         doc = '';
 
-        if (open !== null) {
-            area = { name: open[1] as string, documented: objectDocumented };
-        } else if (line === '};') {
+        const openInner = area !== null && inner === null ? /^ {4}(\w+): \{$/.exec(line) : null;
+
+        if (open !== undefined) {
+            area = { name: open, documented: objectDocumented };
+        } else if (openInner !== null) {
+            inner = openInner[1] as string;
+        } else if (inner !== null && line === '    };') {
+            inner = null;
+        } else if (line === '};' || line === '}') {
             area = null;
         } else if (area !== null) {
-            const member = /^ {4}(\w+)[(<]/.exec(line)?.[1];
+            const member = (inner === null ? /^ {4}(\w+)[(<]/ : /^ {8}(\w+)[(<]/).exec(line)?.[1];
 
             if (member !== undefined) {
-                calls.push({ call: `${area.name}.${member}`, documented: documented ?? area.documented });
+                calls.push({ call: [area.name, inner, member].filter((part) => part !== null).join('.'), documented: documented ?? area.documented });
             }
         } else if (options.functions) {
             const name = /^export function (\w+)/.exec(line)?.[1];
@@ -119,11 +146,23 @@ function declaredCalls(module: 'client' | 'server', options: { functions: boolea
     return calls;
 }
 
+describe('the extensions a call takes', () => {
+    test('are written without the dot everywhere, also those of a name that ends in more than one', () => {
+        expect(fileExtensionsProblem('files.find', ['ts', 'd.ts', 'md'])).toBeNull();
+        expect(fileExtensionsProblem('files.find', ['.ts'])).toBe('files.find takes extensions without the dot, such as ts or md');
+        expect(fileExtensionsProblem('host.pickFile', ['', 'src/ts'])).not.toBeNull();
+        expect(languageProblem({ id: 'lintel', name: 'Lintel', extensions: ['.lintel'], grammar: 'assets/lintel.json' })).toBe(
+            'defineLanguage lintel takes extensions without the dot, such as ts or md'
+        );
+    });
+});
+
 describe('the permission of each call', () => {
-    const client = declaredCalls('client', { functions: true });
-    const server = declaredCalls('server', { functions: true });
+    const project = declaredCalls('project', { functions: true });
+    const client = [...declaredCalls('client', { functions: true }), ...project];
+    const server = [...declaredCalls('server', { functions: true }), ...project];
     const members = (calls: DeclaredCall[]) => calls.filter((entry) => entry.call.includes('.')).map((entry) => entry.call);
-    const guarded = Object.keys(EXTENSION_CLIENT_PERMISSIONS);
+    const guarded = [...Object.keys(EXTENSION_CLIENT_PERMISSIONS), ...Object.keys(EXTENSION_SERVER_PERMISSIONS)];
 
     test('is in the table or in the list of calls that need none, for every call of an area the API declares', () => {
         const accounted = new Set([...guarded, ...EXTENSION_CALLS_WITHOUT_PERMISSION]);
@@ -141,7 +180,7 @@ describe('the permission of each call', () => {
     });
 
     test('is the one the docs of a call name', () => {
-        const documented = [...client, ...server].filter((entry) => entry.documented !== null && entry.call in EXTENSION_CLIENT_PERMISSIONS);
+        const documented = [...client, ...server].filter((entry) => entry.documented !== null && guarded.includes(entry.call));
 
         expect(documented.length).toBeGreaterThan(5);
         expect(documented.filter((entry) => extensionCallPermission(entry.call) !== entry.documented)).toEqual([]);
@@ -210,7 +249,7 @@ describe('a file an extension saves or picks', () => {
         [{ extensions: ['m/d'] }],
         [{ extensions: Array.from({ length: 17 }, () => 'md') }]
     ])('refuses to pick with %p', (options) => {
-        expect(pickFileProblem(options)).toStartWith('pickFile: ');
+        expect(pickFileProblem(options)).toStartWith('host.pickFile takes ');
     });
 });
 
@@ -380,12 +419,30 @@ describe('the words of an extension', () => {
         expect(extensionWord(dutch, 'nl', 'pets.use', { name: 'Nox' })).toBe('Use Nox');
         expect(extensionWord(dutch, 'nl', 'pets.missing')).toBe('pets.missing');
     });
+
+    test('say what the manifest says where the language has it, with the manifest itself for the rest', () => {
+        const manifest = { description: 'Builds', permissions: { 'files.read': 'Reads', 'files.write': 'Writes' } };
+
+        expect(manifestInWords(manifest, { manifest: { description: 'Bouwsels', permissions: { 'files.read': 'Leest' } } })).toEqual({
+            description: 'Bouwsels',
+            permissions: { 'files.read': 'Leest', 'files.write': 'Writes' }
+        });
+        expect(manifestInWords(manifest, {})).toEqual(manifest);
+    });
+
+    test('that came from the machine read in the language of the person, and in English without it', () => {
+        expect(textInLanguage('Builds', { nl: 'Bouwsels' }, 'nl')).toBe('Bouwsels');
+        expect(textInLanguage('Builds', { nl: 'Bouwsels' }, 'fr')).toBe('Builds');
+        expect(textInLanguage('Builds', { nl: 'Bouwsels' }, 'constructor')).toBe('Builds');
+        expect(textInLanguage('Builds', undefined, 'nl')).toBe('Builds');
+    });
 });
 
 describe('bytes of a project file', () => {
-    test('are held to what the machine reads and takes in one go', () => {
+    test('and its text are held to what the machine reads and takes in one go', () => {
         expect(EXTENSION_FILE_MAX_BYTES).toBe(BYTES_READ_MAX_BYTES);
         expect(EXTENSION_FILE_MAX_BYTES).toBe(FS_WRITE_MAX_BYTES);
+        expect(EXTENSION_TEXT_MAX_BYTES).toBe(FS_READ_MAX_TEXT_BYTES);
     });
 
     test('are a Uint8Array, with replace a boolean when it is there', () => {

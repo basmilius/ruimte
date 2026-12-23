@@ -233,6 +233,10 @@ export interface DiffOptions {
     ignoreWhitespace: boolean;
     /* The client rebuilds `newText` from the patch, so it is left out wherever the patch gives it back whole. */
     omitNewText?: boolean;
+    /* Worktree scope only: pathspecs a folder leaves out. */
+    except?: readonly string[];
+    /* Whether a rename may show the text of the file it came from; without it every one may. */
+    mayShow?(oldPath: string): boolean;
 }
 
 async function isTracked(top: string, path: string): Promise<boolean> {
@@ -267,7 +271,8 @@ async function renamedFrom(top: string, path: string): Promise<string | null> {
 async function diffArgs(top: string, path: string, options: DiffOptions, mergeBase: string | null, oldPath: string | null): Promise<string[]> {
     const args = [...PATCH_ARGS, ...(options.ignoreWhitespace ? ['--ignore-all-space'] : [])];
     // Only the working tree can hold a file git has never seen; in history every path is tracked.
-    if (options.scope === 'worktree' && !(await isTracked(top, path))) {
+    // What is staged is the index against HEAD, so a file the index does not have was taken out or has nothing there.
+    if (options.scope === 'worktree' && !options.staged && !(await isTracked(top, path))) {
         return ['diff', ...args, '--no-index', '--', '/dev/null', path];
     }
     // A revision comes from a client, so a name like `--output=<file>` must never parse as an option.
@@ -280,7 +285,7 @@ async function diffArgs(top: string, path: string, options: DiffOptions, mergeBa
     }
     const paths = oldPath === null ? [path] : [oldPath, path];
 
-    return ['diff', ...args, ...(options.staged ? ['--cached'] : []), '--', ...paths.map((entry) => `:(literal)${entry}`)];
+    return ['diff', ...args, ...(options.staged ? ['--cached'] : []), '--', ...paths.map((entry) => `:(literal)${entry}`), ...(options.except ?? [])];
 }
 
 /* The same call with `--numstat` in it, which is where the counts and the binary flag come from. */
@@ -411,7 +416,8 @@ export async function diffFile(cwd: string, path: string, options: DiffOptions, 
     const top = await toplevel(cwd);
     // An untracked file is read through `--no-index`, which follows any path it is handed.
     await assertInsideCheckout(top, path);
-    const oldPath = options.scope === 'worktree' && options.staged ? await renamedFrom(top, path) : null;
+    const renamed = options.scope === 'worktree' && options.staged ? await renamedFrom(top, path) : null;
+    const oldPath = renamed !== null && options.mayShow?.(renamed) === false ? null : renamed;
     const args = await diffArgs(top, path, options, mergeBase, oldPath);
     const result = await countedResult(top, path, args);
 
@@ -531,8 +537,8 @@ export async function diffCommit(cwd: string, commit: string, leftOut: LeftOut =
  * Every file that differs between two commits, under the panel's caps. Both are read from the object
  * store, so the working tree and the index stay out of it.
  */
-export async function diffCommits(top: string, from: string, to: string, leftOut: LeftOut = LEAVE_NOTHING_OUT): Promise<GitDiffResult> {
-    const diff = await diffTrees(top, from, to, '', PANEL_CAPS, await leftOut(top));
+export async function diffCommits(top: string, from: string, to: string, leftOut: LeftOut = LEAVE_NOTHING_OUT, path = ''): Promise<GitDiffResult> {
+    const diff = await diffTrees(top, from, to, path, PANEL_CAPS, await leftOut(top));
 
     if (diff === null) {
         throw new GitError('git-failed', 'Could not read the difference between the two commits.');

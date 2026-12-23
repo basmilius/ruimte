@@ -17,9 +17,13 @@ It is a folder with a manifest, a client part that runs in Ruimte's window and, 
 - **Draw its own surfaces.** A panel, a view, a node, a sidebar card, an overlay, a viewer for a file type. See [Surfaces](/docs/extensions/surfaces).
 - **Add to Ruimte's own places.** A button in a node's header, an item in the canvas menu, a widget in the editor's status bar. Ruimte calls each of these a slot. See [Slots and actions](/docs/extensions/slots).
 - **Work with chats and agents.** Draw a fenced block in a chat, add a slash command, run a hidden prompt, start a chat a person sees, offer agents a tool. See [Chats and agents](/docs/extensions/chats-and-agents).
-- **Read and change the project.** Notes, files, git, databases, launches, terminals and browsers on the canvas. See [The project and the machine](/docs/extensions/machine).
+- **Read and change the project.** Notes, drawings, diagrams, files, git and databases. See [The project](/docs/extensions/project).
+- **Drive what runs.** Launches, routines, terminals, browsers and devices. See [What runs on the machine](/docs/extensions/machine).
+- **Save and print documents.** A PDF, a picture or a page of a file, a note or a chat. See [Dialogs, saving and rendering](/docs/extensions/host).
 - **Keep running on the machine.** Follow events, keep secrets, run on a clock, add a language server. See [The server part](/docs/extensions/server).
 - **Change how Ruimte looks.** A theme is data and needs no code. See [Themes](/docs/extensions/themes).
+
+Inside the editor, an extension only [marks lines in the margin](/docs/extensions/surfaces#marks-in-the-editors-margin). Around it, it colors a language, adds a language server and puts actions in the editor's toolbar, menu and status bar. With `editor.read` it also [reads what a person selected](/docs/extensions/surfaces#the-selection-in-the-editor). It never changes the editor's text or selection, shows a hover in it or adds a key, by choice. An idea that depends on those does not fit Ruimte.
 
 Each How to page builds one of these end to end, such as [a panel from the rail](/docs/extensions/how-to/panel), [a node](/docs/extensions/how-to/node) or [a tool for agents](/docs/extensions/how-to/agent-tool).
 

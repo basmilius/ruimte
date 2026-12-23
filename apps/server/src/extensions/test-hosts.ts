@@ -4,12 +4,16 @@
  */
 import { existsSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import { ExtensionError } from '@ruimte/contracts/extension-client';
+import { EXTENSION_PROJECT_CALL_NAMES } from '@ruimte/contracts/extension-project-calls';
+import { decorationsWithin, definedLanguageOf, editorDecorationsOf } from '@ruimte/contracts/extension-providers';
 import type * as PublicClient from '../../../../packages/extension/client';
 import type * as PublicTesting from '../../../../packages/extension/testing';
-import { clientApi, type ClientApi } from './test-client.ts';
-import { render } from './test-dom.ts';
-import { TestHost, wire } from './test-host.ts';
+import { chooseSetting, clientApi, settingField, type ClientApi } from './test-client.ts';
+import { drawn, render } from './test-dom.ts';
+import { TestHost } from './test-host.ts';
 import { loadFresh } from './test-loader.ts';
+import { settingsPage } from './test-settings.ts';
 
 let current: { host: TestHost; api: ClientApi } | null = null;
 
@@ -27,21 +31,27 @@ function currentApi(): ClientApi {
 function forwarded(): typeof PublicClient {
     const template = clientApi(new TestHost({}, process.cwd()));
 
-    return Object.fromEntries(
-        Object.entries(template).map(([name, member]) => [
-            name,
-            typeof member === 'function'
-                ? (...args: unknown[]) => (currentApi()[name as keyof ClientApi] as (...values: unknown[]) => unknown)(...args)
-                : new Proxy(member as object, {
-                      get: (_target, key) => {
-                          const target = currentApi()[name as keyof ClientApi] as object;
-                          const value: unknown = Reflect.get(target, key);
+    const forward = (name: string, member: unknown): unknown => {
+        // A class keeps its identity, so `new` and `instanceof` work on what a test imports.
+        if (member === ExtensionError) {
+            return member;
+        }
 
-                          return typeof value === 'function' ? value.bind(target) : value;
-                      }
-                  })
-        ])
-    ) as typeof PublicClient;
+        if (typeof member === 'function') {
+            return (...args: unknown[]) => (currentApi()[name as keyof ClientApi] as (...values: unknown[]) => unknown)(...args);
+        }
+
+        return new Proxy(member as object, {
+            get: (_target, key) => {
+                const target = currentApi()[name as keyof ClientApi] as object;
+                const value: unknown = Reflect.get(target, key);
+
+                return typeof value === 'function' ? value.bind(target) : value;
+            }
+        });
+    };
+
+    return Object.fromEntries(Object.entries(template).map(([name, member]) => [name, forward(name, member)])) as typeof PublicClient;
 }
 
 export const client = forwarded();
@@ -67,6 +77,78 @@ function publicHost(host: TestHost, api: ClientApi): PublicTesting.TestHost {
         node: (id) => host.defined('node', id),
         card: (id) => host.defined('sidebarCard', id),
         overlay: (id) => host.defined('overlay', id),
+        languageOf(path) {
+            const languages = host.definitions.flatMap(({ kind, definition }) =>
+                kind === 'language'
+                    ? [{ id: String(definition.id), extensions: definition.extensions as string[], filenames: (definition.filenames ?? []) as string[] }]
+                    : []
+            );
+
+            return definedLanguageOf(languages, path)?.id ?? null;
+        },
+        fileIconOf(path) {
+            const end = path.slice(path.lastIndexOf('.') + 1).toLowerCase();
+            // The last one to name an end wins, as in Ruimte.
+            const icon = host.definitions.findLast(
+                ({ kind, definition }) => kind === 'fileIcon' && (definition.extensions as string[]).some((each) => each.toLowerCase() === end)
+            );
+
+            return icon === undefined ? null : String(icon.definition.path);
+        },
+        openEditor(path) {
+            const full = host.inProject(path);
+            const name = full.slice(Math.max(full.lastIndexOf('/'), full.lastIndexOf('\\')) + 1);
+            const dot = name.lastIndexOf('.');
+            const file = { path: host.keyOf(path), absolutePath: full, name, extension: dot <= 0 ? '' : name.slice(dot + 1).toLowerCase() };
+            const editor = host.enterEditor(path);
+            // The marks of each source apart, so one that fails or takes its time holds up no other, as in the editor itself.
+            const marks = new Map<string, PublicTesting.TestEditorDecoration[]>();
+            const text = host.files?.[host.keyOf(path)];
+            let asked = 0;
+            let open = true;
+            const draw = (turn: number, id: string, found: PublicTesting.TestEditorDecoration[]): void => {
+                // An answer to an earlier ask, or for an editor that closed, draws nothing, as in the editor itself.
+                if (open && turn === asked) {
+                    marks.set(id, found);
+                    host.changed();
+                }
+            };
+            const marksOf = async (source: PublicTesting.TestDefinition): Promise<PublicTesting.TestEditorDecoration[]> => {
+                const provide = source.provide as (file: PublicClient.FileInfo, context: PublicClient.BaseContext) => unknown;
+                const found = editorDecorationsOf(await provide({ ...file }, host.baseContext()));
+
+                // A test that gave the file no text says nothing of how long it is.
+                return (typeof text === 'string' ? decorationsWithin(found, text) : found).map((mark) => ({ decoration: source.id, ...mark }));
+            };
+            const ask = (): void => {
+                const turn = ++asked;
+
+                for (const { kind, definition } of host.definitions) {
+                    if (kind === 'editorDecoration') {
+                        void marksOf(definition).then(
+                            (found) => draw(turn, definition.id, found),
+                            (e: unknown) => {
+                                host.logs.push(`defineEditorDecoration ${definition.id}: ${e instanceof Error ? e.message : String(e)}`);
+                                draw(turn, definition.id, []);
+                            }
+                        );
+                    }
+                }
+            };
+
+            host.editors.add(ask);
+            ask();
+
+            return {
+                decorations: () => [...marks.values()].flat().map((mark) => ({ ...mark })),
+                select: (selection) => drawn(() => editor.select(selection)),
+                close() {
+                    open = false;
+                    editor.close();
+                    host.editors.delete(ask);
+                }
+            };
+        },
         context: (place, extra) => host.context(place, extra) as never,
         slot: (definition, place, extra) => host.slot(definition, place, extra),
         run: (definition, place, extra) => host.run(definition, place, extra),
@@ -75,10 +157,11 @@ function publicHost(host: TestHost, api: ClientApi): PublicTesting.TestHost {
         showChat: (id) => host.deliver('agents.onShow', { id }),
         emit: (name, payload) => host.deliver(`server:${name}`, payload),
         select: (ids) => host.select(ids),
-        setSetting(key, value) {
-            host.settings[key] = value;
-            host.changed();
-        },
+        setLanguage: (language) => host.setLanguage(language),
+        say: (text) => host.say(text),
+        setSetting: (key, value) => chooseSetting(host, 'settings', key, value),
+        setProjectSetting: (key, value) => chooseSetting(host, 'projectSettings', key, value),
+        openProject: (project) => host.openProject(project),
         setAgent: (id, agent) => host.setAgent(id, agent),
         setCanvasView(view) {
             host.canvasView = { ...host.canvasView, ...view, visible: { ...host.canvasView.visible, ...view.visible } };
@@ -86,18 +169,25 @@ function publicHost(host: TestHost, api: ClientApi): PublicTesting.TestHost {
         },
         focused: host.focused,
         setStorage(scope, key, value) {
-            if (value === undefined) {
-                delete host.storage[scope][key];
-            } else {
-                host.storage[scope][key] = wire(value);
-            }
-
-            host.changed();
+            host.keep(scope, host.project?.id ?? '', key, value);
+        },
+        holdStorage: () => host.holdStorage(),
+        failStorage(error) {
+            host.storageFailure = error;
         },
         changeFile: (path) => host.changeFile(path),
         reconnect() {
-            host.serverCache.clear();
-            host.changed();
+            host.serverAnswers.drop();
+        },
+        async dispose() {
+            // As the window lets go of the extension: each listener once, and a throw only in the log.
+            for (const listener of host.disposers.splice(0)) {
+                try {
+                    await listener();
+                } catch (e) {
+                    host.logs.push(`onDispose: ${e instanceof Error ? e.message : String(e)}`);
+                }
+            }
         },
         // A component of the test's own draws against the host it is drawn on.
         render: (drawable, options) => {
@@ -107,17 +197,19 @@ function publicHost(host: TestHost, api: ClientApi): PublicTesting.TestHost {
                 host.migrateNode(drawable, options.node);
             }
 
-            return render(drawable as object, options);
+            return render(drawable as object, options, () => host.serverAnswers.isAsking());
+        },
+        async renderSettings(of = 'extension') {
+            current = { host, api };
+
+            return render(settingsPage(host, of === 'project' ? 'projectSettings' : 'settings'), {}, () => host.serverAnswers.isAsking());
         },
         canvas: {
+            ...host.canvasShown(),
+            // Of the project in front, whichever that is by then.
+            notes: () => host.canvasShown().notes(),
+            links: () => host.canvasShown().links(),
             nodes: () => host.nodesInFront(),
-            notes: () =>
-                host.notes.flatMap((id) => {
-                    const note = host.nodes.get(id);
-
-                    return note === undefined ? [] : [{ id, title: note.title, text: note.text, color: note.color }];
-                }),
-            links: () => host.edges.map((edge) => ({ ...edge })),
             created,
             selection: () => [...host.selection],
             revealed: () => [...host.revealed]
@@ -142,6 +234,9 @@ function publicHost(host: TestHost, api: ClientApi): PublicTesting.TestHost {
             }
         },
         calls: host.calls,
+        get terminals() {
+            return host.terminals;
+        },
         storage: host.storage,
         settings: host.settings,
         logs: host.logs
@@ -150,8 +245,10 @@ function publicHost(host: TestHost, api: ClientApi): PublicTesting.TestHost {
 
 const OPTIONS = Object.keys({
     manifest: true,
+    provenance: true,
     entry: true,
     project: true,
+    files: true,
     selection: true,
     machine: true,
     theme: true,
@@ -163,7 +260,7 @@ const OPTIONS = Object.keys({
     answers: true
 } satisfies Record<keyof PublicTesting.TestHostOptions, true>);
 
-const ANSWERS = Object.keys({
+const PERSON_ANSWERS = Object.keys({
     confirm: true,
     prompt: true,
     pick: true,
@@ -175,25 +272,11 @@ const ANSWERS = Object.keys({
     print: true,
     overlays: true,
     server: true,
-    'agents.run': true,
-    'agents.stream': true,
-    'agents.start': true,
-    'chats.list': true,
-    'chats.send': true,
-    'files.readText': true,
-    'files.write': true,
-    'files.list': true,
-    'files.readBytes': true,
-    'files.writeBytes': true,
-    'git.status': true,
-    'git.diff': true,
-    'git.log': true,
-    'database.connections': true,
-    'database.query': true,
-    'context.read': true,
-    'machine.run': true,
-    'usage.limits': true
-} satisfies Record<keyof PublicTesting.TestHostAnswers, true>);
+    'agents.stream': true
+} satisfies Record<Exclude<keyof PublicTesting.TestHostAnswers, keyof PublicTesting.TestProjectAnswers>, true>);
+
+// A watch answers with a listener of the extension, so `changeFile` drives it.
+const ANSWERS = [...PERSON_ANSWERS, ...EXTENSION_PROJECT_CALL_NAMES.filter((call) => call !== 'files.watch')];
 
 /* A key the test host would never read fails the test at once, rather than leave it on answers nobody gave. */
 function assertKnownOptions(options: PublicTesting.TestHostOptions): void {
@@ -226,8 +309,20 @@ export async function createTestHost(options: PublicTesting.TestHostOptions = {}
 
     current = { host, api };
 
+    if (host.notLoaded !== null) {
+        throw new Error(host.notLoaded);
+    }
+
     if (entry !== null) {
         await loadFresh(entry, { '@ruimte/extension/client': api });
+    }
+
+    // Only now is it known which of the settings a test gave the machine keeps.
+    for (const [key, value] of Object.entries(options.settings ?? {})) {
+        if (settingField(host, 'settings', key)?.scope === 'machine') {
+            delete host.settings[key];
+            chooseSetting(host, 'settings', key, value);
+        }
     }
 
     return publicHost(host, api);

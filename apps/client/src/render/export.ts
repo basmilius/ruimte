@@ -30,6 +30,7 @@ export async function exportDocument<Result>(request: ExportRequest<Result>): Pr
         {
             target: request.target,
             within: request.within,
+            judge: request.judge,
             link: request.link,
             theme: request.theme,
             width: image?.width ?? layout.contentWidthPx,

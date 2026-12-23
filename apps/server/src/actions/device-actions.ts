@@ -76,10 +76,15 @@ async function targetOf({ host, place }: ServerActionContext, caller: string, id
     return { reference: referenceOf(device), device };
 }
 
-/* An agent's call takes the device for it; an extension a person installed holds no claim. */
-function claim({ host, extension }: ServerActionContext, caller: string, device: DeviceInfo): void {
+/* What a call does to the device: an extension looks at one an agent holds, and never drives it. */
+type DeviceCall = 'looks' | 'drives';
+
+/* An agent's call takes the device for it. An extension holds no claim, and keeps its hands off a device an agent has. */
+function claim({ host, extension }: ServerActionContext, caller: string, device: DeviceInfo, does: DeviceCall): void {
     if (extension !== true) {
         driverOf(host).claim(caller, device);
+    } else if (does === 'drives') {
+        driverOf(host).assertFree(device);
     }
 }
 
@@ -90,7 +95,7 @@ function missing(reference: DeviceReference): ToolRefusal {
 }
 
 /* The device an id names on this machine now, claimed for the caller, refused when it is not here or not running. */
-async function bootedDevice(context: ServerActionContext, caller: string, id: string): Promise<DeviceInfo> {
+async function bootedDevice(context: ServerActionContext, caller: string, id: string, does: DeviceCall = 'drives'): Promise<DeviceInfo> {
     const { reference, device } = await targetOf(context, caller, id);
 
     if (device === null) {
@@ -109,7 +114,7 @@ async function bootedDevice(context: ServerActionContext, caller: string, id: st
         );
     }
 
-    claim(context, caller, device);
+    claim(context, caller, device, does);
 
     return device;
 }
@@ -199,7 +204,7 @@ export const deviceActions: ActionHandlers<ServerActionContext> = {
             throw new ToolRefusal('device-not-startable', `Ruimte cannot start ${device.name} on this machine`);
         }
 
-        claim(context, actor.id, device);
+        claim(context, actor.id, device, 'drives');
         const started = await driverOf(context.host).start(device);
 
         return { output: { nodeId: id, device: started.device.name, state: started.device.state, ready: started.ready } };
@@ -224,11 +229,12 @@ export const deviceActions: ActionHandlers<ServerActionContext> = {
                 }
             };
         }
-        claim(context, actor.id, device);
+        claim(context, actor.id, device, 'looks');
         const can = driver.abilities(device);
         let tree: Awaited<ReturnType<DeviceDriveHost['tree']>> | null = null;
         let treeError: string | null = null;
-        if (can.tree) {
+        // An extension gets no elements, and a read for it would renumber the ones an agent is about to tap.
+        if (can.tree && context.extension !== true) {
             try {
                 tree = await driver.tree(actor.id, device, find ?? null);
             } catch (error) {
@@ -262,7 +268,7 @@ export const deviceActions: ActionHandlers<ServerActionContext> = {
         };
     },
     'device.screenshot': async ({ nodeId }, { actor, context }) => {
-        const device = await bootedDevice(context, actor.id, nodeId);
+        const device = await bootedDevice(context, actor.id, nodeId, 'looks');
         const shot = await driverOf(context.host).shot(actor.id, device, nodeId);
         return { output: { nodeId, ...shot } };
     },
@@ -347,7 +353,7 @@ export const deviceActions: ActionHandlers<ServerActionContext> = {
         return { output: { nodeId, device: device.name, text: held } };
     },
     'device.record': async ({ nodeId, seconds }, { actor, context }) => {
-        const device = await bootedDevice(context, actor.id, nodeId);
+        const device = await bootedDevice(context, actor.id, nodeId, 'looks');
         const path = await driverOf(context.host).record(actor.id, device, seconds, nodeId);
         return { output: { nodeId, device: device.name, path } };
     },

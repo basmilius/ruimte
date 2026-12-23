@@ -15,7 +15,9 @@ You need [Bun](https://bun.sh) and Ruimte running on the same computer.
 bunx ruimte extension create
 ```
 
-It asks for a name, an id, the parts you want and a first surface, then writes a project that builds into a new folder named after the second half of the id, such as `standup` for `acme.standup`. Pass `--yes` with `--name`, `--id`, `--parts` and `--surface` to skip the questions.
+It asks for a name, an id, the parts you want and a first surface, then writes a project that builds into a new folder named after the second half of the id, such as `standup` for `acme.standup`. `--name`, `--id`, `--parts` and `--surface` each answer their question ahead of time, and `--yes` takes the default for the rest.
+
+`create` then installs the packages with Bun and makes a Git repository of the folder. `--no-install` and `--no-git` leave those out. `bunx ruimte extension create --help` explains every option.
 
 The id is who made it and what it is, joined by a dot: `acme.standup`. Once people install the extension, the id never changes.
 
@@ -75,7 +77,9 @@ export default defineServer({
 });
 ```
 
-`useServer().greeting()` returns a promise of a `Result`. `.use()` suspends the component until the answer arrives, so you need no loading state of your own. When the method throws, or the server part cannot run, `ok` is false and `error.message` says why.
+`useServer().greeting()` returns a promise of a `Result`. `.use()` suspends the component until the first answer arrives, so you need no loading state of your own. When the method throws, or the server part cannot run, `ok` is false and `error.message` says why.
+
+Code both parts need goes in `shared/`, beside `client/` and `server/`. [The server part](/docs/extensions/server#code-both-parts-use) says what it can import.
 
 ## Test it
 
@@ -109,6 +113,8 @@ To install a `.rex` someone shared with you, open Settings, Extensions, **Instal
 
 ## Next
 
+- [From idea to pack](/docs/extensions/how-to/whole) builds one small extension with a panel, a server part, a setting and tests.
 - Each How to page builds one task end to end, starting with [Open a panel](/docs/extensions/how-to/panel).
 - [The manifest](/docs/extensions/manifest) lists every field and permission.
 - `extensions/limits` in the Ruimte repository is a complete extension built on the public API alone.
+- `extensions/devcontainers` there has only a `server/`. It is a machine source that starts a machine in the dev container of a project, and it comes with Ruimte on the public API alone.

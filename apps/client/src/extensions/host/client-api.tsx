@@ -1,4 +1,3 @@
-import { readChatPreferences } from '@adecore/agents-react/chat';
 import { useChats, useProvidersStore } from '@adecore/agents-react/state';
 import { ErrorBoundary, useThemeScope } from '@adecore/ui';
 import * as format from '@adecore/ui/format';
@@ -7,21 +6,41 @@ import {
     assertShape,
     copyContentProblem,
     copyContentRefusal,
-    EXTENSION_FILE_MAX_BYTES,
-    extensionActionCall,
-    extensionAgentStatus,
+    editorDecorationsOf,
+    extensionPointOf,
+    extensionPointRefusal,
+    hasExtensionPermission,
+    languageProblem,
+    projectSettingKey,
+    proposedSlotRefusal,
+    assertStorageKey,
     extensionCallPermission,
+    extensionClientEventPermission,
+    ExtensionError,
+    extensionKeysIn,
+    KeptAnswers,
+    machineSettingKey,
+    nodeDataVersion,
+    projectKeyPrefix,
+    settingFieldsProblem,
+    extensionChatFor,
     extensionChatOf,
     extensionErrorCodeOf,
     extensionProjectPath,
+    extensionViewInfo,
+    extensionText,
     extensionWord,
-    wordsOver,
-    writeBytesProblem,
-    type ExtensionWords,
+    settingGroupsSaid,
+    type ExtensionText,
+    EXTENSION_FILE_MAX_BYTES,
+    fileExtensionsProblem,
     fileTooLargeMessage,
     isArgumentErrorCode,
+    isHiddenView,
     lazyComponentProblem,
     missingPermissionMessage,
+    settingsTabsProblem,
+    unwrapExtensionResult,
     pickFileProblem,
     printProblem,
     renderKindPermissions,
@@ -30,41 +49,53 @@ import {
     renderProblem,
     renderUnavailable,
     resolveStoredPath,
+    runListener,
     saveFileProblem,
-    type ExtensionActionInput,
-    type ExtensionActionName,
-    type ExtensionActionOutput,
-    type ExtensionDatabaseValue,
-    type ExtensionErrorCode,
     type ExtensionManifest,
     type ExtensionRenderFormat,
     type ExtensionRenderPage,
     type ExtensionResult,
     type NodeAccent,
     type ReadRequestMap,
-    type RuntimeMode
+    type RequestMap
 } from '@ruimte/contracts';
 import i18next from 'i18next';
 import { Package, type LucideIcon } from 'lucide-react';
-import { createContext, createElement, lazy, Suspense, use, useContext, useEffect, useRef, useState, useSyncExternalStore, type ComponentType } from 'react';
+import {
+    createContext,
+    createElement,
+    lazy,
+    Suspense,
+    use,
+    useContext,
+    useEffect,
+    useEffectEvent,
+    useRef,
+    useState,
+    useSyncExternalStore,
+    type ComponentType,
+    type ReactElement
+} from 'react';
 import { useTranslation } from 'react-i18next';
 import { create } from 'zustand';
 import { accentColor } from '@/canvas-model/accents';
-import { clipboardTypesMissing, NO_CLIPBOARD, writeClipboardItem } from '@/clipboard';
-import { folderWatches } from '@/controllers/fs-watch';
-import { databaseConnections } from '@/database/connections';
+import { clipboardOrRefuse, clipboardTypesMissing, NO_CLIPBOARD, writeClipboardItem } from '@/clipboard';
+import { registerGrammar } from '@/code-highlighter';
 import { desktop, type DesktopBridge } from '@/desktop/bridge';
 import { runAction, trackRun, useActionRuns } from '@/extensions/action-runs';
 import { assertShortcut } from '@/extensions/action-shortcuts';
-import { useAgentOf, useSubagentsOf } from '@/extensions/agent-hooks';
+import { useAgentOf, useProjectAgents, useSubagentsOf } from '@/extensions/agent-hooks';
 import { useCanvasViewOf, useNodeInView } from '@/extensions/canvas-view';
-import { onClientEvent, type ClientEvents } from '@/extensions/client-events';
+import { onExtensionEvent } from '@/extensions/client-events';
 import { sendDevLog } from '@/extensions/dev-log';
 import { DevReport } from '@/extensions/DevReport';
+import { useSelectionInFront } from '@/extensions/editor-selection';
 import { ExtensionGlyph } from '@/extensions/ExtensionTile';
 import { addFileIcons } from '@/extensions/file-icons';
 import { openBusyToast, type OpenBusyToast } from '@/extensions/host/busy-toast';
 import {
+    computerKey,
+    computerKeys,
     readExtensionStorage,
     removeExtensionStorage,
     settingKey,
@@ -73,18 +104,25 @@ import {
     writeExtensionStorage
 } from '@/extensions/host/extension-storage';
 import { ExtensionChat } from '@/extensions/host/ExtensionChat';
+import { heldCopy } from '@/extensions/host/held-copy';
 import { askHost, openOverlay, type OpenOverlay } from '@/extensions/host/host-dialog-state';
 import { useMachineStorage } from '@/extensions/host/machine-storage';
 import { namedIcon } from '@/extensions/host/named-icon';
+import { projectAreas, projectAreasOf } from '@/extensions/host/project/areas';
+import type { ProjectCallHost, Settle } from '@/extensions/host/project/calls';
+import { assertScope, callScope, currentProjectId, pathInProject, projectFolder, RUN_STOPPED, untilAborted } from '@/extensions/host/project/scope';
+import { Refused } from '@/extensions/host/refused';
+import { followServerLink, serverLinkOf, useServerMachine, useServerStorage } from '@/extensions/host/server-link';
+import { said, saidDescription, speak, wordsOf } from '@/extensions/host/words';
+import { fetchGrammar } from '@/extensions/languages';
 import { extensionRequest } from '@/extensions/machine-request';
-import { baseContext, nodeInfoIn, useNodeInfo, useNodeSources, type NodeInfo } from '@/extensions/slots';
-import { focusView } from '@/extensions/view-focus';
+import { ProjectSchemaSettings } from '@/extensions/ProjectSchemaSettings';
+import { baseContext, nodeInfoIn, projectInfoOf, useNodeInfo, useNodeSources, withoutAgents, type NodeInfo } from '@/extensions/slots';
 import { sanitizeForeignHtml } from '@/foreign-html';
-import { basenameOf, isUnderFolder } from '@/paths/file-path';
-import { revealNode } from '@/project/views';
+import { basenameOf } from '@/paths/file-path';
 import { exportKindRegistry, filePathOf, subjectKind, type ExportSubject, type KindExportRequest } from '@/registry/export-kinds';
 import {
-    fileDocumentView,
+    documentViews,
     RENDER_IMAGE_WIDTH,
     RenderError,
     renderExport,
@@ -95,7 +133,7 @@ import {
 import { canvasOfNode, focusedCanvas, useCanvas, useCanvasStore, type CanvasState } from '@/state/canvas';
 import { currentEndpointId, useEndpointId } from '@/state/current-endpoint';
 import { useDocument } from '@/state/document';
-import { onDrawnChatShow } from '@/state/drawn-chat-shows';
+import { useEndpoints } from '@/state/endpoints';
 import {
     contribute,
     useContributions,
@@ -104,11 +142,11 @@ import {
     type SettingField,
     type SettingGroup,
     type SlotEntry,
+    type SlotMenuItem,
     type SlotName
 } from '@/state/extension-registry';
 import { endpointKey } from '@/state/keys';
 import { useProject } from '@/state/project';
-import { nodeStatus, nodeWaitAsk, useSessions } from '@/state/sessions';
 import { isUnsavedDraft, useTextDrafts } from '@/state/text-drafts';
 import { useTheme as useUiTheme } from '@/state/theme';
 import { useToasts } from '@/state/toasts';
@@ -116,13 +154,11 @@ import { useUi } from '@/state/ui';
 import { nodesOfView } from '@/state/view-nodes';
 import { IS_STATION } from '@/station';
 import { canvasMembers } from '@/surface/canvas-members';
-import { openFileLink } from '@/surface/panels/file-links';
 import { machineTransport, TransportError, type Transport } from '@/transport';
-import { FileBytesError, readFileWithin } from '@/transport-api/file-bytes';
+import { readFileWithin } from '@/transport-api/file-bytes';
 import { fireAndForget, orNull } from '@/transport-api/transport';
-import { machineAnswers } from '@/transport/features';
-import { uploadPieces } from '@/transport/upload-pieces';
 import { useFocusedMachine } from '@/workspace/connections';
+import { useWindow } from '@/workspace/window';
 import type * as PublicClient from '../../../../../packages/extension/client';
 
 export interface LoadedExtension {
@@ -147,12 +183,6 @@ type UsageLimitsResult = ReadRequestMap['usage.limits']['result'];
 type ExtensionRefusal = Extract<ExtensionResult<never>, { ok: false }>;
 type ServerClient<Server> = PublicClient.ServerClient<Server>;
 
-/* `launches.start` for `launch.start`: each action of one area, by its verb. */
-type MachineCalls<Name extends ExtensionActionName> = {
-    [Action in Name as Action extends `${string}.${infer Verb}` ? Verb : never]: (
-        input?: ExtensionActionInput<Action>
-    ) => Promise<ExtensionResult<ExtensionActionOutput<Action>>>;
-};
 type LazyComponent<Props = {}> = () => Promise<{ default: ComponentType<Props> }>;
 type Surface<Props = {}> = { component: LazyComponent<Props> } | { frame: string };
 
@@ -185,6 +215,11 @@ function useExtension(): LoadedExtension {
     return extension;
 }
 
+/* The extension a hook that reads what is on screen answers for: the one that draws, else the one whose API it is. */
+function useReader(fallback: LoadedExtension): LoadedExtension {
+    return useContext(ExtensionContext) ?? fallback;
+}
+
 function frameHostFor(extension: LoadedExtension, path: string): ComponentType {
     // oxlint-disable-next-line react/only-export-components -- Made per extension, and never hot-reloaded.
     return function ExtensionFrame() {
@@ -201,7 +236,8 @@ function frameHostFor(extension: LoadedExtension, path: string): ComponentType {
 
                 const { ruimte: callId, method, args = [] } = event.data;
 
-                void extensionRequest(transport, 'extension.call', { id: extension.manifest.id, method, args })
+                void serverLinkOf(extension.manifest.id, transport)
+                    .then((link) => extensionRequest(link, 'extension.call', serverCallOf(extension.manifest.id, method, args)))
                     .then(({ result }) => frame.current?.contentWindow?.postMessage({ ruimte: callId, result }, '*'))
                     .catch((e: unknown) => frame.current?.contentWindow?.postMessage({ ruimte: callId, error: String(e) }, '*'));
             };
@@ -282,33 +318,52 @@ function migratedNode(load: LazyComponent, version: number, migrate: (stored: un
     };
 }
 
-type PublicSlots = Partial<
-    Record<SlotName, true | ((context: never) => boolean | { title?: string; icon?: string; disabled?: boolean | string; badge?: string; order?: number })>
->;
+/*
+ * What changes the data of a node a component drew. The next data as it is given goes over the data that was drawn and nothing
+ * else, unless this same setter wrote since; a function is handed the data as it is now.
+ */
+function nodeDataSetter<Data>(store: { getState(): CanvasState }, nodeId: string, drawn: Data): (next: Data | ((last: Data) => Data)) => boolean {
+    const dataNow = (): unknown => store.getState().nodes[nodeId]?.raw?.data;
+    let known: unknown = drawn;
+
+    return (next) => {
+        const canvas = store.getState();
+        const now = dataNow();
+        // The same object is the same data, and only another one costs a digest of both.
+        const changed = now !== known && nodeDataVersion(now) !== nodeDataVersion(known);
+
+        if (canvas.nodes[nodeId] === undefined || (typeof next !== 'function' && changed)) {
+            return false;
+        }
+
+        canvas.updateExtensionNode(nodeId, { data: typeof next === 'function' ? (next as (last: Data) => Data)(now as Data) : next });
+        known = dataNow();
+
+        return true;
+    };
+}
+
+/* Throws for fields a settings page could not keep a value of, and answers every one with its words said. */
+function fieldGroups(
+    what: string,
+    groups: readonly PublicClient.SettingGroup<PublicClient.ExtensionSettingField>[]
+): (say: (text: ExtensionText) => string) => SettingGroup[] {
+    const problem = settingFieldsProblem(groups.flatMap((group) => group.fields));
+
+    if (problem !== null) {
+        throw new TypeError(`${what}: ${problem}`);
+    }
+
+    return (say) => settingGroupsSaid(groups, say) as { fields: SettingField[] }[];
+}
+
+type PublicSlots = Partial<Record<SlotName, true | ((context: never) => PublicClient.SlotAnswer)>>;
 
 function assertLazy(surface: { component?: unknown; frame?: unknown }, what: string): void {
     const problem = lazyComponentProblem(surface, what);
 
     if (problem !== null) {
         throw new TypeError(problem);
-    }
-}
-
-/* Where a new node goes: right of the one it is about, as a person would drag it. */
-function besideNode(nodeId: string | undefined): { x: number; y: number } {
-    const canvas = focusedCanvas().getState();
-    const anchor = nodeId === undefined ? undefined : canvas.nodes[nodeId];
-
-    return anchor === undefined ? { x: 0, y: 0 } : { x: anchor.x + anchor.w + 240, y: anchor.y + anchor.h / 2 };
-}
-
-/* Ends a call of the API with a Result of this code. Only the host throws it, and only the host catches it. */
-class Refused extends Error {
-    readonly code: ExtensionErrorCode;
-
-    constructor(code: ExtensionErrorCode, message: string) {
-        super(message);
-        this.code = code;
     }
 }
 
@@ -405,6 +460,7 @@ interface PublicRenderOptions extends PublicPrintOptions {
     format: ExtensionRenderFormat;
     width?: number;
     scale?: number;
+    signal?: AbortSignal;
 }
 
 /*
@@ -465,9 +521,10 @@ function shellRender(format: Exclude<TakenDocument['format'], 'html'>): NonNulla
 
 /*
  * A print's delivery: the document a PDF would be, opened in the system's print dialog of the shell's render window.
- * What the person did there is the answer, and a print that went is a print, whatever the window did meanwhile.
+ * `closed` hears that the person closed the dialog, which the shell calls `refused` and an extension reads as an answer. A
+ * print that went is a print, whatever the window did meanwhile.
  */
-function printDelivery(): Delivery {
+function printDelivery(closed: () => void): Delivery {
     return {
         assertDelivers: (format) => {
             if (format !== 'pdf') {
@@ -483,7 +540,9 @@ function printDelivery(): Delivery {
 
             const printed = await shellPrint()({ html: document.html, page: document.page });
 
-            if (!printed.ok) {
+            if (!printed.ok && printed.code === 'refused') {
+                closed();
+            } else if (!printed.ok) {
                 throw new RenderError(printed.code, printed.message);
             }
 
@@ -621,9 +680,15 @@ function warnUnsaved(extension: LoadedExtension, endpointId: string, path: strin
     }
 }
 
-type PublicHost = typeof PublicClient.host;
-
 const CLIPBOARD_TYPES = { text: 'text/plain', html: 'text/html', png: 'image/png' } as const;
+
+async function copiedText(text: string): Promise<void> {
+    try {
+        await clipboardOrRefuse().writeText(text);
+    } catch (e) {
+        throw clipboardRefusal(e);
+    }
+}
 
 /*
  * Formats of one thing on the clipboard as one entry, through the same writer as the content actions. The HTML is
@@ -693,209 +758,13 @@ function clipboardRefusal(e: unknown): unknown {
     return e;
 }
 
-/*
- * The machine and project a call began on, taken before its first await. Every later step goes over this one link,
- * never the facade that follows the window, and a step after an await is refused once the window shows another.
- */
-interface CallScope {
-    readonly endpointId: string;
-    readonly link: Transport;
-    readonly projectId: string | null;
-}
+/* A list of `extensions` the API takes, or a throw that says how to write one. */
+function assertFileExtensions(call: string, extensions: unknown): void {
+    const problem = fileExtensionsProblem(call, extensions);
 
-function callScope(): CallScope {
-    const endpointId = currentEndpointId();
-
-    return { endpointId, link: machineTransport(endpointId), projectId: useProject.getState().current?.projectId ?? null };
-}
-
-// The transport, not the id, says which machine: a row that learns its daemon id keeps its transport under the new name.
-function assertScope(scope: CallScope): void {
-    if (machineTransport(currentEndpointId()) !== scope.link || (useProject.getState().current?.projectId ?? null) !== scope.projectId) {
-        throw new Refused('unavailable', 'The window moved to another machine or project during this call');
+    if (problem !== null) {
+        throw new TypeError(problem);
     }
-}
-
-function currentProjectId(): string {
-    const projectId = useProject.getState().current?.projectId;
-
-    if (projectId === undefined) {
-        throw new Refused('no-project', 'This needs an open project');
-    }
-
-    return projectId;
-}
-
-function projectFolder(): string {
-    const folder = useProject.getState().current?.folder;
-
-    if (folder === undefined) {
-        throw new Refused('no-project', 'This needs a project with a folder');
-    }
-
-    return folder;
-}
-
-/* A file request stays inside the project folder, whatever an extension asks for. */
-function inProject(path: string): string {
-    const full = extensionProjectPath(projectFolder(), path);
-
-    if (full === null) {
-        throw new Refused('outside-project', `${path} is outside the project folder`);
-    }
-
-    return full;
-}
-
-/* The same for a read, where the machine also holds the real path, past any symlink, to the real project folder. */
-function readInProject(path: string): { path: string; within: string } {
-    return { path: inProject(path), within: projectFolder() };
-}
-
-/*
- * `within` is an optional field a machine from before it leaves out without a word, so a symlink would lead there out
- * of the project. It came in the release that brought the extension API, which is what says a machine holds to it.
- */
-function assertBoundedFiles(link: Transport): void {
-    if (!machineAnswers(link.connection, 'extension.call')) {
-        throw new Refused('unavailable', 'This machine cannot keep a file request inside the project folder');
-    }
-}
-
-/*
- * A request that came after `within` was there names itself in `features`, so a machine from before it says no here rather
- * than answer `unknown-request`, which an extension would read as nothing more than `unavailable` anyway.
- */
-function assertAnswers(link: Transport, request: 'fs.readBytes' | 'fs.writeBytesStart'): void {
-    if (!machineAnswers(link.connection, request)) {
-        throw new Refused('unavailable', 'This machine cannot read or write bytes of a project file');
-    }
-}
-
-/*
- * Byte uploads of this window that run at once, across its extensions; the rest wait their turn. A machine keeps four
- * uploads and 64 MiB of bytes per client and pushes out the oldest past that, so two of at most 32 MiB never push out one
- * another, however large a batch an extension starts.
- */
-const BYTE_UPLOADS_AT_ONCE = 2;
-let byteUploadsRunning = 0;
-const byteUploadsWaiting: (() => void)[] = [];
-
-async function inTurnOfByteUploads<Value>(run: () => Promise<Value>): Promise<Value> {
-    if (byteUploadsRunning < BYTE_UPLOADS_AT_ONCE) {
-        byteUploadsRunning += 1;
-    } else {
-        // The one that ends hands its turn over, so the count stays as it is.
-        await new Promise<void>((resolve) => byteUploadsWaiting.push(resolve));
-    }
-
-    try {
-        return await run();
-    } finally {
-        const next = byteUploadsWaiting.shift();
-
-        if (next === undefined) {
-            byteUploadsRunning -= 1;
-        } else {
-            next();
-        }
-    }
-}
-
-/* A file past what one read or upload holds is `limit` to an extension, whichever end found it. */
-function overLimit(e: unknown): unknown {
-    return e instanceof TransportError && e.code === 'too-large' ? new Refused('limit', e.message) : e;
-}
-
-/* Every byte of a file inside the project, up to the bound of the API, under the code an extension reads. */
-async function readWholeFile(link: Transport, read: { path: string; within: string }, between: () => void): Promise<Uint8Array> {
-    try {
-        return (await readFileWithin(link, read, { maxBytes: EXTENSION_FILE_MAX_BYTES, between })).bytes;
-    } catch (e) {
-        if (!(e instanceof FileBytesError)) {
-            throw e;
-        }
-
-        throw new Refused(e.code, e.code === 'limit' ? fileTooLargeMessage(read.path) : e.message);
-    }
-}
-
-/* The canvas a new node goes on. A view that is no canvas reads a blank store without a view, which saves nothing. */
-function canvasInFront(): CanvasState {
-    const canvas = focusedCanvas().getState();
-
-    if (canvas.viewId === null) {
-        throw new Refused('no-canvas', 'This needs a canvas in front');
-    }
-
-    return canvas;
-}
-
-function createdNode(nodeId: string | null): { id: string } {
-    if (nodeId === null) {
-        throw new Refused('no-canvas', 'This needs a canvas in front');
-    }
-
-    return { id: nodeId };
-}
-
-/*
- * What an agent reads of one node of the project in front, only when it is of this kind: each kind takes its own
- * permission, so a chat's id handed to `terminals.read` reads nothing. The machine skips another kind before it reads;
- * one from before `kind` reads it all the same, which the check here then drops.
- */
-async function readNodeText(nodeId: string, kind: 'terminal' | 'chat'): Promise<string> {
-    const { sources } = await extensionRequest(callScope().link, 'extension.contextRead', { projectId: currentProjectId(), nodeIds: [nodeId], kind });
-    const source = sources[0];
-
-    if (source?.kind !== kind) {
-        throw new Refused('not-found', `No ${kind} ${nodeId} in this project`);
-    }
-
-    return source.text;
-}
-
-/* A chat as `server/` reads it, also one in a view of its own. A machine from before that request only reads one on a canvas. */
-async function readChatText(chatId: string): Promise<string> {
-    const { link } = callScope();
-
-    if (!machineAnswers(link.connection, 'extension.chatRead')) {
-        return readNodeText(chatId, 'chat');
-    }
-
-    return (await extensionRequest(link, 'extension.chatRead', { chatId })).text;
-}
-
-function nodeStore(node: { id: string }): CanvasState {
-    const store = canvasOfNode(node.id)?.getState();
-
-    if (store === undefined) {
-        throw new Refused('not-found', `No node ${node.id} on a canvas of this window`);
-    }
-
-    return store;
-}
-
-const wordsCache = new Map<string, Promise<ExtensionWords>>();
-
-function wordsOf(extension: LoadedExtension, language: string): Promise<ExtensionWords> {
-    const own = extension.words;
-    const key = own === undefined ? `${extension.base}${language}` : `${extension.manifest.id}\n${language}`;
-    let words = wordsCache.get(key);
-
-    if (words === undefined) {
-        const read = (name: string): Promise<ExtensionWords> =>
-            own === undefined
-                ? fetch(`${extension.base}locales/${name}.json`)
-                      .then((answer) => (answer.ok ? (answer.json() as Promise<ExtensionWords>) : {}))
-                      .catch(() => ({}))
-                : (own[name]?.().then(({ default: loaded }) => loaded as ExtensionWords) ?? Promise.resolve({}));
-
-        words = Promise.all([read('en'), read(language)]).then(([english, spoken]) => wordsOver(english, spoken));
-        wordsCache.set(key, words);
-    }
-
-    return words;
 }
 
 /* Where the words of an extension's settings section live in i18next, which the settings navigation and its search read. */
@@ -904,13 +773,27 @@ function wordsNamespaceOf(id: string): string {
 }
 
 /*
- * The words of an extension in i18next, in English for the search and in the language in front, again for each language a
- * person picks until the answer stops it.
+ * The words of the section of an extension in i18next, in English for the search and in the language in front, again for
+ * each language a person picks until the answer stops it.
  */
-function followWordsInI18next(extension: LoadedExtension): () => void {
+function followSectionInI18next(extension: LoadedExtension, section: PublicClient.SettingsSection): () => void {
     const namespace = wordsNamespaceOf(extension.manifest.id);
     const load = (language: string): void => {
-        void wordsOf(extension, language).then((words) => i18next.addResourceBundle(language, namespace, words, true, true));
+        void wordsOf(extension, language).then((words) => {
+            const say = (text: ExtensionText): string => extensionText(words, language, text);
+
+            i18next.addResourceBundle(
+                language,
+                namespace,
+                {
+                    label: say(section.label),
+                    description: say(section.description),
+                    search: (section.search ?? []).map((row) => ({ label: say(row.label), description: say(row.description) }))
+                },
+                true,
+                true
+            );
+        });
     };
 
     load('en');
@@ -935,15 +818,15 @@ function grantsSettingsSection(extension: LoadedExtension): boolean {
     return extension.builtIn === true;
 }
 
-const ARRANGE_GAP = 40;
-const NEW_NODE_SIZE = { width: 420, height: 300 };
-
 function hasPermission(extension: LoadedExtension, permission: string): boolean {
-    return Object.hasOwn(extension.manifest.permissions ?? {}, permission);
+    return hasExtensionPermission(extension.manifest.permissions, permission);
 }
 
 /* A hook has no Result to answer, so a missing permission fails the surface that draws it. */
-function hookPermission(extension: LoadedExtension, hook: 'useAgents' | 'useAgent' | 'useSubagents' | 'useUsageLimits' | 'Chat'): void {
+function hookPermission(
+    extension: LoadedExtension,
+    hook: 'useAgents' | 'useAgent' | 'useSubagents' | 'useUsageLimits' | 'useChat' | 'useEditorSelection' | 'Chat'
+): void {
     const permission = extensionCallPermission(hook);
 
     if (permission !== null && !hasPermission(extension, permission)) {
@@ -951,12 +834,42 @@ function hookPermission(extension: LoadedExtension, hook: 'useAgents' | 'useAgen
     }
 }
 
-type Settle = <Value>(what: string, run: () => Promise<Value>) => Promise<ExtensionResult<Value>>;
+/*
+ * Why an extension hears nothing of an event, or null when it may follow it. As the machine does for `server/`, one without
+ * the permission is told nothing and the reason goes to its log, so a module that follows it still loads.
+ */
+function eventRefusal(extension: LoadedExtension, event: string): string | null {
+    const permission = extensionClientEventPermission(event);
+
+    return permission === null || hasPermission(extension, permission) ? null : missingPermissionMessage(extension.manifest.name, permission);
+}
+
+/* What an extension reads of a value: the agent of a node in it only with `agents.status`. */
+function readableBy<Value>(extension: LoadedExtension, value: Value): Value {
+    return hasPermission(extension, 'agents.status') ? value : withoutAgents(value);
+}
+
+/* The same of what a slot tells, where an editor adds its selection for those with `editor.read`. */
+function toldTo<Context>(extension: LoadedExtension, context: Context): Context {
+    const readable = readableBy(extension, context);
+
+    if (typeof readable !== 'object' || readable === null || !('selection' in readable) || hasPermission(extension, 'editor.read')) {
+        return readable;
+    }
+
+    const { selection: _selection, ...told } = readable;
+
+    return told as Context;
+}
+
+const NEW_NODE_SIZE = { width: 420, height: 300 };
 
 interface KeptServer {
     methods: unknown;
     subscribe(listener: () => void): () => void;
     version(): number;
+    /* Has each surface that reads an answer ask again. */
+    reloadAll(): void;
     stop(): void;
 }
 
@@ -967,40 +880,60 @@ function callServer(
     method: string,
     args: unknown[]
 ): Promise<ExtensionResult<unknown>> {
-    return settle(`server ${method}`, () =>
-        extensionRequest(transport, 'extension.call', { id: extension.manifest.id, method, args }).then(({ result }) => result)
+    return settle(`server ${method}`, async () => {
+        const call = serverCallOf(extension.manifest.id, method, args);
+
+        return (await extensionRequest(await serverLinkOf(call.id, transport), 'extension.call', call)).result;
+    });
+}
+
+/* The payload of a call of `server/`, with the project in front when it was made and the language a failure is worded in. */
+function serverCallOf(id: string, method: string, args: unknown[]): RequestMap['extension.call']['payload'] {
+    const projectId = useProject.getState().current?.projectId;
+
+    return { id, method, args: heldCopy(args), language: i18next.language, ...(projectId === undefined ? {} : { projectId }) };
+}
+
+/* What `emit` of `server/` says, heard on the machine its calls go to, so an event comes from the `server/` a call just changed. */
+function onServerMessages(id: string, transport: Transport, listener: (name: string, payload: unknown) => void): () => void {
+    return followServerLink(id, transport, (link) =>
+        link.on('extension.message', (message) => {
+            if (message.id === id) {
+                listener(message.name, message.payload);
+            }
+        })
     );
 }
 
 /*
- * The `.use()` of a server method suspends, so its answers are kept by what was asked. `reload` drops one, and the link
- * coming back drops them all, a failure too, so every surface that read one asks again.
+ * The `.use()` of a server method suspends, so its answers are kept by what was asked. `reload` asks one again, and the link
+ * coming back asks them all, a failure too, as each surface reads them.
  */
 function serverClient(
     extension: LoadedExtension,
     transport: Pick<Transport, 'request' | 'connection' | 'status' | 'subscribeStatus'>,
     settle: Settle
 ): KeptServer {
-    const cache = new Map<string, Promise<ExtensionResult<unknown>>>();
     const listeners = new Set<() => void>();
     let version = 0;
-    const call = (method: string, args: unknown[]): Promise<ExtensionResult<unknown>> => callServer(extension, transport, settle, method, args);
-    const dropped = (): void => {
+    const answers = new KeptAnswers<ExtensionResult<unknown>>(() => {
         version += 1;
 
         for (const listener of listeners) {
             listener();
         }
-    };
+    });
+    const call = (method: string, args: unknown[]): Promise<ExtensionResult<unknown>> => callServer(extension, transport, settle, method, args);
+    // With the project in front, which `server/` may answer by (`callerProject`).
+    const keyOf = (method: string, args: unknown[]): string => JSON.stringify([useProject.getState().current?.projectId ?? null, method, args]);
     let open = transport.status === 'open';
     const stop = transport.subscribeStatus((status) => {
         const reopened = status === 'open' && !open;
 
         open = status === 'open';
 
-        if (reopened && cache.size > 0) {
-            cache.clear();
-            dropped();
+        if (reopened) {
+            answers.drop();
         }
     });
     const methods = new Proxy(
@@ -1012,22 +945,8 @@ function serverClient(
                 }
 
                 return Object.assign((...args: unknown[]) => call(method, args), {
-                    use(...args: unknown[]) {
-                        const key = JSON.stringify([method, args]);
-                        let pending = cache.get(key);
-
-                        if (pending === undefined) {
-                            pending = call(method, args);
-                            cache.set(key, pending);
-                        }
-
-                        return use(pending);
-                    },
-                    reload(...args: unknown[]) {
-                        if (cache.delete(JSON.stringify([method, args]))) {
-                            dropped();
-                        }
-                    }
+                    use: (...args: unknown[]) => use(answers.read(keyOf(method, args), () => call(method, args))),
+                    reload: (...args: unknown[]) => answers.reload(keyOf(method, args), () => call(method, args))
                 });
             }
         }
@@ -1043,8 +962,17 @@ function serverClient(
             };
         },
         version: () => version,
+        reloadAll: () => answers.drop(),
         stop
     };
+}
+
+/* Outside `definePanel`, since the React Compiler lifts a selector out of a component it finds there and loses the `kind` it reads. */
+// oxlint-disable-next-line react/only-export-components -- Drawn only by the panels made here, and never hot-reloaded.
+function PanelWithParams({ kind, Body }: { kind: string; Body: ComponentType<{ params: unknown }> }): ReactElement {
+    const params = usePanelParams((state) => state.params[kind]);
+
+    return <Body params={params} />;
 }
 
 /* `live` says whether the load this API belongs to is still in place; once it is not, what the extension adds is let go at once. */
@@ -1090,6 +1018,22 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
             throw new Refused('permission-denied', missingPermissionMessage(extension.manifest.name, permission));
         }
     };
+    /* Where a path really leads, judged on the machine as a read is, without reading it. */
+    const checkOnMachine = async (link: Transport, path: string): Promise<{ full: string; kind: 'file' | 'directory' | 'missing' }> => {
+        const full = pathInProject(path);
+        const { kind } = await extensionRequest(link, 'extension.fileCheck', { id, projectId: currentProjectId(), path: full });
+
+        return { full, kind };
+    };
+    /*
+     * A path for an `fs.*` request of bytes, which knows of no extension and so leaves a design under `.ruimte` open: judged
+     * by the rules of the API first. A machine that answers the check answers those requests too.
+     */
+    const readOnMachine = async (link: Transport, path: string): Promise<{ path: string; within: string }> => {
+        const within = projectFolder();
+
+        return { path: (await checkOnMachine(link, path)).full, within };
+    };
     /*
      * What a `<FileDocument>` reads in a surface: a file of the project under `files.read`, on the machine and in the
      * project in front, failing under the code an extension reads.
@@ -1099,10 +1043,7 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
             permit('files.read');
 
             const scope = callScope();
-            const read = readInProject(path);
-
-            assertAnswers(scope.link, 'fs.readBytes');
-
+            const read = await readOnMachine(scope.link, path);
             const { bytes, mime } = await readFileWithin(scope.link, read, { maxBytes: EXTENSION_FILE_MAX_BYTES, between: () => assertScope(scope) });
 
             return { bytes, mime };
@@ -1116,6 +1057,21 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
 
         if (permission !== null) {
             permit(permission);
+        }
+    };
+    const proposedAllowed = extension.dev === true || extension.builtIn === true;
+    // A point registers at the top of the module, where a Result has nobody to read it, so one it may not register throws.
+    const mayProvide = (define: string, provided: string): void => {
+        const permission = extensionPointOf('client', define)?.point.permission;
+
+        if (permission !== undefined && !hasPermission(extension, permission)) {
+            throw new Error(missingPermissionMessage(extension.manifest.name, permission));
+        }
+
+        const refused = extensionPointRefusal(extension.manifest, 'client', define, provided, proposedAllowed);
+
+        if (refused !== null) {
+            throw new Error(refused);
         }
     };
     // A callback of a load that was taken down or replaced reads, writes and changes nothing any more.
@@ -1132,10 +1088,15 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
                 run(...args);
             }
         };
-    // The copy of text as it always was: no answer, and nothing once the load went.
-    const copyText = whileLive((text: string) => {
-        void navigator.clipboard.writeText(text);
-    });
+    // One that throws or refuses would otherwise end whatever told it, and the listeners after it hear nothing.
+    const tell = (what: string, listener: () => unknown): void => {
+        if (live()) {
+            runListener(listener, (e) => {
+                reportFailure(what)(e instanceof Error ? e.message : String(e));
+                console.error(`${what} of ${extension.manifest.name} failed`, e);
+            });
+        }
+    };
     const ask = (request: Parameters<typeof askHost>[0]): ReturnType<typeof askHost> => (live() ? askHost(request) : Promise.resolve(null));
     const attempt = <Value,>(what: string, run: () => Value): ExtensionResult<Value> => {
         try {
@@ -1171,7 +1132,7 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
     const exportTarget = async <Props,>(
         call: 'render' | 'print',
         target: PublicRenderTarget<Props>,
-        options: PublicPrintOptions & { width?: number; scale?: number },
+        options: PublicPrintOptions & { width?: number; scale?: number; signal?: AbortSignal },
         format: string,
         delivery: (between: () => void) => Delivery
     ): Promise<Uint8Array> => {
@@ -1203,12 +1164,24 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
         const known = format as ExtensionRenderFormat;
         const folder = useProject.getState().current?.folder ?? null;
         const between = (): void => {
+            if (options.signal?.aborted === true) {
+                throw new Refused('cancelled', RUN_STOPPED);
+            }
+
             assertScope(scope);
             assertLive();
         };
         const { deliver, assertDelivers } = delivery(between);
         const common = {
             within: folder ?? '',
+            // The stage reads over `fs.*`, which knows of no extension, for a component, a node and every picture alike.
+            judge: async (path: string) => {
+                try {
+                    await checkOnMachine(scope.link, path);
+                } catch (e) {
+                    throw e instanceof Refused ? new RenderError(e.code, e.message) : e;
+                }
+            },
             link: scope.link,
             theme: options.theme ?? useUiTheme.getState().resolved,
             page: options.page ?? {},
@@ -1262,9 +1235,9 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
             let staged: RenderTarget;
 
             if ('file' in target) {
-                const read = readInProject(target.file);
+                const read = await readOnMachine(scope.link, target.file);
 
-                assertAnswers(scope.link, 'fs.readBytes');
+                between();
                 warnUnsaved(extension, scope.endpointId, read.path);
                 staged = { kind: 'file', path: read.path };
             } else if ('component' in target) {
@@ -1290,33 +1263,69 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
             throw e instanceof RenderError ? new Refused(e.code, e.message) : e;
         }
     };
-    const machineActions = <Name extends ExtensionActionName>(names: readonly Name[]): MachineCalls<Name> =>
-        Object.fromEntries(
-            names.map((action) => [
-                action.slice(action.indexOf('.') + 1),
-                (input: object = {}) =>
-                    // The machine checks the permission too; this one only saves the trip.
-                    settle(extensionActionCall(action), async () => {
-                        const { output } = await extensionRequest(callScope().link, 'extension.action', { id, projectId: currentProjectId(), action, input });
+    /* A slot names its icon by a word; what a host draws is the icon itself. A proposed slot throws as a point does. */
+    const slotsOf = (slots: PublicSlots): SlotEntry['slots'] => {
+        const refused = proposedSlotRefusal(extension.manifest, slots, proposedAllowed);
 
-                        return output;
-                    })
-            ])
-        ) as MachineCalls<Name>;
-    /* A slot names its icon by a word; what a host draws is the icon itself. */
-    const slotsOf = (slots: PublicSlots): SlotEntry['slots'] =>
-        Object.fromEntries(
+        if (refused !== null) {
+            throw new Error(refused);
+        }
+
+        return Object.fromEntries(
             Object.entries(slots).map(([place, slot]) => [
                 place,
                 slot === true
                     ? true
                     : (context: object) => {
-                          const answer = (slot as (context: object) => boolean | { icon?: string })(context);
+                          const answer = (slot as (context: object) => PublicClient.SlotAnswer)(toldTo(extension, context));
 
-                          return typeof answer === 'object' && answer.icon !== undefined ? { ...answer, icon: iconOf(answer.icon, extension) } : answer;
+                          if (typeof answer !== 'object') {
+                              return answer;
+                          }
+
+                          const { title, icon, disabled, badge, ...rest } = answer;
+
+                          return {
+                              ...rest,
+                              ...(title === undefined ? {} : { title: say(title) }),
+                              ...(icon === undefined ? {} : { icon: iconOf(icon, extension) }),
+                              ...(disabled === undefined ? {} : { disabled: typeof disabled === 'boolean' ? disabled : say(disabled) }),
+                              ...(badge === undefined ? {} : { badge: say(badge) })
+                          };
                       }
             ])
         ) as SlotEntry['slots'];
+    };
+    /* The items of a menu with every title said. One is a handle this host made, a separator or a plain row, whatever the slot. */
+    const menuSaid = (items: readonly PublicClient.MenuItem[]): readonly SlotMenuItem[] =>
+        items.map((item) => {
+            if (item === 'separator' || !('title' in item)) {
+                return item as SlotMenuItem;
+            }
+
+            return 'items' in item
+                ? { title: say(item.title), items: menuSaid(item.items) }
+                : { title: say(item.title), run: () => item.run(), ...(item.checked === undefined ? {} : { checked: item.checked }) };
+        });
+    const useServerEvent = <Payload,>(name: string, listener: (payload: Payload) => void): void => {
+        const extensionNow = useExtension();
+        const { transport } = useServerMachine(extensionNow.manifest.id);
+        // A listener written inline is another one each draw, so it is read when the event comes rather than followed anew.
+        const heard = useEffectEvent((payload: unknown): void => {
+            // What `emit` was given in `server/`, which only the extension knows the shape of.
+            tell(`useServerEvent ${name}`, () => listener(payload as Payload));
+        });
+
+        useEffect(
+            () =>
+                onServerMessages(extensionNow.manifest.id, transport, (said, payload) => {
+                    if (said === name) {
+                        heard(payload);
+                    }
+                }),
+            [extensionNow, transport, name]
+        );
+    };
     const hold = (dispose: () => void): void => {
         if (live()) {
             extension.disposers.push(dispose);
@@ -1324,46 +1333,220 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
             dispose();
         }
     };
+    /* Follows the machine in front with `on`, which answers how to stop, until the answer is called or the extension goes. */
+    const followMachineInFront = (on: (link: Transport) => () => void): (() => void) => {
+        let link: Transport | null = null;
+        let stopListening = (): void => undefined;
+        const follow = (): void => {
+            const next = machineTransport(currentEndpointId());
+
+            if (next === link) {
+                return;
+            }
+
+            stopListening();
+            link = next;
+            stopListening = on(next);
+        };
+
+        follow();
+
+        // `useWindow` names the machine of the workspace on screen, and `useEndpoints` the one of the start screen.
+        const stopWindow = useWindow.subscribe(follow);
+        const stopEndpoints = useEndpoints.subscribe(follow);
+        const stop = (): void => {
+            stopWindow();
+            stopEndpoints();
+            stopListening();
+        };
+
+        hold(stop);
+
+        return stop;
+    };
+    // Each machine runs `server/` of its own, so only the one in front is heard, as `useServerEvent` hears it.
+    const onServerEvent = <Payload,>(name: string, listener: (payload: Payload) => void): (() => void) =>
+        followMachineInFront((link) =>
+            onServerMessages(id, link, (said, payload) => {
+                if (said === name) {
+                    tell(`onServerEvent ${name}`, () => listener(payload as Payload));
+                }
+            })
+        );
+    /*
+     * A key a machine keeps: `machine` on the one that runs `server/`, which reads it with `storage.machine`, `project` on the
+     * machine in front, under the project in front when it is called, each as `useStorage` keeps it in that scope. `watch`
+     * follows both.
+     */
+    const machineStore = (scope: 'machine' | 'project'): PublicClient.KeyStore => {
+        const prefix = (): string => (scope === 'project' ? projectKeyPrefix(currentProjectId()) : '');
+        const linkNow = async (): Promise<Transport> => {
+            const { link } = callScope();
+
+            return scope === 'project' ? link : serverLinkOf(id, link);
+        };
+        // Held to what an extension may name before anything is asked of the machine.
+        const keptAs = (call: string, key: string): string => {
+            assertStorageKey(`storage.${scope}.${call}`, key);
+
+            return `${prefix()}${key}`;
+        };
+
+        return {
+            get: <Value,>(key: string) =>
+                settle(`storage.${scope}.get`, async () => {
+                    const kept = keptAs('get', key);
+                    const { value } = await extensionRequest(await linkNow(), 'extension.storageGet', { id, key: kept });
+
+                    return value as Value | undefined;
+                }),
+            set: <Value,>(key: string, value: Value) =>
+                settle(`storage.${scope}.set`, async () => {
+                    const kept = keptAs('set', key);
+                    const held = heldCopy(value) as PublicClient.Json;
+
+                    await extensionRequest(await linkNow(), 'extension.storageSet', { id, key: kept, value: held });
+                }),
+            // A key set to nothing is gone, as `useStorage` drops one set to undefined.
+            delete: (key: string) =>
+                settle(`storage.${scope}.delete`, async () => {
+                    const kept = keptAs('delete', key);
+
+                    await extensionRequest(await linkNow(), 'extension.storageSet', { id, key: kept });
+                }),
+            keys: () =>
+                settle(`storage.${scope}.keys`, async () => {
+                    const projectId = scope === 'project' ? currentProjectId() : null;
+                    const { keys } = await extensionRequest(await linkNow(), 'extension.storageKeys', { id });
+
+                    return extensionKeysIn(keys, projectId);
+                }),
+            watch(key: string, listener: () => void): () => void {
+                assertStorageKey(`storage.${scope}.watch`, key);
+
+                const onLink = (link: Transport): (() => void) =>
+                    link.on('extension.storageChanged', (change) => {
+                        const projectId = useProject.getState().current?.projectId;
+                        const kept = scope === 'machine' ? key : projectId === undefined ? null : `${projectKeyPrefix(projectId)}${key}`;
+
+                        if (change.id === id && change.key === kept) {
+                            tell(`storage.${scope}.watch`, listener);
+                        }
+                    });
+
+                return followMachineInFront((link) => (scope === 'project' ? onLink(link) : followServerLink(id, link, onLink)));
+            }
+        };
+    };
     // The toasts this load was handed, so `saveFile` turns no toast of another extension or an earlier load into a save.
     const busyToasts = new WeakMap<PublicClient.BusyToast, OpenBusyToast>();
-    // Where `useStorage` keeps a key on this computer, which `storage` reads and writes too.
-    const computerKey = (key: string): string => `ruimte.extension.${id}.${key}`;
-    const add = <Kind extends Parameters<typeof contribute>[0]>(kind: Kind, item: Parameters<typeof contribute<Kind>>[1]): (() => void) => {
+    // The words this load asked for and no `locales/` has, so an author reads each of them once.
+    const missing = new Set<string>();
+    const say = (text: ExtensionText): string =>
+        said(extension, text, (key) => {
+            if (!missing.has(key)) {
+                missing.add(key);
+                reportFailure('locales')(`there is no word ${key}`);
+            }
+        });
+    /*
+     * Someone else's code Ruimte runs for a person, whose throw is shown to them: the words of an `ExtensionError` in the
+     * language in front, where its own message is only the key of them.
+     */
+    const worded =
+        <Args extends unknown[], Answer>(run: (...args: Args) => Answer | Promise<Answer>) =>
+        async (...args: Args): Promise<Answer> => {
+            try {
+                return await run(...args);
+            } catch (e) {
+                throw e instanceof ExtensionError && typeof e.text !== 'string' ? new Error(say(e.text), { cause: e }) : e;
+            }
+        };
+    // What is made again once a person picks another language: each contribution that says something.
+    const spokenItems = new Set<() => void>();
+    const speakAgain = (): void => {
+        void speak(extension).then(() => {
+            if (live()) {
+                spokenItems.forEach((again) => again());
+            }
+        });
+    };
+    const owner = { id, builtIn: extension.builtIn === true };
+
+    /*
+     * Contributes an item until the extension goes. One with words in it comes as a function, which is asked again for
+     * every language, so what draws it reads plain strings; a component is made outside of it, or it would mount anew.
+     */
+    const add = <Kind extends Parameters<typeof contribute>[0]>(
+        kind: Kind,
+        item: Parameters<typeof contribute<Kind>>[1] | (() => Parameters<typeof contribute<Kind>>[1])
+    ): { again(): void } => {
         if (!live()) {
-            return () => undefined;
+            return { again: () => undefined };
         }
 
-        const dispose = contribute(kind, item);
+        const make = typeof item === 'function' ? item : () => item;
+        let dispose = contribute(kind, make(), owner);
+        const again = (): void => {
+            dispose = contribute(kind, make(), owner);
+        };
 
-        extension.disposers.push(dispose);
+        if (typeof item === 'function') {
+            if (spokenItems.size === 0) {
+                i18next.on('languageChanged', speakAgain);
+                hold(() => i18next.off('languageChanged', speakAgain));
+            }
 
-        return dispose;
+            spokenItems.add(again);
+        }
+
+        extension.disposers.push(() => {
+            spokenItems.delete(again);
+            dispose();
+        });
+
+        return { again: whileLive(again) };
+    };
+    const callHost: ProjectCallHost = {
+        id,
+        name: extension.manifest.name,
+        settle,
+        attempt,
+        hold,
+        whileLive,
+        live,
+        assertLive,
+        reportFailure,
+        tell,
+        checkOnMachine,
+        readOnMachine,
+        may: (permission) => hasPermission(extension, permission)
     };
 
     return {
-        definePanel<Params>(panel: { id: string; title: string; icon?: string; minWidth?: number } & Surface<{ params: Params }>) {
+        definePanel<Params>(panel: { id: string; title: ExtensionText; icon?: string; minWidth?: number } & Surface<{ params: Params }>) {
             assertLazy(panel, `definePanel ${panel.id}`);
 
             const kind = `extension:${id}/${panel.id}` as const;
             const Body = surfaceOf(extension, panel) as ComponentType<{ params: Params | undefined }>;
-            let title = panel.title;
+            let title: ExtensionText = panel.title;
             let badge: string | null = null;
-            // A panel's label is read when it draws, so a change has to make the rail draw again.
-            const relabel = (): void => useContributions.setState(({ panels }) => ({ panels: [...panels] }));
+            const ExtensionPanel = (): ReactElement => <PanelWithParams kind={kind} Body={Body as ComponentType<{ params: unknown }>} />;
+            const icon = iconOf(panel.icon, extension);
+            const { again } = add('panels', () => {
+                const shown = say(title);
+                const count = badge;
 
-            add('panels', {
-                kind,
-                icon: iconOf(panel.icon, extension),
-                minWidth: panel.minWidth ?? 280,
-                toolbar: true,
-                group: 'extensions',
-                label: () => (badge === null ? title : `${title} (${badge})`),
-                badge: () => badge,
-                component: function ExtensionPanel() {
-                    const params = usePanelParams((state) => state.params[kind]) as Params | undefined;
-
-                    return createElement(Body, { params });
-                }
+                return {
+                    kind,
+                    icon,
+                    minWidth: panel.minWidth ?? 280,
+                    toolbar: true,
+                    group: 'extensions',
+                    label: () => (count === null ? shown : `${shown} (${count})`),
+                    badge: () => count,
+                    component: ExtensionPanel
+                };
             });
 
             return {
@@ -1371,50 +1554,52 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
                     usePanelParams.setState(({ params: all }) => ({ params: { ...all, [kind]: params } }));
                     useUi.getState().setPanel({ open: true, kind });
                 }),
-                close: whileLive(() => useUi.getState().setPanel({ open: false })),
+                // One panel shows at a time, and another one a person has open is not this extension's to close.
+                close: whileLive(() => {
+                    if (useUi.getState().panel.kind === kind) {
+                        useUi.getState().setPanel({ open: false });
+                    }
+                }),
                 setBadge: whileLive((text: string | null) => {
                     badge = text;
-                    relabel();
+                    again();
                 }),
-                setTitle: whileLive((next: string) => {
+                setTitle: whileLive((next: ExtensionText) => {
                     title = next;
-                    relabel();
+                    again();
                 })
             };
         },
-        defineSidebarCard(card: { id: string; title: string; component: LazyComponent }) {
+        defineSidebarCard(card: { id: string; title: ExtensionText; component: LazyComponent }) {
             assertLazy(card, `defineSidebarCard ${card.id}`);
-            add('sidebarCards', { id: `${id}/${card.id}`, title: card.title, component: surfaceOf(extension, card) as ComponentType });
+
+            const component = surfaceOf(extension, card) as ComponentType;
+
+            add('sidebarCards', () => ({ id: `${id}/${card.id}`, title: say(card.title), component }));
         },
-        defineView<Params>(view: { id: string; title: string; icon?: string } & Surface<{ params: Params }>) {
+        defineView<Params>(view: { id: string; title: ExtensionText; icon?: string } & Surface<{ params: Params }>) {
             assertLazy(view, `defineView ${view.id}`);
 
             const open = whileLive((params?: Params) => {
-                useDocument.getState().addExtensionView(view.title, id, view.id, params);
+                useDocument.getState().addExtensionView(say(view.title), id, view.id, params);
             });
 
-            add('extensionViews', {
-                id: `${id}/${view.id}`,
-                title: view.title,
-                icon: iconOf(view.icon, extension),
-                component: surfaceOf(extension, view) as ComponentType<{ params: unknown }>,
-                open: () => open()
-            });
-            add('commands', {
+            const icon = iconOf(view.icon, extension);
+            const component = surfaceOf(extension, view) as ComponentType<{ params: unknown }>;
+
+            add('extensionViews', () => ({ id: `${id}/${view.id}`, title: say(view.title), icon, component, open: () => open() }));
+            add('commands', () => ({
                 id: `extension:${id}/view/${view.id}`,
-                // Read when the palette builds its rows, which it does again after a language change.
-                get title() {
-                    return i18next.t('shell:extensions.newView', { name: view.title });
-                },
+                title: i18next.t('shell:extensions.newView', { name: say(view.title) }),
                 run: open
-            });
+            }));
 
             return { open };
         },
         defineNode<Data>(
             node: {
                 id: string;
-                title: string;
+                title: ExtensionText;
                 icon?: string;
                 size?: { width: number; height: number };
                 initialData?: Data;
@@ -1432,30 +1617,33 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
                     : node;
             const size = node.size ?? NEW_NODE_SIZE;
             const initialData = node.initialData ?? {};
+            const icon = iconOf(node.icon, extension);
+            const component = surfaceOf(extension, surface) as ComponentType<ExtensionSurfaceProps>;
+            const slots = slotsOf(node.addFrom ?? { canvasMenu: true, commandPalette: true });
 
-            add('extensionNodes', {
+            add('extensionNodes', () => ({
                 id: `${id}/${node.id}`,
-                title: node.title,
-                icon: iconOf(node.icon, extension),
-                component: surfaceOf(extension, surface) as ComponentType<ExtensionSurfaceProps>,
+                title: say(node.title),
+                icon,
+                component,
                 size,
                 initialData,
                 ...(dataVersion === undefined ? {} : { dataVersion })
-            });
+            }));
             // Adding is an action like any other, so an extension chooses where it shows; by default where a person adds nodes.
-            add('slotEntries', {
+            add('slotEntries', () => ({
                 id: `${id}/node/${node.id}`,
                 kind: 'action',
-                title: node.title,
+                title: say(node.title),
                 addsNode: true,
-                icon: iconOf(node.icon, extension),
-                slots: slotsOf(node.addFrom ?? { canvasMenu: true, commandPalette: true }),
+                icon,
+                slots,
                 run: (context) => {
                     focusedCanvas()
                         .getState()
-                        .addExtensionNode(id, node.id, node.title, size, initialData, node.dataVersion, (context as { at?: { x: number; y: number } }).at);
+                        .addExtensionNode(id, node.id, say(node.title), size, initialData, node.dataVersion, (context as { at?: { x: number; y: number } }).at);
                 }
-            });
+            }));
         },
         defineCanvasOverlay(overlay: { id: string; component: LazyComponent | LazyComponent<NodeLayerProps>; space?: 'screen' | 'canvas' | 'node' }) {
             assertLazy(overlay, `defineCanvasOverlay ${overlay.id}`);
@@ -1492,17 +1680,27 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
         },
         defineFileViewer(viewer: {
             id: string;
-            title: string;
+            title: ExtensionText;
             extensions: string[];
             component: LazyComponent<{ file: PublicClient.FileInfo & { text: string | null } }>;
         }) {
             assertLazy(viewer, `defineFileViewer ${viewer.id}`);
-            add('fileViewers', {
+            assertFileExtensions(`defineFileViewer ${viewer.id}`, viewer.extensions);
+
+            const component = surfaceOf(extension, viewer) as ComponentType<{ file: PublicClient.FileInfo & { text: string | null } }>;
+
+            add('fileViewers', () => ({
                 id: `${id}/${viewer.id}`,
-                title: viewer.title,
+                title: say(viewer.title),
                 extensions: viewer.extensions.map((name) => name.toLowerCase()),
-                component: surfaceOf(extension, viewer) as ComponentType<{ file: { path: string; name: string; extension: string; text: string | null } }>
-            });
+                // Read again on the machine as a read of the extension is, so a viewer sees no file outside the project, `.git` or `.ruimte`.
+                readText: (path: string) =>
+                    orNull(
+                        'extension.fileView',
+                        (async () => (await extensionRequest(callScope().link, 'extension.fileView', { id, projectId: currentProjectId(), path })).text)()
+                    ),
+                component
+            }));
         },
         defineMarkdownBlock(block: { language: string; component: LazyComponent<{ source: string }> }) {
             assertLazy(block, `defineMarkdownBlock ${block.language}`);
@@ -1514,7 +1712,7 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
         },
         defineOverlay<Params, Result>(overlay: {
             id: string;
-            title: string;
+            title: ExtensionText;
             size?: 'sm';
             component: LazyComponent<{ params: Params; close: (result?: Result) => void }>;
         }) {
@@ -1531,7 +1729,7 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
                         return Promise.resolve(null);
                     }
 
-                    const { result, close } = openOverlay({ title: overlay.title, size: overlay.size, component, params });
+                    const { result, close } = openOverlay({ title: say(overlay.title), size: overlay.size, component, params });
 
                     closers.add(close);
 
@@ -1550,84 +1748,188 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
         },
         definePaletteSource(source: {
             id: string;
-            title: string;
-            search: (query: string) => Promise<readonly { id: string; title: string; detail?: string; run: () => void }[]>;
+            title: ExtensionText;
+            search: (
+                query: string,
+                context: PublicClient.BaseContext
+            ) => Promise<readonly { id: string; title: ExtensionText; detail?: ExtensionText; run: () => void | Promise<void> }[]>;
         }) {
-            add('paletteSources', { id: `${id}/${source.id}`, title: source.title, search: source.search, onFailure: reportFailure(source.id) });
+            add('paletteSources', () => ({
+                id: `${id}/${source.id}`,
+                title: say(source.title),
+                search: async (query) =>
+                    (await source.search(query, baseContext())).map((row) => ({
+                        id: row.id,
+                        title: say(row.title),
+                        ...(row.detail === undefined ? {} : { detail: say(row.detail) }),
+                        run: worded(() => row.run())
+                    })),
+                onFailure: reportFailure(source.id)
+            }));
         },
-        defineSlashCommand(command: { name: string; description: string; run: (args: string) => string | Promise<string> }) {
-            add('slashCommands', {
-                id: `${id}/${command.name}`,
-                name: command.name,
-                description: command.description,
-                expand: async (args) => command.run(args)
-            });
-        },
-        defineReference(reference: {
+        defineDiffViewer(viewer: {
             id: string;
-            title: string;
-            list: () => Promise<readonly { id: string; name: string }[]>;
-            read: (item: { id: string; name: string }) => Promise<string>;
+            title: ExtensionText;
+            extensions: string[];
+            component: LazyComponent<{ file: PublicClient.FileInfo; diff: string }>;
         }) {
-            add('references', { id: `${id}/${reference.id}`, title: reference.title, list: reference.list, read: reference.read });
-        },
-        defineDiffViewer(viewer: { id: string; title: string; extensions: string[]; component: LazyComponent<{ file: PublicClient.FileInfo; diff: string }> }) {
             assertLazy(viewer, `defineDiffViewer ${viewer.id}`);
-            add('diffViewers', {
+            assertFileExtensions(`defineDiffViewer ${viewer.id}`, viewer.extensions);
+
+            const component = surfaceOf(extension, viewer) as ComponentType<{ file: PublicClient.FileInfo; diff: string }>;
+
+            add('diffViewers', () => ({
                 id: `${id}/${viewer.id}`,
-                title: viewer.title,
+                title: say(viewer.title),
                 extensions: viewer.extensions.map((name) => name.toLowerCase()),
-                component: surfaceOf(extension, viewer) as ComponentType<{ file: { path: string; name: string; extension: string }; diff: string }>
+                component
+            }));
+        },
+        defineLanguage(language: { id: string; name: string; extensions: string[]; filenames?: string[]; grammar: string }) {
+            mayProvide('defineLanguage', language.id);
+
+            const problem = languageProblem(language);
+
+            if (problem !== null) {
+                throw new TypeError(problem);
+            }
+
+            add('languages', {
+                id: `${id}/${language.id}`,
+                language: language.id,
+                name: language.name,
+                extensions: language.extensions,
+                filenames: language.filenames ?? []
             });
+            hold(registerGrammar(language.id, () => fetchGrammar(`${extension.base}${language.grammar}`), reportFailure(`defineLanguage ${language.id}`)));
+        },
+        defineEditorDecoration(decoration: {
+            id: string;
+            provide: (
+                file: PublicClient.FileInfo,
+                context: PublicClient.BaseContext
+            ) => PublicClient.EditorDecoration[] | Promise<PublicClient.EditorDecoration[]>;
+        }) {
+            mayProvide('defineEditorDecoration', decoration.id);
+
+            const listeners = new Set<() => void>();
+
+            add('editorDecorations', {
+                id: `${id}/${decoration.id}`,
+                // Only the file goes to the extension, and only marks of the fixed set come back.
+                provide: async (file) => (live() ? editorDecorationsOf(await decoration.provide({ ...file }, baseContext())) : []),
+                onRefresh(listener) {
+                    listeners.add(listener);
+
+                    return () => {
+                        listeners.delete(listener);
+                    };
+                },
+                onFailure: reportFailure(`defineEditorDecoration ${decoration.id}`)
+            });
+
+            return {
+                refresh: whileLive(() => {
+                    for (const listener of [...listeners]) {
+                        listener();
+                    }
+                })
+            };
         },
         defineFileIcon(icon: { extensions: string[]; path: string }) {
+            assertFileExtensions('defineFileIcon', icon.extensions);
             hold(addFileIcons(`${extension.base}${icon.path}`, icon.extensions));
         },
         defineVoiceAction<Input extends object>(action: {
             id: string;
             description: string;
             parameters?: object;
-            run: (input: Input) => string | Promise<string>;
+            run: (input: Input, context: PublicClient.BaseContext) => string | Promise<string>;
         }) {
             add('voiceActions', {
                 id: `${id}/${action.id}`,
                 description: action.description,
                 parameters: action.parameters ?? { type: 'object', properties: {} },
                 // Filled by the model after `parameters`, the shape the extension typed `Input` by.
-                run: async (input) => action.run(input as Input)
+                run: worded((input: unknown) => action.run(input as Input, baseContext()))
             });
         },
         defineTemplate(template: {
             id: string;
-            title: string;
+            title: ExtensionText;
             icon?: string;
             create: (context: PublicClient.BaseContext & { at: { x: number; y: number } }) => void | Promise<void>;
         }) {
-            add('slotEntries', {
+            const icon = template.icon === undefined ? undefined : iconOf(template.icon, extension);
+
+            add('slotEntries', () => ({
                 id: `${id}/template/${template.id}`,
                 kind: 'action',
                 addsNode: true,
-                title: template.title,
-                ...(template.icon === undefined ? {} : { icon: iconOf(template.icon, extension) }),
+                title: say(template.title),
+                ...(icon === undefined ? {} : { icon }),
                 slots: { canvasMenu: true },
                 // The canvas menu tells a template where it was opened.
-                run: template.create as (context: object) => void | Promise<void>,
+                run: worded(template.create as (context: object) => void | Promise<void>),
                 onFailure: reportFailure(template.id)
-            });
+            }));
         },
-        defineCommand(command: { id: string; title: string; run: () => void | Promise<void> }) {
-            add('commands', { id: `extension:${id}/${command.id}`, title: command.title, run: command.run, onFailure: reportFailure(command.id) });
+        defineCommand(command: { id: string; title: ExtensionText; run: (context: PublicClient.BaseContext) => void | Promise<void> }) {
+            add('commands', () => ({
+                id: `extension:${id}/${command.id}`,
+                title: say(command.title),
+                run: worded(() => command.run(baseContext())),
+                onFailure: reportFailure(command.id)
+            }));
         },
         defineExtensionSettings(
             settings:
                 | { component: LazyComponent; keywords?: string[]; section?: PublicClient.SettingsSection }
-                | { fields: SettingField[] }
-                | { groups: SettingGroup[] }
+                | { fields: PublicClient.ExtensionSettingField[] }
+                | { groups: PublicClient.SettingGroup<PublicClient.ExtensionSettingField>[] }
+                | { tabs: PublicClient.SettingsTab[] }
         ) {
-            if ('fields' in settings || 'groups' in settings) {
-                const groups = 'groups' in settings ? settings.groups : [{ fields: settings.fields }];
+            if ('tabs' in settings) {
+                const problem = settingsTabsProblem(settings.tabs);
 
-                add('extensionSchemas', { id, groups, fields: groups.flatMap((group) => group.fields) });
+                if (problem !== null) {
+                    throw new TypeError(`defineExtensionSettings ${id}: ${problem}`);
+                }
+
+                const written = settings.tabs.map((tab) => {
+                    if ('component' in tab) {
+                        assertLazy(tab, `defineExtensionSettings ${id}, tab ${tab.id}`);
+
+                        return { tab, groupsSaid: () => [], component: surfaceOf(extension, tab) as ComponentType };
+                    }
+
+                    const groups = 'groups' in tab ? tab.groups : [{ fields: tab.fields }];
+
+                    return { tab, groupsSaid: fieldGroups(`defineExtensionSettings ${id}`, groups), component: null };
+                });
+
+                add('extensionSchemas', () => {
+                    const tabs = written.map(({ tab, groupsSaid, component }) => ({
+                        id: tab.id,
+                        label: say(tab.label),
+                        groups: groupsSaid(say),
+                        component
+                    }));
+
+                    return { id, groups: [], tabs, fields: tabs.flatMap((tab) => tab.groups.flatMap((group) => group.fields)) };
+                });
+
+                return;
+            }
+
+            if ('fields' in settings || 'groups' in settings) {
+                const groupsSaid = fieldGroups(`defineExtensionSettings ${id}`, 'groups' in settings ? settings.groups : [{ fields: settings.fields }]);
+
+                add('extensionSchemas', () => {
+                    const groups = groupsSaid(say);
+
+                    return { id, groups, tabs: [], fields: groups.flatMap((group) => group.fields) };
+                });
 
                 return;
             }
@@ -1644,17 +1946,21 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
             if (section !== undefined && grantsSettingsSection(extension)) {
                 const words = wordsNamespaceOf(id);
 
-                hold(followWordsInI18next(extension));
+                hold(followSectionInI18next(extension, section));
 
                 add('settingsSections', {
                     id,
                     icon: iconOf(section.icon, extension),
                     group: section.group,
                     ...(section.after === undefined ? {} : { after: section.after }),
-                    labelKey: `${words}:${section.label}`,
-                    descriptionKey: `${words}:${section.description}`,
+                    labelKey: `${words}:label`,
+                    descriptionKey: `${words}:description`,
                     component,
-                    search: (section.search ?? []).map((row) => ({ id: row.id, label: `${words}:${row.label}`, description: `${words}:${row.description}` }))
+                    search: (section.search ?? []).map((row, i) => ({
+                        id: row.id,
+                        label: `${words}:search.${i}.label`,
+                        description: `${words}:search.${i}.description`
+                    }))
                 });
 
                 return;
@@ -1668,9 +1974,32 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
 
             add('extensionSettings', { id, component, keywords: settings.keywords ?? [] });
         },
+        defineProjectSettings(settings: PublicClient.ProjectSettingsSection) {
+            mayProvide('defineProjectSettings', settings.id);
+
+            const groupsSaid = fieldGroups(`defineProjectSettings ${settings.id}`, 'groups' in settings ? settings.groups : [{ fields: settings.fields }]);
+            const sectionId = `${id}/${settings.id}`;
+            const icon = iconOf(settings.icon, extension);
+            const ExtensionProjectSettings = (): ReactElement => <ProjectSchemaSettings id={sectionId} />;
+
+            add('projectSettings', () => {
+                const groups = groupsSaid(say);
+
+                return {
+                    id: sectionId,
+                    extension: id,
+                    icon,
+                    title: settings.title === undefined ? extension.manifest.name : say(settings.title),
+                    description: settings.description === undefined ? saidDescription(extension) : say(settings.description),
+                    groups,
+                    fields: groups.flatMap((group) => group.fields),
+                    component: ExtensionProjectSettings
+                };
+            });
+        },
         defineAction(action: {
             id: string;
-            title: string;
+            title: ExtensionText;
             icon?: string;
             shortcut?: string;
             slots?: PublicSlots;
@@ -1680,42 +2009,48 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
                 assertShortcut(action.shortcut);
             }
 
-            const entry: SlotEntry = {
-                id: `${id}/${action.id}`,
+            const actionId = `${id}/${action.id}`;
+            const icon = action.icon === undefined ? undefined : iconOf(action.icon, extension);
+            const slots = slotsOf(action.slots ?? {});
+            const entry = (): SlotEntry => ({
+                id: actionId,
                 kind: 'action',
-                title: action.title,
-                ...(action.icon === undefined ? {} : { icon: iconOf(action.icon, extension) }),
+                title: say(action.title),
+                ...(icon === undefined ? {} : { icon }),
                 ...(action.shortcut === undefined ? {} : { shortcut: action.shortcut }),
-                slots: slotsOf(action.slots ?? {}),
-                run: action.run as (context: object) => void | Promise<void>,
+                slots,
+                run: worded((context: object) => action.run(toldTo(extension, context) as never)),
                 onFailure: reportFailure(action.id)
-            };
+            });
 
             add('slotEntries', entry);
 
             return {
-                actionId: entry.id,
-                run: (context?: object) => (live() ? runAction(entry, { ...baseContext(), ...context }, 'code') : Promise.resolve()),
-                useRunning: () => useActionRuns((state) => state.runs.some((run) => run.actionId === entry.id))
+                actionId,
+                run: (context?: object) => (live() ? runAction(entry(), { ...baseContext(), ...context }, 'code') : Promise.resolve()),
+                useRunning: () => useActionRuns((state) => state.runs.some((run) => run.actionId === actionId))
             };
         },
         defineMenu<Place extends PublicClient.SlotName>(menu: {
             id: string;
-            title: string;
+            title: ExtensionText;
             icon?: string;
             slots: PublicClient.Slots<Place>;
             items: PublicClient.MenuItem[] | ((context: PublicClient.ContextOf<Place>) => PublicClient.MenuItem[]);
         }) {
-            add('slotEntries', {
+            const { items } = menu;
+            const icon = menu.icon === undefined ? undefined : iconOf(menu.icon, extension);
+            const slots = slotsOf(menu.slots as PublicSlots);
+
+            add('slotEntries', () => ({
                 id: `${id}/${menu.id}`,
                 kind: 'menu',
-                title: menu.title,
-                ...(menu.icon === undefined ? {} : { icon: iconOf(menu.icon, extension) }),
-                slots: slotsOf(menu.slots as PublicSlots),
-                // An item is a handle this host made, a separator or a plain row, whatever the slot.
-                items: menu.items as SlotEntry['items'],
+                title: say(menu.title),
+                ...(icon === undefined ? {} : { icon }),
+                slots,
+                items: typeof items === 'function' ? (context: object) => menuSaid(items(toldTo(extension, context) as never)) : menuSaid(items),
                 onFailure: reportFailure(menu.id)
-            });
+            }));
         },
         defineWidget<Place extends PublicClient.SlotName>(widget: {
             id: string;
@@ -1723,18 +2058,24 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
             component: LazyComponent<{ context: PublicClient.ContextOf<Place> }>;
         }) {
             assertLazy(widget, `defineWidget ${widget.id}`);
+
+            const Body = surfaceOf(extension, widget) as ComponentType<{ context: object; nodeId?: string | undefined }>;
+
             add('slotEntries', {
                 id: `${id}/${widget.id}`,
                 kind: 'widget',
                 title: widget.id,
                 slots: slotsOf(widget.slots as PublicSlots),
-                component: surfaceOf(extension, widget) as ComponentType<{ context: object; nodeId?: string | undefined }>,
+                component: function ExtensionWidget(props: { context: object; nodeId?: string | undefined }) {
+                    return <Body {...props} context={toldTo(extension, props.context)} />;
+                },
                 onFailure: reportFailure(widget.id)
             });
         },
-        useServer<Server>(): ServerClient<Server> {
+        useServer<Server>(options: { reloadOn?: readonly string[] } = {}): ServerClient<Server> {
             const extensionNow = useExtension();
-            const { transport } = useFocusedMachine();
+            const { transport } = useServerMachine(extensionNow.manifest.id);
+            const reloadOn = (options.reloadOn ?? []).join('\n');
             // Kept per machine, or `.use()` would ask again on every render and never settle.
             let server = servers.get(transport);
 
@@ -1746,8 +2087,26 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
                 hold(kept.stop);
             }
 
-            // Drawn again when a kept answer is dropped, so `.use()` asks once more.
+            // Drawn again when a kept answer is dropped, so `.use()` asks once more, and for another project, which an answer may be about.
             useSyncExternalStore(server.subscribe, server.version);
+            useProject((state) => state.current?.projectId);
+
+            const kept = server;
+
+            // Joined into one string, so a list written inline in the component does not follow the event anew on every draw.
+            useEffect(() => {
+                const names = new Set(reloadOn === '' ? [] : reloadOn.split('\n'));
+
+                if (names.size === 0) {
+                    return undefined;
+                }
+
+                return onServerMessages(extensionNow.manifest.id, transport, (said) => {
+                    if (names.has(said)) {
+                        kept.reloadAll();
+                    }
+                });
+            }, [extensionNow, transport, reloadOn, kept]);
 
             return server.methods as ServerClient<Server>;
         },
@@ -1768,21 +2127,21 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
 
             return methods as PublicClient.ServerCalls<Server>;
         },
-        useServerEvent<Payload>(name: string, listener: (payload: Payload) => void) {
-            const extensionNow = useExtension();
-            const { transport } = useFocusedMachine();
+        useServerEvent,
+        // Only types tell them apart from `useServerEvent` and `onServerEvent`, so they are the same ones.
+        serverEvents: <Events extends object>(): PublicClient.ServerEventHooks<Events> => ({ useEvent: useServerEvent, on: onServerEvent }),
+        onDispose(listener: () => void | Promise<void>) {
+            hold(() => {
+                const failed = (e: unknown): void => reportFailure('onDispose')(e instanceof Error ? e.message : String(e));
 
-            useEffect(
-                () =>
-                    transport.on('extension.message', (message) => {
-                        if (message.id === extensionNow.manifest.id && message.name === name) {
-                            // What `emit` was given in `server/`, which only the extension knows the shape of.
-                            listener(message.payload as Payload);
-                        }
-                    }),
-                [extensionNow, transport, name, listener]
-            );
+                try {
+                    void Promise.resolve(listener()).catch(failed);
+                } catch (e) {
+                    failed(e);
+                }
+            });
         },
+        onServerEvent,
         useUsageLimits() {
             hookPermission(useExtension(), 'useUsageLimits');
 
@@ -1816,7 +2175,7 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
                 windows: provider.windows.map((window) => ({ label: window.label, used: window.used, resetsAt: window.resetsAt }))
             }));
         },
-        useNodeData<Data>(): [Data, (next: Data) => void] {
+        useNodeData<Data>(): [Data, (next: Data | ((last: Data) => Data)) => boolean] {
             const nodeId = useContext(NodeContext);
 
             if (nodeId === null) {
@@ -1824,20 +2183,31 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
             }
 
             const data = useCanvas((state) => state.nodes[nodeId]?.raw?.data) as Data;
-            const store = useCanvasStore();
+            const write = nodeDataSetter(useCanvasStore(), nodeId, data);
 
-            return [data, whileLive((next: Data) => store.getState().updateExtensionNode(nodeId, { data: next }))];
+            return [data, (next) => live() && write(next)];
         },
-        useStorage<Value>(key: string, initial: Value, scope: 'computer' | 'project' | 'machine' = 'computer'): [Value, (next: Value) => void] {
+        useStorage<Value>(key: string, initial: Value, scope: PublicClient.StorageScope): [Value, (next: Value | ((last: Value) => Value)) => void] {
+            if (scope !== 'computer' && scope !== 'project' && scope !== 'machine') {
+                throw new TypeError(`useStorage ${key}: scope is computer, project or machine`);
+            }
+
+            assertStorageKey('useStorage', key);
+
             const extensionNow = useExtension();
-            const full = `ruimte.extension.${extensionNow.manifest.id}.${key}`;
+            const full = computerKey(extensionNow.manifest.id, key);
             const local = useExtensionStorage(full, initial);
-            const { transport, endpointId } = useFocusedMachine();
+            const ofProject = useFocusedMachine();
+            const ofServer = useServerStorage(extensionNow.manifest.id);
+            const { link, endpointId } = scope === 'machine' ? ofServer : { link: ofProject.transport, endpointId: ofProject.endpointId };
             const projectId = useProject((state) => state.current?.projectId ?? '');
-            const remoteKey = scope === 'computer' ? null : scope === 'project' ? `project:${projectId}:${key}` : key;
-            const remote = useMachineStorage(transport, endpointId, extensionNow.manifest.id, remoteKey, initial, storageFailed);
-            const writeLocal = (next: Value): void => {
-                if (!writeExtensionStorage(full, next)) {
+            const remoteKey = scope === 'computer' ? null : scope === 'project' ? `${projectKeyPrefix(projectId)}${key}` : key;
+            const remote = useMachineStorage(link, endpointId, extensionNow.manifest.id, remoteKey, initial, storageFailed);
+            const writeLocal = (next: Value | ((last: Value) => Value)): void => {
+                const last = readExtensionStorage(full);
+                const value = typeof next === 'function' ? (next as (last: Value) => Value)(last === undefined ? initial : (last as Value)) : next;
+
+                if (!writeExtensionStorage(full, value)) {
                     storageFailed(`storage ${key}: this computer refused to keep it`);
                 }
             };
@@ -1845,26 +2215,59 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
             return scope === 'computer' ? [local, whileLive(writeLocal)] : [remote[0], whileLive(remote[1])];
         },
         useProject() {
-            const projectId = useProject((state) => state.current?.projectId ?? '');
-            const name = useProject((state) => state.current?.name ?? '');
-
-            return { id: projectId, name };
+            return projectInfoOf(useProject((state) => state.current));
         },
         useActiveView() {
-            return { id: useDocument((state) => state.activeViewId ?? '') };
+            const viewId = useDocument((state) => state.activeViewId);
+
+            return viewId === null ? null : { id: viewId };
         },
         useSelection() {
+            const extensionNow = useReader(extension);
             const selection = useCanvas((state) => state.selection);
             const sources = useNodeSources();
 
-            return selection.map((id) => nodeInfoIn(sources, id));
+            return readableBy(
+                extensionNow,
+                selection.map((id) => nodeInfoIn(sources, id))
+            );
+        },
+        useEditorSelection() {
+            hookPermission(useExtension(), 'useEditorSelection');
+
+            return useSelectionInFront();
         },
         useSetting<Value>(key: string): Value {
             const extensionNow = useExtension();
             const fields = useContributions((state) => state.extensionSchemas.find((schema) => schema.id === extensionNow.manifest.id)?.fields);
-            const initial = fields?.find((field) => field.key === key)?.default;
+            const field = fields?.find((each) => each.key === key);
+            const { link, endpointId } = useServerStorage(extensionNow.manifest.id);
+            const onMachine = field?.scope === 'machine';
+            const local = useExtensionStorage(settingKey(extensionNow.manifest.id, key), field?.default);
+            const [remote] = useMachineStorage(
+                link,
+                endpointId,
+                extensionNow.manifest.id,
+                onMachine ? machineSettingKey(key) : null,
+                field?.default,
+                storageFailed
+            );
 
-            return useExtensionStorage(settingKey(extensionNow.manifest.id, key), initial as Value);
+            return (onMachine ? remote : local) as Value;
+        },
+        useProjectSetting<Value>(key: string): Value {
+            const extensionNow = useExtension();
+            const fields = useContributions(
+                (state) =>
+                    state.projectSettings.find((section) => section.extension === extensionNow.manifest.id && section.fields.some((field) => field.key === key))
+                        ?.fields
+            );
+            const initial = fields?.find((field) => field.key === key)?.default;
+            const { transport, endpointId } = useFocusedMachine();
+            const projectId = useProject((state) => state.current?.projectId ?? '');
+            const stored = useMachineStorage(transport, endpointId, extensionNow.manifest.id, projectSettingKey(projectId, key), initial, storageFailed);
+
+            return stored[0] as Value;
         },
         useMachine() {
             return { id: useFocusedMachine().endpointId };
@@ -1875,19 +2278,14 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
             // Inside a `ThemeScope`, and so in a render, the side that is drawn there.
             return { side: useThemeScope() ?? window };
         },
-        Chat(props: { id: string }) {
+        Chat({ chat }: { chat: { id: string } }) {
             hookPermission(useExtension(), 'Chat');
 
-            return <ExtensionChat {...props} />;
+            return <ExtensionChat id={chat.id} />;
         },
         // Bound to this extension, wherever it is drawn: its reader and its permissions, never those of the surface around it.
         FileDocument({ path }: { path: string }) {
-            const View = fileDocumentView();
-
-            if (View === null) {
-                throw new Error('This window draws no file document');
-            }
-
+            const View = documentViews().file;
             const denied = hasPermission(extension, 'files.read') ? null : missingPermissionMessage(extension.manifest.name, 'files.read');
             // In full, since the pictures and links of a document count from its folder, which a bare name does not have. A path
             // outside the project stays as it was given, for the read to refuse.
@@ -1901,14 +2299,28 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
                 </Suspense>
             );
         },
-        useChat(chatId: string) {
-            const endpointId = useEndpointId();
-            const info = useChats((state) => state.statusByKey[endpointKey(endpointId, chatId)]?.info);
+        Markdown({ text }: { text: string }) {
+            const View = documentViews().markdown;
+            const folder = useProject((state) => state.current?.folder ?? null);
 
-            return info === undefined ? null : extensionChatOf(info);
+            return (
+                <Suspense fallback={<span data-render-pending="the markdown" />}>
+                    <View text={text} folder={folder} read={readDocumentFile} />
+                </Suspense>
+            );
         },
-        useNode(nodeId: string) {
-            return useNodeInfo(nodeId);
+        useChat(chat: { id: string }) {
+            const reader = useReader(extension);
+
+            hookPermission(reader, 'useChat');
+
+            const endpointId = useEndpointId();
+            const info = useChats((state) => state.statusByKey[endpointKey(endpointId, chat.id)]?.info);
+
+            return info === undefined ? null : extensionChatFor(extensionChatOf(info), hasPermission(reader, 'agents.status'));
+        },
+        useNode(node: { id: string }) {
+            return readableBy(useReader(extension), useNodeInfo(node.id));
         },
         useCanvasView<Value>(select: (view: PublicClient.CanvasView) => Value): Value {
             return useCanvasViewOf(select);
@@ -1925,14 +2337,21 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
 
             return value;
         },
+        unwrap: unwrapExtensionResult,
         useNodes(filter?: (node: NodeInfo) => boolean) {
+            const extensionNow = useReader(extension);
             const sources = useNodeSources();
-            const nodes = Object.keys(sources.canvas.nodes).map((id) => nodeInfoIn(sources, id));
+            const nodes = readableBy(
+                extensionNow,
+                Object.keys(sources.canvas.nodes).map((id) => nodeInfoIn(sources, id))
+            );
 
             return filter === undefined ? nodes : nodes.filter(filter);
         },
         useViews() {
-            return useDocument((state) => state.views).map((view) => ({ id: view.id, kind: view.kind, name: view.name ?? '' }));
+            return useDocument((state) => state.views)
+                .filter((view) => !isHiddenView(view))
+                .map(extensionViewInfo);
         },
         useLocale() {
             const extensionNow = useExtension();
@@ -1945,20 +2364,36 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
                 t: (key: string, values?: Record<string, string | number>) => extensionWord(words, i18n.language, key, values)
             };
         },
-        useEvent<Name extends keyof ClientEvents>(name: Name, listener: (event: ClientEvents[Name]) => void) {
-            useEffect(() => onClientEvent(name, listener), [name, listener]);
+        useEvent<Name extends keyof PublicClient.ClientEvents>(name: Name, listener: (event: PublicClient.ClientEvents[Name]) => void) {
+            const extensionNow = useReader(extension);
+            // Read when the event comes, since following it anew for a listener written inline would tell of the open project on every draw.
+            const heard = useEffectEvent((event: PublicClient.ClientEvents[Name]): void =>
+                tell(`useEvent ${name}`, () => listener(readableBy(extensionNow, event)))
+            );
+
+            useEffect(() => {
+                const refusal = eventRefusal(extensionNow, name);
+
+                if (refusal !== null) {
+                    reportFailure(`useEvent ${name}`)(refusal);
+
+                    return undefined;
+                }
+
+                return onExtensionEvent(id, name, (event) => heard(event));
+            }, [extensionNow, name]);
         },
         // Stopped with the extension too, or one turned off or built again keeps listening.
-        onEvent<Name extends keyof ClientEvents>(name: Name, listener: (event: ClientEvents[Name]) => void): () => void {
-            const stop = onClientEvent(name, (event) => {
-                try {
-                    listener(event);
-                } catch (e) {
-                    reportFailure(`onEvent ${name}`)(e instanceof Error ? e.message : String(e));
+        onEvent<Name extends keyof PublicClient.ClientEvents>(name: Name, listener: (event: PublicClient.ClientEvents[Name]) => void): () => void {
+            const refusal = eventRefusal(extension, name);
 
-                    throw e;
-                }
-            });
+            if (refusal !== null) {
+                reportFailure(`onEvent ${name}`)(refusal);
+
+                return () => undefined;
+            }
+
+            const stop = onExtensionEvent(id, name, (event) => tell(`onEvent ${name}`, () => listener(readableBy(extension, event))));
 
             hold(stop);
 
@@ -1967,37 +2402,43 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
         useAgents() {
             hookPermission(useExtension(), 'useAgents');
 
-            const nodes = useCanvas((state) => state.nodes);
-            const sessions = useSessions((state) => state.byKey);
-            const chats = useChats((state) => state.activityByKey);
-            const endpointId = useEndpointId();
-
-            return Object.values(nodes)
-                .filter((node) => node.kind === 'chat' || node.kind === 'terminal')
-                .map((node) => ({
-                    id: node.id,
-                    title: node.title,
-                    status: extensionAgentStatus(nodeStatus(node, sessions, chats, endpointId), nodeWaitAsk(node, sessions, chats, endpointId) !== null)
-                }));
+            return useProjectAgents();
         },
         storage: {
-            get<Value extends PublicClient.Json>(key: string): Value | undefined {
-                return readExtensionStorage(computerKey(key)) as Value | undefined;
+            computer: {
+                // A promise like every other store, though this computer answers at once.
+                get: <Value,>(key: string) =>
+                    settle('storage.computer.get', () => {
+                        assertStorageKey('storage.computer.get', key);
+
+                        return readExtensionStorage(computerKey(id, key)) as Value | undefined;
+                    }),
+                set: <Value,>(key: string, value: Value) =>
+                    settle('storage.computer.set', () => {
+                        assertStorageKey('storage.computer.set', key);
+
+                        if (!writeExtensionStorage(computerKey(id, key), value)) {
+                            throw new Refused('limit', `storage ${key}: this computer refused to keep it`);
+                        }
+                    }),
+                delete: (key: string) =>
+                    settle('storage.computer.delete', () => {
+                        assertStorageKey('storage.computer.delete', key);
+                        removeExtensionStorage(computerKey(id, key));
+                    }),
+                keys: () => settle('storage.computer.keys', () => computerKeys(id)),
+                watch(key: string, listener: () => void): () => void {
+                    assertStorageKey('storage.computer.watch', key);
+
+                    const stop = watchExtensionStorage(computerKey(id, key), () => tell('storage.computer.watch', listener));
+
+                    hold(stop);
+
+                    return stop;
+                }
             },
-            set: (key: string, value: PublicClient.Json) =>
-                attempt('storage.set', () => {
-                    if (!writeExtensionStorage(computerKey(key), value)) {
-                        throw new Refused('limit', `storage ${key}: this computer refused to keep it`);
-                    }
-                }),
-            delete: (key: string) => attempt('storage.delete', () => removeExtensionStorage(computerKey(key))),
-            watch(key: string, listener: () => void): () => void {
-                const stop = watchExtensionStorage(computerKey(key), whileLive(listener));
-
-                hold(stop);
-
-                return stop;
-            }
+            machine: machineStore('machine'),
+            project: machineStore('project')
         },
         useAgent(target: { id: string }) {
             hookPermission(useExtension(), 'useAgent');
@@ -2018,18 +2459,18 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
         },
         host: {
             async busy<Value>(
-                work: { title: string; nodes?: { id: string }[]; toast?: boolean },
+                work: { title: ExtensionText; nodes?: { id: string }[]; toast?: boolean },
                 run: (signal: AbortSignal, toast?: PublicClient.BusyToast) => Value | Promise<Value>
             ) {
                 assertLive();
 
-                const tracked = { actionId: null, title: work.title, nodeIds: (work.nodes ?? []).map((node) => node.id) };
+                const tracked = { actionId: null, title: say(work.title), nodeIds: (work.nodes ?? []).map((node) => node.id) };
 
                 if (work.toast !== true) {
                     return trackRun(tracked, (signal) => run(signal));
                 }
 
-                const toast = openBusyToast(work.title);
+                const toast = openBusyToast(say(work.title), say);
                 busyToasts.set(toast.handle, toast);
                 hold(toast.close);
 
@@ -2039,14 +2480,23 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
                     toast.close();
                 }
             },
-            notify: whileLive((text: string, options?: { tone?: 'neutral' | 'error'; action?: { title: string; run: () => void } }) => {
+            notify: whileLive((text: ExtensionText, options?: { tone?: 'neutral' | 'error'; action?: { title: ExtensionText; run: () => void } }) => {
                 useToasts.getState().show({
                     kind: options?.tone === 'error' ? 'error' : 'success',
-                    title: text,
-                    ...(options?.action === undefined ? {} : { action: { label: options.action.title, run: options.action.run } })
+                    title: say(text),
+                    ...(options?.action === undefined ? {} : { action: { label: say(options.action.title), run: options.action.run } })
                 });
             }),
-            pickFolder: (initial?: string) => (live() ? (desktop()?.pickFolder?.(initial) ?? Promise.resolve(null)) : Promise.resolve(null)),
+            pickFolder: (initial?: string) =>
+                settle('host.pickFolder', async () => {
+                    const pick = desktop()?.pickFolder;
+
+                    if (pick === undefined) {
+                        throw new Refused('unavailable', 'Picking a folder needs the desktop app');
+                    }
+
+                    return (await pick(initial)) ?? null;
+                }),
             saveFile: (file: { name: string; bytes: Uint8Array; mime: string; announce?: PublicClient.BusyToast }) => {
                 assertShape(saveFileProblem(file, (toast) => busyToasts.has(toast as PublicClient.BusyToast)));
 
@@ -2071,7 +2521,7 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
                 assertShape(renderProblem(target, options));
 
                 // The document itself needs no shell, so a browser makes an HTML one as well.
-                return settle('host.render', () => exportTarget('render', target, options, options.format, renderDelivery));
+                return settle('host.render', () => untilAborted(options.signal, () => exportTarget('render', target, options, options.format, renderDelivery)));
             },
             print<Props = {}>(target: PublicRenderTarget<Props>, options?: PublicPrintOptions) {
                 assertShape(printProblem(target, options));
@@ -2079,7 +2529,15 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
                 // Taken as for a PDF, since the same render window prints it; what the person did in the dialog is the answer.
                 // Light unless asked otherwise: a dark window would fill every sheet with ink.
                 return settle('host.print', async () => {
-                    await exportTarget('print', target, { ...options, theme: options?.theme ?? 'light' }, 'pdf', printDelivery);
+                    let printed = true;
+                    const delivery = (): Delivery =>
+                        printDelivery(() => {
+                            printed = false;
+                        });
+
+                    await exportTarget('print', target, { ...options, theme: options?.theme ?? 'light' }, 'pdf', delivery);
+
+                    return printed;
                 });
             },
             openSettings: whileLive(() => {
@@ -2087,612 +2545,43 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
 
                 useUi.getState().setSettings({ open: true, section: own ? id : 'extensions' });
             }),
-            confirm: async ({ title, body, danger }: { title: string; body: string; danger?: boolean }) =>
-                (await ask({ title, body, ...(danger === undefined ? {} : { danger }) })) !== null,
-            prompt: ({ title, placeholder, initial }: { title: string; placeholder?: string; initial?: string }) =>
-                ask({ title, field: { ...(placeholder === undefined ? {} : { placeholder }), ...(initial === undefined ? {} : { initial }) } }),
-            async pick<Item>({ title, items, label }: { title: string; items: readonly Item[]; label: (item: Item) => string }) {
-                const words = items.map(label);
-                const answer = await ask({ title, choices: words });
+            confirm: async ({ title, body, danger }: { title: ExtensionText; body: ExtensionText; danger?: boolean }) =>
+                (await ask({ title: say(title), body: say(body), ...(danger === undefined ? {} : { danger }) })) !== null,
+            prompt: ({ title, placeholder, initial, masked }: { title: ExtensionText; placeholder?: ExtensionText; initial?: string; masked?: boolean }) =>
+                ask({
+                    title: say(title),
+                    field: {
+                        ...(placeholder === undefined ? {} : { placeholder: say(placeholder) }),
+                        ...(initial === undefined ? {} : { initial }),
+                        ...(masked === true ? { masked } : {})
+                    }
+                }),
+            async pick<Item>({ title, items, label }: { title: ExtensionText; items: readonly Item[]; label: (item: Item) => ExtensionText }) {
+                // As they were when it asked, whatever the extension does with its array while the person thinks.
+                const asked = [...items];
+                const answer = await ask({ title: say(title), choices: asked.map((item) => say(label(item))) });
 
-                return answer === null ? null : (items[words.indexOf(answer)] ?? null);
+                return answer === null ? null : (asked[Number(answer)] ?? null);
             },
             openUrl: whileLive((url: string) => {
                 window.open(url, '_blank', 'noopener');
             }),
-            copy: ((content: unknown) => {
-                if (typeof content !== 'object' || content === null) {
-                    copyText(content as string);
-
-                    return;
+            copy: (content: string | PublicClient.ClipboardContent) => {
+                if (typeof content !== 'string') {
+                    assertShape(copyContentProblem(content));
                 }
 
-                assertShape(copyContentProblem(content));
-
-                return settle('host.copy', () => copiedContent(content as PublicClient.ClipboardContent));
-            }) as PublicHost['copy']
-        },
-        files: {
-            readText: (path: string) =>
-                settle('files.readText', async () => {
-                    const { link } = callScope();
-                    const read = readInProject(path);
-
-                    assertBoundedFiles(link);
-
-                    const answer = await link.request('fs.read', read);
-
-                    if (answer.kind !== 'text') {
-                        throw new Refused('refused', `${path} is not a text file`);
-                    }
-
-                    return answer.text;
-                }),
-            write: (path: string, text: string) =>
-                settle('files.write', async () => {
-                    const scope = callScope();
-                    const full = inProject(path);
-                    const within = projectFolder();
-
-                    assertBoundedFiles(scope.link);
-
-                    const existing = await orNull('fs.read', scope.link.request('fs.read', { path: full, within }));
-
-                    // The path and mtime are of the first machine's file; written on another, they could overwrite a file there.
-                    assertScope(scope);
-                    assertLive();
-
-                    if (existing?.kind !== 'text') {
-                        await scope.link.request('fs.create', { path: full, kind: 'file', text, within });
-                    } else {
-                        await scope.link.request('fs.write', { path: full, text, expectedMtime: existing.mtime, within });
-                    }
-                }),
-            readBytes: (path: string) =>
-                settle('files.readBytes', async () => {
-                    const scope = callScope();
-                    const read = readInProject(path);
-
-                    assertAnswers(scope.link, 'fs.readBytes');
-
-                    try {
-                        // Every piece goes to the machine the call began on, and a window that moved meanwhile ends it.
-                        return await readWholeFile(scope.link, read, () => {
-                            assertScope(scope);
-                            assertLive();
-                        });
-                    } catch (e) {
-                        throw overLimit(e);
-                    }
-                }),
-            writeBytes: (path: string, bytes: Uint8Array, options?: { replace?: boolean }) => {
-                assertShape(writeBytesProblem(bytes, options));
-
-                // Taken now, so what the extension changes in its array while the pieces go is not what lands. An array over
-                // the limit is never copied, so handing over a gigabyte by mistake costs the window nothing.
-                const held = bytes.byteLength > EXTENSION_FILE_MAX_BYTES ? null : bytes.slice();
-
-                return settle('files.writeBytes', async () => {
-                    const scope = callScope();
-                    const full = inProject(path);
-                    const within = projectFolder();
-
-                    if (held === null) {
-                        throw new Refused('limit', fileTooLargeMessage(path));
-                    }
-
-                    assertAnswers(scope.link, 'fs.writeBytesStart');
-
-                    const between = (): void => {
-                        assertScope(scope);
-                        assertLive();
-                    };
-
-                    return inTurnOfByteUploads(async () => {
-                        // A window that moved, or a load that went, while this waited its turn starts nothing.
-                        between();
-
-                        try {
-                            const { uploadId } = await scope.link.request('fs.writeBytesStart', {
-                                path: full,
-                                within,
-                                size: held.byteLength,
-                                ...(options?.replace === true ? { replace: true } : {})
-                            });
-
-                            await uploadPieces(scope.link, uploadId, held, between);
-
-                            try {
-                                between();
-                            } catch (e) {
-                                void fireAndForget('fs.writeAbort', scope.link.request('fs.writeAbort', { uploadId }));
-                                throw e;
-                            }
-
-                            await scope.link.request('fs.writeCommit', { uploadId });
-                        } catch (e) {
-                            throw overLimit(e);
-                        }
-                    });
-                });
-            },
-            list: (folder: string) =>
-                settle('files.list', async () => {
-                    const { link } = callScope();
-                    const list = readInProject(folder);
-
-                    assertBoundedFiles(link);
-
-                    const { entries } = await link.request('fs.list', list);
-
-                    return entries.map((entry) => ({ path: entry.path, name: entry.name, kind: entry.kind }));
-                }),
-            watch: (path: string, listener: () => void) =>
-                attempt('files.watch', () => {
-                    const scope = callScope();
-                    const full = inProject(path);
-                    // On the machine that holds the watch, so a path of the same name on another never wakes it.
-                    const stopListening = scope.link.on('fs.changed', ({ root, changedPaths }) => {
-                        // A watcher above it that could not name every change may have changed it too.
-                        const unnamed = changedPaths === undefined && isUnderFolder(full, root);
-
-                        if (root === full || unnamed || changedPaths?.some((changed) => changed === full || isUnderFolder(changed, full))) {
-                            listener();
-                        }
-                    });
-                    // Counted with every other reader of the folder, so letting go of it leaves the files panel's watch alone.
-                    const held = folderWatches.watch(scope.endpointId, full, listener);
-                    const stop = (): void => {
-                        stopListening();
-                        held.release();
-                    };
-
-                    hold(stop);
-
-                    return stop;
-                }),
-            open: whileLive((path: string) => {
-                void openFileLink(useProject.getState().current?.folder ?? null, { path, directory: false }, currentEndpointId());
-            })
-        },
-        git: {
-            status: (options?: { repository?: string }) =>
-                settle('git.status', async () => {
-                    const status = await callScope().link.request('git.status', { cwd: inProject(options?.repository ?? '.') });
-
-                    return {
-                        repository: status.repo,
-                        root: status.root,
-                        branch: status.branch,
-                        upstream: status.upstream,
-                        ahead: status.ahead,
-                        behind: status.behind,
-                        files: status.files.map((file) => ({
-                            path: file.path,
-                            state: file.state,
-                            status: file.status,
-                            added: file.added,
-                            deleted: file.deleted,
-                            binary: file.binary
-                        })),
-                        truncated: status.truncated
-                    };
-                }),
-            diff: (options: { path: string; repository?: string; staged?: boolean }) =>
-                settle('git.diff', async () => {
-                    const diff = await callScope().link.request('git.diff', {
-                        cwd: inProject(options.repository ?? '.'),
-                        scope: 'worktree',
-                        path: options.path,
-                        omitNewText: true,
-                        ...(options.staged === undefined ? {} : { staged: options.staged })
-                    });
-
-                    return { path: diff.path, diff: diff.diff, added: diff.added, deleted: diff.deleted, binary: diff.binary, kind: diff.kind ?? null };
-                }),
-            log: (options?: { repository?: string; limit?: number }) =>
-                settle('git.log', async () => {
-                    const { commits } = await callScope().link.request('git.log', { cwd: inProject(options?.repository ?? '.'), limit: options?.limit ?? 30 });
-
-                    // Git writes an author date in seconds; everything else an extension reads is in milliseconds.
-                    return commits.map((commit) => ({
-                        hash: commit.hash,
-                        shortHash: commit.shortHash,
-                        subject: commit.subject,
-                        author: commit.author,
-                        at: commit.at * 1000,
-                        refs: commit.refs
-                    }));
-                })
-        },
-        launches: machineActions(['launch.list', 'launch.read', 'launch.start', 'launch.restart', 'launch.stop']),
-        routines: machineActions(['routine.list', 'routine.run', 'routine.pause', 'routine.resume']),
-        artifacts: machineActions(['artifact.list', 'artifact.read', 'artifact.publish']),
-        browser: machineActions(['browser.inspect', 'browser.navigate', 'browser.back', 'browser.forward', 'browser.reload', 'browser.screenshot']),
-        devices: machineActions(['device.list', 'device.inspect', 'device.screenshot', 'device.tap', 'device.launch']),
-        terminals: {
-            read: (terminal: { id: string }) =>
-                settle('terminals.read', () => {
-                    return readNodeText(terminal.id, 'terminal');
-                }),
-            // Opens a shell and types nothing: only a person types in a terminal.
-            open: (options?: { title?: string; cwd?: string; near?: { id: string }[] }) =>
-                attempt('terminals.open', () => {
-                    return createdNode(
-                        canvasInFront().addNode('terminal', besideNode(options?.near?.[0]?.id), {
-                            ...(options?.title === undefined ? {} : { title: options.title }),
-                            ...(options?.cwd === undefined ? {} : { cwd: options.cwd })
-                        })
-                    );
-                })
-        },
-        database: {
-            connections: () =>
-                settle('database.connections', async () => {
-                    return ((await databaseConnections.ready()) ?? []).map((connection: { id: string; name: string }) => ({
-                        id: connection.id,
-                        name: connection.name
-                    }));
-                }),
-            query: (connection: string, sql: string) =>
-                settle('database.query', async () => {
-                    const { columns, rows, hasMore } = await extensionRequest(callScope().link, 'extension.databaseQuery', {
-                        projectId: currentProjectId(),
-                        connection,
-                        sql
-                    });
-
-                    // The machine sends the cells as its databases read them; the wire only leaves them open for a newer kind.
-                    return { columns, rows: rows as ExtensionDatabaseValue[][], hasMore };
-                })
-        },
-        chats: {
-            list: () =>
-                settle('chats.list', async () => {
-                    const { chats } = await callScope().link.request('chat.list', { omitCommands: true });
-
-                    return chats.filter((chat) => chat.hidden !== true).map(extensionChatOf);
-                }),
-            read: (chatId: string) =>
-                settle('chats.read', () => {
-                    return readChatText(chatId);
-                }),
-            send: (chatId: string, text: string) =>
-                settle('chats.send', async () => {
-                    await callScope().link.request('chat.send', { chatId, text });
-                })
-        },
-        views: {
-            open: whileLive((view: { id: string }) => {
-                useDocument.getState().setActiveView(view.id);
-            }),
-            focus: whileLive((view: { id: string }) => focusView(view.id)),
-            createCanvas: (name: string) =>
-                attempt('views.createCanvas', () => {
-                    currentProjectId();
-
-                    return { id: useDocument.getState().addCanvasView(name) };
-                }),
-            rename: (view: { id: string }, name: string) =>
-                attempt('views.rename', () => {
-                    if (!useDocument.getState().views.some((each) => each.id === view.id)) {
-                        throw new Refused('not-found', `No view ${view.id} in this project`);
-                    }
-
-                    useDocument.getState().renameView(view.id, name);
-                })
-        },
-        context: {
-            read: (of: { nodes?: { id: string }[]; view?: { id: string } }) =>
-                settle('context.read', async () => {
-                    const { sources } = await extensionRequest(callScope().link, 'extension.contextRead', {
-                        projectId: currentProjectId(),
-                        ...(of.nodes === undefined ? {} : { nodeIds: of.nodes.map((node) => node.id) }),
-                        ...(of.view === undefined ? {} : { viewId: of.view.id })
-                    });
-
-                    return sources;
-                })
-        },
-        agents: {
-            run: (options: { prompt: string; context?: string[]; provider?: string }) =>
-                settle('agents.run', async () => {
-                    const { text } = await extensionRequest(callScope().link, 'extension.agentRun', {
-                        prompt: [options.prompt, ...(options.context ?? [])].join('\n\n'),
-                        ...(options.provider === undefined ? {} : { provider: options.provider }),
-                        projectId: currentProjectId()
-                    });
-
-                    return { text };
-                }),
-            // Each piece is a Result, so a run that fails ends with its reason rather than a throw out of the loop.
-            async *stream(options: {
-                prompt: string;
-                context?: string[];
-                provider?: string;
-                signal?: AbortSignal;
-            }): AsyncGenerator<ExtensionResult<{ text: string }>> {
-                const ready = attempt('agents.stream', () => {
-                    return currentProjectId();
-                });
-
-                if (!ready.ok) {
-                    yield ready;
-
-                    return;
-                }
-
-                // Aborted before it began: no abort event comes any more, so the run would start and never be stopped.
-                if (options.signal?.aborted === true) {
-                    return;
-                }
-
-                // The run, its chunks and its stop stay on the machine it began on, whatever the window shows next.
-                const { link } = callScope();
-                const runId = crypto.randomUUID();
-                const pieces: string[] = [];
-                let wake = (): void => undefined;
-                let done = false;
-                const stop = link.on('extension.agentChunk', (chunk) => {
-                    if (chunk.runId === runId) {
-                        pieces.push(chunk.text);
-                        wake();
-                    }
-                });
-                const finished = settle('agents.stream', () =>
-                    extensionRequest(link, 'extension.agentStream', {
-                        runId,
-                        prompt: [options.prompt, ...(options.context ?? [])].join('\n\n'),
-                        ...(options.provider === undefined ? {} : { provider: options.provider }),
-                        projectId: ready.value
-                    })
-                ).finally(() => {
-                    done = true;
-                    wake();
-                });
-
-                let stopped = false;
-                const stopRun = (): void => void fireAndForget('extensionRequest', extensionRequest(link, 'extension.agentStop', { runId }));
-                // A run stopped says no more, also of a piece the machine sent before it heard so.
-                const abort = (): void => {
-                    stopped = true;
-                    stopRun();
-                    wake();
-                };
-
-                options.signal?.addEventListener('abort', abort);
-                // A load taken down stops reading, and the run behind it stops with the loop.
-                hold(() => wake());
-
-                try {
-                    while ((!done || pieces.length > 0) && live() && !stopped) {
-                        const text = pieces.shift();
-
-                        if (text !== undefined) {
-                            yield { ok: true, value: { text } };
-                        } else if (!done) {
-                            await new Promise<void>((resolve) => {
-                                wake = resolve;
-                            });
-                        }
-                    }
-
-                    if (!live() || stopped) {
-                        return;
-                    }
-
-                    const outcome = await finished;
-
-                    if (!outcome.ok) {
-                        yield outcome;
-                    }
-                } finally {
-                    stop();
-                    options.signal?.removeEventListener('abort', abort);
-
-                    // A loop that broke off leaves no one to read the rest, so the process stops with it.
-                    if (!done && !stopped) {
-                        stopRun();
-                    }
-                }
-            },
-            // A chat a person can see, follow and stop: on the canvas in front, or a view of its own with none there.
-            start: (options: {
-                prompt?: string;
-                provider?: string;
-                title?: string;
-                mode?: RuntimeMode;
-                near?: { id: string }[];
-                folder?: string;
-                hidden?: boolean;
-            }) =>
-                settle('agents.start', async () => {
-                    const { views, activeViewId } = useDocument.getState();
-                    // A chat in another project's folder is a view of that project, and one the extension draws stands on no canvas.
-                    const onCanvas =
-                        options.folder === undefined && options.hidden !== true && views.find((view) => view.id === activeViewId)?.kind === 'canvas';
-                    const beside = options.near?.[0]?.id;
-                    const { nodeId } = await extensionRequest(callScope().link, 'extension.agentStart', {
-                        id,
-                        projectId: currentProjectId(),
-                        ...(onCanvas && activeViewId !== null ? { viewId: activeViewId } : {}),
-                        ...(onCanvas && beside !== undefined ? { beside } : {}),
-                        ...(options.provider === undefined ? {} : { provider: options.provider }),
-                        ...(options.title === undefined ? {} : { title: options.title }),
-                        ...(options.prompt === undefined ? {} : { prompt: options.prompt }),
-                        // Without a mode of the extension's own, the chat starts in the one the person picked for new chats, as a chat they open does.
-                        mode: options.mode ?? readChatPreferences().runtimeMode,
-                        ...(options.folder === undefined ? {} : { folder: options.folder }),
-                        ...(options.hidden === true ? { hidden: true } : {})
-                    });
-
-                    return { id: nodeId };
-                }),
-            // Stopped with the extension too, so a chat of one turned off opens as a view of its own again.
-            onShow(listener: (chat: { id: string }) => void): () => void {
-                const stop = onDrawnChatShow(id, (chatId) => {
-                    try {
-                        listener({ id: chatId });
-                    } catch (e) {
-                        reportFailure('agents.onShow')(e instanceof Error ? e.message : String(e));
-
-                        throw e;
-                    }
-                });
-
-                hold(stop);
-
-                return stop;
+                return settle('host.copy', () => (typeof content === 'string' ? copiedText(content) : copiedContent(content)));
             }
         },
-        canvas: {
-            createNote: (note: { title?: string; text: string; near?: { id: string }[]; color?: NodeAccent }) =>
-                attempt('canvas.createNote', () => {
-                    const canvas = canvasInFront();
-                    const created = createdNode(canvas.addNode('note', besideNode(note.near?.[0]?.id), note.title === undefined ? {} : { title: note.title }));
+        currentProject() {
+            const { current } = useProject.getState();
 
-                    canvas.updateNode(created.id, { body: note.text });
-
-                    if (note.color !== undefined) {
-                        canvas.setNodeColor(created.id, note.color);
-                    }
-
-                    return created;
-                }),
-            createFile: (path: string, options?: { near?: { id: string }[] }) =>
-                attempt('canvas.createFile', () => {
-                    return createdNode(canvasInFront().addNode('file', besideNode(options?.near?.[0]?.id), { path }));
-                }),
-            createBrowser: (url: string, options?: { near?: { id: string }[] }) =>
-                attempt('canvas.createBrowser', () => {
-                    return createdNode(canvasInFront().addNode('browser', besideNode(options?.near?.[0]?.id), { url }));
-                }),
-            createNode: <Data,>(type: string, options?: { data?: Data; title?: string; near?: { id: string }[] }) => {
-                const contribution = useContributions.getState().extensionNodes.find((node) => node.id === `${id}/${type}`);
-
-                // A type the extension never defined is its own mistake, as a wrong argument is.
-                if (contribution === undefined) {
-                    throw new TypeError(`${extension.manifest.name} has no node ${type}`);
-                }
-
-                return attempt('canvas.createNode', () => {
-                    return createdNode(
-                        canvasInFront().addExtensionNode(
-                            id,
-                            type,
-                            options?.title ?? contribution.title,
-                            contribution.size,
-                            options?.data ?? contribution.initialData,
-                            contribution.dataVersion,
-                            options?.near === undefined ? undefined : besideNode(options.near[0]?.id)
-                        )
-                    );
-                });
-            },
-            update: (node: { id: string }, patch: { title?: string; x?: number; y?: number; width?: number; height?: number }) =>
-                attempt('canvas.update', () => {
-                    const store = nodeStore(node);
-                    const current = store.nodes[node.id];
-
-                    if (current === undefined) {
-                        throw new Refused('not-found', `No node ${node.id} on a canvas of this window`);
-                    }
-
-                    // A node of an extension is kept as `unknown`, which `renameNode` leaves alone; its title lives in `raw`.
-                    if (patch.title !== undefined && current.kind === 'unknown') {
-                        store.updateExtensionNode(node.id, { title: patch.title });
-                    } else if (patch.title !== undefined) {
-                        store.renameNode(node.id, patch.title);
-                    }
-
-                    store.resizeNode(node.id, { x: patch.x ?? current.x, y: patch.y ?? current.y, w: patch.width ?? current.w, h: patch.height ?? current.h });
-                }),
-            writeNote: (node: { id: string }, text: string) =>
-                attempt('canvas.writeNote', () => {
-                    nodeStore(node).updateNode(node.id, { body: text });
-                }),
-            arrange: (nodes: { id: string }[], layout: 'row' | 'column' | 'grid') =>
-                attempt('canvas.arrange', () => {
-                    const store = canvasInFront();
-                    const placed = nodes.flatMap((node) => {
-                        const current = store.nodes[node.id];
-
-                        return current === undefined ? [] : [current];
-                    });
-                    const first = placed[0];
-
-                    if (first === undefined) {
-                        throw new Refused('not-found', 'None of these nodes is on the canvas in front');
-                    }
-
-                    const columns = layout === 'row' ? placed.length : layout === 'column' ? 1 : Math.ceil(Math.sqrt(placed.length));
-                    const width = Math.max(...placed.map((node) => node.w));
-                    const height = Math.max(...placed.map((node) => node.h));
-
-                    placed.forEach((node, index) => {
-                        store.resizeNode(node.id, {
-                            x: first.x + (index % columns) * (width + ARRANGE_GAP),
-                            y: first.y + Math.floor(index / columns) * (height + ARRANGE_GAP),
-                            w: node.w,
-                            h: node.h
-                        });
-                    });
-                }),
-            // A person confirms, as anywhere a node goes away.
-            remove: (nodes: { id: string }[]) =>
-                settle('canvas.remove', async () => {
-                    const store = canvasInFront();
-                    const words = { count: nodes.length, extension: extension.manifest.name };
-                    const asked = await askHost({
-                        title: i18next.t('shell:extensions.removeNodes.title', words),
-                        body: i18next.t('shell:extensions.removeNodes.body', words),
-                        danger: true
-                    });
-
-                    // A person who said yes to a load that went meanwhile removes nothing for it.
-                    assertLive();
-
-                    if (asked === null) {
-                        throw new Refused('refused', 'The person kept them');
-                    }
-
-                    store.select(nodes.map((node) => node.id));
-                    store.deleteSelected();
-                }),
-            group: (nodes: { id: string }[]) =>
-                attempt('canvas.group', () => {
-                    const store = canvasInFront();
-
-                    const groupId = store.groupSelection(nodes.map((node) => node.id));
-
-                    if (groupId === null) {
-                        throw new Refused('refused', 'These nodes make no group on the canvas in front');
-                    }
-
-                    return { id: groupId };
-                }),
-            link: (from: { id: string }, to: { id: string }) =>
-                attempt('canvas.link', () => {
-                    nodeStore(from).addEdge(from.id, to.id);
-                }),
-            unlink: (from: { id: string }, to: { id: string }) =>
-                attempt('canvas.unlink', () => {
-                    const store = nodeStore(from);
-                    const edge = store.edges.find((each) => (each.from === from.id && each.to === to.id) || (each.from === to.id && each.to === from.id));
-
-                    if (edge !== undefined) {
-                        store.removeEdge(edge.id);
-                    }
-                }),
-            select: whileLive((nodes: { id: string }[]) => {
-                focusedCanvas()
-                    .getState()
-                    .select(nodes.map((node) => node.id));
-            }),
-            reveal: whileLive((target: { id: string }) => {
-                revealNode(target.id);
-            })
-        }
+            return current === null ? null : projectInfoOf(current);
+        },
+        inProject: ({ id: projectId }) => projectAreasOf(callHost, projectId),
+        ExtensionError,
+        ...projectAreas(callHost)
         // Held to the public types, so a change to one side breaks the check rather than an extension.
     } satisfies typeof PublicClient;
 }

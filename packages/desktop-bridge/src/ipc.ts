@@ -20,6 +20,7 @@ import type {
 import type { BrowserRouteBinding, BrowserRouteBlocked } from './browser.ts';
 import type { OpenPathRequest, SavePathRequest } from './database.ts';
 import type { InstalledClientExtension } from './extensions.ts';
+import type { HostConnection } from './host.ts';
 import type { MachinePortsOpened, MachinePortsRequest, MachinePortsToPage, MachinePortsToShell } from './machine-ports.ts';
 import type { MachineStopPreview } from './machine.ts';
 import type { MenuSpec } from './menu.ts';
@@ -140,6 +141,8 @@ export const IPC_INVOKE = {
     'machine:stop-preview': invoke<[], MachineStopPreview>(),
     'machine:settle-captures': invoke<[], boolean>(),
     'machine:choose': invoke<[mode: 'local' | 'none']>(),
+    'host:connection': invoke<[], HostConnection | null>(),
+    'host:start': invoke<[], HostConnection>(),
     'pulsar:address-book': invoke<[], string>(),
     'pulsar:login-listen': invoke<[], { redirectUri: string }>(),
     'pulsar:login-callback': invoke<[], unknown>(),

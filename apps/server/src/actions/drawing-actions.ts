@@ -10,7 +10,7 @@ import { hostService, type ServerActionContext } from './context.ts';
 import { MAX_PROBLEMS, parseJson, pathOf, problemsRefusal } from './json-input.ts';
 
 /* The ids the daemon gives new elements, in the shape a person's own elements have. */
-function systemMint(): DrawingEditMint {
+export function systemMint(): DrawingEditMint {
     return { id: () => `el-${randomBytes(5).toString('hex')}`, seed: () => randomInt(2 ** 31) };
 }
 

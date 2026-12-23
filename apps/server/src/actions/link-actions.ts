@@ -22,7 +22,8 @@ function edgeRow(edge: ProjectEdge) {
 async function deleteEdges(call: ServerActionCall, viewId: string, edgeIds: readonly string[]): Promise<ActionOutput<'link.deleteMany'>> {
     const { host, place } = call.context;
     const caller = agentCallOf(call);
-    const anyLine = host.machine.agentsDeleteAnyView;
+    // An extension with `canvas.write` arranges a canvas as a person does.
+    const anyLine = host.machine.agentsDeleteAnyView || call.actor.kind === 'extension';
     const deletable = (edge: ProjectEdge): boolean => anyLine || (ownEnd(edge.from, caller) && ownEnd(edge.to, caller));
     const ids = [...new Set(edgeIds)];
     return host.projects.mutate(place.projectId, (content) => {

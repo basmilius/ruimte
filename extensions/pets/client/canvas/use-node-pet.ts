@@ -9,7 +9,7 @@ import { sameStanding, type Standing } from './placement';
 
 /* A node's pet as the canvas draws it: where it stands, how it beams in or out, its look and the kids of its sub-agents. */
 export function useNodePet(id: string, ownPets: ReadonlySet<string>, present: boolean) {
-    const info = useNode(id);
+    const info = useNode({ id });
     const node = info.kind === 'unknown' ? undefined : info;
     const agent = useAgent({ id });
     const subagents = useSubagents({ id });

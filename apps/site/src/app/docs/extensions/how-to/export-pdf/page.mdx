@@ -22,7 +22,7 @@ A render of a file reads that file and every picture it names, so it needs `file
     "id": "acme.export-pdf",
     "name": "Export PDF",
     "version": "1.0.0",
-    "api": 1,
+    "api": "1.0",
     "publisher": "Acme",
     "description": "Exports a markdown file to PDF.",
     "color": "#b45309",
@@ -56,11 +56,11 @@ defineAction({
     title: 'Export to PDF…',
     icon: 'file-down',
     slots: {
-        editorMenu: ({ file }) => markdown(file.extension),
+        editorMenu: ({ file }) => file.path !== null && markdown(file.extension),
         nodeMenu: ({ node }) => node.kind === 'file' && markdown(node.path?.split('.').pop())
     },
     run: (context) => {
-        const path = 'file' in context ? context.file.path : (context.node.path ?? '');
+        const path = ('file' in context ? context.file.path : context.node.path) ?? '';
 
         void dialog.open({ path });
     }
@@ -130,7 +130,7 @@ export function exportPdf(path: string, theme: 'light' | 'dark', to: 'dialog' | 
 }
 ```
 
-When the person cancels the save dialog, `saved.value` is `null`. That is their choice, so say nothing: the toast goes away by itself. After a save it says "Saved export.pdf", with a button that shows the file in Finder, Explorer or Files. [Progress and where a save went](/docs/extensions/machine#progress-and-where-a-save-went) has the rest. A failed render tells you why: a diagram that cannot be drawn, a picture outside the project, or `unavailable` in a browser. Show that reason in the dialog, so the person can fix the file and try again.
+When the person cancels the save dialog, `saved.value` is `null`. That is their choice, so say nothing: the toast goes away by itself. After a save it says "Saved export.pdf", with a button that shows the file in Finder, Explorer or Files. [Progress and where a save went](/docs/extensions/host#progress-and-where-a-save-went) has the rest. A failed render tells you why: a diagram that cannot be drawn, a picture outside the project, or `unavailable` in a browser. Show that reason in the dialog, so the person can fix the file and try again.
 
 ## Copy a node as an image
 

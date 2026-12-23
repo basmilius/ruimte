@@ -22,7 +22,7 @@ export interface PetNode extends Rect {
 export function petNodeOf(info: NodeInfo): PetNode {
     const { x, y, width, height } = info.bounds;
 
-    return { id: info.id, kind: info.kind, title: info.title, x, y, w: width, h: height, hidden: info.hidden, groupId: info.groupId };
+    return { id: info.id, kind: info.kind, title: info.title, x, y, w: width, h: height, hidden: info.hidden, groupId: info.group?.id ?? null };
 }
 
 /* A pet and the node it stands on, kept together so one whose node was removed beams out where it stood (`useTeleport`). */

@@ -134,6 +134,7 @@
         "limit": "Stopped on a usage limit",
         "error": "Stopped with an error",
         "needsYou": "Needs you",
+        "fromExtension": "{{name}} (extension): {{title}}",
         "asks": {
             "command": "Wants to run: {{detail}}",
             "commandBare": "Wants to run a command",
@@ -713,6 +714,8 @@
         "projectIsAFolder": "A project is any folder you work in. Ruimte adds a .ruimte folder to it the first time it opens.",
         "connectMachine": "Connect machine",
         "throughAccount": "Through your account",
+        "devcontainer": "Open a folder in a dev container",
+        "devcontainerHint": "Docker runs it here, with a machine of its own",
         "commandPalette": "Command palette",
         "whatsNew": "What's new"
     },
@@ -1486,11 +1489,23 @@
         "showIn": "Show in {{app}}",
         "newView": "New {{name}}",
         "nodeNeeds": "This needs an extension",
+        "removeFile": {
+            "title": "Move {{name}} to trash?",
+            "body": "The extension \"{{extension}}\" asks to remove {{path}}. It goes to the trash on this project's machine, where you can restore it.",
+            "confirm": "Move to trash"
+        },
         "removeNodes": {
             "title_one": "Remove {{count}} node?",
             "title_other": "Remove {{count}} nodes?",
-            "body_one": "{{extension}} asks to remove it.",
-            "body_other": "{{extension}} asks to remove them."
+            "items_one": "Remove {{count}} item?",
+            "items_other": "Remove {{count}} items?",
+            "body_one": "The extension \"{{extension}}\" asks to remove it.",
+            "body_other": "The extension \"{{extension}}\" asks to remove them."
+        },
+        "removeView": {
+            "title": "Remove “{{view}}”?",
+            "divider": "Remove this separator?",
+            "body": "The extension \"{{extension}}\" asks to remove it. What runs in it stops."
         },
         "stopRun": "Stop {{title}}"
     },

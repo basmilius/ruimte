@@ -1,5 +1,12 @@
 import { beforeEach, describe, expect, test } from 'bun:test';
-import { LAUNCH_SECRET_REFERENCE, type LaunchConfig, type LaunchConfigEntry, type LaunchStatus, type RuntimeMode } from '@ruimte/contracts';
+import {
+    LAUNCH_SECRET_REFERENCE,
+    type LaunchConfig,
+    type LaunchConfigEntry,
+    type LaunchSourceFailure,
+    type LaunchStatus,
+    type RuntimeMode
+} from '@ruimte/contracts';
 import { saveHeldBecause } from '../actions/launch-actions.ts';
 import type { AgentHost } from '../agent-calls/host.ts';
 import type { AgentLaunchStart, LaunchHost, LaunchReading, LaunchSaved } from '../launches/agent-host.ts';
@@ -27,6 +34,7 @@ function status(launchId: string, overrides: Partial<LaunchStatus> = {}): Launch
 }
 
 let launches: LaunchReading[];
+let failures: LaunchSourceFailure[];
 let entries: LaunchConfigEntry[];
 let saves: Array<{ launch: LaunchConfig; shared: boolean; approve: boolean; expected?: string | null }>;
 /* What the store makes of the next save, in place of what an approving save of a launch that was approved would. */
@@ -65,6 +73,7 @@ function launchHost(): LaunchHost {
             return approve ? { approval: 'saved', held: null, worktrees: launch.id === 'tests' } : { approval: 'held', held: null, worktrees: false };
         },
         list: async () => launches,
+        failures: async () => failures,
         text: async (_projectId, launchId) => (launchId === 'dev' ? 'one\ntwo\nthree' : null),
         start: async (_projectId, launchId, restart, chatId) => {
             calls.push(`${restart ? 'restart' : 'start'} ${launchId}${chatId === null ? '' : ` for ${chatId}`}`);
@@ -90,6 +99,7 @@ beforeEach(() => {
         { id: 'tests', name: 'Tests', kind: 'task', command: 'bun test', env: { CI: '1' }, shared: false, watch: true } as LaunchConfigEntry,
         { id: 'stack', name: 'Full stack', kind: 'group', launches: ['dev', 'tests'], shared: false }
     ];
+    failures = [];
     saves = [];
     nextSave = null;
     launchHostSave = null;
@@ -126,12 +136,28 @@ const HELD_BELOW =
     'held\tIt waits for a person to approve it on this machine, since you run in supervised, and only an agent in Full access approves its own save; launch_control raises a card that asks them, and nothing starts until then';
 
 describe('the launch tools', () => {
+    test('say under the list which extension kept launches back, also when nothing else is listed', async () => {
+        launches = [];
+        failures = [
+            { extension: 'dev.harbor', name: 'Harbor', source: 'compose', reason: 'failed', said: { title: 'harbor.yaml is broken' } },
+            { extension: 'acme.make', name: 'Make', reason: 'timeout' }
+        ];
+
+        expect(await call('launch_list')).toEqual([
+            'note\tThis project has no launches; a person adds them from the launch chip in the toolbar, and launch_new adds one',
+            'note\tThe launches of the extension Harbor (compose) are missing, it said: harbor.yaml is broken',
+            'note\tThe launches of the extension Make are missing: it did not answer in time, and its log says more'
+        ]);
+    });
+
     test('lists every launch with its state and whether a person approved it', async () => {
         expect(await call('launch_list')).toEqual([
-            'dev\tDev\tservice\trunning\tyes\t5173\thttp://localhost:5173\t-',
-            'tests\tTests\ttask\texited:1\tno\t-\t-\t-',
-            'stack\tFull stack\tgroup\t-\tno\t-\t-\tdev,tests'
+            'dev\tDev\tservice\trunning\tyes\t5173\thttp://localhost:5173\t-\t-',
+            'tests\tTests\ttask\texited:1\tno\t-\t-\t-\t-',
+            'stack\tFull stack\tgroup\t-\tno\t-\t-\tdev,tests\t-'
         ]);
+        launches = [reading('dev.harbor:compose:web', { name: 'web', approved: false, source: 'Harbor' })];
+        expect(await call('launch_list')).toEqual(['dev.harbor:compose:web\tweb\tservice\t-\tno\t-\t-\t-\tHarbor']);
         launches = [];
         expect(await call('launch_list')).toEqual([
             'note\tThis project has no launches; a person adds them from the launch chip in the toolbar, and launch_new adds one'

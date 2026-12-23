@@ -626,7 +626,7 @@ struct ChatNoteRow: View {
 
     var body: some View {
         let level = item.level
-        let parts = ChatForking.noteParts(item.text)
+        let parts = ChatForking.noteParts(ChatForking.noteText(item.text))
         let from = item.from
         let placeTitle = from.flatMap { presentation?.places?.title($0) }
         // A child no view holds is answered from this chat's composer rather than opened.

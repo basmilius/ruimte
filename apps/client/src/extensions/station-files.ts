@@ -1,7 +1,9 @@
 import { KeyedSerializer } from '@adecore/utils/async';
-import type { ExtensionInfo } from '@ruimte/contracts';
+import { manifestOfInfo, type ExtensionInfo, type ExtensionProvenance } from '@ruimte/contracts';
+import { bytesOfBase64 } from '@ruimte/contracts/base64';
 import { EXTENSION_FILE_TYPES, EXTENSION_FILES_PATH } from '@ruimte/csp';
 import type { InstalledClientExtension } from '@ruimte/desktop-bridge';
+import { provenanceOf } from '@/extensions/installed';
 import { extensionRequest } from '@/extensions/machine-request';
 import type { Transport } from '@/transport';
 import { machineAnswers } from '@/transport/features';
@@ -21,6 +23,7 @@ export interface MachineExtensions {
     installed: InstalledClientExtension[];
     // Why the files of an extension did not arrive, by id; the others load all the same.
     failures: Record<string, string>;
+    provenance?: Record<string, ExtensionProvenance>;
 }
 
 /* The machine updated an extension between its list and its files, so this list is not the one its files belong to. */
@@ -40,10 +43,6 @@ async function workerReady(): Promise<void> {
     }
 }
 
-function bytesOf(base64: string): Uint8Array<ArrayBuffer> {
-    return Uint8Array.from(atob(base64), (char) => char.charCodeAt(0));
-}
-
 async function dropUnder(cache: Cache, base: string): Promise<void> {
     for (const request of await cache.keys()) {
         if (new URL(request.url).pathname.startsWith(base)) {
@@ -59,7 +58,7 @@ async function put(cache: Cache, base: string, files: Readonly<Record<string, st
             Object.entries(files).map(([path, content]) =>
                 cache.put(
                     `${base}${path}`,
-                    new Response(bytesOf(content), {
+                    new Response(bytesOfBase64(content), {
                         headers: { 'content-type': EXTENSION_FILE_TYPES[path.slice(path.lastIndexOf('.') + 1)] ?? 'application/octet-stream' }
                     })
                 )
@@ -186,7 +185,7 @@ async function read(link: Link, root: string): Promise<{ answer: MachineExtensio
                 failures[info.manifest.id] = info.error;
             } else if (outcome?.status === 'fulfilled' && outcome.value !== null) {
                 installed.push({
-                    manifest: info.manifest,
+                    manifest: manifestOfInfo(info),
                     base: outcome.value.base,
                     enabled: info.enabled,
                     hasClient: info.hasClient === true,
@@ -262,8 +261,12 @@ export async function machineExtensions(link: Link, endpointId: string, { previo
         const { answer, listed } = await read(link, root);
         const installed = [...answer.installed, ...keptFrom(previous, root, answer.failures, listed)];
 
+        const told = provenanceOf(listed);
+        // Left out for a machine that tells none, as one of before does.
+        const provenance = Object.keys(told).length === 0 ? {} : { provenance: told };
+
         if (!current()) {
-            return { installed, failures: answer.failures };
+            return { installed, failures: answer.failures, ...provenance };
         }
 
         const bases = installed.map((entry) => entry.base);
@@ -272,6 +275,6 @@ export async function machineExtensions(link: Link, endpointId: string, { previo
         // A version another window runs of an extension whose files did not come stays as well.
         await dropOtherVersions(root, [...bases, ...Object.keys(answer.failures).map((id) => `${root}${id}/`)]);
 
-        return { installed, failures: answer.failures };
+        return { installed, failures: answer.failures, ...provenance };
     });
 }

@@ -3,9 +3,9 @@ import { formatBytes } from '@adecore/ui/format';
 import type { Artifact, ArtifactSummary, ArtifactVersion } from '@ruimte/contracts';
 import { Trash2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import { selectArtifactVersion, useArtifactSelection } from '@/output/open';
 import { useEndpoints } from '@/state/endpoints';
 import { artifactTabKey, useFiles } from '@/state/files';
+import { selectArtifactVersion, useArtifactSelection } from '@/state/open-artifact';
 import { useToasts } from '@/state/toasts';
 import { machineTransport } from '@/transport';
 

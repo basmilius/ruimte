@@ -2,7 +2,9 @@ import { snapToGrid } from '@/canvas-model/math';
 import type { CanvasState } from '@/state/canvas';
 import { droppedIntoGroups, nextId, remember, type CanvasSet, type TextElement } from '@/state/canvas-model';
 
-export function createCanvasTextsSlice(set: CanvasSet): Pick<CanvasState, 'addText' | 'updateText' | 'styleText' | 'resizeText' | 'setEditingText'> {
+export function createCanvasTextsSlice(
+    set: CanvasSet
+): Pick<CanvasState, 'addText' | 'updateText' | 'changeText' | 'styleText' | 'resizeText' | 'setEditingText'> {
     const patchText = (id: string, patch: Partial<TextElement>, undoable: boolean): void => {
         set((s) => (s.texts[id] ? { texts: { ...s.texts, [id]: { ...s.texts[id], ...patch } }, ...(undoable ? remember(s) : {}) } : {}));
     };
@@ -19,6 +21,21 @@ export function createCanvasTextsSlice(set: CanvasSet): Pick<CanvasState, 'addTe
         },
         updateText(id, text) {
             patchText(id, { text }, false);
+        },
+        changeText(id, patch) {
+            set((s) => {
+                const text = s.texts[id];
+
+                if (text === undefined) {
+                    return {};
+                }
+
+                const changed = { ...text, ...patch };
+                const texts = { ...s.texts, [id]: { ...changed, x: snapToGrid(changed.x), y: snapToGrid(changed.y) } };
+                const moved = patch.x !== undefined || patch.y !== undefined;
+
+                return { texts, nodes: moved ? droppedIntoGroups({ ...s, texts }, [id]) : s.nodes, ...remember(s) };
+            });
         },
         styleText(id, patch, undoable = true) {
             patchText(id, patch, undoable);

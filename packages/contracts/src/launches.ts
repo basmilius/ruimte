@@ -1,6 +1,7 @@
 import { EmptySchema } from '@adecore/agent-contracts/protocol';
 import { z } from 'zod';
 import { ProjectIdSchema, ProjectSaveResultSchema } from './project.ts';
+import { TranslationsSchema } from './translations.ts';
 
 /*
  * A launch is a command a project keeps ready to run: a service that stays up (a web server, a dev
@@ -83,6 +84,53 @@ export const LaunchAfterSettleSchema = z.object({
     approved: z.boolean()
 });
 
+/* Which source of which extension lists a launch, and what a person calls that source. */
+export const LaunchSourceRefSchema = z.object({
+    extension: z.string().min(1),
+    id: z.string().min(1),
+    title: z.string().min(1),
+    titles: TranslationsSchema.optional()
+});
+export type LaunchSourceRef = z.infer<typeof LaunchSourceRefSchema>;
+
+/* A client shows one it does not know as a task (`src/tolerance.ts`), so a later kind costs no other launch its place. */
+export const SourcedLaunchKindSchema = z.enum(['service', 'task']);
+export type SourcedLaunchKind = z.infer<typeof SourcedLaunchKindSchema>;
+
+/*
+ * A launch a source of an extension lists. It lives in no file: it is there while its source lists it, so a save never
+ * holds one and a client keeps it apart from the launches it edits.
+ */
+export const SourcedLaunchSchema = z.object({
+    id: z.string().min(1),
+    name: z.string().trim().min(1),
+    kind: SourcedLaunchKindSchema,
+    command: z.string(),
+    // Relative to the project folder, POSIX; absent is the project folder itself.
+    cwd: z.string().optional(),
+    env: LaunchConfigEnvSchema.optional(),
+    url: z.string().optional(),
+    source: LaunchSourceRefSchema
+});
+export type SourcedLaunch = z.infer<typeof SourcedLaunchSchema>;
+
+/*
+ * A launch source that listed less than it has, for a person to read among the launches: which extension, and why. A client words
+ * `reason` itself, so it is text rather than an enum: one a client does not know reads as `failed`.
+ */
+export const LaunchSourceFailureSchema = z.object({
+    extension: z.string().min(1),
+    // The name of the extension.
+    name: z.string().min(1),
+    // The source by its id; absent when the extension did not come up, so none of its sources was asked.
+    source: z.string().min(1).optional(),
+    // `stopped`, `timeout`, `failed` or `unreadable` (it listed something that is no launch, which is left out).
+    reason: z.string().min(1),
+    // What the source itself said went wrong, in its own words.
+    said: z.object({ title: z.string().min(1), titles: TranslationsSchema.optional() }).optional()
+});
+export type LaunchSourceFailure = z.infer<typeof LaunchSourceFailureSchema>;
+
 export const LaunchesDocumentSchema = z.object({
     rev: z.number().int().nonnegative(),
     // In the order of the menu.
@@ -90,7 +138,11 @@ export const LaunchesDocumentSchema = z.object({
     // The launches a person on this machine approved as they stand now; a group is approved when all it starts is.
     approved: z.array(z.string()),
     // Absent while nothing is chosen, and from a daemon before it.
-    afterSettle: LaunchAfterSettleSchema.optional()
+    afterSettle: LaunchAfterSettleSchema.optional(),
+    // What the launch sources of extensions list now, after the launches of the files; absent while none lists any.
+    sourced: z.array(SourcedLaunchSchema).optional(),
+    // The launch sources that failed the last time they were asked; absent while none did, and from a daemon before it.
+    sourceFailures: z.array(LaunchSourceFailureSchema).optional()
 });
 export type LaunchesDocument = z.infer<typeof LaunchesDocumentSchema>;
 
@@ -141,6 +193,26 @@ export const LaunchesAfterSettlePayloadSchema = z.object({
     launchId: z.string().min(1).nullable()
 });
 
+export const LaunchesSourceWaitingPayloadSchema = z.object({
+    projectId: ProjectIdSchema,
+    extension: z.string().min(1),
+    source: z.string().min(1)
+});
+
+/* A person's yes to launches of one source, each as it was shown. */
+export const LaunchesApproveSourcePayloadSchema = z.object({
+    projectId: ProjectIdSchema,
+    extension: z.string().min(1),
+    source: z.string().min(1),
+    // The digest is the one `launches.sourceWaiting` gave with what it listed; a client never makes one.
+    launches: z.array(z.object({ launchId: z.string().min(1), digest: z.string().min(1) })).min(1)
+});
+
+export const LaunchesApproveSourceResultSchema = z.object({
+    // The ids left out, since they changed or went after they were listed. They still wait.
+    changed: z.array(z.string())
+});
+
 export const LaunchStartPayloadSchema = z.object({
     projectId: ProjectIdSchema,
     launchId: z.string().min(1),
@@ -158,10 +230,26 @@ export const LaunchHeldSchema = z.object({
     cwd: z.string(),
     // The variables it would run with, which the approval covers as well; absent when it sets none.
     env: LaunchConfigEnvSchema.optional(),
+    // The source that lists it, for a launch of an extension; the approval then covers what that source read as well.
+    source: LaunchSourceRefSchema.optional(),
     // The launch's name; absent from a daemon before the approval cards.
     name: z.string().optional()
 });
 export type LaunchHeld = z.infer<typeof LaunchHeldSchema>;
+
+/* A launch that waits, with the machine's digest of all an approval of it covers. */
+export const LaunchWaitingSchema = LaunchHeldSchema.extend({ digest: z.string() });
+export type LaunchWaiting = z.infer<typeof LaunchWaitingSchema>;
+
+export const LaunchesSourceWaitingResultSchema = z.object({ launches: z.array(LaunchWaitingSchema) });
+
+/* The one source of an extension every launch that waits comes from, or null when one is the project's own or they come from two. */
+export function oneSourceOf(held: readonly Pick<LaunchHeld, 'source'>[]): LaunchSourceRef | null {
+    const first = held[0]?.source;
+    const same = first !== undefined && held.every((each) => each.source?.extension === first.extension && each.source.id === first.id);
+
+    return same ? first : null;
+}
 
 export const LaunchBusySchema = z.object({
     projectId: ProjectIdSchema,
@@ -195,6 +283,8 @@ export const LaunchApprovalSchema = z.object({
     chatId: z.string().min(1).optional(),
     // Every launch the approval covers, a group's unapproved members each.
     held: z.array(LaunchHeldSchema),
+    // How many launches of the source of `held` wait on approval, those of `held` included; absent unless they all come from one source.
+    sourceWaiting: z.number().int().optional(),
     // A yes starts it again where it runs, as the start that was held asked.
     restart: z.boolean(),
     // What it runs changed since the card was raised, so a yes approves nothing; the card can only be declined.
@@ -307,6 +397,10 @@ export const LAUNCHES_REQUEST_SCHEMAS = {
     'launches.detect': { payload: LaunchesDetectPayloadSchema, result: LaunchesDetectResultSchema },
     // A person's choice, which approves the task for the project's worktrees as it stands now.
     'launches.afterSettle': { payload: LaunchesAfterSettlePayloadSchema, result: EmptySchema },
+    // Every launch of a source that waits on approval, read from the source again, for a person to read before `launches.approveSource`.
+    'launches.sourceWaiting': { payload: LaunchesSourceWaitingPayloadSchema, result: LaunchesSourceWaitingResultSchema },
+    // A person's yes to the launches of a source they read. Each is approved only while it still is what was listed.
+    'launches.approveSource': { payload: LaunchesApproveSourcePayloadSchema, result: LaunchesApproveSourceResultSchema },
     'launch.start': { payload: LaunchStartPayloadSchema, result: LaunchStartResultSchema },
     'launch.restart': { payload: LaunchStartPayloadSchema, result: LaunchStartResultSchema },
     'launch.stop': { payload: LaunchStopPayloadSchema, result: EmptySchema },

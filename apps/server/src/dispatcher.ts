@@ -58,6 +58,7 @@ export class Dispatcher {
     private readonly counts = new Map<RequestType, (payload: never) => readonly UsageCount[]>();
     private readonly replied = new Map<RequestType, (payload: never, client: ClientConnection) => void>();
     private readonly observers: RequestObserver[] = [];
+    private refusal: (type: RequestType) => string | null = () => null;
 
     register<T extends RequestType>(type: T, handler: Handler<T>, options: HandlerOptions<T> = {}): void {
         if (this.handlers.has(type)) {
@@ -84,6 +85,11 @@ export class Dispatcher {
 
     observe(observer: RequestObserver): void {
         this.observers.push(observer);
+    }
+
+    /* What a machine in a role of its own refuses whoever asks, as `host-role` with the reason; null answers as usual. */
+    refuse(refusal: (type: RequestType) => string | null): void {
+        this.refusal = refusal;
     }
 
     has(type: RequestType): boolean {
@@ -124,6 +130,13 @@ export class Dispatcher {
         const handler = isRequestType(type) ? this.handlers.get(type) : undefined;
         if (!isRequestType(type) || !handler) {
             client.send(errorReply(id, 'unknown-request', `Unknown request type: ${type}`));
+            return;
+        }
+
+        const refused = this.refusal(type);
+
+        if (refused !== null) {
+            client.send(errorReply(id, 'host-role', refused));
             return;
         }
 

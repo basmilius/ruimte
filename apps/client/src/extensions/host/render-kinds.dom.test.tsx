@@ -12,9 +12,9 @@ import {
     type ProjectSummary,
     type ProjectView
 } from '@ruimte/contracts';
+import { base64Of } from '@ruimte/contracts/base64';
 import type { RenderDocumentRequest } from '@ruimte/desktop-bridge';
 import { createElement } from 'react';
-import { base64Of } from '@/base64';
 import { notePaperFill } from '@/canvas-model/accents';
 import { inTheme } from '@/canvas-model/drawing-palette';
 import { paintDrawingSvg } from '@/drawing/export';
@@ -287,7 +287,7 @@ function fakeCanvas(): () => void {
 }
 
 function loaded(permissions: Record<string, string>) {
-    const manifest: ExtensionManifest = { id: 'acme.render', name: 'Render', version: '0.1.0', api: 1, permissions };
+    const manifest: ExtensionManifest = { id: 'acme.render', name: 'Render', version: '0.1.0', api: '1.0', permissions };
     const extension = { manifest, base: '/', disposers: [], settings: null };
 
     registerExtension(extension);
@@ -310,6 +310,7 @@ beforeEach(() => {
     machine = new FakeMachine();
     machine.answer('diagram.open', () => ({ document: FLOW }));
     machine.answer('drawing.open', () => ({ document: { version: 1 as const, rev: 1, elements: [BOX, RING] } }));
+    machine.answer('extension.fileCheck', () => ({ kind: 'file' as const }));
     machine.answer('fs.readBytes', answerFile);
     machine.answer('extension.chatDocument', ({ tail }) => ({ plans: [], items: tail === undefined ? THREAD : THREAD.slice(-tail) }));
     disconnect = connectFakeMachine(machine);
@@ -1329,7 +1330,7 @@ describe('a render of a file or a note, which the desktop app captures', () => {
 
         expect(await outsideAct(() => api.host.print({ node: { id: 'gray-note' } }, { theme: 'dark', page: { size: 'A3' } }))).toEqual({
             ok: true,
-            value: undefined
+            value: true
         });
         expect(await api.host.print({ view: { id: 'vectors' } })).toEqual({ ok: false, error: { code: 'unavailable', message: 'A canvas cannot be printed' } });
         expect(printed).toHaveLength(1);

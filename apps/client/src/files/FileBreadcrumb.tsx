@@ -3,7 +3,7 @@ import { FileIcon, Icon } from '@adecore/ui';
 import { Box, Braces, ChevronRight, Hash, SquareFunction, Variable, type LucideIcon } from 'lucide-react';
 import { Fragment } from 'react';
 import { useTranslation } from 'react-i18next';
-import { fileInfoOf } from '@/extensions/file-info';
+import { useFileInfo } from '@/extensions/file-info';
 import { SlotRow } from '@/extensions/SlotSurfaces';
 import { pathCrumbs } from '@/files/file-breadcrumb';
 
@@ -30,6 +30,7 @@ interface FileBreadcrumbProps {
 export function FileBreadcrumb({ path, folder, scope, onSelect }: FileBreadcrumbProps) {
     const { t } = useTranslation('panels');
     const { folders, name } = pathCrumbs(path, folder);
+    const file = useFileInfo(path);
     const separator = <Icon icon={ChevronRight} size={12} className="shrink-0 text-text-faint" />;
 
     return (
@@ -57,7 +58,7 @@ export function FileBreadcrumb({ path, folder, scope, onSelect }: FileBreadcrumb
                     </button>
                 </Fragment>
             ))}
-            <SlotRow place="fileBreadcrumb" context={{ file: fileInfoOf(path) }} />
+            <SlotRow place="fileBreadcrumb" context={{ file }} />
         </nav>
     );
 }

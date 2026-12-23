@@ -68,7 +68,7 @@ async function render(target: RenderTarget, request: Partial<StageRequest> = {})
     // Started inside act, so React draws the job the stage store gained before the test reads the page.
     await act(async () => {
         void renderOnStage(
-            { target, within: WITHIN, link: machineTransport(LOCAL_ENDPOINT_ID), theme: 'light', width: 718, clock, ...request },
+            { target, within: WITHIN, judge: async () => {}, link: machineTransport(LOCAL_ENDPOINT_ID), theme: 'light', width: 718, clock, ...request },
             (container) => ({
                 html: container.innerHTML,
                 text: container.textContent ?? '',
@@ -318,7 +318,15 @@ describe('the render stage', () => {
     test('gives up on a document that is never taken, and draws the next one', async () => {
         let started = false;
         const taking = renderOnStage(
-            { target: { kind: 'html', html: '<p>One</p>' }, within: WITHIN, link: machineTransport(LOCAL_ENDPOINT_ID), theme: 'light', width: 718, clock },
+            {
+                target: { kind: 'html', html: '<p>One</p>' },
+                within: WITHIN,
+                judge: async () => {},
+                link: machineTransport(LOCAL_ENDPOINT_ID),
+                theme: 'light',
+                width: 718,
+                clock
+            },
             () => {
                 started = true;
 

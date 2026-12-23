@@ -5,6 +5,7 @@ import {
     type ComputerApproval,
     type ComputerApprovalChoice,
     type LaunchApproval,
+    type LaunchWaiting,
     type MergeProposal,
     type ProjectProposal,
     type SecretRequest,
@@ -30,9 +31,15 @@ type RuimtePromptData =
     | { kind: 'launch-approval'; endpointId: string; approval: LaunchApproval }
     | { kind: 'terminal-waiting'; since: number; request?: AgentRequest };
 
+/* A launch a person read beside the one a card is about, with the machine's digest of what they read. */
+export type ReadLaunch = Pick<LaunchWaiting, 'launchId' | 'digest'>;
+
 /* A person's answer to a card that asks to approve a launch. A yes resolves once the machine approved it and tried to start it. */
 export interface LaunchApprovalAnswers {
-    approve(endpointId: string, approval: LaunchApproval): Promise<boolean>;
+    /* With `others`, those launches of the card's source are approved along with it, as the person read them. */
+    approve(endpointId: string, approval: LaunchApproval, others?: readonly ReadLaunch[]): Promise<boolean>;
+    /* Every launch of the card's source that waits, the card's own included. */
+    sourceWaiting(endpointId: string, approval: LaunchApproval): Promise<readonly LaunchWaiting[]>;
     decline(endpointId: string, requestId: string): Promise<boolean>;
 }
 
@@ -49,6 +56,11 @@ export function provideLaunchApprovalAnswers(answers: LaunchApprovalAnswers): ()
     return () => {
         launchAnswers = before;
     };
+}
+
+/* Asks the machine what of the card's source waits, for a person to read before a yes to all of it. */
+export async function launchesWaitingWith(endpointId: string, approval: LaunchApproval): Promise<readonly LaunchWaiting[]> {
+    return launchAnswers === undefined ? [] : await launchAnswers.sourceWaiting(endpointId, approval);
 }
 
 /* The field of a secret card's answer; the value travels in it only from the card to the machine. */
@@ -81,6 +93,11 @@ export const SECRET_DECLINE = 'decline';
 
 /* The yes of a tunnel or merge card, which the machine runs. */
 export const PROPOSAL_CONFIRM = 'confirm';
+
+/* The yes of a launch card that also approves the other launches the person read: the digest of each by its id. */
+export function approveWithAction(others: readonly ReadLaunch[]): PromptAction {
+    return { kind: 'answer', answers: Object.fromEntries(others.map(({ launchId, digest }) => [launchId, digest])) };
+}
 
 export interface RuimtePrompt extends HostPrompt {
     data: RuimtePromptData;
@@ -262,6 +279,10 @@ export async function answerRuimtePrompt(
         } else if (launches !== undefined && confirmed) {
             // A launch that changed since the card asked throws the machine's sentence, which the card shows.
             accepted = await launches.approve(endpointId, approval);
+        } else if (launches !== undefined && action.kind === 'answer') {
+            const others = Object.entries(action.answers).map(([launchId, digest]) => ({ launchId, digest }));
+
+            accepted = await launches.approve(endpointId, approval, others);
         }
     } else if (data.kind === 'project-proposal') {
         // Review opens the dialog from the card itself; only a no reaches the machine from here.

@@ -39,11 +39,11 @@ describe('POC export PDF', () => {
     });
 
     test('writes the PDF next to the markdown file, over one that is there', async () => {
-        const written: { path: string; replace: boolean }[] = [];
+        const written: { path: string; replace: boolean | undefined }[] = [];
         const host = await createTestHost({
             answers: {
                 render: () => PDF,
-                'files.writeBytes': (path, _bytes, options) => void written.push({ path, replace: options.replace })
+                'files.writeBytes': (path, _bytes, options) => void written.push({ path, replace: options?.replace })
             }
         });
 

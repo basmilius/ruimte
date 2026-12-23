@@ -1,9 +1,12 @@
+import { lucideIconOf } from '@ruimte/contracts/extension-ui';
 import { Package, PawPrint, type LucideIcon, type LucideProps } from 'lucide-react';
 import { createElement, useSyncExternalStore } from 'react';
 
-type IconMap = Record<string, LucideIcon>;
+interface Lucide {
+    icons: Record<string, LucideIcon>;
+}
 
-let iconMap: IconMap | null = null;
+let lucide: Lucide | null = null;
 let loading: Promise<void> | null = null;
 const listeners = new Set<() => void>();
 const glyphs = new Map<string, LucideIcon>();
@@ -18,8 +21,8 @@ const SHIPPED: Readonly<Record<string, LucideIcon>> = { 'paw-print': PawPrint };
  */
 function loadIconMap(): void {
     loading ??= import('lucide-react/dist/cjs/lucide-react.js').then(
-        (module: { icons: IconMap }) => {
-            iconMap = module.icons;
+        (module: Lucide) => {
+            lucide = module;
 
             for (const listener of listeners) {
                 listener();
@@ -38,14 +41,6 @@ function subscribe(listener: () => void): () => void {
     return () => listeners.delete(listener);
 }
 
-/* `git-branch` as `GitBranch`, the key of Lucide's map. */
-function keyOf(name: string): string {
-    return name
-        .split('-')
-        .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
-        .join('');
-}
-
 /*
  * The Lucide icon an extension names, drawn once the map has arrived. Until then an empty svg of the
  * same size and class holds its place, so nothing around it moves.
@@ -55,25 +50,25 @@ export function namedIcon(name: string): LucideIcon {
         return SHIPPED[name]!;
     }
 
-    const key = keyOf(name);
-    const known = glyphs.get(key);
+    const known = glyphs.get(name);
 
     if (known !== undefined) {
         return known;
     }
 
+    let found: LucideIcon | null = null;
+
     const Glyph = ({ size = 24, className, ...rest }: LucideProps) => {
-        const loaded = useSyncExternalStore(subscribe, () => iconMap);
+        const loaded = useSyncExternalStore(subscribe, () => lucide);
 
         if (loaded !== null) {
-            // Only a name of its own: `__proto__` would hand the prototype to React as a component.
-            return createElement(Object.hasOwn(loaded, key) ? loaded[key]! : Package, { size, className, ...rest });
+            return createElement((found ??= lucideIconOf(loaded, name) ?? Package), { size, className, ...rest });
         }
 
         return <svg width={size} height={size} viewBox="0 0 24 24" className={className} aria-hidden />;
     };
 
-    glyphs.set(key, Glyph as unknown as LucideIcon);
+    glyphs.set(name, Glyph as unknown as LucideIcon);
 
     return Glyph as unknown as LucideIcon;
 }

@@ -25,6 +25,7 @@ import { useSettings } from '@/state/settings';
 import { useToasts } from '@/state/toasts';
 import { carriesFiles } from '@/surface/canvas/drop';
 import { finderPaths } from '@/surface/canvas/finder-drop';
+import { HeldText } from '@/surface/HeldText';
 import { closeHost, readNodeHost, useNodeHost, useSuggestedTitle } from '@/surface/nodes/node-host';
 import { ConnectionNotice, NodeNotice } from '@/surface/nodes/NodeNotice';
 import { openFileLink } from '@/surface/panels/file-links';
@@ -258,8 +259,11 @@ const BAR = 'absolute inset-x-0 bottom-0 z-10 flex items-center gap-2 border-t b
 function HeldCommandBar({ id, endpointId, command }: { id: string; endpointId: string; command: string }) {
     const { t } = useTranslation('canvas');
     return (
-        <div className={clsx(BAR, 'text-text')}>
-            <span className="grow truncate">{t('terminal.held', { command })}</span>
+        // Never taller than the terminal, so a command shown whole scrolls with the button that runs it.
+        <div className={clsx(BAR, 'max-h-full overflow-y-auto text-text')}>
+            <span className="min-w-0 grow break-all whitespace-pre-wrap">
+                <HeldText text={t('terminal.held', { command })} />
+            </span>
             <Button size="sm" onClick={() => void fireAndForget('sessionClientFor', sessionClientFor(endpointId)?.runHeld(id))}>
                 <Icon icon={Play} size={12} /> {t('terminal.run')}
             </Button>

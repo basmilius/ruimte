@@ -12,7 +12,7 @@ import i18next from 'i18next';
 import { OctagonX, Play, RotateCw, Square, type LucideIcon } from 'lucide-react';
 import { createNodeAction, createViewAction } from '@/action-port/person-actions';
 import type { Translate } from '@/i18n/translate';
-import { chosenLaunch, type LaunchView } from '@/launches/model';
+import { chosenLaunch, shownLaunches, type LaunchView } from '@/launches/model';
 import { useLaunches, type LaunchOwner } from '@/launches/state';
 import { shownViewIdsIn } from '@/layout/split';
 import { revealNode } from '@/project/views';
@@ -69,7 +69,9 @@ function nameOfLaunch(owner: LaunchOwner, launchId: string): string {
 }
 
 function nameOf(at: Target, launchId: string): string {
-    return useLaunches.getState().documents[at.key]?.launches.find((launch) => launch.id === launchId)?.name ?? launchId;
+    const document = useLaunches.getState().documents[at.key];
+
+    return (document === undefined ? [] : shownLaunches(document)).find((launch) => launch.id === launchId)?.name ?? launchId;
 }
 
 interface StartOptions {
@@ -226,7 +228,7 @@ export function runChosenLaunch(): void {
     }
     const document = useLaunches.getState().documents[at.key];
     const statuses = useLaunches.getState().statuses[at.key] ?? {};
-    const launch = document?.launches.find((candidate) => candidate.id === launchId);
+    const launch = (document === undefined ? [] : shownLaunches(document)).find((candidate) => candidate.id === launchId);
     const ids = launch?.kind === 'group' ? (launch.launches ?? []) : [launchId];
     void startLaunch(launchId, { restart: ids.some((id) => statuses[id] !== undefined && statuses[id].state !== 'exited') });
 }

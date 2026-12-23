@@ -49,9 +49,10 @@ test('summarize writes a note linked to each node', async () => {
 - `slot(definition, place, extra)` answers how a definition shows at a place, or null where it does not. It fills in the project, view, machine and theme, and the selection where the place tells it. A `{ id }` of a node you seeded becomes its full `NodeInfo`, and a place that does not exist throws.
 - `menuItems(menu, place, extra)` answers the rows of a menu, each with its own `run`.
 - `fire(name, payload)` hands a client event to `useEvent` and `onEvent`, and `select(ids)` selects as a person does.
+- `openProject(project)` goes to another project as a person does, with its own views, nodes and `project` storage. Null is the start screen.
 - `host.canvas`, `notifications`, `dialogs`, `opened`, `panels`, `saved`, `calls` and `logs` record what your extension did.
 
-The person answers through `answers` too. `confirm` is yes unless you say otherwise, and `prompt` and `pick` are dismissed:
+The person answers through `answers` too. `confirm` is yes unless you say otherwise, also for the question before `canvas.remove`, `views.remove` and `files.remove`, and `prompt` and `pick` are dismissed:
 
 ```ts
 const host = await createTestHost({
@@ -108,14 +109,12 @@ const host = await createTestHost({
 
 `FileDocument` draws the text `answers['files.readText']` gives for its path, as plain text in an `article` named after the path. Only Ruimte draws the document; a test reads its text. It needs `files.read` and throws without it, as in Ruimte.
 
-`answers.print` is the person at the print dialog of `host.print`. Return to print, or throw `refusal('refused', message)` for a dialog they closed. The test host asks the same permissions as for `render` first, and a node or view of a kind that does not render to PDF answers `unavailable`. Without it, `print` answers `unavailable`, as in a browser:
+`answers.print` is the person at the print dialog of `host.print`. Return to print, or return `false` for a dialog they closed. The test host asks the same permissions as for `render` first, and a node or view of a kind that does not render to PDF answers `unavailable`. Without it, `print` answers `unavailable`, as in a browser:
 
 ```ts
 const host = await createTestHost({
     answers: {
-        print: () => {
-            throw refusal('refused', 'The print was canceled');
-        }
+        print: () => false
     }
 });
 ```
@@ -132,16 +131,28 @@ const host = await createTestHost({
 });
 ```
 
-A call that asks the machine, such as `git.log`, answers what you put under its name in `answers`. `launches`, `routines`, `artifacts`, `browser` and `devices` answer under `answers['machine.run']`, by the action each call is: `launches.start` is `launch.start`. Throw `refusal(code, message)` to answer a failure. A call nothing answers is `unavailable`, so a test never passes on a value it did not choose.
-
-`createTestHost` throws for an option or an answer it does not know, so a misspelled name fails the test at once instead of leaving a call unanswered.
-
-`agents.stream` takes a list of pieces, or an async generator for a stream that fails halfway or waits. A throw after some pieces ends the stream with that failure. The `signal` it gets aborts once your extension stops the stream:
+A call of the project answers what you put under its name in `answers`, such as `'git.log'` or `'launches.start'`. The answer gets the arguments your extension gave and returns the value. Throw `refusal(code, message)` to answer a failure. `createTestServer` takes the same names:
 
 ```ts
 const host = await createTestHost({
     answers: {
-        'agents.stream': async function* ({ signal }) {
+        'launches.read': ({ id }) => `${id} listens on 5173`
+    }
+});
+```
+
+Without an answer, the calls of the canvas, views, drawings, diagrams, files, terminals and chats work on the project you seeded, in the test host and the test server alike. Give the files under `files`, by path. What is not in there, such as git, worktrees, launches or a database, answers `unavailable`, so a test never passes on a value it did not choose. The permission and the arguments are checked first either way.
+
+`createTestHost` throws for an option or an answer it does not know, so a misspelled name fails the test at once instead of leaving a call unanswered.
+
+Give `usage.limits` of a test host as a value rather than a function, since `useUsageLimits` reads it too.
+
+`agents.stream` takes a list of pieces, or an async generator for a stream that fails halfway or waits. A throw after some pieces ends the stream with that failure. The `signal` it gets aborts once your extension stops the stream, which then ends with `cancelled`, as in Ruimte:
+
+```ts
+const host = await createTestHost({
+    answers: {
+        'agents.stream': async function* (prompt, { signal }) {
             yield 'First';
             await new Promise((resolve) => signal.addEventListener('abort', resolve));
         }
@@ -149,7 +160,7 @@ const host = await createTestHost({
 });
 ```
 
-`changeFile(path)` changes a file of the project as the machine sees it, which calls back every `files.watch` of that file or of a folder above it. `setStorage(scope, key, value)` writes a key as another window or your server part would, and `undefined` deletes it.
+`changeFile(path)` changes a file of the project as the machine sees it, which calls back every `files.watch` of that file or of a folder above it with that path. Answer `files.readBytes` with a `Uint8Array`, which reaches the extension as it came. A read with `{ version: true }` of an answer without one reads as version `1`, and a write whose answer names no version answers `2`. `setStorage(scope, key, value)` writes a key as another window or your server part would, and `undefined` deletes it. `holdStorage()` is a slow machine: it takes no write of `useStorage` until you call the function it returns, so you can type on in your component and see that it keeps the last text. `dispose()` runs every `onDispose`, as the window does when it lets go of your extension. An answer under `agents.run` gets a `signal` that aborts once your extension lets go of the run.
 
 ## A surface
 
@@ -177,15 +188,88 @@ test('the panel greets, and counts per project', async () => {
 });
 ```
 
-`click` and `type` take the words a person reads, or an element. Each waits for what React does after it. `until(check)` waits until `check` neither throws nor answers false. Pass `node` for the node `useNodeData` reads, and `params` for what a panel or view gets. A surface that throws while it draws makes `render` reject, as a missing permission for `useAgents` does.
+`click` and `type` take the words a person reads, or an element. A button, link or field with exactly that name comes first, so `click('Save')` leaves "Save as…" alone. Only when none has it does a name that holds the words count. When more than one is left, the call throws and lists them, and you pass the element instead. Each waits for what React does after it, and so does `select` of `openEditor`, which you `await`. `until(check)` waits until `check` neither throws nor answers false, and rejects after 3 seconds with what the page says. Pass `node` for the node `useNodeData` reads, and `params` for what a panel or view gets. A surface that throws while it draws makes `render` reject, as a missing permission for `useAgents` does.
 
-`answers.server` stands in for your server part as `useServer` and `getServer` reach it. It goes under `answers`, never beside it. Give it methods, or a test server from `createTestServer`, so the client and the server part run together in one test. With a test server, its `storage` is the `machine` storage of `useStorage`, as on one machine.
+`answers.server` stands in for your server part as `useServer` and `getServer` reach it. It goes under `answers`, never beside it. Give it methods, or a test server, which runs [both parts together](#both-parts-together).
 
 The page needs `@happy-dom/global-registrator`, which a new project already has:
 
 ```bash
 bun add -d @happy-dom/global-registrator
 ```
+
+### The settings page
+
+`renderSettings()` opens your page under Settings, Extensions and draws your component, or each field with its label. `type` and `click` change a field as a person does. `renderSettings('project')` draws the sections of `defineProjectSettings` for the project in front:
+
+```tsx
+const settings = await host.renderSettings('project');
+
+await settings.type('Service', 'api');
+```
+
+Ruimte draws the fields with its own components. Here they are plain inputs, so test what a field does and not how it looks.
+
+## Both parts together
+
+Hand a test server to a test host, and the host is a window of that machine:
+
+```tsx
+const machine = await createTestServer<typeof server>({
+    project: {
+        id: 'shop',
+        name: 'Shop'
+    }
+});
+const host = await createTestHost({
+    answers: {
+        server: machine
+    }
+});
+```
+
+They share the projects with their views, nodes, files and terminals, and `storage.machine`. A view the client part makes is there for the server part, `emit` reaches `useServerEvent` by itself, and `callerProject()` is the project the host has open. An answer of the test server counts for the host too. A `fire` stays on its own side.
+
+Give the server more projects with `projects`, and go to one with `openProject`. Each can have its own `answers`, which come before those of the test, so one call can answer differently per project. `machine.inProject(project)` reads one:
+
+```ts
+const machine = await createTestServer<typeof server>({
+    project: {
+        id: 'shop'
+    },
+    projects: [
+        {
+            id: 'blog',
+            answers: {
+                'git.log': () => ({
+                    commits: [],
+                    truncated: false
+                })
+            }
+        }
+    ]
+});
+
+expect(machine.inProject({ id: 'blog' }).canvas.notes()).toEqual([]);
+```
+
+## Another language
+
+A test host reads your `locales/` in English. Start it with `language`, or let the person pick another halfway with `setLanguage`. `say` gives a title as the person reads it:
+
+```ts
+const host = await createTestHost({
+    language: 'nl'
+});
+
+expect(host.say({ t: 'summarize' })).toBe('Vat samen');
+
+host.setLanguage('en');
+
+expect(host.say({ t: 'summarize' })).toBe('Summarize');
+```
+
+`createTestServer` takes `language` and has `say` too.
 
 ## The server part
 
@@ -218,7 +302,128 @@ test('pokes a chat at most 20 times an hour', async () => {
 });
 ```
 
-Storage and secrets live in memory, `clock.advance('5m')` runs every `schedule` that falls due, and `fire` hands a machine event to `onEvent` only with its permission. `machine.run` checks its input as the machine does and throws for one of the wrong shape. `machine.dataFolder` is a fresh folder of each test server's own, removed once the tests are done. `emitted` lists what `emit` said; an `emit` without a payload has none there, as a client hears it.
+Storage and secrets live in memory, and `fire` hands a machine event to `onEvent` only with its permission. A call checks its arguments as the machine does and throws for one of the wrong shape. `emitted` lists what `emit` said; an `emit` without a payload has none there, as a client hears it.
+
+`call` calls from the project of the test, which is what `callerProject()` answers. `callFrom(project)` names another for the calls after it, and `callFrom(null)` calls with no project in front. `setSetting(key, value)` chooses a setting with the `machine` scope as a person would.
+
+`clock.advance('5m')` lets time pass. `Date` moves with it, and every `schedule` that falls due on the way runs at its own time, each waited for. Under `jest.useFakeTimers()` your own timers move too. `clock.sleep('8h')` is the computer asleep: `Date` moves and nothing runs.
+
+`restart()` ends the server part and starts it again, as a new build or a crash does. `onDispose` runs, `server/index.ts` loads afresh, and what it kept is still there: storage, secrets, the projects and `dataFolder`, a folder of this test server's own that goes once the tests are done. `failStorage(error)` makes every write of `storage` and `secrets` fail with that error until you pass null, and a test host has it for its own storage:
+
+```ts
+await machine.call('add', 'Milk');
+await machine.restart();
+
+expect(await machine.call('list')).toMatchObject({
+    value: ['Milk']
+});
+
+machine.failStorage(refusal('failed', 'The disk is full'));
+
+expect(await machine.call('add', 'Eggs')).toMatchObject({
+    ok: false
+});
+```
+
+A test server opens terminals itself. `terminals` lists each one with the profile it runs, what that profile's `spawn` described and what `terminals.write` typed into it, and `stopped` after `terminals.stop`. A `command` stands there too, and nothing runs it: fire `terminal.exited` yourself to say how it ended. `asked` lists every call to the machine with what it answered, which is where a test reads what `notifications.send` sent. Give `terminals` in the options for one a person opened, which refuses a write, and set `needsYou` on one for an agent that waits. `profile(id)` asks a terminal profile what the machine asks it:
+
+```ts
+const machine = await createTestServer<typeof server>();
+
+await machine.call('openShell', 'project-1');
+
+expect(machine.terminals[0]).toMatchObject({
+    profile: 'service-shell',
+    written: ['ls\n']
+});
+expect(await machine.profile('service-shell').spawn()).toMatchObject({
+    command: 'sh'
+});
+```
+
+Give the project's files under `files`, by path, as text or as a `Uint8Array`. Every call of `files` reads them, a write of the server part changes them, and `writeFile(path, contents)` changes one as a person would and tells every watch that follows it which path changed. A file's version starts at `1` and moves with every write, so a write against an old version answers `conflict`. `launchSource(id)` asks a launch source what the machine asks it, and `problems` holds what the problem sources reported:
+
+```ts
+const machine = await createTestServer<typeof server>({
+    files: {
+        'compose.yaml': 'services:\n  web:\n    command: bun run dev\n'
+    }
+});
+const source = machine.launchSource('compose');
+const [before] = await source.list();
+
+machine.writeFile('compose.yaml', 'services:\n  web:\n    command: bun run dev --host\n');
+
+const [after] = await source.list();
+
+expect(source.changes).toBe(1);
+expect(after?.fingerprint).not.toBe(before?.fingerprint);
+```
+
+`list` leaves out a launch the machine would not take, and `logs` says why. `project.opened` comes by itself for every project once the server part follows it, as in Ruimte. `fire('launch.status', { project, ... })` hands over what happens on the machine otherwise.
+
+Give the nodes of your own types in the test's project under `nodes`. `canvas.ownNodes` reads them and `canvas.update` changes them in place, so `nodes` shows what a sync wrote. `dispose()` runs every `onDispose`, as a stop of the process does:
+
+```ts
+const machine = await createTestServer<typeof server>({
+    nodes: [{ id: 'issue-1', type: 'issue', data: { key: 'TRK-1' } }]
+});
+
+await machine.clock.advance('5m');
+
+expect(machine.nodes[0]?.data).toEqual({ key: 'TRK-1', state: 'closed' });
+```
+
+An answer under `agents.run` gets a `signal` that aborts once the server part lets go of the call, and one under `chats.read` gets the `since` it was asked with.
+
+`machineSource(id)` asks a machine source the same way. `start` takes the id of a place and answers the description with the lines the source reported. It runs nothing:
+
+```ts
+const source = machine.machineSource('container');
+const [place] = await source.list();
+const { start, reports } = await source.start(place.id);
+
+expect(reports).toEqual(['Reading container.json']);
+expect(start.steps.map((step) => step.title)).toEqual(['Build the image', 'Start the container']);
+```
+
+Pass `{ signal }` to stop the start while the source describes it. `start` rejects for a description the machine would not take.
+
+`reference(id)` and `slashCommand(name)` ask what your server part offers after `#` and `/`:
+
+```ts
+const tickets = machine.reference('tickets');
+const [first] = await tickets.list();
+
+expect(await tickets.read(first)).toContain(first.name);
+expect(await machine.slashCommand('ticket').run('T-1')).toStartWith('T-1');
+```
+
+`uiSource(id)` reads a UI source as the machine reads it for a block, and holds the answer to the same size:
+
+```ts
+const source = machine.uiSource('checks');
+
+expect(source.name).toBe('acme.builds/checks');
+expect(await source.read({ change: '42' })).toEqual([
+    {
+        name: 'unit',
+        state: 'passed'
+    }
+]);
+```
+
+`notificationChannel(id)` hands a channel one notification, as the machine does once it decided one goes out. What you leave out is filled in:
+
+```ts
+const channel = machine.notificationChannel('room');
+
+expect(await channel.deliver({ title: 'Import', reason: 'limit' })).toBe(true);
+```
+
+It answers false for a `deliver` that threw, with the reason in `logs`.
+
+A test host and a test server run your extension as `ruimte extension dev` does, so a [proposed part](/docs/extensions/manifest#proposed-parts) works. With `provenance: 'installed'` they run it as an extension a person installed, and `createTestHost` and `createTestServer` reject with what that person reads in Settings. In a test host, `terminals` lists what `terminals.open` opened and what was typed into each.
 
 Each test host and test server loads your files afresh, so no state carries from one test to the next. A package from `node_modules` loads once.
 
@@ -232,22 +437,23 @@ bun run pack
 
 - a client part that imports from `server/`, or a server part that imports from `client/`,
 - an icon that is not an SVG of at most 64 KB at `assets/icon.svg`,
-- a theme whose tokens or stylesheet break the rules in [Themes](/docs/extensions/themes).
+- a theme whose tokens or stylesheet break the rules in [Themes](/docs/extensions/themes),
+- a file in `locales/` that is no JSON, or that translates something [the manifest](/docs/extensions/settings#words) does not have.
 
 Imports of `@ruimte/extension` and React become what Ruimte supplies, so they add nothing to the pack.
 
 ## The command line
 
 ```text
-ruimte extension create    scaffold a project
+ruimte extension create    write a new project and install its packages
 ruimte extension dev       build on save and load it into the running Ruimte
 ruimte extension test      bun test against a test host
-ruimte extension pack      build a .rex
+ruimte extension pack      check the manifest and build a .rex in dist/
 ruimte extension publish   pack and open a pull request on the store
 ruimte extension logs      what the server part wrote
 ```
 
-`dev` and `logs` use the machine whose home is in `RUIMTE_HOME`, `~/.ruimte` when it is not set. To work against another machine on this computer, such as a dev machine, give its home and port: `RUIMTE_HOME=~/.ruimte-dev ruimte extension dev --port 4211`, and `RUIMTE_HOME=~/.ruimte-dev ruimte extension logs`.
+Each explains its options with `--help`. `dev` and `logs` use the machine whose home is in `RUIMTE_HOME`, `~/.ruimte` when it is not set. To work against another machine on this computer, such as a dev machine, give its home and port: `RUIMTE_HOME=~/.ruimte-dev ruimte extension dev --port 4211`, and `RUIMTE_HOME=~/.ruimte-dev ruimte extension logs`.
 
 `publish` packs, forks the store's repository and opens a pull request with your `.rex`. It needs the [GitHub CLI](https://cli.github.com), signed in. The store opens later, and until then a `.rex` you share by hand is the way to hand an extension on.
 

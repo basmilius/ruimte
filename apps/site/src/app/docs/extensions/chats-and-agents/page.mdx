@@ -36,51 +36,46 @@ The `threadHeader`, `emptyThread`, `composer`, `messageActions` and `toolActions
 
 ## In a prompt
 
-`defineSlashCommand` adds a command after `/`. What `run` answers goes into the prompt, and the person still sends it:
+`defineSlashCommand` in the server part adds a command after `/`. What `run` answers goes into the prompt, and the person still sends it:
 
 ```ts
 defineSlashCommand({
-    name: 'review',
-    description: 'Ask for a review of the open diff',
-    run: async () => {
-        const diff = await git.diff({
-            path: 'src/app.ts'
-        });
-
-        return diff.ok ? `Review this diff:\n\n${diff.value.diff}` : 'Review the last change';
-    }
+    name: 'triage',
+    description: 'Ask for a ticket written from what you describe',
+    run: (args) => `Write this up as a ticket with steps to reproduce: ${args.trim() || 'what we just found'}`
 });
 ```
 
-`defineReference` adds things from outside the project to `#`. Picking one puts what `read` answers in the prompt:
+`defineReference` in the server part adds things from outside the project to `#`. Picking one puts what `read` answers in the prompt:
 
 ```ts
 defineReference({
     id: 'tickets',
     title: 'Tickets',
-    list: async () => {
-        const tickets = await openTickets();
+    async list({ project }) {
+        const tickets = await ticketsOf(project.folder);
 
         return tickets.map((ticket) => ({
             id: ticket.id,
             name: ticket.title
         }));
     },
-    read: async (item) => (await ticket(item.id)).body
+    read: (item) => textOf(item.id)
 });
 ```
 
+Both come from the machine, so a window that did not load your client part offers them too. They need `slashCommands.provide` and `references.provide` ([References and slash commands](/docs/extensions/server#references-and-slash-commands)). The app on a phone does not offer them yet.
+
 ## Running an agent
 
-`agents.run` runs one hidden prompt on one of the person's own CLIs and answers the text whole. `agents.stream` gives the same answer in pieces as the CLI writes them. Both need `agents.run`, and both answer a `Result` ([When a call fails](/docs/extensions/machine#when-a-call-fails)). A stream that fails ends with a piece whose `ok` is false.
+`agents.run` runs one hidden prompt on one of the person's own CLIs and answers the text whole. `agents.stream` gives the same answer in pieces as the CLI writes them. Both need `agents.run`, and both answer a `Result` ([When a call fails](/docs/extensions/project#when-a-call-fails)). A stream that fails ends with a piece whose `ok` is false.
 
 ```ts
-const answer = await agents.run({
-    prompt: 'Summarize these notes',
+const answer = await agents.run('Summarize these notes', {
     context: [notes]
 });
 
-for await (const piece of agents.stream({ prompt, signal })) {
+for await (const piece of agents.stream(prompt, { signal })) {
     if (piece.ok) {
         append(piece.value.text);
     }
@@ -95,14 +90,29 @@ const sources = await context.read({
 });
 
 if (sources.ok) {
-    const answer = await agents.run({
-        prompt: 'Summarize these notes',
+    const answer = await agents.run('Summarize these notes', {
         context: sources.value.map((source) => `# ${source.title}\n${source.text}`)
     });
 }
 ```
 
-The agent runs in the project folder, on the person's own CLI and plan.
+The agent runs in the project folder, on the person's own CLI and plan, for 3 minutes at most.
+
+Use it for an answer, never for work on files. Nobody is there to approve anything, so the CLI refuses whatever it would ask the person for. Most CLIs can only read this way. Claude Code also does what the person's own settings of it allow without asking, so a prompt that asks for a change may get one. Ask for text, and write the file yourself with `files.write`. For an agent that works on files, use `agents.start`, which the person sees.
+
+Hand `agents.run` or `agents.stream` a `signal` to let go of an answer you no longer need. Once it aborts, the CLI stops and the call answers `cancelled`. A stream ends with that error as its last piece, and no text comes after it:
+
+```ts
+const controller = new AbortController();
+const answer = agents.run('Summarize these notes', {
+    signal: controller.signal
+});
+
+controller.abort();
+
+// { ok: false, error: { code: 'cancelled', message: 'The run was stopped' } }
+await answer;
+```
 
 `agents.start` starts a chat a person sees and can stop. It lands beside `near` on the canvas in front, or as a view of its own when no canvas is open, and answers the chat's node. It needs `agents.start`.
 
@@ -128,11 +138,11 @@ agents.onShow((chat) => {
 ```
 
 ```tsx
-import { agents, Chat } from '@ruimte/extension/client';
+import { agents, Chat, type NodeRef } from '@ruimte/extension/client';
 import { useState } from 'react';
 
 export default function Inbox() {
-    const [chat, setChat] = useState<string | null>(null);
+    const [chat, setChat] = useState<NodeRef | null>(null);
     const start = async () => {
         const started = await agents.start({
             hidden: true,
@@ -140,21 +150,120 @@ export default function Inbox() {
         });
 
         if (started.ok) {
-            setChat(started.value.id);
+            setChat(started.value);
         }
     };
 
-    return chat === null ? <button onClick={start}>New idea</button> : <Chat id={chat} />;
+    return chat === null ? <button onClick={start}>New idea</button> : <Chat chat={chat} />;
 }
 ```
 
-For the pieces of a chat without an agent behind them, such as the answer of `agents.stream` drawn as markdown, use `@ruimte/extension/agents-ui`.
+For the pieces of a chat without an agent behind them, such as the answer of `agents.stream` drawn as markdown, use `@ruimte/extension/agents-ui`, a proposed part you name as `agentsUi` under `proposed`.
 
 ## Reading and waking chats
 
-With `chats.read`, `chats.list()` and `chats.read(id)` read every chat. With `chats.send`, `chats.send(id, text)` sends a message that wakes the chat. `useChat(id)` follows one chat's status in a component, and `useAgents()` (with `agents.status`) every agent on the canvas. A status is one of `idle`, `running`, `needsYou` and `stopped`, the same word in the client and the server part.
+A chat goes by the ref `agents.start` answers, `{ id }`, the same everywhere: `chats.read(chat)`, `chats.inspect(chat)`, `useChat(chat)`, `<Chat chat={chat} />` and the `chat` an event tells. With `chats.read`, `chats.list()` and `chats.read(chat)` read every chat. With `chats.send`, `chats.send(chat, text)` sends a message that wakes the chat. `useChat(chat)` (also with `chats.read`) follows one chat in a component, and `useAgents()` (with `agents.status`) every agent of the project. What an agent is doing takes `agents.status` wherever it shows: a summary of `chats.list` and `useChat` has its `status` only with that permission, as a node has its `agent`, and so does the event `agent.status`. A status is one of `idle`, `running`, `needsYou` and `stopped`, the same word in the client and the server part.
 
-`useAgent(node)` reads one agent closely, also with `agents.status`. It takes a node, or a chat or terminal open as a view of its own, and answers `null` where no agent runs, such as a terminal whose command is no agent:
+`chats.read` answers the thread as an agent reads it, with the `seq` of the newest change it holds. Hand that back as `since` to read only the items that came or changed after it. `whole` says the answer is the whole thread anyway, as it is after the machine restarted. The event `chat.event` says which item changed under which `seq`, so a follower reads only that. In the server part:
+
+```ts
+const seen = new Map<string, number>();
+
+onEvent('chat.event', async ({ project, chat, seq }) => {
+    const since = seen.get(chat.id);
+
+    if (since !== undefined && seq <= since) {
+        return;
+    }
+
+    const thread = await inProject(project).chats.read(chat, since === undefined ? {} : { since });
+
+    if (thread.ok) {
+        seen.set(chat.id, thread.value.seq);
+        append(chat.id, thread.value.text);
+    }
+});
+```
+
+`chats.inspect(chat)`, also with `chats.read`, says what a chat of the project runs on: its provider, model and permission mode, whether a turn runs, how many messages are queued, and how many sub-agents and background commands it has. `waitsOn` is `approval`, `question` or `null`. You learn that the agent waits, never what it asked, because answering is the person's.
+
+```ts
+const state = await chats.inspect(chat);
+
+if (state.ok && state.value.waitsOn === 'approval') {
+    showBadge(chat);
+}
+```
+
+`chats.search(query)` finds messages over every chat of the project, and `chats.turnDiff(chat, turn)` what a turn changed in the files. Its paths count from the project folder, also when the chat works in a worktree. A file outside the project folder or in a `.ruimte` folder comes with how many lines changed and an empty `diff`. `plans.list(chat)` and `plans.read(chat)` read the plans an agent keeps, with the state of each step. All of these need `chats.read`.
+
+## Steering a chat
+
+`chats.send` answers the turn your message starts, and `chat.turnFinished` names that turn once it ends. `queued` is true while the message waits for the turn before it:
+
+```ts
+const sent = await chats.send(chat, 'Run the tests again');
+
+onEvent('chat.turnFinished', ({ turn, end }) => {
+    if (sent.ok && turn.id === sent.value.turn.id && end === 'done') {
+        host.notify('The tests ran');
+    }
+});
+```
+
+A message cannot run a command of the chat. A text whose first word is one, such as `/clear`, answers `refused`. Use `chats.compact(chat)` for `/compact`. A text that starts with a path, such as `/src/app.ts is broken`, is a message.
+
+With `chats.control` an extension steers a chat:
+
+| Call | What it does |
+| --- | --- |
+| `stop(chat)` | Ends the turn of a chat your extension started with `agents.start`. Every other chat answers `refused`, also a fork you made. |
+| `unqueue(chat, turn)` | Takes back a message you sent while it still waits. It answers `refused` for a message of anyone else, and for one from before the machine last started. |
+| `configure(chat, { model, effort })` | Sets the model and reasoning effort of the next turns. A line in the chat tells the person that your extension changed them. |
+| `compact(chat)` | Has the agent sum up its conversation to make room. |
+| `fork(chat, { after })` | Copies the chat up to its last finished turn, or the turn you name. |
+| `summarize(fork)` | Has a fork tell the chat it came from what it did. |
+
+`configure`, `compact` and `summarize` answer `refused` while the chat works. `fork` changes nothing of the chat it copies, so Codex forks a chat at work too. Claude Code cannot, so there it answers `refused` until the turn ends. From the server part, `compact` and `summarize` count toward the 20 messages per chat per hour of `chats.send`. No call changes the permission mode or the account of a chat, or answers a question or an approval.
+
+## Following agents
+
+With `agents.status`, `agents.list()` answers every agent of the project as it is now: each chat, and each terminal with an agent in it. The event `agent.status` tells what changes after that. Start to listen first and read the list next, and you miss nothing. In the server part:
+
+```ts
+const working = new Set<string>();
+
+onEvent('agent.status', ({ node, status }) => {
+    if (status === 'running') {
+        working.add(node.id);
+    } else {
+        working.delete(node.id);
+    }
+});
+
+onEvent('project.opened', async ({ project }) => {
+    const listed = await inProject(project).agents.list();
+
+    for (const agent of listed.ok ? listed.value : []) {
+        if (agent.status === 'running') {
+            working.add(agent.id);
+        }
+    }
+});
+```
+
+`project.opened` needs `projects.read`, and comes for the projects that are open already too.
+
+| Status | What the agent does |
+| --- | --- |
+| `running` | It works on a turn of its own: it writes, runs a tool or waits for one. |
+| `needsYou` | It waits for the person. |
+| `idle` | It waits for a message. When agents it handed work to are still busy, or a command it left running is, `activity` says so. |
+| `stopped` | It ended, or its chat, terminal or project closed. |
+
+An agent that goes says `stopped` last, so you need not follow `node.removed` or `project.closed` for it. A restart of the machine says nothing. Your server part starts again with it, and reads the list anew.
+
+In the client, `useAgents()` answers the same list and draws again on each change. `useAgent(node)` reads one agent closely, also with `agents.status`. It takes a node, or a chat or terminal open as a view of its own, and answers `null` where no agent runs, such as a terminal whose command is no agent:
 
 ```tsx
 const agent = useAgent({ id });
@@ -186,7 +295,7 @@ defineAgentTool({
 });
 ```
 
-A tool answers in text. Offering one needs `agents.tools`, and starts the server part with the machine, since an agent can only find what runs.
+A tool answers in text. Offering one needs `tools.provide`, and starts the server part with the machine, since an agent can only find what runs.
 
 <AgentTool />
 

@@ -1,5 +1,5 @@
 import { FS_WRITE_PIECE_BYTES } from '@ruimte/contracts';
-import { base64Of } from '@/base64';
+import { base64Of } from '@ruimte/contracts/base64';
 import { fireAndForget, type Transport } from '@/transport-api/transport';
 
 // As many as `bytes.read` has on their way: enough to fill a slow line, and never a queue a terminal waits behind.

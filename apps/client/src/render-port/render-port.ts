@@ -98,6 +98,8 @@ export interface StageRequest {
     target: RenderTarget;
     /* The project folder. The file and every image it names stay inside it, past any symlink too. */
     within: string;
+    /* Throws a `RenderError` for a file of the project whoever asked for the export may not read, asked before each read. */
+    judge: (path: string) => Promise<void>;
     /* The link of the machine the call began on, which every read goes over. */
     link: Transport;
     theme: RenderTheme;
@@ -145,6 +147,8 @@ export interface ExportRequest<Result> {
     format: 'pdf' | 'png' | 'html';
     target: RenderTarget;
     within: string;
+    /* As a `StageRequest` has it. */
+    judge: (path: string) => Promise<void>;
     link: Transport;
     theme: RenderTheme;
     page: ExtensionRenderPage;
@@ -206,13 +210,32 @@ export interface FileDocumentProps {
     denied: string | null;
 }
 
-let fileDocument: ComponentType<FileDocumentProps> | null = null;
-
-/* Handed over from `wiring`, since the document view draws with the files and the render stage above this folder. */
-export function provideFileDocument(component: ComponentType<FileDocumentProps>): void {
-    fileDocument = component;
+/*
+ * What an extension's `<Markdown>` draws: a text of its own, whose links and pictures count from `folder`, the project's,
+ * or lead nowhere without one. `read` answers its pictures outside the stage.
+ */
+export interface MarkdownTextProps {
+    text: string;
+    folder: string | null;
+    read: DocumentFileReader;
 }
 
-export function fileDocumentView(): ComponentType<FileDocumentProps> | null {
-    return fileDocument;
+export interface DocumentViews {
+    file: ComponentType<FileDocumentProps>;
+    markdown: ComponentType<MarkdownTextProps>;
+}
+
+let views: DocumentViews | null = null;
+
+/* Handed over from `wiring`, since both draw with the files and the render stage above this folder. */
+export function provideDocumentViews(components: DocumentViews): void {
+    views = components;
+}
+
+export function documentViews(): DocumentViews {
+    if (views === null) {
+        throw new Error('This window draws no documents');
+    }
+
+    return views;
 }

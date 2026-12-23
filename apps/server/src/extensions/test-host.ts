@@ -6,57 +6,37 @@
  */
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { KeptAnswers } from '@ruimte/contracts/extension-answers';
 import {
+    EXTENSION_FILE_MAX_BYTES,
     EXTENSION_SLOT_NAMES,
     extensionCallPermission,
-    extensionProjectPath,
+    extensionClientEventPermission,
+    extensionText,
     isExtensionSlotName,
+    isUint8Array,
     missingPermissionMessage,
+    runListener,
     wordsOver,
     type ExtensionWords
 } from '@ruimte/contracts/extension-client';
-import { CANVAS_GRID, DEFAULT_TITLES, groupFrame, NODE_SIZE } from '@ruimte/contracts/node-defaults';
+import { extensionCallSignal, type ExtensionProjectCall } from '@ruimte/contracts/extension-project-calls';
+import { storedValueProblem } from '@ruimte/contracts/extension-storage';
 import type * as PublicClient from '../../../../packages/extension/client';
-import type * as PublicServer from '../../../../packages/extension/server';
 import type * as PublicTesting from '../../../../packages/extension/testing';
-import { machineStorageOf, TestRefusal } from './test-server.ts';
+import { isClosedToExtensions } from './file-rules.ts';
+import { thrownFailure } from './server-api.ts';
+import { givenArgs, runTestCall } from './test-project-calls.ts';
+import { agentIn, errorText, NEW_NODE, Refused, TestProject, wire, type DefinedNode, type Place, type ProjectState } from './test-project.ts';
+import { setComponentLanguage } from './test-react.ts';
+import { linkedServerOf } from './test-server.ts';
 
 type Result<Value> = PublicClient.Result<Value>;
-type ErrorCode = PublicClient.ExtensionErrorCode;
 type NodeInfo = PublicClient.NodeInfo;
 type Json = PublicClient.Json;
 type Options = PublicTesting.TestHostOptions;
 type Answers = PublicTesting.TestHostAnswers;
 type Listener = (payload: never) => void;
-
-/* Ends a call with a Result of this code, as the client host's own refusal does. */
-export class Refused extends Error {
-    readonly code: ErrorCode;
-
-    constructor(code: ErrorCode, message: string) {
-        super(message);
-        this.code = code;
-    }
-}
-
-interface HostNode {
-    id: string;
-    kind: string;
-    title: string;
-    text: string;
-    color: PublicClient.NodeColor | null;
-    bounds: { x: number; y: number; width: number; height: number };
-    viewId: string;
-    groupId: string | null;
-    hidden: boolean;
-    agent?: Partial<PublicClient.AgentInfo>;
-    subagents?: PublicTesting.TestSubagent[];
-    path?: string;
-    url?: string;
-    extension?: { id: string; type: string };
-    data?: unknown;
-    dataVersion?: number;
-}
 
 export interface Entry {
     id: string;
@@ -68,61 +48,7 @@ export interface Entry {
     items?: unknown;
 }
 
-const NOTE = { width: 320, height: 200 };
-// A node of the extension's own without a `size`, as the client host makes it.
-export const NEW_NODE = { width: 420, height: 300 };
-const BESIDE_GAP = 240;
 const NODE_PLACES = ['node', 'nodes', 'from', 'to'];
-// The kinds a line runs both ways between, as `isAgentKind` of the client's canvas reads them.
-const AGENT_KINDS = new Set(['terminal', 'chat', 'design']);
-
-type Bounds = HostNode['bounds'];
-
-function snapped(value: number): number {
-    return Math.round(value / CANVAS_GRID) * CANVAS_GRID;
-}
-
-/* The size a new node of a built-in kind takes, as a person's click makes it. */
-export function sizeOfKind(kind: string): { width: number; height: number } {
-    const size = (NODE_SIZE as Partial<Record<string, { w: number; h: number }>>)[kind];
-
-    return size === undefined ? NEW_NODE : { width: size.w, height: size.h };
-}
-
-/* A chat the machine runs, on a canvas or in a view of its own, which `chats.read` and `useChat` find either way. */
-interface HostChat {
-    id: string;
-    title: string;
-    text: string;
-    provider: string;
-    status: PublicServer.AgentStatus;
-}
-
-/*
- * The agent in a node or view of this kind, as the client host reads it: a chat or a design always has one, a terminal only
- * once a test says its CLI runs there, since a shell running anything else is no agent.
- */
-function agentIn(kind: string, agent: Partial<PublicClient.AgentInfo> | undefined): PublicClient.AgentInfo | undefined {
-    if (kind !== 'chat' && kind !== 'design' && (kind !== 'terminal' || agent === undefined)) {
-        return undefined;
-    }
-
-    // As in the client, no CLI is known until a test says which one reported.
-    return { provider: null, account: null, status: 'idle', activity: null, snoozed: false, cwd: null, branch: null, worktree: null, ...agent };
-}
-
-/* As it crosses to the machine and back. */
-export function wire<Value>(value: unknown): Value {
-    return value === undefined ? (undefined as Value) : (JSON.parse(JSON.stringify(value)) as Value);
-}
-
-function manifestIn(folder: string): { id?: string; name?: string; permissions?: Record<string, string> } {
-    try {
-        return JSON.parse(readFileSync(join(folder, 'manifest.json'), 'utf8')) as { id?: string; name?: string; permissions?: Record<string, string> };
-    } catch {
-        return {};
-    }
-}
 
 function wordsIn(folder: string, language: string): ExtensionWords {
     const read = (name: string): ExtensionWords => {
@@ -136,32 +62,28 @@ function wordsIn(folder: string, language: string): ExtensionWords {
     return wordsOver(read('en'), read(language));
 }
 
-function errorText(e: unknown): string {
-    return e instanceof Error ? e.message : String(e);
+/* A key a component wrote with `useStorage`. */
+interface StorageWrite {
+    scope: PublicClient.StorageScope;
+    projectId: string;
+    key: string;
+    value: unknown;
 }
 
-export class TestHost {
-    readonly id: string;
-    readonly name: string;
+export class TestHost extends TestProject {
     readonly folder: string;
-    readonly permissions: ReadonlySet<string>;
     readonly answers: Answers;
-    readonly language: string;
+    protected readonly tellsAgent = true;
+    language: string;
     readonly theme: 'light' | 'dark';
     readonly machineId: string;
-    readonly project: { id: string; name: string; folder: string | null } | null;
-    readonly views: { id: string; kind: string; name: string }[];
-    readonly nodes = new Map<string, HostNode>();
-    readonly chats = new Map<string, HostChat>();
     // The agent of a chat or terminal open as a view of its own, which has no node to carry it.
     readonly viewAgents = new Map<string, { agent?: Partial<PublicClient.AgentInfo>; subagents?: PublicTesting.TestSubagent[] }>();
     readonly providers: { id: string; name: string }[];
     readonly focused: string[] = [];
+    // What asks the decorations of each editor a test opened again, which `refresh` of a decoration runs.
+    readonly editors = new Set<() => void>();
     canvasView: PublicClient.CanvasView;
-    readonly watches = new Set<{ path: string; listener: () => void }>();
-    readonly edges: { from: string; to: string }[] = [];
-    readonly createdIds: string[] = [];
-    readonly notes: string[] = [];
     readonly revealed: string[] = [];
     readonly definitions: { kind: string; definition: PublicTesting.TestDefinition }[] = [];
     readonly entries: Entry[] = [];
@@ -173,53 +95,47 @@ export class TestHost {
     readonly dialogs: PublicTesting.TestHost['dialogs'] = [];
     readonly opened: PublicTesting.TestHost['opened'] = [];
     readonly panels: PublicTesting.TestHost['panels'] = {};
-    readonly copied: string[] = [];
+    readonly copied: PublicTesting.TestHost['copied'] = [];
     readonly clipboard: PublicTesting.TestHost['clipboard'] = [];
     readonly saved: PublicTesting.TestHost['saved'] = [];
     readonly calls: PublicTesting.TestCall[] = [];
-    readonly logs: string[] = [];
     readonly storage: { computer: Record<string, Json>; project: Record<string, Json>; machine: Record<string, Json> };
-    readonly settings: Record<string, boolean | string>;
-    readonly words: ExtensionWords;
-    readonly serverCache = new Map<string, Promise<Result<unknown>>>();
+    readonly settings: Record<string, PublicClient.SettingValue>;
+    words: ExtensionWords;
+    // What writes a title again once the person picks another language, as Ruimte does for each contribution.
+    readonly spoken: (() => void)[] = [];
+    readonly serverAnswers = new KeptAnswers<Result<unknown>>(() => this.redraw());
+    readonly disposers: (() => void | Promise<void>)[] = [];
     readonly runs: { actionId: string | null; nodeIds: readonly string[] }[] = [];
 
+    // What a write of storage fails with while a test has it fail.
+    storageFailure: Error | null = null;
+    // The writes of `useStorage` a slow machine did not take yet, in order; null while it takes each at once.
+    private untaken: StorageWrite[] | null = null;
     activeViewId: string | null;
     selection: string[];
+    // The editors a person has open, the one they were in last at the end.
+    private openEditors: { selection: PublicClient.EditorSelection }[] = [];
 
+    // What the `project` scope holds of each project, by its id.
+    private readonly projectStorage = new Map<string, Record<string, Json>>();
+    // Tells the `server/` this host was handed that a key of the machine changed.
+    private readonly toServer: (key: string) => void;
     private readonly listeners = new Map<string, Set<Listener>>();
     private readonly changes = new Set<() => void>();
     private version = 0;
-    private nextId = 1;
 
     constructor(options: Options, folder: string) {
-        const manifest = { ...manifestIn(folder), ...options.manifest };
-        const project =
-            options.project === null
-                ? null
-                : {
-                      id: options.project?.id ?? 'test-project',
-                      name: options.project?.name ?? 'Test',
-                      folder: options.project?.folder === undefined ? '/test/project' : options.project.folder
-                  };
+        // A window of the machine of the test server it was handed: what either writes, the other reads.
+        const server = options.answers?.server === undefined ? undefined : linkedServerOf.get(options.answers.server);
 
-        this.id = manifest.id ?? 'test.extension';
-        this.name = manifest.name ?? this.id;
+        super(options, folder, { id: 'test-project', name: 'Test', folder: '/test/project', view: 'test-view' }, server?.machine);
         this.folder = folder;
-        this.permissions = new Set(Object.keys(manifest.permissions ?? {}));
         this.answers = options.answers ?? {};
         this.language = options.language ?? 'en';
+        setComponentLanguage(this.language);
         this.theme = options.theme ?? 'dark';
         this.machineId = options.machine?.id ?? 'local';
-        this.project = project;
-        this.views =
-            project === null
-                ? []
-                : (options.project?.views ?? [{ id: 'test-view', kind: 'canvas', name: 'Canvas' }]).map((view) => ({
-                      id: view.id,
-                      kind: view.kind ?? 'canvas',
-                      name: view.name ?? ''
-                  }));
         this.activeViewId = this.views[0]?.id ?? null;
         this.providers = (options.providers ?? [{ id: 'claude', name: 'Claude' }]).map((provider) => ({ ...provider }));
         // A window of a laptop at 100%, from the canvas's origin, unless the test says otherwise.
@@ -229,56 +145,188 @@ export class TestHost {
             gesture: options.canvas?.gesture ?? 'none'
         };
 
-        // A test server's `storage` is this host's `machine` storage, as on one machine: what either writes, the other reads.
-        const server = this.answers.server === undefined ? undefined : machineStorageOf.get(this.answers.server);
+        this.projectStorage.set(this.project?.id ?? '', wire(options.storage?.project ?? {}));
+
+        const ofProject = (): Record<string, Json> => this.valuesIn('project', this.project?.id ?? '');
 
         this.storage = {
             computer: wire(options.storage?.computer ?? {}),
-            project: wire(options.storage?.project ?? {}),
+            // Of the project in front, whichever that is by then.
+            get project() {
+                return ofProject();
+            },
             machine: server === undefined ? wire(options.storage?.machine ?? {}) : Object.assign(server.values, wire(options.storage?.machine ?? {}))
         };
-        server?.subscribe(() => this.changed());
+        this.toServer = server === undefined ? () => undefined : (key) => server.changed(key);
+        server?.subscribe(() => this.redraw());
         this.settings = { ...options.settings };
         this.words = wordsIn(folder, this.language);
 
-        for (const node of options.project?.nodes ?? []) {
-            this.nodes.set(node.id, {
-                id: node.id,
-                kind: node.extension === undefined ? (node.kind ?? 'note') : 'extension',
-                title: node.title ?? '',
-                text: node.text ?? '',
-                color: node.color ?? null,
-                bounds: node.bounds ?? { ...NOTE, x: 0, y: 0 },
-                viewId: node.view ?? this.activeViewId ?? '',
-                groupId: null,
-                hidden: node.hidden === true,
-                ...(node.agent === undefined ? {} : { agent: node.agent }),
-                ...(node.subagents === undefined ? {} : { subagents: node.subagents }),
-                ...(node.path === undefined ? {} : { path: node.path }),
-                ...(node.url === undefined ? {} : { url: node.url }),
-                ...(node.extension === undefined ? {} : { extension: { id: this.id, type: node.extension.type }, data: wire(node.extension.data ?? {}) }),
-                ...(node.extension?.dataVersion === undefined ? {} : { dataVersion: node.extension.dataVersion })
-            });
-
-            if (node.kind === 'chat') {
-                this.chats.set(node.id, {
-                    id: node.id,
-                    title: node.title ?? '',
-                    text: node.text ?? '',
-                    provider: node.agent?.provider ?? 'claude',
-                    status: node.agent?.status ?? 'idle'
-                });
-            }
-        }
-
-        // Once every node is there, so a line to one seeded later is drawn too.
-        for (const node of options.project?.nodes ?? []) {
-            for (const to of node.linkedTo ?? []) {
-                this.addEdge(node.id, to);
-            }
-        }
-
         this.selection = [...(options.selection ?? [])];
+    }
+
+    /* What a scope holds, of the project named for `project`. */
+    valuesIn(scope: PublicClient.StorageScope, projectId: string): Record<string, Json> {
+        if (scope !== 'project') {
+            return this.storage[scope];
+        }
+
+        const kept = this.projectStorage.get(projectId) ?? {};
+
+        this.projectStorage.set(projectId, kept);
+
+        return kept;
+    }
+
+    /* Writes a key as the client and the machine keep one: undefined takes it away, and a value over the limit is refused. */
+    keep(scope: PublicClient.StorageScope, projectId: string, key: string, value: unknown): void {
+        if (this.storageFailure !== null) {
+            const { storageFailure: failed } = this;
+
+            throw failed instanceof Refused ? failed : new Refused('failed', failed.message);
+        }
+
+        const values = this.valuesIn(scope, projectId);
+
+        if (value === undefined) {
+            delete values[key];
+        } else {
+            const problem = scope === 'computer' ? null : storedValueProblem(value);
+
+            if (problem !== null) {
+                throw new Refused('limit', problem);
+            }
+
+            values[key] = wire(value);
+        }
+
+        if (scope === 'machine') {
+            this.toServer(key);
+        }
+
+        this.changed();
+    }
+
+    /* What a component draws of a key: the last it wrote, also where the machine did not take that yet. */
+    drawnValue(scope: PublicClient.StorageScope, projectId: string, key: string): unknown {
+        const last = this.untaken?.findLast((write) => write.scope === scope && write.projectId === projectId && write.key === key);
+
+        if (last !== undefined) {
+            return last.value;
+        }
+
+        const values = this.valuesIn(scope, projectId);
+
+        return Object.hasOwn(values, key) ? values[key] : undefined;
+    }
+
+    /* A write of `useStorage`, which draws at once and says what the machine refused. */
+    writeShown(write: StorageWrite): void {
+        if (this.untaken !== null && write.scope !== 'computer') {
+            this.untaken.push(write);
+            this.changed();
+
+            return;
+        }
+
+        const { scope, projectId, key, value } = write;
+
+        try {
+            this.keep(scope, projectId, key, value);
+        } catch (e) {
+            if (!(e instanceof Refused)) {
+                throw e;
+            }
+
+            this.logs.push(`useStorage: storage ${key}: ${e.message}`);
+            this.notifications.push({ text: `${this.name} could not save its data`, detail: `storage ${key}: ${e.message}`, tone: 'error' });
+        }
+    }
+
+    /* The machine takes no write of `useStorage` until the function this answers is called. */
+    holdStorage(): () => void {
+        const held: StorageWrite[] = [];
+
+        this.untaken = held;
+
+        return () => {
+            if (this.untaken !== held) {
+                return;
+            }
+
+            this.untaken = null;
+
+            for (const write of held) {
+                this.writeShown(write);
+            }
+
+            this.changed();
+        };
+    }
+
+    /* The person going to another project, or to the start screen with null. */
+    openProject(given: NonNullable<Options['project']> | null): void {
+        const before = this.project;
+
+        if ((given === null && before === null) || (given !== null && (given.id ?? this.defaults.id) === before?.id)) {
+            return;
+        }
+
+        this.swapProject(given);
+        this.openEditors = [];
+        this.activeViewId = this.views[0]?.id ?? null;
+        this.select([]);
+        this.changed();
+
+        if (before !== null) {
+            this.deliver('project.closed', { project: { id: before.id } });
+        }
+
+        if (this.project !== null) {
+            this.deliver('project.opened', { project: { ...this.project } });
+        }
+    }
+
+    protected override viewAgent(id: string): Partial<PublicClient.AgentInfo> | undefined {
+        return this.viewAgents.get(id)?.agent;
+    }
+
+    /* A text of the extension as a person reads it, with a key no `locales/` has in the logs once. */
+    say(text: PublicClient.Text): string {
+        return extensionText(this.words, this.language, text, (key) => {
+            const line = `locales: there is no word ${key}`;
+
+            if (!this.logs.includes(line)) {
+                this.logs.push(line);
+            }
+        });
+    }
+
+    /* What code of the extension threw, as a person reads it. */
+    thrown(e: unknown): { code: PublicClient.ExtensionErrorCode; message: string } {
+        const { code, text } = thrownFailure(e);
+
+        return { code, message: this.say(text) };
+    }
+
+    /* Hands `write` the text now, and again for each language the person picks. */
+    speak(text: () => PublicClient.Text, write: (said: string) => void): void {
+        const again = (): void => write(this.say(text()));
+
+        this.spoken.push(again);
+        again();
+    }
+
+    setLanguage(language: string): void {
+        this.language = language;
+        setComponentLanguage(language);
+        this.words = wordsIn(this.folder, language);
+
+        for (const again of this.spoken) {
+            again();
+        }
+
+        this.changed();
     }
 
     subscribe(listener: () => void): () => void {
@@ -293,12 +341,17 @@ export class TestHost {
         return this.version;
     }
 
-    changed(): void {
+    protected override redraw(): void {
         this.version += 1;
 
         for (const listener of [...this.changes]) {
             listener();
         }
+    }
+
+    /* A listener by itself, as the client runs it: one that throws or refuses is a line in `logs`, and the next still hears. */
+    runHeard(what: string, listener: () => unknown): void {
+        runListener(listener, (e) => this.logs.push(`${what}: ${errorText(e)}`));
     }
 
     listen(name: string, listener: Listener): () => void {
@@ -312,7 +365,22 @@ export class TestHost {
         };
     }
 
+    /* A window hears only of the project in front. */
+    protected override hear(state: ProjectState, name: string, payload: object): void {
+        if (state === this.state) {
+            this.deliver(name, payload);
+        }
+    }
+
+    override heardFromServer(name: string, payload: unknown): void {
+        this.deliver(`server:${name}`, payload);
+    }
+
     deliver(name: string, payload: unknown): void {
+        if (name === 'terminal.exited') {
+            this.terminalEnded((payload as PublicClient.ClientEvents['terminal.exited']).terminal.id);
+        }
+
         for (const listener of [...(this.listeners.get(name) ?? [])]) {
             (listener as (event: unknown) => void)(payload);
         }
@@ -346,26 +414,51 @@ export class TestHost {
         return found.definition;
     }
 
-    /* Why a call is refused before it starts, as the client host asks it first. */
-    permitCall(what: string): void {
-        const permission = extensionCallPermission(what);
-
-        if (permission !== null) {
-            this.permit(permission);
-        }
-    }
-
-    permit(permission: string): void {
-        if (!this.permissions.has(permission)) {
-            throw new Refused('permission-denied', missingPermissionMessage(this.name, permission));
-        }
-    }
-
-    hookPermission(hook: 'useAgents' | 'useAgent' | 'useSubagents' | 'useUsageLimits' | 'Chat' | 'FileDocument'): void {
+    hookPermission(hook: 'useAgents' | 'useAgent' | 'useSubagents' | 'useUsageLimits' | 'useChat' | 'useEditorSelection' | 'Chat' | 'FileDocument'): void {
         const permission = extensionCallPermission(hook);
 
         if (permission !== null && !this.permissions.has(permission)) {
             throw new Error(missingPermissionMessage(this.name, permission));
+        }
+    }
+
+    /* As the client host follows an event: one without its permission hears nothing, and the reason goes to `logs`. */
+    follow(what: 'useEvent' | 'onEvent', event: string, listener: Listener): () => void {
+        const permission = extensionClientEventPermission(event);
+
+        if (permission !== null && !this.permissions.has(permission)) {
+            this.logs.push(`${what} ${event}: ${missingPermissionMessage(this.name, permission)}`);
+
+            return () => undefined;
+        }
+
+        const heard = (payload: unknown): void => this.runHeard(`${what} ${event}`, () => (listener as (event: unknown) => unknown)(payload));
+        const stop = this.listen(event, heard);
+
+        // As in Ruimte, a project open already comes first, once whoever follows it is done with what it was at.
+        if (event === 'project.opened' && this.project !== null) {
+            const project = { ...this.project };
+            let following = true;
+
+            queueMicrotask(() => {
+                if (following && this.project?.id === project.id) {
+                    heard({ project });
+                }
+            });
+
+            return () => {
+                following = false;
+                stop();
+            };
+        }
+
+        return stop;
+    }
+
+    /* Refuses once the person went elsewhere, which ends a call of `inProject`. */
+    assertInFront(projectId: string): void {
+        if (this.project?.id !== projectId) {
+            throw new Refused('unavailable', 'That project is no longer in front');
         }
     }
 
@@ -379,8 +472,7 @@ export class TestHost {
 
     /* A call that failed on the machine's side, recorded and logged: any throw there, a TypeError too, is a Result. */
     failure(what: string, args: unknown[], e: unknown): Result<never> {
-        const error =
-            e instanceof Refused || e instanceof TestRefusal ? { code: e.code, message: e.message } : { code: 'failed' as const, message: errorText(e) };
+        const error = e instanceof Refused ? { code: e.code, message: e.message } : { code: 'failed' as const, message: errorText(e) };
 
         this.logs.push(`${what}: ${error.code}: ${error.message}`);
         this.calls.push({ method: what, args, result: { ok: false, error } });
@@ -416,153 +508,63 @@ export class TestHost {
         }
     }
 
-    /* What a test scripted for a call that asks the machine, or `fallback`, or `unavailable`. */
-    async scripted<Value>(path: string, args: unknown[], fallback?: () => Value): Promise<Value> {
-        const answer = (this.answers as Record<string, unknown>)[path];
-
-        if (typeof answer === 'function') {
-            return wire<Value>(await (answer as (...values: unknown[]) => unknown)(...wire<unknown[]>(args)));
-        }
-
-        if (fallback !== undefined) {
-            return fallback();
-        }
-
-        throw new Refused('unavailable', `Nothing answers ${path} in this test. Give it under answers`);
-    }
-
-    projectId(): string {
-        if (this.project === null) {
-            throw new Refused('no-project', 'This needs an open project');
-        }
-
-        return this.project.id;
-    }
-
-    inProject(path: string): string {
-        const folder = this.project?.folder;
-
-        if (folder === null || folder === undefined) {
-            throw new Refused('no-project', 'This needs a project with a folder');
-        }
-
-        const full = extensionProjectPath(folder, path);
-
-        if (full === null) {
-            throw new Refused('outside-project', `${path} is outside the project folder`);
-        }
-
-        return full;
-    }
-
-    /* The view in front, if it is a canvas a node can go on. */
-    canvasInFront(): string {
+    override canvasInFrontOrNull(): string | null {
         const view = this.views.find((each) => each.id === this.activeViewId);
 
-        if (view?.kind !== 'canvas') {
-            throw new Refused('no-canvas', 'This needs a canvas in front');
+        return view?.kind === 'canvas' ? view.id : null;
+    }
+
+    /* The title, the size and the data its `defineNode` starts with. A type the extension never defined is its own mistake, as a wrong argument is. */
+    override definedNode(type: string): DefinedNode {
+        const node = this.definitions.find((each) => each.kind === 'node' && each.definition.id === type);
+
+        if (node === undefined) {
+            throw new TypeError(`${this.name} has no node ${type}`);
         }
 
-        return view.id;
+        const { title, size, initialData, dataVersion } = node.definition as {
+            title?: PublicClient.Text;
+            size?: DefinedNode['size'];
+            initialData?: unknown;
+            dataVersion?: number;
+        };
+
+        return { title: this.say(title ?? type), size: size ?? NEW_NODE, data: initialData ?? {}, dataVersion };
     }
 
-    nodeOnCanvas(node: { id: string }): HostNode {
-        const found = this.nodes.get(node.id);
+    /* The canvas in front unless the call names a place, so with none in front a view of its own. */
+    override agentPlace(place: PublicClient.NodePlace): Place | null {
+        return super.agentPlace(place) ?? (this.canvasInFrontOrNull() === null ? null : this.placeOf());
+    }
 
-        if (found === undefined) {
-            throw new Refused('not-found', `No node ${node.id} on a canvas of this window`);
+    override confirms(title: string, body: string): boolean {
+        const { confirm = true } = this.answers;
+
+        return this.ask('confirm', title, typeof confirm === 'function' ? confirm({ title, body }) : confirm, body);
+    }
+
+    /* Opened as it is made, as a person's new canvas is, so a node made next lands on it. */
+    override madeView(id: string): void {
+        this.openView(id);
+    }
+
+    protected override made(id: string): void {
+        if (this.nodes.get(id)?.viewId === this.activeViewId) {
+            this.select([id]);
         }
-
-        return found;
     }
 
-    /* Right of the node it is about, as a person would drag it. */
-    beside(near: readonly { id: string }[] | undefined): { x: number; y: number } {
-        const anchor = near?.[0] === undefined ? undefined : this.nodes.get(near[0].id);
+    /* A call of `ProjectApi`, with what it answered. */
+    call(what: ExtensionProjectCall, given: readonly unknown[], assertHeld: () => void): Promise<Result<unknown>> {
+        const { args: named, signal } = extensionCallSignal(given);
+        // What the extension changes in its array after the call is not what was written.
+        const args = givenArgs(named).map((value) => (isUint8Array(value) && value.byteLength <= EXTENSION_FILE_MAX_BYTES ? value.slice() : value));
 
-        return anchor === undefined ? { x: 0, y: 0 } : { x: anchor.bounds.x + anchor.bounds.width + BESIDE_GAP, y: anchor.bounds.y + anchor.bounds.height / 2 };
-    }
+        return this.settle(what, args, () => {
+            assertHeld();
 
-    /*
-     * A node on the canvas in front as the client's canvas adds one: centered on `at` and on the grid, the size of its
-     * kind, the title of its kind unless it has one, and the only node selected.
-     */
-    addNode(
-        kind: string,
-        at: { x: number; y: number },
-        details: Partial<HostNode>,
-        size: { width: number; height: number } = sizeOfKind(kind)
-    ): { id: string } {
-        const bounds = { x: snapped(at.x - size.width / 2), y: snapped(at.y - size.height / 2), ...size };
-
-        return this.placeNode(kind, bounds, { title: (DEFAULT_TITLES as Partial<Record<string, string>>)[kind] ?? '', ...details });
-    }
-
-    private placeNode(kind: string, bounds: Bounds, details: Partial<HostNode>): { id: string } {
-        const viewId = this.canvasInFront();
-        let id = `${kind}-${this.nextId}`;
-
-        while (this.nodes.has(id)) {
-            this.nextId += 1;
-            id = `${kind}-${this.nextId}`;
-        }
-
-        this.nextId += 1;
-        this.nodes.set(id, { id, kind, title: '', text: '', color: null, bounds, viewId, groupId: null, hidden: false, ...details });
-        this.createdIds.push(id);
-        this.changed();
-        this.deliver('node.added', { node: this.info(id) });
-        this.select([id]);
-
-        return { id };
-    }
-
-    /*
-     * A group around these nodes of the canvas in front, as a person's grouping draws it: groups and nodes elsewhere stay
-     * out, the frame is the shared one, and the group is what is selected after. Null when none of them is there.
-     */
-    addGroup(ids: readonly string[]): { id: string } | null {
-        const viewId = this.canvasInFront();
-        const members = ids.flatMap((id) => {
-            const node = this.nodes.get(id);
-
-            return node === undefined || node.viewId !== viewId || node.kind === 'group' ? [] : [node];
+            return runTestCall(this, what, args, signal);
         });
-        const frame = groupFrame(members.map(({ bounds }) => ({ x: bounds.x, y: bounds.y, w: bounds.width, h: bounds.height })));
-
-        if (frame === null) {
-            return null;
-        }
-
-        const group = this.placeNode('group', { x: frame.x, y: frame.y, width: frame.w, height: frame.h }, { title: DEFAULT_TITLES.group });
-
-        for (const member of members) {
-            this.changeNode(member.id, { groupId: group.id });
-        }
-
-        return group;
-    }
-
-    /* A chat the machine started in a view of its own, with no canvas in front to put it on. */
-    /* A hidden one is a chat of the project that no list of views shows, as the machine keeps one an extension draws. */
-    addChatView(title: string, provider: string, hidden = false): { id: string } {
-        const view = hidden ? { id: `chat-${this.chats.size + 1}` } : this.addView('chat', title);
-
-        this.chats.set(view.id, { id: view.id, title, text: '', provider, status: 'running' });
-
-        return view;
-    }
-
-    changeFile(path: string): void {
-        const full = this.inProject(path);
-
-        for (const watch of [...this.watches]) {
-            const folder = /[\\/]$/.test(watch.path) ? watch.path : `${watch.path}/`;
-
-            if (full === watch.path || full.startsWith(folder) || full.startsWith(folder.replace(/\/$/, '\\'))) {
-                watch.listener();
-            }
-        }
     }
 
     /*
@@ -584,71 +586,44 @@ export class TestHost {
         }
     }
 
-    addView(kind: string, name: string): { id: string } {
-        let count = this.views.length + 1;
-
-        while (this.views.some((view) => view.id === `view-${count}`)) {
-            count += 1;
-        }
-
-        const id = `view-${count}`;
-
-        this.views.push({ id, kind, name });
-        this.changed();
-
-        return { id };
-    }
-
-    changeNode(id: string, change: Partial<HostNode>): void {
-        const node = this.nodes.get(id);
-
-        if (node !== undefined) {
-            Object.assign(node, change);
-            this.changed();
-            this.deliver('node.changed', { node: this.info(id) });
-        }
-    }
-
-    /*
-     * A line as the client's canvas draws one: between two nodes of one canvas, never from a node to itself or twice, and
-     * both ways between two agents, since a line lets only its head read its tail.
-     */
-    addEdge(from: string, to: string): void {
-        const start = this.nodes.get(from);
-        const end = this.nodes.get(to);
-
-        if (start === undefined || end === undefined || start.viewId !== end.viewId) {
-            return;
-        }
-
-        const draw = (tail: string, head: string): void => {
-            if (tail !== head && !this.edges.some((edge) => edge.from === tail && edge.to === head)) {
-                this.edges.push({ from: tail, to: head });
-            }
-        };
-
-        draw(from, to);
-
-        if (AGENT_KINDS.has(start.kind) && AGENT_KINDS.has(end.kind)) {
-            draw(to, from);
-        }
-    }
-
-    /* Removes these nodes of the canvas in front, as a person deleting them there, which leaves nothing selected. */
-    remove(ids: readonly string[]): void {
+    /* Which of these nodes and texts stand on the canvas in front, once each. */
+    inFront(ids: readonly string[]): string[] {
         const viewId = this.canvasInFront();
-        const gone = ids.filter((id) => this.nodes.get(id)?.viewId === viewId);
 
+        return [...new Set(ids)].filter((id) => (this.nodes.get(id) ?? this.texts.get(id))?.viewId === viewId);
+    }
+
+    /* Removes these nodes and texts of the canvas in front, as a person deleting them there, which leaves nothing selected. */
+    remove(gone: readonly string[]): void {
         for (const id of gone) {
-            this.nodes.delete(id);
-            this.deliver('node.removed', { id });
+            this.texts.delete(id);
         }
 
-        this.edges.splice(0, this.edges.length, ...this.edges.filter((edge) => !gone.includes(edge.from) && !gone.includes(edge.to)));
+        this.takeOut(gone);
         this.select([]);
     }
 
+    /* As it goes, the one under it shows, else the last one, where it was in front. */
+    protected override viewGone(state: ProjectState, id: string, at: number): void {
+        if (state !== this.state || this.activeViewId !== id) {
+            return;
+        }
+
+        const opens = (view: { kind: string }): boolean => view.kind !== 'separator' && view.kind !== 'subheader';
+        const next = this.views.slice(at).find(opens) ?? this.views.filter(opens).at(-1);
+
+        this.activeViewId = null;
+
+        if (next !== undefined) {
+            this.openView(next.id);
+        }
+    }
+
     select(ids: readonly string[]): void {
+        if (ids.length === this.selection.length && ids.every((id, index) => id === this.selection[index])) {
+            return;
+        }
+
         this.selection = [...ids];
         this.changed();
         this.deliver('selection.changed', { nodes: this.selection.map((id) => this.info(id)) });
@@ -662,52 +637,9 @@ export class TestHost {
 
         this.activeViewId = id;
         this.changed();
-        this.deliver('view.changed', { viewId: id });
-    }
-
-    /* What the client host says of a node that is not on the canvas it reads. */
-    unknownNode(id: string, viewId: string): NodeInfo {
-        return {
-            id,
-            kind: 'unknown',
-            title: '',
-            color: null,
-            bounds: { x: 0, y: 0, width: 0, height: 0 },
-            groupId: null,
-            hidden: false,
-            viewId,
-            machine: null,
-            linkedTo: []
-        };
-    }
-
-    /* A readable copy, as the client host hands out: an extension never holds the host's own node. */
-    info(id: string): NodeInfo {
-        const node = this.nodes.get(id);
-
-        if (node === undefined) {
-            return this.unknownNode(id, this.activeViewId ?? '');
-        }
-
-        const agent = agentIn(node.kind, node.agent);
-
-        return {
-            id,
-            kind: node.kind,
-            title: node.title,
-            color: node.color,
-            bounds: { ...node.bounds },
-            groupId: node.groupId,
-            hidden: node.hidden,
-            viewId: node.viewId,
-            machine: null,
-            // Once each, also where a pair of lines runs both ways between two agents.
-            linkedTo: [...new Set(this.edges.flatMap((edge) => (edge.from === id ? [edge.to] : edge.to === id ? [edge.from] : [])))],
-            ...(agent === undefined ? {} : { agent }),
-            ...(node.path === undefined ? {} : { path: node.path }),
-            ...(node.url === undefined ? {} : { url: node.url }),
-            ...(node.extension === undefined ? {} : { extension: { ...node.extension } })
-        };
+        this.deliver('view.opened', { view: { id } });
+        // A canvas that leaves the screen forgets what was selected on it.
+        this.select([]);
     }
 
     /* The agent of a node on this canvas, or of a chat or terminal open as a view of its own. */
@@ -715,7 +647,7 @@ export class TestHost {
         const node = this.nodes.get(id);
 
         if (node !== undefined) {
-            return node.viewId === canvas ? (this.info(id).agent ?? null) : null;
+            return node.viewId === canvas ? (this.nodeAgent(id) ?? null) : null;
         }
 
         const view = this.views.find((each) => each.id === id);
@@ -750,6 +682,13 @@ export class TestHost {
             throw new Error(`No node or view ${id}`);
         }
 
+        const chat = this.chats.get(id);
+
+        // `chats.list` and `chats.inspect` say what the node says.
+        if (chat !== undefined && info.status !== undefined) {
+            this.chats.set(id, { ...chat, status: info.status });
+        }
+
         this.changed();
     }
 
@@ -766,6 +705,43 @@ export class TestHost {
             machine: { id: this.machineId },
             theme: this.theme
         };
+    }
+
+    /* The person going into an editor of a file, whose selection an extension reads from then on when it could read the file. */
+    enterEditor(path: string): { select(selection: PublicTesting.TestSelection): void; close(): void } {
+        const key = this.keyOf(path);
+        const readable = !isClosedToExtensions(key);
+        const entry = { selection: { path: key, line: 1, column: 1, endLine: 1, endColumn: 1, text: '' } };
+        const enter = (): void => {
+            if (readable) {
+                this.openEditors = [...this.openEditors.filter((each) => each !== entry), entry];
+                this.changed();
+            }
+        };
+
+        enter();
+
+        return {
+            select: ({ line, column = 1, endLine = line, endColumn = column, text = '' }) => {
+                const next = { path: key, line, column, endLine, endColumn, text };
+
+                // The same object while the selection is the same, so nothing draws again for it.
+                if (JSON.stringify(next) !== JSON.stringify(entry.selection)) {
+                    entry.selection = next;
+                }
+
+                enter();
+            },
+            close: () => {
+                this.openEditors = this.openEditors.filter((each) => each !== entry);
+                this.changed();
+            }
+        };
+    }
+
+    /* The editor the person was in last, as long as it is open. */
+    selectionInFront(): PublicClient.EditorSelection | null {
+        return this.openEditors.at(-1)?.selection ?? null;
     }
 
     /* What a slot tells at this place. The client host reads a node it was handed again, so a ref becomes the node as it is now. */
@@ -806,6 +782,18 @@ export class TestHost {
             defaults.nodes = this.selection.includes(id) ? selected() : [told.node];
         }
 
+        if (place === 'editorToolbar' || place === 'editorMenu') {
+            const file = told.file as PublicClient.FileInfo | undefined;
+
+            defaults.selection =
+                this.openEditors.findLast(({ selection }) => file !== undefined && file.path !== null && selection.path === file.path)?.selection ?? null;
+
+            if (!this.permissions.has('editor.read')) {
+                delete defaults.selection;
+                delete told.selection;
+            }
+        }
+
         return { ...this.baseContext(), ...defaults, ...told };
     }
 
@@ -827,10 +815,10 @@ export class TestHost {
             const details = answer === true ? {} : answer;
 
             return {
-                title: details.title ?? entry.title,
+                title: details.title === undefined ? entry.title : this.say(details.title),
                 icon: details.icon ?? entry.icon ?? null,
-                disabled: details.disabled ?? false,
-                badge: details.badge ?? null,
+                disabled: typeof details.disabled === 'object' ? this.say(details.disabled) : (details.disabled ?? false),
+                badge: details.badge === undefined ? null : this.say(details.badge),
                 order: details.order ?? 0
             };
         } catch (e) {
@@ -879,12 +867,12 @@ export class TestHost {
                 return { ok: true, value: undefined };
             }
 
-            const message = errorText(e);
+            const error = this.thrown(e);
 
-            this.notifications.push({ text: title, detail: message, tone: 'error' });
-            this.logs.push(`${entry.id.slice(this.id.length + 1)}: ${message}`);
+            this.notifications.push({ text: title, detail: error.message, tone: 'error' });
+            this.logs.push(`${entry.id.slice(this.id.length + 1)}: ${error.message}`);
 
-            return { ok: false, error: { code: 'failed', message } };
+            return { ok: false, error };
         } finally {
             this.runs.splice(this.runs.indexOf(tracked), 1);
             this.changed();
@@ -933,11 +921,11 @@ export class TestHost {
 
             return { ok: true, value: this.rows(items, context, place) };
         } catch (e) {
-            const message = errorText(e);
+            const error = this.thrown(e);
 
-            this.logs.push(`${entry.id.slice(this.id.length + 1)}: ${message}`);
+            this.logs.push(`${entry.id.slice(this.id.length + 1)}: ${error.message}`);
 
-            return { ok: false, error: { code: 'failed', message } };
+            return { ok: false, error };
         }
     }
 
@@ -954,15 +942,15 @@ export class TestHost {
                 return action === undefined ? [] : [{ title: action.title, run: () => this.runEntry(action, action.title, context, place) }];
             }
 
-            const row = item as { title: string; run?: () => void; checked?: boolean; items?: unknown[] };
+            const row = item as { title: PublicClient.Text; run?: () => void; checked?: boolean; items?: unknown[] };
 
             if (row.items !== undefined) {
-                return [{ title: row.title, items: this.rows(row.items, context, place) }];
+                return [{ title: this.say(row.title), items: this.rows(row.items, context, place) }];
             }
 
             return [
                 {
-                    title: row.title,
+                    title: this.say(row.title),
                     ...(row.checked === undefined ? {} : { checked: row.checked }),
                     run: async () => {
                         try {
@@ -970,7 +958,7 @@ export class TestHost {
 
                             return { ok: true, value: undefined };
                         } catch (e) {
-                            return { ok: false, error: { code: 'failed', message: errorText(e) } };
+                            return { ok: false, error: this.thrown(e) };
                         }
                     }
                 }

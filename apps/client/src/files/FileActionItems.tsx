@@ -4,7 +4,8 @@ import { Columns2, CornerUpRight, Folder, Frame, Globe, RefreshCw } from 'lucide
 import { useTranslation } from 'react-i18next';
 import { ignoreRefusal, perform } from '@/action-port/perform';
 import { createNodeAction, createViewAction } from '@/action-port/person-actions';
-import { fileInfoOf } from '@/extensions/file-info';
+import { useFileSelection } from '@/extensions/editor-selection';
+import { useFileInfo } from '@/extensions/file-info';
 import { SlotMenuItems } from '@/extensions/SlotSurfaces';
 import { localFileUrl } from '@/files/file-url';
 import { FileCopyRow } from '@/files/FileCopyRow';
@@ -47,6 +48,8 @@ export function FileActionItems({ path, on, onRefresh, gone = false }: FileActio
     const offerShow = on !== 'node' && onCanvas;
     const offerView = on !== 'view';
     const name = basenameOf(path);
+    const selection = useFileSelection(path);
+    const file = useFileInfo(path);
 
     return (
         <>
@@ -75,7 +78,11 @@ export function FileActionItems({ path, on, onRefresh, gone = false }: FileActio
             </Menu.Item>
             <Menu.Separator />
             <FileCopyRow targets={[{ absolute: path, relative: folder === null ? null : relativeTo(folder, path), gone }]} />
-            <SlotMenuItems kit={Menu} place={on === 'files' ? 'fileMenu' : 'editorMenu'} context={{ file: fileInfoOf(path), files: [fileInfoOf(path)] }} />
+            <SlotMenuItems
+                kit={Menu}
+                place={on === 'files' ? 'fileMenu' : 'editorMenu'}
+                context={{ file, files: [file], ...(on === 'files' ? {} : { selection }) }}
+            />
             {onRefresh !== undefined && (
                 <>
                     <Menu.Separator />

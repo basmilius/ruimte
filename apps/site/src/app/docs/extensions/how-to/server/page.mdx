@@ -27,7 +27,7 @@ Keeping a secret and calling a service from the server part need no permission. 
     "id": "acme.tickets",
     "name": "Tickets",
     "version": "1.0.0",
-    "api": 1,
+    "api": "1.0",
     "publisher": "Acme",
     "description": "Your tracker's open tickets beside the canvas.",
     "color": "#ea580c"
@@ -39,7 +39,7 @@ Keeping a secret and calling a service from the server part need no permission. 
 `server/index.ts` exports what the client may call. Each method is async, and its arguments and answer must survive JSON:
 
 ```ts
-import { defineServer, log, secrets } from '@ruimte/extension/server';
+import { defineServer, ExtensionError, log, secrets, unwrap } from '@ruimte/extension/server';
 
 export interface Ticket {
     key: string;
@@ -48,13 +48,13 @@ export interface Ticket {
 
 const api = defineServer({
     async saveKey(key: string) {
-        await secrets.set('trackerKey', key);
+        unwrap(await secrets.set('trackerKey', key));
     },
     async tickets(): Promise<Ticket[]> {
-        const key = await secrets.get('trackerKey');
+        const key = unwrap(await secrets.get('trackerKey'));
 
         if (key === undefined) {
-            throw new Error('Add your tracker key under Settings, Extensions');
+            throw new ExtensionError('refused', 'Add your tracker key under Settings, Extensions');
         }
 
         const response = await fetch('https://tracker.example.com/api/tickets?state=open', {
@@ -76,9 +76,9 @@ export type Api = typeof api;
 export default api;
 ```
 
-`secrets` keeps strings in a file on the machine that only the person who runs it can read. Only the server part has `secrets`. No method here hands the key back, so no window ever reads it.
+`secrets` keeps strings in a file on the machine that only the person who runs it can read. Only the server part has `secrets`. No method here hands the key back, so no window ever reads it. Each call answers a `Result`, and `unwrap` turns a failed one into a throw, which the client reads with the same code and message.
 
-Ruimte starts the server part on the first call, and again on the next call after a crash. After three crashes in a row, Settings marks it as crashed until the person turns it on again.
+Ruimte starts the server part on the first call, and again on the next call after a crash. After three crashes within ten minutes, Settings marks it as crashed until the person turns it on again.
 
 ## Ask for the key
 
@@ -184,9 +184,9 @@ export default function Tickets() {
 
 <TicketsPanel />
 
-When `tickets` throws, `ok` is false with the code `failed` and the message it threw, such as the missing key. The panel shows that message.
+When `tickets` throws, `ok` is false and `error` holds the message. An `ExtensionError` also brings its code, so the panel can tell a missing key, `refused`, from a tracker that is down, `failed`.
 
-`.use()` keeps its answer, a failure too, so the panel asks only once. That is why `save` calls `server.tickets.reload()`: it drops the kept answer, and the panel asks the server part again with the new key. A connection to the machine that comes back drops every kept answer the same way. A call goes to the machine the window works on, so on another computer the panel still reads the key from that machine.
+`.use()` keeps its answer, a failure too, so the panel asks only once. That is why `save` calls `server.tickets.reload()`, which asks the server part again with the new key. The panel shows the last answer until the new one is there. When the connection to the machine comes back, every kept answer is asked for again the same way. A call goes to the machine the window works on, so on another computer the panel still reads the key from that machine.
 
 ## Watch it work
 
@@ -194,4 +194,4 @@ With `bun run dev` running, every save builds both parts, restarts the server pa
 
 ## More on the machine
 
-The server part can also tell every window something with `emit`, follow the machine's events with `onEvent`, run on a clock with `schedule`, and keep data with `storage`. [The server part](/docs/extensions/server) covers each.
+The server part can also tell every window something with `emit`, follow the machine's events with `onEvent`, run on a clock with `schedule`, and keep data with `storage.machine`. [The server part](/docs/extensions/server) covers each.

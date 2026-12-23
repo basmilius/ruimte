@@ -11,6 +11,8 @@ import type { Transport } from '@/transport-api/transport';
 export interface StageSources {
     link: Transport;
     within: string;
+    /* Throws a `RenderError` for a file of the project whoever asked for the export may not read, asked before each read. */
+    judge: (path: string) => Promise<void>;
 }
 
 export const StageSourcesContext = createContext<StageSources | null>(null);
@@ -48,15 +50,17 @@ export function failureOf(e: unknown): Failure {
  * before anything is asked: this is the one way the stage reaches a machine's files (the root `CLAUDE.md`).
  */
 export async function readStageFile(sources: StageSources, path: string): Promise<{ bytes: Uint8Array; mime: string }> {
-    return readFileWithin(sources.link, { path: projectPathOf(sources, path), within: sources.within }, { maxBytes: BYTES_READ_MAX_BYTES });
+    return readFileWithin(sources.link, { path: await judgedPathOf(sources, path), within: sources.within }, { maxBytes: BYTES_READ_MAX_BYTES });
 }
 
-function projectPathOf(sources: StageSources, path: string): string {
+async function judgedPathOf(sources: StageSources, path: string): Promise<string> {
     const full = sources.within === '' ? null : extensionProjectPath(sources.within, path);
 
     if (full === null) {
         throw new RenderError('outside-project', `${path} is outside the project folder`);
     }
+
+    await sources.judge(full);
 
     return full;
 }
@@ -73,7 +77,7 @@ export const FRAME_HEAD_LINES = 400;
  * past the read limit answers `limit`, which the frame then says.
  */
 export async function readStageFileHead(sources: StageSources, path: string): Promise<{ bytes: Uint8Array; mime: string }> {
-    const full = projectPathOf(sources, path);
+    const full = await judgedPathOf(sources, path);
     const head = await readFilePiece(sources.link, { path: full, within: sources.within, offset: 0, length: FRAME_HEAD_BYTES });
 
     if (head.bytes.byteLength < head.size && drawsImageMime(head.mime)) {

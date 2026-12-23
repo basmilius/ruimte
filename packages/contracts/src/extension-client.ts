@@ -1,5 +1,6 @@
-import { EXTENSION_ACTIONS } from './extension-permissions.ts';
-import { EXTENSION_SLOT_NAMES } from './extension-vocabularies.generated.ts';
+import { base64Of, bytesOfBase64 } from './base64.ts';
+import { EXTENSION_PROJECT_CALLS, EXTENSION_PROJECT_EVENTS, EXTENSION_SERVER_PROJECT_CALLS } from './extension-project-calls.ts';
+import { EXTENSION_SLOT_NAMES, EXTENSION_UI_NAMES } from './extension-vocabularies.generated.ts';
 
 /*
  * What the client host of an extension decides without drawing anything: the places of its slots and the permission
@@ -7,28 +8,188 @@ import { EXTENSION_SLOT_NAMES } from './extension-vocabularies.generated.ts';
  * with no import that needs zod.
  */
 
+// The most JSON `canvas.update` of `server/` puts in one node's `data`, which lands in the project file a team commits.
+export const EXTENSION_NODE_DATA_MAX_BYTES = 256 * 1024;
+
+/* Why `data` is more than one node of an extension holds, or null. */
+export function nodeDataProblem(data: unknown): string | null {
+    const json = JSON.stringify(data) ?? '';
+
+    return new TextEncoder().encode(json).byteLength > EXTENSION_NODE_DATA_MAX_BYTES
+        ? `The data of one node is at most ${EXTENSION_NODE_DATA_MAX_BYTES} bytes as JSON`
+        : null;
+}
+
+// The most text one note or canvas text takes from an extension, for the same reason.
+export const EXTENSION_CANVAS_TEXT_MAX_BYTES = 256 * 1024;
+
+/* Why `text` is more than a note or a canvas text takes, or null. */
+export function canvasTextProblem(text: string): string | null {
+    return new TextEncoder().encode(text).byteLength > EXTENSION_CANVAS_TEXT_MAX_BYTES
+        ? `The text on a canvas is at most ${EXTENSION_CANVAS_TEXT_MAX_BYTES} bytes`
+        : null;
+}
+
+/*
+ * Why a chat would not read `text` as a message, or null. A first word of `/` and a name runs a command of the CLI, such as
+ * `/clear`, which is the person's. One with another slash in it is a path.
+ */
+export function chatCommandProblem(text: string): string | null {
+    const command = /^\s*(\/[^\s/]+)(?:\s|$)/.exec(text)?.[1];
+
+    return command === undefined ? null : `${command} is a command of the chat, which only the person runs. Use chats.compact, or start with plain text`;
+}
+
+// What one folder lists, for the files panel (`fs.list`) and `files.list` alike. A longer one nobody scrolls; the rest is a "more" row in the tree.
+export const FS_LIST_MAX_ENTRIES = 2000;
+// Paths `files.find` answers when an extension names no limit, and the most it ever answers.
+export const EXTENSION_FIND_DEFAULT_LIMIT = 1000;
+export const EXTENSION_FIND_MAX_LIMIT = 5000;
+// Matches `files.search` answers, by default and at most: as many as a person's own search shows (`FS_GREP_MAX_RESULTS`).
+export const EXTENSION_SEARCH_MAX_LIMIT = 200;
+
+// As much as a pasted script, and far below what a frame of the wire holds.
+export const EXTENSION_TERMINAL_TEXT_MAX = 65_536;
+
 /* Every place an extension may put an action, a menu or a widget: the `SlotName` of `@ruimte/extension/client`, read from its `.d.ts`. */
 export { EXTENSION_SLOT_NAMES };
 export type ExtensionSlotName = (typeof EXTENSION_SLOT_NAMES)[number];
+
+/* What `@ruimte/extension/ui` hands an extension, read from its `.d.ts`: the components API 1 promises and no others. */
+export { EXTENSION_UI_NAMES };
 
 export function isExtensionSlotName(name: string): name is ExtensionSlotName {
     return (EXTENSION_SLOT_NAMES as readonly string[]).includes(name);
 }
 
-// The area of the client API that calls the actions of the machine of each prefix: `launches.start` is `launch.start`.
-const MACHINE_AREAS: Readonly<Record<string, string>> = {
-    launch: 'launches',
-    routine: 'routines',
-    artifact: 'artifacts',
-    browser: 'browser',
-    device: 'devices'
-};
+/*
+ * Why a list of file extensions is none the API takes, or null. Every `extensions` of the API names them one way, what
+ * follows the dot without it, such as `ts`, or `d.ts` where a name may end in more than one.
+ */
+export function fileExtensionsProblem(call: string, extensions: unknown): string | null {
+    const named = (each: unknown): boolean => typeof each === 'string' && each !== '' && !each.startsWith('.') && !/[\\/]/.test(each);
 
-/* The client API's call of a machine action, by its path. */
-export function extensionActionCall(action: string): string {
-    const dot = action.indexOf('.');
+    return Array.isArray(extensions) && extensions.every(named) ? null : `${call} takes extensions without the dot, such as ts or md`;
+}
 
-    return `${MACHINE_AREAS[action.slice(0, dot)] ?? action.slice(0, dot)}${action.slice(dot)}`;
+/* Before the id of an extension where the machine writes down who acted, such as the maker of a routine. */
+export const EXTENSION_ACTOR_PREFIX = 'extension:';
+
+// The prefixes of the actions whose launch, routine or artifact a machine of 0.32.0-beta.13 takes as a bare id, in the field of that name.
+const ID_ON_THE_WIRE: readonly string[] = ['launch', 'routine', 'artifact'];
+
+/* The fields of an action's input that such a machine takes as a bare id: the one named after the action, and the version `artifact.read` reads. */
+function idFieldsOf(action: string): string[] {
+    const field = action.slice(0, action.indexOf('.'));
+
+    if (!ID_ON_THE_WIRE.includes(field)) {
+        return [];
+    }
+
+    return action === 'artifact.read' ? [field, 'version'] : [field];
+}
+
+/*
+ * An action's input as a client sends it: a ref where a machine of 0.32.0-beta.13 took a bare id goes as that id, which
+ * every later machine takes too, so a client never has to tell the two apart.
+ */
+export function extensionActionInputToWire(action: string, input: unknown): unknown {
+    if (typeof input !== 'object' || input === null) {
+        return input;
+    }
+
+    const wire: Record<string, unknown> = { ...input };
+
+    for (const field of idFieldsOf(action)) {
+        const ref = wire[field];
+
+        if (typeof ref === 'object' && ref !== null && 'id' in ref && typeof ref.id === 'string') {
+            wire[field] = ref.id;
+        }
+    }
+
+    return wire;
+}
+
+/* The field of an action's output that holds a picture or a video, which crosses JSON as base64. */
+const BYTES_FIELDS: Readonly<Record<string, string>> = { 'browser.screenshot': 'png', 'device.screenshot': 'png', 'device.record': 'mp4' };
+
+export function extensionActionBytesField(action: string): string | null {
+    return Object.hasOwn(BYTES_FIELDS, action) ? (BYTES_FIELDS[action] ?? null) : null;
+}
+
+/* Why an action's output lacks what this API promises: a machine of 0.32.0-beta.13 answers a screenshot with a path on it, not the picture. */
+export function extensionActionOutputGap(action: string, output: unknown): string | null {
+    const field = extensionActionBytesField(action);
+
+    if (field === null || typeof output !== 'object' || output === null || field in output) {
+        return null;
+    }
+
+    return `This machine answers ${action} without the picture; update Ruimte on it`;
+}
+
+/* The output of `launch.list` with `change` applied to each launch. */
+function withEachLaunch(output: object, change: (launch: Record<string, unknown>) => object): object {
+    if (!('launches' in output) || !Array.isArray(output.launches)) {
+        return output;
+    }
+
+    return {
+        ...output,
+        launches: output.launches.map((launch: unknown) => (typeof launch === 'object' && launch !== null ? change(launch as Record<string, unknown>) : launch))
+    };
+}
+
+/* A launch with `member` applied to each of its members. */
+function withMembers(launch: Record<string, unknown>, member: (each: unknown) => unknown): Record<string, unknown> {
+    return Array.isArray(launch.members) ? { ...launch, members: launch.members.map(member) } : launch;
+}
+
+/*
+ * An action's output as an extension reads it: a picture that crossed JSON as base64 becomes its bytes again, the `path`
+ * a machine keeps beside it for a client of 0.32.0-beta.13 goes, the members of a launch, ids on the wire, become refs,
+ * and a launch of such a machine names no source.
+ */
+export function extensionActionOutputOf(action: string, output: unknown): unknown {
+    if (typeof output !== 'object' || output === null) {
+        return output;
+    }
+
+    if (action === 'launch.list') {
+        return withEachLaunch(output, (launch) => ({ source: null, ...withMembers(launch, (each) => (typeof each === 'string' ? { id: each } : each)) }));
+    }
+
+    const field = extensionActionBytesField(action);
+
+    if (field === null) {
+        return output;
+    }
+
+    const { path: _path, ...rest } = output as Record<string, unknown>;
+    const base64 = rest[field];
+
+    return typeof base64 === 'string' ? { ...rest, [field]: bytesOfBase64(base64) } : rest;
+}
+
+/* The other way, for a test host whose author answers as an extension reads it, so it crosses JSON as a machine sends it. */
+export function extensionActionOutputToWire(action: string, output: unknown): unknown {
+    if (typeof output !== 'object' || output === null) {
+        return output;
+    }
+
+    if (action === 'launch.list') {
+        return withEachLaunch(output, (launch) => withMembers(launch, (each) => (typeof each === 'object' && each !== null && 'id' in each ? each.id : each)));
+    }
+
+    const field = extensionActionBytesField(action);
+    const bytes = field === null ? undefined : (output as Record<string, unknown>)[field];
+
+    if (field === null || !(bytes instanceof Uint8Array)) {
+        return output;
+    }
+
+    return { ...output, [field]: base64Of(bytes) };
 }
 
 /*
@@ -36,52 +197,67 @@ export function extensionActionCall(action: string): string {
  * Result, so one without its permission fails the surface that draws it. A call that is not here needs none.
  */
 export const EXTENSION_CLIENT_PERMISSIONS: Readonly<Record<string, string>> = {
-    'files.readText': 'files.read',
-    'files.write': 'files.write',
-    'files.list': 'files.read',
-    'files.watch': 'files.read',
-    'files.readBytes': 'files.read',
-    'files.writeBytes': 'files.write',
-    'git.status': 'git.read',
-    'git.diff': 'git.read',
-    'git.log': 'git.read',
-    'terminals.read': 'terminals.read',
-    'terminals.open': 'canvas.write',
-    'database.connections': 'database.read',
-    'database.query': 'database.read',
-    'chats.list': 'chats.read',
-    'chats.read': 'chats.read',
-    'chats.send': 'chats.send',
-    'views.createCanvas': 'views.write',
-    'views.rename': 'views.write',
-    'context.read': 'context.read',
-    'agents.run': 'agents.run',
+    ...Object.fromEntries(Object.entries(EXTENSION_PROJECT_CALLS).flatMap(([call, permission]) => (permission === null ? [] : [[call, permission]]))),
+    // What only `client/` adds to an area of the project API.
     'agents.stream': 'agents.run',
-    'agents.start': 'agents.start',
-    'canvas.createNote': 'canvas.write',
-    'canvas.createFile': 'canvas.write',
-    'canvas.createBrowser': 'canvas.write',
-    'canvas.createNode': 'canvas.write',
-    'canvas.update': 'canvas.write',
-    'canvas.writeNote': 'canvas.write',
-    'canvas.arrange': 'canvas.write',
     'canvas.remove': 'canvas.write',
-    'canvas.group': 'canvas.write',
-    'canvas.link': 'canvas.write',
-    'canvas.unlink': 'canvas.write',
+    'views.remove': 'views.write',
     useAgents: 'agents.status',
     useAgent: 'agents.status',
     useSubagents: 'agents.status',
+    // The summary `chats.list` answers, of one chat.
+    useChat: 'chats.read',
     useUsageLimits: 'usage.read',
+    // What a slot around an editor tells of the selection takes it too.
+    useEditorSelection: 'editor.read',
     // It opens the chat when it is not running, so it starts an agent as `agents.start` does.
     Chat: 'agents.start',
-    FileDocument: 'files.read',
-    ...Object.fromEntries(Object.entries(EXTENSION_ACTIONS).map(([action, permission]) => [extensionActionCall(action), permission]))
+    FileDocument: 'files.read'
 };
 
 /*
+ * The client events that take a permission, as a `ServerEvents` of `server/` takes the read permission of its area. Every
+ * other event tells what is on screen, and a node in one carries its agent only with `agents.status`, as `useNodes` does.
+ */
+export const EXTENSION_CLIENT_EVENT_PERMISSIONS: Readonly<Record<string, string>> = Object.fromEntries(
+    Object.entries(EXTENSION_PROJECT_EVENTS).flatMap(([event, { client }]) => (client === null ? [] : [[event, client]]))
+);
+
+/* What a list of refs lost, gained and changed. */
+export interface RefDifferences<Item> {
+    added: Item[];
+    changed: Item[];
+    removed: Item[];
+}
+
+/*
+ * What `node.*` and `view.*` tell of on either side, from what an extension reads of each thing before and after, over every canvas
+ * at once, so a node that moves between two is one that changed. What its agent does is told by `agent.status` alone.
+ */
+export function refDifferences<Item extends { id: string; agent?: unknown }>(before: readonly Item[], after: readonly Item[]): RefDifferences<Item> {
+    const old = new Map(before.map((item) => [item.id, item]));
+    const kept = new Set(after.map(({ id }) => id));
+    const textOf = (item: Item): string => JSON.stringify({ ...item, agent: undefined });
+
+    return {
+        added: after.filter(({ id }) => !old.has(id)),
+        changed: after.filter((item) => {
+            const known = old.get(item.id);
+
+            return known !== undefined && known !== item && textOf(known) !== textOf(item);
+        }),
+        removed: before.filter(({ id }) => !kept.has(id))
+    };
+}
+
+/* The permission a client event takes, or null for one that tells only what is on screen. */
+export function extensionClientEventPermission(event: string): string | null {
+    return Object.hasOwn(EXTENSION_CLIENT_EVENT_PERMISSIONS, event) ? (EXTENSION_CLIENT_EVENT_PERMISSIONS[event] ?? null) : null;
+}
+
+/*
  * The calls of `@ruimte/extension/client` and `/server` that need no permission, named so that a call in neither list is a
- * failing test (`extension-client.test.ts`) rather than an unguarded one. `machine.run` checks the permission of the action it runs.
+ * failing test (`extension-client.test.ts`) rather than an unguarded one.
  */
 export const EXTENSION_CALLS_WITHOUT_PERMISSION: readonly string[] = [
     'host.busy',
@@ -100,26 +276,76 @@ export const EXTENSION_CALLS_WITHOUT_PERMISSION: readonly string[] = [
     'host.pick',
     'host.openUrl',
     'host.copy',
+    // They show the person something of the project and tell the extension nothing of what is in it.
     'files.open',
+    'artifacts.open',
     'views.open',
     'views.focus',
     'canvas.select',
     'canvas.reveal',
+    ...Object.entries(EXTENSION_PROJECT_CALLS).flatMap(([call, permission]) => (permission === null ? [call] : [])),
+    // It only names the project the calls after it go to, each held to its own permission.
+    'inProject',
+    // What `useProject` tells, and what the machine tells `server/` of whoever called it.
+    'currentProject',
+    'callerProject',
     // It only hears of chats the extension started hidden, which took `agents.start`.
     'agents.onShow',
-    'storage.get',
-    'storage.set',
-    'storage.delete',
-    'storage.watch',
+    ...['computer', 'machine', 'project'].flatMap((scope) => ['get', 'set', 'delete', 'keys', 'watch'].map((call) => `storage.${scope}.${call}`)),
     'secrets.get',
     'secrets.set',
-    'machine.run',
+    'secrets.delete',
+    'settings.get',
+    'settings.watch',
+    'projectSettings.get',
+    'projectSettings.watch',
     'log.info',
     'log.error'
 ];
 
+/*
+ * The permission of each call only `@ruimte/extension/server` has, by its path. A call both sides have, such as
+ * `files.readText`, takes the permission the client's table names.
+ */
+export const EXTENSION_SERVER_PERMISSIONS: Readonly<Record<string, string>> = {
+    ...EXTENSION_SERVER_PROJECT_CALLS,
+    'projects.list': 'projects.read',
+    'machine.linuxRuntime': 'machineSources.provide',
+    'languageServers.add': 'languageServers.provide'
+};
+
 export function extensionCallPermission(call: string): string | null {
-    return Object.hasOwn(EXTENSION_CLIENT_PERMISSIONS, call) ? (EXTENSION_CLIENT_PERMISSIONS[call] ?? null) : null;
+    for (const table of [EXTENSION_CLIENT_PERMISSIONS, EXTENSION_SERVER_PERMISSIONS]) {
+        if (Object.hasOwn(table, call)) {
+            return table[call] ?? null;
+        }
+    }
+
+    return null;
+}
+
+/* The `ExtensionError` of `@ruimte/extension/client` and `/server`, one class on both sides so each host knows what was thrown. */
+export class ExtensionError<Code extends string = string> extends Error {
+    override readonly name = 'ExtensionError';
+    readonly code: Code;
+    readonly text: ExtensionText;
+
+    constructor(code: Code, text: ExtensionText) {
+        super(typeof text === 'string' ? text : text.t);
+        this.code = code;
+        this.text = text;
+    }
+}
+
+/* The `unwrap` of `@ruimte/extension/client` and `/server`: the value of a Result, or its error thrown with the code on it. */
+export function unwrapExtensionResult<Value, Code extends string>(
+    result: { ok: true; value: Value } | { ok: false; error: { code: Code; message: string } }
+): Value {
+    if (result.ok) {
+        return result.value;
+    }
+
+    throw new ExtensionError(result.error.code, result.error.message);
 }
 
 /* A `Uint8Array` of another realm, such as a frame's, counts too, where `instanceof` would say no. */
@@ -141,9 +367,13 @@ export function writeBytesProblem(bytes: unknown, options: unknown): string | nu
         return 'files.writeBytes: options must be an object';
     }
 
-    const { replace } = options as { replace?: unknown };
+    const { replace, version } = options as { replace?: unknown; version?: unknown };
 
-    return replace === undefined || typeof replace === 'boolean' ? null : 'files.writeBytes: replace must be a boolean';
+    if (replace !== undefined && typeof replace !== 'boolean') {
+        return 'files.writeBytes: replace must be a boolean';
+    }
+
+    return version === undefined || (typeof version === 'string' && version !== '') ? null : 'files.writeBytes: version is one a read answered';
 }
 
 /* What an extension reads when its manifest does not ask for a permission, on the client and on the machine alike. */
@@ -190,27 +420,44 @@ function splitPath(path: string, separator: string): SplitPath {
     };
 }
 
+/* Without its `..`, so `docs/../assets/logo.png`, as a document in a subfolder names a picture, is the path it means. */
+function withoutParents({ root, parts }: SplitPath): SplitPath {
+    const kept: string[] = [];
+
+    for (const part of parts) {
+        if (part === '..') {
+            kept.pop();
+        } else {
+            kept.push(part);
+        }
+    }
+
+    return { root, parts: kept };
+}
+
 function joinedPath({ root, parts }: SplitPath, separator: string): string {
     return `${root}${parts.join(separator)}`;
 }
 
 /*
  * A path an extension names, inside the project folder: relative to it, or absolute, also with a drive letter or as a
- * UNC path. Written with the separator of the folder. Null for one that leaves it, through either slash, since a
- * Windows machine reads `sub\..\..\x` as two steps up, and compared without case there, as Windows names files.
+ * UNC path. Written with the separator of the folder and without `..`. Null for one that leaves it, through either slash,
+ * since a Windows machine reads `sub\..\..\x` as two steps up, and compared without case there, as Windows names files.
  */
 export function extensionProjectPath(folder: string, path: string): string | null {
     const windows = WINDOWS_ABSOLUTE.test(folder);
     const separator = windows ? '\\' : '/';
     const absolute = path.startsWith('/') || path.startsWith('\\') || WINDOWS_ABSOLUTE.test(path);
     const inFolder = splitPath(folder, separator);
-    const named = absolute ? splitPath(path, separator) : { root: inFolder.root, parts: [...inFolder.parts, ...splitPath(path, separator).parts] };
+    const named = withoutParents(
+        absolute ? splitPath(path, separator) : { root: inFolder.root, parts: [...inFolder.parts, ...splitPath(path, separator).parts] }
+    );
     const root = joinedPath(inFolder, separator);
     const joined = joinedPath(named, separator);
     const same = (text: string): string => (windows ? text.toLowerCase() : text);
     const within = same(root.endsWith(separator) ? root : `${root}${separator}`);
 
-    if (named.parts.includes('..') || (same(joined) !== same(root) && !same(joined).startsWith(within))) {
+    if (same(joined) !== same(root) && !same(joined).startsWith(within)) {
         return null;
     }
 
@@ -219,6 +466,9 @@ export function extensionProjectPath(folder: string, path: string): string | nul
 
 /* The most `host.saveFile` and `files.writeBytes` write and `host.pickFile` and `files.readBytes` read, the bound of one read or write of a machine's file. */
 export const EXTENSION_FILE_MAX_BYTES = 32 * 1024 * 1024;
+
+/* The most text `files.readText` and `files.write` carry, in UTF-8: what the machine reads of one file as text. */
+export const EXTENSION_TEXT_MAX_BYTES = 2 * 1024 * 1024;
 
 /*
  * The longest name `host.saveFile` suggests, in UTF-8 bytes, within the 255 a file system takes per name: APFS and ext4
@@ -229,6 +479,22 @@ export const SAVE_FILE_NAME_MAX_BYTES = 200;
 /* Why a file is past `EXTENSION_FILE_MAX_BYTES`, as `host.saveFile` and `host.pickFile` answer it with `limit`. */
 export function fileTooLargeMessage(name: string): string {
     return `${name} is larger than ${EXTENSION_FILE_MAX_BYTES / 1024 / 1024} MiB`;
+}
+
+/*
+ * Runs one listener of an extension by itself: what it throws, or the promise it refuses, goes to `failed`, so the listeners after
+ * it still hear and the process of `server/` lives on.
+ */
+export function runListener(listener: () => unknown, failed: (e: unknown) => void): void {
+    try {
+        const answer = listener();
+
+        if (answer instanceof Promise) {
+            answer.catch(failed);
+        }
+    } catch (e) {
+        failed(e);
+    }
 }
 
 /* An argument of the wrong shape, the one thing a call of the client API throws for, in the client host and the test host alike. */
@@ -279,6 +545,19 @@ export function saveFileProblem(file: unknown, isOwnToast: (toast: unknown) => b
     return null;
 }
 
+/* Why the place `files.open` goes to is of the wrong shape, or null when it is right: a line, and a column when it names one, from 1. */
+export function openAtProblem(at: unknown): string | null {
+    if (at === undefined) {
+        return null;
+    }
+
+    const { line, column = 1 } = (typeof at === 'object' && at !== null ? at : {}) as { line?: unknown; column?: unknown };
+
+    return [line, column].every((value) => Number.isInteger(value) && (value as number) >= 1)
+        ? null
+        : 'files.open: at takes a line and a column as whole numbers from 1, such as { line: 12 }';
+}
+
 /* Why what `host.pickFile` is handed is of the wrong shape, or null when it is right: at most 16 extensions, each without a dot. */
 export function pickFileProblem(options: unknown): string | null {
     if (options === undefined) {
@@ -287,17 +566,22 @@ export function pickFileProblem(options: unknown): string | null {
 
     const extensions = typeof options === 'object' && options !== null ? (options as { extensions?: unknown }).extensions : null;
 
-    if (
-        extensions !== undefined &&
-        (!Array.isArray(extensions) ||
-            extensions.length > PICK_EXTENSIONS_MAX ||
-            !extensions.every((extension) => typeof extension === 'string' && PICK_EXTENSION.test(extension)))
-    ) {
-        return `pickFile: extensions are at most ${PICK_EXTENSIONS_MAX} of a few letters or digits without a dot, such as md`;
+    if (extensions === undefined) {
+        return null;
     }
 
-    return null;
+    const problem = fileExtensionsProblem('host.pickFile', extensions);
+
+    if (problem !== null) {
+        return problem;
+    }
+
+    // What the dialog of the desktop app takes as a filter.
+    return (extensions as string[]).length <= PICK_EXTENSIONS_MAX && (extensions as string[]).every((extension) => PICK_EXTENSION.test(extension))
+        ? null
+        : `host.pickFile takes at most ${PICK_EXTENSIONS_MAX} extensions of a few letters or digits, such as md`;
 }
+
 /* The formats `host.copy` puts on the clipboard in one entry. */
 export const EXTENSION_COPY_FORMATS = ['text', 'html', 'png'] as const;
 export type ExtensionCopyFormat = (typeof EXTENSION_COPY_FORMATS)[number];
@@ -488,10 +772,14 @@ export function renderProblem(target: unknown, options: unknown): string | null 
         return `render: options name a format, one of ${RENDER_FORMATS.join(', ')}`;
     }
 
-    const { format, page, width, scale } = options as Record<string, unknown>;
+    const { format, page, width, scale, signal } = options as Record<string, unknown>;
 
     if (typeof format !== 'string' || format === '') {
         return `render: format is one of ${RENDER_FORMATS.join(', ')}`;
+    }
+
+    if (signal !== undefined && !(signal instanceof AbortSignal)) {
+        return 'render: signal is an AbortSignal';
     }
 
     const known = isRenderFormat(format);
@@ -710,20 +998,58 @@ export function wordsOver(english: ExtensionWords, own: ExtensionWords): Extensi
     return merged;
 }
 
+/* The words of a `locales/<language>.json`. Throws for text that is no JSON object. */
+export function parseExtensionWords(text: string): ExtensionWords {
+    const words: unknown = JSON.parse(text);
+
+    if (typeof words !== 'object' || words === null || Array.isArray(words)) {
+        throw new TypeError('it holds an object of words by key');
+    }
+
+    return words as ExtensionWords;
+}
+
+/* A key is a path of objects, and a part of it may have dots of its own, such as the name of a permission. */
 function wordAt(words: ExtensionWords, key: string): string | undefined {
-    const flat = words[key];
+    const whole = Object.hasOwn(words, key) ? words[key] : undefined;
 
-    if (typeof flat === 'string') {
-        return flat;
+    if (typeof whole === 'string') {
+        return whole;
     }
 
-    let found: string | ExtensionWords | undefined = words;
+    for (let dot = key.indexOf('.'); dot !== -1; dot = key.indexOf('.', dot + 1)) {
+        const under = words[key.slice(0, dot)];
+        const found = typeof under === 'object' ? wordAt(under, key.slice(dot + 1)) : undefined;
 
-    for (const part of key.split('.')) {
-        found = typeof found === 'object' ? found[part] : undefined;
+        if (found !== undefined) {
+            return found;
+        }
     }
 
-    return typeof found === 'string' ? found : undefined;
+    return undefined;
+}
+
+/* What a person reads of a manifest before anything of the extension runs. */
+interface ManifestText {
+    description?: string | undefined;
+    permissions?: Readonly<Record<string, string>> | undefined;
+}
+
+/* A manifest as a person reads it: the words of `locales/` under `manifest`, and what the manifest says itself without them. */
+export function manifestInWords<Manifest extends ManifestText>(manifest: Manifest, words: ExtensionWords): Manifest {
+    const { description, permissions } = manifest;
+
+    return {
+        ...manifest,
+        ...(description === undefined ? {} : { description: wordAt(words, 'manifest.description') ?? description }),
+        ...(permissions === undefined
+            ? {}
+            : {
+                  permissions: Object.fromEntries(
+                      Object.entries(permissions).map(([permission, reason]) => [permission, wordAt(words, `manifest.permissions.${permission}`) ?? reason])
+                  )
+              })
+    };
 }
 
 /*
@@ -736,4 +1062,94 @@ export function extensionWord(words: ExtensionWords, language: string, key: stri
     const text = [...plural, key].map((each) => wordAt(words, each)).find((each) => each !== undefined) ?? key;
 
     return Object.entries(values).reduce((written, [name, value]) => written.replaceAll(`{{${name}}}`, String(value)), text);
+}
+
+/* Words of an extension: written out, or a key of its `locales/` with what fills it. */
+export type ExtensionText = string | { readonly t: string; readonly values?: Readonly<Record<string, string | number>> };
+
+/* Whether a value is a {@link ExtensionText}, for an argument that crossed untyped. */
+export function isExtensionText(value: unknown): value is ExtensionText {
+    return typeof value === 'string' || (typeof value === 'object' && value !== null && typeof (value as { t?: unknown }).t === 'string');
+}
+
+/* A text in one language. A key no `locales/` has is told to `onMissing`, and reads as itself. */
+export function extensionText(words: ExtensionWords, language: string, text: ExtensionText, onMissing?: (key: string) => void): string {
+    if (typeof text === 'string') {
+        return text;
+    }
+
+    const said = extensionWord(words, language, text.t, text.values);
+
+    // A word that is its own key is rare, and then the note costs an author one look.
+    if (said === text.t) {
+        onMissing?.(text.t);
+    }
+
+    return said;
+}
+
+/* A text a machine sent with its translations beside it, in this language, or as it is for a language it lacks. */
+export function textInLanguage(text: string, translations: Readonly<Record<string, string>> | undefined, language: string): string {
+    return translations !== undefined && Object.hasOwn(translations, language) ? (translations[language] ?? text) : text;
+}
+
+/* A field of the settings of an extension, as it wrote it and as a person reads it. */
+interface FieldText<Text> {
+    label: Text;
+    description?: Text;
+    options?: readonly { value: string; label: Text }[];
+}
+
+/* A time of day as a field of a setting keeps one, in 24 hours whatever the clock of the person shows. */
+const TIME_OF_DAY = /^([01]\d|2[0-3]):[0-5]\d$/;
+
+export function isTimeOfDay(value: unknown): value is string {
+    return typeof value === 'string' && TIME_OF_DAY.test(value);
+}
+
+/* Why the fields an extension gives a settings page do not hold together, or null: Ruimte would draw one it cannot keep a value of. */
+export function settingFieldsProblem(fields: readonly { key: string; type: string; default: unknown; min?: number; max?: number }[]): string | null {
+    for (const field of fields) {
+        const { min = Number.NEGATIVE_INFINITY, max = Number.POSITIVE_INFINITY } = field;
+        const holds: Readonly<Record<string, boolean>> = {
+            boolean: typeof field.default === 'boolean',
+            text: typeof field.default === 'string',
+            select: typeof field.default === 'string',
+            number: typeof field.default === 'number' && field.default >= min && field.default <= max,
+            time: isTimeOfDay(field.default)
+        };
+
+        if (!Object.hasOwn(holds, field.type)) {
+            return `the field ${field.key} is of no type a page draws; it is boolean, text, select, number or time`;
+        }
+
+        if (holds[field.type] !== true) {
+            return `the default of the field ${field.key} is no ${field.type}${field.type === 'time' ? ' such as 17:30' : ' it takes'}`;
+        }
+    }
+
+    return null;
+}
+
+interface GroupText<Text, Field> {
+    title?: Text;
+    description?: Text;
+    fields: readonly Field[];
+}
+
+/* The groups of a settings page with every text as `say` gives it. */
+export function settingGroupsSaid<Field extends FieldText<ExtensionText>>(
+    groups: readonly GroupText<ExtensionText, Field>[],
+    say: (text: ExtensionText) => string
+): GroupText<string, Omit<Field, keyof FieldText<string>> & FieldText<string>>[] {
+    return groups.map(({ title, description, fields }) => ({
+        ...(title === undefined ? {} : { title: say(title) }),
+        ...(description === undefined ? {} : { description: say(description) }),
+        fields: fields.map((field) => ({
+            ...field,
+            label: say(field.label),
+            ...(field.description === undefined ? {} : { description: say(field.description) }),
+            ...(field.options === undefined ? {} : { options: field.options.map((option) => ({ ...option, label: say(option.label) })) })
+        })) as (Omit<Field, keyof FieldText<string>> & FieldText<string>)[]
+    }));
 }

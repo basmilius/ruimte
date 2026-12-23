@@ -98,12 +98,14 @@ export default function Counter() {
     const [data, setData] = useNodeData<{ count: number }>();
 
     return (
-        <button onClick={() => setData({ count: data.count + 1 })}>
+        <button onClick={() => setData((last) => ({ count: last.count + 1 }))}>
             {data.count}
         </button>
     );
 }
 ```
+
+The setter takes the next data, or a function that makes it from the data as it is then. Your server part, an agent or another window can change the data too. Next data you made from an older version then writes nothing, and the setter answers `false`. Two components of one node that write in the same moment meet this too, and the last one answers `false`. A function always starts from the newest, so hand one over wherever more than one place writes.
 
 A person adds it from the Extensions submenu of the canvas menu, or from the command palette. `addFrom` places that "Add" elsewhere.
 
@@ -138,11 +140,11 @@ const rename = defineOverlay<{ name: string }, string>({
 const name = await rename.open({ name: 'Draft' });
 ```
 
-For a plain question, `host.confirm`, `host.prompt` and `host.pick` ask through Ruimte's own dialogs. To save a file or read one the person picks, `host.saveFile` and `host.pickFile` open the system's dialogs ([Files on this computer](/docs/extensions/machine#files-on-this-computer)).
+For a plain question, `host.confirm`, `host.prompt` and `host.pick` ask through Ruimte's own dialogs. To save a file or read one the person picks, `host.saveFile` and `host.pickFile` open the system's dialogs ([Files on this computer](/docs/extensions/host#files-on-this-computer)).
 
 ## The clipboard
 
-`host.copy(text)` copies text and answers nothing. To copy one thing in more than one format, hand `host.copy` an object instead. Ruimte puts every format on the clipboard as one entry, so each app pastes the richest format it reads: a text field takes `text`, a document or a mail takes `html`, an image app takes `png`.
+`host.copy(text)` copies text. To copy one thing in more than one format, hand `host.copy` an object instead. Ruimte puts every format on the clipboard as one entry, so each app pastes the richest format it reads: a text field takes `text`, a document or a mail takes `html`, an image app takes `png`.
 
 ```ts
 const copied = await host.copy({
@@ -158,7 +160,7 @@ if (!copied.ok) {
 
 Give at least one format. Ruimte cleans `html` before it copies it: scripts, event handlers, frames and forms go, and so do pictures that are not data URLs and links that do not go to the web, a mail address or a place in the document. Leave out `text` and the text of the cleaned `html` goes along. `png` is the bytes of a PNG image. Bytes that are not a PNG throw. A picture over 32 megapixels, or any format over 32 MiB, answers `limit` before anything is decoded.
 
-The rich form answers a `Result`. It needs no permission, but the browser and the system decide:
+Both forms answer a `Result`. Copying needs no permission, but the browser and the system decide:
 
 | Answer | When |
 | --- | --- |
@@ -215,7 +217,7 @@ defineCanvasOverlay({
 });
 
 export default function Badge({ node }: { node: NodeRef }) {
-    const { bounds } = useNode(node.id);
+    const { bounds } = useNode(node);
 
     return (
         <span
@@ -260,7 +262,91 @@ defineFileIcon({
 });
 ```
 
-A viewer opens every file with those extensions, with Ruimte's own view one click away. The file viewer gets `file` with its `text`; the diff viewer gets `file` and the `diff`.
+A viewer opens every file with those extensions, with Ruimte's own view one click away. The file viewer gets `file` with its `text`, which is null for a file that is no text and for one outside the project folder or in `.git` or `.ruimte`; the diff viewer gets `file` and the `diff`.
+
+A `file` has the same shape in a viewer, a slot and a decoration. Its `path` is relative to the project folder, as `files` and `git` take it, and null for a file outside that folder. `absolutePath` says where the file is on the machine.
+
+## Languages
+
+`defineLanguage` gives a file type Ruimte does not know its colors in the editor and the viewer:
+
+```ts
+defineLanguage({
+    id: 'lintel',
+    name: 'Lintel',
+    extensions: ['lintel'],
+    filenames: ['Lintelfile'],
+    grammar: 'assets/lintel.tmLanguage.json'
+});
+```
+
+`grammar` is the path of a TextMate grammar in your pack, as JSON with a `scopeName`, at most 512 KB. Put it under `assets/`, which `pack` copies. Ruimte reads it when the first such file opens. A grammar it cannot read leaves the file plain text, and `ruimte extension dev` prints why.
+
+`extensions` are without the dot, as everywhere in the API, and `filenames` are whole names. `id` is lowercase letters, digits and dashes. It is the name a [language server](/docs/extensions/server#language-servers) of yours lists under `languages`, so the grammar, the server and a `defineFileIcon` for the same extension make a language pack.
+
+A file whose language Ruimte already knows keeps it, and so does a language Ruimte has a grammar for. A grammar stays loaded until the window reloads, so reload after you change one.
+
+List the id under `provides.languages` and ask for `languages.provide`. A language server takes a permission of its own, `languageServers.provide`. In a test, `host.languageOf(path)` answers the id of your language for a file.
+
+## Marks in the editor's margin
+
+`defineEditorDecoration` puts a mark beside the line numbers of an open file, for coverage or for what a linter found:
+
+```ts
+const coverage = defineEditorDecoration({
+    id: 'coverage',
+    provide: async (file) => {
+        if (file.path === null) {
+            return [];
+        }
+
+        const lines = await getServer<Server>().uncovered(file.path);
+
+        return lines.ok
+            ? lines.value.map((line) => ({
+                  line,
+                  kind: 'warning'
+              }))
+            : [];
+    }
+});
+
+coverage.refresh();
+```
+
+A mark is all an extension adds inside the editor. It can [read the selection](#the-selection-in-the-editor), but it does not change the text or the selection, show a hover or add a key. That is a choice and not a gap to wait for, so a plugin written for another editor that needs those has no way in.
+
+Ruimte calls `provide` when a file opens in an editor, and again for every open file after `refresh()`. A mark names a `line`, counted from 1, an optional `endLine` and a `kind`. The kind is one of `info`, `success`, `warning`, `error` and `muted`, and Ruimte picks the color, so a mark fits both themes. A mark with any other kind or on a line the file does not have is left out, and a file shows at most 2000 marks of one decoration.
+
+A decoration only reads. `provide` gets the `file` and, as its second argument, the `project`, view, machine and theme. It never gets the text or the selection, and nothing it answers changes the file. Read the text yourself with `files` when you need it. A mark has no hover text yet.
+
+Marks keep their lines while a person types and move with the text. They are yours to refresh after a save, for example from a `files.watch`.
+
+List the id under `provides.editorDecorations` and ask for `editorDecorations.provide`. In a test, `host.openEditor(path)` opens a file as an editor would, and its `decorations()` are what the margin shows.
+
+## The selection in the editor
+
+With `editor.read`, `useEditorSelection` reads what a person selected, saved or not:
+
+```tsx
+function Selected() {
+    const selection = useEditorSelection();
+
+    if (selection === null || selection.text === '') {
+        return <p>Select some code.</p>;
+    }
+
+    return <pre>{selection.text}</pre>;
+}
+```
+
+It answers the `path` relative to the project folder, the range as `line`, `column`, `endLine` and `endColumn`, counted from 1, and the `text`, which is empty while there is only a caret. Your component draws again only when the selection changes.
+
+The editor is the one the person was in last, so the selection stays while they click in a panel of yours. With several selections you get the main one. The answer is null without an editor in the view in front, on a touch device, and for a file `files` could not read, such as one outside the project folder.
+
+An action or menu in `editorToolbar` or `editorMenu` gets the same `selection` in its context, for the file it is about. Without the permission the context has no `selection`.
+
+In a test, `host.openEditor(path).select({ line, text })` selects as a person does.
 
 ## Settings, storage and words
 

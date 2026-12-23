@@ -202,9 +202,13 @@ export const launchActions: ActionHandlers<ServerActionContext> = {
         return save(context, actor, launch, shared, entry);
     },
     'launch.list': async (_input, { context }) => {
-        const launches = await launchHostOf(context).list(context.place.projectId);
+        const host = launchHostOf(context);
+        const launches = await host.list(context.place.projectId);
+        const failures = await host.failures(context.place.projectId);
+
         return {
             output: {
+                ...(failures.length === 0 ? {} : { failures }),
                 launches: launches.map((launch) => ({
                     launchId: launch.launchId,
                     name: launch.name,
@@ -214,7 +218,8 @@ export const launchActions: ActionHandlers<ServerActionContext> = {
                     approved: launch.approved,
                     port: launch.port,
                     url: launch.url,
-                    members: launch.members
+                    members: launch.members,
+                    source: launch.source
                 }))
             }
         };

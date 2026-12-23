@@ -32,6 +32,14 @@
         "description": "Deze launch draait pas op deze machine als je hem goedkeurt.",
         "confirm": "Starten"
     },
+    "source": {
+        "from": "Van {{name}}",
+        "failed": "{{name}} kon zijn launches niet tonen.",
+        "failedSaying": "{{name}} kon zijn launches niet tonen: {{said}}",
+        "stopped": "{{name}} stopte voordat de launches er waren.",
+        "timeout": "{{name}} deed te lang over zijn launches.",
+        "unreadable": "Ruimte kon sommige launches van {{name}} niet lezen."
+    },
     "busy": {
         "title": "Poort {{port}} is bezet",
         "description": "{{other}} stoppen en {{name}} starten?",

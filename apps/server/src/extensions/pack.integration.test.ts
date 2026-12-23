@@ -6,7 +6,7 @@ import { gunzipSync } from 'node:zlib';
 import { buildExtension, BUILD_FOLDER, packExtension } from './pack.ts';
 
 const root = mkdtempSync(join(tmpdir(), 'ruimte-pack-'));
-const manifest = JSON.stringify({ id: 'acme.builds', name: 'Builds', version: '0.1.0', api: 1 });
+const manifest = JSON.stringify({ id: 'acme.builds', name: 'Builds', version: '0.1.0', api: '1.0' });
 
 function project(name: string, files: Record<string, string>): string {
     const folder = join(root, name);
@@ -37,9 +37,11 @@ describe('building an extension', () => {
         expect(readFileSync(join(outdir, 'server', 'index.js'), 'utf8')).toContain('globalThis.__ruimteExtension.for("acme.builds", import.meta.url).server');
     });
 
-    test('takes charts and the pieces of a chat from Ruimte instead of bundling ADE CORE', async () => {
+    test('takes charts and the pieces of a chat from Ruimte instead of bundling ADE CORE, once the manifest names them as proposed', async () => {
+        const client = `import { Chart } from '@ruimte/extension/charts';\nimport { Markdown } from '@ruimte/extension/agents-ui';\nexport const parts = [Chart, Markdown];`;
         const folder = project('hosted', {
-            'client/index.ts': `import { Chart } from '@ruimte/extension/charts';\nimport { Markdown } from '@ruimte/extension/agents-ui';\nexport const parts = [Chart, Markdown];`
+            'manifest.json': JSON.stringify({ ...JSON.parse(manifest), proposed: ['charts', 'agentsUi'] }),
+            'client/index.ts': client
         });
         const { outdir } = await buildExtension(folder);
         const index = readFileSync(join(outdir, 'client', 'index.js'), 'utf8');
@@ -47,6 +49,28 @@ describe('building an extension', () => {
         expect(index).toContain('globalThis.__ruimteExtension.for("acme.builds", import.meta.url).charts');
         expect(index).toContain('globalThis.__ruimteExtension.for("acme.builds", import.meta.url).agentsUi');
         expect(index).not.toContain('d3-scale');
+        await expect(buildExtension(project('unnamed', { 'client/index.ts': client }))).rejects.toThrow(
+            'Importing @ruimte/extension/charts is still proposed; name charts under proposed in manifest.json'
+        );
+    });
+
+    test('refuses words nobody would see are broken, and copies the others', async () => {
+        const asking = JSON.stringify({ ...JSON.parse(manifest), permissions: { 'files.read': 'Reads the builds' } });
+        const building = (name: string, files: Record<string, string>) =>
+            buildExtension(project(name, { 'manifest.json': asking, 'client/index.ts': 'export {};', ...files }));
+        const dutch = JSON.stringify({ panel: { title: 'Bouwsels' }, manifest: { description: 'Je bouwsels', permissions: { 'files.read': 'Leest ze' } } });
+        const { outdir } = await building('words', { 'locales/en.json': '{"panel":{"title":"Builds"}}', 'locales/nl.json': dutch });
+
+        expect(readFileSync(join(outdir, 'locales', 'nl.json'), 'utf8')).toBe(dutch);
+        await expect(building('words-broken', { 'locales/nl.json': '{' })).rejects.toThrow('locales/nl.json: ');
+        await expect(building('words-number', { 'locales/nl.json': '{"count":3}' })).rejects.toThrow('locales/nl.json: count is no text');
+        await expect(building('words-stray', { 'locales/readme.md': 'Words' })).rejects.toThrow('locales/readme.md is no <language>.json');
+        await expect(building('words-reason', { 'locales/nl.json': '{"manifest":{"permissions":{"files.write":"Schrijft"}}}' })).rejects.toThrow(
+            'locales/nl.json gives a reason for files.write, which manifest.json does not ask for'
+        );
+        await expect(building('words-long', { 'locales/nl.json': JSON.stringify({ manifest: { description: 'x'.repeat(281) } }) })).rejects.toThrow(
+            'manifest.description holds 1 to 280 characters'
+        );
     });
 
     test('gathers every stylesheet the client imports, also a lazy one, into index.css beside index.js', async () => {
@@ -102,7 +126,7 @@ describe('building an extension', () => {
 
     test('refuses an icon that is no svg', async () => {
         const folder = project('icon', {
-            'manifest.json': JSON.stringify({ id: 'acme.icon', name: 'Icon', version: '0.1.0', api: 1, color: '#123456', themes: [] }),
+            'manifest.json': JSON.stringify({ id: 'acme.icon', name: 'Icon', version: '0.1.0', api: '1.0', color: '#123456', themes: [] }),
             'client/index.ts': 'export {};',
             'assets/icon.svg': 'not a picture'
         });

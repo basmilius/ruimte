@@ -144,7 +144,7 @@ async function withinDeadline<Value>(work: Value | Promise<Value>, clock: ReadyC
 
 async function drawn<Value>(request: StageRequest, take: (container: HTMLElement) => Value | Promise<Value>): Promise<Value> {
     const { host, container } = stageContainer(request);
-    const job: Job = { id: nextId++, request, container, sources: { link: request.link, within: request.within } };
+    const job: Job = { id: nextId++, request, container, sources: { link: request.link, within: request.within, judge: request.judge } };
 
     document.body.append(host);
     setJobs([...jobs, job]);

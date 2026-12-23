@@ -1,4 +1,5 @@
 import { isAbsolute, relative, resolve, sep } from 'node:path';
+import { CodedError } from '@adecore/agents';
 import { ToolRefusal } from '@adecore/agents/context';
 import { isWithin } from '@adecore/utils/path';
 import type { ActionHandlers, ActionInput } from '@ruimte/actions';
@@ -12,6 +13,8 @@ import { opensAsChat } from '../providers/table.ts';
 import type { RoutineAgentHost } from '../routines/agent-host.ts';
 import { hostService, type ServerActionContext } from './context.ts';
 import { launchHostOf, named } from './launch-actions.ts';
+
+const CREATE_ATTEMPTS = 5;
 
 type RoutineFields = Omit<ActionInput<'routine.edit'>, 'routineId'>;
 
@@ -145,10 +148,11 @@ async function routineFrom(context: ServerActionContext, caller: string, id: str
     return parsed.data;
 }
 
-async function saved(context: ServerActionContext, caller: string, routine: Routine, shared: boolean) {
+async function saved(context: ServerActionContext, caller: string, routine: Routine, builtFrom: Routine | null, shared: boolean) {
     const title = context.external === undefined ? undefined : externalActorTitle(context.external);
-    const mode = callerMode({ caller, host: context.host, external: context.external });
-    const result = await routinesOf(context).save(context.place.projectId, routine, mode, caller, shared, title);
+    // An extension has no mode of its own to narrow to. What it names is on the card the person approves the routine from.
+    const mode = context.extension === true ? 'full-access' : callerMode({ caller, host: context.host, external: context.external });
+    const result = await routinesOf(context).save(context.place.projectId, routine, builtFrom, mode, caller, shared, title);
     const kept = result.routine;
     return {
         output: {
@@ -176,19 +180,28 @@ export const routineActions: ActionHandlers<ServerActionContext> = {
         return { output: { routines, timeZone } };
     },
     'routine.create': async ({ shared, ...input }, { actor, context }) => {
-        const { routines } = await routinesOf(context).list(context.place.projectId);
-        if (routines.length >= ROUTINE_LIMITS.perProject) {
-            throw new ToolRefusal('too-many-routines', `This project has ${routines.length} routines, the most one project keeps`);
+        for (let attempt = 1; ; attempt++) {
+            const { routines } = await routinesOf(context).list(context.place.projectId);
+            if (routines.length >= ROUTINE_LIMITS.perProject) {
+                throw new ToolRefusal('too-many-routines', `This project has ${routines.length} routines, the most one project keeps`);
+            }
+            const id = freeSlug(input.title, 'routine', new Set(routines.map((entry) => entry.routine.id)));
+            const routine = await routineFrom(context, actor.id, id, input, null);
+            try {
+                return await saved(context, actor.id, routine, null, shared ?? false);
+            } catch (e) {
+                // Another create took the id meanwhile, and a new routine may as well have the next one.
+                if (!(e instanceof CodedError) || e.code !== 'rev-conflict' || attempt === CREATE_ATTEMPTS) {
+                    throw e;
+                }
+            }
         }
-        const id = freeSlug(input.title, 'routine', new Set(routines.map((entry) => entry.routine.id)));
-        const routine = await routineFrom(context, actor.id, id, input, null);
-        return saved(context, actor.id, routine, shared ?? false);
     },
     'routine.edit': async ({ routineId, ...input }, { actor, context }) => {
         const { routines } = await routinesOf(context).list(context.place.projectId);
         const entry = entryOf(routines, routineId);
         const routine = await routineFrom(context, actor.id, routineId, input, entry.routine);
-        return saved(context, actor.id, routine, entry.shared);
+        return saved(context, actor.id, routine, entry.routine, entry.shared);
     },
     'routine.pause': ({ routineId }, { context }) => toggled(context, routineId, 'pause'),
     'routine.resume': ({ routineId }, { context }) => toggled(context, routineId, 'resume'),

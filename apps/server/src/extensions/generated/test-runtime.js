@@ -1,13 +1,1412 @@
 // @bun
 // Generated from apps/server/src/extensions/test-runtime.ts by apps/server/scripts/generate-extension-runtimes.ts. Do not edit.
+var __defProp = Object.defineProperty;
+var __export = (target, all) => {
+  for (var name in all)
+    __defProp(target, name, {
+      get: all[name],
+      enumerable: true,
+      configurable: true
+    });
+};
+
+// node_modules/.bun/zod@4.6.7/node_modules/zod/v4/classic/iso.js
+var exports_iso = {};
+__export(exports_iso, {
+  ZodISODate: () => ZodISODate,
+  ZodISODateTime: () => ZodISODateTime,
+  ZodISODuration: () => ZodISODuration,
+  ZodISOTime: () => ZodISOTime,
+  date: () => date2,
+  datetime: () => datetime2,
+  duration: () => duration2,
+  time: () => time2
+});
+
 // apps/server/src/extensions/test-runtime.ts
 var {plugin } = globalThis.Bun;
 import { afterAll, afterEach } from "bun:test";
+import { readFileSync as readFileSync4 } from "fs";
+import { join as join8 } from "path";
+
+// packages/contracts/src/base64.ts
+var CHUNK = 32768;
+function base64Of(bytes) {
+  const { toBase64 } = bytes;
+  if (typeof toBase64 === "function") {
+    return toBase64.call(bytes);
+  }
+  let binary = "";
+  for (let at = 0;at < bytes.length; at += CHUNK) {
+    binary += String.fromCharCode(...bytes.subarray(at, at + CHUNK));
+  }
+  return btoa(binary);
+}
+function bytesOfBase64(base64) {
+  const { fromBase64 } = Uint8Array;
+  if (typeof fromBase64 === "function") {
+    return fromBase64.call(Uint8Array, base64);
+  }
+  const binary = atob(base64);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0;i < binary.length; i += 1) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  return bytes;
+}
+
+// packages/contracts/src/extension-project-calls.ts
+var EXTENSION_PROJECT_CALLS = {
+  "files.readText": "files.read",
+  "files.readBytes": "files.read",
+  "files.write": "files.write",
+  "files.writeBytes": "files.write",
+  "files.list": "files.read",
+  "files.find": "files.read",
+  "files.search": "files.read",
+  "files.createFolder": "files.write",
+  "files.rename": "files.write",
+  "files.remove": "files.write",
+  "files.watch": "files.read",
+  "git.status": "git.read",
+  "git.repositories": "git.read",
+  "git.diff": "git.read",
+  "git.log": "git.read",
+  "git.refs": "git.read",
+  "git.tags": "git.read",
+  "git.blob": "git.read",
+  "git.compare": "git.read",
+  "git.stage": "git.write",
+  "git.unstage": "git.write",
+  "git.commit": "git.write",
+  "git.createBranch": "git.write",
+  "git.fetch": "git.write",
+  "worktrees.list": "worktrees.read",
+  "worktrees.diff": "worktrees.read",
+  "worktrees.create": "worktrees.write",
+  "canvas.nodes": "context.read",
+  "canvas.texts": "context.read",
+  "canvas.ownNodes": null,
+  "canvas.createNote": "canvas.write",
+  "canvas.createFile": "canvas.write",
+  "canvas.createBrowser": "canvas.write",
+  "canvas.createNode": "canvas.write",
+  "canvas.update": "canvas.write",
+  "canvas.writeNote": "canvas.write",
+  "canvas.arrange": "canvas.write",
+  "canvas.group": "canvas.write",
+  "canvas.link": "canvas.write",
+  "canvas.unlink": "canvas.write",
+  "canvas.createText": "canvas.write",
+  "canvas.updateText": "canvas.write",
+  "canvas.duplicate": "canvas.write",
+  "canvas.moveToView": "canvas.write",
+  "views.list": "context.read",
+  "views.create": "views.write",
+  "views.rename": "views.write",
+  "views.duplicate": "views.write",
+  "views.setIcon": "views.write",
+  "drawings.read": "context.read",
+  "drawings.edit": "canvas.write",
+  "diagrams.read": "context.read",
+  "diagrams.write": "canvas.write",
+  "chats.list": "chats.read",
+  "chats.read": "chats.read",
+  "chats.send": "chats.send",
+  "chats.inspect": "chats.read",
+  "chats.search": "chats.read",
+  "chats.turnDiff": "chats.read",
+  "chats.stop": "chats.control",
+  "chats.unqueue": "chats.control",
+  "chats.configure": "chats.control",
+  "chats.compact": "chats.control",
+  "chats.fork": "chats.control",
+  "chats.summarize": "chats.control",
+  "plans.list": "chats.read",
+  "plans.read": "chats.read",
+  "agents.list": "agents.status",
+  "agents.run": "agents.run",
+  "agents.start": "agents.start",
+  "launches.list": "launches.read",
+  "launches.read": "launches.read",
+  "launches.start": "launches.run",
+  "launches.restart": "launches.run",
+  "launches.stop": "launches.run",
+  "launches.create": "launches.write",
+  "launches.edit": "launches.write",
+  "routines.list": "routines.read",
+  "routines.run": "routines.run",
+  "routines.pause": "routines.run",
+  "routines.resume": "routines.run",
+  "routines.create": "routines.write",
+  "routines.edit": "routines.write",
+  "artifacts.list": "artifacts.read",
+  "artifacts.read": "artifacts.read",
+  "artifacts.publish": "artifacts.write",
+  "terminals.read": "terminals.read",
+  "terminals.open": "terminals.control",
+  "terminals.write": "terminals.control",
+  "terminals.stop": "terminals.control",
+  "terminals.close": "terminals.control",
+  "processes.list": "processes.read",
+  "processes.alerts": "processes.read",
+  "usage.summary": "usage.read",
+  "usage.limits": "usage.read",
+  "providers.list": null,
+  "browser.inspect": "browser.read",
+  "browser.navigate": "browser.control",
+  "browser.back": "browser.control",
+  "browser.forward": "browser.control",
+  "browser.reload": "browser.control",
+  "browser.stop": "browser.control",
+  "browser.screenshot": "browser.read",
+  "devices.list": "devices.read",
+  "devices.inspect": "devices.read",
+  "devices.screenshot": "devices.read",
+  "devices.record": "devices.read",
+  "devices.start": "devices.control",
+  "devices.tap": "devices.control",
+  "devices.swipe": "devices.control",
+  "devices.button": "devices.control",
+  "devices.type": "devices.control",
+  "devices.set": "devices.control",
+  "devices.open": "devices.control",
+  "devices.permission": "devices.control",
+  "devices.push": "devices.control",
+  "devices.biometric": "devices.control",
+  "devices.setClipboard": "devices.control",
+  "devices.install": "devices.control",
+  "devices.media": "devices.control",
+  "devices.launch": "devices.control",
+  "devices.terminate": "devices.control",
+  "database.connections": "database.read",
+  "database.tables": "database.read",
+  "database.describe": "database.read",
+  "database.query": "database.read",
+  "language.diagnostics": "language.read",
+  "language.problems": "language.read",
+  "language.hover": "language.read",
+  "language.definition": "language.read",
+  "language.references": "language.read",
+  "language.symbols": "language.read",
+  "context.read": "context.read"
+};
+var EXTENSION_PROJECT_CALL_NAMES = Object.keys(EXTENSION_PROJECT_CALLS);
+var EXTENSION_SERVER_PROJECT_CALLS = {
+  "agents.stream": "agents.run",
+  "notifications.send": "notifications.send",
+  "problems.report": "problemSources.provide",
+  "problems.clear": "problemSources.provide"
+};
+function isExtensionProjectCall(name) {
+  return Object.hasOwn(EXTENSION_PROJECT_CALLS, name);
+}
+function extensionProjectAreas(names = EXTENSION_PROJECT_CALL_NAMES) {
+  const areas = new Map;
+  for (const name of names) {
+    const [area, call] = name.split(".");
+    areas.set(area, [...areas.get(area) ?? [], call]);
+  }
+  return areas;
+}
+var EXTENSION_PROJECT_EVENTS = {
+  "node.added": { client: null, server: "context.read" },
+  "node.changed": { client: null, server: "context.read" },
+  "node.removed": { client: null, server: "context.read" },
+  "view.added": { client: null, server: "context.read" },
+  "view.changed": { client: null, server: "context.read" },
+  "view.removed": { client: null, server: "context.read" },
+  "agent.status": { client: "agents.status", server: "agents.status" },
+  "terminal.exited": { client: "terminals.control", server: "terminals.control" },
+  "chat.turnFinished": { client: "chats.read", server: "chats.read" },
+  "chat.event": { client: "chats.read", server: "chats.read" },
+  "launch.status": { client: "launches.read", server: "launches.read" },
+  "routine.finished": { client: "routines.read", server: "routines.read" },
+  "artifact.published": { client: "artifacts.read", server: "artifacts.read" },
+  "git.changed": { client: "git.read", server: "git.read" },
+  "project.opened": { client: null, server: "projects.read" },
+  "project.closed": { client: null, server: "projects.read" }
+};
+function isExtensionProjectEvent(name) {
+  return Object.hasOwn(EXTENSION_PROJECT_EVENTS, name);
+}
+var NOTHING = [];
+var onLaunch = (launch) => ({ launch });
+var onRoutine = (routine) => ({ routine });
+var onNode = (node) => ({ node });
+function published(files) {
+  if (!Array.isArray(files)) {
+    return files;
+  }
+  return files.map((file) => {
+    if (!plainObject(file) || !isBytes(file.bytes)) {
+      return file;
+    }
+    const { bytes, ...rest } = file;
+    return { ...rest, base64: base64Of(bytes) };
+  });
+}
+var inFile = (path) => ({ path });
+var atPlace = (path, at) => ({ path, at });
+var CALL_ACTIONS = {
+  "worktrees.list": { action: "worktree.list", input: () => ({}) },
+  "worktrees.diff": { action: "worktree.diff", input: (worktree) => worktree },
+  "chats.inspect": { action: "chat.inspect", input: (chat) => ({ chat }) },
+  "launches.list": { action: "launch.list", input: () => ({}), answer: "launches" },
+  "launches.read": { action: "launch.read", input: (launch, options) => ({ ...options, launch }), answer: "text" },
+  "launches.start": { action: "launch.start", input: onLaunch, answer: NOTHING },
+  "launches.restart": { action: "launch.restart", input: onLaunch, answer: NOTHING },
+  "launches.stop": { action: "launch.stop", input: onLaunch, answer: NOTHING },
+  "launches.create": { action: "launch.create", input: (launch) => launch, answer: ["id"] },
+  "launches.edit": { action: "launch.edit", input: (launch, change) => ({ ...change, launch }), answer: NOTHING },
+  "routines.list": { action: "routine.list", input: () => ({}), answer: "routines" },
+  "routines.run": { action: "routine.run", input: onRoutine, answer: ["runId"] },
+  "routines.pause": { action: "routine.pause", input: onRoutine, answer: NOTHING },
+  "routines.resume": { action: "routine.resume", input: onRoutine, answer: NOTHING },
+  "routines.create": { action: "routine.create", input: (routine) => routine, answer: ["id"] },
+  "routines.edit": { action: "routine.edit", input: (routine, change) => ({ ...change, routine }), answer: NOTHING },
+  "artifacts.list": { action: "artifact.list", input: () => ({}), answer: "artifacts" },
+  "artifacts.read": { action: "artifact.read", input: (artifact, options) => ({ ...options, artifact }) },
+  "artifacts.publish": { action: "artifact.publish", input: (files, options) => ({ ...options, files: published(files) }) },
+  "browser.inspect": { action: "browser.inspect", input: onNode },
+  "browser.navigate": { action: "browser.navigate", input: (node, url) => ({ node, url }), answer: NOTHING },
+  "browser.back": { action: "browser.back", input: onNode, answer: NOTHING },
+  "browser.forward": { action: "browser.forward", input: onNode, answer: NOTHING },
+  "browser.reload": { action: "browser.reload", input: (node, options) => ({ ...options, node }), answer: NOTHING },
+  "browser.stop": { action: "browser.stop", input: onNode, answer: NOTHING },
+  "browser.screenshot": { action: "browser.screenshot", input: onNode, answer: "png" },
+  "devices.list": { action: "device.list", input: () => ({}), answer: "devices" },
+  "devices.inspect": { action: "device.inspect", input: onNode },
+  "devices.screenshot": { action: "device.screenshot", input: onNode, answer: ["png", "width", "height"] },
+  "devices.tap": { action: "device.tap", input: (node, at) => ({ ...at, node }), answer: NOTHING },
+  "devices.record": { action: "device.record", input: (node, seconds) => ({ node, seconds }), answer: "mp4" },
+  "devices.start": { action: "device.start", input: onNode, answer: ["state", "ready"] },
+  "devices.swipe": {
+    action: "device.swipe",
+    input: (node, from, to, options) => ({ ...options, node, from, to }),
+    answer: NOTHING
+  },
+  "devices.button": { action: "device.button", input: (node, button) => ({ node, button }), answer: NOTHING },
+  "devices.type": { action: "device.type", input: (node, text) => ({ node, text }), answer: NOTHING },
+  "devices.set": { action: "device.set", input: (node, settings) => ({ node, settings }), answer: NOTHING },
+  "devices.open": { action: "device.open", input: (node, url) => ({ node, url }), answer: NOTHING },
+  "devices.permission": {
+    action: "device.permission",
+    input: (node, app, decision, permission) => ({ node, app, decision, permission }),
+    answer: NOTHING
+  },
+  "devices.push": { action: "device.push", input: (node, app, text) => ({ node, app, text }), answer: NOTHING },
+  "devices.biometric": { action: "device.biometric", input: (node, event, options) => ({ ...options, node, event }), answer: NOTHING },
+  "devices.setClipboard": { action: "device.clipboard", input: (node, text) => ({ node, text }), answer: NOTHING },
+  "devices.install": { action: "device.install", input: (node, path) => ({ node, path }), answer: NOTHING },
+  "devices.media": { action: "device.media", input: (node, paths) => ({ node, paths }), answer: NOTHING },
+  "devices.launch": { action: "device.launch", input: (node, app) => ({ node, app }), answer: NOTHING },
+  "devices.terminate": { action: "device.terminate", input: (node, app) => ({ node, app }), answer: NOTHING },
+  "database.tables": { action: "database.tables", input: (connection, options) => ({ ...options, connection }) },
+  "database.describe": { action: "database.describe", input: (connection, table, options) => ({ ...options, connection, table }) },
+  "language.diagnostics": { action: "language.diagnostics", input: inFile },
+  "language.problems": { action: "language.problems", input: () => ({}) },
+  "language.hover": { action: "language.hover", input: atPlace },
+  "language.definition": { action: "language.definition", input: atPlace },
+  "language.references": { action: "language.references", input: atPlace },
+  "language.symbols": { action: "language.symbols", input: inFile }
+};
+var EXTENSION_ACTION_CALLS = Object.keys(CALL_ACTIONS);
+function isExtensionActionCall(call) {
+  return Object.hasOwn(CALL_ACTIONS, call);
+}
+function callAction(call) {
+  return isExtensionActionCall(call) ? CALL_ACTIONS[call] : undefined;
+}
+function extensionCallAction(call, args) {
+  const mapped = callAction(call);
+  return mapped === undefined ? null : { action: mapped.action, input: mapped.input(...args) };
+}
+function extensionCallAnswer(call, output) {
+  const kept = callAction(call)?.answer;
+  if (kept === undefined) {
+    return output;
+  }
+  const held = output;
+  if (typeof kept === "string") {
+    return held[kept];
+  }
+  return kept.length === 0 ? undefined : Object.fromEntries(kept.map((key) => [key, held[key]]));
+}
+function extensionCallOutput(call, answer) {
+  const kept = callAction(call)?.answer;
+  if (typeof kept === "string") {
+    return { [kept]: answer };
+  }
+  return kept === undefined ? answer : answer ?? {};
+}
+var BYTES_KEY = "$bytes";
+var LIKE_BYTES_KEY = /^\$+bytes$/;
+function isBytes(value) {
+  return Object.prototype.toString.call(value) === "[object Uint8Array]";
+}
+function plainObject(value) {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+function extensionValueToJson(value) {
+  if (isBytes(value)) {
+    return { [BYTES_KEY]: base64Of(value) };
+  }
+  if (Array.isArray(value)) {
+    return value.map(extensionValueToJson);
+  }
+  if (!plainObject(value) || typeof value.toJSON === "function") {
+    return value;
+  }
+  const entries = Object.entries(value).map(([key, each]) => [key, extensionValueToJson(each)]);
+  const [only] = entries;
+  return only !== undefined && entries.length === 1 && LIKE_BYTES_KEY.test(only[0]) ? { [`$${only[0]}`]: only[1] } : Object.fromEntries(entries);
+}
+function extensionValueFromJson(value) {
+  if (Array.isArray(value)) {
+    return value.map(extensionValueFromJson);
+  }
+  if (!plainObject(value)) {
+    return value;
+  }
+  const keys = Object.keys(value);
+  const only = keys.length === 1 ? keys[0] : "";
+  const bytes = value[BYTES_KEY];
+  if (only === BYTES_KEY && typeof bytes === "string") {
+    return bytesOfBase64(bytes);
+  }
+  if (only !== BYTES_KEY && LIKE_BYTES_KEY.test(only)) {
+    return { [only.slice(1)]: extensionValueFromJson(value[only]) };
+  }
+  return Object.fromEntries(keys.map((key) => [key, extensionValueFromJson(value[key])]));
+}
+function extensionArgsToJson(args) {
+  const end = args.findLastIndex((value) => value !== undefined) + 1;
+  return args.slice(0, end).map(extensionValueToJson);
+}
+function isAbortSignal(value) {
+  return typeof value === "object" && value !== null && typeof value.addEventListener === "function" && "aborted" in value;
+}
+function extensionCallSignal(args) {
+  const at = args.findIndex((value) => plainObject(value) && isAbortSignal(value.signal));
+  if (at < 0) {
+    return { args: [...args], signal: undefined };
+  }
+  const { signal, ...rest } = args[at];
+  return { args: args.map((value, index) => index === at ? rest : value), signal };
+}
+function extensionProjectCalls(run, names = EXTENSION_PROJECT_CALL_NAMES) {
+  return Object.fromEntries([...extensionProjectAreas(names)].map(([area, calls]) => [
+    area,
+    Object.fromEntries(calls.map((call) => [call, (...args) => run(`${area}.${call}`, args)]))
+  ]));
+}
+
+// packages/contracts/src/extension-vocabularies.generated.ts
+var EXTENSION_ERROR_CODES = [
+  "permission-denied",
+  "no-project",
+  "no-canvas",
+  "not-found",
+  "outside-project",
+  "exists",
+  "conflict",
+  "refused",
+  "limit",
+  "timeout",
+  "unavailable",
+  "cancelled",
+  "failed"
+];
+var EXTENSION_SLOT_NAMES = [
+  "selectionBar",
+  "nodeHeader",
+  "nodeMenu",
+  "canvasMenu",
+  "lineMenu",
+  "viewToolbar",
+  "viewMenu",
+  "exportMenu",
+  "panelHeader",
+  "commandPalette",
+  "projectMenu",
+  "sidebarFooter",
+  "editorStatusBar",
+  "sidebarRow",
+  "tabMenu",
+  "emptyCanvas",
+  "startScreen",
+  "projectBanner",
+  "threadHeader",
+  "emptyThread",
+  "toolActions",
+  "fileRowBadge",
+  "fileBreadcrumb",
+  "terminalMenu",
+  "browserMenu",
+  "textMenu",
+  "noteToolbar",
+  "routineMenu",
+  "composer",
+  "messageActions",
+  "fileMenu",
+  "editorToolbar",
+  "editorMenu",
+  "diffToolbar",
+  "terminalToolbar",
+  "browserToolbar",
+  "viewAccessory"
+];
+var EXTENSION_UI_NAMES = [
+  "Banner",
+  "Button",
+  "Checkbox",
+  "EmptyState",
+  "ErrorBoundary",
+  "Field",
+  "FieldHint",
+  "FormError",
+  "Icon",
+  "IconButton",
+  "Input",
+  "LazyBoundary",
+  "lazyNamed",
+  "ListRow",
+  "Pill",
+  "PromptDialog",
+  "ScrollArea",
+  "Select",
+  "Spinner",
+  "Switch",
+  "TextArea",
+  "ThemeScope",
+  "Tooltip",
+  "SettingsRow",
+  "SettingsSection"
+];
+
+// packages/contracts/src/extension-client.ts
+var EXTENSION_NODE_DATA_MAX_BYTES = 256 * 1024;
+function nodeDataProblem(data) {
+  const json = JSON.stringify(data) ?? "";
+  return new TextEncoder().encode(json).byteLength > EXTENSION_NODE_DATA_MAX_BYTES ? `The data of one node is at most ${EXTENSION_NODE_DATA_MAX_BYTES} bytes as JSON` : null;
+}
+var EXTENSION_CANVAS_TEXT_MAX_BYTES = 256 * 1024;
+function canvasTextProblem(text) {
+  return new TextEncoder().encode(text).byteLength > EXTENSION_CANVAS_TEXT_MAX_BYTES ? `The text on a canvas is at most ${EXTENSION_CANVAS_TEXT_MAX_BYTES} bytes` : null;
+}
+function chatCommandProblem(text) {
+  const command = /^\s*(\/[^\s/]+)(?:\s|$)/.exec(text)?.[1];
+  return command === undefined ? null : `${command} is a command of the chat, which only the person runs. Use chats.compact, or start with plain text`;
+}
+var FS_LIST_MAX_ENTRIES = 2000;
+var EXTENSION_FIND_DEFAULT_LIMIT = 1000;
+var EXTENSION_FIND_MAX_LIMIT = 5000;
+var EXTENSION_SEARCH_MAX_LIMIT = 200;
+var EXTENSION_TERMINAL_TEXT_MAX = 65536;
+function isExtensionSlotName(name) {
+  return EXTENSION_SLOT_NAMES.includes(name);
+}
+function fileExtensionsProblem(call, extensions) {
+  const named = (each) => typeof each === "string" && each !== "" && !each.startsWith(".") && !/[\\/]/.test(each);
+  return Array.isArray(extensions) && extensions.every(named) ? null : `${call} takes extensions without the dot, such as ts or md`;
+}
+var BYTES_FIELDS = { "browser.screenshot": "png", "device.screenshot": "png", "device.record": "mp4" };
+function extensionActionBytesField(action) {
+  return Object.hasOwn(BYTES_FIELDS, action) ? BYTES_FIELDS[action] ?? null : null;
+}
+function extensionActionOutputGap(action, output) {
+  const field = extensionActionBytesField(action);
+  if (field === null || typeof output !== "object" || output === null || field in output) {
+    return null;
+  }
+  return `This machine answers ${action} without the picture; update Ruimte on it`;
+}
+function withEachLaunch(output, change) {
+  if (!("launches" in output) || !Array.isArray(output.launches)) {
+    return output;
+  }
+  return {
+    ...output,
+    launches: output.launches.map((launch) => typeof launch === "object" && launch !== null ? change(launch) : launch)
+  };
+}
+function withMembers(launch, member) {
+  return Array.isArray(launch.members) ? { ...launch, members: launch.members.map(member) } : launch;
+}
+function extensionActionOutputOf(action, output) {
+  if (typeof output !== "object" || output === null) {
+    return output;
+  }
+  if (action === "launch.list") {
+    return withEachLaunch(output, (launch) => ({ source: null, ...withMembers(launch, (each) => typeof each === "string" ? { id: each } : each) }));
+  }
+  const field = extensionActionBytesField(action);
+  if (field === null) {
+    return output;
+  }
+  const { path: _path, ...rest } = output;
+  const base64 = rest[field];
+  return typeof base64 === "string" ? { ...rest, [field]: bytesOfBase64(base64) } : rest;
+}
+function extensionActionOutputToWire(action, output) {
+  if (typeof output !== "object" || output === null) {
+    return output;
+  }
+  if (action === "launch.list") {
+    return withEachLaunch(output, (launch) => withMembers(launch, (each) => typeof each === "object" && each !== null && "id" in each ? each.id : each));
+  }
+  const field = extensionActionBytesField(action);
+  const bytes = field === null ? undefined : output[field];
+  if (field === null || !(bytes instanceof Uint8Array)) {
+    return output;
+  }
+  return { ...output, [field]: base64Of(bytes) };
+}
+var EXTENSION_CLIENT_PERMISSIONS = {
+  ...Object.fromEntries(Object.entries(EXTENSION_PROJECT_CALLS).flatMap(([call, permission]) => permission === null ? [] : [[call, permission]])),
+  "agents.stream": "agents.run",
+  "canvas.remove": "canvas.write",
+  "views.remove": "views.write",
+  useAgents: "agents.status",
+  useAgent: "agents.status",
+  useSubagents: "agents.status",
+  useChat: "chats.read",
+  useUsageLimits: "usage.read",
+  useEditorSelection: "editor.read",
+  Chat: "agents.start",
+  FileDocument: "files.read"
+};
+var EXTENSION_CLIENT_EVENT_PERMISSIONS = Object.fromEntries(Object.entries(EXTENSION_PROJECT_EVENTS).flatMap(([event, { client }]) => client === null ? [] : [[event, client]]));
+function refDifferences(before, after) {
+  const old = new Map(before.map((item) => [item.id, item]));
+  const kept = new Set(after.map(({ id }) => id));
+  const textOf = (item) => JSON.stringify({ ...item, agent: undefined });
+  return {
+    added: after.filter(({ id }) => !old.has(id)),
+    changed: after.filter((item) => {
+      const known = old.get(item.id);
+      return known !== undefined && known !== item && textOf(known) !== textOf(item);
+    }),
+    removed: before.filter(({ id }) => !kept.has(id))
+  };
+}
+function extensionClientEventPermission(event) {
+  return Object.hasOwn(EXTENSION_CLIENT_EVENT_PERMISSIONS, event) ? EXTENSION_CLIENT_EVENT_PERMISSIONS[event] ?? null : null;
+}
+var EXTENSION_CALLS_WITHOUT_PERMISSION = [
+  "host.busy",
+  "host.notify",
+  "host.pickFolder",
+  "host.saveFile",
+  "host.pickFile",
+  "host.render",
+  "host.print",
+  "host.openSettings",
+  "host.confirm",
+  "host.prompt",
+  "host.pick",
+  "host.openUrl",
+  "host.copy",
+  "files.open",
+  "artifacts.open",
+  "views.open",
+  "views.focus",
+  "canvas.select",
+  "canvas.reveal",
+  ...Object.entries(EXTENSION_PROJECT_CALLS).flatMap(([call, permission]) => permission === null ? [call] : []),
+  "inProject",
+  "currentProject",
+  "callerProject",
+  "agents.onShow",
+  ...["computer", "machine", "project"].flatMap((scope) => ["get", "set", "delete", "keys", "watch"].map((call) => `storage.${scope}.${call}`)),
+  "secrets.get",
+  "secrets.set",
+  "secrets.delete",
+  "settings.get",
+  "settings.watch",
+  "projectSettings.get",
+  "projectSettings.watch",
+  "log.info",
+  "log.error"
+];
+var EXTENSION_SERVER_PERMISSIONS = {
+  ...EXTENSION_SERVER_PROJECT_CALLS,
+  "projects.list": "projects.read",
+  "machine.linuxRuntime": "machineSources.provide",
+  "languageServers.add": "languageServers.provide"
+};
+function extensionCallPermission(call) {
+  for (const table of [EXTENSION_CLIENT_PERMISSIONS, EXTENSION_SERVER_PERMISSIONS]) {
+    if (Object.hasOwn(table, call)) {
+      return table[call] ?? null;
+    }
+  }
+  return null;
+}
+
+class ExtensionError extends Error {
+  name = "ExtensionError";
+  code;
+  text;
+  constructor(code, text) {
+    super(typeof text === "string" ? text : text.t);
+    this.code = code;
+    this.text = text;
+  }
+}
+function unwrapExtensionResult(result) {
+  if (result.ok) {
+    return result.value;
+  }
+  throw new ExtensionError(result.error.code, result.error.message);
+}
+function isUint8Array(value) {
+  return Object.prototype.toString.call(value) === "[object Uint8Array]";
+}
+function writeBytesProblem(bytes, options) {
+  if (!isUint8Array(bytes)) {
+    return "files.writeBytes: bytes must be a Uint8Array";
+  }
+  if (options === undefined) {
+    return null;
+  }
+  if (typeof options !== "object" || options === null) {
+    return "files.writeBytes: options must be an object";
+  }
+  const { replace, version } = options;
+  if (replace !== undefined && typeof replace !== "boolean") {
+    return "files.writeBytes: replace must be a boolean";
+  }
+  return version === undefined || typeof version === "string" && version !== "" ? null : "files.writeBytes: version is one a read answered";
+}
+function missingPermissionMessage(extension, permission) {
+  return `${extension} did not ask for the permission ${permission} in its manifest`;
+}
+function lazyComponentProblem(surface, what) {
+  const { component } = surface;
+  if (surface.frame !== undefined || typeof component === "function" && component.length === 0 && !/^(class|function [A-Z])/.test(String(component))) {
+    return null;
+  }
+  return `${what}: component must be a lazy import, such as () => import('./Panel')`;
+}
+function shortcutProblem(shortcut) {
+  const parts = shortcut.toLowerCase().split("+");
+  return parts.some((part) => part === "mod" || part === "alt") ? null : `${shortcut} has no modifier: a shortcut needs mod or alt`;
+}
+var WINDOWS_ABSOLUTE = /^([A-Za-z]:[\\/]|[\\/]{2})/;
+function splitPath(path, separator) {
+  const drive = /^([A-Za-z]:)[\\/]/.exec(path)?.[1];
+  const root = drive !== undefined ? `${drive}${separator}` : /^[\\/]{2}/.test(path) ? `${separator}${separator}` : /^[\\/]/.test(path) ? separator : "";
+  return {
+    root,
+    parts: path.slice(drive === undefined ? 0 : 2).split(/[\\/]/).filter((part) => part !== "" && part !== ".")
+  };
+}
+function withoutParents({ root, parts }) {
+  const kept = [];
+  for (const part of parts) {
+    if (part === "..") {
+      kept.pop();
+    } else {
+      kept.push(part);
+    }
+  }
+  return { root, parts: kept };
+}
+function joinedPath({ root, parts }, separator) {
+  return `${root}${parts.join(separator)}`;
+}
+function extensionProjectPath(folder, path) {
+  const windows = WINDOWS_ABSOLUTE.test(folder);
+  const separator = windows ? "\\" : "/";
+  const absolute = path.startsWith("/") || path.startsWith("\\") || WINDOWS_ABSOLUTE.test(path);
+  const inFolder = splitPath(folder, separator);
+  const named = withoutParents(absolute ? splitPath(path, separator) : { root: inFolder.root, parts: [...inFolder.parts, ...splitPath(path, separator).parts] });
+  const root = joinedPath(inFolder, separator);
+  const joined = joinedPath(named, separator);
+  const same = (text) => windows ? text.toLowerCase() : text;
+  const within = same(root.endsWith(separator) ? root : `${root}${separator}`);
+  if (same(joined) !== same(root) && !same(joined).startsWith(within)) {
+    return null;
+  }
+  return joined;
+}
+var EXTENSION_FILE_MAX_BYTES = 32 * 1024 * 1024;
+var EXTENSION_TEXT_MAX_BYTES = 2 * 1024 * 1024;
+var SAVE_FILE_NAME_MAX_BYTES = 200;
+function fileTooLargeMessage(name) {
+  return `${name} is larger than ${EXTENSION_FILE_MAX_BYTES / 1024 / 1024} MiB`;
+}
+function runListener(listener, failed) {
+  try {
+    const answer = listener();
+    if (answer instanceof Promise) {
+      answer.catch(failed);
+    }
+  } catch (e) {
+    failed(e);
+  }
+}
+function assertShape(problem) {
+  if (problem !== null) {
+    throw new TypeError(problem);
+  }
+}
+var FILE_NAME_BYTES = new TextEncoder;
+var PICK_EXTENSIONS_MAX = 16;
+var PICK_EXTENSION = /^[a-z0-9]{1,10}$/i;
+var MIME = /^[a-z0-9][a-z0-9!#$&^_.+-]*\/[a-z0-9][a-z0-9!#$&^_.+-]*$/i;
+function saveFileProblem(file, isOwnToast = () => false) {
+  const { name, bytes, mime, announce } = typeof file === "object" && file !== null ? file : {};
+  if (typeof name !== "string" || name.trim() === "" || name === "." || name === ".." || /[/\\\0]/.test(name)) {
+    return "saveFile: name is a file name, not a path";
+  }
+  if (FILE_NAME_BYTES.encode(name).length > SAVE_FILE_NAME_MAX_BYTES) {
+    return `saveFile: name is at most ${SAVE_FILE_NAME_MAX_BYTES} bytes in UTF-8`;
+  }
+  if (!(bytes instanceof Uint8Array)) {
+    return "saveFile: bytes is a Uint8Array";
+  }
+  if (typeof mime !== "string" || !MIME.test(mime)) {
+    return "saveFile: mime is a MIME type, such as application/pdf";
+  }
+  if (announce !== undefined && !isOwnToast(announce)) {
+    return "saveFile: announce is the toast host.busy gave this extension";
+  }
+  return null;
+}
+function openAtProblem(at) {
+  if (at === undefined) {
+    return null;
+  }
+  const { line, column = 1 } = typeof at === "object" && at !== null ? at : {};
+  return [line, column].every((value) => Number.isInteger(value) && value >= 1) ? null : "files.open: at takes a line and a column as whole numbers from 1, such as { line: 12 }";
+}
+function pickFileProblem(options) {
+  if (options === undefined) {
+    return null;
+  }
+  const extensions = typeof options === "object" && options !== null ? options.extensions : null;
+  if (extensions === undefined) {
+    return null;
+  }
+  const problem = fileExtensionsProblem("host.pickFile", extensions);
+  if (problem !== null) {
+    return problem;
+  }
+  return extensions.length <= PICK_EXTENSIONS_MAX && extensions.every((extension) => PICK_EXTENSION.test(extension)) ? null : `host.pickFile takes at most ${PICK_EXTENSIONS_MAX} extensions of a few letters or digits, such as md`;
+}
+var EXTENSION_COPY_FORMATS = ["text", "html", "png"];
+var EXTENSION_IMAGE_MAX_PIXELS = 32 * 1000 * 1000;
+var PNG_SIGNATURE = [137, 80, 78, 71, 13, 10, 26, 10];
+function pngSize(bytes) {
+  if (bytes.length < 33 || PNG_SIGNATURE.some((byte, index) => bytes[index] !== byte)) {
+    return null;
+  }
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const type = String.fromCharCode(bytes[12], bytes[13], bytes[14], bytes[15]);
+  if (view.getUint32(8) !== 13 || type !== "IHDR") {
+    return null;
+  }
+  const width = view.getUint32(16);
+  const height = view.getUint32(20);
+  return width > 0 && height > 0 ? { width, height } : null;
+}
+function copyContentProblem(content) {
+  if (typeof content !== "object" || content === null || Array.isArray(content)) {
+    return "copy: content is a string or an object with text, html or png";
+  }
+  const { text, html, png } = content;
+  if (Object.values(content).every((value) => value === undefined)) {
+    return "copy: content has text, html or png";
+  }
+  if (text !== undefined && typeof text !== "string") {
+    return "copy: text must be a string";
+  }
+  if (html !== undefined && typeof html !== "string") {
+    return "copy: html must be a string";
+  }
+  if (png !== undefined && (!isUint8Array(png) || pngSize(png) === null)) {
+    return "copy: png must be the bytes of a PNG image as a Uint8Array";
+  }
+  return null;
+}
+function copyContentRefusal(content) {
+  const unknown = Object.keys(content).filter((key) => !EXTENSION_COPY_FORMATS.includes(key) && content[key] !== undefined);
+  if (unknown.length > 0) {
+    return { code: "unavailable", message: `This Ruimte cannot copy ${unknown.join(", ")}` };
+  }
+  const { text, html, png } = content;
+  const encoder = new TextEncoder;
+  for (const [format, value] of [
+    ["text", text],
+    ["html", html]
+  ]) {
+    if (value !== undefined && value.length * 3 > EXTENSION_FILE_MAX_BYTES && encoder.encode(value).byteLength > EXTENSION_FILE_MAX_BYTES) {
+      return { code: "limit", message: `The ${format} to copy is larger than ${EXTENSION_FILE_MAX_BYTES / 1024 / 1024} MiB` };
+    }
+  }
+  if (png !== undefined) {
+    if (png.length > EXTENSION_FILE_MAX_BYTES) {
+      return { code: "limit", message: `The png to copy is larger than ${EXTENSION_FILE_MAX_BYTES / 1024 / 1024} MiB` };
+    }
+    const size = pngSize(png);
+    if (size !== null && size.width * size.height > EXTENSION_IMAGE_MAX_PIXELS) {
+      return { code: "limit", message: `The png to copy is ${size.width} by ${size.height}, more than ${EXTENSION_IMAGE_MAX_PIXELS} pixels` };
+    }
+  }
+  return null;
+}
+var RENDER_PAPER_SIZES = ["A4", "A3", "Letter", "Legal"];
+var RENDER_ORIENTATIONS = ["portrait", "landscape"];
+var RENDER_MARGINS = ["default", "none"];
+var RENDER_FORMATS = ["pdf", "png", "svg", "html"];
+var RENDER_THEMES = ["light", "dark"];
+var RENDER_TARGET_KEYS = ["file", "component", "html", "node", "nodes", "view"];
+var RENDER_MAX_NODES = 500;
+var RENDER_PNG_MAX_WIDTH = 8192;
+var RENDER_PNG_MIN_SCALE = 0.5;
+var RENDER_PNG_MAX_SCALE = 4;
+var RENDER_KINDS = {
+  file: { formats: ["pdf", "png", "html"], permissions: ["files.read"] },
+  note: { formats: ["pdf", "png", "html"], permissions: ["files.read"] },
+  drawing: { formats: ["png", "svg"], permissions: [] },
+  diagram: { formats: ["png", "svg"], permissions: [] },
+  chat: { formats: ["pdf", "png", "html"], permissions: ["chats.read", "files.read"] },
+  canvas: { formats: ["png", "svg"], permissions: [] }
+};
+var RENDER_VECTOR_KINDS = ["drawing", "diagram", "group"];
+var DIRECT_RENDER_FORMATS = ["pdf", "png", "html"];
+function renderKindOf(kind) {
+  return Object.hasOwn(RENDER_KINDS, kind) ? RENDER_KINDS[kind] ?? null : null;
+}
+function isRenderFormat(format) {
+  return RENDER_FORMATS.includes(format);
+}
+function oneOf(value, allowed) {
+  return value === undefined || allowed.includes(value);
+}
+function renderProblem(target, options) {
+  const wrong = renderTargetProblem(target, "render");
+  if (wrong !== null) {
+    return wrong;
+  }
+  if (typeof options !== "object" || options === null) {
+    return `render: options name a format, one of ${RENDER_FORMATS.join(", ")}`;
+  }
+  const { format, page, width, scale, signal } = options;
+  if (typeof format !== "string" || format === "") {
+    return `render: format is one of ${RENDER_FORMATS.join(", ")}`;
+  }
+  if (signal !== undefined && !(signal instanceof AbortSignal)) {
+    return "render: signal is an AbortSignal";
+  }
+  const known = isRenderFormat(format);
+  if (known && page !== undefined && format !== "pdf" && format !== "html") {
+    return "render: page is for a pdf or html";
+  }
+  if (known && (width !== undefined || scale !== undefined) && format !== "png") {
+    return "render: width and scale are for a png";
+  }
+  if (width !== undefined && (typeof width !== "number" || !Number.isInteger(width) || width < 1 || width > RENDER_PNG_MAX_WIDTH)) {
+    return `render: width is a whole number of pixels from 1 to ${RENDER_PNG_MAX_WIDTH}`;
+  }
+  if (scale !== undefined && (typeof scale !== "number" || !(scale >= RENDER_PNG_MIN_SCALE && scale <= RENDER_PNG_MAX_SCALE))) {
+    return `render: scale is a number from ${RENDER_PNG_MIN_SCALE} to ${RENDER_PNG_MAX_SCALE}`;
+  }
+  return renderLayoutProblem(options, "render");
+}
+function printProblem(target, options) {
+  const wrong = renderTargetProblem(target, "print");
+  if (wrong !== null) {
+    return wrong;
+  }
+  if (options === undefined) {
+    return null;
+  }
+  if (typeof options !== "object" || options === null) {
+    return "print: options must be an object";
+  }
+  return renderLayoutProblem(options, "print");
+}
+function renderTargetProblem(target, call) {
+  const named = typeof target === "object" && target !== null ? RENDER_TARGET_KEYS.filter((key) => key in target) : [];
+  if (named.length !== 1) {
+    return `${call}: target is one of { file }, { component }, { html }, { node }, { nodes } or { view }`;
+  }
+  const { file, component, props, html, node, view } = target;
+  if (named[0] === "file" && (typeof file !== "string" || file === "")) {
+    return `${call}: file is the path of a file of the project`;
+  }
+  if (named[0] === "component") {
+    const lazy = lazyComponentProblem({ component }, call);
+    if (lazy !== null) {
+      return lazy;
+    }
+    if (props !== undefined && (typeof props !== "object" || props === null)) {
+      return `${call}: props must be an object`;
+    }
+  }
+  if (named[0] === "html" && typeof html !== "string") {
+    return `${call}: html must be a string`;
+  }
+  if (named[0] === "nodes") {
+    const refs = target.nodes;
+    if (!Array.isArray(refs) || refs.length === 0 || refs.length > RENDER_MAX_NODES || refs.some((ref) => typeof ref !== "object" || ref === null || typeof ref.id !== "string" || ref.id === "")) {
+      return `${call}: nodes is a list of 1 to ${RENDER_MAX_NODES} NodeRefs, { id }`;
+    }
+    if (new Set(refs.map((ref) => ref.id)).size !== refs.length) {
+      return `${call}: nodes names each node once`;
+    }
+  }
+  for (const [key, ref] of [
+    ["node", node],
+    ["view", view]
+  ]) {
+    if (named[0] === key && (typeof ref !== "object" || ref === null || typeof ref.id !== "string" || ref.id === "")) {
+      return `${call}: ${key} is a ${key === "node" ? "NodeRef" : "ViewRef"}, { id }`;
+    }
+  }
+  return null;
+}
+function renderLayoutProblem(options, call) {
+  const { theme, page, css, title } = options;
+  if (!oneOf(theme, RENDER_THEMES)) {
+    return `${call}: theme is light or dark`;
+  }
+  if (page !== undefined) {
+    if (typeof page !== "object" || page === null) {
+      return `${call}: page must be an object`;
+    }
+    const { size, orientation, margins } = page;
+    if (!oneOf(size, RENDER_PAPER_SIZES)) {
+      return `${call}: page.size is one of ${RENDER_PAPER_SIZES.join(", ")}`;
+    }
+    if (!oneOf(orientation, RENDER_ORIENTATIONS)) {
+      return `${call}: page.orientation is one of ${RENDER_ORIENTATIONS.join(", ")}`;
+    }
+    if (!oneOf(margins, RENDER_MARGINS)) {
+      return `${call}: page.margins is one of ${RENDER_MARGINS.join(", ")}`;
+    }
+  }
+  if (css !== undefined && typeof css !== "string") {
+    return `${call}: css must be a string`;
+  }
+  if (title !== undefined && typeof title !== "string") {
+    return `${call}: title must be a string`;
+  }
+  return null;
+}
+function renderPermissions(target) {
+  if ("file" in target) {
+    return ["files.read"];
+  }
+  return "node" in target || "nodes" in target || "view" in target ? ["context.read"] : [];
+}
+function renderMemberPermissions(kinds) {
+  return [...new Set(kinds.flatMap((kind) => kind === "canvas" ? [] : renderKindOf(kind)?.permissions ?? []))];
+}
+function renderVectorProblem(kinds) {
+  const other = kinds.find((kind) => !RENDER_VECTOR_KINDS.includes(kind));
+  return other === undefined ? null : `A canvas renders to svg only while every node on it is a drawing, a diagram or a group, and this one holds a ${other}`;
+}
+function renderKindPermissions(kind) {
+  return renderKindOf(kind)?.permissions ?? null;
+}
+function renderUnavailable(kind, format) {
+  if (!isRenderFormat(format)) {
+    return `This Ruimte cannot render to ${format}`;
+  }
+  if (kind === null) {
+    return DIRECT_RENDER_FORMATS.includes(format) ? null : `Only a drawing or a diagram renders to ${format}`;
+  }
+  const renders = renderKindOf(kind);
+  if (renders === null) {
+    return `A ${kind} cannot be rendered`;
+  }
+  return renders.formats.includes(format) ? null : `A ${kind} cannot be rendered to ${format}`;
+}
+function wordsOver(english, own) {
+  const merged = { ...english };
+  for (const [key, value] of Object.entries(own)) {
+    const under = merged[key];
+    merged[key] = typeof value === "object" && typeof under === "object" ? wordsOver(under, value) : value;
+  }
+  return merged;
+}
+function parseExtensionWords(text) {
+  const words = JSON.parse(text);
+  if (typeof words !== "object" || words === null || Array.isArray(words)) {
+    throw new TypeError("it holds an object of words by key");
+  }
+  return words;
+}
+function wordAt(words, key) {
+  const whole = Object.hasOwn(words, key) ? words[key] : undefined;
+  if (typeof whole === "string") {
+    return whole;
+  }
+  for (let dot = key.indexOf(".");dot !== -1; dot = key.indexOf(".", dot + 1)) {
+    const under = words[key.slice(0, dot)];
+    const found = typeof under === "object" ? wordAt(under, key.slice(dot + 1)) : undefined;
+    if (found !== undefined) {
+      return found;
+    }
+  }
+  return;
+}
+function extensionWord(words, language, key, values = {}) {
+  const count = values.count;
+  const plural = typeof count === "number" ? [`${key}_${new Intl.PluralRules(language).select(count)}`, `${key}_other`] : [];
+  const text = [...plural, key].map((each) => wordAt(words, each)).find((each) => each !== undefined) ?? key;
+  return Object.entries(values).reduce((written, [name, value]) => written.replaceAll(`{{${name}}}`, String(value)), text);
+}
+function isExtensionText(value) {
+  return typeof value === "string" || typeof value === "object" && value !== null && typeof value.t === "string";
+}
+function extensionText(words, language, text, onMissing) {
+  if (typeof text === "string") {
+    return text;
+  }
+  const said = extensionWord(words, language, text.t, text.values);
+  if (said === text.t) {
+    onMissing?.(text.t);
+  }
+  return said;
+}
+function textInLanguage(text, translations, language) {
+  return translations !== undefined && Object.hasOwn(translations, language) ? translations[language] ?? text : text;
+}
+var TIME_OF_DAY = /^([01]\d|2[0-3]):[0-5]\d$/;
+function isTimeOfDay(value) {
+  return typeof value === "string" && TIME_OF_DAY.test(value);
+}
+function settingFieldsProblem(fields) {
+  for (const field of fields) {
+    const { min = Number.NEGATIVE_INFINITY, max = Number.POSITIVE_INFINITY } = field;
+    const holds = {
+      boolean: typeof field.default === "boolean",
+      text: typeof field.default === "string",
+      select: typeof field.default === "string",
+      number: typeof field.default === "number" && field.default >= min && field.default <= max,
+      time: isTimeOfDay(field.default)
+    };
+    if (!Object.hasOwn(holds, field.type)) {
+      return `the field ${field.key} is of no type a page draws; it is boolean, text, select, number or time`;
+    }
+    if (holds[field.type] !== true) {
+      return `the default of the field ${field.key} is no ${field.type}${field.type === "time" ? " such as 17:30" : " it takes"}`;
+    }
+  }
+  return null;
+}
+
+// packages/contracts/src/extension-api.ts
+var EXTENSION_API_VERSION = "1.0";
+var EXTENSION_API_PATTERN = /^[1-9]\d{0,3}\.(0|[1-9]\d{0,3})$/;
+function extensionApiOf(api) {
+  if (typeof api === "number" || !EXTENSION_API_PATTERN.test(api)) {
+    return null;
+  }
+  const [major = "", minor = ""] = api.split(".");
+  return { major: Number(major), minor: Number(minor) };
+}
+function extensionApiText(api) {
+  const version = extensionApiOf(api);
+  return version === null ? String(api) : `${version.major}.${version.minor}`;
+}
+function supportsExtensionApi(api, ours = EXTENSION_API_VERSION) {
+  const asked = extensionApiOf(api);
+  const offered = extensionApiOf(ours);
+  return asked !== null && offered !== null && asked.major === offered.major && asked.minor <= offered.minor;
+}
+function earlierApiPreviewRefusal(name) {
+  return `${name} is built for an earlier preview of the extension API; rebuild it for ${EXTENSION_API_VERSION} ("api": "${EXTENSION_API_VERSION}" in its manifest.json).`;
+}
+function extensionApiRefusal(api, name = "This extension") {
+  if (typeof api === "number") {
+    return earlierApiPreviewRefusal(name);
+  }
+  return supportsExtensionApi(api) ? null : `This extension needs version ${extensionApiText(api)} of the extension API, and this Ruimte has ${EXTENSION_API_VERSION}. Update Ruimte, or install a version of the extension made for this one.`;
+}
+
+// packages/contracts/src/extension-permissions.ts
+function hasExtensionPermission(permissions, permission) {
+  return Object.hasOwn(permissions ?? {}, permission);
+}
+
+// packages/contracts/src/extension-providers.ts
+var EXTENSION_POINTS = {
+  terminalProfiles: { define: "defineTerminalProfile", side: "server", permission: "terminalProfiles.provide", proposed: false },
+  launchSources: { define: "defineLaunchSource", side: "server", permission: "launchSources.provide", proposed: false },
+  problemSources: { define: "defineProblemSource", side: "server", permission: "problemSources.provide", proposed: false },
+  machineSources: { define: "defineMachineSource", side: "server", permission: "machineSources.provide", proposed: false },
+  notificationChannels: { define: "defineNotificationChannel", side: "server", permission: "notificationChannels.provide", proposed: false },
+  uiSources: { define: "defineUiSource", side: "server", permission: "uiSources.provide", proposed: true },
+  references: { define: "defineReference", side: "server", permission: "references.provide", proposed: false },
+  slashCommands: { define: "defineSlashCommand", side: "server", permission: "slashCommands.provide", proposed: false },
+  agentProviders: { define: "defineAgentProvider", side: "server", permission: "agentProviders.provide", proposed: true },
+  projectSettings: { define: "defineProjectSettings", side: "client", permission: "projectSettings.provide", proposed: false },
+  languages: { define: "defineLanguage", side: "client", permission: "languages.provide", proposed: false },
+  editorDecorations: { define: "defineEditorDecoration", side: "client", permission: "editorDecorations.provide", proposed: false }
+};
+var MAX_AGENT_PROVIDER_MODELS = 64;
+var MAX_AGENT_KIND = 32;
+function extensionAgentKind(extension, provider) {
+  const kind = `x-${`${extension}-${provider}`.toLowerCase().replaceAll(/[^a-z0-9]+/g, "-")}`;
+  return kind.length <= MAX_AGENT_KIND ? kind : null;
+}
+var EDITOR_DECORATION_KINDS = ["info", "success", "warning", "error", "muted"];
+var MAX_EDITOR_DECORATIONS = 2000;
+function editorDecorationsOf(answer) {
+  const marks = [];
+  for (const each of Array.isArray(answer) ? answer : []) {
+    const { line, endLine, kind } = typeof each === "object" && each !== null ? each : {};
+    if (marks.length >= MAX_EDITOR_DECORATIONS) {
+      break;
+    }
+    if (typeof line === "number" && Number.isInteger(line) && line >= 1 && EDITOR_DECORATION_KINDS.includes(kind)) {
+      const last = typeof endLine === "number" && Number.isInteger(endLine) && endLine >= line ? endLine : line;
+      marks.push({ line, endLine: last, kind });
+    }
+  }
+  return marks;
+}
+function decorationsWithin(marks, text) {
+  const lines = text.split(`
+`).length;
+  return marks.filter((mark) => mark.line <= lines).map((mark) => ({ ...mark, endLine: Math.min(mark.endLine, lines) }));
+}
+var MAX_SETTINGS_TABS = 8;
+function settingsTabsProblem(tabs) {
+  if (!Array.isArray(tabs) || tabs.length === 0 || tabs.length > MAX_SETTINGS_TABS) {
+    return `tabs holds 1 to ${MAX_SETTINGS_TABS} tabs`;
+  }
+  const ids = new Set;
+  for (const tab of tabs) {
+    if (typeof tab?.id !== "string" || tab.id === "" || !isExtensionText(tab.label) || tab.label === "") {
+      return "each tab has an id and a label";
+    }
+    if (ids.has(tab.id)) {
+      return `the tab ${tab.id} is there twice`;
+    }
+    ids.add(tab.id);
+    if ([tab.fields, tab.groups, tab.component].filter((part) => part !== undefined).length !== 1) {
+      return `the tab ${tab.id} holds one of fields, groups and component`;
+    }
+  }
+  return null;
+}
+var MAX_LANGUAGE_GRAMMAR_BYTES = 512 * 1024;
+function names(value) {
+  return Array.isArray(value) && value.every((each) => typeof each === "string" && each.length > 0 && each.length <= 64 && !/[\\/]/.test(each));
+}
+function languageProblem(language) {
+  const { id, name, extensions, filenames = [], grammar } = language;
+  if (typeof id !== "string" || !/^[a-z][a-z0-9-]{0,39}$/.test(id)) {
+    return "defineLanguage: id is lowercase letters, digits and dashes, starting with a letter";
+  }
+  if (typeof name !== "string" || name.length === 0 || name.length > 60) {
+    return `defineLanguage ${id}: name is 1 to 60 characters`;
+  }
+  if (!names(extensions) || !names(filenames) || extensions.length + filenames.length === 0 || extensions.length + filenames.length > 32) {
+    return `defineLanguage ${id}: extensions and filenames are 1 to 32 names without a slash, such as lintel or Lintelfile`;
+  }
+  const unnamed = fileExtensionsProblem(`defineLanguage ${id}`, extensions);
+  if (unnamed !== null) {
+    return unnamed;
+  }
+  if (typeof grammar !== "string" || !/^[^/.:][^:]*\.json$/.test(grammar) || grammar.split("/").includes("..")) {
+    return `defineLanguage ${id}: grammar is the path of a JSON file in the pack, such as assets/${id}.tmLanguage.json`;
+  }
+  return null;
+}
+function definedLanguageOf(languages, path) {
+  const name = path.slice(Math.max(path.lastIndexOf("/"), path.lastIndexOf("\\")) + 1).toLowerCase();
+  const dot = name.lastIndexOf(".");
+  const extension = dot <= 0 ? null : name.slice(dot + 1);
+  return languages.find((language) => language.filenames.some((each) => each.toLowerCase() === name)) ?? (extension === null ? null : languages.find((language) => language.extensions.some((each) => each.toLowerCase() === extension)) ?? null);
+}
+var MAX_SOURCED_LAUNCHES = 64;
+var MAX_MACHINE_CANDIDATES = 16;
+var MAX_MACHINE_STEPS = 16;
+var MAX_UI_SOURCE_DESCRIPTION = 200;
+var MAX_UI_SOURCE_PARAMETERS_BYTES = 2048;
+var MAX_UI_SOURCE_ANSWER_BYTES = 32768;
+var MAX_REFERENCE_ITEMS = 200;
+var MAX_COMPOSER_TEXT = 1e5;
+function uiSourceName(extension, source) {
+  return `${extension}/${source}`;
+}
+var EXTENSION_PROPOSED_CONTRACTS = {
+  viewAccessory: "The viewAccessory slot",
+  canvasFloors: "Reading data-canvas-floor",
+  charts: "Importing @ruimte/extension/charts",
+  agentsUi: "Importing @ruimte/extension/agents-ui"
+};
+var EXTENSION_PROPOSED_MODULES = {
+  "@ruimte/extension/charts": "charts",
+  "@ruimte/extension/agents-ui": "agentsUi"
+};
+function proposedModuleRefusal(manifest, module) {
+  const kind = Object.hasOwn(EXTENSION_PROPOSED_MODULES, module) ? EXTENSION_PROPOSED_MODULES[module] : undefined;
+  return kind === undefined ? null : proposedPartRefusal(manifest, kind, true);
+}
+var EXTENSION_PROPOSED_PARTS = [
+  ...Object.keys(EXTENSION_POINTS).filter((kind) => EXTENSION_POINTS[kind]?.proposed === true),
+  ...Object.keys(EXTENSION_PROPOSED_CONTRACTS)
+];
+function pointOf(kind) {
+  return Object.hasOwn(EXTENSION_POINTS, kind) ? EXTENSION_POINTS[kind] ?? null : null;
+}
+function contractOf(kind) {
+  return Object.hasOwn(EXTENSION_PROPOSED_CONTRACTS, kind) ? EXTENSION_PROPOSED_CONTRACTS[kind] ?? null : null;
+}
+function extensionPointOf(side, define) {
+  const kind = Object.keys(EXTENSION_POINTS).find((each) => EXTENSION_POINTS[each]?.define === define && EXTENSION_POINTS[each]?.side === side);
+  const point = kind === undefined ? null : pointOf(kind);
+  return kind === undefined || point === null ? null : { kind, point };
+}
+function proposedPartsOf(manifest) {
+  const provided = Object.keys(manifest.provides ?? {}).filter((kind) => pointOf(kind)?.proposed === true);
+  const named = (manifest.proposed ?? []).filter((kind) => pointOf(kind)?.proposed !== false);
+  return [...new Set([...named, ...provided])];
+}
+function allowsProposed(provenance) {
+  return provenance === "dev-link" || provenance === "development" || provenance === "built-in";
+}
+function proposedRefusal(manifest, provenance) {
+  const parts = proposedPartsOf(manifest);
+  if (parts.length === 0 || allowsProposed(provenance)) {
+    return null;
+  }
+  return `This extension uses a part of Ruimte that is not final yet (${parts.join(", ")}). It works while its author develops it, and an installed extension cannot use it.`;
+}
+function extensionRunRefusal(manifest, provenance) {
+  return (manifest.api === undefined ? null : extensionApiRefusal(manifest.api)) ?? proposedRefusal(manifest, provenance);
+}
+function proposedPartRefusal(manifest, kind, proposedAllowed) {
+  const point = pointOf(kind);
+  const subject = point === null ? contractOf(kind) : point.proposed ? point.define : null;
+  if (subject === null) {
+    return null;
+  }
+  if (!(manifest.proposed ?? []).includes(kind)) {
+    return `${subject} is still proposed; name ${kind} under proposed in manifest.json`;
+  }
+  return proposedAllowed ? null : `${subject} is still proposed, which an installed extension cannot use`;
+}
+function proposedSlotRefusal(manifest, slots, proposedAllowed) {
+  return Object.hasOwn(slots, "viewAccessory") ? proposedPartRefusal(manifest, "viewAccessory", proposedAllowed) : null;
+}
+function extensionPointRefusal(manifest, side, define, id, proposedAllowed) {
+  const found = extensionPointOf(side, define);
+  if (found === null) {
+    return `${define} registers nothing this Ruimte takes from an extension`;
+  }
+  const { kind } = found;
+  return proposedPartRefusal(manifest, kind, proposedAllowed) ?? ((manifest.provides?.[kind] ?? []).includes(id) ? null : `${define} got ${id}, which manifest.json does not list under provides.${kind}`);
+}
+function providedIds(manifest, kind, proposedAllowed) {
+  const point = pointOf(kind);
+  if (point === null || !hasExtensionPermission(manifest.permissions, point.permission)) {
+    return [];
+  }
+  if (point.proposed && (!proposedAllowed || !(manifest.proposed ?? []).includes(kind))) {
+    return [];
+  }
+  return manifest.provides?.[kind] ?? [];
+}
+
+// apps/server/src/extensions/test-clock.ts
+import { jest, setSystemTime } from "bun:test";
+var moved = false;
+function moveDate(ms) {
+  const to = new Date(Date.now() + ms);
+  if (jest.isFakeTimers()) {
+    jest.setSystemTime(to);
+  } else {
+    moved = true;
+    setSystemTime(to);
+  }
+}
+function passTime(ms) {
+  if (jest.isFakeTimers()) {
+    jest.advanceTimersByTime(ms);
+  } else {
+    moveDate(ms);
+  }
+}
+function restoreTime() {
+  if (moved) {
+    moved = false;
+    setSystemTime();
+  }
+}
+
+// apps/server/src/extensions/test-dom.ts
+import { stat } from "fs/promises";
 
 // apps/server/src/extensions/test-react.ts
 import { realpathSync } from "fs";
 import { createRequire } from "module";
-import { join } from "path";
+import { dirname, join } from "path";
+
+// packages/contracts/src/extension-ui.ts
+function lucideIconOf(lucide, name) {
+  const key = name.split("-").map((part) => part.charAt(0).toUpperCase() + part.slice(1)).join("");
+  if (Object.hasOwn(lucide.icons, key)) {
+    return lucide.icons[key] ?? null;
+  }
+  const renamed = Object.hasOwn(lucide, key) ? lucide[key] : undefined;
+  return Object.values(lucide.icons).find((icon) => icon === renamed) ?? null;
+}
+var ICON_PROPS = {
+  Banner: ["icon"],
+  EmptyState: ["icon"],
+  Icon: ["icon"],
+  IconButton: ["icon"],
+  Input: ["icon"],
+  PromptDialog: ["titleIcon", "confirmIcon"],
+  SettingsSection: ["icon"]
+};
+var PILL_ICON_SIZE = 12;
+var OPTION_ICON_SIZE = 14;
+function extensionUiOf({ createElement, components, iconOf }) {
+  const glyph = (icon) => typeof icon === "string" ? iconOf(icon) : icon;
+  const drawn = (icon, size) => {
+    const element = icon === undefined || icon === null || typeof icon === "object" && "props" in icon;
+    return element ? icon : createElement(components.Icon, { icon: glyph(icon), size });
+  };
+  const optionOf = (item) => ({
+    ...item,
+    ...Array.isArray(item.items) ? { items: item.items.map(optionOf) } : {},
+    ...item.icon === undefined ? {} : { icon: drawn(item.icon, OPTION_ICON_SIZE) },
+    ...item.action === undefined ? {} : { action: { ...item.action, icon: glyph(item.action.icon) } }
+  });
+  const propsOf = (name) => {
+    const iconProps = ICON_PROPS[name];
+    if (iconProps !== undefined) {
+      return (props) => ({ ...props, ...Object.fromEntries(iconProps.filter((prop) => prop in props).map((prop) => [prop, glyph(props[prop])])) });
+    }
+    if (name === "Pill") {
+      return (props) => ({ ...props, icon: drawn(props.icon, PILL_ICON_SIZE) });
+    }
+    return name === "Select" ? (props) => ({ ...props, items: props.items.map(optionOf) }) : null;
+  };
+  return Object.fromEntries(EXTENSION_UI_NAMES.map((name) => {
+    const component = components[name];
+    const read = propsOf(name);
+    if (read === null) {
+      return [name, component];
+    }
+    const Named = (props) => createElement(component, read(props));
+    return [name, Object.assign(Named, { displayName: name })];
+  }));
+}
+
+// apps/server/src/extensions/test-react.ts
 var nodeContext = null;
 function fromProject(name) {
   try {
@@ -17,24 +1416,71 @@ function fromProject(name) {
   }
 }
 function besideExtension(name) {
-  const extension = join(process.cwd(), "node_modules", "@ruimte", "extension", "package.json");
   try {
-    return createRequire(realpathSync(extension))(name);
+    return createRequire(extensionPackage())(name);
   } catch {
     return fromProject(name);
   }
+}
+function extensionPackage() {
+  return realpathSync(join(process.cwd(), "node_modules", "@ruimte", "extension", "package.json"));
+}
+function besideComponents(name) {
+  let components;
+  try {
+    components = createRequire(extensionPackage()).resolve("@adecore/ui");
+  } catch {
+    return fromProject(name);
+  }
+  return createRequire(components)(Bun.resolveSync(name, dirname(realpathSync(components))));
+}
+var uiLanguage = "en";
+var uiWords = null;
+function speakComponents(namespace, resources) {
+  const { getI18n, initReactI18next } = besideComponents("react-i18next");
+  if (uiWords === null) {
+    if (getI18n() !== undefined) {
+      return;
+    }
+    const i18next = besideComponents("i18next");
+    uiWords = (i18next.default ?? i18next).createInstance();
+    uiWords.use(initReactI18next).init({ lng: uiLanguage, fallbackLng: "en", initAsync: false, interpolation: { escapeValue: false }, resources: {} });
+  }
+  for (const [language, words] of Object.entries(resources)) {
+    uiWords.addResourceBundle(language, namespace, words);
+  }
+}
+function setComponentLanguage(language) {
+  uiLanguage = language;
+  uiWords?.changeLanguage(language);
 }
 function formatModule() {
   return besideExtension("@adecore/ui/format");
 }
 function uiModule() {
-  const { SettingsRow, SettingsSection } = besideExtension("@adecore/ui/settings");
-  return { ...besideExtension("@adecore/ui"), SettingsRow, SettingsSection };
+  const { createElement } = react();
+  const components = besideExtension("@adecore/ui");
+  const lucide = besideComponents("lucide-react");
+  speakComponents("ui", components.UI_RESOURCES);
+  return extensionUiOf({
+    createElement,
+    components: { ...components, ...besideExtension("@adecore/ui/settings") },
+    iconOf(name) {
+      const icon = lucideIconOf(lucide, name);
+      if (icon === null) {
+        throw new Error(`Lucide has no icon named ${name}. Its names are at https://lucide.dev/icons`);
+      }
+      return icon;
+    }
+  });
 }
 function chartsModule() {
-  return besideExtension("@adecore/charts");
+  const charts = besideExtension("@adecore/charts");
+  speakComponents(charts.CHARTS_NAMESPACE, charts.CHARTS_RESOURCES);
+  return charts;
 }
 function agentsUiModule() {
+  speakComponents("ui", besideExtension("@adecore/ui").UI_RESOURCES);
   return besideExtension("@adecore/agents-react/chat/ui");
 }
 function react() {
@@ -46,11 +1492,29 @@ function nodeContextOf(module) {
 }
 
 // apps/server/src/extensions/test-dom.ts
-var MAX_TURNS = 200;
+var GIVE_UP_AFTER_NS = 3000000000;
+var ASKED_AGAIN_TURNS = 200;
 var SUSPENDED = "ruimte-suspended";
 var PRESSABLE = 'button, a, [role="button"], [role="menuitem"], [role="tab"], [role="option"], [role="checkbox"], [role="switch"], summary, label';
-var mounted = new Set;
+var mounted = new Map;
+var stepping = null;
 async function step(module, work) {
+  const before = stepping;
+  const { promise, resolve } = Promise.withResolvers();
+  stepping = promise;
+  if (before !== null) {
+    await before;
+  }
+  try {
+    await stepAlone(module, work);
+  } finally {
+    if (stepping === promise) {
+      stepping = null;
+    }
+    resolve();
+  }
+}
+async function stepAlone(module, work) {
   const scope = globalThis;
   const before = scope.IS_REACT_ACT_ENVIRONMENT;
   scope.IS_REACT_ACT_ENVIRONMENT = true;
@@ -65,42 +1529,82 @@ async function step(module, work) {
 function turn(module) {
   return step(module, () => new Promise((resolve) => setImmediate(resolve)));
 }
+function diskTurn(module) {
+  return step(module, () => stat("."));
+}
+async function drawn(work) {
+  if (mounted.size === 0) {
+    work();
+    return;
+  }
+  await step(react(), work);
+  for (const settled of [...mounted.values()]) {
+    await settled();
+  }
+}
 function unmountAll() {
-  for (const unmount of [...mounted]) {
+  for (const unmount of [...mounted.keys()]) {
     unmount();
   }
 }
 function textOf(element) {
   return (element.textContent ?? "").replace(/\s+/g, " ").trim();
 }
-function findIn(container, text, preferred) {
-  const saying = (element) => textOf(element).includes(text) || element.getAttribute("aria-label") === text;
-  const among = [...container.querySelectorAll(preferred)].filter(saying);
-  if (among.length > 0) {
-    return among.at(-1) ?? null;
+function namesOf(element) {
+  return [element.getAttribute("aria-label") ?? "", textOf(element)].filter((name) => name !== "");
+}
+function fieldNamesOf(container, field) {
+  const labels = [
+    ...[...container.querySelectorAll("label[for]")].filter((label) => field.id !== "" && label.getAttribute("for") === field.id),
+    ...(field.getAttribute("aria-labelledby") ?? "").split(/\s+/).flatMap((id) => [...container.querySelectorAll("[id]")].filter((each) => each.id === id)),
+    ...[field.closest("label")].filter((label) => label !== null)
+  ];
+  return [field.getAttribute("placeholder") ?? "", field.name, field.getAttribute("aria-label") ?? "", ...labels.map(textOf)].filter((name) => name !== "");
+}
+function only(elements, sought, namesFor) {
+  const innermost = elements.filter((element) => !elements.some((other) => other !== element && element.contains(other)));
+  if (innermost.length > 1) {
+    const each = innermost.map((element) => `<${element.tagName.toLowerCase()}> ${namesFor(element)[0] ?? ""}`);
+    throw new Error(`${innermost.length} elements here go by ${sought}: ${each.join(", ")}. Name it in full, or hand over the element itself`);
   }
-  const all = [...container.querySelectorAll("*")].filter(saying);
-  return all.find((element) => ![...element.children].some(saying)) ?? null;
+  return innermost[0] ?? null;
+}
+function findIn(container, text) {
+  for (const among of [PRESSABLE, "*"]) {
+    const elements = [...container.querySelectorAll(among)];
+    for (const goes of [(name) => name === text, (name) => name.includes(text)]) {
+      const found = only(elements.filter((element) => namesOf(element).some(goes)), text, namesOf);
+      if (found !== null) {
+        return found;
+      }
+    }
+  }
+  return null;
 }
 function fieldIn(container, name) {
-  const fields = [...container.querySelectorAll("input, textarea")];
-  const labeled = fields.find((field) => field.placeholder === name || field.name === name || field.getAttribute("aria-label") === name || field.id !== "" && textOf(container.querySelector(`label[for="${field.id}"]`) ?? document.createElement("i")) === name || field.closest("label") !== null && textOf(field.closest("label")).includes(name));
-  return labeled ?? null;
+  const fields = [...container.querySelectorAll("input, textarea, select")];
+  const named = (goes) => only(fields.filter((field) => fieldNamesOf(container, field).some(goes)), name, (field) => fieldNamesOf(container, field));
+  return named((each) => each === name) ?? named((each) => each.includes(name));
 }
 async function settle(module, check, failure) {
-  let last = null;
-  for (let turns = 0;turns < MAX_TURNS; turns++) {
+  const started = Bun.nanoseconds();
+  for (;; ) {
+    let last = null;
     try {
       if (check() !== false) {
         return;
       }
-      last = null;
     } catch (e) {
       last = e;
     }
+    if (Bun.nanoseconds() - started > GIVE_UP_AFTER_NS) {
+      throw last instanceof Error ? last : new Error(failure());
+    }
     await turn(module);
   }
-  throw last instanceof Error ? last : new Error(failure());
+}
+function stillSuspended() {
+  return `It is still waiting for what it suspends on, after ${GIVE_UP_AFTER_NS / 1e9} seconds`;
 }
 function needsPage() {
   if (typeof document === "undefined") {
@@ -124,17 +1628,17 @@ async function drawable(target, options) {
     }
   ];
 }
-async function render(target, options = {}) {
+async function render(target, options = {}, isAsking = () => false) {
   needsPage();
   const module = react();
   const { createRoot } = fromProject("react-dom/client");
   const [component, props] = await drawable(target, options);
   const container = document.createElement("div");
   const failure = { error: null };
-  const drawn = { committed: false };
+  const first = { committed: false };
   const Committed = () => {
     module.useEffect(() => {
-      drawn.committed = true;
+      first.committed = true;
     });
     return null;
   };
@@ -160,17 +1664,20 @@ async function render(target, options = {}) {
   };
   const after = async () => {
     await turn(module);
-    await settle(module, () => failure.error !== null || container.querySelector(SUSPENDED) === null, () => `It is still waiting for what it suspends on, after ${MAX_TURNS} turns`);
+    for (let turns = 0;turns < ASKED_AGAIN_TURNS && isAsking(); turns++) {
+      await diskTurn(module);
+    }
+    await settle(module, () => failure.error !== null || container.querySelector(SUSPENDED) === null, stillSuspended);
     if (failure.error !== null) {
       const { error } = failure;
       failure.error = null;
       throw error;
     }
   };
-  mounted.add(unmount);
+  mounted.set(unmount, after);
   try {
     await step(module, () => root.render(module.createElement(Boundary, null, module.createElement(module.Suspense, { fallback: module.createElement(SUSPENDED) }, module.createElement(nodeContextOf(module).Provider, { value: options.node ?? null }, module.createElement(component, props)), module.createElement(Committed)))));
-    await settle(module, () => failure.error !== null || drawn.committed, () => `It is still waiting for what it suspends on, after ${MAX_TURNS} turns`);
+    await settle(module, () => failure.error !== null || first.committed, stillSuspended);
     await after();
   } catch (e) {
     unmount();
@@ -179,19 +1686,32 @@ async function render(target, options = {}) {
   return {
     container,
     text: () => textOf(container),
-    find: (text) => findIn(container, text, PRESSABLE),
+    find: (text) => findIn(container, text),
     async click(target) {
-      const element = typeof target === "string" ? findIn(container, target, PRESSABLE) : target;
+      const element = typeof target === "string" ? findIn(container, target) : target;
       if (element === null) {
         throw new Error(`Nothing says ${target} here. The page says: ${textOf(container)}`);
       }
-      await step(module, () => element.click());
+      const pressed = element.matches('[role="checkbox"], [role="switch"], [role="radio"]') ? element.closest("label") ?? element : element;
+      await step(module, () => pressed.click());
       await after();
     },
     async type(target, text) {
       const field = typeof target === "string" ? fieldIn(container, target) : target;
       if (field === null || !("value" in field)) {
         throw new Error(`No field ${String(target)} here`);
+      }
+      if (field instanceof HTMLSelectElement) {
+        const option = [...field.options].find((each) => textOf(each) === text || each.value === text);
+        if (option === undefined) {
+          throw new Error(`${String(target)} has no option ${text}. It has ${[...field.options].map(textOf).join(", ")}`);
+        }
+        await step(module, () => {
+          Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value")?.set?.call(field, option.value);
+          field.dispatchEvent(new Event("change", { bubbles: true }));
+        });
+        await after();
+        return;
       }
       const prototype = field instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
       await step(module, () => {
@@ -200,14 +1720,14 @@ async function render(target, options = {}) {
       });
       await after();
     },
-    until: (check) => settle(module, check, () => `Still not so after ${MAX_TURNS} turns. The page says: ${textOf(container)}`),
+    until: (check) => settle(module, check, () => `Still not so after ${GIVE_UP_AFTER_NS / 1e9} seconds. The page says: ${textOf(container)}`),
     unmount
   };
 }
 
 // apps/server/src/extensions/test-hosts.ts
 import { existsSync } from "fs";
-import { join as join5, resolve as resolve2 } from "path";
+import { join as join7, resolve as resolve2 } from "path";
 
 // node_modules/.bun/zod@4.6.7/node_modules/zod/v4/core/util.js
 function getEnumValues(entries) {
@@ -1198,8 +2718,10 @@ function datetime(args) {
   return new RegExp(`^${dateSource}T(?:${timeRegex})$`);
 }
 var anyString = /^[\s\S]{0,}$/;
+var integer = /^-?\d+$/;
 var number = /^-?\d+(?:\.\d+)?$/;
 var boolean = /^(?:true|false)$/i;
+var _null = /^null$/i;
 var lowercase = /^[^A-Z]*$/;
 var uppercase = /^[^a-z]*$/;
 
@@ -2101,6 +3623,23 @@ var $ZodBoolean = /* @__PURE__ */ $constructor("$ZodBoolean", (inst, def) => {
     return payload;
   };
 });
+var $ZodNull = /* @__PURE__ */ $constructor("$ZodNull", (inst, def) => {
+  $ZodType.init(inst, def);
+  inst._zod.pattern = _null;
+  inst._zod.values = new Set([null]);
+  inst._zod.parse = (payload, _ctx) => {
+    const input = payload.value;
+    if (input === null)
+      return payload;
+    payload.issues.push({
+      expected: "null",
+      code: "invalid_type",
+      input,
+      inst
+    });
+    return payload;
+  };
+});
 var $ZodUnknown = /* @__PURE__ */ $constructor("$ZodUnknown", (inst, def) => {
   $ZodType.init(inst, def);
   inst._zod.parse = (payload) => payload;
@@ -2751,6 +4290,284 @@ function handleIntersectionResults(result, left, right) {
   result.value = merged.data;
   return result;
 }
+var $ZodTuple = /* @__PURE__ */ $constructor("$ZodTuple", (inst, def) => {
+  $ZodType.init(inst, def);
+  const items = def.items;
+  const memo = globalConfig.memoizer;
+  memo?.attach(inst);
+  inst._zod.parse = (payload, ctx) => {
+    const input = payload.value;
+    if (!Array.isArray(input)) {
+      payload.issues.push({
+        input,
+        inst,
+        expected: "tuple",
+        code: "invalid_type"
+      });
+      return payload;
+    }
+    payload.value = memo ? memo.alloc(inst, payload, [], ctx) : [];
+    const proms = [];
+    const optinStart = getTupleOptStart(items, "optin");
+    const optoutStart = getTupleOptStart(items, "optout");
+    if (!def.rest) {
+      if (input.length < optinStart) {
+        payload.issues.push({
+          code: "too_small",
+          minimum: optinStart,
+          inclusive: true,
+          input,
+          inst,
+          origin: "array"
+        });
+        return payload;
+      }
+      if (input.length > items.length) {
+        payload.issues.push({
+          code: "too_big",
+          maximum: items.length,
+          inclusive: true,
+          input,
+          inst,
+          origin: "array"
+        });
+      }
+    }
+    const itemResults = new Array(items.length);
+    const abortEarly = def.rest ? ctx?.abortEarly : undefined;
+    let itemAborted = false;
+    for (let i = 0;i < items.length; i++) {
+      const r = items[i]._zod.run({ value: input[i], issues: [] }, ctx);
+      if (r instanceof Promise) {
+        proms.push(r.then((rr) => {
+          itemResults[i] = rr;
+        }));
+      } else {
+        itemResults[i] = r;
+        if (abortEarly && !itemAborted && r.issues.length)
+          itemAborted = aborted(r);
+      }
+    }
+    if (def.rest && !itemAborted) {
+      let i = items.length - 1;
+      const rest = input.slice(items.length);
+      let seen = payload.issues.length;
+      for (const el of rest) {
+        if (abortEarly && payload.issues.length !== seen) {
+          if (aborted(payload, seen))
+            break;
+          seen = payload.issues.length;
+        }
+        i++;
+        const result = def.rest._zod.run({ value: el, issues: [] }, ctx);
+        if (result instanceof Promise) {
+          proms.push(result.then((r) => handleTupleResult(r, payload, i)));
+        } else {
+          handleTupleResult(result, payload, i);
+        }
+      }
+    }
+    if (proms.length) {
+      return Promise.all(proms).then(() => handleTupleResults(itemResults, payload, items, input, optoutStart));
+    }
+    return handleTupleResults(itemResults, payload, items, input, optoutStart);
+  };
+});
+function getTupleOptStart(items, key) {
+  for (let i = items.length - 1;i >= 0; i--) {
+    const omittable = key === "optin" ? items[i]._zod.optin !== undefined : items[i]._zod.optout === "optional";
+    if (!omittable)
+      return i + 1;
+  }
+  return 0;
+}
+function handleTupleResult(result, final, index) {
+  if (result.issues.length) {
+    final.issues.push(...prefixIssues(index, result.issues));
+  }
+  final.value[index] = result.value;
+}
+function handleTupleResults(itemResults, final, items, input, optoutStart) {
+  for (let i = 0;i < items.length; i++) {
+    const r = itemResults[i];
+    const isPresent = i < input.length;
+    if (!isPresent && i >= optoutStart && items[i]._zod.optin === "optional") {
+      final.value.length = i;
+      break;
+    }
+    if (r.issues.length) {
+      if (!isPresent && i >= optoutStart) {
+        final.value.length = i;
+        break;
+      }
+      final.issues.push(...prefixIssues(i, r.issues));
+    }
+    final.value[i] = r.value;
+  }
+  for (let i = final.value.length - 1;i >= input.length; i--) {
+    if (items[i]._zod.optout === "optional" && final.value[i] === undefined) {
+      final.value.length = i;
+    } else {
+      break;
+    }
+  }
+  return final;
+}
+var $ZodRecord = /* @__PURE__ */ $constructor("$ZodRecord", (inst, def) => {
+  $ZodType.init(inst, def);
+  const memo = globalConfig.memoizer;
+  memo?.attach(inst);
+  inst._zod.parse = (payload, ctx) => {
+    const input = payload.value;
+    if (!isPlainObject(input)) {
+      payload.issues.push({
+        expected: "record",
+        code: "invalid_type",
+        input,
+        inst
+      });
+      return payload;
+    }
+    const proms = [];
+    const values = def.keyType._zod.values;
+    if (values && !def.partial) {
+      payload.value = memo ? memo.alloc(inst, payload, {}, ctx) : {};
+      const recordKeys = new Set;
+      for (const key of values) {
+        if (typeof key === "string" || typeof key === "number" || typeof key === "symbol") {
+          recordKeys.add(typeof key === "number" ? key.toString() : key);
+          if (key === "__proto__")
+            continue;
+          const keyResult = def.keyType._zod.run({ value: key, issues: [] }, ctx);
+          if (keyResult instanceof Promise) {
+            throw new Error("Async schemas not supported in object keys currently");
+          }
+          if (keyResult.issues.length) {
+            payload.issues.push({
+              code: "invalid_key",
+              origin: "record",
+              issues: keyResult.issues.map((iss) => finalizeIssue(iss, ctx, config())),
+              input: key,
+              path: [key],
+              inst
+            });
+            continue;
+          }
+          const outKey = keyResult.value;
+          if (outKey === "__proto__")
+            continue;
+          const result = def.valueType._zod.run({ value: input[key], issues: [] }, ctx);
+          if (result instanceof Promise) {
+            proms.push(result.then((result) => {
+              if (result.issues.length) {
+                payload.issues.push(...prefixIssues(key, result.issues));
+              }
+              payload.value[outKey] = result.value;
+            }));
+          } else {
+            if (result.issues.length) {
+              payload.issues.push(...prefixIssues(key, result.issues));
+            }
+            payload.value[outKey] = result.value;
+          }
+        }
+      }
+      let unrecognized;
+      for (const key in input) {
+        if (!recordKeys.has(key)) {
+          if (def.mode === "loose") {
+            if (key === "__proto__")
+              continue;
+            payload.value[key] = input[key];
+          } else {
+            unrecognized = unrecognized ?? [];
+            unrecognized.push(key);
+          }
+        }
+      }
+      if (unrecognized && unrecognized.length > 0) {
+        payload.issues.push({
+          code: "unrecognized_keys",
+          input,
+          inst,
+          keys: unrecognized,
+          continue: true
+        });
+      }
+    } else {
+      payload.value = memo ? memo.alloc(inst, payload, {}, ctx) : {};
+      let unrecognized;
+      for (const key of Reflect.ownKeys(input)) {
+        if (key === "__proto__")
+          continue;
+        if (!Object.prototype.propertyIsEnumerable.call(input, key))
+          continue;
+        let keyResult = def.keyType._zod.run({ value: key, issues: [] }, ctx);
+        if (keyResult instanceof Promise) {
+          throw new Error("Async schemas not supported in object keys currently");
+        }
+        const checkNumericKey = typeof key === "string" && number.test(key) && keyResult.issues.length;
+        if (checkNumericKey) {
+          const retryResult = def.keyType._zod.run({ value: Number(key), issues: [] }, ctx);
+          if (retryResult instanceof Promise) {
+            throw new Error("Async schemas not supported in object keys currently");
+          }
+          if (retryResult.issues.length === 0) {
+            keyResult = retryResult;
+          }
+        }
+        if (keyResult.issues.length) {
+          if (def.mode === "loose") {
+            payload.value[key] = input[key];
+          } else if (values) {
+            unrecognized = unrecognized ?? [];
+            unrecognized.push(key);
+          } else {
+            payload.issues.push({
+              code: "invalid_key",
+              origin: "record",
+              issues: keyResult.issues.map((iss) => finalizeIssue(iss, ctx, config())),
+              input: key,
+              path: [key],
+              inst
+            });
+          }
+          continue;
+        }
+        const outKey = keyResult.value;
+        if (outKey === "__proto__")
+          continue;
+        const result = def.valueType._zod.run({ value: input[key], issues: [] }, ctx);
+        if (result instanceof Promise) {
+          proms.push(result.then((result) => {
+            if (result.issues.length) {
+              payload.issues.push(...prefixIssues(key, result.issues));
+            }
+            payload.value[outKey] = result.value;
+          }));
+        } else {
+          if (result.issues.length) {
+            payload.issues.push(...prefixIssues(key, result.issues));
+          }
+          payload.value[outKey] = result.value;
+        }
+      }
+      if (unrecognized && unrecognized.length > 0) {
+        payload.issues.push({
+          code: "unrecognized_keys",
+          input,
+          inst,
+          keys: unrecognized,
+          continue: true
+        });
+      }
+    }
+    if (proms.length) {
+      return Promise.all(proms).then(() => payload);
+    }
+    return payload;
+  };
+});
 var $ZodEnum = /* @__PURE__ */ $constructor("$ZodEnum", (inst, def) => {
   $ZodType.init(inst, def);
   const values = getEnumValues(def.entries);
@@ -2997,6 +4814,9 @@ function handlePipeResult(left, next, ctx) {
   }
   return next._zod.run({ value: left.value, issues: left.issues }, ctx);
 }
+var $ZodPreprocess = /* @__PURE__ */ $constructor("$ZodPreprocess", (inst, def) => {
+  $ZodPipe.init(inst, def);
+});
 var $ZodReadonly = /* @__PURE__ */ $constructor("$ZodReadonly", (inst, def) => {
   $ZodType.init(inst, def);
   defineLazyInternal(inst, "propValues", (zod) => zod.def.innerType._zod.propValues);
@@ -3782,6 +5602,13 @@ function _boolean(Class, params) {
   });
 }
 // @__NO_SIDE_EFFECTS__
+function _null2(Class, params) {
+  return new Class({
+    type: "null",
+    ...normalizeParams(params)
+  });
+}
+// @__NO_SIDE_EFFECTS__
 function _unknown(Class) {
   return new Class({
     type: "unknown"
@@ -3949,6 +5776,18 @@ function _array(Class, element, params) {
     element,
     ...normalizeParams(params)
   });
+}
+// @__NO_SIDE_EFFECTS__
+function _custom(Class, fn, _params) {
+  const norm = normalizeParams(_params);
+  norm.abort ?? (norm.abort = true);
+  const schema = new Class({
+    type: "custom",
+    check: "custom",
+    fn,
+    ...norm
+  });
+  return schema;
 }
 // @__NO_SIDE_EFFECTS__
 function _refine(Class, fn, _params) {
@@ -4692,6 +6531,15 @@ var numberProcessor = (schema, ctx, _json, params) => {
 var booleanProcessor = (_schema, _ctx, json, _params) => {
   json.type = "boolean";
 };
+var nullProcessor = (_schema, ctx, json, _params) => {
+  if (ctx.target === "openapi-3.0") {
+    json.type = "string";
+    json.nullable = true;
+    json.enum = [null];
+  } else {
+    json.type = "null";
+  }
+};
 var neverProcessor = (_schema, _ctx, json, _params) => {
   json.not = {};
 };
@@ -4847,7 +6695,176 @@ var intersectionProcessor = (schema, ctx, json, params) => {
   json.allOf = allOf;
   ctx.intersections.push(allOf);
 };
+var tupleProcessor = (schema, ctx, _json, params) => {
+  const json = _json;
+  const def = schema._zod.def;
+  json.type = "array";
+  const prefixPath = ctx.target === "draft-2020-12" ? "prefixItems" : "items";
+  const restPath = ctx.target === "draft-2020-12" ? "items" : ctx.target === "openapi-3.0" ? "items" : "additionalItems";
+  const prefixItems = def.items.map((x, i) => processSchema(x, ctx, {
+    ...params,
+    path: [...params.path, prefixPath, i]
+  }));
+  const rest = def.rest ? processSchema(def.rest, ctx, {
+    ...params,
+    path: [...params.path, restPath, ...ctx.target === "openapi-3.0" ? [def.items.length] : []]
+  }) : null;
+  let minItems = def.items.length;
+  while (minItems > 0) {
+    const item = def.items[minItems - 1];
+    const optional = ctx.io === "input" ? inputOptin(item) !== undefined : item._zod.optout === "optional";
+    if (!optional)
+      break;
+    minItems--;
+  }
+  const maxItems = def.items.length;
+  const isClosed = !def.rest;
+  if (ctx.target === "draft-2020-12") {
+    json.prefixItems = prefixItems;
+    if (isClosed) {
+      json.items = false;
+    } else if (rest) {
+      json.items = rest;
+    }
+    if (minItems > 0)
+      json.minItems = minItems;
+    if (isClosed)
+      json.maxItems = maxItems;
+  } else if (ctx.target === "openapi-3.0") {
+    json.items = {
+      anyOf: prefixItems
+    };
+    if (rest) {
+      json.items.anyOf.push(rest);
+    }
+    if (minItems > 0)
+      json.minItems = minItems;
+    if (isClosed)
+      json.maxItems = maxItems;
+  } else {
+    json.items = prefixItems;
+    if (isClosed) {
+      json.additionalItems = false;
+    } else if (rest) {
+      json.additionalItems = rest;
+    }
+    if (minItems > 0)
+      json.minItems = minItems;
+    if (isClosed)
+      json.maxItems = maxItems;
+  }
+  const { minimum, maximum } = aggregateChecks(schema);
+  if (typeof minimum === "number")
+    json.minItems = minimum;
+  if (typeof maximum === "number")
+    json.maxItems = maximum;
+};
+function stringifyKeyNames(bySchema, json, visited) {
+  if (json.$ref) {
+    if (visited.has(json))
+      return json;
+    visited.add(json);
+    const def = bySchema.get(json)?.def;
+    if (!def)
+      return json;
+    const inlined = stringifyKeyNames(bySchema, def, visited);
+    return inlined === def ? json : inlined;
+  }
+  for (const keyword of ["anyOf", "oneOf"]) {
+    const branches = json[keyword];
+    if (!Array.isArray(branches))
+      continue;
+    const mapped = branches.map((branch) => stringifyKeyNames(bySchema, branch, visited));
+    if (mapped.some((branch, i) => branch !== branches[i]))
+      json = { ...json, [keyword]: mapped };
+  }
+  const types = Array.isArray(json.type) ? json.type : [json.type];
+  const numericType = !types.includes("string") && types.some((t) => t === "number" || t === "integer");
+  const values = json.enum ?? (json.const !== undefined ? [json.const] : undefined);
+  if (!numericType && !values?.some((v) => typeof v === "number"))
+    return json;
+  const { minimum, maximum, exclusiveMinimum, exclusiveMaximum, multipleOf, format, id, ...rest } = json;
+  if (rest.enum)
+    rest.enum = rest.enum.map((v) => typeof v === "number" ? String(v) : v);
+  else if (typeof rest.const === "number")
+    rest.const = String(rest.const);
+  if (!numericType)
+    return rest;
+  rest.type = "string";
+  if (!values)
+    rest.pattern = (types.includes("number") ? number : integer).source;
+  return rest;
+}
 var pendingRecords = new WeakMap;
+function rewriteKeyNames(ctx) {
+  const bySchema = new Map;
+  for (const entry of ctx.seen.values()) {
+    if (entry.def && !bySchema.has(entry.schema))
+      bySchema.set(entry.schema, entry);
+  }
+  const rewrites = new Map;
+  for (const record of pendingRecords.get(ctx) ?? []) {
+    const seen = ctx.seen.get(record);
+    const names = (seen?.def ?? seen?.schema)?.propertyNames;
+    if (!names || names === true || rewrites.has(names))
+      continue;
+    const rewritten = stringifyKeyNames(bySchema, names, new Set);
+    if (rewritten !== names)
+      rewrites.set(names, rewritten);
+  }
+  if (!rewrites.size)
+    return;
+  for (const entry of ctx.seen.values()) {
+    for (const carrier of [entry.schema, entry.def]) {
+      const rewritten = carrier && rewrites.get(carrier.propertyNames);
+      if (rewritten)
+        carrier.propertyNames = rewritten;
+    }
+  }
+}
+var recordProcessor = (schema, ctx, _json, params) => {
+  const json = _json;
+  const def = schema._zod.def;
+  json.type = "object";
+  const keyType = def.keyType;
+  const patterns = aggregateChecks(keyType).patterns;
+  if (def.mode === "loose" && patterns && patterns.size > 0) {
+    const valueSchema = processSchema(def.valueType, ctx, {
+      ...params,
+      path: [...params.path, "patternProperties", "*"]
+    });
+    json.patternProperties = {};
+    for (const pattern of patterns) {
+      assignProp(json.patternProperties, exactPattern(pattern).source, valueSchema);
+    }
+  } else {
+    if (ctx.target === "draft-07" || ctx.target === "draft-2020-12") {
+      json.propertyNames = processSchema(def.keyType, ctx, {
+        ...params,
+        path: [...params.path, "propertyNames"]
+      });
+      let pending = pendingRecords.get(ctx);
+      if (!pending) {
+        pending = [];
+        pendingRecords.set(ctx, pending);
+        ctx.deferred.push(() => rewriteKeyNames(ctx));
+      }
+      pending.push(schema);
+    }
+    json.additionalProperties = processSchema(def.valueType, ctx, {
+      ...params,
+      path: [...params.path, "additionalProperties"]
+    });
+  }
+  const keyValues = keyType._zod.values;
+  const omittableOnInput = ctx.io === "input" && inputOptin(def.valueType) !== undefined;
+  if (keyValues && !def.partial && !omittableOnInput) {
+    const validKeyValues = [...keyValues].filter((v) => typeof v === "string" || typeof v === "number");
+    if (validKeyValues.length > 0) {
+      json.required = validKeyValues.map(String);
+    }
+  }
+};
 var nullableProcessor = (schema, ctx, json, params) => {
   const def = schema._zod.def;
   const inner = processSchema(def.innerType, ctx, params);
@@ -5497,6 +7514,14 @@ var ZodBoolean = /* @__PURE__ */ $constructor("ZodBoolean", (inst, def) => {
 function boolean2(params) {
   return _boolean(ZodBoolean, params);
 }
+var ZodNull = /* @__PURE__ */ $constructor("ZodNull", (inst, def) => {
+  $ZodNull.init(inst, def);
+  ZodType.init(inst, def);
+  inst._zod.processJSONSchema = (ctx, json, params) => nullProcessor(inst, ctx, json, params);
+});
+function _null3(params) {
+  return _null2(ZodNull, params);
+}
 var ZodUnknown = /* @__PURE__ */ $constructor("ZodUnknown", (inst, def) => {
   $ZodUnknown.init(inst, def);
   ZodType.init(inst, def);
@@ -5597,6 +7622,22 @@ function object(shape, params) {
   };
   return new ZodObject(def);
 }
+function strictObject(shape, params) {
+  return new ZodObject({
+    type: "object",
+    shape,
+    catchall: never(),
+    ...normalizeParams(params)
+  });
+}
+function looseObject(shape, params) {
+  return new ZodObject({
+    type: "object",
+    shape,
+    catchall: unknown(),
+    ...normalizeParams(params)
+  });
+}
 var ZodUnion = /* @__PURE__ */ $constructor("ZodUnion", (inst, def) => {
   $ZodUnion.init(inst, def);
   ZodType.init(inst, def);
@@ -5632,6 +7673,72 @@ function intersection(left, right) {
     type: "intersection",
     left,
     right
+  });
+}
+var ZodTuple = /* @__PURE__ */ $constructor("ZodTuple", (inst, def) => {
+  _ensureDefaultMemoizer();
+  $ZodTuple.init(inst, def);
+  ZodType.init(inst, def);
+  inst._zod.processJSONSchema = (ctx, json, params) => tupleProcessor(inst, ctx, json, params);
+}, {
+  rest(rest) {
+    return this.clone({
+      ...this._zod.def,
+      rest
+    });
+  },
+  partial() {
+    const def = this._zod.def;
+    if (def.checks?.length)
+      throw new Error(".partial() cannot be used on tuple schemas containing refinements");
+    return this.clone({
+      ...def,
+      items: def.items.map((item) => new ZodOptional({ type: "optional", innerType: item }))
+    });
+  }
+});
+function tuple(items, _paramsOrRest, _params) {
+  const hasRest = _paramsOrRest instanceof $ZodType;
+  const params = hasRest ? _params : _paramsOrRest;
+  const rest = hasRest ? _paramsOrRest : null;
+  return new ZodTuple({
+    type: "tuple",
+    items,
+    rest,
+    ...normalizeParams(params)
+  });
+}
+var ZodRecord = /* @__PURE__ */ $constructor("ZodRecord", (inst, def) => {
+  _ensureDefaultMemoizer();
+  $ZodRecord.init(inst, def);
+  ZodType.init(inst, def);
+  inst._zod.processJSONSchema = (ctx, json, params) => recordProcessor(inst, ctx, json, params);
+  inst.keyType = def.keyType;
+  inst.valueType = def.valueType;
+});
+function record(keyType, valueType, params) {
+  if (!valueType || !valueType._zod) {
+    return new ZodRecord({
+      type: "record",
+      keyType: string2(),
+      valueType: keyType,
+      ...normalizeParams(valueType)
+    });
+  }
+  return new ZodRecord({
+    type: "record",
+    keyType,
+    valueType,
+    ...normalizeParams(params)
+  });
+}
+function partialRecord(keyType, valueType, params) {
+  return new ZodRecord({
+    type: "record",
+    keyType,
+    valueType,
+    ...normalizeParams(params),
+    partial: true
   });
 }
 var ZodEnum = /* @__PURE__ */ $constructor("ZodEnum", (inst, def) => {
@@ -5849,6 +7956,10 @@ function pipe(in_, out) {
     out
   });
 }
+var ZodPreprocess = /* @__PURE__ */ $constructor("ZodPreprocess", (inst, def) => {
+  ZodPipe.init(inst, def);
+  $ZodPreprocess.init(inst, def);
+});
 var ZodReadonly = /* @__PURE__ */ $constructor("ZodReadonly", (inst, def) => {
   $ZodReadonly.init(inst, def);
   ZodType.init(inst, def);
@@ -5866,12 +7977,4391 @@ var ZodCustom = /* @__PURE__ */ $constructor("ZodCustom", (inst, def) => {
   ZodType.init(inst, def);
   inst._zod.processJSONSchema = (ctx, json, params) => customProcessor(inst, ctx, json, params);
 });
+function custom(fn, _params) {
+  return _custom(ZodCustom, fn ?? (() => true), _params);
+}
 function refine(fn, _params = {}) {
   return _refine(ZodCustom, fn, _params);
 }
 function superRefine(fn, params) {
   return _superRefine(fn, params);
 }
+function preprocess(fn, schema) {
+  return new ZodPreprocess({
+    type: "pipe",
+    in: transform(fn),
+    out: schema
+  });
+}
+// node_modules/.bun/zod@4.6.7/node_modules/zod/v4/classic/iso.js
+function datetime2(params) {
+  return _isoDateTime(ZodISODateTime, params);
+}
+function date2(params) {
+  return _isoDate(ZodISODate, params);
+}
+function time2(params) {
+  return _isoTime(ZodISOTime, params);
+}
+function duration2(params) {
+  return _isoDuration(ZodISODuration, params);
+}
+// @adecore/agent-contracts/dist/ids.js
+var SessionIdSchema = string2().min(1);
+
+// @adecore/utils/dist/record.js
+function isRecord(value) {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+// @adecore/agent-contracts/dist/wire-stamps.js
+var stamps = new WeakMap;
+var stampedBelow = new WeakMap;
+function stamp(schema, value) {
+  stamps.set(schema, value);
+  stampedBelow = new WeakMap;
+}
+function openUnion(schema, name, options) {
+  const members = optionsOf(schema);
+  if (members === null || members.some((member) => propValues(member, options.tag) === null)) {
+    throw new Error(`${name} cannot be an open union: every member needs a ${options.tag} literal`);
+  }
+  if (members.some((member) => propValues(member, options.tag)?.has("unknown"))) {
+    throw new Error(`${name} cannot be an open union: no member may be tagged unknown`);
+  }
+  stamp(schema, { open: "union", name, tag: options.tag, base: [...options.base] });
+  return schema;
+}
+function lossyItems(schema) {
+  if (defOf(schema).type !== "array") {
+    throw new Error("Only an array can leave out an element");
+  }
+  stamp(schema, { open: "items" });
+  return schema;
+}
+function openValues(schema, name, options = {}) {
+  const def = defOf(schema);
+  if (def.type === "string" && options.known !== undefined) {
+    stamp(schema, { open: "values", name, words: "strings", known: [...options.known] });
+    return schema;
+  }
+  if (def.type !== "enum" || def.entries === undefined) {
+    throw new Error(`${name} cannot take open values: only an enum can, or a string that names its known words`);
+  }
+  stamp(schema, { open: "values", name, words: options.words ?? "cases", known: [...options.known ?? Object.values(def.entries).map(String)] });
+  return schema;
+}
+function defOf(schema) {
+  return schema._zod.def;
+}
+function optionsOf(schema) {
+  const def = defOf(schema);
+  return def.type === "union" && def.options !== undefined ? def.options : null;
+}
+function propValues(member, tag) {
+  return member._zod.propValues?.[tag] ?? null;
+}
+
+// @adecore/agent-contracts/dist/agent.js
+var AGENT_KIND_MAX_LENGTH = 32;
+var AgentKindSchema = string2().min(1).max(AGENT_KIND_MAX_LENGTH).regex(/^[a-z][a-z0-9-]*$/);
+var AgentStatusSchema = openValues(_enum(["running", "needs-you", "idle", "error", "exited"]), "AgentStatus", { words: "strings" });
+var SUGGESTED_TITLE_LIMIT = 80;
+var SuggestedTitleSchema = string2().min(1).max(SUGGESTED_TITLE_LIMIT);
+var AgentRequestSchema = object({
+  id: string2().min(1),
+  source: string2(),
+  kind: _enum(["approval", "question"]),
+  toolName: string2(),
+  title: string2().nullable(),
+  text: string2(),
+  createdAt: number2()
+});
+var AgentInfoSchema = object({
+  kind: AgentKindSchema,
+  agentSessionId: string2().min(1),
+  transcriptPath: string2().nullable(),
+  suggestedTitle: SuggestedTitleSchema.optional(),
+  status: AgentStatusSchema,
+  requests: array(AgentRequestSchema).optional(),
+  live: boolean2(),
+  updatedAt: number2()
+});
+var SessionStatusEventSchema = object({
+  sessionId: SessionIdSchema,
+  agent: AgentInfoSchema.nullable()
+});
+var AgentResumePayloadSchema = object({
+  sessionId: SessionIdSchema
+});
+var ApprovalChoiceSchema = object({
+  id: string2().min(1),
+  kind: _enum(["allow", "remember", "deny"]),
+  label: string2().min(1)
+});
+var ApprovalRequestSchema = object({
+  requestId: string2().min(1),
+  sessionId: SessionIdSchema,
+  toolName: string2().min(1),
+  summary: string2(),
+  choices: array(ApprovalChoiceSchema).min(1),
+  createdAt: number2(),
+  expiresAt: number2()
+});
+var SessionApprovalsEventSchema = object({
+  sessionId: SessionIdSchema,
+  approvals: array(ApprovalRequestSchema)
+});
+var ApprovalAnswerPayloadSchema = object({
+  sessionId: SessionIdSchema,
+  requestId: string2().min(1),
+  choiceId: string2().min(1)
+});
+var ApprovalAnswerResultSchema = object({
+  accepted: boolean2()
+});
+var ApprovalPreferencePayloadSchema = object({
+  enabled: boolean2()
+});
+
+// @adecore/intelligent-ui/dist/links.js
+var UiLinkTargetSchema = discriminatedUnion("type", [
+  object({ type: literal("File"), path: string2().min(1).max(4096), line: number2().int().positive().optional() }),
+  object({ type: literal("Diff"), path: string2().min(1).max(4096) }),
+  object({ type: literal("Commit"), sha: string2().regex(/^[a-f\d]{7,64}$/i) }),
+  object({ type: literal("Node"), id: string2().min(1).max(256) })
+]);
+var UiLinkResolutionSchema = object({
+  state: _enum(["chip", "plain"]),
+  target: UiLinkTargetSchema.optional(),
+  cwd: string2().optional(),
+  viewId: string2().optional(),
+  projectId: string2().optional(),
+  staged: boolean2().optional(),
+  conflicted: boolean2().optional(),
+  relativePath: string2().optional(),
+  label: string2().optional(),
+  detail: string2().optional(),
+  code: string2().optional(),
+  reason: string2().optional(),
+  status: string2().optional()
+});
+
+// @adecore/intelligent-ui/dist/protocol.js
+var position = number2().int().nonnegative();
+var values = record(string2(), unknown());
+var expressions = record(string2(), unknown());
+var expression = unknown();
+var UiNodeSchema = object({
+  id: string2(),
+  type: string2(),
+  props: values,
+  expressions,
+  bindings: record(string2(), string2()),
+  get children() {
+    return array(UiNodeSchema);
+  },
+  complete: boolean2(),
+  fallback: string2(),
+  error: string2().optional(),
+  start: position,
+  end: position
+});
+var UiDiagnosticSchema = object({
+  code: string2(),
+  message: string2(),
+  start: position,
+  end: position,
+  nodeId: string2().optional(),
+  component: string2().optional(),
+  prop: string2().optional(),
+  severity: literal("warning").optional()
+});
+var UiQuerySchema = object({ source: string2(), args: values, expression: expression.optional() });
+var UiBlockSchema = object({
+  id: string2(),
+  catalogVersion: position,
+  revision: string2().min(1).optional(),
+  start: position,
+  end: position,
+  complete: boolean2(),
+  defaults: values,
+  queries: record(string2(), UiQuerySchema),
+  nodes: array(UiNodeSchema),
+  diagnostics: array(UiDiagnosticSchema),
+  fallback: string2()
+});
+var UiBlocksSchema = array(UiBlockSchema);
+
+// @adecore/agent-contracts/dist/model.js
+var ModelOptionChoiceSchema = object({
+  id: string2().min(1),
+  label: string2(),
+  description: string2().optional()
+});
+var ModelOptionDescriptorSchema = discriminatedUnion("type", [
+  object({
+    id: string2().min(1),
+    label: string2(),
+    type: literal("select"),
+    choices: array(ModelOptionChoiceSchema).min(1),
+    defaultChoice: string2()
+  }),
+  object({
+    id: string2().min(1),
+    label: string2(),
+    type: literal("boolean"),
+    defaultValue: boolean2(),
+    description: string2().optional()
+  })
+]);
+var ModelInfoSchema = object({
+  slug: string2().min(1),
+  name: string2(),
+  badge: string2().optional(),
+  vendor: string2().optional(),
+  legacy: boolean2(),
+  isDefault: boolean2(),
+  options: array(ModelOptionDescriptorSchema),
+  minCliVersion: string2().optional(),
+  tools: boolean2().optional()
+});
+var ModelSelectionSchema = object({
+  model: string2().min(1),
+  options: record(string2(), union([string2(), boolean2()]))
+});
+var ModelSlugSchema = string2().regex(/^[a-z0-9][a-z0-9._-]*$/, "Expected a model slug");
+var ModelCatalogProfileSchema = object({
+  options: array(ModelOptionDescriptorSchema),
+  contextWindowTokens: record(string2(), number2().int().positive())
+});
+var ModelCatalogEntrySchema = object({
+  slug: ModelSlugSchema,
+  name: string2().min(1),
+  badge: string2().optional(),
+  vendor: string2().optional(),
+  profile: string2().min(1),
+  aliases: array(string2().min(1)).optional(),
+  legacy: boolean2().optional(),
+  minCliVersion: string2().regex(/^\d+\.\d+(\.\d+)?$/, "Expected a version such as 2.1 or 2.1.4").optional(),
+  tools: boolean2().optional()
+});
+var ModelCatalogDataSchema = object({
+  updatedAt: exports_iso.datetime(),
+  defaultModel: ModelSlugSchema,
+  profiles: record(string2(), ModelCatalogProfileSchema),
+  models: array(ModelCatalogEntrySchema).min(1)
+}).refine((data) => data.models.every((model) => data.profiles[model.profile] !== undefined), "Every model needs a profile the catalog has").refine((data) => data.models.some((model) => model.slug === data.defaultModel), "The default model has to be one of the models");
+var RuntimeModeSchema = openValues(_enum(["supervised", "auto-accept-edits", "auto", "full-access"]), "RuntimeMode", { words: "strings" });
+var ProviderCapabilitiesSchema = object({
+  chat: boolean2(),
+  terminal: boolean2(),
+  hooks: boolean2(),
+  streamsToolOutput: boolean2(),
+  diffs: _enum(["unified", "before-after", "none"]),
+  attachments: boolean2(),
+  mentions: boolean2(),
+  denyReason: boolean2(),
+  allowAlways: boolean2(),
+  asyncQuestions: boolean2(),
+  steer: boolean2().optional(),
+  compaction: _enum(["native", "prompt", "none"]),
+  reportsCost: boolean2(),
+  reportsContextWindow: boolean2(),
+  reportsThinking: boolean2(),
+  slashCommands: boolean2(),
+  goals: _enum(["native", "command"]).optional(),
+  fork: boolean2().optional()
+});
+var ProviderPlatformSchema = _enum(["darwin", "linux", "win32"]);
+var ProviderSignInSchema = discriminatedUnion("kind", [
+  object({ kind: literal("command"), command: string2() }),
+  object({ kind: literal("env"), variable: string2() }),
+  object({ kind: literal("chat") })
+]);
+var ProviderInstallSchema = object({
+  description: string2(),
+  commands: object({ darwin: string2().optional(), linux: string2().optional(), win32: string2().optional() }),
+  guideUrl: string2().optional(),
+  signIn: array(unknown()).transform((ways) => ways.flatMap((way) => {
+    const parsed = ProviderSignInSchema.safeParse(way);
+    return parsed.success ? [parsed.data] : [];
+  }))
+});
+var ProviderInfoSchema = object({
+  kind: AgentKindSchema,
+  name: string2(),
+  installed: boolean2(),
+  version: string2().nullable(),
+  models: array(ModelInfoSchema),
+  defaultModel: string2().nullable(),
+  capabilities: ProviderCapabilitiesSchema,
+  resumeCommand: string2(),
+  install: ProviderInstallSchema.optional()
+});
+var FRONTIER_PROVIDER_KINDS = new Set(["claude", "codex"]);
+var API_PROVIDER_KINDS = new Set(["anthropic-claude-api", "nanogpt"]);
+var ProviderListResultSchema = object({
+  providers: array(ProviderInfoSchema)
+});
+
+// @adecore/agent-contracts/dist/provider-accounts.js
+var ProviderAccountIdSchema = string2().regex(/^[a-z][a-z0-9_-]{0,63}$/);
+var ProviderAccountVariableSchema = object({
+  name: string2().regex(/^[A-Za-z_][A-Za-z0-9_]{0,127}$/),
+  value: string2(),
+  sensitive: boolean2(),
+  valueRedacted: boolean2().optional()
+});
+var ProviderAccountSchema = object({
+  kind: string2().min(1),
+  label: string2().optional(),
+  color: string2().optional(),
+  enabled: boolean2().optional(),
+  home: string2().min(1).optional(),
+  shadowHome: string2().min(1).optional(),
+  env: array(ProviderAccountVariableSchema).optional(),
+  order: number2().int().nonnegative().optional(),
+  shareConfig: boolean2().optional()
+});
+var ProviderAccountStateSchema = _enum([
+  "checking",
+  "disabled",
+  "not-found",
+  "signed-out",
+  "ready",
+  "folder-missing",
+  "unavailable",
+  "failed"
+]);
+var ProviderAccountStatusSchema = object({
+  id: ProviderAccountIdSchema,
+  kind: string2(),
+  state: ProviderAccountStateSchema,
+  email: string2().nullable(),
+  plan: string2().nullable(),
+  organization: string2().nullable(),
+  home: string2(),
+  transcripts: string2().optional(),
+  message: string2().nullable(),
+  checkedAt: number2()
+});
+var ProviderAccountMapSchema = record(ProviderAccountIdSchema, ProviderAccountSchema);
+var ProviderAccountsSchema = object({
+  accounts: ProviderAccountMapSchema,
+  statuses: array(ProviderAccountStatusSchema),
+  secretsAvailable: boolean2().optional(),
+  loginCommands: partialRecord(AgentKindSchema, string2()).optional(),
+  chatLogins: array(AgentKindSchema).optional(),
+  silentLogins: array(AgentKindSchema).optional(),
+  sharedConfigKinds: array(AgentKindSchema).optional()
+});
+var ProviderAccountsSavePayloadSchema = object({
+  accounts: ProviderAccountMapSchema
+});
+var ProviderAccountsReorderPayloadSchema = object({
+  kind: AgentKindSchema,
+  ids: array(ProviderAccountIdSchema)
+});
+var ProviderAccountsShareConfigPayloadSchema = object({
+  id: ProviderAccountIdSchema,
+  shared: boolean2()
+});
+var ProviderAccountCreatePayloadSchema = object({
+  kind: AgentKindSchema,
+  label: string2().trim().min(1).max(80),
+  color: string2().optional()
+});
+var ProviderAccountCreateResultSchema = ProviderAccountsSchema.extend({
+  id: ProviderAccountIdSchema
+});
+var ProviderAccountWatchLoginPayloadSchema = object({
+  id: ProviderAccountIdSchema
+});
+
+// @adecore/agent-contracts/dist/visual-viewport.js
+function visualViewportScript(methods) {
+  return `(function () {
+var methods = ${JSON.stringify(methods)};
+var viewport = null;
+var expected = 0;
+var touch = null;
+var momentum = 0;
+var style = document.createElement('style');
+document.head.appendChild(style);
+function request(value) {
+    window.parent.postMessage({ jsonrpc: '2.0', method: methods.scrollRequest, params: value }, '*');
+}
+function stopMomentum() {
+    if (momentum) { cancelAnimationFrame(momentum); momentum = 0; }
+}
+function apply(top) {
+    window.scrollTo({ top: top, left: window.scrollX, behavior: 'instant' });
+    expected = window.scrollY;
+}
+window.addEventListener('message', function (event) {
+    var data = event.data;
+    if (event.source !== window.parent || !data || data.jsonrpc !== '2.0' || data.method !== methods.viewportChanged) { return; }
+    var next = data.params;
+    if (next === null) {
+        viewport = null;
+        style.textContent = '';
+        stopMomentum();
+        return;
+    }
+    if (!next || !Number.isFinite(next.top) || next.top < 0 || !Number.isFinite(next.height) || next.height <= 0) { return; }
+    if (viewport === null) {
+        style.textContent = 'html{overflow-x:auto!important;overflow-y:hidden!important;scroll-behavior:auto!important;overflow-anchor:none!important}';
+    }
+    viewport = next;
+    apply(next.top);
+});
+// The new frame size travels apart from the message and often lands after it, so a top beyond the old
+// size was clamped; once the size arrives, scroll there again.
+window.addEventListener('resize', function () {
+    if (viewport) { apply(viewport.top); }
+});
+function nestedScroll(path, delta, axis) {
+    for (var i = 0; i < path.length; i++) {
+        var node = path[i];
+        if (node === document.body || node === document.documentElement) { break; }
+        if (!node || node.nodeType !== 1) { continue; }
+        var css = getComputedStyle(node);
+        var horizontal = axis === 'x';
+        var overflow = horizontal ? css.overflowX : css.overflowY;
+        if (!/^(auto|scroll|overlay)$/.test(overflow)) { continue; }
+        var end = horizontal ? node.scrollWidth - node.clientWidth : node.scrollHeight - node.clientHeight;
+        if (end <= 1) { continue; }
+        var position = horizontal ? node.scrollLeft : node.scrollTop;
+        var overscroll = horizontal ? css.overscrollBehaviorX : css.overscrollBehaviorY;
+        if (overscroll === 'contain' || overscroll === 'none' || (delta < 0 ? position > 0 : position < end - 1)) { return true; }
+    }
+    return false;
+}
+window.addEventListener('wheel', function (event) {
+    if (!viewport || !event.isTrusted || event.defaultPrevented || event.ctrlKey || event.metaKey || event.shiftKey) { return; }
+    if (!event.deltaY || Math.abs(event.deltaX) > Math.abs(event.deltaY)) { return; }
+    if (nestedScroll(event.composedPath(), event.deltaY, 'y') || !event.cancelable) { return; }
+    event.preventDefault();
+    stopMomentum();
+    var unit = event.deltaMode === 2 ? viewport.height : event.deltaMode === 1 ? 16 : 1;
+    request({ by: event.deltaY * unit });
+}, { passive: false });
+window.addEventListener('keydown', function (event) {
+    if (!viewport || !event.isTrusted || event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey) { return; }
+    var target = event.target;
+    if (target && (target.isContentEditable || (typeof target.closest === 'function' && target.closest('input,textarea,select,[role="slider"],[role="spinbutton"],[role="listbox"],[role="combobox"],[role="tree"],[role="grid"],[role="menu"]')))) { return; }
+    if (event.key === ' ' && target && typeof target.closest === 'function' && target.closest('button,[role="button"]')) { return; }
+    var page = Math.max(40, viewport.height * 0.9);
+    var delta = event.key === 'ArrowDown' ? 40 : event.key === 'ArrowUp' ? -40 : event.key === 'PageDown' ? page : event.key === 'PageUp' ? -page : event.key === ' ' ? (event.shiftKey ? -page : page) : 0;
+    var edge = event.key === 'Home' ? 'start' : event.key === 'End' ? 'end' : null;
+    if ((!delta && !edge) || nestedScroll(event.composedPath(), delta || (edge === 'start' ? -1 : 1), 'y')) { return; }
+    event.preventDefault();
+    stopMomentum();
+    request(edge ? { edge: edge } : { by: delta });
+});
+window.addEventListener('touchstart', function (event) {
+    stopMomentum();
+    touch = null;
+    if (!viewport || !event.isTrusted || event.touches.length !== 1) { return; }
+    var point = event.touches[0];
+    touch = { x: point.clientX, y: point.clientY, time: performance.now(), velocity: 0, own: null, path: event.composedPath() };
+}, { passive: true });
+window.addEventListener('touchmove', function (event) {
+    if (!viewport || !touch || event.defaultPrevented || event.touches.length !== 1) { touch = null; return; }
+    var point = event.touches[0];
+    var delta = touch.y - point.clientY;
+    var horizontal = touch.x - point.clientX;
+    if (touch.own === null) {
+        if (Math.max(Math.abs(delta), Math.abs(horizontal)) < 4) { return; }
+        touch.own = Math.abs(delta) >= Math.abs(horizontal) && !nestedScroll(touch.path, delta, 'y');
+    }
+    if (!touch.own || !event.cancelable) { return; }
+    event.preventDefault();
+    var now = performance.now();
+    touch.velocity = Math.max(-4, Math.min(4, delta / Math.max(1, now - touch.time)));
+    touch.x = point.clientX;
+    touch.y = point.clientY;
+    touch.time = now;
+    request({ by: delta });
+}, { passive: false });
+window.addEventListener('touchend', function () {
+    if (!touch) { return; }
+    var velocity = touch.own && performance.now() - touch.time < 80 ? touch.velocity : 0;
+    touch = null;
+    var last = performance.now();
+    var tick = function (now) {
+        momentum = 0;
+        if (!viewport || Math.abs(velocity) < 0.02) { return; }
+        var elapsed = Math.min(32, now - last);
+        last = now;
+        var decay = Math.exp(-elapsed / 180);
+        request({ by: velocity * 180 * (1 - decay) });
+        velocity *= decay;
+        momentum = requestAnimationFrame(tick);
+    };
+    if (Math.abs(velocity) >= 0.02) { momentum = requestAnimationFrame(tick); }
+}, { passive: true });
+window.addEventListener('touchcancel', function () { touch = null; stopMomentum(); }, { passive: true });
+window.addEventListener('scroll', function () {
+    if (!viewport || Math.abs(window.scrollY - expected) < 1) { return; }
+    // Focus, fragment links and scrollIntoView can scroll an overflow-hidden document.
+    expected = window.scrollY;
+    request({ to: expected });
+}, { passive: true });
+window.parent.postMessage({ jsonrpc: '2.0', method: methods.viewportReady }, '*');
+})();`;
+}
+
+// @adecore/agent-contracts/dist/visual.js
+var VISUAL_LIMITS = {
+  title: 200,
+  minHeight: 80,
+  maxHeight: 2000,
+  bytes: 16 * 1024 * 1024,
+  heights: 24
+};
+var REPLY_COLUMN_WIDTH = 768;
+var VisualHeightSchema = tuple([number2().positive(), number2().nonnegative()]);
+var VisualLayoutSchema = _enum(["inline", "wide"]);
+var ChatVisualSchema = object({
+  id: string2().min(1),
+  title: string2().min(1),
+  at: number2(),
+  maxHeight: number2().positive(),
+  layout: VisualLayoutSchema.optional(),
+  heights: array(VisualHeightSchema).optional(),
+  size: number2().int().nonnegative(),
+  turnId: string2().min(1).optional()
+});
+var ChatVisualsSchema = array(ChatVisualSchema);
+var VISUAL_BRIDGE_METHODS = {
+  sandboxProxyReady: "ui/notifications/sandbox-proxy-ready",
+  sandboxResourceReady: "ui/notifications/sandbox-resource-ready",
+  hostContextChanged: "ui/notifications/host-context-changed",
+  sizeChanged: "ui/notifications/size-changed",
+  openLink: "ui/open-link",
+  viewportReady: "adecore/visual/viewport-ready",
+  viewportChanged: "adecore/visual/viewport-changed",
+  scrollRequest: "adecore/visual/scroll-request"
+};
+var VISUAL_THEME_VARIABLES = [
+  "--background",
+  "--foreground",
+  "--muted",
+  "--muted-foreground",
+  "--card",
+  "--card-foreground",
+  "--popover",
+  "--popover-foreground",
+  "--secondary",
+  "--secondary-foreground",
+  "--border",
+  "--input",
+  "--ring",
+  "--primary",
+  "--primary-foreground",
+  "--accent",
+  "--accent-foreground",
+  "--destructive",
+  "--destructive-foreground",
+  "--warning",
+  "--warning-foreground",
+  "--success",
+  "--success-foreground",
+  "--info",
+  "--info-foreground",
+  "--code-background",
+  "--code-foreground",
+  "--chart-1",
+  "--chart-2",
+  "--chart-3",
+  "--chart-4",
+  "--chart-5",
+  "--chart-6",
+  "--radius",
+  "--font-sans",
+  "--font-mono"
+];
+var FONTS = {
+  "--radius": "8px",
+  "--font-sans": "system-ui, sans-serif",
+  "--font-mono": "ui-monospace, monospace"
+};
+var LIGHT = {
+  "--background": "#ffffff",
+  "--foreground": "#18181b",
+  "--muted": "#f4f4f5",
+  "--muted-foreground": "#71717a",
+  "--card": "#ffffff",
+  "--card-foreground": "#18181b",
+  "--popover": "#ffffff",
+  "--popover-foreground": "#18181b",
+  "--secondary": "#f4f4f5",
+  "--secondary-foreground": "#18181b",
+  "--border": "rgba(24, 24, 27, 0.12)",
+  "--input": "rgba(24, 24, 27, 0.16)",
+  "--ring": "rgba(24, 24, 27, 0.4)",
+  "--primary": "#18181b",
+  "--primary-foreground": "#fafafa",
+  "--accent": "#f4f4f5",
+  "--accent-foreground": "#18181b",
+  "--destructive": "#dc2626",
+  "--destructive-foreground": "#ffffff",
+  "--warning": "#d97706",
+  "--warning-foreground": "#ffffff",
+  "--success": "#16a34a",
+  "--success-foreground": "#ffffff",
+  "--info": "#2563eb",
+  "--info-foreground": "#ffffff",
+  "--code-background": "#f4f4f5",
+  "--code-foreground": "#18181b",
+  "--chart-1": "#2563eb",
+  "--chart-2": "#ea580c",
+  "--chart-3": "#0d9488",
+  "--chart-4": "#9333ea",
+  "--chart-5": "#db2777",
+  "--chart-6": "#ca8a04",
+  ...FONTS
+};
+var DARK = {
+  "--background": "#18181b",
+  "--foreground": "#fafafa",
+  "--muted": "#27272a",
+  "--muted-foreground": "#a1a1aa",
+  "--card": "#1f1f23",
+  "--card-foreground": "#fafafa",
+  "--popover": "#27272a",
+  "--popover-foreground": "#fafafa",
+  "--secondary": "#27272a",
+  "--secondary-foreground": "#fafafa",
+  "--border": "rgba(250, 250, 250, 0.12)",
+  "--input": "rgba(250, 250, 250, 0.16)",
+  "--ring": "rgba(250, 250, 250, 0.4)",
+  "--primary": "#fafafa",
+  "--primary-foreground": "#18181b",
+  "--accent": "#27272a",
+  "--accent-foreground": "#fafafa",
+  "--destructive": "#ef4444",
+  "--destructive-foreground": "#ffffff",
+  "--warning": "#f59e0b",
+  "--warning-foreground": "#18181b",
+  "--success": "#22c55e",
+  "--success-foreground": "#18181b",
+  "--info": "#3b82f6",
+  "--info-foreground": "#ffffff",
+  "--code-background": "#27272a",
+  "--code-foreground": "#fafafa",
+  "--chart-1": "#60a5fa",
+  "--chart-2": "#fb923c",
+  "--chart-3": "#2dd4bf",
+  "--chart-4": "#c084fc",
+  "--chart-5": "#f472b6",
+  "--chart-6": "#facc15",
+  ...FONTS
+};
+var VISUAL_PAGE_RULES = `A visual is one self-contained HTML document of at most ${VISUAL_LIMITS.bytes / 1024 / 1024} MiB: styles in an inline <style>, code in an inline <script>, ` + "and the data it shows inlined. Public http(s) URLs load as they are, so a chart library from a CDN or an image on the web works; " + "relative paths and local files do not. Prefer inline SVG or a canvas when the drawing needs no library. A link to an http(s) page opens in the browser.";
+var VISUAL_LAYOUT_GUIDE = `The page appears as a borderless frame on the thread's own background. By default it follows the reply column (up to ${REPLY_COLUMN_WIDTH}px in a chat view). ` + "Opt into the wide layout for application mockups or dashboards that need more space: the host uses the available chat pane width with side margins. " + "Both layouts shrink on narrow screens. Lay the page out at a fluid width (percentages, flex, grid) " + "with no horizontal padding on the outermost element. Draw no outer card, border, shadow or banner title: the page is part of the reply. " + "The frame takes the height of the page, so give a chart a fixed height in pixels, never one relative to the viewport.";
+var VISUAL_THEME_GUIDE = `The page is themed through CSS custom properties on :root that follow the app's light and dark appearance live: ${VISUAL_THEME_VARIABLES.join(", ")}. ` + "--background is exactly what lies behind the frame, so leave the page background to it; --chart-1 to --chart-6 are a categorical series for data. " + "Use them with var() in CSS or a style attribute instead of fixed colors. A script that reads them with getComputedStyle, for a canvas or a chart library, " + "reads them again when a message with the method ui/notifications/host-context-changed arrives.";
+var BASE_CSS = [
+  "html{background:var(--background);color:var(--foreground);font-family:var(--font-sans);font-size:14px;line-height:1.5;-webkit-text-size-adjust:100%;text-size-adjust:100%;scrollbar-width:none}",
+  "html::-webkit-scrollbar{display:none}",
+  "body{margin:0}"
+].join(`
+`);
+function inlineJson(value) {
+  return JSON.stringify(value).replaceAll("<", "\\u003c");
+}
+var RAW_TEXT = new Set(["script", "style", "textarea", "title", "xmp", "iframe", "noembed", "noframes", "noscript", "plaintext"]);
+function hostPageScript() {
+  const methods = { ready: VISUAL_BRIDGE_METHODS.sandboxProxyReady, resource: VISUAL_BRIDGE_METHODS.sandboxResourceReady };
+  return `(function () {
+if (window.parent === window) { return; }
+var methods = ${inlineJson(methods)};
+var written = false;
+window.addEventListener('message', function (event) {
+    var data = event.data;
+    if (written || event.source !== window.parent || typeof data !== 'object' || data === null || data.jsonrpc !== '2.0' || data.method !== methods.resource) { return; }
+    var params = data.params;
+    if (typeof params !== 'object' || params === null || typeof params.html !== 'string') { return; }
+    written = true;
+    document.open();
+    document.write(params.html);
+    document.close();
+    var viewport = document.createElement('script');
+    viewport.textContent = ${inlineJson(visualViewportScript(VISUAL_BRIDGE_METHODS))};
+    document.head.appendChild(viewport);
+});
+window.parent.postMessage({ jsonrpc: '2.0', method: methods.ready }, '*');
+})();`;
+}
+var VISUAL_HOST_PAGE = `<!doctype html>
+<html><head><meta charset="utf-8"><script>${hostPageScript()}</script></head><body></body></html>
+`;
+
+// @adecore/agent-contracts/dist/worktree.js
+var WorktreeWorkSchema = object({
+  changed: number2().int().nonnegative(),
+  untracked: number2().int().nonnegative(),
+  ahead: number2().int().nonnegative(),
+  operation: string2().optional(),
+  behind: number2().int().nonnegative().optional()
+});
+var WorktreeSchema = object({
+  path: string2(),
+  branch: string2(),
+  from: object({ branch: string2().optional(), commit: string2() }).optional(),
+  projectId: string2().optional(),
+  nodeId: string2().optional(),
+  madeAt: number2().optional(),
+  missing: boolean2().optional(),
+  locked: boolean2().optional(),
+  work: WorktreeWorkSchema.optional()
+});
+
+// @adecore/agent-contracts/dist/chat.js
+var ChatIdSchema = string2().min(1);
+var ChatContextBreakdownSchema = object({
+  toolOutput: number2().int().nonnegative(),
+  filesRead: number2().int().nonnegative(),
+  conversation: number2().int().nonnegative(),
+  system: number2().int().nonnegative()
+});
+var ChatUsageSchema = object({
+  contextTokens: number2().int().nonnegative(),
+  contextWindow: number2().int().positive().nullable(),
+  costUsd: number2().nonnegative(),
+  turns: number2().int().nonnegative(),
+  breakdown: ChatContextBreakdownSchema.optional(),
+  cacheTtlMs: number2().int().positive().optional(),
+  cacheExpiresAt: number2().optional(),
+  contextPending: literal(true).optional()
+});
+var CHAT_ATTACHMENTS_MAX_BYTES = 10 * 1024 * 1024;
+var CHAT_ATTACHMENT_MAX_BYTES = CHAT_ATTACHMENTS_MAX_BYTES;
+var CHAT_ATTACHMENTS_MAX_COUNT = 8;
+var MAX_BASE64_LENGTH = Math.ceil(CHAT_ATTACHMENT_MAX_BYTES / 3) * 4;
+function paddingOf(data) {
+  return data.endsWith("==") ? 2 : data.endsWith("=") ? 1 : 0;
+}
+function attachmentBytes(data) {
+  return Math.floor(data.length * 3 / 4) - paddingOf(data);
+}
+function isBase64(data) {
+  return data.length % 4 === 0 && !/[^A-Za-z0-9+/]/.test(data.slice(0, data.length - paddingOf(data)));
+}
+var IMAGE_MIME_BY_EXTENSION = new Map([
+  ["png", "image/png"],
+  ["jpg", "image/jpeg"],
+  ["jpeg", "image/jpeg"],
+  ["webp", "image/webp"],
+  ["gif", "image/gif"]
+]);
+var IMAGE_MIME_TYPES = new Set(IMAGE_MIME_BY_EXTENSION.values());
+var ChatAttachmentUploadSchema = object({
+  name: string2().min(1).max(255),
+  mime: string2().min(1).max(255),
+  data: string2().min(1).max(MAX_BASE64_LENGTH).refine(isBase64, { message: "Invalid attachment base64" }).refine((data) => attachmentBytes(data) <= CHAT_ATTACHMENT_MAX_BYTES, { message: "Attachment exceeds 10 MiB" })
+});
+var ChatAttachmentUploadsSchema = array(ChatAttachmentUploadSchema).max(CHAT_ATTACHMENTS_MAX_COUNT).refine((uploads) => uploads.reduce((bytes, upload) => bytes + attachmentBytes(upload.data), 0) <= CHAT_ATTACHMENTS_MAX_BYTES, {
+  message: "Attachments must total at most 10 MiB per message"
+});
+var ChatAttachmentSchema = object({
+  id: string2().min(1),
+  name: string2().min(1),
+  mime: string2(),
+  size: number2().int().nonnegative(),
+  path: string2(),
+  width: number2().int().positive().optional(),
+  height: number2().int().positive().optional()
+});
+var ChatUiChoiceOriginSchema = object({
+  itemId: string2().min(1),
+  blockId: string2().min(1),
+  revision: string2().min(1),
+  choiceId: string2().min(1),
+  label: string2().min(1),
+  sourceAt: number2().nonnegative(),
+  older: boolean2(),
+  values: record(string2(), unknown()).optional(),
+  at: number2().nonnegative()
+});
+var ChatUiAnswerSchema = ChatUiChoiceOriginSchema.extend({
+  queued: boolean2(),
+  turnId: string2().min(1)
+});
+var ChatQuoteSourceSchema = object({ itemId: string2().min(1).max(256) });
+var ChatQueuedMessageSchema = object({
+  id: string2().min(1),
+  turnId: string2().min(1).optional(),
+  text: string2(),
+  mentions: array(string2()).optional(),
+  skills: array(string2()).optional(),
+  chats: array(string2()).optional(),
+  attachments: array(ChatAttachmentSchema).optional(),
+  createdAt: number2(),
+  uiChoice: ChatUiChoiceOriginSchema.optional(),
+  quoteSource: ChatQuoteSourceSchema.optional(),
+  references: array(string2()).optional()
+});
+var ChatBackgroundTaskSchema = object({
+  id: string2().min(1),
+  kind: openValues(_enum(["shell", "monitor"]), "ChatBackgroundTaskKind"),
+  description: string2(),
+  command: string2().nullable(),
+  startedAt: number2()
+});
+var ChatTurnLimitSchema = object({
+  kind: openValues(_enum(["usage", "overload"]), "ChatTurnLimitKind"),
+  resetsAt: number2().optional()
+});
+var ChatGoalStatusSchema = openValues(_enum(["active", "paused", "blocked", "usage-limited", "budget-limited", "complete"]), "ChatGoalStatus");
+var ChatGoalSchema = object({
+  objective: string2(),
+  status: ChatGoalStatusSchema,
+  checks: number2().int().nonnegative().optional(),
+  lastCheck: string2().optional(),
+  tokensUsed: number2().int().nonnegative().optional(),
+  tokenBudget: number2().int().positive().optional(),
+  secondsUsed: number2().int().nonnegative().optional()
+});
+var ChatQuestionSchema = object({
+  id: string2(),
+  header: string2(),
+  question: string2(),
+  choices: array(object({ label: string2(), description: string2() })),
+  multiSelect: boolean2()
+});
+var ChatRequestKindSchema = openValues(_enum(["approval", "question"]), "ChatRequestKind", { words: "strings" });
+var ChatRequestApprovalSchema = object({
+  toolName: string2(),
+  subject: string2(),
+  description: string2().nullable(),
+  path: string2().optional(),
+  files: number2().int().optional(),
+  diff: string2().optional(),
+  command: string2().optional(),
+  truncated: boolean2().optional(),
+  canAllowAlways: boolean2(),
+  allowAlways: object({ label: string2(), description: string2() }).optional()
+});
+var ChatRequestSummarySchema = object({
+  requestId: string2(),
+  itemId: string2(),
+  kind: ChatRequestKindSchema,
+  createdAt: number2(),
+  approval: ChatRequestApprovalSchema.optional(),
+  question: object({ questions: array(ChatQuestionSchema), async: boolean2().optional() }).optional()
+});
+var ChatInfoSchema = object({
+  chatId: ChatIdSchema,
+  provider: AgentKindSchema,
+  account: ProviderAccountIdSchema.optional(),
+  cwd: string2(),
+  workdir: string2().optional(),
+  agentSessionId: string2().nullable(),
+  model: string2().nullable(),
+  selection: ModelSelectionSchema,
+  runtimeMode: RuntimeModeSchema,
+  effectiveRuntimeMode: RuntimeModeSchema.optional(),
+  permissionMode: string2().optional(),
+  status: AgentStatusSchema,
+  running: boolean2(),
+  activeTurnId: string2().nullable(),
+  slashCommands: array(string2()),
+  skills: array(string2()).optional(),
+  queue: array(ChatQueuedMessageSchema).optional(),
+  queuePaused: boolean2().optional(),
+  queueHeld: object({ task: string2().min(1).optional() }).optional(),
+  background: array(ChatBackgroundTaskSchema).optional(),
+  delegating: boolean2().optional(),
+  usage: ChatUsageSchema,
+  suggestedTitle: SuggestedTitleSchema.optional(),
+  hidden: boolean2().optional(),
+  forkOf: object({ chatId: ChatIdSchema, turnId: string2().min(1), at: number2() }).optional(),
+  resumeAtReset: boolean2().optional(),
+  limit: ChatTurnLimitSchema.optional(),
+  resumeAt: number2().optional(),
+  requests: array(ChatRequestSummarySchema).optional(),
+  goal: ChatGoalSchema.optional(),
+  thinking: object({ tokens: number2().int().nonnegative() }).optional(),
+  createdAt: number2()
+});
+var ChatSkillSourceSchema = _enum(["user", "project", "plugin"]);
+var ChatSkillSchema = object({
+  name: string2().min(1),
+  description: string2(),
+  source: ChatSkillSourceSchema
+});
+var SkillsListPayloadSchema = object({ chatId: ChatIdSchema });
+var SkillsListResultSchema = object({ skills: array(ChatSkillSchema) });
+var base = {
+  id: string2().min(1),
+  createdAt: number2(),
+  turnId: string2().nullable()
+};
+var ChatUserItemSchema = object({
+  ...base,
+  kind: literal("user"),
+  text: string2(),
+  mentions: array(string2()).optional(),
+  skills: array(string2()).optional(),
+  chats: array(string2()).optional(),
+  attachments: array(ChatAttachmentSchema).optional(),
+  uiChoice: ChatUiChoiceOriginSchema.optional(),
+  quoteSource: ChatQuoteSourceSchema.optional(),
+  references: array(string2()).optional(),
+  referenceNames: record(string2(), string2()).optional()
+});
+var ChatUiQueryReadingSchema = object({
+  state: _enum(["fresh", "failed", "refused"]),
+  value: unknown().optional(),
+  readId: string2().optional(),
+  readAt: number2().nonnegative(),
+  code: string2().optional(),
+  reason: string2().optional()
+});
+var ChatUiLinkReadingSchema = UiLinkResolutionSchema;
+var ChatUiDiffReadingSchema = object({
+  state: _enum(["patch", "refused"]),
+  patch: string2().optional(),
+  truncated: boolean2().optional(),
+  code: string2().optional(),
+  reason: string2().optional()
+});
+var ChatUiPlaceReadingSchema = object({
+  state: _enum(["found", "missing"]),
+  address: string2(),
+  lat: number2().min(-90).max(90).optional(),
+  lon: number2().min(-180).max(180).optional(),
+  label: string2().optional(),
+  code: string2().optional(),
+  reason: string2().optional()
+});
+var ChatUiQueryStateSchema = object({
+  authorChatId: string2(),
+  blocks: record(string2(), object({
+    revision: string2(),
+    readings: record(string2(), ChatUiQueryReadingSchema),
+    fallback: string2(),
+    links: record(string2(), ChatUiLinkReadingSchema).optional(),
+    places: record(string2(), ChatUiPlaceReadingSchema).optional()
+  }))
+});
+var ChatAssistantItemSchema = object({
+  ...base,
+  kind: literal("assistant"),
+  ui: UiBlocksSchema.optional(),
+  uiAnswers: record(string2(), ChatUiAnswerSchema).optional(),
+  uiQueries: ChatUiQueryStateSchema.optional(),
+  phase: string2().optional(),
+  text: string2(),
+  streaming: boolean2(),
+  parentToolUseId: string2().nullable().optional()
+});
+var ChatThinkingItemSchema = object({
+  ...base,
+  kind: literal("thinking"),
+  text: string2(),
+  streaming: boolean2(),
+  endedAt: number2().nullable(),
+  stopped: boolean2().optional()
+});
+var ChatToolStateSchema = _enum(["running", "done", "error"]);
+var ChatToolProgressSchema = object({
+  startedAt: number2().nullable(),
+  description: string2().nullable(),
+  output: string2().nullable()
+});
+var ChatFileChangeSchema = object({
+  path: string2(),
+  kind: _enum(["add", "update", "delete"]),
+  diff: string2()
+});
+var ChatSubagentStatusSchema = _enum(["running", "done", "failed"]);
+var ChatWorkflowPhaseSchema = object({
+  index: number2().int(),
+  title: string2()
+});
+var ChatWorkflowAgentSchema = object({
+  index: number2().int(),
+  label: string2(),
+  phaseIndex: number2().int().nullable(),
+  agentId: string2().nullable(),
+  status: ChatSubagentStatusSchema,
+  startedAt: number2().nullable(),
+  durationMs: number2().int().nonnegative().nullable(),
+  lastTool: string2().nullable(),
+  lastToolSummary: string2().optional(),
+  promptPreview: string2().optional(),
+  resultPreview: string2().optional(),
+  error: string2().optional()
+});
+var ChatWorkflowSchema = object({
+  name: string2().nullable(),
+  taskId: string2().optional(),
+  phases: array(ChatWorkflowPhaseSchema),
+  agents: array(ChatWorkflowAgentSchema),
+  lastProgressAt: number2().optional(),
+  stalledAt: number2().optional(),
+  finishedAt: number2().optional()
+});
+var CHAT_PAYLOAD_INLINE_BYTES = 8 * 1024;
+var ChatPayloadRefSchema = object({
+  id: string2(),
+  bytes: number2().int().nonnegative()
+});
+var ChatToolItemSchema = object({
+  ...base,
+  kind: literal("tool"),
+  toolUseId: string2(),
+  name: string2(),
+  input: unknown(),
+  output: string2().nullable(),
+  state: ChatToolStateSchema,
+  stopped: boolean2().optional(),
+  parentToolUseId: string2().nullable(),
+  progress: ChatToolProgressSchema.optional(),
+  changes: array(ChatFileChangeSchema).optional(),
+  workflow: ChatWorkflowSchema.optional(),
+  outputRef: ChatPayloadRefSchema.optional()
+});
+var ChatSubagentUsageSchema = object({
+  totalTokens: number2().int().nonnegative(),
+  toolUses: number2().int().nonnegative(),
+  durationMs: number2().int().nonnegative()
+});
+var HOST_TASK_ORIGIN = "ruimte";
+var ChatSubagentItemSchema = object({
+  ...base,
+  kind: literal("subagent"),
+  toolUseId: string2(),
+  description: string2(),
+  subagentType: string2().nullable(),
+  model: string2().optional(),
+  prompt: string2().nullable(),
+  background: boolean2(),
+  status: ChatSubagentStatusSchema,
+  startedAt: number2(),
+  finishedAt: number2().nullable(),
+  summary: string2().nullable(),
+  result: string2().nullable(),
+  usage: ChatSubagentUsageSchema.nullable(),
+  lastTool: string2().nullable(),
+  outputFile: string2().optional(),
+  itemsTruncated: boolean2(),
+  native: object({ agentId: string2().optional(), threadId: string2().optional() }).optional(),
+  origin: _enum(["native", HOST_TASK_ORIGIN]).optional(),
+  childId: string2().optional(),
+  parentToolUseId: string2().optional()
+});
+var ChatApprovalDecisionSchema = _enum(["pending", "allow", "allow-always", "deny", "cancelled"]);
+var ChatApprovalItemSchema = object({
+  ...base,
+  kind: literal("approval"),
+  requestId: string2(),
+  toolUseId: string2().nullable(),
+  toolName: string2(),
+  input: unknown(),
+  description: string2().nullable(),
+  canAllowAlways: boolean2(),
+  allowAlways: object({ label: string2(), description: string2() }).optional(),
+  decision: ChatApprovalDecisionSchema
+});
+var ChatQuestionItemSchema = object({
+  ...base,
+  kind: literal("question"),
+  requestId: string2(),
+  questions: array(ChatQuestionSchema).min(1),
+  async: boolean2().optional(),
+  answers: record(string2(), string2()).nullable(),
+  state: _enum(["pending", "answered", "cancelled", "dismissed"])
+});
+var ChatCheckpointFileSchema = object({
+  path: string2(),
+  kind: _enum(["add", "update", "delete"]),
+  added: number2().int().nonnegative(),
+  deleted: number2().int().nonnegative(),
+  diff: string2(),
+  omitted: _enum(["binary", "too-large"]).optional()
+});
+var ChatCheckpointDiffSchema = object({
+  files: array(ChatCheckpointFileSchema),
+  truncated: boolean2()
+});
+var ChatTurnItemSchema = object({
+  ...base,
+  kind: literal("turn"),
+  state: _enum(["running", "done", "aborted", "error"]),
+  origin: _enum(["user", "agent"]).optional(),
+  selection: ModelSelectionSchema.optional(),
+  label: string2().optional(),
+  taskToolUseId: string2().optional(),
+  wakeup: boolean2().optional(),
+  endedAt: number2().nullable(),
+  costUsd: number2().nonnegative(),
+  checkpoint: string2().optional(),
+  checkpointHead: string2().optional(),
+  checkpointHeadAfter: string2().optional(),
+  checkpointDiff: ChatCheckpointDiffSchema.optional(),
+  attempt: number2().int().positive().optional(),
+  resumePending: boolean2().optional(),
+  deliveryPending: boolean2().optional(),
+  taskIds: array(string2()).optional(),
+  messageFrom: array(string2()).optional(),
+  messageHop: number2().optional(),
+  native: object({ turnId: string2().optional(), lastUuid: string2().optional() }).optional(),
+  checkpointAfter: string2().optional(),
+  summaryFor: ChatIdSchema.optional(),
+  limit: ChatTurnLimitSchema.optional(),
+  checkpointDiffRef: ChatPayloadRefSchema.optional()
+});
+var ChatNoteMessageSchema = object({
+  from: string2().min(1),
+  title: string2(),
+  state: _enum(["waiting", "dropped"]).optional(),
+  limited: literal(true).optional(),
+  text: string2()
+});
+var ChatNoteItemSchema = object({
+  ...base,
+  kind: literal("note"),
+  level: _enum(["info", "warning", "error"]),
+  text: string2(),
+  from: ChatIdSchema.optional(),
+  message: ChatNoteMessageSchema.optional(),
+  said: literal(true).optional(),
+  stops: string2().min(1).optional()
+});
+var ChatCompactionItemSchema = object({
+  ...base,
+  kind: literal("compaction"),
+  preTokens: number2().int().nonnegative().nullable(),
+  postTokens: number2().int().nonnegative().optional()
+});
+var ChatSecretItemSchema = object({
+  ...base,
+  kind: literal("secret"),
+  label: string2(),
+  outcome: _enum(["saved", "declined", "timed-out", "cancelled"]),
+  fields: array(string2()).optional()
+});
+var ChatItemSchema = openUnion(discriminatedUnion("kind", [
+  ChatUserItemSchema,
+  ChatAssistantItemSchema,
+  ChatThinkingItemSchema,
+  ChatToolItemSchema,
+  ChatSubagentItemSchema,
+  ChatApprovalItemSchema,
+  ChatQuestionItemSchema,
+  ChatTurnItemSchema,
+  ChatNoteItemSchema,
+  ChatCompactionItemSchema,
+  ChatSecretItemSchema
+]), "ChatItem", { tag: "kind", base: ["id", "createdAt", "turnId"] });
+var ChatEventSchema = openUnion(discriminatedUnion("type", [
+  object({ type: literal("item"), item: ChatItemSchema, historyIndex: number2().int().nonnegative().optional() }),
+  object({
+    type: literal("delta"),
+    itemId: string2(),
+    text: string2(),
+    ui: UiBlocksSchema.optional(),
+    uiQueries: ChatUiQueryStateSchema.optional(),
+    textLength: number2().int().nonnegative().optional()
+  }),
+  object({ type: literal("info"), info: ChatInfoSchema, transient: literal(true).optional() }),
+  object({ type: literal("reset"), info: ChatInfoSchema, items: array(ChatItemSchema) })
+]), "ChatEvent", { tag: "type", base: [] });
+var ChatEventEnvelopeSchema = object({
+  chatId: ChatIdSchema,
+  event: ChatEventSchema,
+  seq: number2().int().positive().optional()
+});
+var ChatCreatePayloadSchema = object({
+  chatId: ChatIdSchema,
+  provider: AgentKindSchema.optional(),
+  account: ProviderAccountIdSchema.optional(),
+  cwd: string2().optional(),
+  resume: string2().optional(),
+  selection: ModelSelectionSchema.optional(),
+  runtimeMode: RuntimeModeSchema.optional()
+});
+var ChatConfigurePayloadSchema = object({
+  chatId: ChatIdSchema,
+  account: ProviderAccountIdSchema.optional(),
+  selection: ModelSelectionSchema.optional(),
+  runtimeMode: RuntimeModeSchema.optional(),
+  resumeAtReset: boolean2().optional()
+});
+var ChatPreferencesPayloadSchema = object({
+  runtimeMode: RuntimeModeSchema.optional(),
+  terminalRuntimeMode: RuntimeModeSchema.optional(),
+  selections: partialRecord(AgentKindSchema, ModelSelectionSchema).optional(),
+  accounts: partialRecord(AgentKindSchema, ProviderAccountIdSchema).optional(),
+  changedAt: number2().nonnegative().optional()
+});
+var ChatTargetPayloadSchema = object({ chatId: ChatIdSchema });
+var ChatClearPayloadSchema = ChatTargetPayloadSchema.extend({ force: boolean2().optional() });
+var ChatCancelPayloadSchema = ChatTargetPayloadSchema.extend({ subagents: boolean2().optional() });
+var ChatAttachPayloadSchema = ChatTargetPayloadSchema.extend({
+  historyLimit: number2().int().min(1).max(100).optional(),
+  since: number2().int().nonnegative().optional(),
+  create: ChatCreatePayloadSchema.omit({ chatId: true }).optional()
+});
+var ChatHistoryPayloadSchema = ChatTargetPayloadSchema.extend({
+  cursor: string2().min(1).max(128),
+  limit: number2().int().min(1).max(100).optional()
+});
+var ChatHistoryPageSchema = object({
+  start: number2().int().nonnegative(),
+  cursor: string2().nullable()
+});
+var ChatHistoryResultSchema = object({ items: array(ChatItemSchema), history: ChatHistoryPageSchema });
+var ChatSubagentPayloadSchema = ChatTargetPayloadSchema.extend({
+  toolUseId: string2().min(1).max(256),
+  cursor: string2().min(1).max(256).optional(),
+  limit: number2().int().min(1).max(100).optional(),
+  watch: boolean2().optional()
+});
+var ChatStopSubagentPayloadSchema = ChatTargetPayloadSchema.extend({
+  toolUseId: string2().min(1).max(256)
+});
+var ChatGoalActionSchema = _enum(["pause", "resume", "clear"]);
+var ChatGoalPayloadSchema = ChatTargetPayloadSchema.extend({ action: ChatGoalActionSchema });
+var ChatStopTaskPayloadSchema = ChatTargetPayloadSchema.extend({ taskId: string2().min(1).max(256) });
+var ChatSubagentPageSchema = object({
+  start: number2().int().nonnegative().optional(),
+  cursor: string2().nullable()
+});
+var ChatSubagentSourceSchema = _enum(["claude-transcript", "codex-thread"]);
+var ChatSubagentResultSchema = object({
+  items: array(ChatItemSchema),
+  history: ChatSubagentPageSchema,
+  pending: array(openUnion(union([ChatApprovalItemSchema, ChatQuestionItemSchema]), "ChatPendingRequest", { tag: "kind", base: ["id", "createdAt", "turnId"] })).optional(),
+  source: ChatSubagentSourceSchema,
+  context: object({ provider: AgentKindSchema, cwd: string2(), chatId: ChatIdSchema.optional() }).optional(),
+  live: boolean2()
+});
+var ChatStatusEventSchema = object({ chatId: ChatIdSchema, info: ChatInfoSchema });
+var ChatSubagentChangedEventSchema = object({ chatId: ChatIdSchema, toolUseId: string2() });
+var CHAT_BOOKMARK_LIMITS = {
+  name: 120,
+  excerpt: 160,
+  perChat: 200
+};
+var ChatBookmarkSchema = object({
+  itemId: string2().min(1),
+  name: string2().max(CHAT_BOOKMARK_LIMITS.name).optional(),
+  excerpt: string2().max(CHAT_BOOKMARK_LIMITS.excerpt),
+  createdAt: number2()
+});
+var ChatBookmarksSchema = array(ChatBookmarkSchema);
+var ChatAddBookmarkPayloadSchema = ChatTargetPayloadSchema.extend({
+  itemId: string2().min(1),
+  name: string2().max(CHAT_BOOKMARK_LIMITS.name).optional()
+});
+var ChatRenameBookmarkPayloadSchema = ChatTargetPayloadSchema.extend({
+  itemId: string2().min(1),
+  name: string2().max(CHAT_BOOKMARK_LIMITS.name)
+});
+var ChatRemoveBookmarkPayloadSchema = ChatTargetPayloadSchema.extend({ itemId: string2().min(1) });
+var ChatBookmarksResultSchema = object({ bookmarks: ChatBookmarksSchema });
+var ChatBookmarksEventSchema = object({ chatId: ChatIdSchema, bookmarks: ChatBookmarksSchema });
+var ChatRemoveVisualPayloadSchema = ChatTargetPayloadSchema.extend({ visualId: string2().min(1) });
+var ChatVisualsResultSchema = object({ visuals: ChatVisualsSchema });
+var ChatVisualsEventSchema = object({ chatId: ChatIdSchema, visuals: ChatVisualsSchema });
+var ChatSuggestionEventSchema = object({ chatId: ChatIdSchema, suggestion: string2().min(1).nullable() });
+var ChatAttachResultSchema = object({
+  info: ChatInfoSchema,
+  items: array(ChatItemSchema),
+  history: ChatHistoryPageSchema.optional(),
+  pending: array(ChatItemSchema).optional(),
+  seq: number2().int().nonnegative().optional(),
+  events: array(ChatEventSchema).optional(),
+  bookmarks: ChatBookmarksSchema.optional(),
+  visuals: ChatVisualsSchema.optional(),
+  subagents: array(ChatSubagentItemSchema).optional(),
+  workflows: array(ChatToolItemSchema).optional(),
+  outline: array(ChatItemSchema).optional(),
+  suggestion: string2().min(1).optional()
+});
+var ChatDeliverySchema = _enum(["steer", "queue"]);
+var ChatSendPayloadSchema = object({
+  chatId: ChatIdSchema,
+  text: string2(),
+  delivery: ChatDeliverySchema.optional(),
+  mentions: array(string2().min(1)).max(64).optional(),
+  skills: array(string2().min(1)).max(16).optional(),
+  chats: array(ChatIdSchema).max(16).optional(),
+  quoteSource: ChatQuoteSourceSchema.optional(),
+  attachments: ChatAttachmentUploadsSchema.optional(),
+  references: array(string2().min(1)).max(16).optional(),
+  requestId: string2().min(1).max(128).optional()
+}).refine((payload) => payload.text.trim() !== "" || (payload.attachments?.length ?? 0) > 0, { message: "A message needs text or an attachment" });
+var ChatSendResultSchema = object({ queued: boolean2(), turnId: string2().min(1).optional() });
+var ChatUiChoicePayloadSchema = object({
+  chatId: ChatIdSchema,
+  itemId: string2().min(1).max(256),
+  blockId: string2().min(1).max(256),
+  revision: string2().min(1).max(128),
+  choiceId: string2().min(1).max(256),
+  reads: record(string2().max(128), string2().max(128)).optional(),
+  values: record(string2().max(128), unknown()).optional()
+});
+var ChatUiQueryPayloadSchema = object({
+  chatId: ChatIdSchema,
+  itemId: string2().min(1).max(256),
+  blockId: string2().min(1).max(256),
+  revision: string2().min(1).max(128),
+  query: string2().min(1).max(128),
+  values: record(string2().max(128), unknown()).optional()
+});
+var ChatUiLinkPayloadSchema = ChatUiChoicePayloadSchema.omit({ choiceId: true }).extend({ nodeId: string2().min(1).max(256) });
+var ChatUiDiffPayloadSchema = ChatUiLinkPayloadSchema.extend({});
+var ChatQueuePayloadSchema = object({
+  chatId: ChatIdSchema,
+  messageId: string2().min(1)
+});
+var ChatUnqueueResultSchema = object({
+  message: ChatQueuedMessageSchema.optional()
+});
+var ChatEditQueuedPayloadSchema = object({
+  chatId: ChatIdSchema,
+  messageId: string2().min(1),
+  text: string2(),
+  mentions: array(string2().min(1)).max(64).optional(),
+  skills: array(string2().min(1)).max(16).optional(),
+  chats: array(ChatIdSchema).max(16).optional(),
+  attachments: ChatAttachmentUploadsSchema.optional(),
+  references: array(string2().min(1)).max(16).optional()
+}).refine((payload) => payload.text.trim() !== "" || (payload.attachments?.length ?? 0) > 0, { message: "A message needs text or an attachment" });
+var ChatEditQueuedResultSchema = object({
+  message: ChatQueuedMessageSchema.nullable()
+});
+var ChatApprovePayloadSchema = object({
+  chatId: ChatIdSchema,
+  requestId: string2().min(1),
+  decision: _enum(["allow", "allow-always", "deny"]),
+  message: string2().optional()
+});
+var ChatDismissPayloadSchema = object({
+  chatId: ChatIdSchema,
+  itemId: string2().min(1)
+});
+var ChatAnswerPayloadSchema = object({
+  chatId: ChatIdSchema,
+  requestId: string2().min(1),
+  answers: record(string2(), string2())
+});
+var ChatTurnDiffPayloadSchema = object({
+  chatId: ChatIdSchema,
+  turnId: string2().min(1)
+});
+var ChatTurnDiffResultSchema = object({ diff: ChatCheckpointDiffSchema.nullable() });
+var ChatToolOutputPayloadSchema = object({
+  chatId: ChatIdSchema,
+  itemId: string2().min(1)
+});
+var ChatToolOutputResultSchema = object({ output: string2().nullable() });
+var ChatBackgroundOutputResultSchema = object({
+  output: string2(),
+  size: number2().int().nonnegative(),
+  truncated: boolean2(),
+  ended: boolean2()
+});
+var CHAT_FORK_TITLE_MAX = 120;
+var ChatForkPayloadSchema = object({
+  chatId: ChatIdSchema,
+  turnId: string2().min(1),
+  title: string2().trim().min(1).max(CHAT_FORK_TITLE_MAX).optional(),
+  viewId: string2().min(1).optional(),
+  asView: boolean2().optional(),
+  worktree: object({ branch: string2().trim().min(1).max(CHAT_FORK_TITLE_MAX).optional() }).optional(),
+  filesAfterTurn: boolean2().optional(),
+  provider: AgentKindSchema.optional(),
+  selection: ModelSelectionSchema.optional(),
+  account: ProviderAccountIdSchema.optional()
+});
+var ChatForkResultSchema = object({
+  info: ChatInfoSchema,
+  nodeId: string2(),
+  viewId: string2(),
+  edgeId: string2().nullable(),
+  worktree: WorktreeSchema.optional()
+});
+var ChatContinueOnPayloadSchema = object({
+  chatId: ChatIdSchema,
+  account: ProviderAccountIdSchema
+});
+var ChatContinueOnResultSchema = object({
+  chatId: ChatIdSchema,
+  fork: ChatForkResultSchema.optional()
+});
+var ChatSummarizePayloadSchema = object({ chatId: ChatIdSchema });
+var ChatSummarizeResultSchema = object({ turnId: string2() });
+var ChatForkInfoPayloadSchema = object({ chatId: ChatIdSchema, turnId: string2().min(1) });
+var ChatForkInfoResultSchema = object({
+  repository: boolean2(),
+  branches: array(string2()),
+  branch: string2().nullable(),
+  filesAfterTurn: boolean2()
+});
+var ChatListPayloadSchema = object({
+  omitCommands: boolean2().optional()
+});
+var ChatListResultSchema = object({
+  chats: lossyItems(array(ChatInfoSchema)),
+  sendsOnce: boolean2().optional()
+});
+var GeneratedImageInputSchema = object({
+  attachment: ChatAttachmentSchema.optional(),
+  revisedPrompt: string2().optional(),
+  transparentBackground: boolean2().optional()
+});
+// packages/contracts/src/extension-results.ts
+function isExtensionErrorCode(code) {
+  return EXTENSION_ERROR_CODES.includes(code);
+}
+function extensionChatFor(summary, seesStatus) {
+  if (seesStatus) {
+    return summary;
+  }
+  const { status: _status, ...rest } = summary;
+  return rest;
+}
+
+// packages/contracts/src/extension-storage.ts
+var EXTENSION_KEY_MAX = 256;
+var EXTENSION_VALUE_MAX_BYTES = 4 * 1024 * 1024;
+var EXTENSION_STORAGE_MAX_BYTES = 32 * 1024 * 1024;
+var PROJECT = "project:";
+var SETTING = "setting:";
+var PROJECT_SETTING = "setting.";
+function projectKeyPrefix(projectId) {
+  return `${PROJECT}${projectId}:`;
+}
+function projectSettingKey(projectId, key) {
+  return `${projectKeyPrefix(projectId)}${PROJECT_SETTING}${key}`;
+}
+function machineSettingKey(key) {
+  return `${SETTING}${key}`;
+}
+function extensionKeysIn(keys, projectId) {
+  if (projectId === null) {
+    return keys.filter((key) => !key.startsWith(PROJECT) && !key.startsWith(SETTING)).toSorted();
+  }
+  const prefix = projectKeyPrefix(projectId);
+  return keys.flatMap((key) => key.startsWith(prefix) ? [key.slice(prefix.length)] : []).filter((key) => !key.startsWith(PROJECT_SETTING)).toSorted();
+}
+function storageKeyProblem(call, key) {
+  if (typeof key !== "string" || key === "") {
+    return `${call} takes a key, such as 'drafts'`;
+  }
+  if (key.length > EXTENSION_KEY_MAX) {
+    return `${call}: the key is at most ${EXTENSION_KEY_MAX} characters`;
+  }
+  return [PROJECT, SETTING, PROJECT_SETTING].some((taken) => key.startsWith(taken)) ? `${call}: a key starts with none of project:, setting: and setting., which Ruimte keeps its own under` : null;
+}
+function assertStorageKey(call, key) {
+  const problem = storageKeyProblem(call, key);
+  if (problem !== null) {
+    throw new TypeError(problem);
+  }
+}
+function megabytes(bytes) {
+  return `${bytes / (1024 * 1024)} MB`;
+}
+function bytesOf(value) {
+  return new TextEncoder().encode(JSON.stringify(value) ?? "").byteLength;
+}
+function storedValueProblem(value) {
+  return bytesOf(value) > EXTENSION_VALUE_MAX_BYTES ? `The value of one key is at most ${megabytes(EXTENSION_VALUE_MAX_BYTES)} as JSON` : null;
+}
+function storedTextProblem(text) {
+  const fits = text.length * 3 <= EXTENSION_STORAGE_MAX_BYTES;
+  return fits || new TextEncoder().encode(text).byteLength <= EXTENSION_STORAGE_MAX_BYTES ? null : `Everything one extension keeps on a machine is at most ${megabytes(EXTENSION_STORAGE_MAX_BYTES)} as JSON`;
+}
+function canonical(value) {
+  if (Array.isArray(value)) {
+    return value.map(canonical);
+  }
+  if (typeof value !== "object" || value === null) {
+    return value;
+  }
+  return Object.fromEntries(Object.entries(value).toSorted(([left], [right]) => left < right ? -1 : 1).map(([key, held]) => [key, canonical(held)]));
+}
+function nodeDataVersion(data) {
+  const text = JSON.stringify(canonical(data ?? null)) ?? "null";
+  let first = 3735928559;
+  let second = 1103547991;
+  for (let index = 0;index < text.length; index += 1) {
+    const code = text.charCodeAt(index);
+    first = Math.imul(first ^ code, 2654435761);
+    first ^= first >>> 16;
+    second = Math.imul(second ^ code, 1597334677);
+    second ^= second >>> 15;
+  }
+  return `${(first >>> 0).toString(16)}-${(second >>> 0).toString(16)}-${text.length.toString(16)}`;
+}
+function nodeDataConflict(nodeId, data, version) {
+  return version === undefined || version === nodeDataVersion(data) ? null : `The data of ${nodeId} changed since version ${version} was read`;
+}
+
+// packages/contracts/src/node-accents.ts
+var NODE_ACCENT_NAMES = [
+  "red",
+  "orange",
+  "amber",
+  "yellow",
+  "lime",
+  "green",
+  "emerald",
+  "teal",
+  "cyan",
+  "sky",
+  "blue",
+  "indigo",
+  "violet",
+  "purple",
+  "fuchsia",
+  "pink",
+  "rose"
+];
+var NODE_ACCENT_COLORS = {
+  red: "#e7000b",
+  orange: "#f54900",
+  amber: "#e17100",
+  yellow: "#d08700",
+  lime: "#5ea500",
+  green: "#00a63e",
+  emerald: "#009966",
+  teal: "#009689",
+  cyan: "#0092b8",
+  sky: "#0084d1",
+  blue: "#155dfc",
+  indigo: "#4f39f6",
+  violet: "#7f22fe",
+  purple: "#9810fa",
+  fuchsia: "#c800de",
+  pink: "#e60076",
+  rose: "#ec003f"
+};
+
+// apps/server/src/extensions/server-api.ts
+import { AsyncLocalStorage } from "async_hooks";
+
+// apps/server/src/extensions/policy.ts
+function permissionsOf(manifest) {
+  return new Set(Object.keys(manifest?.permissions ?? {}));
+}
+function eventRefusal(name, permissions) {
+  if (!isExtensionProjectEvent(name)) {
+    return `${name} is no event an extension can follow`;
+  }
+  const permission = EXTENSION_PROJECT_EVENTS[name].server;
+  return permissions.has(permission) ? null : `${name} needs the permission ${permission} in manifest.json`;
+}
+function missingPermission(id, permission, permissions) {
+  if (permissions.has(permission)) {
+    return null;
+  }
+  return { code: "permission-denied", message: missingPermissionMessage(id, permission) };
+}
+var STORAGE_ASKS = new Set(["storage.get", "storage.set", "storage.delete", "storage.keys"]);
+var ASK_PERMISSIONS = {
+  "projects.list": "projects.read",
+  "languages.add": "languageServers.provide",
+  "machine.linuxRuntime": "machineSources.provide",
+  "files.unwatch": "files.read"
+};
+function askRefusal(id, method, permissions) {
+  if (STORAGE_ASKS.has(method) || method === "project") {
+    return null;
+  }
+  const permission = Object.hasOwn(ASK_PERMISSIONS, method) ? ASK_PERMISSIONS[method] : undefined;
+  return permission === undefined ? { code: "not-found", message: `An extension cannot ask for ${method}` } : missingPermission(id, permission, permissions);
+}
+function terminalWriteRefusal(id, nodeId, record, awaitsPerson) {
+  if (record?.openedBy !== id) {
+    return { code: "refused", message: `${id} did not open the terminal ${nodeId}, so it cannot type into it` };
+  }
+  if (awaitsPerson) {
+    return { code: "refused", message: `An agent in the terminal ${nodeId} waits for the person, so nothing is typed into it` };
+  }
+  return null;
+}
+function terminalStopRefusal(id, nodeId, record) {
+  return record?.openedBy === id ? null : { code: "refused", message: `${id} did not open the terminal ${nodeId}, so it cannot stop it` };
+}
+function providedRefusal(manifest, kind, what, id, proposedAllowed) {
+  const permission = EXTENSION_POINTS[kind]?.permission;
+  const missing = permission === undefined ? null : missingPermission(manifest.id, permission, permissionsOf(manifest));
+  if (missing !== null) {
+    return missing;
+  }
+  return providedIds(manifest, kind, proposedAllowed).includes(id) ? null : { code: "not-found", message: `${manifest.id} supplies no ${what} ${id}` };
+}
+function terminalProfileRefusal(manifest, profile, proposedAllowed) {
+  return providedRefusal(manifest, "terminalProfiles", "terminal profile", profile, proposedAllowed);
+}
+function problemSourceRefusal(manifest, source, proposedAllowed) {
+  return providedRefusal(manifest, "problemSources", "problem source", source, proposedAllowed);
+}
+var MAX_SENDS_PER_HOUR = 20;
+var MAX_NOTIFICATIONS_PER_HOUR = 10;
+var HOUR_MS = 3600000;
+
+class SendLimit {
+  sends = new Map;
+  now;
+  constructor(now) {
+    this.now = now;
+  }
+  take(id, chatId) {
+    return this.counted(`${id}:${chatId}`, MAX_SENDS_PER_HOUR) ? null : { code: "limit", message: `${id} sent ${chatId} ${MAX_SENDS_PER_HOUR} messages this hour and has to wait` };
+  }
+  takeNotification(id) {
+    return this.counted(id, MAX_NOTIFICATIONS_PER_HOUR) ? null : { code: "limit", message: `${id} sent ${MAX_NOTIFICATIONS_PER_HOUR} notifications this hour and has to wait` };
+  }
+  counted(key, max) {
+    const now = this.now();
+    const recent = (this.sends.get(key) ?? []).filter((at) => now - at < HOUR_MS);
+    const fits = recent.length < max;
+    this.sends.set(key, fits ? [...recent, now] : recent);
+    return fits;
+  }
+}
+function chatStopRefusal(id, chatId, startedBy) {
+  return startedBy === id ? null : { code: "refused", message: `${id} did not start the chat ${chatId}, so it cannot stop its turn` };
+}
+function chatUnqueueRefusal(id, chatId, sent) {
+  return sent ? null : { code: "refused", message: `${id} did not send that message to ${chatId}, so it cannot take it back` };
+}
+function chatWorkingRefusal(chatId, working) {
+  return working ? { code: "refused", message: `The chat ${chatId} is working; try again once its turn ended` } : null;
+}
+var SCHEDULE_NEEDS_CLOCK = "schedule needs the permission clock in manifest.json";
+var UNITS = { s: 1000, m: 60000, h: 3600000 };
+var MIN_EVERY_MS = 1e4;
+var MAX_EVERY_MS = 2 ** 31 - 1;
+function everyMs(every) {
+  const match = /^(\d+)([smh])$/.exec(every);
+  const ms = match === null ? 0 : Number(match[1]) * UNITS[match[2]];
+  if (!Number.isFinite(ms) || ms < MIN_EVERY_MS || ms > MAX_EVERY_MS) {
+    throw new Error(`schedule takes something like 30s, 5m or 1h, of at least 10 seconds and at most 596h, not ${every}`);
+  }
+  return ms;
+}
+
+// apps/server/src/extensions/server-project.ts
+function cancelledAsk() {
+  return { ok: false, error: { code: "cancelled", message: "The call was stopped" } };
+}
+function heldBack({ id, permissions }, call, args) {
+  if (call === "files.find") {
+    const { extensions } = args[0] ?? {};
+    const problem = extensions === undefined ? null : fileExtensionsProblem(call, extensions);
+    if (problem !== null) {
+      throw new TypeError(problem);
+    }
+  }
+  if (call !== "files.writeBytes") {
+    return null;
+  }
+  const [, bytes, options] = args;
+  const problem = writeBytesProblem(bytes, options);
+  if (problem !== null) {
+    throw new TypeError(problem);
+  }
+  if (!isUint8Array(bytes) || bytes.byteLength <= EXTENSION_FILE_MAX_BYTES) {
+    return null;
+  }
+  const refused = missingPermission(id, extensionCallPermission(call) ?? call, permissions);
+  return { ok: false, error: refused ?? { code: "limit", message: `One write carries at most ${EXTENSION_FILE_MAX_BYTES} bytes` } };
+}
+function createInProject(options) {
+  const watches = new Map;
+  let nextWatch = 1;
+  const runs = new Map;
+  let nextRun = 1;
+  const call = async (projectId, name, given) => {
+    const { args, signal } = extensionCallSignal(given);
+    const held = heldBack(options, name, args);
+    if (held !== null) {
+      return held;
+    }
+    const answer = await options.ask("project", [projectId, name, extensionArgsToJson(args)], signal);
+    return answer.ok ? { ok: true, value: extensionValueFromJson(answer.value?.value) } : answer;
+  };
+  const watchFiles = async (projectId, path, listener) => {
+    const watch = nextWatch;
+    nextWatch += 1;
+    watches.set(watch, (change) => options.tell("files.watch", () => listener(change)));
+    const watching = await call(projectId, "files.watch", [path, watch]);
+    if (!watching.ok) {
+      watches.delete(watch);
+      return watching;
+    }
+    return {
+      ok: true,
+      value: () => {
+        if (watches.delete(watch)) {
+          options.ask("files.unwatch", [watch]);
+        }
+      }
+    };
+  };
+  async function* streamAgent(projectId, prompt, { signal, ...given } = {}) {
+    const run = nextRun;
+    const pieces = [];
+    const stop = new AbortController;
+    const abort = () => stop.abort();
+    let wake = () => {
+      return;
+    };
+    let done = false;
+    nextRun += 1;
+    if (signal?.aborted === true) {
+      abort();
+    }
+    signal?.addEventListener("abort", abort, { once: true });
+    runs.set(run, (text) => {
+      pieces.push(text);
+      wake();
+    });
+    const finished = options.ask("project", [projectId, "agents.stream", extensionArgsToJson([prompt, given, run])], stop.signal).finally(() => {
+      done = true;
+      wake();
+    });
+    finished.catch(() => {
+      return;
+    });
+    try {
+      while (!stop.signal.aborted && (!done || pieces.length > 0)) {
+        const text = pieces.shift();
+        if (text !== undefined) {
+          yield { ok: true, value: { text } };
+        } else {
+          await new Promise((resolve) => {
+            wake = resolve;
+          });
+        }
+      }
+      const outcome = await finished;
+      if (stop.signal.aborted) {
+        yield cancelledAsk();
+      } else if (!outcome.ok) {
+        yield outcome;
+      }
+    } finally {
+      signal?.removeEventListener("abort", abort);
+      runs.delete(run);
+      if (!done) {
+        abort();
+      }
+    }
+  }
+  return {
+    inProject({ id: projectId }) {
+      const areas = extensionProjectCalls((name, args) => call(projectId, name, args), [...EXTENSION_PROJECT_CALL_NAMES, ...Object.keys(EXTENSION_SERVER_PROJECT_CALLS)]);
+      return {
+        ...areas,
+        files: {
+          ...areas.files,
+          watch: (path, listener) => watchFiles(projectId, path, listener)
+        },
+        agents: {
+          ...areas.agents,
+          stream: (prompt, given) => streamAgent(projectId, prompt, given)
+        },
+        projectSettings: options.chosen((key) => projectSettingKey(projectId, key))
+      };
+    },
+    fileChanged: (watch, paths) => watches.get(watch)?.({ paths }),
+    agentPiece: (run, text) => runs.get(run)?.(text)
+  };
+}
+
+// apps/server/src/extensions/server-api.ts
+class MissingHandler extends Error {
+}
+function mapResult(result, next) {
+  return result.ok ? { ok: true, value: next(result.value) } : result;
+}
+var callers = new AsyncLocalStorage;
+function callHandler(handlers, method, args, caller) {
+  const handler = Object.hasOwn(handlers, method) ? handlers[method] : undefined;
+  if (typeof handler !== "function") {
+    throw new MissingHandler(`No method ${method}`);
+  }
+  return callers.run(caller, () => handler(...args));
+}
+function thrownFailure(e) {
+  if (e instanceof MissingHandler) {
+    return { code: "not-found", text: e.message };
+  }
+  if (e instanceof ExtensionError) {
+    return { code: isExtensionErrorCode(e.code) ? e.code : "failed", text: e.text };
+  }
+  return { code: "failed", text: e instanceof Error ? e.message : String(e) };
+}
+function createServerApi(options) {
+  const { ask, send, permissions, provides } = options;
+  const listeners = new Map;
+  const openProjects = new Map;
+  const tools = new Map;
+  const nodeContexts = new Map;
+  const watchers = new Map;
+  const profiles = new Map;
+  const launchSources = new Map;
+  const launchWatches = new Map;
+  const machineSources = new Map;
+  const machineStarts = new Map;
+  const notificationChannels = new Map;
+  const uiSources = new Map;
+  const references = new Map;
+  const slashCommands = new Map;
+  let agentsDescribed = Promise.resolve();
+  const disposers = [];
+  const typed = (method, args, signal) => ask(method, args, signal);
+  const tell = (what, listener) => runListener(listener, (e) => options.log.error(`A listener of ${what} failed:`, e));
+  const watchKey = (what, key, listener) => {
+    const group = watchers.get(key) ?? new Set;
+    const heard = () => tell(what, listener);
+    group.add(heard);
+    watchers.set(key, group);
+    return () => {
+      group.delete(heard);
+    };
+  };
+  const chosen = (what, keyOf) => ({
+    get: async (key) => await options.storage.get(keyOf(key)),
+    watch: (key, listener) => watchKey(`${what}.watch`, keyOf(key), listener)
+  });
+  const machineStore = {
+    async get(key) {
+      assertStorageKey("storage.machine.get", key);
+      return await options.storage.get(key);
+    },
+    async set(key, value) {
+      assertStorageKey("storage.machine.set", key);
+      return options.storage.set(key, value);
+    },
+    async delete(key) {
+      assertStorageKey("storage.machine.delete", key);
+      return options.storage.delete(key);
+    },
+    keys: async () => mapResult(await options.storage.keys(), (keys) => extensionKeysIn(keys, null)),
+    watch(key, listener) {
+      assertStorageKey("storage.machine.watch", key);
+      return watchKey("storage.machine.watch", key, listener);
+    }
+  };
+  const project = createInProject({ id: provides.id, permissions, ask, chosen: (keyOf) => chosen("projectSettings", keyOf), tell });
+  const mayDefine = (define, id) => {
+    const permission = extensionPointOf("server", define)?.point.permission;
+    if (permission !== undefined && !permissions.has(permission)) {
+      throw new Error(missingPermissionMessage(options.provides.id, permission));
+    }
+    const refused = extensionPointRefusal(options.provides, "server", define, id, options.proposedAllowed);
+    if (refused !== null) {
+      throw new Error(refused);
+    }
+  };
+  const server = {
+    machine: {
+      platform: options.platform,
+      dataFolder: options.dataFolder,
+      linuxRuntime: (wanted = {}) => typed("machine.linuxRuntime", [wanted])
+    },
+    languageServers: {
+      add: async (languageServer) => mapResult(await ask("languages.add", [languageServer]), () => {
+        return;
+      })
+    },
+    projects: { list: () => typed("projects.list", []) },
+    inProject: project.inProject,
+    defineTerminalProfile(profile) {
+      mayDefine("defineTerminalProfile", profile.id);
+      profiles.set(profile.id, profile);
+      send({
+        type: "profile",
+        id: profile.id,
+        title: profile.title,
+        ...profile.icon === undefined ? {} : { icon: profile.icon },
+        available: profile.available !== undefined
+      });
+    },
+    defineLaunchSource(source) {
+      mayDefine("defineLaunchSource", source.id);
+      launchSources.set(source.id, source);
+      send({ type: "launchSource", id: source.id, title: source.title, watches: source.watch !== undefined });
+    },
+    defineProblemSource(source) {
+      mayDefine("defineProblemSource", source.id);
+      send({ type: "problemSource", id: source.id, title: source.title });
+    },
+    defineMachineSource(source) {
+      mayDefine("defineMachineSource", source.id);
+      machineSources.set(source.id, source);
+      send({ type: "machineSource", id: source.id, title: source.title });
+    },
+    defineNotificationChannel(channel) {
+      mayDefine("defineNotificationChannel", channel.id);
+      notificationChannels.set(channel.id, channel);
+      send({ type: "notificationChannel", id: channel.id, title: channel.title });
+    },
+    defineUiSource(source) {
+      mayDefine("defineUiSource", source.id);
+      uiSources.set(source.id, source);
+      send({
+        type: "uiSource",
+        id: source.id,
+        description: source.description,
+        ...source.parameters === undefined ? {} : { parameters: source.parameters }
+      });
+    },
+    defineReference(reference) {
+      mayDefine("defineReference", reference.id);
+      references.set(reference.id, reference);
+      send({ type: "reference", id: reference.id, title: reference.title });
+    },
+    defineSlashCommand(command) {
+      mayDefine("defineSlashCommand", command.name);
+      slashCommands.set(command.name, command);
+      send({ type: "slashCommand", name: command.name, description: command.description });
+    },
+    defineAgentProvider(provider) {
+      mayDefine("defineAgentProvider", provider.id);
+      if (extensionAgentKind(options.provides.id, provider.id) === null) {
+        throw new Error(`defineAgentProvider ${provider.id}: the id of the extension and this id are together at most 29 characters`);
+      }
+      const spawn = provider.spawn();
+      const describe = (models) => send({ type: "agentProvider", id: provider.id, description: { name: provider.name, protocol: provider.protocol, spawn, models } });
+      if (provider.models === undefined) {
+        describe([]);
+        return;
+      }
+      const listed = (async () => provider.models?.() ?? [])().then(describe, (e) => {
+        options.log.error(`The models of ${provider.id} could not be listed:`, e);
+        describe([]);
+      });
+      agentsDescribed = Promise.all([agentsDescribed, listed]).then(() => {
+        return;
+      });
+    },
+    defineAgentTool(tool) {
+      tools.set(tool.id, tool);
+      send({ type: "tool", name: tool.id, description: tool.description, parameters: tool.parameters ?? { type: "object", properties: {} } });
+    },
+    schedule(task) {
+      if (!permissions.has("clock")) {
+        throw new Error(SCHEDULE_NEEDS_CLOCK);
+      }
+      let running = false;
+      options.clock.every(everyMs(task.every), async () => {
+        if (running) {
+          return;
+        }
+        running = true;
+        try {
+          await task.run();
+        } catch (e) {
+          options.log.error(`${task.id} failed:`, e);
+        } finally {
+          running = false;
+        }
+      });
+    },
+    defineServer: (api) => api,
+    onEvent(name, listener, filter) {
+      const group = listeners.get(name) ?? new Set;
+      const only = filter?.project?.id;
+      const heard = only === undefined ? listener : (payload) => payload.project?.id === only ? listener(payload) : undefined;
+      group.add(heard);
+      listeners.set(name, group);
+      send({ type: "subscribe", name });
+      if (name === "project.opened" && openProjects.size > 0) {
+        const open = [...openProjects.keys()];
+        queueMicrotask(() => {
+          for (const id of open) {
+            const payload = openProjects.get(id);
+            if (payload !== undefined && group.has(heard)) {
+              tell(name, () => heard(payload));
+            }
+          }
+        });
+      }
+      return () => {
+        if (group.delete(heard) && group.size === 0 && name !== "project.opened" && name !== "project.closed") {
+          send({ type: "unsubscribe", name });
+        }
+      };
+    },
+    emit(...[name, payload]) {
+      send({ type: "emit", name, payload });
+    },
+    serverEvents: () => ({
+      emit: (...[name, payload]) => send({ type: "emit", name, payload })
+    }),
+    onDispose(listener) {
+      disposers.push(listener);
+    },
+    defineNodeContext(nodeType, read) {
+      nodeContexts.set(nodeType, read);
+    },
+    storage: { machine: machineStore },
+    settings: chosen("settings", machineSettingKey),
+    secrets: {
+      get: async (key) => await options.secrets.get(key),
+      set: (key, value) => options.secrets.set(key, value),
+      delete: (key) => options.secrets.delete(key)
+    },
+    callerProject: () => callers.getStore() ?? null,
+    ExtensionError,
+    unwrap: unwrapExtensionResult,
+    log: options.log
+  };
+  return {
+    server,
+    agentsDescribed: () => agentsDescribed,
+    runTool(name, input, context) {
+      const tool = tools.get(name);
+      if (tool === undefined) {
+        throw new MissingHandler(`No tool ${name}`);
+      }
+      return tool.run(input, context);
+    },
+    readNodeContext: (node, project) => nodeContexts.get(node.type)?.(node, { project }) ?? [],
+    askProfile(id, method, input) {
+      const profile = profiles.get(id);
+      if (profile === undefined) {
+        throw new MissingHandler(`No terminal profile ${id}`);
+      }
+      if (method === "available") {
+        return profile.available?.(input) ?? true;
+      }
+      return profile.spawn(input);
+    },
+    async askLaunchSource(id, method, project) {
+      const source = launchSources.get(id);
+      if (source === undefined) {
+        throw new MissingHandler(`No launch source ${id}`);
+      }
+      if (method === "list") {
+        return source.list(project);
+      }
+      const key = `${id}
+${project.id}`;
+      const stop = launchWatches.get(key);
+      launchWatches.delete(key);
+      stop?.();
+      if (method === "watch" && source.watch !== undefined) {
+        let open = true;
+        let ended = null;
+        const end = () => {
+          open = false;
+          ended?.();
+        };
+        launchWatches.set(key, end);
+        let answered;
+        try {
+          answered = await source.watch(project, () => {
+            if (open) {
+              send({ type: "launchesChanged", source: id, projectId: project.id });
+            }
+          });
+        } catch (e) {
+          open = false;
+          if (launchWatches.get(key) === end) {
+            launchWatches.delete(key);
+          }
+          throw e;
+        }
+        if (typeof answered !== "function") {
+          options.log.error(`The watch of ${id} answered no function to stop it with`);
+        } else if (open) {
+          ended = answered;
+        } else {
+          answered();
+        }
+      }
+      return null;
+    },
+    async askMachineSource(id, method, { project, candidate, run }) {
+      const source = machineSources.get(id);
+      if (source === undefined) {
+        throw new MissingHandler(`No machine source ${id}`);
+      }
+      if (method === "list") {
+        return source.list(project);
+      }
+      if (candidate === undefined || run === undefined) {
+        throw new TypeError("A start names a place and a number");
+      }
+      const abort = new AbortController;
+      machineStarts.set(run, abort);
+      try {
+        return await source.start(candidate, {
+          project,
+          report: (line) => send({ type: "machineReport", run, line: String(line) }),
+          signal: abort.signal
+        });
+      } finally {
+        machineStarts.delete(run);
+      }
+    },
+    abortMachineStart(run) {
+      machineStarts.get(run)?.abort();
+    },
+    async deliverNotification(id, notification) {
+      const channel = notificationChannels.get(id);
+      if (channel === undefined) {
+        throw new MissingHandler(`No notification channel ${id}`);
+      }
+      await channel.deliver(notification);
+      return null;
+    },
+    readUiSource(id, args, project) {
+      const source = uiSources.get(id);
+      if (source === undefined) {
+        throw new MissingHandler(`No UI source ${id}`);
+      }
+      return source.read(args, { project });
+    },
+    askReference(id, method, { project, item }) {
+      const reference = references.get(id);
+      if (reference === undefined) {
+        throw new MissingHandler(`No reference ${id}`);
+      }
+      if (method === "list") {
+        return reference.list({ project });
+      }
+      if (item === undefined) {
+        throw new TypeError("A read names the thing to read");
+      }
+      return reference.read(item, { project });
+    },
+    expandCommand(name, args, project) {
+      const command = slashCommands.get(name);
+      if (command === undefined) {
+        throw new MissingHandler(`No slash command ${name}`);
+      }
+      return command.run(args, { project });
+    },
+    deliver(name, payload) {
+      const { project } = payload;
+      if (name === "project.opened" && project !== undefined) {
+        openProjects.set(project.id, payload);
+      } else if (name === "project.closed" && project !== undefined) {
+        openProjects.delete(project.id);
+      }
+      for (const listener of [...listeners.get(name) ?? []]) {
+        tell(name, () => listener(payload));
+      }
+    },
+    fileChanged: project.fileChanged,
+    agentPiece: project.agentPiece,
+    storageChanged(key) {
+      for (const listener of [...watchers.get(key) ?? []]) {
+        listener();
+      }
+    },
+    async dispose() {
+      await Promise.all(disposers.map(async (dispose) => {
+        try {
+          await dispose();
+        } catch (e) {
+          options.log.error("onDispose failed:", e);
+        }
+      }));
+    }
+  };
+}
+
+// @adecore/drawing/dist/protocol.js
+var DrawingFontSchema = _enum(["hand", "sans", "mono"]);
+var DrawingColorSchema = _enum(["ink", "muted", "accent", "red", "orange", "yellow", "green", "blue", "purple", "pink"]);
+var DRAWING_COLORS = DrawingColorSchema.options;
+var DrawingFillSchema = _enum(["none", "solid", "hachure"]);
+var DrawingStrokeStyleSchema = _enum(["solid", "dashed", "dotted"]);
+var DrawingStrokeWidthSchema = union([literal(1), literal(2), literal(4)]);
+var DrawingRoughnessSchema = union([literal(0), literal(1), literal(2)]);
+var DrawingAlignSchema = _enum(["left", "center", "right"]);
+var DRAWING_TEXT_SIZE_MIN = 12;
+var DRAWING_TEXT_SIZE_MAX = 96;
+var ElementBaseSchema = object({
+  id: string2().min(1),
+  x: number2(),
+  y: number2(),
+  w: number2(),
+  h: number2(),
+  angle: number2().optional(),
+  stroke: DrawingColorSchema,
+  strokeWidth: DrawingStrokeWidthSchema,
+  strokeStyle: DrawingStrokeStyleSchema.optional(),
+  fill: DrawingFillSchema.optional(),
+  fillColor: DrawingColorSchema.optional(),
+  roughness: DrawingRoughnessSchema.optional(),
+  seed: number2().int().nonnegative(),
+  locked: boolean2().optional()
+});
+var DrawingElementSchema = discriminatedUnion("kind", [
+  ElementBaseSchema.extend({ kind: literal("rect"), radius: number2().nonnegative().optional() }),
+  ElementBaseSchema.extend({ kind: literal("diamond") }),
+  ElementBaseSchema.extend({ kind: literal("ellipse") }),
+  ElementBaseSchema.extend({
+    kind: literal("line"),
+    points: array(tuple([number2(), number2()])).min(2),
+    arrowStart: boolean2().optional(),
+    arrowEnd: boolean2().optional()
+  }),
+  ElementBaseSchema.extend({
+    kind: literal("freehand"),
+    points: array(tuple([number2(), number2(), number2().optional()])).min(1)
+  }),
+  ElementBaseSchema.extend({
+    kind: literal("text"),
+    text: string2(),
+    size: number2().int().min(DRAWING_TEXT_SIZE_MIN).max(DRAWING_TEXT_SIZE_MAX),
+    font: DrawingFontSchema.optional(),
+    align: DrawingAlignSchema.optional(),
+    sized: boolean2().optional()
+  }),
+  ElementBaseSchema.extend({
+    kind: literal("note"),
+    text: string2(),
+    size: number2().int().min(DRAWING_TEXT_SIZE_MIN).max(DRAWING_TEXT_SIZE_MAX),
+    font: DrawingFontSchema.optional(),
+    align: DrawingAlignSchema.optional()
+  })
+]);
+var DRAWING_VERSION = 1;
+var DrawingContentSchema = object({
+  elements: array(DrawingElementSchema)
+});
+var DrawingDocumentSchema = DrawingContentSchema.extend({
+  version: literal(DRAWING_VERSION),
+  rev: number2().int().nonnegative()
+});
+
+// @adecore/diagram/dist/protocol.js
+var DiagramShapeSchema = _enum(["rect", "round", "pill", "diamond", "cylinder"]);
+var DIAGRAM_SHAPES = DiagramShapeSchema.options;
+var DiagramDirectionSchema = _enum(["right", "down"]);
+var DiagramEdgeStyleSchema = DrawingStrokeStyleSchema;
+var DiagramNodeSchema = object({
+  id: string2().min(1),
+  label: string2(),
+  sub: string2().optional(),
+  shape: DiagramShapeSchema.optional(),
+  tone: DrawingColorSchema.optional(),
+  pos: tuple([number2(), number2()]).optional()
+});
+var DiagramGroupSchema = object({
+  id: string2().min(1),
+  label: string2(),
+  wraps: array(string2().min(1)),
+  tone: DrawingColorSchema.optional()
+});
+var DiagramEdgeSchema = object({
+  from: string2().min(1),
+  to: string2().min(1),
+  label: string2().optional(),
+  style: DiagramEdgeStyleSchema.optional(),
+  tone: DrawingColorSchema.optional()
+});
+var DiagramMetaSchema = object({
+  title: string2(),
+  direction: DiagramDirectionSchema
+});
+var DIAGRAM_VERSION = 1;
+var DIAGRAM_LIMITS = {
+  nodes: 100,
+  edges: 120
+};
+var DiagramContentSchema = object({
+  meta: DiagramMetaSchema,
+  nodes: array(DiagramNodeSchema),
+  groups: array(DiagramGroupSchema),
+  edges: array(DiagramEdgeSchema)
+});
+var DiagramDocumentSchema = DiagramContentSchema.extend({
+  version: literal(DIAGRAM_VERSION),
+  rev: number2().int().nonnegative()
+});
+function diagramProblemIn(content) {
+  if (content.nodes.length > DIAGRAM_LIMITS.nodes) {
+    return `A diagram holds at most ${DIAGRAM_LIMITS.nodes} nodes, and this one has ${content.nodes.length}`;
+  }
+  if (content.edges.length > DIAGRAM_LIMITS.edges) {
+    return `A diagram holds at most ${DIAGRAM_LIMITS.edges} edges, and this one has ${content.edges.length}`;
+  }
+  const nodes = new Set;
+  for (const node of content.nodes) {
+    if (nodes.has(node.id)) {
+      return `Two nodes share the id "${node.id}"`;
+    }
+    nodes.add(node.id);
+  }
+  const groups = new Set;
+  const groupOf = new Map;
+  for (const group of content.groups) {
+    if (nodes.has(group.id) || groups.has(group.id)) {
+      return `The group id "${group.id}" is already taken`;
+    }
+    groups.add(group.id);
+    for (const id of group.wraps) {
+      if (!nodes.has(id)) {
+        return `The group "${group.id}" wraps "${id}", which is not a node`;
+      }
+      const other = groupOf.get(id);
+      if (other !== undefined) {
+        return `The node "${id}" is in two groups, "${other}" and "${group.id}"`;
+      }
+      groupOf.set(id, group.id);
+    }
+  }
+  for (const edge of content.edges) {
+    for (const end of [edge.from, edge.to]) {
+      if (!nodes.has(end)) {
+        return `The edge from "${edge.from}" to "${edge.to}" names "${end}", which is not a node`;
+      }
+    }
+  }
+  return null;
+}
+// @adecore/drawing/dist/edits.js
+var DRAWING_EDIT_LIMITS = { perEdit: 200, elements: 5000 };
+var point = tuple([number2(), number2()]);
+var pressurePoint = tuple([number2(), number2(), number2().optional()]);
+var textSize = number2().int().min(DRAWING_TEXT_SIZE_MIN).max(DRAWING_TEXT_SIZE_MAX);
+var placed = {
+  x: number2(),
+  y: number2(),
+  w: number2(),
+  h: number2(),
+  angle: number2().optional(),
+  stroke: DrawingColorSchema.optional(),
+  strokeWidth: DrawingStrokeWidthSchema.optional(),
+  strokeStyle: DrawingStrokeStyleSchema.optional(),
+  fill: DrawingFillSchema.optional(),
+  fillColor: DrawingColorSchema.optional(),
+  roughness: DrawingRoughnessSchema.optional()
+};
+var written = { text: string2(), size: textSize.optional(), font: DrawingFontSchema.optional(), align: DrawingAlignSchema.optional() };
+var NewDrawingElementSchema = discriminatedUnion("kind", [
+  strictObject({ kind: literal("rect"), ...placed, radius: number2().nonnegative().optional() }),
+  strictObject({ kind: literal("diamond"), ...placed }),
+  strictObject({ kind: literal("ellipse"), ...placed }),
+  strictObject({ kind: literal("line"), ...placed, points: array(point).min(2), arrowStart: boolean2().optional(), arrowEnd: boolean2().optional() }),
+  strictObject({ kind: literal("freehand"), ...placed, points: array(pressurePoint).min(1) }),
+  strictObject({ kind: literal("text"), ...placed, ...written }),
+  strictObject({ kind: literal("note"), ...placed, ...written })
+]);
+var KIND_FIELDS = {
+  rect: ["radius"],
+  diamond: [],
+  ellipse: [],
+  line: ["points", "arrowStart", "arrowEnd"],
+  freehand: ["points"],
+  text: ["text", "size", "font", "align"],
+  note: ["text", "size", "font", "align"]
+};
+var DrawingElementPatchSchema = strictObject({
+  id: string2().min(1),
+  x: number2().optional(),
+  y: number2().optional(),
+  w: number2().optional(),
+  h: number2().optional(),
+  angle: number2().optional(),
+  stroke: DrawingColorSchema.optional(),
+  strokeWidth: DrawingStrokeWidthSchema.optional(),
+  strokeStyle: DrawingStrokeStyleSchema.optional(),
+  fill: DrawingFillSchema.optional(),
+  fillColor: DrawingColorSchema.optional(),
+  roughness: DrawingRoughnessSchema.optional(),
+  radius: number2().nonnegative().optional(),
+  points: array(pressurePoint).min(1).optional(),
+  arrowStart: boolean2().optional(),
+  arrowEnd: boolean2().optional(),
+  text: string2().optional(),
+  size: textSize.optional(),
+  font: DrawingFontSchema.optional(),
+  align: DrawingAlignSchema.optional()
+});
+var DrawingEditSchema = strictObject({
+  add: array(NewDrawingElementSchema).optional(),
+  update: array(DrawingElementPatchSchema).optional(),
+  remove: array(string2().min(1)).optional()
+});
+function touched(edit) {
+  return (edit.add?.length ?? 0) + (edit.update?.length ?? 0) + (edit.remove?.length ?? 0);
+}
+function idProblems(byId, edit) {
+  const problems = [];
+  const named = new Set;
+  const check = (id, path) => {
+    const element = byId.get(id);
+    if (element === undefined) {
+      problems.push({ path, message: `the drawing has no element ${id}` });
+    } else if (element.locked === true) {
+      problems.push({ path, message: `${id} is locked, so an edit leaves it as it is` });
+    } else if (named.has(id)) {
+      problems.push({ path, message: `${id} is named twice in this edit` });
+    }
+    named.add(id);
+  };
+  edit.update?.forEach((patch, i) => check(patch.id, ["update", i, "id"]));
+  edit.remove?.forEach((id, i) => check(id, ["remove", i]));
+  return problems;
+}
+function kindProblems(byId, edit) {
+  const shared = new Set(Object.keys(placed));
+  return (edit.update ?? []).flatMap((patch, i) => {
+    const element = byId.get(patch.id);
+    if (element === undefined) {
+      return [];
+    }
+    return Object.keys(patch).filter((key) => key !== "id" && !shared.has(key) && !KIND_FIELDS[element.kind].includes(key)).map((key) => ({ path: ["update", i, key], message: `${patch.id} is a ${element.kind}, which has no field ${key}` }));
+  });
+}
+function created(element, mint) {
+  const base = { stroke: "ink", strokeWidth: 2, ...element, id: mint.id(), seed: mint.seed() };
+  return DrawingElementSchema.parse(base.kind === "text" || base.kind === "note" ? { size: 20, ...base } : base);
+}
+function applyDrawingEdit(elements, edit, mint) {
+  if (touched(edit) > DRAWING_EDIT_LIMITS.perEdit) {
+    return { ok: false, problems: [{ path: [], message: `an edit touches at most ${DRAWING_EDIT_LIMITS.perEdit} elements; split it` }] };
+  }
+  const byId = new Map(elements.map((element) => [element.id, element]));
+  const problems = [...idProblems(byId, edit), ...kindProblems(byId, edit)];
+  const patches = new Map((edit.update ?? []).map((patch) => [patch.id, patch]));
+  const removed = new Set(edit.remove ?? []);
+  const next = [];
+  for (const element of elements) {
+    if (removed.has(element.id)) {
+      continue;
+    }
+    const patch = patches.get(element.id);
+    if (patch === undefined) {
+      next.push(element);
+      continue;
+    }
+    const parsed = DrawingElementSchema.safeParse({ ...element, ...patch });
+    if (!parsed.success) {
+      const index = edit.update.indexOf(patch);
+      problems.push(...parsed.error.issues.map((issue) => ({
+        path: ["update", index, ...issue.path.map((key) => typeof key === "number" ? key : String(key))],
+        message: issue.message
+      })));
+      continue;
+    }
+    next.push(parsed.data);
+  }
+  const added = (edit.add ?? []).map((element) => created(element, mint));
+  if (next.length + added.length > DRAWING_EDIT_LIMITS.elements) {
+    problems.push({
+      path: ["add"],
+      message: `a drawing holds at most ${DRAWING_EDIT_LIMITS.elements} elements, and this edit would leave it at ${next.length + added.length}`
+    });
+  }
+  if (problems.length > 0) {
+    return { ok: false, problems };
+  }
+  return { ok: true, elements: [...next, ...added], added: added.map((element) => element.id) };
+}
+// packages/contracts/src/extension-context.ts
+function contextSelection(of) {
+  const named = new Set(of.nodeIds ?? []);
+  return (nodeId, viewId) => viewId === of.viewId || named.has(nodeId);
+}
+// packages/contracts/src/chat-search.ts
+var CHAT_SEARCH_MAX_HITS = 500;
+var ChatSearchPayloadSchema = object({
+  projectId: string2().min(1),
+  query: string2().min(1).max(256),
+  searchId: string2().min(1).max(64),
+  limit: number2().int().min(1).max(CHAT_SEARCH_MAX_HITS).optional()
+});
+var ChatSearchHitSchema = object({
+  chatId: string2().min(1),
+  itemId: string2().min(1),
+  author: _enum(["person", "agent"]),
+  snippet: string2(),
+  matchStart: number2().int().nonnegative(),
+  matchLength: number2().int().nonnegative(),
+  createdAt: number2()
+});
+var ChatSearchResultSchema = object({
+  hits: array(ChatSearchHitSchema),
+  chats: array(object({ chatId: string2().min(1), title: string2() })),
+  searched: number2().int().nonnegative(),
+  failed: array(object({ chatId: string2().min(1), title: string2(), reason: string2() })),
+  truncated: boolean2(),
+  cancelled: boolean2()
+});
+var ChatSearchCancelPayloadSchema = object({ searchId: string2().min(1).max(64) });
+var ChatExternalPayloadSchema = object({ projectId: string2().min(1) });
+var ChatExternalSessionSchema = object({
+  provider: AgentKindSchema,
+  account: ProviderAccountIdSchema.optional(),
+  sessionId: string2().min(1),
+  title: string2(),
+  updatedAt: number2(),
+  cwd: string2()
+});
+var ChatExternalResultSchema = object({
+  sessions: array(ChatExternalSessionSchema),
+  failed: array(object({ provider: AgentKindSchema, reason: string2() }))
+});
+
+// packages/contracts/src/device.ts
+var DeviceIdSchema = string2().min(1).max(256);
+var DeviceBackendIdSchema = string2().min(1).max(64);
+var DeviceCoordinateSchema = number2().finite().min(0).max(1);
+var DeviceFrameSizeSchema = number2().int().min(1).max(8192);
+var DevicePlatformSchema = _enum(["ios", "android"]);
+var DeviceKindSchema = _enum(["simulator", "physical"]);
+var DeviceStateSchema = _enum(["booted", "shutdown", "transitioning"]);
+var DeviceVideoFormatSchema = _enum(["jpeg", "hevc", "h264"]);
+var DeviceButtonSchema = _enum(["home", "back", "swipeHome", "appSwitcher", "lock", "siri", "volumeUp", "volumeDown", "power", "playPause"]);
+var DeviceToolSchema = _enum([
+  "openUrl",
+  "launchApp",
+  "terminateApp",
+  "appearance",
+  "textSize",
+  "liquidGlass",
+  "colorFilter",
+  "reduceMotion",
+  "increaseContrast",
+  "reduceTransparency",
+  "showBorders",
+  "voiceOver",
+  "location",
+  "clearLocation",
+  "permissions",
+  "push",
+  "capture",
+  "record",
+  "clipboard",
+  "keyboard",
+  "statusBar",
+  "battery",
+  "biometrics",
+  "shake",
+  "memoryWarning",
+  "installApp",
+  "addMedia",
+  "erase",
+  "fold",
+  "camera"
+]);
+var AnnouncedListSchema = array(string2().min(1).max(64)).max(64);
+var DeviceCapabilitiesSchema = object({
+  boot: boolean2(),
+  shutdown: boolean2(),
+  stream: boolean2(),
+  input: boolean2(),
+  screenshot: boolean2(),
+  buttons: AnnouncedListSchema.optional(),
+  tools: AnnouncedListSchema.optional(),
+  permissions: AnnouncedListSchema.optional()
+});
+var DeviceReferenceSchema = object({
+  platform: DevicePlatformSchema,
+  kind: DeviceKindSchema,
+  name: string2().min(1).max(256),
+  runtime: string2().min(1).max(256)
+});
+var DeviceInfoSchema = object({
+  deviceId: DeviceIdSchema,
+  backendId: DeviceBackendIdSchema,
+  ...DeviceReferenceSchema.shape,
+  state: DeviceStateSchema,
+  reason: string2().min(1).max(64).optional(),
+  capabilities: DeviceCapabilitiesSchema
+});
+var DeviceUnavailableSchema = object({
+  platform: DevicePlatformSchema,
+  code: string2().min(1).max(64),
+  message: string2().max(1024)
+});
+var DeviceListResultSchema = object({
+  devices: array(DeviceInfoSchema),
+  unavailable: array(DeviceUnavailableSchema).max(16).optional()
+});
+var DeviceTargetPayloadSchema = object({
+  deviceId: DeviceIdSchema,
+  backendId: DeviceBackendIdSchema,
+  platform: DevicePlatformSchema
+});
+var DeviceOpenPayloadSchema = DeviceTargetPayloadSchema.extend({
+  stream: _enum(["http", "events"]).optional(),
+  binary: boolean2().optional(),
+  formats: array(DeviceVideoFormatSchema).max(8).optional()
+});
+var DeviceOpenResultSchema = DeviceInfoSchema.extend({
+  streamId: string2().min(1).max(256)
+});
+var DeviceAppearanceSchema = _enum(["light", "dark"]);
+var DeviceTextSizeSchema = _enum(["small", "default", "large", "extra-large"]);
+var DeviceColorFilterSchema = _enum(["none", "grayscale", "red-green", "green-red", "blue-yellow"]);
+var DeviceToggleSettingSchema = _enum(["reduceMotion", "increaseContrast", "reduceTransparency", "showBorders", "voiceOver"]);
+var DevicePermissionSchema = _enum([
+  "camera",
+  "microphone",
+  "photos",
+  "contacts",
+  "calendar",
+  "reminders",
+  "location",
+  "motion",
+  "media-library",
+  "faceid"
+]);
+var DeviceLiquidGlassSchema = _enum(["clear", "tinted"]);
+var DevicePermissionDecisionSchema = _enum(["grant", "revoke", "reset"]);
+var DeviceStatusBarSchema = _enum(["clean", "default"]);
+var DeviceFoldPoseSchema = _enum(["closed", "tent", "tabletop", "book", "open"]);
+var DeviceBatteryLevelSchema = number2().int().min(0).max(100);
+var DeviceHingeSchema = number2().int().min(0).max(180);
+var DeviceSettingsSchema = object({
+  appearance: DeviceAppearanceSchema.optional(),
+  textSize: DeviceTextSizeSchema.optional(),
+  reduceMotion: boolean2().optional(),
+  increaseContrast: boolean2().optional(),
+  reduceTransparency: boolean2().optional(),
+  showBorders: boolean2().optional(),
+  voiceOver: boolean2().optional(),
+  liquidGlass: DeviceLiquidGlassSchema.optional(),
+  colorFilter: DeviceColorFilterSchema.optional(),
+  statusBar: DeviceStatusBarSchema.optional(),
+  battery: object({ level: DeviceBatteryLevelSchema, charging: boolean2() }).optional(),
+  biometricEnrolled: boolean2().optional(),
+  hinge: DeviceHingeSchema.optional(),
+  panel: _enum(["cover", "inner"]).optional(),
+  recording: boolean2().optional(),
+  recordingEnded: boolean2().optional()
+});
+var DeviceDetailSchema = DeviceTargetPayloadSchema.extend({ settings: DeviceSettingsSchema });
+var DevicePowerSchema = object({
+  level: DeviceBatteryLevelSchema,
+  plugged: boolean2(),
+  charging: boolean2(),
+  source: string2().min(1).max(16).optional(),
+  simulated: boolean2().optional()
+});
+var DevicePowerResultSchema = object({ power: DevicePowerSchema.nullable() });
+var DeviceActionTarget = DeviceTargetPayloadSchema.shape;
+var DeviceAppIdSchema = string2().trim().min(1).max(256);
+var DeviceMachinePathSchema = string2().min(1).max(4096);
+var DeviceActionPayloadSchema = discriminatedUnion("action", [
+  object({ ...DeviceActionTarget, action: literal("setAppearance"), value: DeviceAppearanceSchema }),
+  object({ ...DeviceActionTarget, action: literal("setTextSize"), value: DeviceTextSizeSchema }),
+  object({ ...DeviceActionTarget, action: literal("setToggle"), setting: DeviceToggleSettingSchema, value: boolean2() }),
+  object({ ...DeviceActionTarget, action: literal("setLiquidGlass"), value: DeviceLiquidGlassSchema }),
+  object({ ...DeviceActionTarget, action: literal("setColorFilter"), value: DeviceColorFilterSchema }),
+  object({
+    ...DeviceActionTarget,
+    action: literal("setLocation"),
+    latitude: number2().finite().min(-90).max(90),
+    longitude: number2().finite().min(-180).max(180)
+  }),
+  object({ ...DeviceActionTarget, action: literal("clearLocation") }),
+  object({
+    ...DeviceActionTarget,
+    action: literal("setPermission"),
+    appId: DeviceAppIdSchema,
+    permission: DevicePermissionSchema,
+    decision: DevicePermissionDecisionSchema
+  }),
+  object({ ...DeviceActionTarget, action: literal("openUrl"), url: string2().trim().min(1).max(2048) }),
+  object({ ...DeviceActionTarget, action: literal("launchApp"), appId: DeviceAppIdSchema }),
+  object({ ...DeviceActionTarget, action: literal("terminateApp"), appId: DeviceAppIdSchema }),
+  object({ ...DeviceActionTarget, action: literal("sendPush"), appId: DeviceAppIdSchema, payload: string2().min(1).max(16384) }),
+  object({ ...DeviceActionTarget, action: literal("setStatusBar"), value: DeviceStatusBarSchema }),
+  object({ ...DeviceActionTarget, action: literal("setBattery"), level: DeviceBatteryLevelSchema, charging: boolean2() }),
+  object({ ...DeviceActionTarget, action: literal("resetBattery") }),
+  object({
+    ...DeviceActionTarget,
+    action: literal("biometric"),
+    sensor: _enum(["face", "finger"]),
+    event: _enum(["enroll", "unenroll", "match", "nomatch"])
+  }),
+  object({ ...DeviceActionTarget, action: literal("shake") }),
+  object({ ...DeviceActionTarget, action: literal("memoryWarning") }),
+  object({ ...DeviceActionTarget, action: literal("setAllPermissions"), appId: DeviceAppIdSchema, decision: DevicePermissionDecisionSchema }),
+  object({ ...DeviceActionTarget, action: literal("installApp"), path: DeviceMachinePathSchema }),
+  object({ ...DeviceActionTarget, action: literal("addMedia"), paths: array(DeviceMachinePathSchema).min(1).max(20) }),
+  object({ ...DeviceActionTarget, action: literal("erase") }),
+  object({ ...DeviceActionTarget, action: literal("setFold"), value: DeviceFoldPoseSchema }),
+  object({ ...DeviceActionTarget, action: literal("setHinge"), degrees: DeviceHingeSchema }),
+  object({
+    ...DeviceActionTarget,
+    action: literal("setCamera"),
+    appId: DeviceAppIdSchema,
+    source: _enum(["placeholder", "file", "off"]),
+    path: DeviceMachinePathSchema.optional()
+  })
+]);
+var DeviceCaptureResultSchema = object({
+  path: DeviceMachinePathSchema,
+  width: number2().int().min(1).max(32768),
+  height: number2().int().min(1).max(32768)
+});
+var DeviceImportCapturePayloadSchema = object({
+  deviceId: DeviceIdSchema,
+  data: string2().max(11 * 1024 * 1024)
+});
+var DeviceRecordPayloadSchema = DeviceTargetPayloadSchema.extend({ mode: _enum(["start", "stop"]) });
+var DeviceRecordResultSchema = object({ recording: boolean2(), path: DeviceMachinePathSchema.optional() });
+var DeviceClipboardPayloadSchema = DeviceTargetPayloadSchema.extend({
+  text: string2().max(1048576).optional(),
+  paste: boolean2().optional()
+});
+var DeviceClipboardResultSchema = object({ text: string2().max(1048576) });
+var DevicePointerInputSchema = object({
+  kind: literal("pointer"),
+  phase: _enum(["down", "move", "up"]),
+  x: DeviceCoordinateSchema,
+  y: DeviceCoordinateSchema,
+  edge: _enum(["bottom"]).optional()
+});
+var DeviceMultiPointerInputSchema = object({
+  kind: literal("multiPointer"),
+  phase: _enum(["down", "move", "up"]),
+  first: object({ x: DeviceCoordinateSchema, y: DeviceCoordinateSchema }),
+  second: object({ x: DeviceCoordinateSchema, y: DeviceCoordinateSchema })
+});
+var DeviceScrollInputSchema = object({
+  kind: literal("scroll"),
+  deltaX: number2().finite().min(-1e6).max(1e6),
+  deltaY: number2().finite().min(-1e6).max(1e6),
+  x: DeviceCoordinateSchema,
+  y: DeviceCoordinateSchema
+});
+var DeviceButtonInputSchema = object({
+  kind: literal("button"),
+  button: DeviceButtonSchema
+});
+var DeviceRotateInputSchema = object({
+  kind: literal("rotate"),
+  direction: _enum(["left", "right"])
+});
+var DeviceKeyInputSchema = object({
+  kind: literal("key"),
+  phase: _enum(["down", "up"]),
+  usage: number2().int().min(1).max(65535)
+});
+var DeviceInputSchema = discriminatedUnion("kind", [
+  DevicePointerInputSchema,
+  DeviceMultiPointerInputSchema,
+  DeviceScrollInputSchema,
+  DeviceButtonInputSchema,
+  DeviceRotateInputSchema,
+  DeviceKeyInputSchema
+]);
+var DeviceInputPayloadSchema = DeviceTargetPayloadSchema.extend({ input: DeviceInputSchema });
+var DeviceFrameSchema = object({
+  deviceId: DeviceIdSchema,
+  backendId: DeviceBackendIdSchema,
+  platform: DevicePlatformSchema,
+  sequence: number2().int().min(0).max(4294967295),
+  width: DeviceFrameSizeSchema,
+  height: DeviceFrameSizeSchema,
+  format: DeviceVideoFormatSchema.optional(),
+  keyFrame: boolean2().optional(),
+  data: string2().max(11 * 1024 * 1024)
+});
+var DeviceAgentStepSchema = object({
+  kind: string2().min(1).max(32),
+  target: string2().min(1).max(256).optional(),
+  description: string2().min(1).max(300),
+  x: DeviceCoordinateSchema.optional(),
+  y: DeviceCoordinateSchema.optional(),
+  seq: number2().int().min(0)
+});
+var DeviceOperatedStateSchema = _enum(["running", "paused", "takenOver", "ended"]);
+var DeviceOperatedSchema = object({
+  backendId: DeviceBackendIdSchema,
+  deviceId: DeviceIdSchema,
+  nodeId: string2().min(1).nullable(),
+  state: DeviceOperatedStateSchema,
+  step: DeviceAgentStepSchema.nullable()
+});
+var DeviceOperationsResultSchema = object({ devices: array(DeviceOperatedSchema) });
+var DeviceControlModeSchema = _enum(["pause", "resume", "takeOver"]);
+var DeviceControlPayloadSchema = object({
+  backendId: DeviceBackendIdSchema,
+  deviceId: DeviceIdSchema,
+  mode: DeviceControlModeSchema
+});
+
+// packages/contracts/src/bytes.ts
+var ARCHIVE_ENTRY_PATH_MAX = 4096;
+var ByteResourceSchema = discriminatedUnion("kind", [
+  object({ kind: literal("attachment"), chatId: string2().min(1), attachmentId: string2().min(1) }),
+  object({ kind: literal("projectIcon"), projectId: string2().min(1), theme: _enum(["light", "dark"]) }),
+  object({ kind: literal("file"), path: string2().min(1), entry: string2().min(1).max(ARCHIVE_ENTRY_PATH_MAX).optional() }),
+  object({ kind: literal("bundle"), bundleId: string2().min(1).max(64) }),
+  object({
+    kind: literal("artifact"),
+    artifactId: string2().min(1).max(64),
+    versionId: string2().min(1).max(64),
+    file: number2().int().nonnegative().max(1024)
+  }),
+  object({ kind: literal("designPage"), pageId: string2().min(1).max(64) }),
+  object({
+    kind: literal("viewIcon"),
+    projectId: string2().min(1),
+    viewId: string2().min(1),
+    theme: _enum(["light", "dark"]),
+    version: string2().regex(/^[0-9a-f]{64}$/)
+  })
+]);
+var BYTES_CHUNK_MAX = 256 * 1024;
+var BUNDLE_MAX_BYTES = 256 * 1024 * 1024;
+var BYTES_READ_MAX_BYTES = 32 * 1024 * 1024;
+var CHAT_MODEL_MAX_BYTES = 50 * 1024 * 1024;
+var BytesEncodingSchema = literal("deflate-raw");
+var BytesReadPayloadSchema = object({
+  resource: ByteResourceSchema,
+  offset: number2().int().nonnegative(),
+  length: number2().int().positive().max(BYTES_CHUNK_MAX),
+  binary: boolean2().optional(),
+  acceptEncoding: BytesEncodingSchema.optional()
+});
+var BytesReadResultSchema = object({
+  mime: string2().min(1),
+  size: number2().int().nonnegative(),
+  version: string2().min(1),
+  offset: number2().int().nonnegative(),
+  data: string2(),
+  language: string2().optional()
+});
+var BytesReadHeaderSchema = BytesReadResultSchema.omit({ data: true });
+var BytesReplyHeaderSchema = BytesReadHeaderSchema.extend({
+  encoding: BytesEncodingSchema.optional()
+});
+var BytesReplyHeadSchema = object({ id: string2().min(1), result: BytesReplyHeaderSchema });
+var COMPRESSIBLE_MIME = new Set([
+  "model/gltf-binary",
+  "model/stl",
+  "image/svg+xml",
+  "application/json",
+  "application/javascript",
+  "application/ecmascript",
+  "application/xml",
+  "application/xhtml+xml",
+  "application/sql",
+  "application/graphql",
+  "application/x-yaml",
+  "application/toml"
+]);
+var BYTES_REPLY_MAX_BYTES = BYTES_CHUNK_MAX + 16 * 1024;
+
+// packages/contracts/src/git.ts
+var WorktreeAddPayloadSchema = object({
+  repo: string2().min(1),
+  branch: string2().min(1),
+  projectId: string2().optional(),
+  base: string2().min(1).optional()
+});
+var WorktreeAddResultSchema = object({
+  worktree: WorktreeSchema,
+  created: boolean2(),
+  skipped: array(string2()).optional()
+});
+var WorktreeListPayloadSchema = object({
+  repo: string2().min(1),
+  inspect: boolean2().optional()
+});
+var WorktreeListResultSchema = object({
+  worktrees: array(WorktreeSchema)
+});
+var WorktreeRemovePayloadSchema = object({
+  repo: string2().min(1),
+  path: string2().min(1),
+  force: boolean2().optional(),
+  keepBranch: boolean2().optional(),
+  stopAgent: boolean2().optional()
+});
+var WorktreeRemoveResultSchema = object({
+  branchDeleted: boolean2().optional(),
+  branchCommit: string2().optional()
+});
+var GitWorktreesEventSchema = object({
+  repo: string2()
+});
+var WorktreeSetsPayloadSchema = object({
+  folder: string2().min(1)
+});
+var WorktreeSetMemberSchema = object({
+  label: string2(),
+  main: string2(),
+  path: string2(),
+  missing: boolean2().optional(),
+  work: WorktreeWorkSchema.optional()
+});
+var WorktreeSetSchema = object({
+  path: string2(),
+  branch: string2(),
+  nodeId: string2().optional(),
+  projectId: string2().optional(),
+  members: array(WorktreeSetMemberSchema),
+  skipped: array(string2())
+});
+var WorktreeSetsResultSchema = object({
+  sets: array(WorktreeSetSchema)
+});
+var WorktreeSetRemovePayloadSchema = object({
+  folder: string2().min(1),
+  path: string2().min(1),
+  force: boolean2().optional(),
+  stopAgent: boolean2().optional()
+});
+var GitFileStateSchema = _enum(["staged", "unstaged", "untracked", "conflicted"]);
+var GitFileSchema = object({
+  path: string2(),
+  oldPath: string2().optional(),
+  state: GitFileStateSchema,
+  status: string2(),
+  added: number2().int().nonnegative(),
+  deleted: number2().int().nonnegative(),
+  binary: boolean2()
+});
+var GitOperationSchema = _enum(["merge", "rebase", "cherry-pick", "revert"]);
+var GIT_STATUS_MAX_FILES = 5000;
+var GitStatusSchema = object({
+  repo: boolean2(),
+  operation: GitOperationSchema.optional(),
+  root: string2().nullable(),
+  worktree: boolean2().optional(),
+  branch: string2().nullable(),
+  detached: boolean2(),
+  upstream: string2().nullable(),
+  ahead: number2().int().nonnegative(),
+  behind: number2().int().nonnegative(),
+  base: string2().nullable(),
+  mergeBase: string2().nullable(),
+  files: array(GitFileSchema).max(GIT_STATUS_MAX_FILES),
+  truncated: boolean2(),
+  live: boolean2()
+});
+var GitCwdPayloadSchema = object({
+  cwd: string2().min(1)
+});
+var gitWithin = string2().min(1).optional();
+var GitStatusPayloadSchema = GitCwdPayloadSchema.extend({ within: gitWithin });
+var GitWatchPayloadSchema = GitCwdPayloadSchema.extend({
+  status: boolean2().optional()
+});
+var GitWatchResultSchema = object({
+  status: GitStatusSchema.optional()
+});
+var GitRepoKindSchema = _enum(["root", "submodule", "nested"]);
+var GitRepoSchema = object({
+  path: string2(),
+  label: string2(),
+  name: string2().optional(),
+  kind: GitRepoKindSchema,
+  outside: boolean2().optional()
+});
+var GitReposPayloadSchema = object({
+  folder: string2().min(1),
+  fresh: boolean2().optional()
+});
+var GitReposResultSchema = object({
+  repos: array(GitRepoSchema),
+  truncated: boolean2()
+});
+var GitStatusEventSchema = object({
+  cwd: string2(),
+  status: GitStatusSchema
+});
+var GitChangedEventSchema = object({
+  cwd: string2(),
+  changedPaths: array(string2()).optional()
+});
+var GitDiffScopeSchema = _enum(["worktree", "base", "commit"]);
+var GitDiffPayloadSchema = object({
+  cwd: string2().min(1),
+  path: string2().min(1).optional(),
+  scope: GitDiffScopeSchema,
+  commit: string2().min(1).optional(),
+  staged: boolean2().optional(),
+  ignoreWhitespace: boolean2().optional(),
+  base: string2().min(1).optional(),
+  omitNewText: boolean2().optional(),
+  within: gitWithin
+});
+var GitDiffFileSchema = object({
+  path: string2(),
+  diff: string2(),
+  added: number2().int().nonnegative(),
+  deleted: number2().int().nonnegative(),
+  binary: boolean2(),
+  omitted: _enum(["binary", "too-large"]).optional(),
+  kind: _enum(["add", "update", "delete"]).optional()
+});
+var GitCommitSchema = object({
+  hash: string2(),
+  shortHash: string2(),
+  subject: string2(),
+  author: string2(),
+  at: number2().int(),
+  committedAt: number2().int().optional(),
+  refs: array(string2()),
+  authorEmail: string2().optional(),
+  remoteRefs: array(string2()).optional()
+});
+var GitDiffResultSchema = GitDiffFileSchema.extend({
+  files: array(GitDiffFileSchema).optional(),
+  truncated: boolean2().optional(),
+  commit: GitCommitSchema.optional(),
+  oldPath: string2().optional(),
+  oldText: string2().optional(),
+  newText: string2().optional(),
+  newTextOmitted: boolean2().optional(),
+  newTextCheck: string2().optional()
+});
+var GitBlamePayloadSchema = object({
+  cwd: string2().min(1),
+  path: string2().min(1)
+});
+var GitBlameCommitSchema = object({
+  hash: string2(),
+  shortHash: string2(),
+  author: string2(),
+  email: string2(),
+  at: number2().int(),
+  summary: string2()
+});
+var GitBlameResultSchema = object({
+  commits: array(GitBlameCommitSchema),
+  lines: array(number2().int()),
+  omitted: _enum(["untracked", "too-large"]).optional()
+});
+var GitIdentityPayloadSchema = object({
+  paths: array(string2().min(1)).max(50)
+});
+var GitIdentitySchema = object({
+  path: string2(),
+  rootCommits: array(string2()).max(50),
+  remoteUrl: string2().optional(),
+  branch: string2().optional(),
+  heads: array(string2()).max(50)
+});
+var GitIdentityMissSchema = object({
+  path: string2(),
+  error: _enum(["not-a-repository", "timed-out"])
+});
+var GitIdentityResultSchema = object({
+  identities: array(union([GitIdentitySchema, GitIdentityMissSchema]))
+});
+var GitStagePayloadSchema = object({
+  cwd: string2().min(1),
+  paths: array(string2().min(1)).min(1),
+  staged: boolean2()
+});
+var GitDiscardPayloadSchema = object({
+  cwd: string2().min(1),
+  paths: array(string2().min(1)).min(1)
+});
+var GitDiscardResultSchema = object({
+  stash: string2().nullable()
+});
+var GitRefSchema = object({
+  name: string2(),
+  fullName: string2().optional(),
+  kind: _enum(["local", "remote"]),
+  current: boolean2(),
+  isDefault: boolean2(),
+  worktree: string2().optional(),
+  commit: string2().optional(),
+  at: number2().int()
+});
+var GitRefCommitPayloadSchema = object({
+  cwd: string2().min(1),
+  ref: string2().min(1)
+});
+var GitRefCommitResultSchema = object({
+  commit: string2(),
+  subject: string2()
+});
+var GitStashSchema = object({
+  ref: string2(),
+  message: string2()
+});
+var GitRefsResultSchema = object({
+  refs: array(GitRefSchema),
+  current: string2().nullable(),
+  stashes: array(GitStashSchema)
+});
+var GitLogPayloadSchema = object({
+  cwd: string2().min(1),
+  limit: number2().int().positive().max(200).optional(),
+  cursor: string2().optional(),
+  within: gitWithin
+});
+var GitLogResultSchema = object({
+  commits: array(GitCommitSchema),
+  cursor: string2().nullable()
+});
+var GitAuthorsResultSchema = object({
+  authors: array(object({
+    email: string2(),
+    id: number2().int().positive()
+  })).max(100)
+});
+var GitActionKindSchema = _enum([
+  "fetch",
+  "pull",
+  "push",
+  "publish",
+  "force-push",
+  "sync",
+  "checkout",
+  "create-branch",
+  "rename-branch",
+  "delete-branch",
+  "merge",
+  "rebase",
+  "stash",
+  "stash-pop",
+  "commit",
+  "commit-push"
+]);
+var GitActionPayloadSchema = object({
+  cwd: string2().min(1),
+  actionId: string2().min(1),
+  kind: GitActionKindSchema,
+  ref: string2().min(1).optional(),
+  name: string2().min(1).optional(),
+  subject: string2().optional(),
+  body: string2().optional(),
+  stageAll: boolean2().optional(),
+  stash: boolean2().optional(),
+  force: boolean2().optional(),
+  strategy: _enum(["merge", "rebase"]).optional(),
+  amend: boolean2().optional()
+});
+var GitActionResultSchema = object({
+  actionId: string2(),
+  summary: string2(),
+  output: string2(),
+  commit: object({ hash: string2(), subject: string2() }).optional(),
+  conflicts: array(string2()).optional()
+});
+var GitActionPhaseSchema = _enum(["start", "fetch", "stage", "commit", "push", "pull", "branch", "stash", "merge", "rebase", "done", "failed"]);
+var GitProgressEventSchema = object({
+  cwd: string2(),
+  actionId: string2(),
+  phase: GitActionPhaseSchema,
+  line: string2()
+});
+var GitCancelPayloadSchema = object({
+  actionId: string2().min(1)
+});
+var GitClonePayloadSchema = object({
+  actionId: string2().min(1),
+  url: string2().min(1).max(2048),
+  path: string2().min(1).max(4096)
+});
+var GitCloneResultSchema = object({
+  path: string2(),
+  output: string2()
+});
+var IGNORED_COPY_MAX_BYTES = 1024 * 1024;
+var GitIgnoredFilesPayloadSchema = object({ cwd: string2().min(1) });
+var GitIgnoredFilesResultSchema = object({
+  root: string2(),
+  prefix: string2(),
+  files: array(object({
+    path: string2(),
+    size: number2(),
+    link: boolean2(),
+    mode: number2().int().optional()
+  })),
+  truncated: boolean2()
+});
+var GitCapabilitiesResultSchema = object({
+  gh: boolean2(),
+  messageProvider: AgentKindSchema.nullable(),
+  amend: boolean2().optional()
+});
+var GitSuggestMessagePayloadSchema = object({
+  cwd: string2().min(1),
+  actionId: string2().min(1),
+  provider: AgentKindSchema.optional()
+});
+var GitSuggestMessageResultSchema = object({
+  subject: string2(),
+  body: string2()
+});
+var GitConflictKindSchema = _enum(["text", "binary", "deleted-by-us", "deleted-by-them", "submodule"]);
+var GitConflictFileSchema = object({
+  path: string2(),
+  kind: GitConflictKindSchema
+});
+var GitConflictsResultSchema = object({
+  operation: GitOperationSchema.nullable(),
+  ours: string2(),
+  theirs: string2(),
+  files: array(GitConflictFileSchema)
+});
+var GitConflictPayloadSchema = object({
+  cwd: string2().min(1),
+  path: string2().min(1)
+});
+var GitConflictResultSchema = object({
+  path: string2(),
+  kind: GitConflictKindSchema,
+  base: string2().nullable(),
+  ours: string2().nullable(),
+  theirs: string2().nullable(),
+  hash: string2(),
+  omitted: _enum(["binary", "too-large"]).optional()
+});
+var GitResolvePayloadSchema = object({
+  cwd: string2().min(1),
+  path: string2().min(1),
+  content: string2().optional(),
+  take: _enum(["ours", "theirs", "delete"]).optional(),
+  hash: string2().optional()
+});
+var GitResolveResultSchema = object({
+  remaining: number2().int().nonnegative()
+});
+var GitOperationPayloadSchema = object({
+  cwd: string2().min(1),
+  actionId: string2().min(1),
+  action: _enum(["continue", "abort"])
+});
+var GitResolveBlockSchema = object({
+  index: number2().int().nonnegative(),
+  fingerprint: string2(),
+  lines: array(string2())
+});
+var GitResolveAiPayloadSchema = object({
+  cwd: string2().min(1),
+  path: string2().min(1),
+  actionId: string2().min(1),
+  provider: AgentKindSchema.optional()
+});
+var GitResolveAiResultSchema = object({
+  blocks: array(GitResolveBlockSchema),
+  note: string2().optional()
+});
+var WorktreeMergeStrategySchema = _enum(["merge", "squash", "rebase"]);
+var WorktreeMergePayloadSchema = object({
+  repo: string2().min(1),
+  path: string2().min(1),
+  actionId: string2().min(1),
+  strategy: WorktreeMergeStrategySchema,
+  commitFirst: boolean2().optional(),
+  subject: string2().optional(),
+  body: string2().optional(),
+  remove: boolean2().optional(),
+  stopAgent: boolean2().optional(),
+  into: string2().min(1).optional()
+});
+var WorktreeMergeResultSchema = GitActionResultSchema.extend({
+  cwd: string2().optional(),
+  into: string2().optional(),
+  conflicts: array(string2()).optional(),
+  removed: boolean2().optional(),
+  branchDeleted: boolean2().optional(),
+  kept: string2().optional()
+});
+var MERGE_PROPOSAL_STRATEGIES = ["merge", "squash", "rebase"];
+var MergeProposalStrategySchema = _enum(MERGE_PROPOSAL_STRATEGIES);
+var MergeHookSchema = object({
+  name: string2().min(1).max(256),
+  events: array(string2().min(1).max(64)).min(1).max(32),
+  path: string2().max(4096).optional(),
+  command: string2().max(4096).optional()
+});
+var MergeProposalSchema = object({
+  proposalId: string2().min(1).max(64),
+  chatId: string2().min(1),
+  branch: string2().min(1),
+  into: string2().min(1),
+  target: string2().min(1),
+  strategy: MergeProposalStrategySchema,
+  hooks: array(MergeHookSchema).max(64),
+  stale: boolean2(),
+  createdAt: number2(),
+  expiresAt: number2()
+});
+var MergeProposalsSchema = object({ proposals: array(MergeProposalSchema).max(100) });
+var MergeProposalAnswerPayloadSchema = object({ proposalId: MergeProposalSchema.shape.proposalId });
+var MergeProposalAnswerResultSchema = object({ accepted: boolean2() });
+var GitBundlePayloadSchema = object({
+  path: string2().min(1),
+  from: _enum(["files", "head", "branch"]),
+  branch: string2().min(1).optional(),
+  haves: array(string2().min(1).max(64)).max(200),
+  name: string2().min(1).max(120)
+});
+var GitBundleResultSchema = object({
+  bundleId: string2().min(1).max(64),
+  size: number2().int().nonnegative(),
+  sha256: string2().length(64),
+  commit: string2().min(1),
+  base: string2().nullable(),
+  untrusted: boolean2().optional()
+});
+var GitBundlePutPayloadSchema = object({
+  bundleId: string2().min(1).max(64),
+  offset: number2().int().nonnegative(),
+  data: string2().max(Math.ceil(BYTES_CHUNK_MAX * 4 / 3) + 4),
+  total: number2().int().positive().optional()
+});
+var GitBundlePutResultSchema = object({ received: number2().int().nonnegative() });
+var GitFetchBundlePayloadSchema = object({
+  projectId: string2().min(1),
+  bundleId: string2().min(1).max(64),
+  sha256: string2().length(64),
+  branch: string2().min(1).max(200),
+  into: _enum(["worktree", "remote-ref"]),
+  machine: string2().min(1).max(120).optional(),
+  untrusted: boolean2().optional()
+});
+var GitFetchBundleResultSchema = object({
+  path: string2().optional(),
+  branch: string2(),
+  commit: string2()
+});
+var GitCompareModeSchema = _enum(["merge-base", "tips"]);
+var CommitOidSchema = string2().regex(/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/);
+var CompareRefSchema = string2().min(1).max(1024).regex(/^[^\0]+$/);
+var GitComparePageSchema = object({
+  commits: array(GitCommitSchema).max(100),
+  next: number2().int().nonnegative().nullable()
+});
+var GitComparePayloadSchema = object({
+  cwd: string2().min(1),
+  from: CompareRefSchema,
+  to: CompareRefSchema,
+  mode: GitCompareModeSchema.default("merge-base")
+});
+var GitCompareResultSchema = object({
+  from: CompareRefSchema,
+  to: CompareRefSchema,
+  fromCommit: CommitOidSchema,
+  toCommit: CommitOidSchema,
+  baseCommit: CommitOidSchema,
+  mode: GitCompareModeSchema,
+  diff: GitDiffResultSchema,
+  left: GitComparePageSchema,
+  right: GitComparePageSchema
+});
+var GitCompareCommitsPayloadSchema = object({
+  cwd: string2().min(1),
+  fromCommit: CommitOidSchema,
+  toCommit: CommitOidSchema,
+  side: _enum(["left", "right"]),
+  skip: number2().int().min(0).max(1e6).default(0),
+  limit: number2().int().min(1).max(100).default(30)
+});
+var GIT_BLOB_MAX_BYTES = 512 * 1024;
+var GitBlobPayloadSchema = object({
+  cwd: string2().min(1),
+  commit: CommitOidSchema,
+  path: string2().min(1).max(4096)
+});
+var GitBlobResultSchema = object({
+  commit: CommitOidSchema,
+  path: string2(),
+  text: string2().max(GIT_BLOB_MAX_BYTES).optional(),
+  omitted: _enum(["missing", "binary", "too-large", "gitlink", "not-file"]).optional(),
+  symlink: boolean2().optional(),
+  language: string2().optional()
+});
+
+// packages/contracts/src/project-icons.ts
+var PROJECT_ICON_NAMES = [
+  "box",
+  "boxes",
+  "package",
+  "layers",
+  "code",
+  "terminal",
+  "cpu",
+  "circuit-board",
+  "memory-stick",
+  "pc-case",
+  "laptop",
+  "monitor",
+  "smartphone",
+  "tablet",
+  "webcam",
+  "printer",
+  "hard-drive",
+  "usb",
+  "database",
+  "server",
+  "container",
+  "network",
+  "router",
+  "ethernet-port",
+  "cable",
+  "plug",
+  "wifi",
+  "radio-tower",
+  "satellite-dish",
+  "cloud",
+  "globe",
+  "rocket",
+  "zap",
+  "flame",
+  "sparkles",
+  "star",
+  "heart",
+  "flag",
+  "bookmark",
+  "folder",
+  "file-text",
+  "book",
+  "puzzle",
+  "palette",
+  "brush",
+  "camera",
+  "music",
+  "video",
+  "gamepad-2",
+  "bot",
+  "brain",
+  "beaker",
+  "wrench",
+  "hammer",
+  "shield",
+  "key",
+  "compass",
+  "map",
+  "leaf",
+  "coffee",
+  "pin",
+  "target",
+  "lightbulb",
+  "archive",
+  "inbox",
+  "house",
+  "briefcase",
+  "code-xml",
+  "braces",
+  "square-terminal",
+  "file-code",
+  "binary",
+  "regex",
+  "variable",
+  "blocks",
+  "component",
+  "git-branch",
+  "git-merge",
+  "git-pull-request",
+  "git-fork",
+  "bug",
+  "test-tube-diagonal",
+  "flask-conical",
+  "workflow",
+  "webhook",
+  "bot-message-square",
+  "brain-circuit",
+  "wand-sparkles",
+  "messages-square",
+  "scan-eye",
+  "audio-waveform",
+  "app-window",
+  "layout-dashboard",
+  "layout-template",
+  "panels-top-left",
+  "mouse-pointer-click",
+  "shopping-cart",
+  "store",
+  "mail",
+  "server-cog",
+  "cloud-cog",
+  "gauge",
+  "activity",
+  "scroll-text",
+  "bell",
+  "lock",
+  "fingerprint-pattern",
+  "chart-line",
+  "chart-column",
+  "chart-pie",
+  "table",
+  "sheet",
+  "calculator",
+  "sigma",
+  "atom",
+  "dna",
+  "telescope",
+  "orbit",
+  "microchip",
+  "keyboard",
+  "mouse",
+  "headphones",
+  "watch",
+  "battery",
+  "bluetooth",
+  "thermometer",
+  "pen-tool",
+  "pencil-ruler",
+  "shapes",
+  "frame",
+  "swatch-book",
+  "type",
+  "image",
+  "film",
+  "clapperboard",
+  "mic",
+  "notebook",
+  "notebook-pen",
+  "library-big",
+  "newspaper",
+  "graduation-cap",
+  "languages",
+  "quote",
+  "presentation",
+  "megaphone",
+  "list-todo",
+  "square-kanban",
+  "clipboard-list",
+  "calendar",
+  "milestone",
+  "trophy",
+  "hourglass",
+  "timer",
+  "users",
+  "handshake",
+  "wallet",
+  "sprout",
+  "trees",
+  "mountain",
+  "sun",
+  "moon",
+  "plane",
+  "ship",
+  "anchor",
+  "life-buoy",
+  "pizza",
+  "gift",
+  "dumbbell",
+  "bike",
+  "paw-print"
+];
+function isProjectIconName(value) {
+  return PROJECT_ICON_NAMES.includes(value);
+}
+
+// packages/contracts/src/project.ts
+var ProjectIdSchema = string2().min(1);
+var NodeKindSchema = _enum(["terminal", "chat", "browser", "device", "group", "note", "drawing", "diagram", "file", "artifact", "routine", "design"]);
+var UNKNOWN_KIND = "unknown";
+var KNOWN_NODE_KINDS = new Set(NodeKindSchema.options);
+var UNKNOWN_NODE_SIZE = { w: 320, h: 200 };
+var RawEntrySchema = record(string2(), unknown());
+function keepingUnknown(schema) {
+  return schema.loose();
+}
+function pickKeepingUnknown(schema, mask, extra) {
+  const kept = new Set([...Object.keys(mask), ...Object.keys(extra ?? {})]);
+  const dropped = Object.keys(schema.shape).filter((key) => !kept.has(key));
+  return schema.pick(mask).extend(extra ?? {}).loose().overwrite((value) => {
+    const rest = { ...value };
+    for (const key of dropped) {
+      delete rest[key];
+    }
+    return rest;
+  });
+}
+function finiteOr(value, fallback) {
+  return typeof value === "number" && Number.isFinite(value) ? value : fallback;
+}
+function positiveOr(value, fallback) {
+  return typeof value === "number" && Number.isFinite(value) && value > 0 ? value : fallback;
+}
+function unknownNodeFrameOf(raw) {
+  return {
+    id: raw.id,
+    title: typeof raw.title === "string" ? raw.title : String(raw.kind),
+    x: finiteOr(raw.x, 0),
+    y: finiteOr(raw.y, 0),
+    w: positiveOr(raw.w, UNKNOWN_NODE_SIZE.w),
+    h: positiveOr(raw.h, UNKNOWN_NODE_SIZE.h)
+  };
+}
+var UNKNOWN_NODE_WRITABLE = ["id", "x", "y", "w", "h"];
+function readEntry(value, known, stored, wrap) {
+  if (!isRecord(value)) {
+    return value;
+  }
+  const entry = value.kind === UNKNOWN_KIND && isRecord(value.raw) ? stored(value) : value;
+  if (!isRecord(entry) || typeof entry.kind !== "string" || entry.kind === "" || entry.kind === UNKNOWN_KIND || known.has(entry.kind)) {
+    return entry;
+  }
+  if (typeof entry.id !== "string" || entry.id === "") {
+    return entry;
+  }
+  return wrap(entry);
+}
+var NodeTitleSourceSchema = _enum(["auto", "user"]);
+var ProjectNodeSchema = keepingUnknown(object({
+  id: string2().min(1),
+  kind: union([NodeKindSchema, literal(UNKNOWN_KIND)]),
+  title: string2(),
+  titleSource: NodeTitleSourceSchema.optional(),
+  x: number2(),
+  y: number2(),
+  w: number2().positive(),
+  h: number2().positive(),
+  accent: string2().optional(),
+  cwd: string2().optional(),
+  command: string2().optional(),
+  resume: string2().optional(),
+  provider: AgentKindSchema.optional(),
+  account: ProviderAccountIdSchema.optional(),
+  providerFixed: boolean2().optional(),
+  runtimeMode: RuntimeModeSchema.optional(),
+  url: string2().optional(),
+  browserOwner: string2().min(1).optional(),
+  device: DeviceReferenceSchema.optional(),
+  collapsed: boolean2().optional(),
+  memberIds: array(string2()).optional(),
+  membersListed: boolean2().optional(),
+  expandedHeight: number2().positive().optional(),
+  worktree: object({ path: string2(), branch: string2() }).optional(),
+  body: string2().optional(),
+  color: string2().optional(),
+  viewId: string2().optional(),
+  path: string2().optional(),
+  raw: RawEntrySchema.optional(),
+  machine: string2().min(1).optional(),
+  artifact: object({ id: string2().min(1).max(64), version: string2().min(1).max(64).optional() }).optional(),
+  routine: string2().min(1).max(64).optional(),
+  chats: array(RawEntrySchema).optional()
+}));
+function storedNodeOf(node) {
+  if (node.kind !== UNKNOWN_KIND || !node.raw) {
+    return node;
+  }
+  const read = unknownNodeFrameOf(node.raw);
+  const stored = { ...node.raw };
+  for (const key of UNKNOWN_NODE_WRITABLE) {
+    if (node[key] !== read[key]) {
+      stored[key] = node[key];
+    }
+  }
+  return stored;
+}
+var CanvasNodeSchema = preprocess((value) => readEntry(value, KNOWN_NODE_KINDS, (entry) => storedNodeOf(entry), (raw) => ({ ...unknownNodeFrameOf(raw), kind: UNKNOWN_KIND, raw })), ProjectNodeSchema);
+var ProjectTextSchema = keepingUnknown(object({
+  id: string2().min(1),
+  x: number2(),
+  y: number2(),
+  text: string2(),
+  size: number2().positive(),
+  font: DrawingFontSchema.optional(),
+  bold: boolean2().optional(),
+  italic: boolean2().optional(),
+  underline: boolean2().optional(),
+  strikethrough: boolean2().optional(),
+  align: _enum(["left", "center", "right"]).optional(),
+  maxWidth: number2().positive().optional(),
+  color: string2().optional()
+}));
+var LINE_STYLE_SCHEMAS = {
+  stroke: _enum(["ink", "muted", "accent", ...NODE_ACCENT_NAMES]),
+  strokeWidth: DrawingStrokeWidthSchema,
+  strokeStyle: DrawingStrokeStyleSchema
+};
+var LINE_STYLE_DEFAULTS = { stroke: "ink", strokeWidth: 2, strokeStyle: "solid" };
+var LINE_STYLE_KEYS = Object.keys(LINE_STYLE_SCHEMAS);
+function isReadableLineStyle(key, value) {
+  return LINE_STYLE_SCHEMAS[key].safeParse(value).success;
+}
+var ProjectCanvasLineObjectSchema = keepingUnknown(object({
+  id: string2().min(1),
+  x: number2().finite(),
+  y: number2().finite(),
+  endX: number2().finite(),
+  endY: number2().finite(),
+  ...LINE_STYLE_SCHEMAS,
+  arrowStart: boolean2().optional(),
+  arrowEnd: boolean2().optional(),
+  raw: RawEntrySchema.optional()
+}));
+function storedLineOf(line) {
+  const { raw, ...read } = line;
+  if (!raw) {
+    return line;
+  }
+  const stored = { ...raw };
+  for (const key of Object.keys(stored)) {
+    if (!(key in read)) {
+      delete stored[key];
+    }
+  }
+  for (const [key, value] of Object.entries(read)) {
+    const kept = LINE_STYLE_KEYS.includes(key) && !isReadableLineStyle(key, raw[key]) && value === LINE_STYLE_DEFAULTS[key];
+    stored[key] = kept ? raw[key] : value;
+  }
+  return stored;
+}
+function readLine(value) {
+  if (!isRecord(value)) {
+    return value;
+  }
+  const entry = isRecord(value.raw) ? storedLineOf(value) : value;
+  if (!isRecord(entry)) {
+    return entry;
+  }
+  const unreadable = LINE_STYLE_KEYS.filter((key) => !isReadableLineStyle(key, entry[key]));
+  if (unreadable.length === 0) {
+    return entry;
+  }
+  return { ...entry, ...Object.fromEntries(unreadable.map((key) => [key, LINE_STYLE_DEFAULTS[key]])), raw: entry };
+}
+var ProjectCanvasLineSchema = preprocess(readLine, ProjectCanvasLineObjectSchema);
+var NodeSideSchema = _enum(["top", "right", "bottom", "left"]);
+var ProjectEdgeSchema = looseObject({
+  id: string2().min(1),
+  from: string2().min(1),
+  to: string2().min(1),
+  label: string2().optional(),
+  fromSide: NodeSideSchema.optional(),
+  toSide: NodeSideSchema.optional(),
+  role: string2().optional()
+});
+var EDGE_ROLES = ["context", "target", "origin"];
+var EdgeRoleSchema = _enum(EDGE_ROLES);
+var KNOWN_EDGE_ROLES = new Set(EDGE_ROLES);
+var ProjectLayoutSchema = keepingUnknown(object({
+  name: string2().min(1),
+  nodes: record(string2(), keepingUnknown(object({ x: number2(), y: number2(), w: number2().positive(), h: number2().positive() }))),
+  texts: record(string2(), keepingUnknown(object({ x: number2(), y: number2() })))
+}));
+var ProjectIconNameSchema = string2().min(1).max(64);
+var ProjectIconChoiceSchema = object({ kind: literal("lucide"), value: ProjectIconNameSchema });
+var ViewImageVariantSchema = object({
+  digest: string2().regex(/^[0-9a-f]{64}$/),
+  ext: string2().regex(/^[a-z0-9]{1,8}$/)
+});
+var ViewImageSchema = object({
+  light: ViewImageVariantSchema,
+  dark: ViewImageVariantSchema.optional()
+});
+var ProjectIconSchema = discriminatedUnion("kind", [
+  ProjectIconChoiceSchema,
+  object({ kind: literal("image"), value: string2(), version: string2() }),
+  object({ kind: literal("initial"), value: string2() })
+]);
+function initialIconOf(name) {
+  return { kind: "initial", value: [...name.trim()][0]?.toUpperCase() ?? "?" };
+}
+var ProjectNameSourceSchema = _enum(["chosen", "folder"]);
+var CreatedBySchema = string2().min(1).optional();
+var VIEW_ICON_IMAGE = { iconImage: ViewImageSchema.optional() };
+var ViewBaseSchema = keepingUnknown(object({
+  id: string2().min(1),
+  name: string2().min(1),
+  titleSource: NodeTitleSourceSchema.optional(),
+  icon: ProjectIconChoiceSchema.optional(),
+  createdBy: CreatedBySchema
+}));
+var StandaloneNodeSchema = pickKeepingUnknown(ProjectNodeSchema, {
+  cwd: true,
+  command: true,
+  resume: true,
+  provider: true,
+  account: true,
+  providerFixed: true,
+  runtimeMode: true,
+  accent: true,
+  artifact: true
+});
+var ProjectCanvasViewSchema = ViewBaseSchema.extend({
+  kind: literal("canvas"),
+  nodes: array(CanvasNodeSchema),
+  texts: array(ProjectTextSchema),
+  edges: array(ProjectEdgeSchema),
+  layouts: array(ProjectLayoutSchema).default([]),
+  lines: array(ProjectCanvasLineSchema).optional(),
+  hidden: boolean2().optional(),
+  ...VIEW_ICON_IMAGE
+});
+var ProjectSeparatorViewSchema = keepingUnknown(object({
+  kind: literal("separator"),
+  id: string2().min(1),
+  name: string2().min(1).optional(),
+  createdBy: CreatedBySchema
+}));
+var ProjectSubheaderViewSchema = keepingUnknown(object({
+  kind: literal("subheader"),
+  id: string2().min(1),
+  name: string2().min(1),
+  createdBy: CreatedBySchema
+}));
+var ProjectChatViewSchema = ViewBaseSchema.extend({
+  kind: literal("chat"),
+  node: StandaloneNodeSchema,
+  empty: boolean2().optional(),
+  hidden: boolean2().optional(),
+  drawnBy: string2().min(1).optional(),
+  ...VIEW_ICON_IMAGE
+});
+var DesignChatSchema = keepingUnknown(object({ id: string2().min(1), name: string2().min(1), node: StandaloneNodeSchema, titleSource: NodeTitleSourceSchema.optional() }));
+function hasUnsafeCharacter(path) {
+  return [...path].some((character) => {
+    const code = character.charCodeAt(0);
+    return code < 32 || code === 127 || character === "`" || character === "\\";
+  });
+}
+function isDesignPath(path) {
+  if (path === "" || hasUnsafeCharacter(path) || /^[a-z]:/i.test(path)) {
+    return false;
+  }
+  if (!path.includes("/")) {
+    return !path.startsWith(".");
+  }
+  return path.split("/").every((segment) => segment !== "" && segment !== "." && segment !== "..");
+}
+var ProjectDesignPathSchema = string2().min(1).refine(isDesignPath, "must name a folder of its own");
+var ProjectDesignViewSchema = ViewBaseSchema.extend({
+  kind: literal("design"),
+  node: StandaloneNodeSchema,
+  path: ProjectDesignPathSchema,
+  chats: array(RawEntrySchema).optional(),
+  ...VIEW_ICON_IMAGE
+});
+var ProjectTerminalViewSchema = ViewBaseSchema.extend({
+  kind: literal("terminal"),
+  node: StandaloneNodeSchema,
+  ...VIEW_ICON_IMAGE
+});
+var ProjectBrowserViewSchema = ViewBaseSchema.extend({
+  kind: literal("browser"),
+  url: string2(),
+  browserOwner: string2().min(1).optional(),
+  ...VIEW_ICON_IMAGE
+});
+var ProjectDeviceViewSchema = ViewBaseSchema.extend({
+  kind: literal("device"),
+  device: DeviceReferenceSchema,
+  ...VIEW_ICON_IMAGE
+});
+var ProjectDrawingViewSchema = ViewBaseSchema.extend({
+  kind: literal("drawing"),
+  ...VIEW_ICON_IMAGE
+});
+var ProjectDiagramViewSchema = ViewBaseSchema.extend({
+  kind: literal("diagram"),
+  ...VIEW_ICON_IMAGE
+});
+var ProjectFileViewSchema = ViewBaseSchema.extend({
+  kind: literal("file"),
+  path: string2().min(1),
+  ...VIEW_ICON_IMAGE
+});
+var ProjectTableKindSchema = _enum(["table", "view"]);
+var ProjectDatabaseViewSchema = ViewBaseSchema.extend({
+  kind: literal("database"),
+  connectionId: string2().min(1),
+  schema: string2(),
+  table: string2().min(1),
+  mode: _enum(["data", "structure"]),
+  where: string2().min(1).optional(),
+  tableKind: ProjectTableKindSchema.optional(),
+  ...VIEW_ICON_IMAGE
+});
+var ProjectArtifactViewSchema = ViewBaseSchema.extend({
+  kind: literal("artifact"),
+  node: StandaloneNodeSchema,
+  ...VIEW_ICON_IMAGE
+});
+var KNOWN_VIEW_SCHEMAS = [
+  ProjectCanvasViewSchema,
+  ProjectChatViewSchema,
+  ProjectTerminalViewSchema,
+  ProjectBrowserViewSchema,
+  ProjectDeviceViewSchema,
+  ProjectDrawingViewSchema,
+  ProjectDiagramViewSchema,
+  ProjectFileViewSchema,
+  ProjectDatabaseViewSchema,
+  ProjectSeparatorViewSchema,
+  ProjectSubheaderViewSchema,
+  ProjectArtifactViewSchema,
+  ProjectDesignViewSchema
+];
+var PROJECT_VIEW_KINDS = KNOWN_VIEW_SCHEMAS.map((schema) => schema.shape.kind.value);
+var KNOWN_VIEW_KINDS = new Set(PROJECT_VIEW_KINDS);
+var ProjectUnknownViewSchema = object({
+  kind: literal(UNKNOWN_KIND),
+  id: string2().min(1),
+  name: string2().min(1),
+  createdBy: CreatedBySchema,
+  raw: RawEntrySchema
+});
+function unknownViewOf(raw) {
+  return {
+    kind: UNKNOWN_KIND,
+    id: raw.id,
+    name: typeof raw.name === "string" && raw.name !== "" ? raw.name : raw.kind,
+    ...typeof raw.createdBy === "string" && raw.createdBy !== "" ? { createdBy: raw.createdBy } : {},
+    raw
+  };
+}
+function viewEntryOf(value) {
+  const entry = readEntry(value, KNOWN_VIEW_KINDS, (stored) => stored.raw, unknownViewOf);
+  if (!isRecord(entry) || entry.kind !== "design" || typeof entry.path !== "string" || isDesignPath(entry.path)) {
+    return entry;
+  }
+  return typeof entry.id === "string" && entry.id !== "" ? unknownViewOf(entry) : entry;
+}
+var ProjectViewSchema = preprocess(viewEntryOf, discriminatedUnion("kind", [...KNOWN_VIEW_SCHEMAS, ProjectUnknownViewSchema]));
+var ProjectFlagsSchema = record(string2().min(1), string2().min(1));
+var SqlBindingSchema = object({
+  connectionId: string2().min(1).nullable(),
+  database: string2().min(1).optional()
+});
+var ProjectSqlSchema = object({
+  default: SqlBindingSchema.optional(),
+  files: record(string2().min(1), SqlBindingSchema).optional()
+});
+var ProjectAccountsSchema = record(string2().min(1), object({
+  default: string2().min(1).optional(),
+  off: array(string2().min(1)).optional()
+}));
+var ProjectContentSchema = object({
+  name: string2().min(1),
+  color: string2(),
+  icon: ProjectIconChoiceSchema.optional(),
+  views: array(ProjectViewSchema),
+  flags: ProjectFlagsSchema.optional(),
+  sql: ProjectSqlSchema.optional(),
+  accounts: ProjectAccountsSchema.optional()
+});
+var SharedViewIdsSchema = array(string2()).optional();
+var PROJECT_VERSION = 3;
+var ProjectDocumentSchema = ProjectContentSchema.extend({
+  version: literal(PROJECT_VERSION),
+  rev: number2().int().nonnegative(),
+  shared: SharedViewIdsSchema
+});
+var ProjectSharedFileSchema = object({
+  version: literal(PROJECT_VERSION),
+  name: string2().min(1),
+  color: string2(),
+  icon: ProjectIconChoiceSchema.optional(),
+  views: array(ProjectViewSchema)
+});
+var ProjectNodeOverlaySchema = pickKeepingUnknown(ProjectNodeSchema, {
+  cwd: true,
+  resume: true,
+  account: true,
+  runtimeMode: true,
+  worktree: true,
+  path: true,
+  artifact: true
+}, {
+  title: string2().optional(),
+  name: string2().min(1).optional()
+});
+var PROJECT_PRIVATE_VERSION = 1;
+var ProjectPrivateFileSchema = object({
+  version: literal(PROJECT_PRIVATE_VERSION),
+  rev: number2().int().nonnegative(),
+  views: array(ProjectViewSchema),
+  order: array(string2()),
+  overlay: record(string2(), ProjectNodeOverlaySchema).default({}),
+  overlayFields: array(string2().min(1)).optional(),
+  flags: ProjectFlagsSchema.optional(),
+  sql: ProjectSqlSchema.optional(),
+  accounts: ProjectAccountsSchema.optional()
+});
+var ProjectDocumentV2Schema = object({
+  version: literal(2),
+  rev: number2().int().nonnegative(),
+  name: string2().min(1),
+  color: string2(),
+  icon: ProjectIconChoiceSchema.optional(),
+  views: array(ProjectViewSchema).min(1)
+});
+var ProjectDocumentV1Schema = object({
+  version: literal(1),
+  rev: number2().int().nonnegative(),
+  name: string2().min(1),
+  color: string2(),
+  icon: ProjectIconChoiceSchema.optional(),
+  nodes: array(CanvasNodeSchema),
+  texts: array(ProjectTextSchema),
+  edges: array(ProjectEdgeSchema),
+  layouts: array(ProjectLayoutSchema).default([])
+});
+var ProjectPanelKindSchema = _enum(["files", "git", "processes", "devices"]);
+var ProjectFileTabViewSchema = object({
+  kind: literal("diff"),
+  cwd: string2().min(1),
+  scope: GitDiffScopeSchema,
+  staged: boolean2(),
+  commit: string2().min(1).optional(),
+  base: string2().min(1).optional()
+});
+var ProjectConsoleBindingSchema = object({
+  connectionId: string2().min(1),
+  schema: string2().min(1).optional()
+});
+var ProjectFileTabSchema = object({
+  path: string2().min(1),
+  pinned: boolean2(),
+  view: ProjectFileTabViewSchema.optional(),
+  console: ProjectConsoleBindingSchema.optional()
+});
+var ProjectDatabaseTabFields = {
+  id: string2().min(1),
+  pinned: boolean2(),
+  connectionId: string2().min(1),
+  schema: string2().min(1)
+};
+var ProjectStripTabSchema = discriminatedUnion("kind", [
+  ProjectFileTabSchema.extend({ kind: literal("file") }),
+  object({
+    kind: literal("table"),
+    ...ProjectDatabaseTabFields,
+    table: string2().min(1),
+    where: string2().min(1).optional(),
+    tableKind: ProjectTableKindSchema.optional()
+  }),
+  object({ kind: literal("structure"), ...ProjectDatabaseTabFields, table: string2().min(1), tableKind: ProjectTableKindSchema.optional() }),
+  object({ kind: literal("designer"), ...ProjectDatabaseTabFields, table: string2().min(1).optional() }),
+  object({ kind: literal("artifact"), artifactId: string2().min(1), title: string2(), pinned: boolean2(), machineId: string2().min(1).optional() })
+]);
+var ProjectPanelsSchema = object({
+  panel: object({ open: boolean2(), kind: ProjectPanelKindSchema }).optional(),
+  launchesPanel: boolean2().optional(),
+  databasesPanel: boolean2().optional(),
+  extensionPanel: string2().min(1).optional(),
+  panelWidth: number2().int().positive().optional(),
+  plan: object({ chatId: string2().min(1), planId: string2().min(1), dismissed: boolean2() }).optional(),
+  planWidth: number2().int().positive().optional(),
+  tabs: array(ProjectFileTabSchema).optional(),
+  activeTab: string2().nullable().optional(),
+  strip: array(unknown()).optional(),
+  expandedDirs: array(string2()).optional(),
+  databases: object({ tabs: array(unknown()), activeTab: string2().nullable().optional() }).optional(),
+  sidebarExpanded: array(string2()).optional(),
+  favicons: record(string2(), string2()).optional(),
+  git: object({
+    scope: GitDiffScopeSchema,
+    collapsedDirs: array(string2()).optional(),
+    logHeight: number2().int().positive().optional(),
+    hiddenRepos: array(string2()).optional()
+  }).optional(),
+  outputPanel: boolean2().optional()
+});
+var CameraSchema = object({ x: number2(), y: number2(), zoom: number2().positive() });
+var ViewCameraSchema = object({
+  center: object({ x: number2(), y: number2() }),
+  zoom: number2().positive()
+});
+var StoredViewCameraSchema = union([ViewCameraSchema, CameraSchema.transform(() => null)]).nullable();
+var ViewLocksSchema = object({
+  pan: boolean2(),
+  zoom: boolean2(),
+  move: boolean2(),
+  resize: boolean2()
+});
+var ProjectViewLocalSchema = object({
+  camera: StoredViewCameraSchema,
+  focusedNodeId: string2().nullable(),
+  locks: ViewLocksSchema.optional()
+});
+var SplitCellSchema = object({
+  viewId: string2().min(1),
+  tabs: array(string2().min(1)).min(1).optional(),
+  size: number2().positive()
+});
+var SplitColumnSchema = object({
+  cells: array(SplitCellSchema).min(1),
+  size: number2().positive()
+});
+var SplitLayoutSchema = object({
+  columns: array(SplitColumnSchema).min(1),
+  focus: object({ column: number2().int().nonnegative(), cell: number2().int().nonnegative() })
+});
+var ProjectLocalSchema = object({
+  activeViewId: string2().nullable(),
+  views: record(string2(), ProjectViewLocalSchema),
+  panels: ProjectPanelsSchema.optional(),
+  layout: SplitLayoutSchema.optional(),
+  emptyLayout: boolean2().optional()
+});
+var ProjectLocalV1Schema = object({
+  camera: CameraSchema.nullable(),
+  focusedNodeId: string2().nullable(),
+  panels: ProjectPanelsSchema.optional()
+});
+var ProjectSummarySchema = object({
+  projectId: ProjectIdSchema,
+  name: string2(),
+  color: string2(),
+  folder: string2().min(1),
+  lastOpenedAt: number2(),
+  closedAt: number2().nullish(),
+  available: boolean2(),
+  icon: ProjectIconSchema,
+  nameSource: ProjectNameSourceSchema,
+  scratch: boolean2().optional()
+}).overwrite((summary) => summary.icon.kind === "lucide" && !isProjectIconName(summary.icon.value) ? { ...summary, icon: initialIconOf(summary.name) } : summary);
+var ProjectListResultSchema = object({
+  projects: array(ProjectSummarySchema)
+});
+var ProjectReferablesResultSchema = object({
+  projects: array(object({
+    project: ProjectSummarySchema,
+    items: array(object({
+      id: string2(),
+      name: string2(),
+      kind: string2(),
+      canvas: object({ id: string2(), name: string2() }).optional()
+    }))
+  }))
+});
+var ProjectOpenPayloadSchema = object({
+  projectId: ProjectIdSchema.optional(),
+  folder: string2().min(1).optional(),
+  name: string2().optional(),
+  color: string2().optional(),
+  createFolder: boolean2().optional()
+}).refine((payload) => Boolean(payload.projectId || payload.folder), { message: "A project id or folder is required" });
+var ProjectOpenResultSchema = object({
+  summary: ProjectSummarySchema,
+  document: ProjectDocumentSchema,
+  local: ProjectLocalSchema
+});
+var ProjectSavePayloadSchema = object({
+  projectId: ProjectIdSchema,
+  baseRev: number2().int().nonnegative(),
+  content: ProjectContentSchema,
+  shared: SharedViewIdsSchema
+});
+var ProjectNewChatPayloadSchema = object({
+  provider: AgentKindSchema.optional(),
+  account: ProviderAccountIdSchema.optional()
+});
+var ProjectNewChatResultSchema = object({
+  summary: ProjectSummarySchema,
+  viewId: string2().min(1)
+});
+var ProjectNewInlineChatPayloadSchema = object({
+  projectId: ProjectIdSchema,
+  path: string2().min(1),
+  provider: AgentKindSchema,
+  model: string2().min(1).optional(),
+  account: ProviderAccountIdSchema.optional()
+});
+var ProjectNewInlineChatResultSchema = object({
+  chatId: string2().min(1),
+  viewId: string2().min(1)
+});
+var ProjectInlineChatTargetPayloadSchema = object({
+  projectId: ProjectIdSchema,
+  viewId: string2().min(1)
+});
+var ProjectSaveResultSchema = object({
+  rev: number2().int().nonnegative()
+});
+var ProjectSaveLocalPayloadSchema = object({
+  projectId: ProjectIdSchema,
+  local: ProjectLocalSchema
+});
+var ProjectTargetPayloadSchema = object({ projectId: ProjectIdSchema });
+var ProjectClosingResultSchema = object({
+  sessions: number2(),
+  otherClients: number2()
+});
+var ProjectCloseResultSchema = object({
+  ended: number2().optional(),
+  otherClients: number2().optional()
+});
+var ProjectDeletePayloadSchema = object({
+  projectId: ProjectIdSchema,
+  removeFiles: boolean2()
+});
+var ProjectChangedEventSchema = object({
+  projectId: ProjectIdSchema,
+  document: ProjectDocumentSchema
+});
+var ProjectShowViewEventSchema = object({
+  projectId: ProjectIdSchema,
+  viewId: string2().min(1),
+  by: string2().min(1)
+});
+var ProjectAgentAskEventSchema = object({
+  projectId: ProjectIdSchema,
+  fromProjectId: ProjectIdSchema,
+  by: string2().min(1)
+});
+var ProjectAgentFolderEventSchema = object({
+  folder: string2().min(1),
+  fromProjectId: ProjectIdSchema,
+  by: string2().min(1)
+});
+var ProjectSetIconPayloadSchema = object({
+  projectId: ProjectIdSchema,
+  image: object({
+    mime: string2().min(1),
+    base64: string2()
+  }).nullable()
+});
+var ProjectSetViewImagePayloadSchema = object({
+  projectId: ProjectIdSchema,
+  viewId: string2().min(1),
+  rev: number2().int().nonnegative(),
+  variant: _enum(["light", "dark"]),
+  image: union([
+    object({ mime: string2().min(1), base64: string2() }),
+    object({
+      restore: ViewImageSchema.nullable(),
+      expect: object({ image: ViewImageSchema.nullable(), icon: ProjectIconChoiceSchema.nullable() }),
+      icon: ProjectIconChoiceSchema.nullable().optional()
+    }),
+    _null3()
+  ])
+});
+var ProjectSetViewImageResultSchema = object({
+  rev: number2().int().nonnegative(),
+  image: ViewImageSchema.nullable(),
+  previous: object({ image: ViewImageSchema.nullable(), icon: ProjectIconChoiceSchema.nullable() }).optional()
+});
+var ProjectColorSchema = string2().regex(/^#[0-9a-fA-F]{6}$/);
+var ProjectSetIdentityPayloadSchema = object({
+  projectId: ProjectIdSchema,
+  name: string2().min(1).optional(),
+  icon: ProjectIconChoiceSchema.nullable().optional(),
+  color: ProjectColorSchema.optional()
+});
+var ProjectSummaryResultSchema = object({
+  summary: ProjectSummarySchema
+});
+var ProjectSetAccountsPayloadSchema = object({
+  projectId: ProjectIdSchema,
+  kind: string2().min(1),
+  default: string2().min(1).nullable(),
+  off: array(string2().min(1)),
+  seen: object({ default: string2().min(1).optional(), off: array(string2().min(1)).optional() }).optional()
+});
+var ProjectSetAccountsResultSchema = object({
+  accounts: ProjectAccountsSchema
+});
+var ProjectListChangedEventSchema = object({ projectId: string2().min(1) });
+var ProjectFoldersPayloadSchema = object({ projectId: string2().min(1) });
+var ProjectFoldersResultSchema = object({
+  folders: array(string2()),
+  suggestions: array(string2())
+});
+var ProjectFolderPayloadSchema = object({
+  projectId: string2().min(1),
+  path: string2().min(1)
+});
+var ProjectFolderChangeResultSchema = object({ folders: array(string2()) });
+var ProjectFoldersChangedEventSchema = object({
+  projectId: string2().min(1),
+  folders: array(string2())
+});
+
+// packages/contracts/src/drawing-host.ts
+var DrawingTargetPayloadSchema = object({
+  projectId: ProjectIdSchema,
+  viewId: string2().min(1)
+});
+var DrawingOpenResultSchema = object({
+  document: DrawingDocumentSchema
+});
+var DrawingSavePayloadSchema = object({
+  projectId: ProjectIdSchema,
+  viewId: string2().min(1),
+  baseRev: number2().int().nonnegative(),
+  content: DrawingContentSchema
+});
+var DrawingCopyPayloadSchema = object({
+  projectId: ProjectIdSchema,
+  from: string2().min(1),
+  to: string2().min(1)
+});
+var DrawingChangedEventSchema = object({
+  projectId: ProjectIdSchema,
+  viewId: string2().min(1),
+  document: DrawingDocumentSchema
+});
+
+// packages/contracts/src/render.ts
+var RenderBoundsSchema = object({ x: number2(), y: number2(), w: number2().nonnegative(), h: number2().nonnegative() });
+var RenderColorSchema = object({ tone: DrawingColorSchema, palette: _enum(["ink", "paper", "edge"]) });
+var RenderPathSchema = object({
+  d: string2(),
+  stroke: RenderColorSchema.nullable(),
+  fill: RenderColorSchema.nullable(),
+  strokeWidth: number2().nonnegative(),
+  dash: array(number2().nonnegative()).nullable()
+});
+var RenderTextSchema = object({
+  text: string2(),
+  x: number2(),
+  y: number2(),
+  size: number2().positive(),
+  bold: boolean2(),
+  align: DrawingAlignSchema,
+  font: DrawingFontSchema,
+  color: RenderColorSchema
+});
+var RenderElementSchema = object({
+  id: string2(),
+  x: number2(),
+  y: number2(),
+  angle: number2(),
+  centerX: number2(),
+  centerY: number2(),
+  paths: array(RenderPathSchema),
+  text: array(RenderTextSchema)
+});
+var RenderSceneResultSchema = object({
+  rev: number2().int().nonnegative(),
+  bounds: RenderBoundsSchema,
+  elements: array(RenderElementSchema)
+});
+
+// packages/contracts/src/diagram-host.ts
+var DiagramTargetPayloadSchema = object({
+  projectId: ProjectIdSchema,
+  viewId: string2().min(1)
+});
+var DiagramOpenResultSchema = object({
+  document: DiagramDocumentSchema
+});
+var DiagramSavePayloadSchema = object({
+  projectId: ProjectIdSchema,
+  viewId: string2().min(1),
+  baseRev: number2().int().nonnegative(),
+  content: DiagramContentSchema
+});
+var DiagramCopyPayloadSchema = object({
+  projectId: ProjectIdSchema,
+  from: string2().min(1),
+  to: string2().min(1)
+});
+var DiagramChangedEventSchema = object({
+  projectId: ProjectIdSchema,
+  viewId: string2().min(1),
+  document: DiagramDocumentSchema
+});
+
 // packages/contracts/src/artifact.ts
 var ARTIFACT_KINDS = ["report", "image", "build", "export", "recording", "page"];
 var KnownArtifactKindSchema = _enum(ARTIFACT_KINDS);
@@ -6038,11 +12528,338 @@ var ArtifactCleanupResultSchema = object({
   freedBytes: number2().int().nonnegative().optional()
 });
 
+// packages/contracts/src/routine-cron.ts
+var CRON_MIN_GAP = 15;
+var MACROS = {
+  "@hourly": "0 * * * *",
+  "@daily": "0 0 * * *",
+  "@midnight": "0 0 * * *",
+  "@weekly": "0 0 * * 0",
+  "@monthly": "0 0 1 * *",
+  "@yearly": "0 0 1 1 *",
+  "@annually": "0 0 1 1 *"
+};
+var FIELDS = [
+  { field: "minute", min: 0, max: 59 },
+  { field: "hour", min: 0, max: 23 },
+  { field: "dayOfMonth", min: 1, max: 31 },
+  { field: "month", min: 1, max: 12, names: ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"] },
+  { field: "dayOfWeek", min: 0, max: 7, names: ["sun", "mon", "tue", "wed", "thu", "fri", "sat"] }
+];
+var DAYS_IN_MONTH = [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+function valueOf(text, spec) {
+  if (/^\d{1,2}$/.test(text)) {
+    const value = Number(text);
+    return value >= spec.min && value <= spec.max ? value : null;
+  }
+  const index = spec.names?.indexOf(text.toLowerCase()) ?? -1;
+  return index < 0 ? null : spec.min + index;
+}
+function partValues(part, spec) {
+  const [range, stepText, ...rest] = part.split("/");
+  if (range === undefined || rest.length > 0) {
+    return null;
+  }
+  let step = 1;
+  if (stepText !== undefined) {
+    if (!/^\d{1,2}$/.test(stepText) || Number(stepText) < 1) {
+      return null;
+    }
+    step = Number(stepText);
+  }
+  let first;
+  let last;
+  if (range === "*") {
+    first = spec.min;
+    last = spec.max;
+  } else {
+    const [fromText, toText, ...more] = range.split("-");
+    if (fromText === undefined || more.length > 0) {
+      return null;
+    }
+    first = valueOf(fromText, spec);
+    last = toText !== undefined ? valueOf(toText, spec) : stepText !== undefined ? spec.max : first;
+  }
+  if (first === null || last === null || first > last) {
+    return null;
+  }
+  const values = [];
+  for (let value = first;value <= last; value += step) {
+    values.push(value);
+  }
+  return values;
+}
+function fieldValues(text, spec) {
+  const values = new Set;
+  for (const part of text.split(",")) {
+    const partial = partValues(part, spec);
+    if (partial === null) {
+      return { part };
+    }
+    for (const value of partial) {
+      values.add(spec.field === "dayOfWeek" && value === 7 ? 0 : value);
+    }
+  }
+  return { values };
+}
+function shortestGap(minutes, hours) {
+  let gap = Infinity;
+  for (let i = 1;i < minutes.length; i++) {
+    gap = Math.min(gap, minutes[i] - minutes[i - 1]);
+  }
+  const hourSet = new Set(hours);
+  if (hours.some((hour) => hourSet.has((hour + 1) % 24))) {
+    gap = Math.min(gap, 60 - minutes[minutes.length - 1] + minutes[0]);
+  }
+  return gap;
+}
+function sorted(values) {
+  return [...values].sort((left, right) => left - right);
+}
+function parseCron(expression) {
+  const trimmed = expression.trim();
+  const macro = trimmed.startsWith("@") ? MACROS[trimmed.toLowerCase()] : undefined;
+  const fields = (macro ?? trimmed).split(/\s+/);
+  if (fields.length !== FIELDS.length) {
+    return { ok: false, problem: { kind: "shape" } };
+  }
+  const sets = [];
+  for (const [index, spec] of FIELDS.entries()) {
+    const parsed = fieldValues(fields[index], spec);
+    if ("part" in parsed) {
+      return { ok: false, problem: { kind: "field", field: spec.field, part: parsed.part } };
+    }
+    sets.push(parsed.values);
+  }
+  const [minutes, hours, daysOfMonth, months, daysOfWeek] = sets;
+  const cron = {
+    minutes: sorted(minutes),
+    hours: sorted(hours),
+    daysOfMonth,
+    months,
+    daysOfWeek,
+    eitherDay: !fields[2].startsWith("*") && !fields[4].startsWith("*")
+  };
+  if (shortestGap(cron.minutes, cron.hours) < CRON_MIN_GAP) {
+    return { ok: false, problem: { kind: "often" } };
+  }
+  const someDate = [...months].some((month) => [...daysOfMonth].some((day) => day <= DAYS_IN_MONTH[month - 1]));
+  if (!cron.eitherDay && !someDate) {
+    return { ok: false, problem: { kind: "never" } };
+  }
+  return { ok: true, cron };
+}
+var FIELD_WORDS = {
+  minute: "minute (0-59)",
+  hour: "hour (0-23)",
+  dayOfMonth: "day of month (1-31)",
+  month: "month (1-12 or jan-dec)",
+  dayOfWeek: "day of week (0-7 or sun-sat)"
+};
+function cronProblemText(problem) {
+  switch (problem.kind) {
+    case "shape":
+      return 'a cron expression has five fields, minute, hour, day of month, month and day of week, such as "0 9 * * 1-5", or is one of @hourly, @daily, @weekly, @monthly and @yearly';
+    case "field":
+      return `the ${FIELD_WORDS[problem.field]} field does not take "${problem.part}"`;
+    case "often":
+      return `it would run more often than every ${CRON_MIN_GAP} minutes`;
+    case "never":
+      return "it names a date that never comes, such as 31 February";
+  }
+}
+
+// packages/contracts/src/routine.ts
+var ROUTINE_LIMITS = {
+  title: 120,
+  prompt: 20000,
+  perProject: 50,
+  runsListed: 60,
+  cron: 120
+};
+var ClockTimeSchema = string2().regex(/^([01]\d|2[0-3]):[0-5]\d$/);
+var DaySchema = string2().regex(/^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/);
+var WeekdaySchema = number2().int().min(1).max(7);
+var ROUTINE_INTERVAL = { min: 15, max: 720, step: 15 };
+var RoutineIntervalScheduleSchema = looseObject({
+  kind: literal("interval"),
+  days: array(WeekdaySchema).min(1).max(7),
+  every: number2().int().min(ROUTINE_INTERVAL.min).max(ROUTINE_INTERVAL.max).multipleOf(ROUTINE_INTERVAL.step),
+  from: ClockTimeSchema,
+  to: ClockTimeSchema
+}).refine((schedule) => schedule.to > schedule.from, { message: "to comes after from", path: ["to"] });
+var RoutineCronScheduleSchema = looseObject({ kind: literal("cron"), expression: string2().min(1).max(ROUTINE_LIMITS.cron) }).superRefine((schedule, context) => {
+  const parsed = parseCron(schedule.expression);
+  if (!parsed.ok) {
+    context.addIssue({ code: "custom", message: cronProblemText(parsed.problem), path: ["expression"] });
+  }
+});
+var RoutineScheduleSchema = discriminatedUnion("kind", [
+  looseObject({ kind: literal("once"), date: DaySchema, time: ClockTimeSchema }),
+  looseObject({ kind: literal("weekly"), days: array(WeekdaySchema).min(1).max(7), time: ClockTimeSchema }),
+  RoutineIntervalScheduleSchema,
+  RoutineCronScheduleSchema
+]);
+var RoutinePerRunSchema = _enum(["new", "continue"]);
+var RoutineBaseShape = {
+  id: string2().regex(/^[a-z0-9][a-z0-9-]{0,63}$/),
+  title: string2().trim().min(1).max(ROUTINE_LIMITS.title),
+  schedule: RoutineScheduleSchema,
+  outputKey: ArtifactKeySchema
+};
+var RoutinePickedSchema = looseObject({
+  mentions: array(string2().min(1)).max(64).optional(),
+  skills: array(string2().min(1)).max(16).optional(),
+  chats: array(string2().min(1)).max(16).optional(),
+  references: array(string2().min(1)).max(16).optional()
+});
+var AgentRoutineSchema = looseObject({
+  ...RoutineBaseShape,
+  kind: literal("agent"),
+  prompt: string2().trim().min(1).max(ROUTINE_LIMITS.prompt),
+  provider: AgentKindSchema,
+  selection: ModelSelectionSchema.optional(),
+  mode: RuntimeModeSchema,
+  perRun: RoutinePerRunSchema,
+  picked: RoutinePickedSchema.optional()
+});
+var CommandRoutineSchema = looseObject({
+  ...RoutineBaseShape,
+  kind: literal("command"),
+  command: string2().trim().min(1).max(ROUTINE_LIMITS.prompt),
+  cwd: string2().optional()
+});
+var LaunchRoutineSchema = looseObject({
+  ...RoutineBaseShape,
+  kind: literal("launch"),
+  launchId: string2().min(1)
+});
+var RoutineSchema = discriminatedUnion("kind", [AgentRoutineSchema, CommandRoutineSchema, LaunchRoutineSchema]);
+var RoutineLocalSchema = looseObject({
+  account: ProviderAccountIdSchema.optional(),
+  pausedAt: number2().int().nonnegative().optional(),
+  declined: string2().min(1).optional()
+});
+var RoutinesSharedFileSchema = looseObject({
+  version: number2().int().positive(),
+  routines: array(unknown())
+});
+var RoutinesPrivateFileSchema = looseObject({
+  version: number2().int().positive(),
+  rev: number2().int().nonnegative(),
+  order: array(string2()).optional(),
+  routines: array(unknown()).optional(),
+  local: record(string2(), RoutineLocalSchema).optional()
+});
+var RoutineHeldSchema = _enum(["agent", "outside"]);
+var RoutineMadeBySchema = object({
+  chatId: string2().min(1),
+  title: string2(),
+  at: number2().int().nonnegative()
+});
+var RoutineRunKindSchema = _enum(["scheduled", "caught-up", "manual"]);
+var RoutineRunStateSchema = _enum(["skipped", "starting", "running", "needs-you", "limit", "done", "failed"]);
+var RoutineSkipSchema = _enum(["overlap", "held", "paused"]);
+var RoutineRunSchema = object({
+  runId: string2().min(1),
+  routineId: string2().min(1),
+  projectId: ProjectIdSchema,
+  kind: RoutineRunKindSchema,
+  due: number2().int().nonnegative(),
+  at: number2().int().nonnegative(),
+  missed: array(number2().int().nonnegative()).optional(),
+  state: RoutineRunStateSchema,
+  skipped: RoutineSkipSchema.optional(),
+  chatId: string2().min(1).optional(),
+  exitCode: number2().int().optional(),
+  waited: boolean2().optional(),
+  limitUntil: number2().int().nonnegative().optional(),
+  endedAt: number2().int().nonnegative().optional(),
+  error: string2().optional(),
+  artifactId: string2().min(1).optional(),
+  versionId: string2().min(1).optional(),
+  versionNumber: number2().int().positive().optional(),
+  turnsBefore: number2().int().nonnegative().optional()
+});
+var RoutineEntrySchema = object({
+  routine: RoutineSchema,
+  projectId: ProjectIdSchema,
+  projectName: string2(),
+  shared: boolean2(),
+  local: RoutineLocalSchema,
+  digest: string2().min(1),
+  approved: boolean2(),
+  held: RoutineHeldSchema.optional(),
+  madeBy: RoutineMadeBySchema.optional(),
+  next: number2().int().nonnegative().nullable(),
+  runs: array(RoutineRunSchema),
+  artifactId: string2().min(1).optional()
+});
+var RoutineListPayloadSchema = object({ projectId: ProjectIdSchema.optional() });
+var RoutineListResultSchema = object({
+  routines: array(RoutineEntrySchema),
+  revs: record(string2(), number2().int().nonnegative()),
+  timeZone: string2()
+});
+var RoutineTargetPayloadSchema = object({ projectId: ProjectIdSchema, routineId: string2().min(1) });
+var RoutineGetResultSchema = object({ routine: RoutineEntrySchema, rev: number2().int().nonnegative(), timeZone: string2() });
+var RoutineSavePayloadSchema = object({
+  projectId: ProjectIdSchema,
+  baseRev: number2().int().nonnegative(),
+  routine: RoutineSchema,
+  shared: boolean2(),
+  account: ProviderAccountIdSchema.nullable().optional()
+});
+var RoutineSaveResultSchema = object({ rev: number2().int().nonnegative(), routineId: string2().min(1) });
+var RoutineApprovePayloadSchema = RoutineTargetPayloadSchema.extend({ digest: string2().min(1) });
+var RoutineRemovePayloadSchema = RoutineTargetPayloadSchema.extend({ baseRev: number2().int().nonnegative() });
+var RoutineRunNowResultSchema = object({
+  outcome: _enum(["started", "held", "busy"]),
+  runId: string2().min(1).optional()
+});
+var RoutineSkillsPayloadSchema = object({
+  projectId: ProjectIdSchema,
+  provider: AgentKindSchema,
+  account: ProviderAccountIdSchema.optional()
+});
+var RoutineSkillsResultSchema = object({ skills: array(ChatSkillSchema) });
+var RoutineChangedEventSchema = object({ projectId: ProjectIdSchema });
+
 // packages/contracts/src/extension-actions.ts
-var NodeRefSchema = object({ id: string2().min(1) });
-var nodeInput = object({ node: NodeRefSchema });
-var launchInput = object({ launch: string2().trim().min(1) });
-var routineInput = object({ routine: string2().min(1) });
+var RefSchema = object({ id: string2().min(1) });
+var IdOrRefSchema = union([
+  string2().trim().min(1).transform((id) => ({ id })),
+  RefSchema
+]);
+var nodeInput = object({ node: RefSchema });
+var launchInput = object({ launch: IdOrRefSchema });
+var launchFieldName = string2().trim().min(1).max(200);
+var launchRunInput = {
+  command: string2().trim().min(1).optional(),
+  cwd: string2().trim().min(1).optional(),
+  url: string2().trim().min(1).optional(),
+  env: record(string2().regex(/^[A-Za-z_][A-Za-z0-9_]*$/), string2().nullable()).optional(),
+  members: array(IdOrRefSchema).min(1).optional()
+};
+var routineInput = object({ routine: IdOrRefSchema });
+var routineTitle = string2().trim().min(1).max(ROUTINE_LIMITS.title);
+var routineRunInput = {
+  prompt: string2().trim().min(1).max(ROUTINE_LIMITS.prompt).optional(),
+  provider: AgentKindSchema.optional(),
+  model: string2().trim().min(1).optional(),
+  mode: RuntimeModeSchema.optional(),
+  perRun: RoutinePerRunSchema.optional(),
+  command: string2().trim().min(1).max(ROUTINE_LIMITS.prompt).optional(),
+  cwd: string2().trim().min(1).optional(),
+  launch: IdOrRefSchema.optional(),
+  key: ArtifactKeySchema.optional()
+};
+var deviceApp = string2().trim().min(1).max(256);
+var devicePoint = object({ x: number2().min(0), y: number2().min(0) });
+var projectPath = string2().min(1).max(4096);
+var databaseInput = object({ connection: RefSchema, schema: string2().min(1).optional() });
+var languageInput = object({ path: projectPath });
+var languagePlace = { at: object({ line: number2().int().min(1), column: number2().int().min(1) }) };
 var publishedName = string2().min(1).max(ARTIFACT_LIMITS.fileNameLength);
 var PublishedTextSchema = object({ name: publishedName, text: string2() });
 var PublishedBytesSchema = object({ name: publishedName, base64: base642() });
@@ -6053,12 +12870,16 @@ var EXTENSION_ACTION_INPUTS = {
   "launch.start": launchInput,
   "launch.restart": launchInput,
   "launch.stop": launchInput,
+  "launch.create": object({ name: launchFieldName, kind: _enum(["service", "task", "group"]), ...launchRunInput }),
+  "launch.edit": launchInput.extend({ name: launchFieldName.optional(), ...launchRunInput }),
   "routine.list": object({}),
   "routine.run": routineInput,
   "routine.pause": routineInput,
   "routine.resume": routineInput,
+  "routine.create": object({ title: routineTitle, schedule: RoutineScheduleSchema, kind: _enum(["agent", "command", "launch"]), ...routineRunInput }),
+  "routine.edit": routineInput.extend({ title: routineTitle.optional(), schedule: RoutineScheduleSchema.optional(), ...routineRunInput }),
   "artifact.list": object({}),
-  "artifact.read": object({ artifact: string2().min(1), version: string2().min(1).optional(), file: number2().int().nonnegative().optional() }),
+  "artifact.read": object({ artifact: IdOrRefSchema, version: IdOrRefSchema.optional(), file: number2().int().nonnegative().optional() }),
   "artifact.publish": object({
     files: array(union([PublishedTextSchema, PublishedBytesSchema])).min(1).max(ARTIFACT_LIMITS.filesPerVersion),
     title: string2().trim().min(1).max(ARTIFACT_LIMITS.titleLength).optional(),
@@ -6071,775 +12892,368 @@ var EXTENSION_ACTION_INPUTS = {
   "browser.back": nodeInput,
   "browser.forward": nodeInput,
   "browser.reload": nodeInput.extend({ hard: boolean2().optional() }),
+  "browser.stop": nodeInput,
   "browser.screenshot": nodeInput,
   "device.list": object({}),
   "device.inspect": nodeInput,
   "device.screenshot": nodeInput,
   "device.tap": nodeInput.extend({ x: number2().min(0), y: number2().min(0) }),
-  "device.launch": nodeInput.extend({ app: string2().trim().min(1).max(256) })
-};
-function parseExtensionActionInput(name, input) {
-  const parsed = EXTENSION_ACTION_INPUTS[name].safeParse(input ?? {});
-  if (!parsed.success) {
-    return { ok: false, message: `${name} takes another input: ${parsed.error.issues[0]?.message ?? "invalid"}` };
-  }
-  return { ok: true, input: parsed.data };
-}
-
-// packages/contracts/src/extension-permissions.ts
-var EXTENSION_ACTIONS = {
-  "launch.list": "launches.read",
-  "launch.read": "launches.read",
-  "launch.start": "launches.run",
-  "launch.restart": "launches.run",
-  "launch.stop": "launches.run",
-  "routine.list": "routines.read",
-  "routine.run": "routines.run",
-  "routine.pause": "routines.run",
-  "routine.resume": "routines.run",
-  "artifact.list": "artifacts.read",
-  "artifact.read": "artifacts.read",
-  "artifact.publish": "artifacts.write",
-  "browser.inspect": "browser.control",
-  "browser.navigate": "browser.control",
-  "browser.back": "browser.control",
-  "browser.forward": "browser.control",
-  "browser.reload": "browser.control",
-  "browser.screenshot": "browser.control",
-  "device.list": "devices.control",
-  "device.inspect": "devices.control",
-  "device.screenshot": "devices.control",
-  "device.tap": "devices.control",
-  "device.launch": "devices.control"
-};
-function extensionActionPermission(action) {
-  return Object.hasOwn(EXTENSION_ACTIONS, action) ? EXTENSION_ACTIONS[action] ?? null : null;
-}
-
-// packages/contracts/src/extension-vocabularies.generated.ts
-var EXTENSION_SLOT_NAMES = [
-  "selectionBar",
-  "nodeHeader",
-  "nodeMenu",
-  "canvasMenu",
-  "lineMenu",
-  "viewToolbar",
-  "viewMenu",
-  "exportMenu",
-  "panelHeader",
-  "commandPalette",
-  "projectMenu",
-  "sidebarFooter",
-  "editorStatusBar",
-  "sidebarRow",
-  "tabMenu",
-  "emptyCanvas",
-  "startScreen",
-  "projectBanner",
-  "threadHeader",
-  "emptyThread",
-  "toolActions",
-  "fileRowBadge",
-  "fileBreadcrumb",
-  "terminalMenu",
-  "browserMenu",
-  "textMenu",
-  "noteToolbar",
-  "routineMenu",
-  "composer",
-  "messageActions",
-  "fileMenu",
-  "editorToolbar",
-  "editorMenu",
-  "diffToolbar",
-  "terminalToolbar",
-  "browserToolbar",
-  "viewAccessory"
-];
-
-// packages/contracts/src/extension-client.ts
-function isExtensionSlotName(name) {
-  return EXTENSION_SLOT_NAMES.includes(name);
-}
-var MACHINE_AREAS = {
-  launch: "launches",
-  routine: "routines",
-  artifact: "artifacts",
-  browser: "browser",
-  device: "devices"
-};
-function extensionActionCall(action) {
-  const dot = action.indexOf(".");
-  return `${MACHINE_AREAS[action.slice(0, dot)] ?? action.slice(0, dot)}${action.slice(dot)}`;
-}
-var EXTENSION_CLIENT_PERMISSIONS = {
-  "files.readText": "files.read",
-  "files.write": "files.write",
-  "files.list": "files.read",
-  "files.watch": "files.read",
-  "files.readBytes": "files.read",
-  "files.writeBytes": "files.write",
-  "git.status": "git.read",
-  "git.diff": "git.read",
-  "git.log": "git.read",
-  "terminals.read": "terminals.read",
-  "terminals.open": "canvas.write",
-  "database.connections": "database.read",
-  "database.query": "database.read",
-  "chats.list": "chats.read",
-  "chats.read": "chats.read",
-  "chats.send": "chats.send",
-  "views.createCanvas": "views.write",
-  "views.rename": "views.write",
-  "context.read": "context.read",
-  "agents.run": "agents.run",
-  "agents.stream": "agents.run",
-  "agents.start": "agents.start",
-  "canvas.createNote": "canvas.write",
-  "canvas.createFile": "canvas.write",
-  "canvas.createBrowser": "canvas.write",
-  "canvas.createNode": "canvas.write",
-  "canvas.update": "canvas.write",
-  "canvas.writeNote": "canvas.write",
-  "canvas.arrange": "canvas.write",
-  "canvas.remove": "canvas.write",
-  "canvas.group": "canvas.write",
-  "canvas.link": "canvas.write",
-  "canvas.unlink": "canvas.write",
-  useAgents: "agents.status",
-  useAgent: "agents.status",
-  useSubagents: "agents.status",
-  useUsageLimits: "usage.read",
-  Chat: "agents.start",
-  FileDocument: "files.read",
-  ...Object.fromEntries(Object.entries(EXTENSION_ACTIONS).map(([action, permission]) => [extensionActionCall(action), permission]))
-};
-function extensionCallPermission(call) {
-  return Object.hasOwn(EXTENSION_CLIENT_PERMISSIONS, call) ? EXTENSION_CLIENT_PERMISSIONS[call] ?? null : null;
-}
-function isUint8Array(value) {
-  return Object.prototype.toString.call(value) === "[object Uint8Array]";
-}
-function writeBytesProblem(bytes, options) {
-  if (!isUint8Array(bytes)) {
-    return "files.writeBytes: bytes must be a Uint8Array";
-  }
-  if (options === undefined) {
-    return null;
-  }
-  if (typeof options !== "object" || options === null) {
-    return "files.writeBytes: options must be an object";
-  }
-  const { replace } = options;
-  return replace === undefined || typeof replace === "boolean" ? null : "files.writeBytes: replace must be a boolean";
-}
-function missingPermissionMessage(extension, permission) {
-  return `${extension} did not ask for the permission ${permission} in its manifest`;
-}
-function lazyComponentProblem(surface, what) {
-  const { component } = surface;
-  if (surface.frame !== undefined || typeof component === "function" && component.length === 0 && !/^(class|function [A-Z])/.test(String(component))) {
-    return null;
-  }
-  return `${what}: component must be a lazy import, such as () => import('./Panel')`;
-}
-function shortcutProblem(shortcut) {
-  const parts = shortcut.toLowerCase().split("+");
-  return parts.some((part) => part === "mod" || part === "alt") ? null : `${shortcut} has no modifier: a shortcut needs mod or alt`;
-}
-var WINDOWS_ABSOLUTE = /^([A-Za-z]:[\\/]|[\\/]{2})/;
-function splitPath(path, separator) {
-  const drive = /^([A-Za-z]:)[\\/]/.exec(path)?.[1];
-  const root = drive !== undefined ? `${drive}${separator}` : /^[\\/]{2}/.test(path) ? `${separator}${separator}` : /^[\\/]/.test(path) ? separator : "";
-  return {
-    root,
-    parts: path.slice(drive === undefined ? 0 : 2).split(/[\\/]/).filter((part) => part !== "" && part !== ".")
-  };
-}
-function joinedPath({ root, parts }, separator) {
-  return `${root}${parts.join(separator)}`;
-}
-function extensionProjectPath(folder, path) {
-  const windows = WINDOWS_ABSOLUTE.test(folder);
-  const separator = windows ? "\\" : "/";
-  const absolute = path.startsWith("/") || path.startsWith("\\") || WINDOWS_ABSOLUTE.test(path);
-  const inFolder = splitPath(folder, separator);
-  const named = absolute ? splitPath(path, separator) : { root: inFolder.root, parts: [...inFolder.parts, ...splitPath(path, separator).parts] };
-  const root = joinedPath(inFolder, separator);
-  const joined = joinedPath(named, separator);
-  const same = (text) => windows ? text.toLowerCase() : text;
-  const within = same(root.endsWith(separator) ? root : `${root}${separator}`);
-  if (named.parts.includes("..") || same(joined) !== same(root) && !same(joined).startsWith(within)) {
-    return null;
-  }
-  return joined;
-}
-var EXTENSION_FILE_MAX_BYTES = 32 * 1024 * 1024;
-var SAVE_FILE_NAME_MAX_BYTES = 200;
-function fileTooLargeMessage(name) {
-  return `${name} is larger than ${EXTENSION_FILE_MAX_BYTES / 1024 / 1024} MiB`;
-}
-function assertShape(problem) {
-  if (problem !== null) {
-    throw new TypeError(problem);
-  }
-}
-var FILE_NAME_BYTES = new TextEncoder;
-var PICK_EXTENSIONS_MAX = 16;
-var PICK_EXTENSION = /^[a-z0-9]{1,10}$/i;
-var MIME = /^[a-z0-9][a-z0-9!#$&^_.+-]*\/[a-z0-9][a-z0-9!#$&^_.+-]*$/i;
-function saveFileProblem(file, isOwnToast = () => false) {
-  const { name, bytes, mime, announce } = typeof file === "object" && file !== null ? file : {};
-  if (typeof name !== "string" || name.trim() === "" || name === "." || name === ".." || /[/\\\0]/.test(name)) {
-    return "saveFile: name is a file name, not a path";
-  }
-  if (FILE_NAME_BYTES.encode(name).length > SAVE_FILE_NAME_MAX_BYTES) {
-    return `saveFile: name is at most ${SAVE_FILE_NAME_MAX_BYTES} bytes in UTF-8`;
-  }
-  if (!(bytes instanceof Uint8Array)) {
-    return "saveFile: bytes is a Uint8Array";
-  }
-  if (typeof mime !== "string" || !MIME.test(mime)) {
-    return "saveFile: mime is a MIME type, such as application/pdf";
-  }
-  if (announce !== undefined && !isOwnToast(announce)) {
-    return "saveFile: announce is the toast host.busy gave this extension";
-  }
-  return null;
-}
-function pickFileProblem(options) {
-  if (options === undefined) {
-    return null;
-  }
-  const extensions = typeof options === "object" && options !== null ? options.extensions : null;
-  if (extensions !== undefined && (!Array.isArray(extensions) || extensions.length > PICK_EXTENSIONS_MAX || !extensions.every((extension) => typeof extension === "string" && PICK_EXTENSION.test(extension)))) {
-    return `pickFile: extensions are at most ${PICK_EXTENSIONS_MAX} of a few letters or digits without a dot, such as md`;
-  }
-  return null;
-}
-var EXTENSION_COPY_FORMATS = ["text", "html", "png"];
-var EXTENSION_IMAGE_MAX_PIXELS = 32 * 1000 * 1000;
-var PNG_SIGNATURE = [137, 80, 78, 71, 13, 10, 26, 10];
-function pngSize(bytes) {
-  if (bytes.length < 33 || PNG_SIGNATURE.some((byte, index) => bytes[index] !== byte)) {
-    return null;
-  }
-  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  const type = String.fromCharCode(bytes[12], bytes[13], bytes[14], bytes[15]);
-  if (view.getUint32(8) !== 13 || type !== "IHDR") {
-    return null;
-  }
-  const width = view.getUint32(16);
-  const height = view.getUint32(20);
-  return width > 0 && height > 0 ? { width, height } : null;
-}
-function copyContentProblem(content) {
-  if (typeof content !== "object" || content === null || Array.isArray(content)) {
-    return "copy: content is a string or an object with text, html or png";
-  }
-  const { text, html, png } = content;
-  if (Object.values(content).every((value) => value === undefined)) {
-    return "copy: content has text, html or png";
-  }
-  if (text !== undefined && typeof text !== "string") {
-    return "copy: text must be a string";
-  }
-  if (html !== undefined && typeof html !== "string") {
-    return "copy: html must be a string";
-  }
-  if (png !== undefined && (!isUint8Array(png) || pngSize(png) === null)) {
-    return "copy: png must be the bytes of a PNG image as a Uint8Array";
-  }
-  return null;
-}
-function copyContentRefusal(content) {
-  const unknown = Object.keys(content).filter((key) => !EXTENSION_COPY_FORMATS.includes(key) && content[key] !== undefined);
-  if (unknown.length > 0) {
-    return { code: "unavailable", message: `This Ruimte cannot copy ${unknown.join(", ")}` };
-  }
-  const { text, html, png } = content;
-  const encoder = new TextEncoder;
-  for (const [format, value] of [
-    ["text", text],
-    ["html", html]
-  ]) {
-    if (value !== undefined && value.length * 3 > EXTENSION_FILE_MAX_BYTES && encoder.encode(value).byteLength > EXTENSION_FILE_MAX_BYTES) {
-      return { code: "limit", message: `The ${format} to copy is larger than ${EXTENSION_FILE_MAX_BYTES / 1024 / 1024} MiB` };
-    }
-  }
-  if (png !== undefined) {
-    if (png.length > EXTENSION_FILE_MAX_BYTES) {
-      return { code: "limit", message: `The png to copy is larger than ${EXTENSION_FILE_MAX_BYTES / 1024 / 1024} MiB` };
-    }
-    const size = pngSize(png);
-    if (size !== null && size.width * size.height > EXTENSION_IMAGE_MAX_PIXELS) {
-      return { code: "limit", message: `The png to copy is ${size.width} by ${size.height}, more than ${EXTENSION_IMAGE_MAX_PIXELS} pixels` };
-    }
-  }
-  return null;
-}
-var RENDER_PAPER_SIZES = ["A4", "A3", "Letter", "Legal"];
-var RENDER_ORIENTATIONS = ["portrait", "landscape"];
-var RENDER_MARGINS = ["default", "none"];
-var RENDER_FORMATS = ["pdf", "png", "svg", "html"];
-var RENDER_THEMES = ["light", "dark"];
-var RENDER_TARGET_KEYS = ["file", "component", "html", "node", "nodes", "view"];
-var RENDER_MAX_NODES = 500;
-var RENDER_PNG_MAX_WIDTH = 8192;
-var RENDER_PNG_MIN_SCALE = 0.5;
-var RENDER_PNG_MAX_SCALE = 4;
-var RENDER_KINDS = {
-  file: { formats: ["pdf", "png", "html"], permissions: ["files.read"] },
-  note: { formats: ["pdf", "png", "html"], permissions: ["files.read"] },
-  drawing: { formats: ["png", "svg"], permissions: [] },
-  diagram: { formats: ["png", "svg"], permissions: [] },
-  chat: { formats: ["pdf", "png", "html"], permissions: ["chats.read", "files.read"] },
-  canvas: { formats: ["png", "svg"], permissions: [] }
-};
-var RENDER_VECTOR_KINDS = ["drawing", "diagram", "group"];
-var DIRECT_RENDER_FORMATS = ["pdf", "png", "html"];
-function renderKindOf(kind) {
-  return Object.hasOwn(RENDER_KINDS, kind) ? RENDER_KINDS[kind] ?? null : null;
-}
-function isRenderFormat(format) {
-  return RENDER_FORMATS.includes(format);
-}
-function oneOf(value, allowed) {
-  return value === undefined || allowed.includes(value);
-}
-function renderProblem(target, options) {
-  const wrong = renderTargetProblem(target, "render");
-  if (wrong !== null) {
-    return wrong;
-  }
-  if (typeof options !== "object" || options === null) {
-    return `render: options name a format, one of ${RENDER_FORMATS.join(", ")}`;
-  }
-  const { format, page, width, scale } = options;
-  if (typeof format !== "string" || format === "") {
-    return `render: format is one of ${RENDER_FORMATS.join(", ")}`;
-  }
-  const known = isRenderFormat(format);
-  if (known && page !== undefined && format !== "pdf" && format !== "html") {
-    return "render: page is for a pdf or html";
-  }
-  if (known && (width !== undefined || scale !== undefined) && format !== "png") {
-    return "render: width and scale are for a png";
-  }
-  if (width !== undefined && (typeof width !== "number" || !Number.isInteger(width) || width < 1 || width > RENDER_PNG_MAX_WIDTH)) {
-    return `render: width is a whole number of pixels from 1 to ${RENDER_PNG_MAX_WIDTH}`;
-  }
-  if (scale !== undefined && (typeof scale !== "number" || !(scale >= RENDER_PNG_MIN_SCALE && scale <= RENDER_PNG_MAX_SCALE))) {
-    return `render: scale is a number from ${RENDER_PNG_MIN_SCALE} to ${RENDER_PNG_MAX_SCALE}`;
-  }
-  return renderLayoutProblem(options, "render");
-}
-function printProblem(target, options) {
-  const wrong = renderTargetProblem(target, "print");
-  if (wrong !== null) {
-    return wrong;
-  }
-  if (options === undefined) {
-    return null;
-  }
-  if (typeof options !== "object" || options === null) {
-    return "print: options must be an object";
-  }
-  return renderLayoutProblem(options, "print");
-}
-function renderTargetProblem(target, call) {
-  const named = typeof target === "object" && target !== null ? RENDER_TARGET_KEYS.filter((key) => key in target) : [];
-  if (named.length !== 1) {
-    return `${call}: target is one of { file }, { component }, { html }, { node }, { nodes } or { view }`;
-  }
-  const { file, component, props, html, node, view } = target;
-  if (named[0] === "file" && (typeof file !== "string" || file === "")) {
-    return `${call}: file is the path of a file of the project`;
-  }
-  if (named[0] === "component") {
-    const lazy = lazyComponentProblem({ component }, call);
-    if (lazy !== null) {
-      return lazy;
-    }
-    if (props !== undefined && (typeof props !== "object" || props === null)) {
-      return `${call}: props must be an object`;
-    }
-  }
-  if (named[0] === "html" && typeof html !== "string") {
-    return `${call}: html must be a string`;
-  }
-  if (named[0] === "nodes") {
-    const refs = target.nodes;
-    if (!Array.isArray(refs) || refs.length === 0 || refs.length > RENDER_MAX_NODES || refs.some((ref) => typeof ref !== "object" || ref === null || typeof ref.id !== "string" || ref.id === "")) {
-      return `${call}: nodes is a list of 1 to ${RENDER_MAX_NODES} NodeRefs, { id }`;
-    }
-    if (new Set(refs.map((ref) => ref.id)).size !== refs.length) {
-      return `${call}: nodes names each node once`;
-    }
-  }
-  for (const [key, ref] of [
-    ["node", node],
-    ["view", view]
-  ]) {
-    if (named[0] === key && (typeof ref !== "object" || ref === null || typeof ref.id !== "string" || ref.id === "")) {
-      return `${call}: ${key} is a ${key === "node" ? "NodeRef" : "ViewRef"}, { id }`;
-    }
-  }
-  return null;
-}
-function renderLayoutProblem(options, call) {
-  const { theme, page, css, title } = options;
-  if (!oneOf(theme, RENDER_THEMES)) {
-    return `${call}: theme is light or dark`;
-  }
-  if (page !== undefined) {
-    if (typeof page !== "object" || page === null) {
-      return `${call}: page must be an object`;
-    }
-    const { size, orientation, margins } = page;
-    if (!oneOf(size, RENDER_PAPER_SIZES)) {
-      return `${call}: page.size is one of ${RENDER_PAPER_SIZES.join(", ")}`;
-    }
-    if (!oneOf(orientation, RENDER_ORIENTATIONS)) {
-      return `${call}: page.orientation is one of ${RENDER_ORIENTATIONS.join(", ")}`;
-    }
-    if (!oneOf(margins, RENDER_MARGINS)) {
-      return `${call}: page.margins is one of ${RENDER_MARGINS.join(", ")}`;
-    }
-  }
-  if (css !== undefined && typeof css !== "string") {
-    return `${call}: css must be a string`;
-  }
-  if (title !== undefined && typeof title !== "string") {
-    return `${call}: title must be a string`;
-  }
-  return null;
-}
-function renderPermissions(target) {
-  if ("file" in target) {
-    return ["files.read"];
-  }
-  return "node" in target || "nodes" in target || "view" in target ? ["context.read"] : [];
-}
-function renderMemberPermissions(kinds) {
-  return [...new Set(kinds.flatMap((kind) => kind === "canvas" ? [] : renderKindOf(kind)?.permissions ?? []))];
-}
-function renderVectorProblem(kinds) {
-  const other = kinds.find((kind) => !RENDER_VECTOR_KINDS.includes(kind));
-  return other === undefined ? null : `A canvas renders to svg only while every node on it is a drawing, a diagram or a group, and this one holds a ${other}`;
-}
-function renderKindPermissions(kind) {
-  return renderKindOf(kind)?.permissions ?? null;
-}
-function renderUnavailable(kind, format) {
-  if (!isRenderFormat(format)) {
-    return `This Ruimte cannot render to ${format}`;
-  }
-  if (kind === null) {
-    return DIRECT_RENDER_FORMATS.includes(format) ? null : `Only a drawing or a diagram renders to ${format}`;
-  }
-  const renders = renderKindOf(kind);
-  if (renders === null) {
-    return `A ${kind} cannot be rendered`;
-  }
-  return renders.formats.includes(format) ? null : `A ${kind} cannot be rendered to ${format}`;
-}
-function wordsOver(english, own) {
-  const merged = { ...english };
-  for (const [key, value] of Object.entries(own)) {
-    const under = merged[key];
-    merged[key] = typeof value === "object" && typeof under === "object" ? wordsOver(under, value) : value;
-  }
-  return merged;
-}
-function wordAt(words, key) {
-  const flat = words[key];
-  if (typeof flat === "string") {
-    return flat;
-  }
-  let found = words;
-  for (const part of key.split(".")) {
-    found = typeof found === "object" ? found[part] : undefined;
-  }
-  return typeof found === "string" ? found : undefined;
-}
-function extensionWord(words, language, key, values = {}) {
-  const count = values.count;
-  const plural = typeof count === "number" ? [`${key}_${new Intl.PluralRules(language).select(count)}`, `${key}_other`] : [];
-  const text = [...plural, key].map((each) => wordAt(words, each)).find((each) => each !== undefined) ?? key;
-  return Object.entries(values).reduce((written, [name, value]) => written.replaceAll(`{{${name}}}`, String(value)), text);
-}
-
-// packages/contracts/src/extension-context.ts
-function contextSelection(of) {
-  const named = new Set(of.nodeIds ?? []);
-  return (nodeId, viewId) => viewId === of.viewId || named.has(nodeId);
-}
-
-// packages/contracts/src/node-accents.ts
-var NODE_ACCENT_COLORS = {
-  red: "#e7000b",
-  orange: "#f54900",
-  amber: "#e17100",
-  yellow: "#d08700",
-  lime: "#5ea500",
-  green: "#00a63e",
-  emerald: "#009966",
-  teal: "#009689",
-  cyan: "#0092b8",
-  sky: "#0084d1",
-  blue: "#155dfc",
-  indigo: "#4f39f6",
-  violet: "#7f22fe",
-  purple: "#9810fa",
-  fuchsia: "#c800de",
-  pink: "#e60076",
-  rose: "#ec003f"
+  "device.launch": nodeInput.extend({ app: deviceApp }),
+  "device.swipe": nodeInput.extend({ from: devicePoint, to: devicePoint, ms: number2().int().min(50).max(5000).optional() }),
+  "device.button": nodeInput.extend({ button: string2().min(1) }),
+  "device.type": nodeInput.extend({ text: string2().min(1).max(2000) }),
+  "device.set": nodeInput.extend({
+    settings: object({
+      appearance: DeviceAppearanceSchema.optional(),
+      textSize: DeviceTextSizeSchema.optional(),
+      statusBar: DeviceStatusBarSchema.optional(),
+      battery: object({ level: number2().int().min(0).max(100), charging: boolean2().optional() }).optional(),
+      location: object({ latitude: number2().min(-90).max(90), longitude: number2().min(-180).max(180) }).nullable().optional()
+    }).refine((settings) => Object.values(settings).some((value) => value !== undefined), "it needs at least one setting to change")
+  }),
+  "device.open": nodeInput.extend({ url: string2().trim().min(1).max(2048) }),
+  "device.permission": nodeInput.extend({
+    app: deviceApp,
+    decision: DevicePermissionDecisionSchema,
+    permission: DevicePermissionSchema.optional()
+  }),
+  "device.push": nodeInput.extend({ app: deviceApp, text: string2().min(1).max(16384) }),
+  "device.biometric": nodeInput.extend({
+    event: _enum(["enroll", "unenroll", "match", "nomatch"]),
+    sensor: _enum(["face", "finger"]).optional()
+  }),
+  "device.clipboard": nodeInput.extend({ text: string2().max(1048576) }),
+  "device.record": nodeInput.extend({ seconds: number2().int().min(1).max(60) }),
+  "device.install": nodeInput.extend({ path: projectPath }),
+  "device.media": nodeInput.extend({ paths: array(projectPath).min(1).max(20) }),
+  "device.terminate": nodeInput.extend({ app: deviceApp }),
+  "device.start": nodeInput,
+  "database.tables": databaseInput,
+  "database.describe": databaseInput.extend({ table: string2().min(1) }),
+  "language.diagnostics": languageInput,
+  "language.hover": languageInput.extend(languagePlace),
+  "language.definition": languageInput.extend(languagePlace),
+  "language.references": languageInput.extend(languagePlace),
+  "language.symbols": languageInput,
+  "language.problems": object({}),
+  "chat.inspect": object({ chat: IdOrRefSchema }),
+  "worktree.list": object({}),
+  "worktree.diff": object({ branch: string2().trim().min(1), repository: string2().min(1).nullish() })
 };
 
-// packages/contracts/src/extension-results.ts
-function extensionAgentStatus(status, needsYou = false) {
-  if (needsYou || status === "needs-you") {
-    return "needsYou";
-  }
-  if (status === "running") {
-    return "running";
-  }
-  return status === "idle" ? "idle" : "stopped";
-}
-function extensionChatOf(info) {
-  return {
-    id: info.chatId,
-    provider: info.provider,
-    status: extensionAgentStatus(info.status, (info.requests?.length ?? 0) > 0),
-    model: info.model,
-    cwd: info.cwd
-  };
-}
+// packages/contracts/src/extension-problems.ts
+var ExtensionProvidedIdSchema = string2().regex(/^[a-z0-9][a-z0-9-]{0,63}$/);
+var EXTENSION_PROBLEMS_PER_FILE = 200;
+var EXTENSION_PROBLEM_FILES = 500;
+var EXTENSION_PROBLEM_MESSAGE_MAX = 2000;
+var EXTENSION_PROBLEM_SEVERITIES = ["error", "warning", "information", "hint"];
+var place = number2().int().min(1);
+var ExtensionProblemSchema = object({
+  line: place,
+  column: place.optional(),
+  endLine: place.optional(),
+  endColumn: place.optional(),
+  severity: _enum(EXTENSION_PROBLEM_SEVERITIES),
+  message: string2().min(1).max(EXTENSION_PROBLEM_MESSAGE_MAX),
+  code: string2().min(1).max(120).optional()
+});
+var ExtensionFileProblemsSchema = object({
+  path: string2().min(1),
+  problems: array(ExtensionProblemSchema).max(EXTENSION_PROBLEMS_PER_FILE)
+});
+var ExtensionProblemsReportSchema = tuple([
+  string2().min(1),
+  ExtensionProvidedIdSchema,
+  array(ExtensionFileProblemsSchema).max(EXTENSION_PROBLEM_FILES)
+]);
+var ExtensionProblemsClearSchema = tuple([string2().min(1), ExtensionProvidedIdSchema]);
 
-// apps/server/src/extensions/policy.ts
-var SERVER_EVENTS = {
-  "chat.status": {
-    permission: "chats.read",
-    payload: ({ info }) => ({ chat: extensionChatOf(info) })
-  },
-  "chat.event": {
-    permission: "chats.read",
-    payload: ({ chatId }) => ({ chatId })
-  },
-  "session.status": {
-    permission: "terminals.read",
-    payload: ({ sessionId, agent }) => ({
-      nodeId: sessionId,
-      status: extensionAgentStatus(agent?.status, (agent?.requests?.length ?? 0) > 0)
+// packages/contracts/src/extension-project-inputs.ts
+var RefSchema2 = object({ id: string2().min(1) });
+function textUpTo(length) {
+  return union([
+    string2().trim().min(1).max(length),
+    object({ t: string2().min(1).max(200), values: record(string2(), union([string2(), number2()])).optional() })
+  ]);
+}
+var path = string2().min(1);
+var name = string2().trim().min(1).max(200);
+var viewName = string2().trim().min(1).max(120);
+var rev = number2().int().nonnegative();
+var at = number2().finite();
+var size = number2().finite().positive();
+var place2 = { near: array(RefSchema2).optional(), view: RefSchema2.optional() };
+var dataVersion = number2().int().positive().optional();
+var mode = _enum(["supervised", "auto-accept-edits", "auto", "full-access"]);
+var runOptions = object({ context: array(string2()).optional(), provider: string2().min(1).optional() });
+var versioned = object({ version: boolean2().optional() });
+var repository = path.optional();
+var inRepository = object({ repository }).optional();
+var revision = string2().min(1).max(1024);
+var gitPaths = array(path).min(1).max(1000);
+var picked = {
+  folder: path.optional(),
+  globs: array(string2().min(1).max(512)).max(50).optional(),
+  extensions: array(string2().min(1).max(64)).max(50).optional()
+};
+var provided = string2().regex(/^[a-z0-9][a-z0-9-]{0,63}$/);
+var INPUTS = {
+  "files.readText": tuple([path, versioned.optional()]),
+  "files.readBytes": tuple([path, versioned.optional()]),
+  "files.write": tuple([path, string2(), object({ version: string2().min(1).optional() }).optional()]),
+  "files.writeBytes": tuple([path, custom(isUint8Array), unknown().optional()]),
+  "files.list": tuple([path]),
+  "files.find": tuple([
+    object({
+      ...picked,
+      limit: number2().int().positive().max(EXTENSION_FIND_MAX_LIMIT).optional()
+    }).optional()
+  ]),
+  "files.search": tuple([
+    string2().trim().min(1),
+    object({
+      ...picked,
+      regex: boolean2().optional(),
+      caseSensitive: boolean2().optional(),
+      wholeWord: boolean2().optional(),
+      limit: number2().int().positive().max(EXTENSION_SEARCH_MAX_LIMIT).optional()
+    }).optional()
+  ]),
+  "files.createFolder": tuple([path]),
+  "files.rename": tuple([path, path]),
+  "files.remove": tuple([path]),
+  "files.watch": tuple([path, unknown().optional()]),
+  "git.status": tuple([object({ repository }).optional()]),
+  "git.repositories": tuple([]),
+  "git.diff": tuple([path, object({ repository, staged: boolean2().optional() }).optional()]),
+  "git.log": tuple([object({ repository, path: path.optional(), limit: number2().int().positive().max(1000).optional() }).optional()]),
+  "git.refs": tuple([inRepository]),
+  "git.tags": tuple([inRepository]),
+  "git.blob": tuple([path, object({ repository, at: revision.optional() }).optional()]),
+  "git.compare": tuple([
+    revision,
+    revision,
+    object({ repository, tips: boolean2().optional(), path: path.optional(), limit: number2().int().positive().max(1000).optional() }).optional()
+  ]),
+  "git.stage": tuple([gitPaths, inRepository]),
+  "git.unstage": tuple([gitPaths, inRepository]),
+  "git.commit": tuple([string2().trim().min(1), object({ repository, paths: gitPaths.optional() }).optional()]),
+  "git.createBranch": tuple([revision, object({ repository, from: revision.optional() }).optional()]),
+  "git.fetch": tuple([inRepository]),
+  "worktrees.create": tuple([revision, object({ repository, base: revision.optional() }).optional()]),
+  "canvas.nodes": tuple([object({ view: RefSchema2.optional() }).optional()]),
+  "canvas.texts": tuple([object({ view: RefSchema2.optional() }).optional()]),
+  "canvas.ownNodes": tuple([object({ type: string2().min(1).optional() }).optional()]),
+  "canvas.createNote": tuple([
+    string2(),
+    object({ ...place2, title: string2().max(200).optional(), color: _enum(NODE_ACCENT_NAMES).optional() }).optional()
+  ]),
+  "canvas.createFile": tuple([path, object(place2).optional()]),
+  "canvas.createBrowser": tuple([string2().min(1), object(place2).optional()]),
+  "canvas.createNode": tuple([
+    string2().min(1),
+    object({ ...place2, title: string2().max(200).optional(), data: unknown().optional(), dataVersion }).optional()
+  ]),
+  "canvas.update": tuple([
+    RefSchema2,
+    object({
+      title: name.optional(),
+      x: at.optional(),
+      y: at.optional(),
+      width: size.optional(),
+      height: size.optional(),
+      color: _enum(NODE_ACCENT_NAMES).nullable().optional(),
+      data: unknown().optional(),
+      version: string2().min(1).max(200).optional(),
+      dataVersion
+    }).refine((patch) => patch.dataVersion === undefined || patch.data !== undefined, "dataVersion goes along with the data it is the shape of")
+  ]),
+  "canvas.writeNote": tuple([RefSchema2, string2()]),
+  "canvas.arrange": tuple([array(RefSchema2), _enum(["row", "column", "grid"])]),
+  "canvas.group": tuple([array(RefSchema2)]),
+  "canvas.link": tuple([RefSchema2, RefSchema2]),
+  "canvas.unlink": tuple([RefSchema2, RefSchema2]),
+  "canvas.createText": tuple([string2().trim().min(1), object(place2).optional()]),
+  "canvas.updateText": tuple([
+    RefSchema2,
+    object({
+      text: string2().trim().min(1).optional(),
+      x: at.optional(),
+      y: at.optional(),
+      color: _enum(NODE_ACCENT_NAMES).nullable().optional()
     })
-  }
+  ]),
+  "canvas.duplicate": tuple([RefSchema2]),
+  "canvas.moveToView": tuple([array(RefSchema2).min(1).max(100), RefSchema2, object({ dropLines: boolean2().optional() }).optional()]),
+  "views.list": tuple([]),
+  "views.create": tuple([
+    discriminatedUnion("kind", [
+      object({ kind: _enum(["canvas", "drawing", "diagram", "subheader"]), name: viewName }),
+      object({ kind: literal("separator") }),
+      object({ kind: literal("file"), path, name: viewName.optional() }),
+      object({ kind: literal("browser"), url: string2().trim().min(1).max(8192), name: viewName.optional() }),
+      object({ kind: literal("database"), connection: RefSchema2, table: path, schema: path.optional(), name: viewName.optional() })
+    ])
+  ]),
+  "views.rename": tuple([RefSchema2, viewName]),
+  "views.duplicate": tuple([RefSchema2]),
+  "views.setIcon": tuple([RefSchema2, string2().min(1).nullable()]),
+  "drawings.read": tuple([RefSchema2]),
+  "drawings.edit": tuple([RefSchema2, DrawingEditSchema.extend({ rev })]),
+  "diagrams.read": tuple([RefSchema2]),
+  "diagrams.write": tuple([
+    RefSchema2,
+    strictObject({
+      rev,
+      ...DiagramMetaSchema.shape,
+      nodes: array(strictObject(DiagramNodeSchema.shape)),
+      groups: array(strictObject(DiagramGroupSchema.shape)),
+      edges: array(strictObject(DiagramEdgeSchema.shape))
+    })
+  ]),
+  "chats.list": tuple([]),
+  "chats.read": tuple([RefSchema2, object({ since: number2().int().nonnegative().optional() }).optional()]),
+  "chats.send": tuple([RefSchema2, string2().min(1)]),
+  "chats.search": tuple([
+    string2().trim().min(1).max(256),
+    object({ limit: number2().int().positive().max(CHAT_SEARCH_MAX_HITS).optional() }).optional()
+  ]),
+  "chats.turnDiff": tuple([RefSchema2, RefSchema2]),
+  "chats.stop": tuple([RefSchema2]),
+  "chats.unqueue": tuple([RefSchema2, RefSchema2]),
+  "chats.configure": tuple([
+    RefSchema2,
+    strictObject({ model: string2().trim().min(1).max(200).optional(), effort: string2().trim().min(1).max(64).optional() }).refine(({ model, effort }) => model !== undefined || effort !== undefined, "name a model, an effort or both")
+  ]),
+  "chats.compact": tuple([RefSchema2]),
+  "chats.fork": tuple([RefSchema2, object({ after: RefSchema2.optional(), title: viewName.optional() }).optional()]),
+  "chats.summarize": tuple([RefSchema2]),
+  "plans.list": tuple([RefSchema2]),
+  "plans.read": tuple([RefSchema2, object({ plan: RefSchema2.optional() }).optional()]),
+  "agents.list": tuple([]),
+  "agents.run": tuple([string2().min(1), runOptions.optional()]),
+  "agents.stream": tuple([string2().min(1), runOptions, number2().int()]),
+  "agents.start": tuple([
+    object({
+      ...place2,
+      prompt: string2().optional(),
+      provider: string2().min(1).optional(),
+      title: string2().max(200).optional(),
+      mode: mode.optional(),
+      folder: path.optional(),
+      hidden: boolean2().optional()
+    }).optional()
+  ]),
+  "terminals.read": tuple([RefSchema2]),
+  "terminals.open": tuple([
+    object({
+      near: place2.near,
+      command: string2().trim().min(1).max(EXTENSION_TERMINAL_TEXT_MAX).optional(),
+      profile: provided.optional(),
+      title: name.optional(),
+      cwd: path.optional()
+    }).refine(({ command, profile }) => command === undefined || profile === undefined, "name a command or a profile, not both").optional()
+  ]),
+  "terminals.write": tuple([RefSchema2, string2().min(1).max(EXTENSION_TERMINAL_TEXT_MAX)]),
+  "terminals.stop": tuple([RefSchema2]),
+  "terminals.close": tuple([RefSchema2]),
+  "processes.list": tuple([object({ limit: number2().int().min(1).max(20).optional() }).optional()]),
+  "processes.alerts": tuple([]),
+  "usage.summary": tuple([object({ from: exports_iso.date().optional(), to: exports_iso.date().optional() }).optional()]),
+  "usage.limits": tuple([]),
+  "providers.list": tuple([]),
+  "database.connections": tuple([]),
+  "database.query": tuple([RefSchema2, string2().min(1)]),
+  "context.read": tuple([object({ nodes: array(RefSchema2).max(100).optional(), view: RefSchema2.optional() })]),
+  "notifications.send": tuple([
+    object({ title: textUpTo(100), body: textUpTo(300), opens: union([RefSchema2, object({ panel: string2().min(1).max(200) })]).optional() })
+  ]),
+  "problems.report": tuple([provided, array(ExtensionFileProblemsSchema.extend({ problems: array(ExtensionProblemSchema) }))]),
+  "problems.clear": tuple([provided])
 };
-function serverEvent(name) {
-  return Object.hasOwn(SERVER_EVENTS, name) ? SERVER_EVENTS[name] ?? null : null;
+function problemOf(call, args) {
+  if (call === "files.writeBytes") {
+    return writeBytesProblem(args[1], args[2]);
+  }
+  const options = call === "files.find" ? args[0] : call === "files.search" ? args[1] : undefined;
+  const { extensions } = options ?? {};
+  return extensions === undefined ? null : fileExtensionsProblem(call, extensions);
 }
-function permissionsOf(manifest) {
-  return new Set(Object.keys(manifest?.permissions ?? {}));
+function parseExtensionProjectArgs(call, args) {
+  const mapped = extensionCallAction(call, args);
+  if (mapped !== null) {
+    const parsed = EXTENSION_ACTION_INPUTS[mapped.action].safeParse(mapped.input);
+    return parsed.success ? { ok: true, args: [...args] } : { ok: false, message: wrongArgument(call, parsed.error.issues[0], false) };
+  }
+  const problem = problemOf(call, args);
+  if (problem !== null) {
+    return { ok: false, message: problem };
+  }
+  const schema = INPUTS[call];
+  const parsed = schema.safeParse(args.slice(0, schema.def.items.length));
+  return parsed.success ? { ok: true, args: parsed.data } : { ok: false, message: wrongArgument(call, parsed.error.issues[0], true) };
 }
-function eventRefusal(name, permissions) {
-  const event = serverEvent(name);
-  if (event === null) {
-    return `${name} is no event an extension can follow`;
-  }
-  return permissions.has(event.permission) ? null : `${name} needs the permission ${event.permission} in manifest.json`;
+var PLACES = ["first", "second", "third"];
+var UNITS2 = { string: " characters", array: " items" };
+function argumentNamed(path, placed) {
+  const keys = path.slice(placed ? 1 : 0).map(String);
+  return keys.length > 0 ? keys.join(".") : `the ${PLACES[Number(path[0] ?? 0)] ?? "last"} argument`;
 }
-function missingPermission(id, permission, permissions) {
-  if (permissions.has(permission)) {
-    return null;
+function wrongArgument(call, issue, placed) {
+  if (issue === undefined) {
+    return `${call} takes another argument`;
   }
-  return { code: "permission-denied", message: missingPermissionMessage(id, permission) };
-}
-function actionRefusal(id, action, permissions) {
-  const permission = extensionActionPermission(action);
-  if (permission === null) {
-    return { code: "not-found", message: `An extension cannot ask for ${action}` };
-  }
-  return missingPermission(id, permission, permissions);
-}
-var STORAGE_ASKS = new Set(["storage.get", "storage.set", "storage.delete"]);
-function askRefusal(id, method, args, permissions) {
-  if (STORAGE_ASKS.has(method)) {
-    return null;
-  }
-  if (method === "action") {
-    return actionRefusal(id, String(args[1]), permissions);
-  }
-  if (method === "languages.add") {
-    return missingPermission(id, "languages.servers", permissions);
-  }
-  return missingPermission(id, method === "chats.list" || method === "chats.read" ? "chats.read" : method, permissions);
-}
-var MAX_SENDS_PER_HOUR = 20;
-var HOUR_MS = 3600000;
-
-class SendLimit {
-  sends = new Map;
-  now;
-  constructor(now) {
-    this.now = now;
-  }
-  take(id, chatId) {
-    const now = this.now();
-    const key = `${id}:${chatId}`;
-    const recent = (this.sends.get(key) ?? []).filter((at) => now - at < HOUR_MS);
-    if (recent.length >= MAX_SENDS_PER_HOUR) {
-      this.sends.set(key, recent);
-      return { code: "limit", message: `${id} sent ${chatId} ${MAX_SENDS_PER_HOUR} messages this hour and has to wait` };
+  if (issue.code === "invalid_union") {
+    const closest = issue.errors.flat().find((each) => each.code === "too_big" || each.code === "too_small");
+    if (closest !== undefined) {
+      return wrongArgument(call, { ...closest, path: [...issue.path, ...closest.path] }, placed);
     }
-    this.sends.set(key, [...recent, now]);
-    return null;
   }
-}
-var SCHEDULE_NEEDS_CLOCK = "schedule needs the permission clock in manifest.json";
-var UNITS = { s: 1000, m: 60000, h: 3600000 };
-var MIN_EVERY_MS = 1e4;
-var MAX_EVERY_MS = 2 ** 31 - 1;
-function everyMs(every) {
-  const match = /^(\d+)([smh])$/.exec(every);
-  const ms = match === null ? 0 : Number(match[1]) * UNITS[match[2]];
-  if (!Number.isFinite(ms) || ms < MIN_EVERY_MS || ms > MAX_EVERY_MS) {
-    throw new Error(`schedule takes something like 30s, 5m or 1h, of at least 10 seconds and at most 596h, not ${every}`);
+  const argument = argumentNamed(issue.path, placed);
+  if (issue.code === "too_big") {
+    return `${call}: ${argument} is at most ${issue.maximum}${UNITS2[issue.origin] ?? ""}`;
   }
-  return ms;
-}
-
-// apps/server/src/extensions/server-api.ts
-class MissingHandler extends Error {
-}
-function mapResult(result, next) {
-  return result.ok ? { ok: true, value: next(result.value) } : result;
-}
-function callHandler(handlers, method, args) {
-  const handler = Object.hasOwn(handlers, method) ? handlers[method] : undefined;
-  if (typeof handler !== "function") {
-    throw new MissingHandler(`No method ${method}`);
-  }
-  return handler(...args);
-}
-function createServerApi(options) {
-  const { ask, send, permissions } = options;
-  const listeners = new Map;
-  const tools = new Map;
-  const nodeContexts = new Map;
-  const typed = (method, args) => ask(method, args);
-  const server = {
-    machine: {
-      platform: options.platform,
-      dataFolder: options.dataFolder,
-      run: (project, action, input) => typed("action", [project.id, action, input ?? {}])
-    },
-    defineLanguageServer: async (languageServer) => mapResult(await ask("languages.add", [languageServer]), () => {
-      return;
-    }),
-    agents: {
-      run: (runOptions) => typed("agents.run", [runOptions]),
-      async start({
-        project,
-        folder,
-        view,
-        near,
-        prompt,
-        provider,
-        title,
-        mode,
-        hidden
-      }) {
-        if (project === undefined === (folder === undefined)) {
-          throw new TypeError("agents.start needs a project or a folder, not both");
-        }
-        const beside = near?.[0]?.id;
-        const placed = folder === undefined && hidden !== true;
-        const started = await typed("agents.start", [
-          {
-            projectId: project?.id ?? "",
-            ...folder === undefined ? {} : { folder },
-            ...view === undefined || !placed ? {} : { viewId: view.id },
-            ...beside === undefined || !placed ? {} : { beside },
-            ...prompt === undefined ? {} : { prompt },
-            ...provider === undefined ? {} : { provider },
-            ...title === undefined ? {} : { title },
-            ...mode === undefined ? {} : { mode },
-            ...hidden === true ? { hidden: true } : {}
-          }
-        ]);
-        return mapResult(started, ({ nodeId }) => ({ id: nodeId }));
-      }
-    },
-    chats: {
-      list: () => typed("chats.list", []),
-      read: (chatId) => typed("chats.read", [chatId]),
-      send: async (chatId, text) => mapResult(await ask("chats.send", [chatId, text]), () => {
-        return;
-      })
-    },
-    defineAgentTool(tool) {
-      tools.set(tool.id, tool);
-      send({ type: "tool", name: tool.id, description: tool.description, parameters: tool.parameters ?? { type: "object", properties: {} } });
-    },
-    schedule(task) {
-      if (!permissions.has("clock")) {
-        throw new Error(SCHEDULE_NEEDS_CLOCK);
-      }
-      options.clock.every(everyMs(task.every), () => (async () => {
-        await task.run();
-      })().catch((e) => options.log.error(`${task.id} failed:`, e)));
-    },
-    defineServer: (api) => api,
-    onEvent(name, listener) {
-      const group = listeners.get(name) ?? new Set;
-      const heard = listener;
-      group.add(heard);
-      listeners.set(name, group);
-      send({ type: "subscribe", name });
-      return () => {
-        group.delete(heard);
-      };
-    },
-    emit(name, payload) {
-      send({ type: "emit", name, payload });
-    },
-    defineNodeContext(nodeType, read) {
-      nodeContexts.set(nodeType, read);
-    },
-    storage: {
-      get: async (key) => await options.storage.get(key),
-      set: (key, value) => options.storage.set(key, value),
-      delete: (key) => options.storage.delete(key)
-    },
-    secrets: {
-      get: async (key) => await options.secrets.get(key),
-      set: (key, value) => options.secrets.set(key, value)
-    },
-    log: options.log
-  };
-  return {
-    server,
-    runTool(name, input, context) {
-      const tool = tools.get(name);
-      if (tool === undefined) {
-        throw new MissingHandler(`No tool ${name}`);
-      }
-      return tool.run(input, context);
-    },
-    readNodeContext: (nodeType, data) => nodeContexts.get(nodeType)?.({ data }) ?? [],
-    deliver(name, payload) {
-      for (const listener of listeners.get(name) ?? []) {
-        listener(payload);
-      }
+  if (issue.code === "too_small") {
+    const unit = UNITS2[issue.origin];
+    if (unit !== undefined && issue.minimum === 1) {
+      return `${call}: ${argument} is empty`;
     }
-  };
+    return `${call}: ${argument} is ${issue.inclusive === false ? "more than" : "at least"} ${issue.minimum}${unit ?? ""}`;
+  }
+  return `${call} takes another argument: ${argument}: ${issue.message}`;
 }
 
-// apps/server/src/extensions/test-host.ts
-import { readFileSync as readFileSync2 } from "fs";
-import { join as join4 } from "path";
+// packages/contracts/src/extension-sheets.ts
+var EXTENSION_SHEET_MAX_BYTES = 2 * 1024 * 1024;
+function sizeProblem(written) {
+  return new TextEncoder().encode(JSON.stringify(written)).byteLength > EXTENSION_SHEET_MAX_BYTES ? `One write of a drawing or a diagram is at most ${EXTENSION_SHEET_MAX_BYTES} bytes as JSON` : null;
+}
+function drawingLimitProblem(elements, edit) {
+  const added = edit.add?.length ?? 0;
+  const removed = edit.remove?.length ?? 0;
+  if (added + removed + (edit.update?.length ?? 0) > DRAWING_EDIT_LIMITS.perEdit) {
+    return `One edit touches at most ${DRAWING_EDIT_LIMITS.perEdit} elements`;
+  }
+  if (added > 0 && elements + added - removed > DRAWING_EDIT_LIMITS.elements) {
+    return `A drawing holds at most ${DRAWING_EDIT_LIMITS.elements} elements`;
+  }
+  return sizeProblem(edit);
+}
+function diagramLimitProblem(diagram) {
+  return diagram.nodes.length > DIAGRAM_LIMITS.nodes || diagram.edges.length > DIAGRAM_LIMITS.edges ? `A diagram holds at most ${DIAGRAM_LIMITS.nodes} nodes and ${DIAGRAM_LIMITS.edges} edges` : sizeProblem(diagram);
+}
+function extensionDrawingElementOf(element) {
+  const { seed: _seed, ...rest } = element;
+  if (rest.kind !== "text") {
+    return rest;
+  }
+  const { sized: _sized, ...text } = rest;
+  return text;
+}
 
 // packages/contracts/src/node-defaults.ts
+var MAX_CANVAS_NODES = 500;
+var MAX_PROJECT_VIEWS = 100;
 var NODE_SIZE = {
   terminal: { w: 560, h: 360 },
   chat: { w: 480, h: 520 },
@@ -6883,6 +13297,48 @@ function groupFrame(members) {
     h: snap(height + GROUP_PADDING * 2 + GROUP_HEADER)
   };
 }
+var PLACEMENT_GAP = 40;
+function gridColumns(count) {
+  return Math.ceil(Math.sqrt(count));
+}
+function arrangeRects(rects, layout, cols, options = {}) {
+  if (rects.length === 0) {
+    return [];
+  }
+  const gap = options.gap ?? PLACEMENT_GAP;
+  const inset = (room) => options.align === "center" ? room / 2 : options.align === "end" ? room : 0;
+  const columns = layout === "row" ? rects.length : layout === "column" ? 1 : Math.min(cols ?? gridColumns(rects.length), rects.length);
+  let minX = Infinity;
+  let minY = Infinity;
+  const columnOf = (index) => index % columns;
+  const rowOf = (index) => Math.floor(index / columns);
+  const widths = [];
+  const heights = [];
+  for (const [index, rect] of rects.entries()) {
+    minX = Math.min(minX, rect.x);
+    minY = Math.min(minY, rect.y);
+    widths[columnOf(index)] = Math.max(widths[columnOf(index)] ?? 0, rect.w);
+    heights[rowOf(index)] = Math.max(heights[rowOf(index)] ?? 0, rect.h);
+  }
+  const origin = { x: Math.round(minX), y: Math.round(minY) };
+  const offsets = (sizes) => {
+    const places = [];
+    let at = 0;
+    for (const size of sizes) {
+      places.push(at);
+      at += size + gap;
+    }
+    return places;
+  };
+  const left = offsets(widths);
+  const top = offsets(heights);
+  return rects.map((rect, index) => ({
+    x: Math.round(origin.x + left[columnOf(index)] + inset(widths[columnOf(index)] - rect.w)),
+    y: Math.round(origin.y + top[rowOf(index)] + inset(heights[rowOf(index)] - rect.h)),
+    w: rect.w,
+    h: rect.h
+  }));
+}
 var DEFAULT_TITLES = {
   terminal: "Terminal",
   chat: "New chat",
@@ -6898,14 +13354,1733 @@ var DEFAULT_TITLES = {
   design: "Design"
 };
 
+// apps/server/src/extensions/calls/view-name.ts
+import { basename } from "path";
+var NAME_LIMIT = 120;
+function newViewName(view) {
+  switch (view.kind) {
+    case "separator":
+      return "Separator";
+    case "file":
+      return (view.name ?? basename(view.path)).slice(0, NAME_LIMIT);
+    case "browser":
+      return (view.name ?? view.url).slice(0, NAME_LIMIT);
+    case "database":
+      return (view.name ?? view.table).slice(0, NAME_LIMIT);
+    default:
+      return view.name;
+  }
+}
+
+// apps/server/src/fs/project-state.ts
+function namesIn(path, platform) {
+  const names = path.toLowerCase().split("/");
+  if (platform !== "win32") {
+    return names;
+  }
+  return names.map((name) => name.split(":", 1)[0].replace(/(?<=[^. ])[. ]+$/, "").replace(/^(git|ruimte)~\d+$/, ".$1"));
+}
+function isGitState(path, platform = process.platform) {
+  return namesIn(path, platform).includes(".git");
+}
+function isRepositoryState(path, platform = process.platform) {
+  return isGitState(path, platform) || namesIn(path, platform).includes(".ruimte");
+}
+
+// apps/server/src/extensions/file-rules.ts
+function isClosedToExtensions(path) {
+  return isRepositoryState(path);
+}
+function heldStateRefusal(path, held) {
+  return { code: "refused", message: `${path} holds ${held}, the state of a repository or of Ruimte, which no extension moves or removes` };
+}
+function gitPathRefusal(path) {
+  return isGitState(path) ? { code: "refused", message: `${path} is the state of a repository, which no extension reads or writes` } : null;
+}
+function gitContentsRefusal(path) {
+  if (isRepositoryState(path)) {
+    return { code: "refused", message: `${path} is the state of a repository or of Ruimte, which no extension reads or writes` };
+  }
+  return path === ".." || path.startsWith("../") ? { code: "outside-project", message: `${path} is outside the project folder, so its contents stay there` } : null;
+}
+function gitPathsRefusal(folder, paths, judge = gitContentsRefusal) {
+  for (const path of paths) {
+    const full = extensionProjectPath(folder, path);
+    const named = full === null ? `../${path}` : full.slice(folder.length).replace(/^[\\/]+/, "");
+    const refused = judge(named.replaceAll("\\", "/"));
+    if (refused !== null) {
+      return refused;
+    }
+  }
+  return null;
+}
+function findsFile(options) {
+  const patterns = options.globs?.map((glob) => new Bun.Glob(glob));
+  const under = options.folder === "" ? "" : `${options.folder}/`;
+  return (path) => path.startsWith(under) && !isClosedToExtensions(path) && (options.extensions === undefined || options.extensions.some((end) => path.endsWith(`.${end.replace(/^\./, "")}`))) && (patterns === undefined || patterns.some((pattern) => pattern.match(path)));
+}
+
+// apps/server/src/extensions/test-project.ts
+import { readFileSync } from "fs";
+import { join as join2 } from "path";
+class Refused extends Error {
+  code;
+  constructor(code, message) {
+    super(message);
+    this.code = code;
+  }
+}
+var NOTE = { width: 320, height: 200 };
+var NEW_NODE = { width: 420, height: 300 };
+var BESIDE_GAP = 240;
+var AGENT_KINDS = new Set(["terminal", "chat", "design"]);
+function snapped(value) {
+  return Math.round(value / CANVAS_GRID) * CANVAS_GRID;
+}
+function sizeOfKind(kind) {
+  const size = NODE_SIZE[kind];
+  return size === undefined ? NEW_NODE : { width: size.w, height: size.h };
+}
+function agentIn(kind, agent) {
+  if (kind !== "chat" && kind !== "design" && (kind !== "terminal" || agent === undefined)) {
+    return;
+  }
+  const activity = agent?.status === "running" ? "turn" : null;
+  return { provider: null, account: null, status: "idle", activity, snoozed: false, cwd: null, branch: null, worktree: null, ...agent };
+}
+function wire(value) {
+  return value === undefined ? undefined : extensionValueFromJson(JSON.parse(JSON.stringify(extensionValueToJson(value))));
+}
+function manifestIn(folder) {
+  try {
+    return JSON.parse(readFileSync(join2(folder, "manifest.json"), "utf8"));
+  } catch {
+    return {};
+  }
+}
+function errorText(e) {
+  return e instanceof Error ? e.message : String(e);
+}
+function searchPattern(text, { regex, caseSensitive, wholeWord }) {
+  const source = regex === true ? text.trim() : text.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  try {
+    return new RegExp(wholeWord === true ? `\\b(?:${source})\\b` : source, caseSensitive === true ? "" : "i");
+  } catch {
+    throw new Refused("refused", "That is not a valid search pattern");
+  }
+}
+function refill(array, items) {
+  array.splice(0, array.length, ...items);
+}
+
+class ProjectState {
+  project;
+  files;
+  answers = {};
+  views = [];
+  nodes = new Map;
+  chats = new Map;
+  sentTurns = [];
+  edges = [];
+  texts = new Map;
+  drawings = new Map;
+  diagrams = new Map;
+  createdIds = [];
+  notes = [];
+  terminals = [];
+  problems = [];
+  watches = new Set;
+  madeFolders = new Set;
+  fileVersions = new Map;
+  nextId = 1;
+  tellingNodes = false;
+  toldNodes = [];
+  constructor(project, files = null) {
+    this.project = project;
+    this.files = files;
+  }
+}
+
+class TestMachineProjects {
+  projects = new Map;
+  sides = new Set;
+}
+
+class TestProject {
+  id;
+  name;
+  manifest;
+  permissions;
+  proposedAllowed;
+  notLoaded;
+  logs = [];
+  machine;
+  side = this;
+  state;
+  defaults;
+  constructor(options, folder, defaults, machine = new TestMachineProjects) {
+    const manifest = { ...manifestIn(folder), ...options.manifest };
+    const provenance = options.provenance ?? "dev-link";
+    this.id = manifest.id ?? "test.extension";
+    this.name = manifest.name ?? this.id;
+    this.manifest = { ...manifest, id: this.id };
+    this.permissions = permissionsOf(manifest);
+    this.proposedAllowed = allowsProposed(provenance);
+    this.notLoaded = extensionRunRefusal(this.manifest, provenance);
+    this.defaults = defaults;
+    this.machine = machine;
+    this.state = new ProjectState(null, options.files === undefined ? null : { ...options.files });
+    machine.sides.add(this);
+    if (options.project !== null) {
+      const files = options.files === undefined ? options.project?.files : { ...options.files, ...options.project?.files };
+      this.state = this.seedProject({ ...options.project, ...files === undefined ? {} : { files } });
+    }
+  }
+  get project() {
+    return this.state.project;
+  }
+  get files() {
+    return this.state.files;
+  }
+  get views() {
+    return this.state.views;
+  }
+  get nodes() {
+    return this.state.nodes;
+  }
+  get chats() {
+    return this.state.chats;
+  }
+  get sentTurns() {
+    return this.state.sentTurns;
+  }
+  get edges() {
+    return this.state.edges;
+  }
+  get texts() {
+    return this.state.texts;
+  }
+  get drawings() {
+    return this.state.drawings;
+  }
+  get diagrams() {
+    return this.state.diagrams;
+  }
+  get createdIds() {
+    return this.state.createdIds;
+  }
+  get notes() {
+    return this.state.notes;
+  }
+  get terminals() {
+    return this.state.terminals;
+  }
+  get problems() {
+    return this.state.problems;
+  }
+  on(state) {
+    return state === this.state ? this : Object.create(this, { state: { value: state } });
+  }
+  answerTo(call) {
+    const others = [...this.machine.sides].filter((side) => side !== this.side);
+    const answers = [this.state.answers, this.answers, ...others.map((side) => side.answers)];
+    return answers.find((each) => each[call] !== undefined)?.[call];
+  }
+  seedProject(given = {}) {
+    const id = given.id ?? this.machine.projects.keys().next().value ?? this.defaults.id;
+    const known = this.machine.projects.get(id);
+    for (const part of ["name", "folder"]) {
+      if (known !== undefined && given[part] !== undefined && given[part] !== known.project?.[part]) {
+        throw new Error(`The ${part} of ${id} is ${known.project?.[part]} on the test server, so leave it out here`);
+      }
+    }
+    const { name = this.defaults.name, folder = this.defaults.folder } = given;
+    const state = known ?? new ProjectState({ id, name, folder });
+    const views = given.views ?? (known === undefined ? [{ id: this.defaults.view, name: "Canvas" }] : []);
+    this.machine.projects.set(id, state);
+    Object.assign(state.answers, given.answers);
+    if (given.files !== undefined) {
+      state.files = Object.assign(state.files ?? {}, given.files);
+    }
+    for (const view of views) {
+      if (!state.views.some((each) => each.id === view.id)) {
+        state.views.push({ id: view.id, kind: view.kind ?? "canvas", name: view.name ?? "", icon: view.icon ?? null });
+      }
+    }
+    this.on(state).seed(given.nodes ?? [], given.views?.[0]?.id);
+    return state;
+  }
+  seed(nodes, view) {
+    for (const given of nodes) {
+      this.seedNode(view === undefined ? given : { view, ...given });
+    }
+    for (const given of nodes) {
+      for (const to of given.linkedTo ?? []) {
+        this.addEdge(given.id, to);
+      }
+    }
+  }
+  swapProject(given) {
+    if (given === null) {
+      this.state = new ProjectState(null, this.files === null ? null : {});
+      return;
+    }
+    const known = this.machine.projects.get(given.id ?? this.defaults.id);
+    if (known !== undefined) {
+      this.state = known;
+      return;
+    }
+    this.state = this.seedProject({ ...given, id: given.id ?? this.defaults.id, ...this.files === null ? {} : { files: { ...given.files } } });
+    for (const side of this.machine.sides) {
+      side.projectAdded(this.state);
+    }
+  }
+  projectAdded(_state) {}
+  seedNode(node) {
+    this.nodes.set(node.id, {
+      id: node.id,
+      kind: node.extension === undefined ? node.kind ?? "note" : "extension",
+      title: node.title ?? "",
+      text: node.text ?? "",
+      color: node.color ?? null,
+      bounds: node.bounds ?? { ...NOTE, x: 0, y: 0 },
+      viewId: node.view ?? this.views[0]?.id ?? "",
+      groupId: null,
+      hidden: node.hidden === true,
+      ...node.agent === undefined ? {} : { agent: node.agent },
+      ...node.subagents === undefined ? {} : { subagents: node.subagents },
+      ...node.path === undefined ? {} : { path: node.path },
+      ...node.url === undefined ? {} : { url: node.url },
+      ...node.extension === undefined ? {} : { extension: { id: this.id, type: node.extension.type }, data: wire(node.extension.data === undefined ? {} : node.extension.data) },
+      ...node.extension?.dataVersion === undefined ? {} : { dataVersion: node.extension.dataVersion }
+    });
+    if (node.kind === "chat") {
+      this.chats.set(node.id, {
+        id: node.id,
+        title: node.title ?? "",
+        text: node.text ?? "",
+        provider: node.agent?.provider ?? "claude",
+        status: node.agent?.status ?? "idle"
+      });
+    }
+  }
+  changed() {
+    for (const side of this.machine.sides) {
+      side.redraw();
+    }
+  }
+  redraw() {}
+  tell(name, payloadOf) {
+    for (const side of this.machine.sides) {
+      side.hear(this.state, name, payloadOf(side.on(this.state)));
+    }
+  }
+  tellingNodes(change) {
+    if (this.state.tellingNodes) {
+      return change();
+    }
+    const read = () => [...this.nodes.keys()].map((id) => this.info(id));
+    const before = read();
+    this.state.tellingNodes = true;
+    try {
+      return change();
+    } finally {
+      this.state.tellingNodes = false;
+      const { added, changed, removed } = refDifferences(before, read());
+      added.forEach(({ id }) => this.tell("node.added", (side) => ({ node: side.info(id) })));
+      changed.forEach(({ id }) => this.tell("node.changed", (side) => ({ node: side.info(id) })));
+      removed.forEach(({ id }) => this.tell("node.removed", () => ({ node: { id } })));
+      this.state.toldNodes.splice(0).forEach((told) => told());
+    }
+  }
+  afterNodes(run) {
+    if (this.state.tellingNodes) {
+      this.state.toldNodes.push(run);
+    } else {
+      run();
+    }
+  }
+  heardFromServer(_name, _payload) {}
+  viewGone(_state, _id, _at) {}
+  viewAgent(_id) {
+    return;
+  }
+  agents() {
+    const read = (id, title, kind, given) => {
+      const chat = this.chats.get(id);
+      const agent = agentIn(kind, chat === undefined ? given : { provider: chat.provider, status: chat.status, ...given });
+      return agent === undefined ? [] : [{ id, title, kind: kind === "terminal" ? "terminal" : "chat", provider: agent.provider, status: agent.status, activity: agent.activity }];
+    };
+    return this.views.flatMap((view) => view.kind === "canvas" ? [...this.nodes.values()].filter((node) => node.viewId === view.id).flatMap((node) => read(node.id, node.title, node.kind, node.agent)) : read(view.id, view.name, view.kind, this.viewAgent(view.id)));
+  }
+  terminalEnded(id) {
+    const terminal = this.terminals.find((each) => each.id === id);
+    if (terminal !== undefined) {
+      terminal.stopped = true;
+    }
+  }
+  takeOut(ids) {
+    this.tellingNodes(() => {
+      const gone = ids.filter((id) => this.nodes.delete(id));
+      refill(this.edges, this.edges.filter((edge) => !gone.includes(edge.from) && !gone.includes(edge.to)));
+      this.changed();
+    });
+  }
+  removeView(id) {
+    const at = this.views.findIndex((view) => view.id === id);
+    this.views.splice(at, 1);
+    this.drawings.delete(id);
+    this.diagrams.delete(id);
+    for (const [textId, text] of [...this.texts]) {
+      if (text.viewId === id) {
+        this.texts.delete(textId);
+      }
+    }
+    this.takeOut([...this.nodes.values()].filter((node) => node.viewId === id).map((node) => node.id));
+    this.tell("view.removed", () => ({ view: { id } }));
+    for (const side of this.machine.sides) {
+      side.viewGone(this.state, id, at);
+    }
+  }
+  close(id) {
+    if (this.nodes.has(id)) {
+      this.takeOut([id]);
+    } else {
+      this.removeView(id);
+    }
+  }
+  definedNode(type) {
+    return { title: type, size: NEW_NODE, data: null };
+  }
+  agentPlace({ near, view }) {
+    return near?.[0] === undefined && view === undefined ? null : this.placeOf({ near, view });
+  }
+  async spawnOf(_profile, _cwd) {
+    return;
+  }
+  madeView(_id) {}
+  made(_id) {}
+  countSend(_chatId) {}
+  permitCall(what) {
+    const permission = extensionCallPermission(what);
+    if (permission !== null) {
+      this.permit(permission);
+    }
+  }
+  refusedAs() {
+    return this.name;
+  }
+  permit(permission) {
+    if (!this.permissions.has(permission)) {
+      throw new Refused("permission-denied", missingPermissionMessage(this.refusedAs(), permission));
+    }
+  }
+  projectId() {
+    if (this.project === null) {
+      throw new Refused("no-project", "This needs an open project");
+    }
+    return this.project.id;
+  }
+  inProject(path) {
+    const folder = this.project?.folder;
+    if (folder === null || folder === undefined) {
+      throw new Refused("no-project", "This needs a project with a folder");
+    }
+    const full = extensionProjectPath(folder, path);
+    if (full === null) {
+      throw new Refused("outside-project", `${path} is outside the project folder`);
+    }
+    return full;
+  }
+  readableInProject(path) {
+    const full = this.inProject(path);
+    if (isClosedToExtensions(this.keyOf(path))) {
+      throw new Refused("refused", `${path} is the state of a repository or of Ruimte, which no extension reads or writes`);
+    }
+    return full;
+  }
+  keyOf(path) {
+    return this.inProject(path).slice(this.project?.folder?.length ?? 0).replace(/^[\\/]+/, "").replaceAll("\\", "/");
+  }
+  versionOf(key) {
+    return String(this.state.fileVersions.get(key) ?? 1);
+  }
+  fileAt(path) {
+    const key = this.keyOf(path);
+    const contents = this.files !== null && Object.hasOwn(this.files, key) ? this.files[key] : undefined;
+    if (contents === undefined) {
+      throw new Refused("not-found", `No file ${path} in the project`);
+    }
+    return { contents, version: this.versionOf(key) };
+  }
+  isThere(path) {
+    const key = this.keyOf(path);
+    return [...Object.keys(this.files ?? {}), ...this.state.madeFolders].some((each) => each === key || each.startsWith(`${key}/`));
+  }
+  movable(path) {
+    const inside = `${this.keyOf(path)}/`;
+    const held = [...Object.keys(this.files ?? {}), ...this.state.madeFolders].find((each) => each.startsWith(inside) && isClosedToExtensions(each));
+    if (held !== undefined) {
+      const { code, message } = heldStateRefusal(path, held.slice(inside.length));
+      throw new Refused(code, message);
+    }
+  }
+  makeFolder(path) {
+    this.state.madeFolders.add(this.keyOf(path));
+    this.changeFile(path);
+  }
+  moveAway(path, to) {
+    const key = this.keyOf(path);
+    const target = to === null ? null : this.keyOf(to);
+    const movedTo = (each) => each !== key && !each.startsWith(`${key}/`) ? null : `${target ?? ""}${each.slice(key.length)}`;
+    for (const folder of [...this.state.madeFolders]) {
+      const moved = movedTo(folder);
+      if (moved !== null) {
+        this.state.madeFolders.delete(folder);
+        if (target !== null) {
+          this.state.madeFolders.add(moved);
+        }
+      }
+    }
+    for (const [file, contents] of Object.entries(this.files ?? {})) {
+      const moved = movedTo(file);
+      if (moved !== null) {
+        this.writeFile(file, null);
+        if (target !== null) {
+          this.writeFile(moved, contents);
+        }
+      }
+    }
+  }
+  confirms(_title, _body) {
+    return true;
+  }
+  searchFiles(text, { folder = ".", globs, extensions, limit = EXTENSION_SEARCH_MAX_LIMIT, ...how }) {
+    const pattern = searchPattern(text, how);
+    const matches = Object.keys(this.files ?? {}).filter(findsFile({ folder: this.keyOf(folder), globs, extensions })).sort().flatMap((path) => {
+      const contents = this.files?.[path];
+      return typeof contents !== "string" ? [] : contents.split(`
+`).flatMap((line, index) => {
+        const match = pattern.exec(line);
+        return match === null ? [] : [{ path, line: index + 1, column: match.index + 1, length: match[0].length, text: line }];
+      });
+    });
+    return { matches: matches.slice(0, limit), truncated: matches.length > limit };
+  }
+  listFolder(path) {
+    const key = this.keyOf(path);
+    const under = key === "" ? "" : `${key}/`;
+    const names = new Map;
+    for (const folder of this.state.madeFolders) {
+      if (folder.startsWith(under) && folder !== key) {
+        names.set(folder.slice(under.length).split("/")[0], "directory");
+      }
+    }
+    for (const file of Object.keys(this.files ?? {})) {
+      if (file.startsWith(under)) {
+        const [name, ...deeper] = file.slice(under.length).split("/");
+        names.set(name, deeper.length === 0 ? "file" : "directory");
+      }
+    }
+    const entries = [...names].sort(([left, leftKind], [right, rightKind]) => leftKind === rightKind ? left.localeCompare(right) : leftKind === "directory" ? -1 : 1).map(([name, kind]) => ({ path: `${under}${name}`, name, kind }));
+    return { entries: entries.slice(0, FS_LIST_MAX_ENTRIES), truncated: entries.length > FS_LIST_MAX_ENTRIES };
+  }
+  findFiles({ folder = ".", globs, extensions, limit = EXTENSION_FIND_DEFAULT_LIMIT }) {
+    const matched = Object.keys(this.files ?? {}).filter(findsFile({ folder: this.keyOf(folder), globs, extensions })).sort();
+    return { paths: matched.slice(0, limit), truncated: matched.length > limit };
+  }
+  watchFiles(path, changed) {
+    this.readableInProject(path);
+    const watch = { key: this.keyOf(path), changed };
+    this.state.watches.add(watch);
+    return () => {
+      this.state.watches.delete(watch);
+    };
+  }
+  changeFile(path) {
+    const key = this.keyOf(path);
+    for (const watch of [...this.state.watches]) {
+      if (watch.key === "" || watch.key === key || key.startsWith(`${watch.key}/`)) {
+        watch.changed([key]);
+      }
+    }
+  }
+  writeFile(path, contents) {
+    const key = this.keyOf(path);
+    if (this.files === null) {
+      throw new Error("This test gave the project no files");
+    }
+    if (contents === null) {
+      delete this.files[key];
+    } else {
+      this.files[key] = contents;
+    }
+    this.state.fileVersions.set(key, Number(this.versionOf(key)) + 1);
+    this.changeFile(path);
+    return this.versionOf(key);
+  }
+  nodeOnCanvas(node) {
+    const found = this.nodes.get(node.id);
+    if (found === undefined) {
+      throw new Refused("not-found", `No node ${node.id} on a canvas of this project`);
+    }
+    return found;
+  }
+  canvasOf(ids) {
+    const [first] = ids;
+    if (first === undefined) {
+      throw new Refused("refused", "Name at least one node");
+    }
+    const viewIds = ids.map((id) => this.texts.get(id)?.viewId ?? this.nodeOnCanvas({ id }).viewId);
+    const elsewhere = viewIds.findIndex((viewId) => viewId !== viewIds[0]);
+    if (elsewhere !== -1) {
+      throw new Refused("refused", `${ids[elsewhere]} is on another canvas than ${first}`);
+    }
+    return viewIds[0];
+  }
+  canvasInFront() {
+    const viewId = this.canvasInFrontOrNull();
+    if (viewId === null) {
+      throw new Refused("no-canvas", "This needs a canvas in front");
+    }
+    return viewId;
+  }
+  placeOf({ near, view } = {}) {
+    if (near?.[0] !== undefined) {
+      const { bounds, viewId } = this.nodeOnCanvas(near[0]);
+      if (view !== undefined && view.id !== viewId) {
+        throw new Refused("not-found", `No node ${near[0].id} on a canvas of this project`);
+      }
+      return { viewId, at: { x: bounds.x + bounds.width + BESIDE_GAP, y: bounds.y + bounds.height / 2 } };
+    }
+    if (view !== undefined && !this.views.some((each) => each.id === view.id && each.kind === "canvas")) {
+      throw new Refused("no-canvas", `${view.id} is no canvas of this project`);
+    }
+    return { viewId: view?.id ?? this.canvasInFront(), at: { x: 0, y: 0 } };
+  }
+  addNode(kind, { viewId, at }, details, size = sizeOfKind(kind)) {
+    const bounds = { x: snapped(at.x - size.width / 2), y: snapped(at.y - size.height / 2), ...size };
+    return this.placeNode(kind, viewId, bounds, { title: DEFAULT_TITLES[kind] ?? "", ...details });
+  }
+  freeId(kind) {
+    let id = `${kind}-${this.state.nextId}`;
+    while (this.nodes.has(id) || this.texts.has(id) || this.views.some((view) => view.id === id) || this.terminals.some((terminal) => terminal.id === id)) {
+      this.state.nextId += 1;
+      id = `${kind}-${this.state.nextId}`;
+    }
+    this.state.nextId += 1;
+    return id;
+  }
+  assertRoom(viewId, adding = 1) {
+    if ([...this.nodes.values()].filter((node) => node.viewId === viewId).length + adding > MAX_CANVAS_NODES) {
+      throw new Refused("limit", `A canvas holds at most ${MAX_CANVAS_NODES} nodes`);
+    }
+  }
+  placeNode(kind, viewId, bounds, details) {
+    this.assertRoom(viewId);
+    const id = this.freeId(kind);
+    this.tellingNodes(() => {
+      this.nodes.set(id, { id, kind, title: "", text: "", color: null, bounds, viewId, groupId: null, hidden: false, ...details });
+      this.createdIds.push(id);
+      this.changed();
+    });
+    this.afterNodes(() => this.made(id));
+    return { id };
+  }
+  addGroup(ids, viewId) {
+    const members = ids.flatMap((id) => {
+      const node = this.nodes.get(id);
+      return node === undefined || node.viewId !== viewId || node.kind === "group" ? [] : [node];
+    });
+    const frame = groupFrame(members.map(({ bounds }) => ({ x: bounds.x, y: bounds.y, w: bounds.width, h: bounds.height })));
+    if (frame === null) {
+      return null;
+    }
+    return this.tellingNodes(() => {
+      const group = this.placeNode("group", viewId, { x: frame.x, y: frame.y, width: frame.w, height: frame.h }, { title: DEFAULT_TITLES.group });
+      for (const member of members) {
+        this.changeNode(member.id, { groupId: group.id });
+      }
+      return group;
+    });
+  }
+  addChatView(title, provider, hidden = false) {
+    const view = hidden ? { id: `chat-${this.chats.size + 1}` } : this.addView("chat", title);
+    this.chats.set(view.id, { id: view.id, title, text: "", provider, status: "running" });
+    return view;
+  }
+  addText({ viewId, at }, text, color = null) {
+    const id = this.freeId("text");
+    this.texts.set(id, { id, viewId, text, color, x: snapped(at.x), y: snapped(at.y) });
+    this.changed();
+    return { id };
+  }
+  viewNamed(view, kind) {
+    const found = this.views.find((each) => each.id === view.id && (kind === undefined || each.kind === kind));
+    if (found === undefined) {
+      throw new Refused("not-found", `No ${kind ?? "view"} ${view.id} in this project`);
+    }
+    return found;
+  }
+  addView(kind, name, after) {
+    if (this.views.length >= MAX_PROJECT_VIEWS) {
+      throw new Refused("limit", `A project holds at most ${MAX_PROJECT_VIEWS} views`);
+    }
+    let count = this.views.length + 1;
+    while ([...this.views, ...this.terminals].some((each) => each.id === `view-${count}`)) {
+      count += 1;
+    }
+    const id = `view-${count}`;
+    const above = this.views.findIndex((view) => view.id === after);
+    this.views.splice(above === -1 ? this.views.length : above + 1, 0, { id, kind, name, icon: null });
+    this.changed();
+    this.tell("view.added", () => ({ view: { id, kind, name, icon: null } }));
+    return { id };
+  }
+  changeText({ id }, { text, color, x, y }) {
+    const found = this.texts.get(id);
+    if (found === undefined) {
+      throw new Refused("not-found", `No text ${id} on a canvas of this project`);
+    }
+    this.texts.set(id, {
+      ...found,
+      text: text ?? found.text,
+      color: color === undefined ? found.color : color,
+      x: x === undefined ? found.x : snapped(x),
+      y: y === undefined ? found.y : snapped(y)
+    });
+    this.changed();
+  }
+  changeNode(id, change) {
+    const node = this.nodes.get(id);
+    if (node !== undefined) {
+      this.tellingNodes(() => {
+        Object.assign(node, change);
+        this.changed();
+      });
+    }
+  }
+  addEdge(from, to) {
+    const start = this.nodes.get(from);
+    const end = this.nodes.get(to);
+    if (start === undefined || end === undefined || start.viewId !== end.viewId) {
+      return;
+    }
+    const draw = (tail, head) => {
+      if (tail !== head && !this.edges.some((edge) => edge.from === tail && edge.to === head)) {
+        this.edges.push({ from: tail, to: head });
+      }
+    };
+    draw(from, to);
+    if (AGENT_KINDS.has(start.kind) && AGENT_KINDS.has(end.kind)) {
+      draw(to, from);
+    }
+  }
+  unknownNode(id, viewId) {
+    return {
+      id,
+      kind: "unknown",
+      title: "",
+      color: null,
+      bounds: { x: 0, y: 0, width: 0, height: 0 },
+      group: null,
+      hidden: false,
+      view: { id: viewId },
+      machine: null,
+      linkedTo: []
+    };
+  }
+  info(id) {
+    const node = this.nodes.get(id);
+    if (node === undefined) {
+      return this.unknownNode(id, this.canvasInFrontOrNull() ?? "");
+    }
+    const agent = this.tellsAgent && this.permissions.has("agents.status") ? this.nodeAgent(id) : undefined;
+    return {
+      id,
+      kind: node.kind,
+      title: node.title,
+      color: node.color,
+      bounds: { ...node.bounds },
+      group: node.groupId === null ? null : { id: node.groupId },
+      hidden: node.hidden,
+      view: { id: node.viewId },
+      machine: null,
+      linkedTo: [...new Set(this.edges.flatMap((edge) => edge.from === id ? [edge.to] : edge.to === id ? [edge.from] : []))].map((linked) => ({
+        id: linked
+      })),
+      ...agent === undefined ? {} : { agent },
+      ...node.path === undefined ? {} : { path: node.path },
+      ...node.url === undefined ? {} : { url: node.url },
+      ...node.extension === undefined ? {} : { extension: { ...node.extension } }
+    };
+  }
+  canvasShown() {
+    return {
+      nodes: () => [...this.nodes.keys()].map((id) => this.info(id)),
+      notes: () => this.notes.flatMap((id) => {
+        const note = this.nodes.get(id);
+        return note === undefined ? [] : [{ id, title: note.title, text: note.text, color: note.color }];
+      }),
+      links: () => this.edges.map((edge) => ({ ...edge }))
+    };
+  }
+  nodeAgent(id) {
+    const node = this.nodes.get(id);
+    return node === undefined ? undefined : agentIn(node.kind, node.agent);
+  }
+}
+
+// apps/server/src/extensions/test-project-calls.ts
+var EMPTY_DRAWING2 = { rev: 0, elements: [], changedAt: new Map };
+var EMPTY_DIAGRAM2 = { rev: 0, title: "", direction: "right", nodes: [], groups: [], edges: [] };
+var KEPT_TO_ONE = new Set(["terminal", "chat", "design", "extension", "unknown"]);
+var DUPLICATE_OFFSET = 32;
+var RUN_STOPPED = "The run was stopped";
+function assertTextFits(text) {
+  if (new TextEncoder().encode(text).byteLength > EXTENSION_TEXT_MAX_BYTES) {
+    throw new Refused("limit", `One write carries at most ${EXTENSION_TEXT_MAX_BYTES} bytes of text`);
+  }
+}
+function assertNodeData(data) {
+  const problem = data === undefined ? null : nodeDataProblem(data);
+  if (problem !== null) {
+    throw new Refused("limit", problem);
+  }
+}
+function assertFits(problem) {
+  if (problem !== null) {
+    throw new Refused("limit", problem);
+  }
+}
+function assertCanvasText(text) {
+  assertFits(canvasTextProblem(text));
+}
+function withMembers2(project, ids) {
+  const going = new Set(ids);
+  for (const id of going) {
+    for (const node of project.nodes.values()) {
+      if (node.groupId === id) {
+        going.add(node.id);
+      }
+    }
+  }
+  return going;
+}
+function moveWithMembers(project, id, corner) {
+  const { bounds } = project.nodes.get(id);
+  const shift = { x: corner.x - bounds.x, y: corner.y - bounds.y };
+  if (shift.x === 0 && shift.y === 0) {
+    return;
+  }
+  for (const moved of withMembers2(project, [id])) {
+    const from = project.nodes.get(moved).bounds;
+    project.changeNode(moved, { bounds: { ...from, x: from.x + shift.x, y: from.y + shift.y } });
+  }
+}
+function moveToView(project, items, view, options) {
+  const source = project.canvasOf(items.map((item) => item.id));
+  if (!project.views.some((each) => each.id === view.id && each.kind === "canvas")) {
+    throw new Refused("no-canvas", `${view.id} is no canvas of this project`);
+  }
+  if (source === view.id) {
+    throw new Refused("refused", `These already stand on ${view.id}`);
+  }
+  const going = withMembers2(project, items.map((item) => item.id));
+  const nodes = [...going].filter((id) => project.nodes.has(id));
+  const kept = project.edges.filter((edge) => going.has(edge.from) === going.has(edge.to));
+  project.assertRoom(view.id, nodes.length);
+  if (kept.length < project.edges.length && options?.dropLines !== true) {
+    throw new Refused("refused", `This move cuts ${project.edges.length - kept.length} lines to what stays; pass dropLines to move without them`);
+  }
+  project.edges.splice(0, project.edges.length, ...kept);
+  for (const id of nodes) {
+    const { groupId } = project.nodes.get(id);
+    project.changeNode(id, { viewId: view.id, groupId: groupId !== null && going.has(groupId) ? groupId : null });
+  }
+  for (const id of going) {
+    const text = project.texts.get(id);
+    if (text !== undefined) {
+      text.viewId = view.id;
+    }
+  }
+  project.changed();
+}
+function duplicateView(project, view) {
+  const { kind, name } = project.viewNamed(view);
+  if (kind !== "canvas" && kind !== "drawing" && kind !== "diagram") {
+    throw new Refused("refused", `${view.id} is a ${kind} view; only a canvas, a drawing or a diagram can be duplicated`);
+  }
+  const copy = project.addView(kind, `${name} copy`, view.id);
+  const drawing = project.drawings.get(view.id);
+  const diagram = project.diagrams.get(view.id);
+  if (drawing !== undefined) {
+    project.drawings.set(copy.id, { rev: 0, elements: structuredClone(drawing.elements), changedAt: new Map });
+  }
+  if (diagram !== undefined) {
+    project.diagrams.set(copy.id, { ...structuredClone(diagram), rev: 0 });
+  }
+  const copies = new Map;
+  for (const { id, ...node } of [...project.nodes.values()].filter((each) => each.viewId === view.id && each.kind !== "design")) {
+    copies.set(id, project.placeNode(node.kind, copy.id, { ...node.bounds }, structuredClone({ ...node, viewId: copy.id, groupId: null })).id);
+  }
+  for (const [from, to] of copies) {
+    const groupId = copies.get(project.nodes.get(from).groupId ?? "");
+    if (groupId !== undefined) {
+      project.changeNode(to, { groupId });
+    }
+  }
+  for (const { from, to } of [...project.edges]) {
+    if (copies.has(from) && copies.has(to)) {
+      project.addEdge(copies.get(from), copies.get(to));
+    }
+  }
+  for (const text of [...project.texts.values()].filter((each) => each.viewId === view.id)) {
+    project.addText({ viewId: copy.id, at: text }, text.text, text.color);
+  }
+  return copy;
+}
+function editDrawing(project, view, { rev, ...edit }) {
+  project.viewNamed(view, "drawing");
+  const { rev: current, elements, changedAt } = project.drawings.get(view.id) ?? EMPTY_DRAWING2;
+  const named = [...(edit.update ?? []).map((patch) => patch.id), ...edit.remove ?? []];
+  assertFits(drawingLimitProblem(elements.length, edit));
+  if (rev > current || named.some((id) => (changedAt.get(id) ?? 0) > rev)) {
+    throw new Refused("conflict", `What this edit names changed after rev ${rev}; the drawing is at ${current} now`);
+  }
+  let made = 0;
+  const applied = applyDrawingEdit(elements, edit, { id: () => `el-${current + 1}-${++made}`, seed: () => 1 });
+  if (!applied.ok) {
+    throw new Refused("refused", applied.problems[0].message);
+  }
+  const next = current + 1;
+  project.drawings.set(view.id, {
+    rev: next,
+    elements: applied.elements,
+    changedAt: new Map([...changedAt, ...[...named, ...applied.added].map((id) => [id, next])])
+  });
+  return { rev: next, added: applied.added };
+}
+function withFiles(project, call) {
+  if (project.files === null) {
+    throw unanswered(call);
+  }
+}
+function unanswered(call) {
+  return new Refused("unavailable", `Nothing answers ${call} in this test. Give it under answers`);
+}
+function writeOver(project, path, contents, version, over) {
+  const key = project.keyOf(path);
+  const there = project.files !== null && Object.hasOwn(project.files, key);
+  if (version !== undefined && (!there || project.versionOf(key) !== version)) {
+    throw new Refused("conflict", "That file changed since it was read");
+  }
+  if (there && !over && version === undefined) {
+    throw new Refused("exists", `${path} is already there`);
+  }
+  return project.writeFile(path, contents);
+}
+function assertThere(project, path) {
+  if (project.files !== null && !project.isThere(path)) {
+    throw new Refused("not-found", `${path} is not there`);
+  }
+}
+function assertFree(project, path) {
+  if (project.isThere(path)) {
+    throw new Refused("exists", `${path} is already there`);
+  }
+}
+function heldRepository(project, options) {
+  project.inProject(options?.repository ?? ".");
+}
+function heldContents(project, paths, options) {
+  heldRepository(project, options);
+  assertAllowed(gitPathsRefusal(project.inProject("."), paths));
+}
+function heldNarrowed(project, options) {
+  heldRepository(project, options);
+  assertAllowed(gitPathsRefusal(project.inProject("."), options?.path === undefined ? [] : [options.path], gitPathRefusal));
+}
+function writtenVersion(answer) {
+  return typeof answer === "string" ? answer : "2";
+}
+function threadText(project, id, kind) {
+  const chat = kind === "chat" ? project.chats.get(id) : undefined;
+  if (chat !== undefined) {
+    return chat.text;
+  }
+  const node = project.nodes.get(id);
+  if (node?.kind === kind) {
+    return node.text;
+  }
+  if (!project.views.some((view) => view.id === id && view.kind === kind)) {
+    throw new Refused("not-found", `No ${kind} ${id} in this project`);
+  }
+  return "";
+}
+function assertAllowed(refused) {
+  if (refused !== null) {
+    throw new Refused(refused.code, refused.message);
+  }
+}
+function terminalOf(project, id) {
+  const terminal = project.terminals.find((candidate) => candidate.id === id);
+  return { terminal, record: terminal === undefined ? null : { openedBy: terminal.openedBy === "extension" ? project.id : undefined } };
+}
+function stopTerminal(project, terminal) {
+  if (terminal === undefined || terminal.stopped === true) {
+    return false;
+  }
+  terminal.stopped = true;
+  project.tell("terminal.exited", () => ({ terminal: { id: terminal.id }, exitCode: null }));
+  return true;
+}
+function chatWorks(project, id) {
+  return (project.chats.get(id)?.status ?? project.nodes.get(id)?.agent?.status) === "running";
+}
+function assertIdle(project, { id }) {
+  assertAllowed(chatWorkingRefusal(id, chatWorks(project, id)));
+}
+function holdSummary(project, chat) {
+  assertIdle(project, chat);
+  project.countSend(chat.id);
+}
+function ownNode(node) {
+  return node.extension === undefined ? [] : [
+    {
+      id: node.id,
+      type: node.extension.type,
+      title: node.title,
+      data: wire(node.data ?? null),
+      dataVersion: node.dataVersion ?? 1,
+      version: nodeDataVersion(node.data),
+      view: { id: node.viewId }
+    }
+  ];
+}
+function assertCanvas(project, view) {
+  if (view !== undefined && !project.views.some((each) => each.id === view.id && each.kind === "canvas")) {
+    throw new Refused("no-canvas", `${view.id} is no canvas of this project`);
+  }
+}
+var CALLS = {
+  "files.readText": {
+    held: (project, path) => void project.readableInProject(path),
+    answer(project, path) {
+      withFiles(project, "files.readText");
+      const { contents, version } = project.fileAt(path);
+      if (typeof contents !== "string") {
+        throw new Refused("refused", `${path} is not a text file`);
+      }
+      return { text: contents, version };
+    },
+    shaped(_project, answer, _path, options) {
+      const read = typeof answer === "string" ? { text: answer, version: "1" } : answer;
+      return options?.version === true ? read : read.text;
+    }
+  },
+  "files.readBytes": {
+    held: (project, path) => void project.readableInProject(path),
+    answer(project, path) {
+      withFiles(project, "files.readBytes");
+      const { contents, version } = project.fileAt(path);
+      return { bytes: typeof contents === "string" ? new TextEncoder().encode(contents) : contents, version };
+    },
+    shaped(_project, answer, path, options) {
+      const { bytes, version } = isUint8Array(answer) ? { bytes: answer, version: "1" } : answer;
+      if (!isUint8Array(bytes)) {
+        throw new Refused("failed", "files.readBytes under answers has to give a Uint8Array, or one with its version");
+      }
+      if (bytes.byteLength > EXTENSION_FILE_MAX_BYTES) {
+        throw new Refused("limit", fileTooLargeMessage(path));
+      }
+      return options?.version === true ? { bytes, version } : bytes;
+    }
+  },
+  "files.write": {
+    held(project, path, text) {
+      assertTextFits(text);
+      project.readableInProject(path);
+    },
+    answer(project, path, text, options) {
+      withFiles(project, "files.write");
+      return writeOver(project, path, text, options?.version, true);
+    },
+    shaped: (_project, answer) => writtenVersion(answer)
+  },
+  "files.writeBytes": {
+    held(project, path, bytes) {
+      if (bytes.byteLength > EXTENSION_FILE_MAX_BYTES) {
+        throw new Refused("limit", fileTooLargeMessage(path));
+      }
+      project.readableInProject(path);
+    },
+    answer(project, path, bytes, options) {
+      withFiles(project, "files.writeBytes");
+      return writeOver(project, path, bytes, options?.version, options?.replace === true);
+    },
+    shaped: (_project, answer) => writtenVersion(answer)
+  },
+  "files.list": {
+    held: (project, folder) => void project.readableInProject(folder),
+    answer(project, folder) {
+      withFiles(project, "files.list");
+      return project.listFolder(folder);
+    }
+  },
+  "files.find": {
+    held: (project, options) => void project.readableInProject(options?.folder ?? "."),
+    answer(project, options) {
+      withFiles(project, "files.find");
+      return project.findFiles(options ?? {});
+    }
+  },
+  "files.search": {
+    held: (project, _text, options) => void project.readableInProject(options?.folder ?? "."),
+    answer(project, text, options) {
+      withFiles(project, "files.search");
+      return project.searchFiles(text, options ?? {});
+    }
+  },
+  "files.createFolder": {
+    held: (project, path) => void project.readableInProject(path),
+    answer(project, path) {
+      withFiles(project, "files.createFolder");
+      assertFree(project, path);
+      project.makeFolder(path);
+    }
+  },
+  "files.rename": {
+    held(project, path, to) {
+      project.readableInProject(path);
+      assertThere(project, path);
+      project.readableInProject(to);
+    },
+    answer(project, path, to) {
+      withFiles(project, "files.rename");
+      project.movable(path);
+      if (project.keyOf(to).startsWith(`${project.keyOf(path)}/`)) {
+        throw new Refused("refused", `${path} cannot be moved into itself`);
+      }
+      assertFree(project, to);
+      project.moveAway(path, to);
+    }
+  },
+  "files.remove": {
+    held(project, path) {
+      project.readableInProject(path);
+      assertThere(project, path);
+    },
+    asks: (project, path) => ({
+      title: `Move ${path.split("/").at(-1)} to trash?`,
+      body: `${project.name} asks to remove ${path}. It goes to the trash on this project's machine, where you can restore it.`
+    }),
+    answer(project, path) {
+      withFiles(project, "files.remove");
+      project.movable(path);
+      project.moveAway(path, null);
+      return true;
+    }
+  },
+  "git.status": { held: (project, options) => heldRepository(project, options) },
+  "git.diff": { held: (project, path, options) => heldContents(project, [path], options) },
+  "git.log": { held: heldNarrowed },
+  "git.refs": { held: (project, options) => heldRepository(project, options) },
+  "git.tags": { held: (project, options) => heldRepository(project, options) },
+  "git.repositories": { held: (project) => heldRepository(project, undefined) },
+  "git.blob": { held: (project, path, options) => heldContents(project, [path], options) },
+  "git.compare": { held: (project, _from, _to, options) => heldNarrowed(project, options) },
+  "git.stage": { held: heldContents },
+  "git.unstage": { held: heldContents },
+  "git.commit": { held: (project, _message, options) => heldContents(project, options?.paths ?? [], options) },
+  "git.createBranch": { held: (project, _name, options) => heldRepository(project, options) },
+  "git.fetch": { held: (project, options) => heldRepository(project, options) },
+  "worktrees.diff": { held: heldRepository },
+  "worktrees.create": { held: (project, _branch, options) => heldRepository(project, options) },
+  "canvas.nodes": {
+    held: (project, options) => assertCanvas(project, options?.view),
+    answer: (project, options) => [...project.nodes.values()].filter((node) => options?.view === undefined || node.viewId === options.view.id).map((node) => project.info(node.id))
+  },
+  "canvas.texts": {
+    held: (project, options) => assertCanvas(project, options?.view),
+    answer: (project, options) => [...project.texts.values()].filter((text) => options?.view === undefined || text.viewId === options.view.id).map(({ viewId, ...text }) => ({
+      ...text,
+      view: { id: viewId }
+    }))
+  },
+  "canvas.ownNodes": {
+    answer: (project, options) => [...project.nodes.values()].flatMap(ownNode).filter((node) => options?.type === undefined || node.type === options.type)
+  },
+  "canvas.createNote": {
+    held: (_project, text) => assertCanvasText(text),
+    answer(project, text, options) {
+      const created = project.addNode("note", project.placeOf(options), {
+        ...options?.title === undefined ? {} : { title: options.title },
+        text,
+        color: options?.color ?? null
+      });
+      project.notes.push(created.id);
+      return created;
+    }
+  },
+  "canvas.createFile": {
+    held: (project, path) => void project.readableInProject(path),
+    answer(project, path, options) {
+      if (project.files !== null) {
+        project.fileAt(path);
+      }
+      return project.addNode("file", project.placeOf(options), { path });
+    }
+  },
+  "canvas.createBrowser": { answer: (project, url, options) => project.addNode("browser", project.placeOf(options), { url }) },
+  "canvas.createNode": {
+    held: (_project, _type, options) => assertNodeData(options?.data),
+    answer(project, type, options) {
+      const defined = project.definedNode(type);
+      const dataVersion = options?.dataVersion ?? defined.dataVersion;
+      return project.addNode("extension", project.placeOf(options), {
+        title: options?.title ?? defined.title,
+        extension: { id: project.id, type },
+        data: wire(options?.data ?? defined.data),
+        ...dataVersion === undefined ? {} : { dataVersion }
+      }, defined.size);
+    }
+  },
+  "canvas.update": {
+    held: (_project, _node, patch) => assertNodeData(patch.data),
+    answer(project, node, patch) {
+      const { bounds, title, extension, data } = project.nodeOnCanvas(node);
+      if ((patch.data !== undefined || patch.version !== undefined) && extension?.id !== project.id) {
+        throw new Refused("refused", `${node.id} is no node of ${project.id}, so its data is not its to write`);
+      }
+      const conflict = nodeDataConflict(node.id, data, patch.version);
+      if (conflict !== null) {
+        throw new Refused("conflict", conflict);
+      }
+      if (patch.color !== undefined && extension !== undefined) {
+        throw new Refused("refused", `${node.id} draws its own look, so it takes no color`);
+      }
+      project.tellingNodes(() => {
+        moveWithMembers(project, node.id, { x: patch.x ?? bounds.x, y: patch.y ?? bounds.y });
+        project.changeNode(node.id, {
+          title: patch.title ?? title,
+          ...patch.color === undefined ? {} : { color: patch.color },
+          bounds: { ...project.nodes.get(node.id).bounds, width: patch.width ?? bounds.width, height: patch.height ?? bounds.height },
+          ...patch.data === undefined ? {} : { data: wire(patch.data) },
+          ...patch.dataVersion === undefined ? {} : { dataVersion: patch.dataVersion }
+        });
+      });
+    }
+  },
+  "canvas.writeNote": {
+    held: (_project, _node, text) => assertCanvasText(text),
+    answer(project, node, text) {
+      if (project.nodeOnCanvas(node).kind !== "note") {
+        throw new Refused("refused", `${node.id} is no note`);
+      }
+      project.changeNode(node.id, { text });
+    }
+  },
+  "canvas.arrange": {
+    answer(project, nodes, layout) {
+      const ids = [...new Set(nodes.map((node) => node.id))];
+      const placed = ids.map((id) => project.nodeOnCanvas({ id }));
+      project.canvasOf(ids);
+      const holder = placed.find((node) => placed.some((other) => other !== node && withMembers2(project, [node.id]).has(other.id)));
+      if (holder !== undefined) {
+        throw new Refused("refused", `${holder.id} is a group and takes along what it holds; name the group or its nodes`);
+      }
+      const rects = arrangeRects(placed.map(({ bounds: { x, y, width, height } }) => ({ x, y, w: width, h: height })), layout);
+      for (const [index, { id }] of placed.entries()) {
+        moveWithMembers(project, id, rects[index]);
+      }
+    }
+  },
+  "canvas.group": {
+    answer(project, nodes) {
+      const ids = nodes.map((node) => node.id);
+      for (const node of nodes) {
+        project.nodeOnCanvas(node);
+      }
+      const group = project.addGroup(ids, project.canvasOf(ids));
+      if (group === null) {
+        throw new Refused("refused", "These nodes make no group");
+      }
+      return group;
+    }
+  },
+  "canvas.link": {
+    answer(project, from, to) {
+      project.nodeOnCanvas(from);
+      project.nodeOnCanvas(to);
+      project.tellingNodes(() => {
+        project.addEdge(from.id, to.id);
+        project.changed();
+      });
+    }
+  },
+  "canvas.unlink": {
+    answer(project, from, to) {
+      project.nodeOnCanvas(from);
+      const between = (one, other) => project.edges.findIndex((edge) => edge.from === one && edge.to === other);
+      const at = between(from.id, to.id) >= 0 ? between(from.id, to.id) : between(to.id, from.id);
+      if (at >= 0) {
+        project.tellingNodes(() => {
+          project.edges.splice(at, 1);
+          project.changed();
+        });
+      }
+    }
+  },
+  "canvas.createText": {
+    held: (_project, text) => assertCanvasText(text),
+    answer: (project, text, options) => project.addText(project.placeOf(options), text)
+  },
+  "canvas.updateText": {
+    held: (_project, _text, patch) => assertCanvasText(patch.text ?? ""),
+    answer: (project, text, patch) => project.changeText(text, patch)
+  },
+  "canvas.duplicate": {
+    answer(project, node) {
+      const { kind, viewId, title, text, color, bounds, path, url } = project.nodeOnCanvas(node);
+      if (KEPT_TO_ONE.has(kind)) {
+        throw new Refused("refused", `${node.id} is a ${kind} node, and what is in it goes with that node alone`);
+      }
+      return project.placeNode(kind, viewId, { ...bounds, x: bounds.x + DUPLICATE_OFFSET, y: bounds.y + DUPLICATE_OFFSET }, { title, text, color, ...path === undefined ? {} : { path }, ...url === undefined ? {} : { url } });
+    }
+  },
+  "canvas.moveToView": { answer: (project, items, view, options) => project.tellingNodes(() => moveToView(project, items, view, options)) },
+  "views.list": { answer: (project) => project.views.map((view) => ({ ...view })) },
+  "views.create": {
+    answer(project, view) {
+      if (view.kind === "file") {
+        project.readableInProject(view.path);
+        if (project.files !== null) {
+          project.fileAt(view.path);
+        }
+      }
+      const made = project.addView(view.kind, view.kind === "separator" ? "" : newViewName(view));
+      if (view.kind === "canvas" || view.kind === "drawing" || view.kind === "diagram") {
+        project.madeView(made.id);
+      }
+      return made;
+    }
+  },
+  "views.rename": {
+    answer(project, view, name) {
+      const found = project.viewNamed(view);
+      found.name = name;
+      project.changed();
+      project.tell("view.changed", () => ({ view: { ...found } }));
+    }
+  },
+  "views.duplicate": { answer: (project, view) => project.tellingNodes(() => duplicateView(project, view)) },
+  "views.setIcon": {
+    answer(project, view, icon) {
+      const found = project.viewNamed(view);
+      if (found.kind === "separator" || found.kind === "subheader") {
+        throw new Refused("refused", `${view.id} divides the sidebar and has no room for an icon`);
+      }
+      if (icon !== null && !isProjectIconName(icon)) {
+        throw new Refused("refused", `${icon} is no icon a person picks from`);
+      }
+      found.icon = icon;
+      project.changed();
+      project.tell("view.changed", () => ({ view: { ...found } }));
+    }
+  },
+  "drawings.read": {
+    answer(project, view) {
+      project.viewNamed(view, "drawing");
+      const { rev, elements } = project.drawings.get(view.id) ?? EMPTY_DRAWING2;
+      return wire({ rev, elements: elements.map(extensionDrawingElementOf) });
+    }
+  },
+  "drawings.edit": { answer: editDrawing },
+  "diagrams.read": {
+    answer(project, view) {
+      project.viewNamed(view, "diagram");
+      return wire(project.diagrams.get(view.id) ?? EMPTY_DIAGRAM2);
+    }
+  },
+  "diagrams.write": {
+    held: (_project, _view, diagram) => assertFits(diagramLimitProblem(diagram)),
+    answer(project, view, diagram) {
+      project.viewNamed(view, "diagram");
+      const problem = diagramProblemIn(diagram);
+      if (problem !== null) {
+        throw new Refused("refused", problem);
+      }
+      const { rev } = project.diagrams.get(view.id) ?? EMPTY_DIAGRAM2;
+      if (diagram.rev !== rev) {
+        throw new Refused("conflict", `The diagram is at rev ${rev}, the write was based on ${diagram.rev}`);
+      }
+      project.diagrams.set(view.id, { ...wire(diagram), rev: rev + 1 });
+      return { rev: rev + 1 };
+    }
+  },
+  "chats.list": {
+    answer: (project) => [...project.chats.values()].map(({ id, provider, status }) => ({ id, provider, status, model: null, cwd: project.project?.folder ?? "" })),
+    shaped(project, answer) {
+      const seesStatus = project.permissions.has("agents.status");
+      return answer.map((chat) => extensionChatFor(chat, seesStatus));
+    }
+  },
+  "chats.inspect": {
+    answer(project, { id }) {
+      const chat = project.chats.get(id);
+      if (chat === undefined) {
+        throw new Refused("not-found", `No chat ${id} in this project`);
+      }
+      return {
+        id,
+        title: chat.title,
+        provider: chat.provider,
+        model: "default",
+        mode: "supervised",
+        working: chatWorks(project, id),
+        queued: 0,
+        waitsOn: chat.status === "needsYou" ? "approval" : null,
+        subagents: project.nodes.get(id)?.subagents?.length ?? 0,
+        background: 0
+      };
+    }
+  },
+  "chats.search": {
+    answer(project, query, { limit = EXTENSION_SEARCH_MAX_LIMIT } = {}) {
+      const sought = query.toLowerCase();
+      const matches = [...project.chats.values()].flatMap(({ id, title, text }) => text.split(`
+`).flatMap((snippet, line) => {
+        const start = snippet.toLowerCase().indexOf(sought);
+        return start === -1 ? [] : [{ chat: { id }, title, item: `item-${line + 1}`, author: "agent", snippet, start, length: query.length, at: 0 }];
+      }));
+      return { matches: matches.slice(0, limit), truncated: matches.length > limit, unread: [] };
+    }
+  },
+  "chats.read": { answer: (project, chat) => ({ text: threadText(project, chat.id, "chat"), seq: 0, whole: true }) },
+  "chats.send": {
+    held(project, chat, text) {
+      const command = chatCommandProblem(text);
+      if (command !== null) {
+        throw new Refused("refused", command);
+      }
+      project.countSend(chat.id);
+    },
+    shaped(project, answer) {
+      const sent = answer ?? {
+        turn: { id: `turn-${project.sentTurns.length + 1}` },
+        queued: false
+      };
+      project.sentTurns.push(sent.turn);
+      return sent;
+    }
+  },
+  "chats.stop": {
+    held: (project, { id }) => assertAllowed(chatStopRefusal(project.id, id, project.chats.get(id)?.started === true ? project.id : null)),
+    answer(project, { id }) {
+      const working = chatWorks(project, id);
+      project.chats.get(id).status = "idle";
+      const node = project.nodes.get(id);
+      if (node?.agent !== undefined) {
+        node.agent = { ...node.agent, status: "idle" };
+      }
+      return working;
+    }
+  },
+  "chats.unqueue": {
+    held: (project, chat, turn) => assertAllowed(chatUnqueueRefusal(project.id, chat.id, project.sentTurns.some((sent) => sent.id === turn.id)))
+  },
+  "chats.configure": { held: assertIdle },
+  "chats.compact": { held: holdSummary },
+  "chats.summarize": { held: holdSummary },
+  "agents.list": { answer: (project) => project.agents() },
+  "agents.start": {
+    answer(project, options = {}) {
+      const { folder, hidden = false, provider = "claude", title = "Chat" } = options;
+      if (folder !== undefined && folder !== project.project?.folder) {
+        const there = [...project.machine.projects.values()].find((state) => state.project?.folder === folder);
+        if (there === undefined) {
+          throw new Refused("not-found", `No project in ${folder} on this machine`);
+        }
+        const elsewhere = project.on(there);
+        const view = elsewhere.addChatView(title, provider, hidden);
+        elsewhere.chats.get(view.id).started = true;
+        return view;
+      }
+      const place = folder !== undefined || hidden ? null : project.agentPlace(options);
+      if (place === null) {
+        const view = project.addChatView(title, provider, hidden);
+        project.chats.get(view.id).started = true;
+        return view;
+      }
+      const created = project.addNode("chat", place, { title, agent: { provider, status: "running" } });
+      project.chats.set(created.id, { id: created.id, title, text: "", provider, status: "running", started: true });
+      return created;
+    }
+  },
+  "terminals.read": { answer: (project, terminal) => threadText(project, terminal.id, "terminal") },
+  "terminals.open": {
+    held(project, options) {
+      const refused = options?.profile === undefined ? null : terminalProfileRefusal(project.manifest, options.profile, project.proposedAllowed);
+      if (refused !== null) {
+        throw new Refused(refused.code, refused.message);
+      }
+    },
+    async answer(project, { command, profile, title, cwd, near } = {}) {
+      const spawn = profile === undefined ? undefined : await project.spawnOf(profile, cwd);
+      const place = project.agentPlace({ near });
+      const opened = place === null ? project.addView("terminal", title ?? "Terminal") : project.addNode("terminal", place, { ...title === undefined ? {} : { title }, ...cwd === undefined ? {} : { path: cwd } });
+      project.terminals.push({
+        id: opened.id,
+        openedBy: "extension",
+        needsYou: false,
+        written: [],
+        ...command === undefined ? {} : { command },
+        ...profile === undefined ? {} : { profile },
+        ...spawn === undefined ? {} : { spawn },
+        ...title === undefined ? {} : { title },
+        ...cwd === undefined ? {} : { cwd }
+      });
+      return opened;
+    }
+  },
+  "terminals.write": {
+    answer(project, { id }, text) {
+      const { terminal, record } = terminalOf(project, id);
+      assertAllowed(terminalWriteRefusal(project.id, id, record, terminal?.needsYou === true));
+      if (terminal?.stopped === true) {
+        throw new Refused("unavailable", `The terminal ${id} does not run`);
+      }
+      terminal?.written.push(text);
+    }
+  },
+  "terminals.stop": {
+    answer(project, { id }) {
+      const { terminal, record } = terminalOf(project, id);
+      assertAllowed(terminalStopRefusal(project.id, id, record));
+      return stopTerminal(project, terminal);
+    }
+  },
+  "terminals.close": {
+    answer(project, { id }) {
+      const { terminal, record } = terminalOf(project, id);
+      if (!project.nodes.has(id) && !project.views.some((view) => view.id === id)) {
+        throw new Refused("not-found", `No terminal ${id} in this project`);
+      }
+      assertAllowed(terminalStopRefusal(project.id, id, record));
+      if (project.nodes.get(id)?.kind !== "terminal" && !project.views.some((view) => view.id === id && view.kind === "terminal")) {
+        throw new Refused("not-found", `No terminal ${id} in this project`);
+      }
+      stopTerminal(project, terminal);
+      project.close(id);
+    }
+  },
+  "context.read": {
+    answer(project, { nodes, view }) {
+      const selects = contextSelection({ nodeIds: nodes?.map((node) => node.id), viewId: view?.id });
+      return [...project.nodes.values()].filter((node) => selects(node.id, node.viewId)).map((node) => ({ id: node.id, kind: node.kind, title: node.title, text: node.text }));
+    }
+  }
+};
+function rulesOf(call) {
+  return Object.hasOwn(CALLS, call) ? CALLS[call] : {};
+}
+async function scripted(project, call, args, signal) {
+  const answer = project.answerTo(call);
+  if (answer === undefined) {
+    return;
+  }
+  if (typeof answer !== "function") {
+    return { value: wire(answer) };
+  }
+  const handed = call === "agents.run" ? [args[0], { ...wire(args[1] ?? {}), signal }] : wire(args);
+  let given;
+  try {
+    given = await answer(...handed);
+  } catch (e) {
+    throw e instanceof Refused ? e : new Refused("failed", errorText(e));
+  }
+  const mapped = extensionCallAction(call, args);
+  if (mapped === null) {
+    return { value: wire(given) };
+  }
+  const output = wire(extensionActionOutputToWire(mapped.action, extensionCallOutput(call, given)));
+  const gap = extensionActionOutputGap(mapped.action, output);
+  if (gap !== null) {
+    throw new Refused("unavailable", gap);
+  }
+  return { value: extensionCallAnswer(call, extensionActionOutputOf(mapped.action, output)) };
+}
+async function answered(project, call, args, signal) {
+  const { held, asks, answer, shaped } = rulesOf(call);
+  held?.(project, ...args);
+  if (asks !== undefined) {
+    const { title, body } = asks(project, ...args);
+    if (!project.confirms(title, body)) {
+      return false;
+    }
+  }
+  const script = await scripted(project, call, args, signal);
+  if (script === undefined && answer === undefined) {
+    throw unanswered(call);
+  }
+  const value = script === undefined ? await answer?.(project, ...args) : script.value;
+  return wire(shaped === undefined ? value : shaped(project, value, ...args));
+}
+async function runTestCall(project, call, given, signal) {
+  project.permitCall(call);
+  const parsed = parseExtensionProjectArgs(call, given);
+  if (!parsed.ok) {
+    throw new TypeError(parsed.message);
+  }
+  if (signal?.aborted === true) {
+    throw new Refused("cancelled", RUN_STOPPED);
+  }
+  project.projectId();
+  return untilAborted(signal, (stop) => answered(project, call, parsed.args, stop));
+}
+function givenArgs(args) {
+  return args.slice(0, args.findLastIndex((value) => value !== undefined) + 1);
+}
+async function untilAborted(signal, answer) {
+  if (signal === undefined) {
+    return answer(new AbortController().signal);
+  }
+  if (signal.aborted) {
+    throw new Refused("cancelled", RUN_STOPPED);
+  }
+  const { promise, reject } = Promise.withResolvers();
+  const stop = () => reject(new Refused("cancelled", RUN_STOPPED));
+  signal.addEventListener("abort", stop, { once: true });
+  try {
+    return await Promise.race([answer(signal), promise]);
+  } finally {
+    signal.removeEventListener("abort", stop);
+  }
+}
+
 // apps/server/src/extensions/test-server.ts
-import { mkdtempSync as mkdtempSync2, readFileSync, rmSync as rmSync2 } from "fs";
+import { mkdtempSync as mkdtempSync2, rmSync as rmSync2 } from "fs";
 import { tmpdir } from "os";
-import { join as join3, resolve } from "path";
+import { join as join5, resolve } from "path";
+
+// apps/server/src/extensions/descriptions.ts
+var PROVIDED_ID = /^[a-z0-9][a-z0-9-]{0,63}$/;
+var SpawnDescriptionSchema = object({
+  command: string2().min(1),
+  args: array(string2()).max(256).optional(),
+  env: record(string2().regex(/^[A-Za-z_][A-Za-z0-9_]*$/), string2()).optional(),
+  cwd: string2().min(1).optional()
+});
+var LaunchDescriptionSchema = object({
+  id: string2().regex(PROVIDED_ID),
+  name: string2().trim().min(1).max(200),
+  kind: _enum(["service", "task"]),
+  spawn: SpawnDescriptionSchema,
+  fingerprint: string2().min(1).max(256),
+  port: number2().int().min(1).max(65535).optional()
+});
+var MachineCandidateDescriptionSchema = object({
+  id: string2().regex(PROVIDED_ID),
+  title: string2().trim().min(1).max(200),
+  place: string2().trim().max(200),
+  running: boolean2()
+});
+var MachineStartDescriptionSchema = object({
+  steps: array(object({ title: string2().trim().min(1).max(200), spawn: SpawnDescriptionSchema })).min(1).max(MAX_MACHINE_STEPS),
+  inside: SpawnDescriptionSchema.optional(),
+  folder: string2().min(1).max(1024).optional(),
+  fingerprint: string2().min(1).max(256)
+});
+function entriesListed(answer, schema, what, most, refused) {
+  if (!Array.isArray(answer)) {
+    refused(`listed no array of ${what}s`);
+    return [];
+  }
+  if (answer.length > most) {
+    refused(`listed ${answer.length} ${what}s, of which Ruimte takes the first ${most}`);
+  }
+  const entries = new Map;
+  for (const entry of answer.slice(0, most)) {
+    const described = schema.safeParse(entry);
+    if (!described.success) {
+      const issue = described.error.issues[0];
+      refused(`listed a ${what} that is none: ${issue?.path.join(".") ?? ""} ${issue?.message ?? "invalid"}`);
+    } else if (entries.has(described.data.id)) {
+      refused(`listed the ${what} ${described.data.id} twice`);
+    } else {
+      entries.set(described.data.id, described.data);
+    }
+  }
+  return [...entries.values()];
+}
+function candidatesListed(answer, refused) {
+  return entriesListed(answer, MachineCandidateDescriptionSchema, "place", MAX_MACHINE_CANDIDATES, refused);
+}
+function machineStartDescribed(answer) {
+  const described = MachineStartDescriptionSchema.safeParse(answer);
+  if (!described.success) {
+    const issue = described.error.issues[0];
+    throw new Error(`described a start that is none: ${issue?.path.join(".") ?? ""} ${issue?.message ?? "invalid"}`);
+  }
+  return described.data;
+}
+function launchesListed(answer, refused) {
+  return entriesListed(answer, LaunchDescriptionSchema, "launch", MAX_SOURCED_LAUNCHES, refused);
+}
+var AgentProviderDescriptionSchema = object({
+  name: string2().trim().min(1).max(80),
+  protocol: literal("acp"),
+  spawn: SpawnDescriptionSchema,
+  models: array(object({ id: string2().min(1).max(200), name: string2().trim().min(1).max(120) })).max(MAX_AGENT_PROVIDER_MODELS)
+});
+function agentProviderDescribed(description) {
+  const described = AgentProviderDescriptionSchema.safeParse(description);
+  if (described.success) {
+    return described.data;
+  }
+  const issue = described.error.issues[0];
+  return `is no agent Ruimte can start: ${issue?.path.join(".") ?? ""} ${issue?.message ?? "invalid"}`;
+}
+function uiSourceDescribed(description, parameters) {
+  if (typeof description !== "string" || description.trim() === "" || description.length > MAX_UI_SOURCE_DESCRIPTION) {
+    return `needs a description of at most ${MAX_UI_SOURCE_DESCRIPTION} characters`;
+  }
+  if (parameters === undefined) {
+    return { description: description.trim() };
+  }
+  if (typeof parameters !== "object" || parameters === null || Array.isArray(parameters)) {
+    return "takes parameters as a JSON Schema object";
+  }
+  if (Buffer.byteLength(JSON.stringify(parameters)) > MAX_UI_SOURCE_PARAMETERS_BYTES) {
+    return `takes parameters of at most ${MAX_UI_SOURCE_PARAMETERS_BYTES} bytes`;
+  }
+  return { description: description.trim(), parameters };
+}
+function uiAnswerRead(answer) {
+  const text = JSON.stringify(answer ?? null);
+  if (Buffer.byteLength(text) > MAX_UI_SOURCE_ANSWER_BYTES) {
+    throw new Error(`answered more than ${MAX_UI_SOURCE_ANSWER_BYTES} bytes`);
+  }
+  return JSON.parse(text);
+}
+var ReferenceItemSchema = object({ id: string2().min(1).max(200), name: string2().trim().min(1).max(200) });
+function referenceItemsListed(answer, refused) {
+  return entriesListed(answer, ReferenceItemSchema, "thing", MAX_REFERENCE_ITEMS, refused);
+}
+function composerTextRead(answer) {
+  if (typeof answer !== "string") {
+    throw new Error("answered no text");
+  }
+  if (answer.length > MAX_COMPOSER_TEXT) {
+    throw new Error(`answered more than ${MAX_COMPOSER_TEXT} characters`);
+  }
+  return answer;
+}
 
 // apps/server/src/extensions/test-loader.ts
 import { mkdirSync, mkdtempSync, rmSync } from "fs";
-import { join as join2, relative } from "path";
+import { join as join3, relative } from "path";
 import { pathToFileURL } from "url";
 var apis = new Map;
 var loads = 0;
@@ -6913,9 +15088,9 @@ var cache = null;
 globalThis.__ruimteExtensionTest = { for: (key) => apis.get(key) };
 function cacheFolder() {
   if (cache === null) {
-    const parent = join2(process.cwd(), "node_modules", ".cache");
+    const parent = join3(process.cwd(), "node_modules", ".cache");
     mkdirSync(parent, { recursive: true });
-    const folder = mkdtempSync(join2(parent, "ruimte-extension-load-"));
+    const folder = mkdtempSync(join3(parent, "ruimte-extension-load-"));
     process.on("exit", () => rmSync(folder, { recursive: true, force: true }));
     cache = folder;
   }
@@ -6929,7 +15104,7 @@ async function loadFresh(entry, bound) {
   }
   const build = await Bun.build({
     entrypoints: [entry],
-    outdir: join2(cacheFolder(), String(load)),
+    outdir: join3(cacheFolder(), String(load)),
     target: "bun",
     format: "esm",
     splitting: true,
@@ -6959,20 +15134,90 @@ ${build.logs.map(String).join(`
   return await import(pathToFileURL(output.path).href);
 }
 
+// apps/server/src/extensions/words.ts
+import { readdirSync, readFileSync as readFileSync2 } from "fs";
+import { join as join4 } from "path";
+// @adecore/utils/dist/errors.js
+function describeError(error, debug) {
+  if (!(error instanceof Error)) {
+    return String(error);
+  }
+  if (debug) {
+    return error.stack ?? `${error.name}: ${error.message}`;
+  }
+  return error.message === "" ? error.name : error.message;
+}
+
+// @adecore/agents/dist/error-text.js
+var showStacks = false;
+function setErrorStacks(on) {
+  showStacks = on;
+}
+function errorText2(error) {
+  return describeError(error, showStacks);
+}
+// apps/server/src/error-text.ts
+var DEBUG_VARIABLE = "RUIMTE_DEBUG";
+function debugFrom(env) {
+  return env[DEBUG_VARIABLE] === "1";
+}
+setErrorStacks(debugFrom(process.env));
+
+// apps/server/src/extensions/words.ts
+var TITLE_LENGTH = 80;
+var COMMAND_DESCRIPTION_LENGTH = 200;
+var LOCALE_FILE = /^([a-zA-Z-]{2,20})\.json$/;
+function readLocales(folder, onProblem = () => {
+  return;
+}) {
+  const read = new Map;
+  let names = [];
+  try {
+    names = readdirSync(join4(folder, "locales"));
+  } catch {}
+  for (const name of names) {
+    const language = LOCALE_FILE.exec(name)?.[1];
+    if (language === undefined) {
+      continue;
+    }
+    try {
+      read.set(language, parseExtensionWords(readFileSync2(join4(folder, "locales", name), "utf8")));
+    } catch (e) {
+      onProblem(`locales/${name}: ${errorText2(e)}`);
+    }
+  }
+  const english = read.get("en") ?? {};
+  return new Map([["en", english], ...[...read].map(([language, own]) => [language, language === "en" ? own : wordsOver(english, own)])]);
+}
+function toldIn(locales, text, name, limit, onProblem) {
+  if (!isExtensionText(text)) {
+    onProblem(`${name} has no title: a text is a string or { t: 'key' }`);
+    return { text: name };
+  }
+  const say = (language, onMissing) => {
+    const said = extensionText(locales.get(language) ?? {}, language, text, onMissing).trim();
+    if (said.length > limit) {
+      onProblem(`The text of ${name} is ${said.length} characters in ${language}; Ruimte shows the first ${limit}`);
+    }
+    return said.slice(0, limit).trim() || name;
+  };
+  const english = say("en", (key) => onProblem(`locales: there is no word ${key}`));
+  if (typeof text === "string") {
+    return { text: english };
+  }
+  const translations = Object.fromEntries([...locales.keys()].flatMap((language) => {
+    const said = say(language);
+    return said === english ? [] : [[language, said]];
+  }));
+  return Object.keys(translations).length === 0 ? { text: english } : { text: english, translations };
+}
+
 // apps/server/src/extensions/test-server.ts
 var DURATION_UNITS = { ms: 1, s: 1000, m: 60000, h: 3600000 };
-
-class TestRefusal extends Error {
-  code;
-  constructor(code, message) {
-    super(message);
-    this.code = code;
-  }
-}
 function refusal(code, message) {
-  return new TestRefusal(code, message);
+  return new Refused(code, message);
 }
-function wire(value) {
+function wire2(value) {
   return JSON.parse(JSON.stringify(value ?? null));
 }
 function failure2(code, message) {
@@ -6988,30 +15233,39 @@ function durationMs(duration) {
   }
   return Number(match[1]) * DURATION_UNITS[match[2]];
 }
-function manifestIn(folder) {
-  try {
-    return JSON.parse(readFileSync(join3(folder, "manifest.json"), "utf8"));
-  } catch {
-    return {};
-  }
-}
-function memory(values, changed = () => {
+var TOO_MANY_PROBLEMS = `A source reports at most ${EXTENSION_PROBLEMS_PER_FILE} problems per file and ${EXTENSION_PROBLEM_FILES} files at once`;
+function memory(values, { failed, changed = () => {
   return;
-}) {
+}, problem = () => null }) {
   return {
-    get: async (key) => Object.hasOwn(values, key) ? wire(values[key]) : undefined,
+    get: async (key) => ({ ok: true, value: Object.hasOwn(values, key) ? wire2(values[key]) : undefined }),
     set: async (key, value) => {
+      const failing = failed();
+      if (failing !== null) {
+        return failing;
+      }
       if (value === undefined) {
         delete values[key];
       } else {
-        values[key] = wire(value);
+        const refused = problem(value, JSON.stringify({ ...values, [key]: value }));
+        if (refused !== null) {
+          return failure2("limit", refused);
+        }
+        values[key] = wire2(value);
       }
-      changed();
+      changed(key);
+      return { ok: true, value: undefined };
     },
     delete: async (key) => {
+      const failing = failed();
+      if (failing !== null) {
+        return failing;
+      }
       delete values[key];
-      changed();
-    }
+      changed(key);
+      return { ok: true, value: undefined };
+    },
+    keys: async () => ({ ok: true, value: Object.keys(values) })
   };
 }
 var folders = new Set;
@@ -7021,69 +15275,149 @@ function removeTestFolders() {
   }
   folders.clear();
 }
-var machineStorageOf = new WeakMap;
-function startOptions(start) {
-  return {
-    ...start.projectId === "" ? {} : { project: { id: start.projectId } },
-    ...start.folder === undefined ? {} : { folder: start.folder },
-    ...start.hidden === true ? { hidden: true } : {},
-    ...start.viewId === undefined ? {} : { view: { id: start.viewId } },
-    ...start.beside === undefined ? {} : { near: [{ id: start.beside }] },
-    ...start.prompt === undefined ? {} : { prompt: start.prompt },
-    ...start.provider === undefined ? {} : { provider: start.provider },
-    ...start.title === undefined ? {} : { title: start.title }
-  };
+var linkedServerOf = new WeakMap;
+function settledTurn() {
+  return new Promise((resolve) => setImmediate(resolve));
 }
 
-class TestMachine {
-  id;
+class TestMachine extends TestProject {
   storage;
   secrets;
   emitted = [];
   storageListeners = new Set;
   asked = [];
   languageServers = [];
-  logs = [];
+  profiles = new Map;
+  launchSources = new Map;
+  problemSources = new Map;
+  machineSources = new Map;
+  notificationChannels = new Map;
+  uiSources = new Map;
+  agentProviders = new Map;
+  references = new Map;
+  slashCommands = new Map;
+  machineReports = new Map;
+  nextMachineStart = 1;
+  stopping = false;
+  storageFailure = null;
   core;
-  permissions;
   answers;
+  dataFolder;
+  tellsAgent = false;
+  locales;
+  language;
   subscriptions = new Set;
   tools = new Map;
   scheduled = [];
+  fileWatches = new Map;
   sends;
   now = 0;
   constructor(options, folder) {
-    const manifest = { ...manifestIn(folder), ...options.manifest };
-    this.id = manifest.id ?? "test.extension";
-    this.permissions = permissionsOf(manifest);
+    super({ ...options, files: options.files ?? {} }, folder, { id: "project-1", name: "Project", folder: "/project", view: "view-1" });
     this.answers = options.answers ?? {};
-    this.storage = wire(options.storage ?? {});
+    this.language = options.language ?? "en";
+    this.locales = readLocales(folder, (problem) => void this.logs.push(problem));
+    this.terminals.push(...(options.terminals ?? []).map((terminal) => ({ openedBy: "person", needsYou: false, written: [], ...terminal })));
+    this.storage = wire2(options.storage ?? {});
     this.secrets = { ...options.secrets };
+    for (const { id, type, title = type, data = null, dataVersion = 1, view } of options.nodes ?? []) {
+      this.seedNode({ id, title, extension: { type, data, dataVersion }, ...view === undefined ? {} : { view: view.id } });
+    }
+    for (const project of options.projects ?? []) {
+      this.seedProject({ files: {}, ...project });
+    }
     this.sends = new SendLimit(() => this.now);
-    const dataFolder = mkdtempSync2(join3(tmpdir(), `ruimte-extension-test-${this.id}-`));
-    folders.add(dataFolder);
-    this.core = createServerApi({
-      dataFolder,
+    this.dataFolder = mkdtempSync2(join5(tmpdir(), `ruimte-extension-test-${this.id}-`));
+    folders.add(this.dataFolder);
+    this.core = this.newCore();
+  }
+  newCore() {
+    const failed = () => {
+      const { storageFailure: e } = this;
+      return e === null ? null : failure2(e instanceof Refused ? e.code : "failed", e.message);
+    };
+    return createServerApi({
+      dataFolder: this.dataFolder,
       platform: process.platform,
       permissions: this.permissions,
-      ask: (method, args) => this.ask(method, args),
+      provides: this.manifest,
+      proposedAllowed: this.proposedAllowed,
+      ask: (method, args, signal) => this.ask(method, args, signal),
       clock: {
         every: (every, run) => {
           this.scheduled.push({ every, due: this.now + every, run });
         }
       },
       send: (message) => this.said(message),
-      storage: memory(this.storage, () => {
-        for (const listener of [...this.storageListeners]) {
-          listener();
-        }
+      storage: memory(this.storage, {
+        failed,
+        changed: (key) => this.storageChanged(key),
+        problem: (value, text) => storedValueProblem(value) ?? storedTextProblem(text)
       }),
-      secrets: memory(this.secrets),
+      secrets: memory(this.secrets, { failed }),
       log: {
         info: (message) => void this.logs.push(message),
-        error: (message, error) => void this.logs.push(error === undefined ? message : `${message} ${error instanceof Error ? error.message : String(error)}`)
+        error: (message, error) => void this.logs.push(error === undefined ? message : `${message} ${errorText(error)}`)
       }
     });
+  }
+  get project() {
+    return super.project;
+  }
+  infoOf(given = {}) {
+    const known = given.id === undefined ? undefined : this.machine.projects.get(given.id)?.project;
+    return { ...this.project, ...known, ...given };
+  }
+  projectNamed(id) {
+    const state = this.machine.projects.get(id);
+    if (state === undefined) {
+      throw new Refused("not-found", `No project ${id} on this machine`);
+    }
+    return this.on(state);
+  }
+  openProjects() {
+    return [...this.machine.projects.values()].flatMap(({ project }) => project === null || project.folder === null ? [] : [{ ...project, folder: project.folder }]);
+  }
+  async stop() {
+    this.stopping = true;
+    await this.core.dispose();
+    this.stopping = false;
+    for (const unwatch of this.fileWatches.values()) {
+      unwatch();
+    }
+    for (const kept of [
+      this.subscriptions,
+      this.tools,
+      this.fileWatches,
+      this.profiles,
+      this.launchSources,
+      this.problemSources,
+      this.machineSources,
+      this.notificationChannels,
+      this.uiSources,
+      this.agentProviders,
+      this.references,
+      this.slashCommands,
+      this.machineReports
+    ]) {
+      kept.clear();
+    }
+    this.scheduled.length = 0;
+    this.languageServers.length = 0;
+    for (const { problems } of this.machine.projects.values()) {
+      problems.length = 0;
+    }
+    this.core = this.newCore();
+  }
+  storageChanged(key) {
+    this.core.storageChanged(key);
+    for (const listener of [...this.storageListeners]) {
+      listener();
+    }
+  }
+  choose(key, value) {
+    this.storage[key] = value;
+    this.storageChanged(key);
   }
   clockNow() {
     return this.now;
@@ -7091,114 +15425,313 @@ class TestMachine {
   async advance(duration) {
     const until = this.now + durationMs(duration);
     for (let next = this.nextDue(until);next !== null; next = this.nextDue(until)) {
+      passTime(next.due - this.now);
       this.now = next.due;
       next.due += next.every;
       await next.run();
+      await settledTurn();
     }
+    passTime(until - this.now);
     this.now = until;
+    await settledTurn();
   }
   nextDue(until) {
     const due = this.scheduled.filter((task) => task.due <= until).sort((left, right) => left.due - right.due);
     return due[0] ?? null;
   }
-  fire(name, payload) {
-    if (this.subscriptions.has(name)) {
-      this.core.deliver(name, wire(payload));
+  hear(state, name, payload) {
+    this.fire(name, { ...payload, project: { id: state.project?.id ?? "" } });
+  }
+  projectAdded({ project }) {
+    if (project !== null && project.folder !== null) {
+      this.fire("project.opened", { project });
     }
   }
-  async runTool(id, input, caller) {
+  refusedAs() {
+    return this.id;
+  }
+  canvasInFrontOrNull() {
+    return this.views.find((view) => view.kind === "canvas")?.id ?? null;
+  }
+  countSend(chatId) {
+    const limited = this.sends.take(this.id, chatId);
+    if (limited !== null) {
+      throw new Refused(limited.code, limited.message);
+    }
+  }
+  async spawnOf(profile, cwd) {
+    if (!this.profiles.has(profile)) {
+      throw new Refused("not-found", `${this.id} lists the terminal profile ${profile} and did not define it`);
+    }
+    try {
+      return wire2(await this.core.askProfile(profile, "spawn", { project: this.project, cwd: cwd ?? this.project.folder }));
+    } catch (e) {
+      throw new Refused("failed", errorText(e));
+    }
+  }
+  fire(name, payload) {
+    if (name === "terminal.exited") {
+      const { terminal, project } = payload;
+      this.on(this.machine.projects.get(project?.id ?? "") ?? this.state).terminalEnded(terminal.id);
+    }
+    if (this.subscriptions.has(name)) {
+      this.core.deliver(name, wire2(payload));
+    }
+  }
+  async runTool(id, input, context) {
     if (this.tools.get(id) !== true) {
       const missing = `No tool ${this.id}/${id}. tool_list says what there is`;
-      throw new Error(this.tools.has(id) ? `${missing}. defineAgentTool needs the permission agents.tools in manifest.json` : missing);
+      throw new Error(this.tools.has(id) ? `${missing}. defineAgentTool needs the permission tools.provide in manifest.json` : missing);
     }
-    const answer = await this.core.runTool(id, wire(input), { caller });
+    const answer = await this.worded(() => this.core.runTool(id, wire2(input), wire2(context)));
     return typeof answer === "string" ? answer : JSON.stringify(answer);
+  }
+  say(text, name = "", length = Number.POSITIVE_INFINITY, language = this.language) {
+    const told = toldIn(this.locales, text, name, length, (problem) => {
+      if (!this.logs.includes(problem)) {
+        this.logs.push(problem);
+      }
+    });
+    return textInLanguage(told.text, told.translations, language);
+  }
+  async worded(ask, language = "en") {
+    try {
+      return await ask();
+    } catch (e) {
+      const { code, text } = thrownFailure(e);
+      throw typeof text === "string" ? e : refusal(code, this.say(text, "", Number.POSITIVE_INFINITY, language));
+    }
   }
   said(message) {
     if (message.type === "emit") {
-      this.emitted.push(message.payload === undefined ? { name: message.name } : { name: message.name, payload: wire(message.payload) });
+      const said = message.payload === undefined ? { name: message.name } : { name: message.name, payload: wire2(message.payload) };
+      this.emitted.push(said);
+      for (const side of this.machine.sides) {
+        side.heardFromServer(said.name, said.payload);
+      }
     } else if (message.type === "tool") {
-      this.tools.set(message.name, this.permissions.has("agents.tools"));
+      this.tools.set(message.name, this.permissions.has("tools.provide"));
+    } else if (message.type === "profile") {
+      this.profiles.set(message.id, {
+        title: this.say(message.title, message.id, TITLE_LENGTH),
+        ...message.icon === undefined ? {} : { icon: message.icon }
+      });
+    } else if (message.type === "launchSource") {
+      this.launchSources.set(message.id, { title: this.say(message.title, message.id, TITLE_LENGTH), changes: 0 });
+    } else if (message.type === "launchesChanged") {
+      const source = this.launchSources.get(message.source);
+      if (source !== undefined) {
+        source.changes += 1;
+      }
+    } else if (message.type === "problemSource") {
+      this.problemSources.set(message.id, message.title);
+    } else if (message.type === "machineSource") {
+      this.machineSources.set(message.id, this.say(message.title, message.id, TITLE_LENGTH));
+    } else if (message.type === "machineReport") {
+      this.machineReports.get(message.run)?.push(message.line);
+    } else if (message.type === "notificationChannel") {
+      this.notificationChannels.set(message.id, this.say(message.title, message.id, TITLE_LENGTH));
+    } else if (message.type === "reference") {
+      this.references.set(message.id, this.say(message.title, message.id, TITLE_LENGTH));
+    } else if (message.type === "slashCommand") {
+      this.slashCommands.set(message.name, this.say(message.description, message.name, COMMAND_DESCRIPTION_LENGTH));
+    } else if (message.type === "uiSource") {
+      const described = uiSourceDescribed(message.description, message.parameters);
+      if (typeof described === "string") {
+        this.logs.push(`The UI source ${message.id} ${described}`);
+      } else {
+        this.uiSources.set(message.id, described);
+      }
+    } else if (message.type === "unsubscribe") {
+      this.subscriptions.delete(message.name);
+    } else if (message.type === "agentProvider") {
+      const described = agentProviderDescribed(message.description);
+      if (typeof described === "string") {
+        this.logs.push(`The agent ${message.id} ${described}`);
+      } else {
+        this.agentProviders.set(message.id, described);
+      }
     } else {
       const reason = eventRefusal(message.name, this.permissions);
       if (reason === null) {
+        const first = !this.subscriptions.has(message.name);
         this.subscriptions.add(message.name);
+        if (first && message.name === "project.opened") {
+          const { core } = this;
+          this.subscriptions.add("project.closed");
+          queueMicrotask(() => {
+            for (const project of core === this.core ? this.openProjects() : []) {
+              this.fire("project.opened", { project });
+            }
+          });
+        }
       } else {
         this.logs.push(reason);
       }
     }
   }
-  async ask(method, args) {
-    const refused = askRefusal(this.id, method, args, this.permissions);
-    if (refused === null && method === "action") {
-      args = [args[0], args[1], this.actionInput(args[1], args[2])];
+  async ask(method, args, signal) {
+    if (signal?.aborted === true) {
+      return cancelledAsk();
     }
-    const [name, recorded] = this.named(method, args);
-    const result = refused === null ? await this.answer(method, args) : this.refused(method, refused);
-    this.asked.push({ method: name, args: wire(recorded), result });
+    if (this.stopping) {
+      return this.refused(method === "project" ? String(args[1]) : method, { code: "unavailable", message: "The extension stopped" });
+    }
+    if (method === "project") {
+      const [projectId, call, given] = args;
+      const values = given.map(extensionValueFromJson);
+      const recorded = call === "files.watch" || call === "agents.stream" ? values.slice(0, -1) : values;
+      const result = await this.settled({ method: call, project: { id: projectId }, args: recorded }, () => this.answerProject(projectId, call, values, signal));
+      return result.ok ? { ok: true, value: { value: extensionValueToJson(result.value) } } : result;
+    }
+    if (method === "files.unwatch") {
+      this.fileWatches.get(Number(args[0]))?.();
+      this.fileWatches.delete(Number(args[0]));
+      return { ok: true, value: null };
+    }
+    const name = method === "languages.add" ? "languageServers.add" : method;
+    return this.settled({ method: name, project: null, args }, () => {
+      const refused = askRefusal(this.id, method, this.permissions);
+      if (refused !== null) {
+        throw new Refused(refused.code, refused.message);
+      }
+      return untilAborted(signal, () => this.answerMachine(method, args));
+    });
+  }
+  async settled(asked, run) {
+    let result;
+    try {
+      result = { ok: true, value: await run() };
+    } catch (e) {
+      if (e instanceof TypeError) {
+        this.logs.push(`${asked.method} answered invalid-input: ${e.message}`);
+        throw e;
+      }
+      if (e instanceof Refused && e.code === "cancelled") {
+        return cancelledAsk();
+      }
+      result = this.refused(asked.method, e instanceof Refused ? { code: e.code, message: e.message } : { code: "failed", message: errorText(e) });
+    }
+    this.asked.push({ ...asked, args: extensionValueToJson(asked.args), result });
     return result;
   }
-  actionInput(action, input) {
-    const parsed = parseExtensionActionInput(action, wire(input));
+  async answerProject(projectId, call, args, signal) {
+    const known = isExtensionProjectCall(call);
+    if (known) {
+      this.permitCall(call);
+    } else {
+      this.permit(EXTENSION_SERVER_PROJECT_CALLS[call]);
+    }
+    const project = this.projectNamed(projectId);
+    if (call === "agents.stream") {
+      return untilAborted(signal, (stop) => project.streamPieces(args, stop));
+    }
+    if (call === "notifications.send") {
+      return project.answerNotification(args);
+    }
+    if (!known) {
+      return project.answerProblems(call, args);
+    }
+    if (call !== "files.watch") {
+      return runTestCall(project, call, args, signal);
+    }
+    const [path, watch] = args;
+    this.fileWatches.set(watch, project.watchFiles(path, (paths) => this.core.fileChanged(watch, paths)));
+    return;
+  }
+  async streamPieces(args, signal) {
+    const parsed = parseExtensionProjectArgs("agents.stream", args);
     if (!parsed.ok) {
-      this.logs.push(`action answered invalid-input: ${parsed.message}`);
       throw new TypeError(parsed.message);
     }
-    return parsed.input;
+    const [prompt, options, run] = parsed.args;
+    const answer = this.answerTo("agents.stream");
+    if (answer === undefined) {
+      throw new Refused("unavailable", "Nothing answers agents.stream in this test. Give it under answers");
+    }
+    for await (const text of await answer(prompt, { ...options, signal })) {
+      if (signal.aborted) {
+        return;
+      }
+      this.core.agentPiece(run, text);
+    }
+  }
+  async answerMachine(method, args) {
+    if (method === "languages.add") {
+      const added = wire2(args[0]);
+      const known = this.languageServers.findIndex((server) => server.name === added.name);
+      this.languageServers.splice(known < 0 ? this.languageServers.length : known, known < 0 ? 0 : 1, added);
+      return;
+    }
+    if (method === "projects.list" && this.answers["projects.list"] === undefined) {
+      return this.openProjects();
+    }
+    const answer = this.answers[method];
+    if (answer === undefined) {
+      throw new Refused("unavailable", `Nothing answers ${method} in this test. Give it under answers`);
+    }
+    return wire2(await answer(...wire2(args)));
+  }
+  answerNotification(args) {
+    const parsed = parseExtensionProjectArgs("notifications.send", args);
+    if (!parsed.ok) {
+      throw new TypeError(parsed.message);
+    }
+    const [{ opens }] = parsed.args;
+    if (opens !== undefined && "id" in opens && !this.nodes.has(opens.id) && !this.views.some((view) => view.id === opens.id)) {
+      throw new Refused("not-found", `No view or node ${opens.id} in this project`);
+    }
+    const limited = this.sends.takeNotification(this.id);
+    if (limited !== null) {
+      throw new Refused(limited.code, limited.message);
+    }
+    return;
+  }
+  answerProblems(call, args) {
+    const parsed = parseExtensionProjectArgs(call, args);
+    if (!parsed.ok) {
+      throw new TypeError(parsed.message);
+    }
+    const [source, reported = []] = parsed.args;
+    if (reported.length > EXTENSION_PROBLEM_FILES || reported.some((file) => file.problems.length > EXTENSION_PROBLEMS_PER_FILE)) {
+      throw new Refused("limit", TOO_MANY_PROBLEMS);
+    }
+    const refused = problemSourceRefusal(this.manifest, source, this.proposedAllowed);
+    if (refused !== null) {
+      throw new Refused(refused.code, refused.message);
+    }
+    const held = this.problems.find((entry) => entry.source === source);
+    if (call === "problems.clear") {
+      if (held !== undefined) {
+        this.problems.splice(this.problems.indexOf(held), 1);
+      }
+      return;
+    }
+    if (!this.problemSources.has(source)) {
+      throw new Refused("not-found", `${this.id} lists the problem source ${source} and did not define it`);
+    }
+    const files = new Map((held?.files ?? []).map((file) => [file.path, file]));
+    for (const file of reported) {
+      const path = this.keyOf(file.path);
+      if (file.problems.length === 0) {
+        files.delete(path);
+      } else {
+        files.set(path, { path, problems: file.problems });
+      }
+    }
+    if (files.size > EXTENSION_PROBLEM_FILES) {
+      throw new Refused("limit", TOO_MANY_PROBLEMS);
+    }
+    if (held === undefined) {
+      this.problems.push({ source, files: [...files.values()] });
+    } else {
+      held.files = [...files.values()];
+    }
+    return;
   }
   refused(method, { code, message }) {
     this.logs.push(`${method} answered ${code}: ${message}`);
     return failure2(code, message);
-  }
-  named(method, args) {
-    if (method === "action") {
-      return ["machine.run", [{ id: args[0] }, args[1], args[2]]];
-    }
-    if (method === "languages.add") {
-      return ["defineLanguageServer", args];
-    }
-    if (method === "agents.start") {
-      return ["agents.start", [startOptions(args[0])]];
-    }
-    return [method, args];
-  }
-  async answer(method, args) {
-    if (method === "languages.add") {
-      this.languageServers.push(wire(args[0]));
-      return { ok: true, value: null };
-    }
-    const answer = this.scripted(method, args);
-    if (answer === null) {
-      return this.refused(method, { code: "unavailable", message: `Nothing answers ${method} in this test. Give it under answers` });
-    }
-    if (method === "chats.send") {
-      const limited = this.sends.take(this.id, String(args[0]));
-      if (limited !== null) {
-        return this.refused(method, limited);
-      }
-    }
-    try {
-      const value = await answer();
-      return { ok: true, value: wire(method === "agents.start" ? { nodeId: value.id } : value) };
-    } catch (e) {
-      if (e instanceof TestRefusal) {
-        return this.refused(method, { code: e.code, message: e.message });
-      }
-      return this.refused(method, { code: "failed", message: e instanceof Error ? e.message : String(e) });
-    }
-  }
-  scripted(method, args) {
-    const answers = this.answers;
-    if (method === "action") {
-      const [projectId, action, input] = args;
-      const run = this.answers["machine.run"]?.[action];
-      return run === undefined ? null : () => run(wire(input), { id: projectId });
-    }
-    const run = answers[method];
-    if (run === undefined) {
-      return null;
-    }
-    return method === "agents.start" ? () => run(startOptions(args[0])) : () => run(...wire(args));
   }
 }
 var current = null;
@@ -7206,34 +15739,255 @@ function currentServer() {
   current ??= new TestMachine({}, process.cwd());
   return current.core.server;
 }
+function ownNodesOf(machine) {
+  return [...machine.nodes.values()].flatMap(ownNode);
+}
+function projectShown(machine) {
+  return {
+    terminals: machine.terminals,
+    problems: machine.problems,
+    files: machine.files ?? {},
+    writeFile: (path, contents) => void machine.writeFile(path, contents),
+    get nodes() {
+      return ownNodesOf(machine);
+    },
+    canvas: machine.canvasShown(),
+    views: () => machine.views.map((view) => ({ ...view }))
+  };
+}
 async function createTestServer(options = {}) {
   const folder = process.cwd();
   const machine = new TestMachine(options, folder);
   current = machine;
-  const module = await loadFresh(resolve(folder, options.entry ?? join3("server", "index.ts")), { "@ruimte/extension/server": machine.core.server });
-  const handlers = module.default ?? {};
-  const call = async (method, ...args) => {
+  if (machine.notLoaded !== null) {
+    throw new Error(machine.notLoaded);
+  }
+  let handlers = {};
+  const load = async () => {
+    const entry = resolve(folder, options.entry ?? join5("server", "index.ts"));
+    const module = await loadFresh(entry, { "@ruimte/extension/server": machine.core.server });
+    handlers = module.default ?? {};
+  };
+  await load();
+  let caller = { ...machine.project };
+  const callAs = async (from, method, args, say = (text) => machine.say(text)) => {
     try {
-      return { ok: true, value: wire(await callHandler(handlers, method, wire(args))) };
+      return { ok: true, value: wire2(await callHandler(handlers, method, wire2(args), from)) };
     } catch (e) {
-      return failure2(e instanceof MissingHandler ? "not-found" : "failed", e instanceof Error ? e.message : String(e));
+      const { code, text } = thrownFailure(e);
+      return failure2(code, say(text));
     }
   };
   const server = {
-    call,
+    ...projectShown(machine),
+    get nodes() {
+      return ownNodesOf(machine);
+    },
+    inProject: ({ id }) => projectShown(machine.projectNamed(id)),
+    dataFolder: machine.dataFolder,
+    async restart() {
+      handlers = {};
+      await machine.stop();
+      await load();
+    },
+    failStorage(error) {
+      machine.storageFailure = error;
+    },
+    call: (method, ...args) => callAs(caller, method, args),
+    callFrom(project) {
+      caller = project === null || project.folder === null ? null : { ...project };
+    },
     storage: machine.storage,
     secrets: machine.secrets,
-    clock: { now: () => machine.clockNow(), advance: (duration) => machine.advance(duration) },
+    clock: {
+      now: () => machine.clockNow(),
+      advance: (duration) => machine.advance(duration),
+      sleep: (duration) => moveDate(durationMs(duration))
+    },
     fire: (name, payload) => machine.fire(name, payload),
     emitted: machine.emitted,
     asked: machine.asked,
+    say: (text) => machine.say(text),
     languageServers: machine.languageServers,
     logs: machine.logs,
-    tool: (id) => ({ run: (input = {}, context = {}) => machine.runTool(id, input, context.caller ?? "test") }),
-    nodeContext: async (nodeType, data) => wire(await machine.core.readNodeContext(nodeType, wire(data)))
+    profile: (id) => {
+      const defined = machine.profiles.get(id);
+      if (defined === undefined) {
+        throw new Error(`No terminal profile ${id}. defineTerminalProfile says what there is`);
+      }
+      return {
+        ...defined,
+        available: async (project = {}) => await machine.worded(() => machine.core.askProfile(id, "available", machine.infoOf(project))) !== false,
+        spawn: async (context = {}) => wire2(await machine.worded(() => machine.core.askProfile(id, "spawn", {
+          project: machine.infoOf(context.project),
+          cwd: context.cwd ?? machine.infoOf(context.project).folder
+        })))
+      };
+    },
+    launchSource: (id) => {
+      const defined = machine.launchSources.get(id);
+      if (defined === undefined) {
+        throw new Error(`No launch source ${id}. defineLaunchSource says what there is`);
+      }
+      return {
+        title: defined.title,
+        get changes() {
+          return defined.changes;
+        },
+        list: async (project = {}) => {
+          const asked = machine.infoOf(project);
+          const answered = machine.worded(() => machine.core.askLaunchSource(id, "list", asked), machine.language);
+          try {
+            return launchesListed(wire2(await answered), (reason) => {
+              machine.logs.push(`${id} ${reason}`);
+            });
+          } finally {
+            try {
+              await machine.core.askLaunchSource(id, "watch", asked);
+            } catch (e) {
+              machine.logs.push(`The launch source ${id} did not watch ${asked.name}: ${errorText(e)}`);
+            }
+          }
+        },
+        stop: async (project = {}) => {
+          await machine.core.askLaunchSource(id, "unwatch", machine.infoOf(project));
+        }
+      };
+    },
+    machineSource: (id) => {
+      const title = machine.machineSources.get(id);
+      if (title === undefined) {
+        throw new Error(`No machine source ${id}. defineMachineSource says what there is`);
+      }
+      const list = async (project = {}) => candidatesListed(wire2(await machine.worded(() => machine.core.askMachineSource(id, "list", { project: machine.infoOf(project) }))), (reason) => {
+        machine.logs.push(`${id} ${reason}`);
+      });
+      return {
+        title,
+        list,
+        start: async (candidateId, options = {}) => {
+          const project = machine.infoOf(options.project);
+          const candidate = (await list(project)).find((listed) => listed.id === candidateId);
+          if (candidate === undefined) {
+            throw new Error(`${id} lists no place ${candidateId}`);
+          }
+          const run = machine.nextMachineStart;
+          const reports = [];
+          const abort = () => machine.core.abortMachineStart(run);
+          machine.nextMachineStart += 1;
+          machine.machineReports.set(run, reports);
+          options.signal?.addEventListener("abort", abort);
+          try {
+            const asked = machine.worded(() => machine.core.askMachineSource(id, "start", { project, candidate, run }));
+            if (options.signal?.aborted === true) {
+              abort();
+            }
+            return { start: machineStartDescribed(wire2(await asked)), reports };
+          } finally {
+            machine.machineReports.delete(run);
+            options.signal?.removeEventListener("abort", abort);
+          }
+        }
+      };
+    },
+    reference: (id) => {
+      const title = machine.references.get(id);
+      if (title === undefined) {
+        throw new Error(`No reference ${id}. defineReference says what there is`);
+      }
+      return {
+        title,
+        list: async (project = {}) => referenceItemsListed(wire2(await machine.worded(() => machine.core.askReference(id, "list", { project: machine.infoOf(project) }))), (reason) => {
+          machine.logs.push(`${id} ${reason}`);
+        }),
+        read: async (item, project = {}) => composerTextRead(wire2(await machine.worded(() => machine.core.askReference(id, "read", { project: machine.infoOf(project), item }))))
+      };
+    },
+    slashCommand: (name) => {
+      const description = machine.slashCommands.get(name);
+      if (description === undefined) {
+        throw new Error(`No slash command ${name}. defineSlashCommand says what there is`);
+      }
+      return {
+        description,
+        run: async (args = "", project = {}) => composerTextRead(wire2(await machine.worded(() => machine.core.expandCommand(name, args, machine.infoOf(project)))))
+      };
+    },
+    agentProvider: async (id) => {
+      await machine.core.agentsDescribed();
+      const described = machine.agentProviders.get(id);
+      if (described === undefined) {
+        throw new Error(`No agent provider ${id}. defineAgentProvider says what there is`);
+      }
+      return { kind: extensionAgentKind(machine.id, id) ?? "", ...described };
+    },
+    uiSource: (id) => {
+      const described = machine.uiSources.get(id);
+      if (described === undefined) {
+        throw new Error(`No UI source ${id}. defineUiSource says what there is`);
+      }
+      return {
+        name: uiSourceName(machine.id, id),
+        ...described,
+        read: async (args = {}, project = {}) => uiAnswerRead(await machine.worded(() => machine.core.readUiSource(id, wire2(args), machine.infoOf(project))))
+      };
+    },
+    notificationChannel: (id) => {
+      const title = machine.notificationChannels.get(id);
+      if (title === undefined) {
+        throw new Error(`No notification channel ${id}. defineNotificationChannel says what there is`);
+      }
+      return {
+        title,
+        deliver: async (notification = {}) => {
+          const handed = {
+            title: "Agent",
+            body: "The agent needs your attention.",
+            project: { id: machine.project.id },
+            node: { id: "node-1" },
+            reason: "needsYou",
+            ...notification
+          };
+          try {
+            await machine.worded(() => machine.core.deliverNotification(id, wire2(handed)));
+            return true;
+          } catch (e) {
+            machine.logs.push(`${id} did not deliver a notification: ${e instanceof Error ? e.message : String(e)}`);
+            return false;
+          }
+        }
+      };
+    },
+    async dispose() {
+      machine.stopping = true;
+      await machine.core.dispose();
+      machine.stopping = false;
+    },
+    setProjectSetting: (key, value, project = {}) => machine.choose(projectSettingKey(project.id ?? machine.project.id, key), value),
+    setSetting: (key, value) => machine.choose(machineSettingKey(key), value),
+    tool: (id) => ({
+      run: (input = {}, context = {}) => machine.runTool(id, input, { caller: context.caller ?? { id: "agent-1" }, project: machine.infoOf(context.project) })
+    }),
+    async nodeContext(nodeType, given, node = {}) {
+      const data = wire2(given);
+      const read = {
+        id: "node-1",
+        title: nodeType,
+        dataVersion: 1,
+        version: nodeDataVersion(data),
+        view: { id: machine.canvasInFrontOrNull() ?? "" },
+        ...node,
+        type: nodeType,
+        data
+      };
+      return wire2(await machine.worded(() => machine.core.readNodeContext(read, { ...machine.project })));
+    }
   };
-  machineStorageOf.set(server, {
+  linkedServerOf.set(server, {
+    machine: machine.machine,
     values: machine.storage,
+    changed: (key) => machine.storageChanged(key),
+    callFrom: ({ project, say }, method, args) => callAs(project === null || project.folder === null ? null : { ...project, folder: project.folder }, method, args, say),
     subscribe: (listener) => {
       machine.storageListeners.add(listener);
       return () => {
@@ -7244,674 +15998,15 @@ async function createTestServer(options = {}) {
   return server;
 }
 
-// apps/server/src/extensions/test-host.ts
-class Refused extends Error {
-  code;
-  constructor(code, message) {
-    super(message);
-    this.code = code;
-  }
-}
-var NOTE = { width: 320, height: 200 };
-var NEW_NODE = { width: 420, height: 300 };
-var BESIDE_GAP = 240;
-var NODE_PLACES = ["node", "nodes", "from", "to"];
-var AGENT_KINDS = new Set(["terminal", "chat", "design"]);
-function snapped(value) {
-  return Math.round(value / CANVAS_GRID) * CANVAS_GRID;
-}
-function sizeOfKind(kind) {
-  const size = NODE_SIZE[kind];
-  return size === undefined ? NEW_NODE : { width: size.w, height: size.h };
-}
-function agentIn(kind, agent) {
-  if (kind !== "chat" && kind !== "design" && (kind !== "terminal" || agent === undefined)) {
-    return;
-  }
-  return { provider: null, account: null, status: "idle", activity: null, snoozed: false, cwd: null, branch: null, worktree: null, ...agent };
-}
-function wire2(value) {
-  return value === undefined ? undefined : JSON.parse(JSON.stringify(value));
-}
-function manifestIn2(folder) {
-  try {
-    return JSON.parse(readFileSync2(join4(folder, "manifest.json"), "utf8"));
-  } catch {
-    return {};
-  }
-}
-function wordsIn(folder, language) {
-  const read = (name) => {
-    try {
-      return JSON.parse(readFileSync2(join4(folder, "locales", `${name}.json`), "utf8"));
-    } catch {
-      return {};
-    }
-  };
-  return wordsOver(read("en"), read(language));
-}
-function errorText(e) {
-  return e instanceof Error ? e.message : String(e);
-}
-
-class TestHost {
-  id;
-  name;
-  folder;
-  permissions;
-  answers;
-  language;
-  theme;
-  machineId;
-  project;
-  views;
-  nodes = new Map;
-  chats = new Map;
-  viewAgents = new Map;
-  providers;
-  focused = [];
-  canvasView;
-  watches = new Set;
-  edges = [];
-  createdIds = [];
-  notes = [];
-  revealed = [];
-  definitions = [];
-  entries = [];
-  entryOf = new WeakMap;
-  notifications = [];
-  toasts = [];
-  toastOf = new WeakMap;
-  dialogs = [];
-  opened = [];
-  panels = {};
-  copied = [];
-  clipboard = [];
-  saved = [];
-  calls = [];
-  logs = [];
-  storage;
-  settings;
-  words;
-  serverCache = new Map;
-  runs = [];
-  activeViewId;
-  selection;
-  listeners = new Map;
-  changes = new Set;
-  version = 0;
-  nextId = 1;
-  constructor(options, folder) {
-    const manifest = { ...manifestIn2(folder), ...options.manifest };
-    const project = options.project === null ? null : {
-      id: options.project?.id ?? "test-project",
-      name: options.project?.name ?? "Test",
-      folder: options.project?.folder === undefined ? "/test/project" : options.project.folder
-    };
-    this.id = manifest.id ?? "test.extension";
-    this.name = manifest.name ?? this.id;
-    this.folder = folder;
-    this.permissions = new Set(Object.keys(manifest.permissions ?? {}));
-    this.answers = options.answers ?? {};
-    this.language = options.language ?? "en";
-    this.theme = options.theme ?? "dark";
-    this.machineId = options.machine?.id ?? "local";
-    this.project = project;
-    this.views = project === null ? [] : (options.project?.views ?? [{ id: "test-view", kind: "canvas", name: "Canvas" }]).map((view) => ({
-      id: view.id,
-      kind: view.kind ?? "canvas",
-      name: view.name ?? ""
-    }));
-    this.activeViewId = this.views[0]?.id ?? null;
-    this.providers = (options.providers ?? [{ id: "claude", name: "Claude" }]).map((provider) => ({ ...provider }));
-    this.canvasView = {
-      visible: { x: 0, y: 0, width: 1280, height: 800, ...options.canvas?.visible },
-      zoom: options.canvas?.zoom ?? 1,
-      gesture: options.canvas?.gesture ?? "none"
-    };
-    const server = this.answers.server === undefined ? undefined : machineStorageOf.get(this.answers.server);
-    this.storage = {
-      computer: wire2(options.storage?.computer ?? {}),
-      project: wire2(options.storage?.project ?? {}),
-      machine: server === undefined ? wire2(options.storage?.machine ?? {}) : Object.assign(server.values, wire2(options.storage?.machine ?? {}))
-    };
-    server?.subscribe(() => this.changed());
-    this.settings = { ...options.settings };
-    this.words = wordsIn(folder, this.language);
-    for (const node of options.project?.nodes ?? []) {
-      this.nodes.set(node.id, {
-        id: node.id,
-        kind: node.extension === undefined ? node.kind ?? "note" : "extension",
-        title: node.title ?? "",
-        text: node.text ?? "",
-        color: node.color ?? null,
-        bounds: node.bounds ?? { ...NOTE, x: 0, y: 0 },
-        viewId: node.view ?? this.activeViewId ?? "",
-        groupId: null,
-        hidden: node.hidden === true,
-        ...node.agent === undefined ? {} : { agent: node.agent },
-        ...node.subagents === undefined ? {} : { subagents: node.subagents },
-        ...node.path === undefined ? {} : { path: node.path },
-        ...node.url === undefined ? {} : { url: node.url },
-        ...node.extension === undefined ? {} : { extension: { id: this.id, type: node.extension.type }, data: wire2(node.extension.data ?? {}) },
-        ...node.extension?.dataVersion === undefined ? {} : { dataVersion: node.extension.dataVersion }
-      });
-      if (node.kind === "chat") {
-        this.chats.set(node.id, {
-          id: node.id,
-          title: node.title ?? "",
-          text: node.text ?? "",
-          provider: node.agent?.provider ?? "claude",
-          status: node.agent?.status ?? "idle"
-        });
-      }
-    }
-    for (const node of options.project?.nodes ?? []) {
-      for (const to of node.linkedTo ?? []) {
-        this.addEdge(node.id, to);
-      }
-    }
-    this.selection = [...options.selection ?? []];
-  }
-  subscribe(listener) {
-    this.changes.add(listener);
-    return () => {
-      this.changes.delete(listener);
-    };
-  }
-  snapshot() {
-    return this.version;
-  }
-  changed() {
-    this.version += 1;
-    for (const listener of [...this.changes]) {
-      listener();
-    }
-  }
-  listen(name, listener) {
-    const group = this.listeners.get(name) ?? new Set;
-    group.add(listener);
-    this.listeners.set(name, group);
-    return () => {
-      group.delete(listener);
-    };
-  }
-  deliver(name, payload) {
-    for (const listener of [...this.listeners.get(name) ?? []]) {
-      listener(payload);
-    }
-  }
-  record(kind, definition) {
-    this.definitions.push({ kind, definition });
-  }
-  addEntry(definition, entry) {
-    const at = this.entries.findIndex((each) => each.id === entry.id);
-    if (at >= 0) {
-      this.entries.splice(at, 1);
-    }
-    this.entries.push(entry);
-    this.entryOf.set(definition, entry);
-  }
-  defined(kind, id) {
-    const ofKind = this.definitions.filter((each) => each.kind === kind);
-    const found = ofKind.find((each) => each.definition.id === id);
-    if (found === undefined) {
-      const ids = ofKind.map((each) => each.definition.id);
-      throw new Error(`No ${kind} ${id}. ${ids.length === 0 ? `The extension defined no ${kind}` : `There is ${ids.join(", ")}`}`);
-    }
-    return found.definition;
-  }
-  permitCall(what) {
-    const permission = extensionCallPermission(what);
-    if (permission !== null) {
-      this.permit(permission);
-    }
-  }
-  permit(permission) {
-    if (!this.permissions.has(permission)) {
-      throw new Refused("permission-denied", missingPermissionMessage(this.name, permission));
-    }
-  }
-  hookPermission(hook) {
-    const permission = extensionCallPermission(hook);
-    if (permission !== null && !this.permissions.has(permission)) {
-      throw new Error(missingPermissionMessage(this.name, permission));
-    }
-  }
-  refusalOf(what, args, e) {
-    if (e instanceof TypeError) {
-      throw e;
-    }
-    return this.failure(what, args, e);
-  }
-  failure(what, args, e) {
-    const error = e instanceof Refused || e instanceof TestRefusal ? { code: e.code, message: e.message } : { code: "failed", message: errorText(e) };
-    this.logs.push(`${what}: ${error.code}: ${error.message}`);
-    this.calls.push({ method: what, args, result: { ok: false, error } });
-    return { ok: false, error };
-  }
-  attempt(what, args, run) {
-    try {
-      this.permitCall(what);
-      const value = run();
-      this.calls.push({ method: what, args, result: { ok: true, value } });
-      return { ok: true, value };
-    } catch (e) {
-      return this.refusalOf(what, args, e);
-    }
-  }
-  async settle(what, args, run) {
-    try {
-      this.permitCall(what);
-      const value = await run();
-      this.calls.push({ method: what, args, result: { ok: true, value } });
-      return { ok: true, value };
-    } catch (e) {
-      return this.refusalOf(what, args, e);
-    }
-  }
-  async scripted(path, args, fallback) {
-    const answer = this.answers[path];
-    if (typeof answer === "function") {
-      return wire2(await answer(...wire2(args)));
-    }
-    if (fallback !== undefined) {
-      return fallback();
-    }
-    throw new Refused("unavailable", `Nothing answers ${path} in this test. Give it under answers`);
-  }
-  projectId() {
-    if (this.project === null) {
-      throw new Refused("no-project", "This needs an open project");
-    }
-    return this.project.id;
-  }
-  inProject(path) {
-    const folder = this.project?.folder;
-    if (folder === null || folder === undefined) {
-      throw new Refused("no-project", "This needs a project with a folder");
-    }
-    const full = extensionProjectPath(folder, path);
-    if (full === null) {
-      throw new Refused("outside-project", `${path} is outside the project folder`);
-    }
-    return full;
-  }
-  canvasInFront() {
-    const view = this.views.find((each) => each.id === this.activeViewId);
-    if (view?.kind !== "canvas") {
-      throw new Refused("no-canvas", "This needs a canvas in front");
-    }
-    return view.id;
-  }
-  nodeOnCanvas(node) {
-    const found = this.nodes.get(node.id);
-    if (found === undefined) {
-      throw new Refused("not-found", `No node ${node.id} on a canvas of this window`);
-    }
-    return found;
-  }
-  beside(near) {
-    const anchor = near?.[0] === undefined ? undefined : this.nodes.get(near[0].id);
-    return anchor === undefined ? { x: 0, y: 0 } : { x: anchor.bounds.x + anchor.bounds.width + BESIDE_GAP, y: anchor.bounds.y + anchor.bounds.height / 2 };
-  }
-  addNode(kind, at, details, size = sizeOfKind(kind)) {
-    const bounds = { x: snapped(at.x - size.width / 2), y: snapped(at.y - size.height / 2), ...size };
-    return this.placeNode(kind, bounds, { title: DEFAULT_TITLES[kind] ?? "", ...details });
-  }
-  placeNode(kind, bounds, details) {
-    const viewId = this.canvasInFront();
-    let id = `${kind}-${this.nextId}`;
-    while (this.nodes.has(id)) {
-      this.nextId += 1;
-      id = `${kind}-${this.nextId}`;
-    }
-    this.nextId += 1;
-    this.nodes.set(id, { id, kind, title: "", text: "", color: null, bounds, viewId, groupId: null, hidden: false, ...details });
-    this.createdIds.push(id);
-    this.changed();
-    this.deliver("node.added", { node: this.info(id) });
-    this.select([id]);
-    return { id };
-  }
-  addGroup(ids) {
-    const viewId = this.canvasInFront();
-    const members = ids.flatMap((id) => {
-      const node = this.nodes.get(id);
-      return node === undefined || node.viewId !== viewId || node.kind === "group" ? [] : [node];
-    });
-    const frame = groupFrame(members.map(({ bounds }) => ({ x: bounds.x, y: bounds.y, w: bounds.width, h: bounds.height })));
-    if (frame === null) {
-      return null;
-    }
-    const group = this.placeNode("group", { x: frame.x, y: frame.y, width: frame.w, height: frame.h }, { title: DEFAULT_TITLES.group });
-    for (const member of members) {
-      this.changeNode(member.id, { groupId: group.id });
-    }
-    return group;
-  }
-  addChatView(title, provider, hidden = false) {
-    const view = hidden ? { id: `chat-${this.chats.size + 1}` } : this.addView("chat", title);
-    this.chats.set(view.id, { id: view.id, title, text: "", provider, status: "running" });
-    return view;
-  }
-  changeFile(path) {
-    const full = this.inProject(path);
-    for (const watch of [...this.watches]) {
-      const folder = /[\\/]$/.test(watch.path) ? watch.path : `${watch.path}/`;
-      if (full === watch.path || full.startsWith(folder) || full.startsWith(folder.replace(/\/$/, "\\"))) {
-        watch.listener();
-      }
-    }
-  }
-  migrateNode(definition, nodeId) {
-    const { dataVersion, migrate } = definition;
-    const node = this.nodes.get(nodeId);
-    if (node === undefined || typeof dataVersion !== "number" || typeof migrate !== "function") {
-      return;
-    }
-    const from = node.dataVersion ?? 1;
-    if (from < dataVersion) {
-      this.changeNode(nodeId, { data: wire2(migrate(node.data, from)), dataVersion });
-    }
-  }
-  addView(kind, name) {
-    let count = this.views.length + 1;
-    while (this.views.some((view) => view.id === `view-${count}`)) {
-      count += 1;
-    }
-    const id = `view-${count}`;
-    this.views.push({ id, kind, name });
-    this.changed();
-    return { id };
-  }
-  changeNode(id, change) {
-    const node = this.nodes.get(id);
-    if (node !== undefined) {
-      Object.assign(node, change);
-      this.changed();
-      this.deliver("node.changed", { node: this.info(id) });
-    }
-  }
-  addEdge(from, to) {
-    const start = this.nodes.get(from);
-    const end = this.nodes.get(to);
-    if (start === undefined || end === undefined || start.viewId !== end.viewId) {
-      return;
-    }
-    const draw = (tail, head) => {
-      if (tail !== head && !this.edges.some((edge) => edge.from === tail && edge.to === head)) {
-        this.edges.push({ from: tail, to: head });
-      }
-    };
-    draw(from, to);
-    if (AGENT_KINDS.has(start.kind) && AGENT_KINDS.has(end.kind)) {
-      draw(to, from);
-    }
-  }
-  remove(ids) {
-    const viewId = this.canvasInFront();
-    const gone = ids.filter((id) => this.nodes.get(id)?.viewId === viewId);
-    for (const id of gone) {
-      this.nodes.delete(id);
-      this.deliver("node.removed", { id });
-    }
-    this.edges.splice(0, this.edges.length, ...this.edges.filter((edge) => !gone.includes(edge.from) && !gone.includes(edge.to)));
-    this.select([]);
-  }
-  select(ids) {
-    this.selection = [...ids];
-    this.changed();
-    this.deliver("selection.changed", { nodes: this.selection.map((id) => this.info(id)) });
-  }
-  openView(id) {
-    if (id === this.activeViewId) {
-      return;
-    }
-    this.activeViewId = id;
-    this.changed();
-    this.deliver("view.changed", { viewId: id });
-  }
-  unknownNode(id, viewId) {
-    return {
-      id,
-      kind: "unknown",
-      title: "",
-      color: null,
-      bounds: { x: 0, y: 0, width: 0, height: 0 },
-      groupId: null,
-      hidden: false,
-      viewId,
-      machine: null,
-      linkedTo: []
-    };
-  }
-  info(id) {
-    const node = this.nodes.get(id);
-    if (node === undefined) {
-      return this.unknownNode(id, this.activeViewId ?? "");
-    }
-    const agent = agentIn(node.kind, node.agent);
-    return {
-      id,
-      kind: node.kind,
-      title: node.title,
-      color: node.color,
-      bounds: { ...node.bounds },
-      groupId: node.groupId,
-      hidden: node.hidden,
-      viewId: node.viewId,
-      machine: null,
-      linkedTo: [...new Set(this.edges.flatMap((edge) => edge.from === id ? [edge.to] : edge.to === id ? [edge.from] : []))],
-      ...agent === undefined ? {} : { agent },
-      ...node.path === undefined ? {} : { path: node.path },
-      ...node.url === undefined ? {} : { url: node.url },
-      ...node.extension === undefined ? {} : { extension: { ...node.extension } }
-    };
-  }
-  agentOf(id, canvas) {
-    const node = this.nodes.get(id);
-    if (node !== undefined) {
-      return node.viewId === canvas ? this.info(id).agent ?? null : null;
-    }
-    const view = this.views.find((each) => each.id === id);
-    return view === undefined ? null : agentIn(view.kind, this.viewAgents.get(id)?.agent) ?? null;
-  }
-  subagentsOf(id, canvas) {
-    const node = this.nodes.get(id);
-    const kind = node?.kind ?? this.views.find((each) => each.id === id)?.kind;
-    const subagents = node === undefined ? this.viewAgents.get(id)?.subagents : node.viewId === canvas ? node.subagents : undefined;
-    if (kind !== "chat" && kind !== "design") {
-      return [];
-    }
-    return (subagents ?? []).map((each) => ({ status: each.status ?? "running", node: each.node === undefined ? null : { id: each.node } }));
-  }
-  setAgent(id, agent) {
-    const { subagents, ...info } = agent ?? {};
-    const next = agent === null ? {} : { agent: info, ...subagents === undefined ? {} : { subagents } };
-    const node = this.nodes.get(id);
-    if (node !== undefined) {
-      const { agent: _agent, subagents: _subagents, ...rest } = node;
-      this.nodes.set(id, { ...rest, ...next });
-    } else if (this.views.some((each) => each.id === id)) {
-      this.viewAgents.set(id, next);
-    } else {
-      throw new Error(`No node or view ${id}`);
-    }
-    this.changed();
-  }
-  nodesInFront() {
-    return [...this.nodes.values()].filter((node) => node.viewId === this.activeViewId).map((node) => this.info(node.id));
-  }
-  baseContext() {
-    const view = this.views.find((each) => each.id === this.activeViewId);
-    return {
-      project: { id: this.project?.id ?? "", name: this.project?.name ?? "", folder: this.project?.folder ?? null },
-      view: view === undefined ? null : { ...view },
-      machine: { id: this.machineId },
-      theme: this.theme
-    };
-  }
-  context(place, extra = {}) {
-    if (!isExtensionSlotName(place)) {
-      throw new TypeError(`${place} is no slot. The slots are ${EXTENSION_SLOT_NAMES.join(", ")}`);
-    }
-    const current = (value) => {
-      if (Array.isArray(value)) {
-        return value.map(current);
-      }
-      if (typeof value === "string") {
-        return this.info(value);
-      }
-      return typeof value === "object" && value !== null && typeof value.id === "string" ? this.info(value.id) : value;
-    };
-    const told = Object.fromEntries(Object.entries(extra).map(([key, value]) => [key, NODE_PLACES.includes(key) ? current(value) : value]));
-    const selected = () => this.selection.map((id) => this.info(id));
-    const defaults = {};
-    if (place === "selectionBar" || place === "commandPalette") {
-      defaults.nodes = selected();
-    }
-    if (place === "canvasMenu") {
-      defaults.at = { x: 0, y: 0 };
-    }
-    if (place === "nodeMenu" && told.node !== undefined && told.nodes === undefined) {
-      const { id } = told.node;
-      defaults.nodes = this.selection.includes(id) ? selected() : [told.node];
-    }
-    return { ...this.baseContext(), ...defaults, ...told };
-  }
-  shown(entry, place, context) {
-    const slot = entry.slots[place];
-    if (slot === undefined) {
-      return null;
-    }
-    try {
-      const answer = slot === true ? true : slot(context);
-      if (answer === false) {
-        return null;
-      }
-      const details = answer === true ? {} : answer;
-      return {
-        title: details.title ?? entry.title,
-        icon: details.icon ?? entry.icon ?? null,
-        disabled: details.disabled ?? false,
-        badge: details.badge ?? null,
-        order: details.order ?? 0
-      };
-    } catch (e) {
-      this.logs.push(`${entry.id}: ${errorText(e)}`);
-      return null;
-    }
-  }
-  entry(definition) {
-    const entry = this.entryOf.get(definition);
-    if (entry === undefined) {
-      throw new TypeError("This is no action, menu, widget or node the extension defined. Take one from host.action(id) and its kind");
-    }
-    return entry;
-  }
-  async runEntry(entry, title, context, slot) {
-    const nodeIds = (context.nodes ?? (context.node === undefined ? [] : [context.node])).map((node) => node.id);
-    const run = entry.run;
-    const busy = this.runs.some((each) => each.actionId === entry.id && (nodeIds.length === 0 || each.nodeIds.length === 0 || each.nodeIds.some((id) => nodeIds.includes(id))));
-    if (run === undefined || busy) {
-      return { ok: false, error: { code: "refused", message: `${title} is running on these nodes already` } };
-    }
-    const tracked = { actionId: entry.id, nodeIds };
-    this.runs.push(tracked);
-    this.changed();
-    try {
-      await run({ ...context, slot, signal: new AbortController().signal });
-      return { ok: true, value: undefined };
-    } catch (e) {
-      if (e instanceof DOMException && e.name === "AbortError") {
-        return { ok: true, value: undefined };
-      }
-      const message = errorText(e);
-      this.notifications.push({ text: title, detail: message, tone: "error" });
-      this.logs.push(`${entry.id.slice(this.id.length + 1)}: ${message}`);
-      return { ok: false, error: { code: "failed", message } };
-    } finally {
-      this.runs.splice(this.runs.indexOf(tracked), 1);
-      this.changed();
-    }
-  }
-  slot(definition, place, extra) {
-    const context = this.context(place, extra);
-    return this.shown(this.entry(definition), place, context);
-  }
-  async run(definition, place, extra) {
-    const context = this.context(place, extra);
-    const entry = this.entry(definition);
-    const shown = this.shown(entry, place, context);
-    if (shown === null) {
-      return { ok: false, error: { code: "refused", message: `${entry.title} does not show in ${place} here` } };
-    }
-    if (shown.disabled !== false) {
-      return {
-        ok: false,
-        error: { code: "refused", message: typeof shown.disabled === "string" ? shown.disabled : `${shown.title} is disabled in ${place} here` }
-      };
-    }
-    return this.runEntry(entry, shown.title, context, place);
-  }
-  menuItems(menu, place, extra) {
-    const context = this.context(place, extra);
-    const entry = this.entry(menu);
-    if (entry.kind !== "menu") {
-      throw new TypeError(`${entry.title} is no menu`);
-    }
-    if (this.shown(entry, place, context) === null) {
-      return { ok: false, error: { code: "refused", message: `${entry.title} does not show in ${place} here` } };
-    }
-    try {
-      const items = typeof entry.items === "function" ? entry.items(context) : entry.items ?? [];
-      return { ok: true, value: this.rows(items, context, place) };
-    } catch (e) {
-      const message = errorText(e);
-      this.logs.push(`${entry.id.slice(this.id.length + 1)}: ${message}`);
-      return { ok: false, error: { code: "failed", message } };
-    }
-  }
-  rows(items, context, place) {
-    return items.flatMap((item) => {
-      if (item === "separator") {
-        return ["separator"];
-      }
-      if (typeof item === "object" && item !== null && "actionId" in item) {
-        const action = this.entries.find((each) => each.id === item.actionId);
-        return action === undefined ? [] : [{ title: action.title, run: () => this.runEntry(action, action.title, context, place) }];
-      }
-      const row = item;
-      if (row.items !== undefined) {
-        return [{ title: row.title, items: this.rows(row.items, context, place) }];
-      }
-      return [
-        {
-          title: row.title,
-          ...row.checked === undefined ? {} : { checked: row.checked },
-          run: async () => {
-            try {
-              row.run?.();
-              return { ok: true, value: undefined };
-            } catch (e) {
-              return { ok: false, error: { code: "failed", message: errorText(e) } };
-            }
-          }
-        }
-      ];
-    });
-  }
-  ask(kind, title, answer, body) {
-    this.dialogs.push({ kind, title, ...body === undefined ? {} : { body }, answer });
-    return answer;
-  }
-}
-
 // apps/server/src/extensions/test-client.ts
-var ARRANGE_GAP = 40;
 function assertLazy(surface, what) {
   const problem = lazyComponentProblem(surface, what);
+  if (problem !== null) {
+    throw new TypeError(problem);
+  }
+}
+function assertFileExtensions(call, extensions) {
+  const problem = fileExtensionsProblem(call, extensions);
   if (problem !== null) {
     throw new TypeError(problem);
   }
@@ -7923,10 +16018,10 @@ function settleToast(host, handle, end) {
   }
 }
 function busyToast(host, title) {
-  const toast = { title, state: "busy", text: null, announced: false, reveal: false };
+  const toast = { title: host.say(title), state: "busy", text: null, announced: false, reveal: false };
   const handle = {
-    done: (text) => settleToast(host, handle, { state: "done", text }),
-    fail: (text) => settleToast(host, handle, { state: "failed", text })
+    done: (text) => settleToast(host, handle, { state: "done", text: host.say(text) }),
+    fail: (text) => settleToast(host, handle, { state: "failed", text: host.say(text) })
   };
   host.toasts.push(toast);
   host.toastOf.set(handle, toast);
@@ -7998,6 +16093,13 @@ function renderedMemberKinds(host, target) {
 function useHost(host) {
   react().useSyncExternalStore((listener) => host.subscribe(listener), () => host.snapshot());
 }
+function useLatest(listener) {
+  const latest = react().useRef(listener);
+  react().useLayoutEffect(() => {
+    latest.current = listener;
+  }, [latest, listener]);
+  return latest;
+}
 function overlaps(bounds, area) {
   return bounds.x < area.x + area.width && area.x < bounds.x + bounds.width && bounds.y < area.y + area.height && area.y < bounds.y + bounds.height;
 }
@@ -8006,16 +16108,20 @@ function useSurfaceCanvas(host) {
   const nodeId = module.useContext(nodeContextOf(module));
   return (nodeId === null ? undefined : host.nodes.get(nodeId)?.viewId) ?? host.activeViewId ?? "";
 }
-function removeTitle(count) {
-  return count === 1 ? "Remove 1 node?" : `Remove ${count} nodes?`;
+function removeTitle(count, word) {
+  return count === 1 ? `Remove 1 ${word}?` : `Remove ${count} ${word}s?`;
 }
 function removeBody(count, name) {
   return count === 1 ? `${name} asks to remove it.` : `${name} asks to remove them.`;
 }
+function callTestServer(host, server, method, args) {
+  const linked = linkedServerOf.get(server);
+  return linked === undefined ? server.call(method, ...args) : linked.callFrom({ project: host.project, say: (text) => host.say(text) }, method, args);
+}
 async function serverCall(host, method, args) {
   const server = host.answers.server;
   if (server !== undefined && typeof server.call === "function" && "asked" in server) {
-    const result = await server.call(method, ...args);
+    const result = await callTestServer(host, server, method, args);
     host.calls.push({ method: `server ${method}`, args, result });
     if (!result.ok) {
       host.logs.push(`server ${method}: ${result.error.code}: ${result.error.message}`);
@@ -8023,13 +16129,16 @@ async function serverCall(host, method, args) {
     return result;
   }
   return host.settle(`server ${method}`, args, async () => {
+    const { project } = host;
+    const caller = project === null || project.folder === null ? null : { id: project.id, name: project.name, folder: project.folder };
     try {
-      return wire2(await callHandler(server ?? {}, method, wire2(args))) ?? null;
+      return wire(await callHandler(server ?? {}, method, wire(args), caller)) ?? null;
     } catch (e) {
-      if (e instanceof MissingHandler) {
-        throw new Refused("not-found", e.message);
+      if (e instanceof Refused) {
+        throw e;
       }
-      throw e instanceof TypeError ? new Error(e.message) : e;
+      const { code, message } = host.thrown(e);
+      throw new Refused(code, message);
     }
   });
 }
@@ -8039,70 +16148,40 @@ function serverClient(host) {
       if (typeof method !== "string") {
         return;
       }
+      const keyOf = (args) => JSON.stringify([host.project?.id ?? null, method, args]);
       return Object.assign((...args) => serverCall(host, method, args), {
-        use(...args) {
-          const key = JSON.stringify([method, args]);
-          let pending = host.serverCache.get(key);
-          if (pending === undefined) {
-            pending = serverCall(host, method, args);
-            host.serverCache.set(key, pending);
-          }
-          return react().use(pending);
-        },
-        reload(...args) {
-          if (host.serverCache.delete(JSON.stringify([method, args]))) {
-            host.changed();
-          }
-        }
+        use: (...args) => react().use(host.serverAnswers.read(keyOf(args), () => serverCall(host, method, args))),
+        reload: (...args) => host.serverAnswers.reload(keyOf(args), () => serverCall(host, method, args))
       });
     }
   });
 }
-function machineCalls(host, area, names) {
-  return Object.fromEntries(names.map((action) => {
-    const verb = action.slice(action.indexOf(".") + 1);
-    const path = `${area}.${verb}`;
-    return [
-      verb,
-      (input = {}) => host.settle(path, [input], async () => {
-        const project = host.projectId();
-        const parsed = parseExtensionActionInput(action, wire2(input));
-        if (!parsed.ok) {
-          throw new TypeError(`${path}: ${parsed.message}`);
-        }
-        const run = host.answers["machine.run"]?.[action];
-        if (run === undefined) {
-          throw new Refused("unavailable", `Nothing answers ${action} in this test. Give it under answers['machine.run']`);
-        }
-        return wire2(await run(parsed.input, { id: project }));
-      })
-    ];
-  }));
+function settingFieldsOf(page) {
+  return [...page.fields ?? [], ...(page.groups ?? []).flatMap((group) => group.fields), ...(page.tabs ?? []).flatMap(settingFieldsOf)];
 }
-function nodeText(host, id, kind) {
-  host.projectId();
-  const chat = kind === "chat" ? host.chats.get(id) : undefined;
-  if (chat !== undefined) {
-    return chat.text;
-  }
-  const node = host.nodes.get(id);
-  if (node?.kind !== kind) {
-    throw new Refused("not-found", `No ${kind} ${id} in this project`);
-  }
-  return node.text;
+function settingField(host, of, key) {
+  return host.definitions.flatMap(({ kind, definition }) => kind === of ? settingFieldsOf(definition) : []).find((field) => field.key === key);
 }
-function settingDefault(host, key) {
-  for (const { kind, definition } of host.definitions) {
-    if (kind !== "settings") {
-      continue;
-    }
-    const settings = definition;
-    const field = (settings.fields ?? settings.groups?.flatMap((group) => group.fields) ?? []).find((each) => each.key === key);
-    if (field !== undefined) {
-      return field.default;
-    }
+function settingValue(host, of, key) {
+  const field = settingField(host, of, key);
+  const [values, kept] = of === "projectSettings" ? [host.storage.machine, projectSettingKey(host.project?.id ?? "", key)] : field?.scope === "machine" ? [host.storage.machine, machineSettingKey(key)] : [host.settings, key];
+  return Object.hasOwn(values, kept) ? values[kept] : field?.default;
+}
+function chooseSetting(host, of, key, value) {
+  if (of === "projectSettings") {
+    host.keep("machine", "", projectSettingKey(host.project?.id ?? "", key), value);
+  } else if (settingField(host, "settings", key)?.scope === "machine") {
+    host.keep("machine", "", machineSettingKey(key), value);
+  } else {
+    host.settings[key] = value;
+    host.changed();
   }
-  return;
+}
+function assertFields(what, page) {
+  const problem = settingFieldsProblem(settingFieldsOf(page));
+  if (problem !== null) {
+    throw new TypeError(`${what}: ${problem}`);
+  }
 }
 function ask(answer, options, fallback) {
   if (typeof answer === "function") {
@@ -8110,16 +16189,231 @@ function ask(answer, options, fallback) {
   }
   return answer === undefined ? fallback : answer;
 }
+function cancelledRun() {
+  return { ok: false, error: { code: "cancelled", message: RUN_STOPPED } };
+}
 function iteratorOf(pieces) {
   return Symbol.asyncIterator in pieces ? pieces[Symbol.asyncIterator]() : pieces[Symbol.iterator]();
 }
+async function* streamAgent(host, assertHeld, prompt, { signal, ...options } = {}) {
+  const asked = givenArgs([prompt, Object.keys(options).length === 0 ? undefined : options]);
+  const refused = () => {
+    try {
+      host.permitCall("agents.stream");
+      assertHeld();
+      host.projectId();
+      return false;
+    } catch {
+      return true;
+    }
+  };
+  if (signal?.aborted === true && !refused()) {
+    yield cancelledRun();
+    return;
+  }
+  const stop = new AbortController;
+  const stopRun = () => stop.abort(signal?.reason);
+  const stopped = new Promise((resolve) => {
+    stop.signal.addEventListener("abort", () => resolve("stopped"), { once: true });
+  });
+  const answer = host.answerTo("agents.stream");
+  const close = (iterator) => {
+    Promise.resolve(iterator.return?.()).catch(() => {
+      return;
+    });
+  };
+  let source = null;
+  signal?.addEventListener("abort", stopRun);
+  try {
+    const starting = host.settle("agents.stream", asked, () => {
+      assertHeld();
+      host.projectId();
+      if (typeof answer !== "function") {
+        throw new Refused("unavailable", "Nothing answers agents.stream in this test. Give it under answers");
+      }
+      return answer(prompt, { ...wire(options), signal: stop.signal });
+    });
+    const pieces = await Promise.race([starting, stopped]);
+    if (pieces === "stopped") {
+      starting.then((late) => {
+        if (late.ok) {
+          close(iteratorOf(late.value));
+        }
+      }, () => {
+        return;
+      });
+      yield cancelledRun();
+      return;
+    }
+    if (!pieces.ok) {
+      yield pieces;
+      return;
+    }
+    source = iteratorOf(pieces.value);
+    while (!stop.signal.aborted) {
+      let next;
+      try {
+        next = await Promise.race([source.next(), stopped]);
+      } catch (e) {
+        yield host.failure("agents.stream", asked, e);
+        return;
+      }
+      if (next === "stopped" || stop.signal.aborted) {
+        break;
+      }
+      if (next.done === true) {
+        return;
+      }
+      yield { ok: true, value: { text: String(next.value) } };
+    }
+    yield cancelledRun();
+  } finally {
+    signal?.removeEventListener("abort", stopRun);
+    stop.abort();
+    if (source !== null) {
+      close(source);
+    }
+  }
+}
+function projectAreas(host, assertHeld = () => {
+  return;
+}) {
+  const areas = extensionProjectCalls((call, args) => host.call(call, args, assertHeld));
+  const settle = (what, args, run) => host.settle(what, args, () => {
+    assertHeld();
+    return run();
+  });
+  const whileHeld = (run) => (...args) => {
+    try {
+      assertHeld();
+    } catch {
+      return;
+    }
+    run(...args);
+  };
+  return {
+    ...areas,
+    files: {
+      ...areas.files,
+      watch: (path, listener) => settle("files.watch", [path], () => host.watchFiles(path, (paths) => host.runHeard("files.watch", () => listener({ paths })))),
+      open(path, at) {
+        assertShape(openAtProblem(at));
+        return settle("files.open", at === undefined ? [path] : [path, at], () => {
+          host.readableInProject(path);
+          host.opened.push({ kind: "file", id: path, ...at === undefined ? {} : { params: at } });
+        });
+      }
+    },
+    artifacts: {
+      ...areas.artifacts,
+      open: (artifact, options) => settle("artifacts.open", options === undefined ? [artifact] : [artifact, options], async () => {
+        host.projectId();
+        const list = host.answerTo("artifacts.list");
+        const known = (await list?.())?.find((each) => each.id === artifact.id);
+        if (list !== undefined && known === undefined) {
+          throw new Refused("not-found", `There is no artifact ${artifact.id} in Output`);
+        }
+        const version = options?.version;
+        if (version !== undefined && known !== undefined && known.versions === 1 && known.latest.id !== version.id) {
+          throw new Refused("not-found", `There is no version ${version.id} of that artifact`);
+        }
+        host.opened.push({
+          kind: "artifact",
+          id: artifact.id,
+          ...options?.version === undefined ? {} : { params: { version: options.version } }
+        });
+      })
+    },
+    views: {
+      ...areas.views,
+      remove: (view) => settle("views.remove", [view], () => {
+        host.projectId();
+        const { id, name } = host.viewNamed(view);
+        const title = name === "" ? "Remove this separator?" : `Remove \u201C${name}\u201D?`;
+        const body = `${host.name} asks to remove it. What runs in it stops.`;
+        if (!host.ask("confirm", title, ask(host.answers.confirm, { title, body }, true), body)) {
+          return false;
+        }
+        host.removeView(id);
+        return true;
+      }),
+      open: whileHeld((view) => host.openView(view.id)),
+      focus: whileHeld((view) => void host.focused.push(view.id))
+    },
+    agents: {
+      ...areas.agents,
+      stream: (prompt, options) => streamAgent(host, assertHeld, prompt, options),
+      onShow: (listener) => host.listen("agents.onShow", (chat) => host.runHeard("agents.onShow", () => listener(chat)))
+    },
+    canvas: {
+      ...areas.canvas,
+      remove: (items) => settle("canvas.remove", [items], () => {
+        const ids = host.inFront(items.map((item) => item.id));
+        if (ids.length === 0) {
+          throw new Refused("not-found", "None of these is on the canvas in front");
+        }
+        const title = removeTitle(ids.length, ids.some((id) => host.texts.has(id)) ? "item" : "node");
+        const body = removeBody(ids.length, host.name);
+        if (!host.ask("confirm", title, ask(host.answers.confirm, { title, body }, true), body)) {
+          return false;
+        }
+        host.remove(ids);
+        return true;
+      }),
+      select: whileHeld((nodes) => host.select(nodes.map((node) => node.id))),
+      reveal: whileHeld((target) => {
+        const canvas = host.nodes.get(target.id)?.viewId;
+        if (canvas !== undefined) {
+          host.openView(canvas);
+        }
+        host.revealed.push(target.id);
+      })
+    }
+  };
+}
+function nodeDataSetter(host, nodeId, drawn) {
+  let known = nodeDataVersion(drawn);
+  return (next) => {
+    const node = host.nodes.get(nodeId);
+    if (node === undefined || typeof next !== "function" && nodeDataVersion(node.data) !== known) {
+      return false;
+    }
+    const data = wire(typeof next === "function" ? next(node.data) : next);
+    host.changeNode(nodeId, { data });
+    known = nodeDataVersion(data);
+    return true;
+  };
+}
 function clientApi(host) {
   const fullId = (id) => `${host.id}/${id}`;
-  const inFolder = (what, path, args) => host.settle(what, args, () => {
-    host.inProject(path);
-    return host.scripted(what, args);
-  });
-  const entry = (definition, details) => host.addEntry(definition, { ...details, slots: details.slots ?? {} });
+  const project = projectAreas(host);
+  const entry = (definition, { title, ...details }) => {
+    const slots = details.slots ?? {};
+    const refused = proposedSlotRefusal(host.manifest, slots, host.proposedAllowed);
+    if (refused !== null) {
+      throw new Error(refused);
+    }
+    const added = { ...details, title: "", slots };
+    host.speak(() => title, (said) => {
+      added.title = said;
+    });
+    host.addEntry(definition, added);
+  };
+  const mayProvide = (define, provided) => {
+    const permission = extensionPointOf("client", define)?.point.permission;
+    if (permission !== undefined && !host.permissions.has(permission)) {
+      throw new Error(missingPermissionMessage(host.name, permission));
+    }
+    const refused = extensionPointRefusal(host.manifest, "client", define, provided, host.proposedAllowed);
+    if (refused !== null) {
+      throw new Error(refused);
+    }
+  };
+  const useServerEvent = (name, listener) => {
+    const latest = useLatest(listener);
+    react().useEffect(() => host.listen(`server:${name}`, (payload) => host.runHeard(`useServerEvent ${name}`, () => latest.current(payload))), [name, latest]);
+  };
+  const onServerEvent = (name, listener) => host.listen(`server:${name}`, (payload) => host.runHeard(`onServerEvent ${name}`, () => listener(payload)));
   const actionHandle = (id) => ({
     actionId: id,
     run: async (context) => {
@@ -8137,10 +16431,17 @@ function clientApi(host) {
     definePanel(panel) {
       assertLazy(panel, `definePanel ${panel.id}`);
       host.record("panel", panel);
-      host.panels[panel.id] = { title: panel.title, badge: null, open: false, params: undefined };
+      host.panels[panel.id] = { title: "", badge: null, open: false, params: undefined };
+      let title = panel.title;
       const state = () => host.panels[panel.id];
+      host.speak(() => title, (said) => {
+        state().title = said;
+      });
       return {
         open: (params) => {
+          for (const other of Object.values(host.panels)) {
+            other.open = false;
+          }
           Object.assign(state(), { open: true, params });
           host.opened.push({ kind: "panel", id: panel.id, params });
           host.changed();
@@ -8153,8 +16454,9 @@ function clientApi(host) {
           state().badge = text;
           host.changed();
         },
-        setTitle: (title) => {
-          state().title = title;
+        setTitle: (next) => {
+          title = next;
+          state().title = host.say(next);
           host.changed();
         }
       };
@@ -8168,7 +16470,7 @@ function clientApi(host) {
       host.record("view", view);
       return {
         open: (params) => {
-          const { id } = host.addView("unknown", view.title);
+          const { id } = host.addView("unknown", host.say(view.title));
           host.opened.push({ kind: "view", id: view.id, params });
           host.openView(id);
         }
@@ -8184,10 +16486,10 @@ function clientApi(host) {
         ...node.icon === undefined ? {} : { icon: node.icon },
         slots: node.addFrom ?? { canvasMenu: true, commandPalette: true },
         run: (context) => {
-          host.addNode("extension", context.at ?? { x: 0, y: 0 }, {
-            title: node.title,
+          host.addNode("extension", { viewId: host.canvasInFront(), at: context.at ?? { x: 0, y: 0 } }, {
+            title: host.say(node.title),
             extension: { id: host.id, type: node.id },
-            data: wire2(node.initialData ?? {}),
+            data: wire(node.initialData ?? {}),
             ...node.dataVersion === undefined ? {} : { dataVersion: node.dataVersion }
           }, node.size ?? NEW_NODE);
         }
@@ -8202,6 +16504,7 @@ function clientApi(host) {
     },
     defineFileViewer(viewer) {
       assertLazy(viewer, `defineFileViewer ${viewer.id}`);
+      assertFileExtensions(`defineFileViewer ${viewer.id}`, viewer.extensions);
       host.record("fileViewer", viewer);
     },
     defineMarkdownBlock(block) {
@@ -8227,13 +16530,34 @@ function clientApi(host) {
       host.record("toolResult", result);
     },
     definePaletteSource: (source) => host.record("paletteSource", source),
-    defineSlashCommand: (command) => host.record("slashCommand", command),
-    defineReference: (reference) => host.record("reference", reference),
     defineDiffViewer(viewer) {
       assertLazy(viewer, `defineDiffViewer ${viewer.id}`);
+      assertFileExtensions(`defineDiffViewer ${viewer.id}`, viewer.extensions);
       host.record("diffViewer", viewer);
     },
-    defineFileIcon: (icon) => host.record("fileIcon", icon),
+    defineLanguage(language) {
+      mayProvide("defineLanguage", language.id);
+      const problem = languageProblem(language);
+      if (problem !== null) {
+        throw new TypeError(problem);
+      }
+      host.record("language", language);
+    },
+    defineEditorDecoration(decoration) {
+      mayProvide("defineEditorDecoration", decoration.id);
+      host.record("editorDecoration", decoration);
+      return {
+        refresh: () => {
+          for (const ask of [...host.editors]) {
+            ask();
+          }
+        }
+      };
+    },
+    defineFileIcon(icon) {
+      assertFileExtensions("defineFileIcon", icon.extensions);
+      host.record("fileIcon", icon);
+    },
     defineVoiceAction: (action) => host.record("voiceAction", action),
     defineTemplate(template) {
       host.record("template", template);
@@ -8248,9 +16572,20 @@ function clientApi(host) {
     },
     defineCommand: (command) => host.record("command", command),
     defineExtensionSettings(settings) {
-      if (settings.fields === undefined && settings.groups === undefined) {
+      if (settings.tabs !== undefined) {
+        const problem = settingsTabsProblem(settings.tabs);
+        if (problem !== null) {
+          throw new TypeError(`defineExtensionSettings ${host.id}: ${problem}`);
+        }
+        for (const tab of settings.tabs) {
+          if ("component" in tab) {
+            assertLazy(tab, `defineExtensionSettings ${host.id}, tab ${tab.id}`);
+          }
+        }
+      } else if (settings.fields === undefined && settings.groups === undefined) {
         assertLazy(settings, `defineExtensionSettings ${host.id}`);
       }
+      assertFields(`defineExtensionSettings ${host.id}`, settings);
       const { section } = settings;
       if (section !== undefined && section.group !== "workspace" && section.group !== "ai") {
         throw new TypeError(`defineExtensionSettings ${host.id}: a section stands in the group workspace or ai`);
@@ -8259,6 +16594,11 @@ function clientApi(host) {
         host.logs.push("defineExtensionSettings: a section of its own in the settings is for the extensions Ruimte ships; this page stays under Extensions");
       }
       host.record("settings", settings);
+    },
+    defineProjectSettings(settings) {
+      mayProvide("defineProjectSettings", settings.id);
+      assertFields(`defineProjectSettings ${settings.id}`, settings);
+      host.record("projectSettings", settings);
     },
     defineAction(action) {
       const problem = action.shortcut === undefined ? null : shortcutProblem(action.shortcut);
@@ -8292,17 +16632,32 @@ function clientApi(host) {
       host.record("widget", widget);
       entry(widget, { id: fullId(widget.id), kind: "widget", title: widget.id, slots: widget.slots });
     },
-    useServer: () => {
+    useServer: (options = {}) => {
       useHost(host);
+      const reloadOn = (options.reloadOn ?? []).join(`
+`);
+      react().useEffect(() => {
+        const stops = (reloadOn === "" ? [] : reloadOn.split(`
+`)).map((name) => host.listen(`server:${name}`, () => host.serverAnswers.drop()));
+        return () => {
+          for (const stop of stops) {
+            stop();
+          }
+        };
+      }, [reloadOn]);
       return serverClient(host);
     },
     getServer: () => serverClient(host),
-    useServerEvent(name, listener) {
-      react().useEffect(() => host.listen(`server:${name}`, listener), [name, listener]);
+    useServerEvent,
+    serverEvents: () => ({ useEvent: useServerEvent, on: onServerEvent }),
+    onDispose(listener) {
+      host.disposers.push(listener);
     },
+    onServerEvent,
     useUsageLimits() {
       host.hookPermission("useUsageLimits");
-      return host.answers["usage.limits"] ?? [];
+      const limits = host.answerTo("usage.limits");
+      return Array.isArray(limits) ? limits : [];
     },
     useNodeData() {
       const module = react();
@@ -8311,30 +16666,36 @@ function clientApi(host) {
       if (nodeId === null) {
         throw new Error("useNodeData only works in a node");
       }
-      return [host.nodes.get(nodeId)?.data, (next) => host.changeNode(nodeId, { data: wire2(next) })];
+      const data = host.nodes.get(nodeId)?.data;
+      return [data, nodeDataSetter(host, nodeId, data)];
     },
-    useStorage(key, initial, scope = "computer") {
+    useStorage(key, initial, scope) {
+      if (!Object.hasOwn(host.storage, scope)) {
+        throw new TypeError(`useStorage ${key}: scope is computer, project or machine`);
+      }
+      assertStorageKey("useStorage", key);
       useHost(host);
-      const values = host.storage[scope];
+      const projectId = host.project?.id ?? "";
+      const read = () => {
+        const value = host.drawnValue(scope, projectId, key);
+        return value === undefined ? initial : value;
+      };
       return [
-        Object.hasOwn(values, key) ? values[key] : initial,
+        read(),
         (next) => {
-          if (next === undefined) {
-            delete values[key];
-          } else {
-            values[key] = wire2(next);
-          }
-          host.changed();
+          host.writeShown({ scope, projectId, key, value: typeof next === "function" ? next(read()) : next });
         }
       ];
     },
     useProject: () => {
       useHost(host);
-      return { id: host.project?.id ?? "", name: host.project?.name ?? "" };
+      return host.baseContext().project;
     },
+    currentProject: () => host.project === null ? null : { ...host.project },
+    inProject: ({ id }) => projectAreas(host, () => host.assertInFront(id)),
     useActiveView: () => {
       useHost(host);
-      return { id: host.activeViewId ?? "" };
+      return host.activeViewId === null ? null : { id: host.activeViewId };
     },
     useViews: () => {
       useHost(host);
@@ -8344,28 +16705,39 @@ function clientApi(host) {
       useHost(host);
       return host.selection.map((id) => host.info(id));
     },
+    useEditorSelection() {
+      host.hookPermission("useEditorSelection");
+      useHost(host);
+      return host.selectionInFront();
+    },
     useSetting(key) {
       useHost(host);
-      return Object.hasOwn(host.settings, key) ? host.settings[key] : settingDefault(host, key);
+      return settingValue(host, "settings", key);
+    },
+    useProjectSetting(key) {
+      useHost(host);
+      return settingValue(host, "projectSettings", key);
     },
     useMachine: () => ({ id: host.machineId }),
     useTheme: () => ({ side: host.theme }),
-    useChat(chatId) {
+    useChat({ id: chatId }) {
+      host.hookPermission("useChat");
       useHost(host);
       const chat = host.chats.get(chatId);
       if (chat === undefined) {
         return null;
       }
-      const agent = host.nodes.has(chatId) ? host.info(chatId).agent : undefined;
-      return {
+      const agent = host.nodeAgent(chatId);
+      const summary = {
         id: chatId,
         provider: agent?.provider ?? chat.provider,
         status: agent?.status ?? chat.status,
         model: null,
         cwd: agent?.cwd ?? host.project?.folder ?? ""
       };
+      return extensionChatFor(summary, host.permissions.has("agents.status"));
     },
-    Chat({ id }) {
+    Chat({ chat: { id } }) {
       host.hookPermission("Chat");
       useHost(host);
       const chat = host.chats.get(id);
@@ -8378,17 +16750,15 @@ function clientApi(host) {
       module.useEffect(() => {
         let live = true;
         const settle = (text) => live && setRead({ text });
-        Promise.resolve().then(() => {
-          host.inProject(path);
-          return host.scripted("files.readText", [path]);
-        }).then(settle, (e) => settle(e instanceof Error ? e.message : String(e)));
+        Promise.resolve().then(() => runTestCall(host, "files.readText", [path])).then(settle, (e) => settle(e instanceof Error ? e.message : String(e)));
         return () => {
           live = false;
         };
       }, [path]);
       return module.createElement("article", { "aria-label": path, ...read === null ? { "data-render-pending": `the file ${path}` } : {} }, read?.text ?? "");
     },
-    useNode: (id) => {
+    Markdown: ({ text }) => react().createElement("div", { "data-markdown": "" }, text),
+    useNode: ({ id }) => {
       useHost(host);
       const canvas = useSurfaceCanvas(host);
       return host.nodes.get(id)?.viewId === canvas ? host.info(id) : host.unknownNode(id, canvas);
@@ -8399,6 +16769,7 @@ function clientApi(host) {
       return filter === undefined ? nodes : nodes.filter(filter);
     },
     useLocale() {
+      useHost(host);
       const { words } = host;
       return {
         language: host.language,
@@ -8413,13 +16784,14 @@ function clientApi(host) {
       };
     },
     useEvent(name, listener) {
-      react().useEffect(() => host.listen(name, listener), [name, listener]);
+      const latest = useLatest(listener);
+      react().useEffect(() => host.follow("useEvent", name, (event) => latest.current(event)), [name, latest]);
     },
-    onEvent: (name, listener) => host.listen(name, listener),
+    onEvent: (name, listener) => host.follow("onEvent", name, listener),
     useAgents() {
       host.hookPermission("useAgents");
       useHost(host);
-      return host.nodesInFront().filter((node) => node.kind === "chat" || node.kind === "terminal").map((node) => ({ id: node.id, title: node.title, status: node.agent?.status ?? "idle" }));
+      return host.agents();
     },
     useAgent(target) {
       host.hookPermission("useAgent");
@@ -8435,30 +16807,7 @@ function clientApi(host) {
       useHost(host);
       return host.providers.map((provider) => ({ ...provider }));
     },
-    storage: {
-      get(key) {
-        const values = host.storage.computer;
-        return Object.hasOwn(values, key) ? values[key] : undefined;
-      },
-      set: (key, value) => host.attempt("storage.set", [key, value], () => {
-        host.storage.computer[key] = wire2(value);
-        host.changed();
-      }),
-      delete: (key) => host.attempt("storage.delete", [key], () => {
-        delete host.storage.computer[key];
-        host.changed();
-      }),
-      watch(key, listener) {
-        let text = JSON.stringify(host.storage.computer[key] ?? null);
-        return host.subscribe(() => {
-          const next = JSON.stringify(host.storage.computer[key] ?? null);
-          if (next !== text) {
-            text = next;
-            listener();
-          }
-        });
-      }
-    },
+    storage: { computer: store(host, "computer"), machine: store(host, "machine"), project: store(host, "project") },
     useCanvasView(select) {
       useHost(host);
       return select(host.canvasView);
@@ -8476,6 +16825,8 @@ function clientApi(host) {
       }
       return value;
     },
+    ExtensionError,
+    unwrap: unwrapExtensionResult,
     host: {
       async busy(work, run) {
         const tracked = { actionId: null, nodeIds: (work.nodes ?? []).map((node) => node.id) };
@@ -8494,9 +16845,18 @@ function clientApi(host) {
         }
       },
       notify(text, options) {
-        host.notifications.push({ text, tone: options?.tone ?? "neutral", ...options?.action === undefined ? {} : { action: options.action.title } });
+        host.notifications.push({
+          text: host.say(text),
+          tone: options?.tone ?? "neutral",
+          ...options?.action === undefined ? {} : { action: host.say(options.action.title) }
+        });
       },
-      pickFolder: async (initial) => host.ask("folder", initial ?? "", host.answers.pickFolder ?? null),
+      pickFolder: (initial) => host.settle("host.pickFolder", [initial], () => {
+        if (host.answers.pickFolder === undefined) {
+          throw new Refused("unavailable", "Picking a folder needs the desktop app");
+        }
+        return host.ask("folder", initial ?? "", host.answers.pickFolder);
+      }),
       saveFile: (file) => {
         assertShape(saveFileProblem(file, (toast) => host.toastOf.has(toast)));
         return host.settle("host.saveFile", [file], () => {
@@ -8549,7 +16909,7 @@ function clientApi(host) {
           if ("file" in target) {
             host.inProject(target.file);
           }
-          const bytes = await answer(target, options);
+          const bytes = await untilAborted(options.signal, async () => answer(target, options));
           if (!isUint8Array(bytes)) {
             throw new Refused("failed", "render under answers has to give a Uint8Array");
           }
@@ -8570,30 +16930,44 @@ function clientApi(host) {
           if ("file" in target) {
             host.inProject(target.file);
           }
-          await answer(target, options ?? {});
+          return await answer(target, options ?? {}) !== false;
         });
       },
       openSettings() {
         host.opened.push({ kind: "settings" });
       },
-      confirm: async (options) => host.ask("confirm", options.title, ask(host.answers.confirm, options, true), options.body),
-      prompt: async (options) => host.ask("prompt", options.title, ask(host.answers.prompt, options, null)),
+      confirm: async (options) => {
+        const title = host.say(options.title);
+        const body = host.say(options.body);
+        return host.ask("confirm", title, ask(host.answers.confirm, { ...options, title, body }, true), body);
+      },
+      prompt: async (options) => {
+        const title = host.say(options.title);
+        const placeholder = options.placeholder === undefined ? {} : { placeholder: host.say(options.placeholder) };
+        return host.ask("prompt", title, ask(host.answers.prompt, { ...options, title, ...placeholder }, null));
+      },
       async pick(options) {
-        const labels = options.items.map(options.label);
-        const answer = host.ask("pick", options.title, ask(host.answers.pick, { title: options.title, labels }, null));
-        return answer === null ? null : options.items[labels.indexOf(answer)] ?? null;
+        const title = host.say(options.title);
+        const items = [...options.items];
+        const labels = items.map((item) => host.say(options.label(item)));
+        const answer = ask(host.answers.pick, { title, labels }, null);
+        const at = typeof answer === "string" ? labels.indexOf(answer) : answer ?? -1;
+        host.ask("pick", title, labels[at] ?? null);
+        return items[at] ?? null;
       },
       openUrl(url) {
         host.opened.push({ kind: "url", id: url });
       },
-      copy: (content) => {
-        if (typeof content !== "object" || content === null) {
-          host.copied.push(content);
-          return;
+      copy: (given) => {
+        if (typeof given !== "string") {
+          assertShape(copyContentProblem(given));
         }
-        assertShape(copyContentProblem(content));
-        const given = content;
-        return host.settle("host.copy", [content], async () => {
+        return host.settle("host.copy", [given], async () => {
+          if (typeof given === "string") {
+            await host.answers.copy?.(given);
+            host.copied.push(given);
+            return;
+          }
           const refusal = copyContentRefusal(given);
           if (refusal !== null) {
             throw new Refused(refusal.code, refusal.message);
@@ -8608,334 +16982,839 @@ function clientApi(host) {
         });
       }
     },
-    files: {
-      readText: (path) => inFolder("files.readText", path, [path]),
-      write: (path, text) => host.settle("files.write", [path, text], async () => {
-        host.inProject(path);
-        await host.scripted("files.write", [path, text]);
-      }),
-      readBytes: (path) => host.settle("files.readBytes", [path], async () => {
-        host.inProject(path);
-        const answer = host.answers["files.readBytes"];
-        if (answer === undefined) {
-          throw new Refused("unavailable", "Nothing answers files.readBytes in this test. Give it under answers");
+    ...project
+  };
+}
+function store(host, scope) {
+  const path = `storage.${scope}`;
+  const projectId = () => scope === "project" ? host.projectId() : "";
+  return {
+    get: async (key) => {
+      assertStorageKey(`${path}.get`, key);
+      return host.settle(`${path}.get`, [key], () => {
+        const kept = host.valuesIn(scope, projectId());
+        return Object.hasOwn(kept, key) ? kept[key] : undefined;
+      });
+    },
+    set: async (key, value) => {
+      assertStorageKey(`${path}.set`, key);
+      return host.settle(`${path}.set`, [key, value], () => host.keep(scope, projectId(), key, value));
+    },
+    delete: async (key) => {
+      assertStorageKey(`${path}.delete`, key);
+      return host.settle(`${path}.delete`, [key], () => host.keep(scope, projectId(), key, undefined));
+    },
+    keys: async () => host.settle(`${path}.keys`, [], () => extensionKeysIn(Object.keys(host.valuesIn(scope, projectId())), null)),
+    watch(key, listener) {
+      assertStorageKey(`${path}.watch`, key);
+      let text = JSON.stringify(host.storage[scope][key] ?? null);
+      return host.subscribe(() => {
+        const next = JSON.stringify(host.storage[scope][key] ?? null);
+        if (next !== text) {
+          text = next;
+          host.runHeard(`${path}.watch`, listener);
         }
-        const bytes = await answer(path);
-        if (!isUint8Array(bytes)) {
-          throw new Refused("failed", "files.readBytes under answers has to give a Uint8Array");
-        }
-        if (bytes.byteLength > EXTENSION_FILE_MAX_BYTES) {
-          throw new Refused("limit", fileTooLargeMessage(path));
-        }
-        return new Uint8Array(bytes);
-      }),
-      writeBytes: (path, bytes, options) => {
-        assertShape(writeBytesProblem(bytes, options));
-        const held = bytes.byteLength > EXTENSION_FILE_MAX_BYTES ? null : bytes.slice();
-        const replace = options?.replace === true;
-        return host.settle("files.writeBytes", [path, held ?? bytes, { replace }], async () => {
-          host.inProject(path);
-          if (held === null) {
-            throw new Refused("limit", fileTooLargeMessage(path));
-          }
-          const answer = host.answers["files.writeBytes"];
-          if (answer === undefined) {
-            throw new Refused("unavailable", "Nothing answers files.writeBytes in this test. Give it under answers");
-          }
-          await answer(path, held.slice(), { replace });
-        });
+      });
+    }
+  };
+}
+
+// apps/server/src/extensions/test-host.ts
+import { readFileSync as readFileSync3 } from "fs";
+import { join as join6 } from "path";
+
+// packages/contracts/src/extension-answers.ts
+class KeptAnswers {
+  kept = new Map;
+  changed;
+  constructor(changed) {
+    this.changed = changed;
+  }
+  read(key, ask) {
+    const kept = this.kept.get(key) ?? { answer: null, settled: false, stale: true, asking: null };
+    this.kept.set(key, kept);
+    if (kept.answer !== null && !kept.stale) {
+      return kept.answer;
+    }
+    const asking = ask();
+    this.settle(kept, asking);
+    return kept.answer ?? asking;
+  }
+  async reload(key, ask) {
+    const kept = this.kept.get(key);
+    if (kept !== undefined) {
+      await this.settle(kept, ask());
+    }
+  }
+  drop() {
+    if (this.kept.size === 0) {
+      return;
+    }
+    for (const kept of this.kept.values()) {
+      kept.stale = true;
+    }
+    this.changed();
+  }
+  isAsking() {
+    return [...this.kept.values()].some((kept) => kept.asking !== null);
+  }
+  async settle(kept, asking) {
+    kept.stale = false;
+    kept.asking = asking;
+    if (!kept.settled) {
+      kept.answer = asking;
+    }
+    try {
+      const value = await asking;
+      Object.assign(asking, { status: "fulfilled", value });
+    } catch (reason) {
+      Object.assign(asking, { status: "rejected", reason });
+    }
+    if (kept.asking !== asking) {
+      return;
+    }
+    const replaces = kept.answer !== asking;
+    kept.answer = asking;
+    kept.settled = true;
+    kept.asking = null;
+    if (replaces) {
+      this.changed();
+    }
+  }
+}
+
+// apps/server/src/extensions/test-host.ts
+var NODE_PLACES = ["node", "nodes", "from", "to"];
+function wordsIn(folder, language) {
+  const read = (name) => {
+    try {
+      return JSON.parse(readFileSync3(join6(folder, "locales", `${name}.json`), "utf8"));
+    } catch {
+      return {};
+    }
+  };
+  return wordsOver(read("en"), read(language));
+}
+
+class TestHost extends TestProject {
+  folder;
+  answers;
+  tellsAgent = true;
+  language;
+  theme;
+  machineId;
+  viewAgents = new Map;
+  providers;
+  focused = [];
+  editors = new Set;
+  canvasView;
+  revealed = [];
+  definitions = [];
+  entries = [];
+  entryOf = new WeakMap;
+  notifications = [];
+  toasts = [];
+  toastOf = new WeakMap;
+  dialogs = [];
+  opened = [];
+  panels = {};
+  copied = [];
+  clipboard = [];
+  saved = [];
+  calls = [];
+  storage;
+  settings;
+  words;
+  spoken = [];
+  serverAnswers = new KeptAnswers(() => this.redraw());
+  disposers = [];
+  runs = [];
+  storageFailure = null;
+  untaken = null;
+  activeViewId;
+  selection;
+  openEditors = [];
+  projectStorage = new Map;
+  toServer;
+  listeners = new Map;
+  changes = new Set;
+  version = 0;
+  constructor(options, folder) {
+    const server = options.answers?.server === undefined ? undefined : linkedServerOf.get(options.answers.server);
+    super(options, folder, { id: "test-project", name: "Test", folder: "/test/project", view: "test-view" }, server?.machine);
+    this.folder = folder;
+    this.answers = options.answers ?? {};
+    this.language = options.language ?? "en";
+    setComponentLanguage(this.language);
+    this.theme = options.theme ?? "dark";
+    this.machineId = options.machine?.id ?? "local";
+    this.activeViewId = this.views[0]?.id ?? null;
+    this.providers = (options.providers ?? [{ id: "claude", name: "Claude" }]).map((provider) => ({ ...provider }));
+    this.canvasView = {
+      visible: { x: 0, y: 0, width: 1280, height: 800, ...options.canvas?.visible },
+      zoom: options.canvas?.zoom ?? 1,
+      gesture: options.canvas?.gesture ?? "none"
+    };
+    this.projectStorage.set(this.project?.id ?? "", wire(options.storage?.project ?? {}));
+    const ofProject = () => this.valuesIn("project", this.project?.id ?? "");
+    this.storage = {
+      computer: wire(options.storage?.computer ?? {}),
+      get project() {
+        return ofProject();
       },
-      list: (folder) => inFolder("files.list", folder, [folder]),
-      watch: (path, listener) => host.attempt("files.watch", [path], () => {
-        const watch = { path: host.inProject(path), listener };
-        host.watches.add(watch);
-        return () => {
-          host.watches.delete(watch);
-        };
-      }),
-      open(path) {
-        host.opened.push({ kind: "file", id: path });
+      machine: server === undefined ? wire(options.storage?.machine ?? {}) : Object.assign(server.values, wire(options.storage?.machine ?? {}))
+    };
+    this.toServer = server === undefined ? () => {
+      return;
+    } : (key) => server.changed(key);
+    server?.subscribe(() => this.redraw());
+    this.settings = { ...options.settings };
+    this.words = wordsIn(folder, this.language);
+    this.selection = [...options.selection ?? []];
+  }
+  valuesIn(scope, projectId) {
+    if (scope !== "project") {
+      return this.storage[scope];
+    }
+    const kept = this.projectStorage.get(projectId) ?? {};
+    this.projectStorage.set(projectId, kept);
+    return kept;
+  }
+  keep(scope, projectId, key, value) {
+    if (this.storageFailure !== null) {
+      const { storageFailure: failed } = this;
+      throw failed instanceof Refused ? failed : new Refused("failed", failed.message);
+    }
+    const values = this.valuesIn(scope, projectId);
+    if (value === undefined) {
+      delete values[key];
+    } else {
+      const problem = scope === "computer" ? null : storedValueProblem(value);
+      if (problem !== null) {
+        throw new Refused("limit", problem);
       }
-    },
-    git: {
-      status: (options = {}) => inFolder("git.status", options.repository ?? ".", [options]),
-      diff: (options) => inFolder("git.diff", options.repository ?? ".", [options]),
-      log: (options = {}) => inFolder("git.log", options.repository ?? ".", [options])
-    },
-    launches: machineCalls(host, "launches", [
-      "launch.list",
-      "launch.read",
-      "launch.start",
-      "launch.restart",
-      "launch.stop"
-    ]),
-    routines: machineCalls(host, "routines", ["routine.list", "routine.run", "routine.pause", "routine.resume"]),
-    artifacts: machineCalls(host, "artifacts", ["artifact.list", "artifact.read", "artifact.publish"]),
-    browser: machineCalls(host, "browser", [
-      "browser.inspect",
-      "browser.navigate",
-      "browser.back",
-      "browser.forward",
-      "browser.reload",
-      "browser.screenshot"
-    ]),
-    devices: machineCalls(host, "devices", [
-      "device.list",
-      "device.inspect",
-      "device.screenshot",
-      "device.tap",
-      "device.launch"
-    ]),
-    terminals: {
-      read: (terminal) => host.settle("terminals.read", [terminal], () => host.scripted("terminals.read", [terminal], () => nodeText(host, terminal.id, "terminal"))),
-      open: (options = {}) => host.attempt("terminals.open", [options], () => host.addNode("terminal", host.beside(options.near), {
-        ...options.title === undefined ? {} : { title: options.title },
-        ...options.cwd === undefined ? {} : { path: options.cwd }
-      }))
-    },
-    database: {
-      connections: () => host.settle("database.connections", [], () => host.scripted("database.connections", [])),
-      query: (connection, sql) => host.settle("database.query", [connection, sql], () => {
-        host.projectId();
-        return host.scripted("database.query", [connection, sql]);
-      })
-    },
-    chats: {
-      list: () => host.settle("chats.list", [], () => host.scripted("chats.list", [])),
-      read: (chatId) => host.settle("chats.read", [chatId], () => host.scripted("chats.read", [chatId], () => nodeText(host, chatId, "chat"))),
-      send: (chatId, text) => host.settle("chats.send", [chatId, text], async () => {
-        await host.scripted("chats.send", [chatId, text]);
-      })
-    },
-    views: {
-      open(view) {
-        host.openView(view.id);
+      values[key] = wire(value);
+    }
+    if (scope === "machine") {
+      this.toServer(key);
+    }
+    this.changed();
+  }
+  drawnValue(scope, projectId, key) {
+    const last = this.untaken?.findLast((write) => write.scope === scope && write.projectId === projectId && write.key === key);
+    if (last !== undefined) {
+      return last.value;
+    }
+    const values = this.valuesIn(scope, projectId);
+    return Object.hasOwn(values, key) ? values[key] : undefined;
+  }
+  writeShown(write) {
+    if (this.untaken !== null && write.scope !== "computer") {
+      this.untaken.push(write);
+      this.changed();
+      return;
+    }
+    const { scope, projectId, key, value } = write;
+    try {
+      this.keep(scope, projectId, key, value);
+    } catch (e) {
+      if (!(e instanceof Refused)) {
+        throw e;
+      }
+      this.logs.push(`useStorage: storage ${key}: ${e.message}`);
+      this.notifications.push({ text: `${this.name} could not save its data`, detail: `storage ${key}: ${e.message}`, tone: "error" });
+    }
+  }
+  holdStorage() {
+    const held = [];
+    this.untaken = held;
+    return () => {
+      if (this.untaken !== held) {
+        return;
+      }
+      this.untaken = null;
+      for (const write of held) {
+        this.writeShown(write);
+      }
+      this.changed();
+    };
+  }
+  openProject(given) {
+    const before = this.project;
+    if (given === null && before === null || given !== null && (given.id ?? this.defaults.id) === before?.id) {
+      return;
+    }
+    this.swapProject(given);
+    this.openEditors = [];
+    this.activeViewId = this.views[0]?.id ?? null;
+    this.select([]);
+    this.changed();
+    if (before !== null) {
+      this.deliver("project.closed", { project: { id: before.id } });
+    }
+    if (this.project !== null) {
+      this.deliver("project.opened", { project: { ...this.project } });
+    }
+  }
+  viewAgent(id) {
+    return this.viewAgents.get(id)?.agent;
+  }
+  say(text) {
+    return extensionText(this.words, this.language, text, (key) => {
+      const line = `locales: there is no word ${key}`;
+      if (!this.logs.includes(line)) {
+        this.logs.push(line);
+      }
+    });
+  }
+  thrown(e) {
+    const { code, text } = thrownFailure(e);
+    return { code, message: this.say(text) };
+  }
+  speak(text, write) {
+    const again = () => write(this.say(text()));
+    this.spoken.push(again);
+    again();
+  }
+  setLanguage(language) {
+    this.language = language;
+    setComponentLanguage(language);
+    this.words = wordsIn(this.folder, language);
+    for (const again of this.spoken) {
+      again();
+    }
+    this.changed();
+  }
+  subscribe(listener) {
+    this.changes.add(listener);
+    return () => {
+      this.changes.delete(listener);
+    };
+  }
+  snapshot() {
+    return this.version;
+  }
+  redraw() {
+    this.version += 1;
+    for (const listener of [...this.changes]) {
+      listener();
+    }
+  }
+  runHeard(what, listener) {
+    runListener(listener, (e) => this.logs.push(`${what}: ${errorText(e)}`));
+  }
+  listen(name, listener) {
+    const group = this.listeners.get(name) ?? new Set;
+    group.add(listener);
+    this.listeners.set(name, group);
+    return () => {
+      group.delete(listener);
+    };
+  }
+  hear(state, name, payload) {
+    if (state === this.state) {
+      this.deliver(name, payload);
+    }
+  }
+  heardFromServer(name, payload) {
+    this.deliver(`server:${name}`, payload);
+  }
+  deliver(name, payload) {
+    if (name === "terminal.exited") {
+      this.terminalEnded(payload.terminal.id);
+    }
+    for (const listener of [...this.listeners.get(name) ?? []]) {
+      listener(payload);
+    }
+  }
+  record(kind, definition) {
+    this.definitions.push({ kind, definition });
+  }
+  addEntry(definition, entry) {
+    const at = this.entries.findIndex((each) => each.id === entry.id);
+    if (at >= 0) {
+      this.entries.splice(at, 1);
+    }
+    this.entries.push(entry);
+    this.entryOf.set(definition, entry);
+  }
+  defined(kind, id) {
+    const ofKind = this.definitions.filter((each) => each.kind === kind);
+    const found = ofKind.find((each) => each.definition.id === id);
+    if (found === undefined) {
+      const ids = ofKind.map((each) => each.definition.id);
+      throw new Error(`No ${kind} ${id}. ${ids.length === 0 ? `The extension defined no ${kind}` : `There is ${ids.join(", ")}`}`);
+    }
+    return found.definition;
+  }
+  hookPermission(hook) {
+    const permission = extensionCallPermission(hook);
+    if (permission !== null && !this.permissions.has(permission)) {
+      throw new Error(missingPermissionMessage(this.name, permission));
+    }
+  }
+  follow(what, event, listener) {
+    const permission = extensionClientEventPermission(event);
+    if (permission !== null && !this.permissions.has(permission)) {
+      this.logs.push(`${what} ${event}: ${missingPermissionMessage(this.name, permission)}`);
+      return () => {
+        return;
+      };
+    }
+    const heard = (payload) => this.runHeard(`${what} ${event}`, () => listener(payload));
+    const stop = this.listen(event, heard);
+    if (event === "project.opened" && this.project !== null) {
+      const project = { ...this.project };
+      let following = true;
+      queueMicrotask(() => {
+        if (following && this.project?.id === project.id) {
+          heard({ project });
+        }
+      });
+      return () => {
+        following = false;
+        stop();
+      };
+    }
+    return stop;
+  }
+  assertInFront(projectId) {
+    if (this.project?.id !== projectId) {
+      throw new Refused("unavailable", "That project is no longer in front");
+    }
+  }
+  refusalOf(what, args, e) {
+    if (e instanceof TypeError) {
+      throw e;
+    }
+    return this.failure(what, args, e);
+  }
+  failure(what, args, e) {
+    const error = e instanceof Refused ? { code: e.code, message: e.message } : { code: "failed", message: errorText(e) };
+    this.logs.push(`${what}: ${error.code}: ${error.message}`);
+    this.calls.push({ method: what, args, result: { ok: false, error } });
+    return { ok: false, error };
+  }
+  attempt(what, args, run) {
+    try {
+      this.permitCall(what);
+      const value = run();
+      this.calls.push({ method: what, args, result: { ok: true, value } });
+      return { ok: true, value };
+    } catch (e) {
+      return this.refusalOf(what, args, e);
+    }
+  }
+  async settle(what, args, run) {
+    try {
+      this.permitCall(what);
+      const value = await run();
+      this.calls.push({ method: what, args, result: { ok: true, value } });
+      return { ok: true, value };
+    } catch (e) {
+      return this.refusalOf(what, args, e);
+    }
+  }
+  canvasInFrontOrNull() {
+    const view = this.views.find((each) => each.id === this.activeViewId);
+    return view?.kind === "canvas" ? view.id : null;
+  }
+  definedNode(type) {
+    const node = this.definitions.find((each) => each.kind === "node" && each.definition.id === type);
+    if (node === undefined) {
+      throw new TypeError(`${this.name} has no node ${type}`);
+    }
+    const { title, size, initialData, dataVersion } = node.definition;
+    return { title: this.say(title ?? type), size: size ?? NEW_NODE, data: initialData ?? {}, dataVersion };
+  }
+  agentPlace(place) {
+    return super.agentPlace(place) ?? (this.canvasInFrontOrNull() === null ? null : this.placeOf());
+  }
+  confirms(title, body) {
+    const { confirm = true } = this.answers;
+    return this.ask("confirm", title, typeof confirm === "function" ? confirm({ title, body }) : confirm, body);
+  }
+  madeView(id) {
+    this.openView(id);
+  }
+  made(id) {
+    if (this.nodes.get(id)?.viewId === this.activeViewId) {
+      this.select([id]);
+    }
+  }
+  call(what, given, assertHeld) {
+    const { args: named, signal } = extensionCallSignal(given);
+    const args = givenArgs(named).map((value) => isUint8Array(value) && value.byteLength <= EXTENSION_FILE_MAX_BYTES ? value.slice() : value);
+    return this.settle(what, args, () => {
+      assertHeld();
+      return runTestCall(this, what, args, signal);
+    });
+  }
+  migrateNode(definition, nodeId) {
+    const { dataVersion, migrate } = definition;
+    const node = this.nodes.get(nodeId);
+    if (node === undefined || typeof dataVersion !== "number" || typeof migrate !== "function") {
+      return;
+    }
+    const from = node.dataVersion ?? 1;
+    if (from < dataVersion) {
+      this.changeNode(nodeId, { data: wire(migrate(node.data, from)), dataVersion });
+    }
+  }
+  inFront(ids) {
+    const viewId = this.canvasInFront();
+    return [...new Set(ids)].filter((id) => (this.nodes.get(id) ?? this.texts.get(id))?.viewId === viewId);
+  }
+  remove(gone) {
+    for (const id of gone) {
+      this.texts.delete(id);
+    }
+    this.takeOut(gone);
+    this.select([]);
+  }
+  viewGone(state, id, at) {
+    if (state !== this.state || this.activeViewId !== id) {
+      return;
+    }
+    const opens = (view) => view.kind !== "separator" && view.kind !== "subheader";
+    const next = this.views.slice(at).find(opens) ?? this.views.filter(opens).at(-1);
+    this.activeViewId = null;
+    if (next !== undefined) {
+      this.openView(next.id);
+    }
+  }
+  select(ids) {
+    if (ids.length === this.selection.length && ids.every((id, index) => id === this.selection[index])) {
+      return;
+    }
+    this.selection = [...ids];
+    this.changed();
+    this.deliver("selection.changed", { nodes: this.selection.map((id) => this.info(id)) });
+  }
+  openView(id) {
+    if (id === this.activeViewId) {
+      return;
+    }
+    this.activeViewId = id;
+    this.changed();
+    this.deliver("view.opened", { view: { id } });
+    this.select([]);
+  }
+  agentOf(id, canvas) {
+    const node = this.nodes.get(id);
+    if (node !== undefined) {
+      return node.viewId === canvas ? this.nodeAgent(id) ?? null : null;
+    }
+    const view = this.views.find((each) => each.id === id);
+    return view === undefined ? null : agentIn(view.kind, this.viewAgents.get(id)?.agent) ?? null;
+  }
+  subagentsOf(id, canvas) {
+    const node = this.nodes.get(id);
+    const kind = node?.kind ?? this.views.find((each) => each.id === id)?.kind;
+    const subagents = node === undefined ? this.viewAgents.get(id)?.subagents : node.viewId === canvas ? node.subagents : undefined;
+    if (kind !== "chat" && kind !== "design") {
+      return [];
+    }
+    return (subagents ?? []).map((each) => ({ status: each.status ?? "running", node: each.node === undefined ? null : { id: each.node } }));
+  }
+  setAgent(id, agent) {
+    const { subagents, ...info } = agent ?? {};
+    const next = agent === null ? {} : { agent: info, ...subagents === undefined ? {} : { subagents } };
+    const node = this.nodes.get(id);
+    if (node !== undefined) {
+      const { agent: _agent, subagents: _subagents, ...rest } = node;
+      this.nodes.set(id, { ...rest, ...next });
+    } else if (this.views.some((each) => each.id === id)) {
+      this.viewAgents.set(id, next);
+    } else {
+      throw new Error(`No node or view ${id}`);
+    }
+    const chat = this.chats.get(id);
+    if (chat !== undefined && info.status !== undefined) {
+      this.chats.set(id, { ...chat, status: info.status });
+    }
+    this.changed();
+  }
+  nodesInFront() {
+    return [...this.nodes.values()].filter((node) => node.viewId === this.activeViewId).map((node) => this.info(node.id));
+  }
+  baseContext() {
+    const view = this.views.find((each) => each.id === this.activeViewId);
+    return {
+      project: { id: this.project?.id ?? "", name: this.project?.name ?? "", folder: this.project?.folder ?? null },
+      view: view === undefined ? null : { ...view },
+      machine: { id: this.machineId },
+      theme: this.theme
+    };
+  }
+  enterEditor(path) {
+    const key = this.keyOf(path);
+    const readable = !isClosedToExtensions(key);
+    const entry = { selection: { path: key, line: 1, column: 1, endLine: 1, endColumn: 1, text: "" } };
+    const enter = () => {
+      if (readable) {
+        this.openEditors = [...this.openEditors.filter((each) => each !== entry), entry];
+        this.changed();
+      }
+    };
+    enter();
+    return {
+      select: ({ line, column = 1, endLine = line, endColumn = column, text = "" }) => {
+        const next = { path: key, line, column, endLine, endColumn, text };
+        if (JSON.stringify(next) !== JSON.stringify(entry.selection)) {
+          entry.selection = next;
+        }
+        enter();
       },
-      focus(view) {
-        host.focused.push(view.id);
-      },
-      createCanvas: (name) => host.attempt("views.createCanvas", [name], () => {
-        host.projectId();
-        const view = host.addView("canvas", name);
-        host.openView(view.id);
-        return view;
-      }),
-      rename: (view, name) => host.attempt("views.rename", [view, name], () => {
-        const found = host.views.find((each) => each.id === view.id);
-        if (found === undefined) {
-          throw new Refused("not-found", `No view ${view.id} in this project`);
-        }
-        found.name = name;
-        host.changed();
-      })
-    },
-    context: {
-      read: (of) => host.settle("context.read", [of], () => {
-        host.projectId();
-        return host.scripted("context.read", [of], () => {
-          const selects = contextSelection({ nodeIds: of.nodes?.map((node) => node.id), viewId: of.view?.id });
-          return [...host.nodes.values()].filter((node) => selects(node.id, node.viewId)).map((node) => ({ id: node.id, kind: node.kind, title: node.title, text: node.text }));
-        });
-      })
-    },
-    agents: {
-      run: (options) => host.settle("agents.run", [options], () => {
-        host.projectId();
-        return host.scripted("agents.run", [options]);
-      }),
-      async* stream(options) {
-        const { signal, ...asked } = options;
-        const refused = () => {
-          try {
-            host.permitCall("agents.stream");
-            host.projectId();
-            return false;
-          } catch {
-            return true;
-          }
-        };
-        if (signal?.aborted === true && !refused()) {
-          return;
-        }
-        const stop = new AbortController;
-        const stopRun = () => stop.abort(signal?.reason);
-        const stopped = new Promise((resolve) => {
-          stop.signal.addEventListener("abort", () => resolve("stopped"), { once: true });
-        });
-        const answer = host.answers["agents.stream"];
-        const close = (iterator) => {
-          Promise.resolve(iterator.return?.()).catch(() => {
-            return;
-          });
-        };
-        let source = null;
-        signal?.addEventListener("abort", stopRun);
-        try {
-          const starting = host.settle("agents.stream", [asked], () => {
-            host.projectId();
-            if (typeof answer !== "function") {
-              return host.scripted("agents.stream", [asked]);
-            }
-            return answer({ ...wire2(asked), signal: stop.signal });
-          });
-          const pieces = await Promise.race([starting, stopped]);
-          if (pieces === "stopped") {
-            starting.then((late) => {
-              if (late.ok) {
-                close(iteratorOf(late.value));
-              }
-            }, () => {
-              return;
-            });
-            return;
-          }
-          if (!pieces.ok) {
-            yield pieces;
-            return;
-          }
-          source = iteratorOf(pieces.value);
-          while (!stop.signal.aborted) {
-            let next;
-            try {
-              next = await Promise.race([source.next(), stopped]);
-            } catch (e) {
-              yield host.failure("agents.stream", [asked], e);
-              return;
-            }
-            if (next === "stopped" || next.done === true || stop.signal.aborted) {
-              return;
-            }
-            yield { ok: true, value: { text: String(next.value) } };
-          }
-        } finally {
-          signal?.removeEventListener("abort", stopRun);
-          stop.abort();
-          if (source !== null) {
-            close(source);
-          }
-        }
-      },
-      onShow: (listener) => host.listen("agents.onShow", listener),
-      start: (options) => host.settle("agents.start", [options], () => {
-        host.projectId();
-        return host.scripted("agents.start", [options], () => {
-          const title = options.title ?? "Chat";
-          const provider = options.provider ?? "claude";
-          const hidden = options.hidden === true;
-          if (options.folder !== undefined) {
-            if (options.folder !== host.project?.folder) {
-              throw new Refused("not-found", `No project in ${options.folder} on this machine`);
-            }
-            return host.addChatView(title, provider, hidden);
-          }
-          if (hidden) {
-            return host.addChatView(title, provider, true);
-          }
-          if (host.views.find((view) => view.id === host.activeViewId)?.kind !== "canvas") {
-            return host.addChatView(title, provider);
-          }
-          const created = host.addNode("chat", host.beside(options.near), { title, agent: { provider, status: "running" } });
-          host.chats.set(created.id, { id: created.id, title, text: "", provider, status: "running" });
-          return created;
-        });
-      })
-    },
-    canvas: {
-      createNote: (note) => host.attempt("canvas.createNote", [note], () => {
-        const created = host.addNode("note", host.beside(note.near), {
-          ...note.title === undefined ? {} : { title: note.title },
-          text: note.text,
-          color: note.color ?? null
-        });
-        host.notes.push(created.id);
-        return created;
-      }),
-      createFile: (path, options = {}) => host.attempt("canvas.createFile", [path, options], () => host.addNode("file", host.beside(options.near), { path })),
-      createBrowser: (url, options = {}) => host.attempt("canvas.createBrowser", [url, options], () => host.addNode("browser", host.beside(options.near), { url })),
-      createNode: (type, options = {}) => {
-        const node = host.definitions.find((each) => each.kind === "node" && each.definition.id === type);
-        if (node === undefined) {
-          throw new TypeError(`${host.name} has no node ${type}`);
-        }
-        const defined = node.definition;
-        return host.attempt("canvas.createNode", [type, options], () => host.addNode("extension", options.near === undefined ? { x: 0, y: 0 } : host.beside(options.near), {
-          title: options.title ?? defined.title,
-          extension: { id: host.id, type },
-          data: wire2(options.data ?? defined.initialData ?? {}),
-          ...defined.dataVersion === undefined ? {} : { dataVersion: defined.dataVersion }
-        }, defined.size ?? NEW_NODE));
-      },
-      update: (node, patch) => host.attempt("canvas.update", [node, patch], () => {
-        const { bounds, title } = host.nodeOnCanvas(node);
-        host.changeNode(node.id, {
-          title: patch.title ?? title,
-          bounds: { x: patch.x ?? bounds.x, y: patch.y ?? bounds.y, width: patch.width ?? bounds.width, height: patch.height ?? bounds.height }
-        });
-      }),
-      writeNote: (node, text) => host.attempt("canvas.writeNote", [node, text], () => {
-        host.nodeOnCanvas(node);
-        host.changeNode(node.id, { text });
-      }),
-      arrange: (nodes, layout) => host.attempt("canvas.arrange", [nodes, layout], () => {
-        const viewId = host.canvasInFront();
-        const placed = nodes.flatMap((node) => {
-          const found = host.nodes.get(node.id);
-          return found?.viewId === viewId ? [found] : [];
-        });
-        const first = placed[0];
-        if (first === undefined) {
-          throw new Refused("not-found", "None of these nodes is on the canvas in front");
-        }
-        const columns = layout === "row" ? placed.length : layout === "column" ? 1 : Math.ceil(Math.sqrt(placed.length));
-        const width = Math.max(...placed.map((node) => node.bounds.width));
-        const height = Math.max(...placed.map((node) => node.bounds.height));
-        const { x, y } = first.bounds;
-        placed.forEach((node, index) => {
-          host.changeNode(node.id, {
-            bounds: {
-              ...node.bounds,
-              x: x + index % columns * (width + ARRANGE_GAP),
-              y: y + Math.floor(index / columns) * (height + ARRANGE_GAP)
-            }
-          });
-        });
-      }),
-      remove: (nodes) => host.settle("canvas.remove", [nodes], () => {
-        host.canvasInFront();
-        const title = removeTitle(nodes.length);
-        const body = removeBody(nodes.length, host.name);
-        if (!host.ask("confirm", title, ask(host.answers.confirm, { title, body }, true), body)) {
-          throw new Refused("refused", "The person kept them");
-        }
-        host.remove(nodes.map((node) => node.id));
-      }),
-      group: (nodes) => host.attempt("canvas.group", [nodes], () => {
-        const group = host.addGroup(nodes.map((node) => node.id));
-        if (group === null) {
-          throw new Refused("refused", "These nodes make no group on the canvas in front");
-        }
-        return group;
-      }),
-      link: (from, to) => host.attempt("canvas.link", [from, to], () => {
-        host.nodeOnCanvas(from);
-        host.addEdge(from.id, to.id);
-        host.changed();
-      }),
-      unlink: (from, to) => host.attempt("canvas.unlink", [from, to], () => {
-        host.nodeOnCanvas(from);
-        const at = host.edges.findIndex((edge) => edge.from === from.id && edge.to === to.id || edge.from === to.id && edge.to === from.id);
-        if (at >= 0) {
-          host.edges.splice(at, 1);
-          host.changed();
-        }
-      }),
-      select(nodes) {
-        host.select(nodes.map((node) => node.id));
-      },
-      reveal(target) {
-        host.revealed.push(target.id);
+      close: () => {
+        this.openEditors = this.openEditors.filter((each) => each !== entry);
+        this.changed();
+      }
+    };
+  }
+  selectionInFront() {
+    return this.openEditors.at(-1)?.selection ?? null;
+  }
+  context(place, extra = {}) {
+    if (!isExtensionSlotName(place)) {
+      throw new TypeError(`${place} is no slot. The slots are ${EXTENSION_SLOT_NAMES.join(", ")}`);
+    }
+    const current = (value) => {
+      if (Array.isArray(value)) {
+        return value.map(current);
+      }
+      if (typeof value === "string") {
+        return this.info(value);
+      }
+      return typeof value === "object" && value !== null && typeof value.id === "string" ? this.info(value.id) : value;
+    };
+    const told = Object.fromEntries(Object.entries(extra).map(([key, value]) => [key, NODE_PLACES.includes(key) ? current(value) : value]));
+    const selected = () => this.selection.map((id) => this.info(id));
+    const defaults = {};
+    if (place === "selectionBar" || place === "commandPalette") {
+      defaults.nodes = selected();
+    }
+    if (place === "canvasMenu") {
+      defaults.at = { x: 0, y: 0 };
+    }
+    if (place === "nodeMenu" && told.node !== undefined && told.nodes === undefined) {
+      const { id } = told.node;
+      defaults.nodes = this.selection.includes(id) ? selected() : [told.node];
+    }
+    if (place === "editorToolbar" || place === "editorMenu") {
+      const file = told.file;
+      defaults.selection = this.openEditors.findLast(({ selection }) => file !== undefined && file.path !== null && selection.path === file.path)?.selection ?? null;
+      if (!this.permissions.has("editor.read")) {
+        delete defaults.selection;
+        delete told.selection;
       }
     }
+    return { ...this.baseContext(), ...defaults, ...told };
+  }
+  shown(entry, place, context) {
+    const slot = entry.slots[place];
+    if (slot === undefined) {
+      return null;
+    }
+    try {
+      const answer = slot === true ? true : slot(context);
+      if (answer === false) {
+        return null;
+      }
+      const details = answer === true ? {} : answer;
+      return {
+        title: details.title === undefined ? entry.title : this.say(details.title),
+        icon: details.icon ?? entry.icon ?? null,
+        disabled: typeof details.disabled === "object" ? this.say(details.disabled) : details.disabled ?? false,
+        badge: details.badge === undefined ? null : this.say(details.badge),
+        order: details.order ?? 0
+      };
+    } catch (e) {
+      this.logs.push(`${entry.id}: ${errorText(e)}`);
+      return null;
+    }
+  }
+  entry(definition) {
+    const entry = this.entryOf.get(definition);
+    if (entry === undefined) {
+      throw new TypeError("This is no action, menu, widget or node the extension defined. Take one from host.action(id) and its kind");
+    }
+    return entry;
+  }
+  async runEntry(entry, title, context, slot) {
+    const nodeIds = (context.nodes ?? (context.node === undefined ? [] : [context.node])).map((node) => node.id);
+    const run = entry.run;
+    const busy = this.runs.some((each) => each.actionId === entry.id && (nodeIds.length === 0 || each.nodeIds.length === 0 || each.nodeIds.some((id) => nodeIds.includes(id))));
+    if (run === undefined || busy) {
+      return { ok: false, error: { code: "refused", message: `${title} is running on these nodes already` } };
+    }
+    const tracked = { actionId: entry.id, nodeIds };
+    this.runs.push(tracked);
+    this.changed();
+    try {
+      await run({ ...context, slot, signal: new AbortController().signal });
+      return { ok: true, value: undefined };
+    } catch (e) {
+      if (e instanceof DOMException && e.name === "AbortError") {
+        return { ok: true, value: undefined };
+      }
+      const error = this.thrown(e);
+      this.notifications.push({ text: title, detail: error.message, tone: "error" });
+      this.logs.push(`${entry.id.slice(this.id.length + 1)}: ${error.message}`);
+      return { ok: false, error };
+    } finally {
+      this.runs.splice(this.runs.indexOf(tracked), 1);
+      this.changed();
+    }
+  }
+  slot(definition, place, extra) {
+    const context = this.context(place, extra);
+    return this.shown(this.entry(definition), place, context);
+  }
+  async run(definition, place, extra) {
+    const context = this.context(place, extra);
+    const entry = this.entry(definition);
+    const shown = this.shown(entry, place, context);
+    if (shown === null) {
+      return { ok: false, error: { code: "refused", message: `${entry.title} does not show in ${place} here` } };
+    }
+    if (shown.disabled !== false) {
+      return {
+        ok: false,
+        error: { code: "refused", message: typeof shown.disabled === "string" ? shown.disabled : `${shown.title} is disabled in ${place} here` }
+      };
+    }
+    return this.runEntry(entry, shown.title, context, place);
+  }
+  menuItems(menu, place, extra) {
+    const context = this.context(place, extra);
+    const entry = this.entry(menu);
+    if (entry.kind !== "menu") {
+      throw new TypeError(`${entry.title} is no menu`);
+    }
+    if (this.shown(entry, place, context) === null) {
+      return { ok: false, error: { code: "refused", message: `${entry.title} does not show in ${place} here` } };
+    }
+    try {
+      const items = typeof entry.items === "function" ? entry.items(context) : entry.items ?? [];
+      return { ok: true, value: this.rows(items, context, place) };
+    } catch (e) {
+      const error = this.thrown(e);
+      this.logs.push(`${entry.id.slice(this.id.length + 1)}: ${error.message}`);
+      return { ok: false, error };
+    }
+  }
+  rows(items, context, place) {
+    return items.flatMap((item) => {
+      if (item === "separator") {
+        return ["separator"];
+      }
+      if (typeof item === "object" && item !== null && "actionId" in item) {
+        const action = this.entries.find((each) => each.id === item.actionId);
+        return action === undefined ? [] : [{ title: action.title, run: () => this.runEntry(action, action.title, context, place) }];
+      }
+      const row = item;
+      if (row.items !== undefined) {
+        return [{ title: this.say(row.title), items: this.rows(row.items, context, place) }];
+      }
+      return [
+        {
+          title: this.say(row.title),
+          ...row.checked === undefined ? {} : { checked: row.checked },
+          run: async () => {
+            try {
+              row.run?.();
+              return { ok: true, value: undefined };
+            } catch (e) {
+              return { ok: false, error: this.thrown(e) };
+            }
+          }
+        }
+      ];
+    });
+  }
+  ask(kind, title, answer, body) {
+    this.dialogs.push({ kind, title, ...body === undefined ? {} : { body }, answer });
+    return answer;
+  }
+}
+
+// apps/server/src/extensions/test-settings.ts
+function takes(field, value) {
+  switch (field.type) {
+    case "number":
+      return typeof value === "number" && Number.isFinite(value) && value >= (field.min ?? -Infinity) && value <= (field.max ?? Infinity);
+    case "time":
+      return isTimeOfDay(value);
+    default:
+      return true;
+  }
+}
+function control(host, of, field) {
+  const { createElement } = react();
+  const label = host.say(field.label);
+  const value = settingValue(host, of, field.key);
+  const choose = (next) => {
+    if (takes(field, next)) {
+      chooseSetting(host, of, field.key, next);
+    }
+  };
+  const onChange = ({ target }) => choose(field.type === "number" ? target.value.trim() === "" ? Number.NaN : Number(target.value) : target.value);
+  if (field.type === "boolean") {
+    return createElement("button", {
+      type: "button",
+      role: "switch",
+      "aria-checked": value === true,
+      "aria-label": label,
+      onClick: () => choose(value !== true)
+    });
+  }
+  if (field.type === "select") {
+    return createElement("select", { "aria-label": label, value: String(value), onChange }, field.options.map((option) => createElement("option", { key: option.value, value: option.value }, host.say(option.label))));
+  }
+  return createElement("input", { type: field.type, "aria-label": label, value: String(value), onChange });
+}
+function sections(host, of, { fields, groups = [] }) {
+  const { createElement } = react();
+  return (fields === undefined ? groups : [{ fields }]).map((group, index) => createElement("section", { key: index }, group.title === undefined ? null : createElement("h3", null, host.say(group.title)), group.description === undefined ? null : createElement("p", null, host.say(group.description)), group.fields.map((field) => createElement("div", { key: field.key }, createElement("span", null, host.say(field.label)), field.description === undefined ? null : createElement("p", null, host.say(field.description)), control(host, of, field)))));
+}
+function settingsPage(host, of) {
+  const pages = host.definitions.filter(({ kind }) => kind === of).map(({ definition }) => definition);
+  if (pages.length === 0) {
+    throw new Error(`The extension defined no ${of === "settings" ? "settings" : "project settings"}`);
+  }
+  if (of === "projectSettings") {
+    return function ProjectSettings() {
+      const { createElement } = react();
+      useHost(host);
+      return pages.map((page) => createElement("section", { key: page.id }, createElement("h2", null, host.say(page.title ?? host.name)), page.description === undefined ? null : createElement("p", null, host.say(page.description)), sections(host, of, page)));
+    };
+  }
+  const page = pages.at(-1);
+  if (page.component !== undefined) {
+    return page;
+  }
+  const loaded = new Map;
+  return function ExtensionSettings() {
+    const { createElement, use, useState } = react();
+    const [picked, setPicked] = useState(page.tabs?.[0]?.id);
+    useHost(host);
+    const tab = page.tabs?.find((each) => each.id === picked);
+    if (tab === undefined) {
+      return sections(host, of, page);
+    }
+    let body;
+    if (tab.component === undefined) {
+      body = sections(host, of, tab);
+    } else {
+      const component = loaded.get(tab.id) ?? tab.component();
+      loaded.set(tab.id, component);
+      body = createElement(use(component).default);
+    }
+    return [
+      createElement("div", { key: "tabs", role: "tablist" }, page.tabs.map((each) => createElement("button", { key: each.id, type: "button", role: "tab", "aria-selected": each === tab, onClick: () => setPicked(each.id) }, host.say(each.label ?? "")))),
+      createElement("div", { key: `body-${tab.id}`, role: "tabpanel" }, body)
+    ];
   };
 }
 
@@ -8950,23 +17829,29 @@ function currentApi() {
 }
 function forwarded() {
   const template = clientApi(new TestHost({}, process.cwd()));
-  return Object.fromEntries(Object.entries(template).map(([name, member]) => [
-    name,
-    typeof member === "function" ? (...args) => currentApi()[name](...args) : new Proxy(member, {
+  const forward = (name, member) => {
+    if (member === ExtensionError) {
+      return member;
+    }
+    if (typeof member === "function") {
+      return (...args) => currentApi()[name](...args);
+    }
+    return new Proxy(member, {
       get: (_target, key) => {
         const target = currentApi()[name];
         const value = Reflect.get(target, key);
         return typeof value === "function" ? value.bind(target) : value;
       }
-    })
-  ]));
+    });
+  };
+  return Object.fromEntries(Object.entries(template).map(([name, member]) => [name, forward(name, member)]));
 }
 var client = forwarded();
 function entryIn(folder, entry) {
   if (entry !== undefined) {
     return resolve2(folder, entry);
   }
-  return ["index.ts", "index.tsx"].map((name) => join5(folder, "client", name)).find((path) => existsSync(path)) ?? null;
+  return ["index.ts", "index.tsx"].map((name) => join7(folder, "client", name)).find((path) => existsSync(path)) ?? null;
 }
 function publicHost(host, api) {
   const created = () => host.createdIds.filter((id) => host.nodes.has(id)).map((id) => host.info(id));
@@ -8980,6 +17865,59 @@ function publicHost(host, api) {
     node: (id) => host.defined("node", id),
     card: (id) => host.defined("sidebarCard", id),
     overlay: (id) => host.defined("overlay", id),
+    languageOf(path) {
+      const languages = host.definitions.flatMap(({ kind, definition }) => kind === "language" ? [{ id: String(definition.id), extensions: definition.extensions, filenames: definition.filenames ?? [] }] : []);
+      return definedLanguageOf(languages, path)?.id ?? null;
+    },
+    fileIconOf(path) {
+      const end = path.slice(path.lastIndexOf(".") + 1).toLowerCase();
+      const icon = host.definitions.findLast(({ kind, definition }) => kind === "fileIcon" && definition.extensions.some((each) => each.toLowerCase() === end));
+      return icon === undefined ? null : String(icon.definition.path);
+    },
+    openEditor(path) {
+      const full = host.inProject(path);
+      const name = full.slice(Math.max(full.lastIndexOf("/"), full.lastIndexOf("\\")) + 1);
+      const dot = name.lastIndexOf(".");
+      const file = { path: host.keyOf(path), absolutePath: full, name, extension: dot <= 0 ? "" : name.slice(dot + 1).toLowerCase() };
+      const editor = host.enterEditor(path);
+      const marks = new Map;
+      const text = host.files?.[host.keyOf(path)];
+      let asked = 0;
+      let open = true;
+      const draw = (turn, id, found) => {
+        if (open && turn === asked) {
+          marks.set(id, found);
+          host.changed();
+        }
+      };
+      const marksOf = async (source) => {
+        const provide = source.provide;
+        const found = editorDecorationsOf(await provide({ ...file }, host.baseContext()));
+        return (typeof text === "string" ? decorationsWithin(found, text) : found).map((mark) => ({ decoration: source.id, ...mark }));
+      };
+      const ask = () => {
+        const turn = ++asked;
+        for (const { kind, definition } of host.definitions) {
+          if (kind === "editorDecoration") {
+            marksOf(definition).then((found) => draw(turn, definition.id, found), (e) => {
+              host.logs.push(`defineEditorDecoration ${definition.id}: ${e instanceof Error ? e.message : String(e)}`);
+              draw(turn, definition.id, []);
+            });
+          }
+        }
+      };
+      host.editors.add(ask);
+      ask();
+      return {
+        decorations: () => [...marks.values()].flat().map((mark) => ({ ...mark })),
+        select: (selection) => drawn(() => editor.select(selection)),
+        close() {
+          open = false;
+          editor.close();
+          host.editors.delete(ask);
+        }
+      };
+    },
     context: (place, extra) => host.context(place, extra),
     slot: (definition, place, extra) => host.slot(definition, place, extra),
     run: (definition, place, extra) => host.run(definition, place, extra),
@@ -8988,10 +17926,11 @@ function publicHost(host, api) {
     showChat: (id) => host.deliver("agents.onShow", { id }),
     emit: (name, payload) => host.deliver(`server:${name}`, payload),
     select: (ids) => host.select(ids),
-    setSetting(key, value) {
-      host.settings[key] = value;
-      host.changed();
-    },
+    setLanguage: (language) => host.setLanguage(language),
+    say: (text) => host.say(text),
+    setSetting: (key, value) => chooseSetting(host, "settings", key, value),
+    setProjectSetting: (key, value) => chooseSetting(host, "projectSettings", key, value),
+    openProject: (project) => host.openProject(project),
     setAgent: (id, agent) => host.setAgent(id, agent),
     setCanvasView(view) {
       host.canvasView = { ...host.canvasView, ...view, visible: { ...host.canvasView.visible, ...view.visible } };
@@ -8999,32 +17938,41 @@ function publicHost(host, api) {
     },
     focused: host.focused,
     setStorage(scope, key, value) {
-      if (value === undefined) {
-        delete host.storage[scope][key];
-      } else {
-        host.storage[scope][key] = wire2(value);
-      }
-      host.changed();
+      host.keep(scope, host.project?.id ?? "", key, value);
+    },
+    holdStorage: () => host.holdStorage(),
+    failStorage(error) {
+      host.storageFailure = error;
     },
     changeFile: (path) => host.changeFile(path),
     reconnect() {
-      host.serverCache.clear();
-      host.changed();
+      host.serverAnswers.drop();
+    },
+    async dispose() {
+      for (const listener of host.disposers.splice(0)) {
+        try {
+          await listener();
+        } catch (e) {
+          host.logs.push(`onDispose: ${e instanceof Error ? e.message : String(e)}`);
+        }
+      }
     },
     render: (drawable, options) => {
       current2 = { host, api };
       if (options?.node !== undefined) {
         host.migrateNode(drawable, options.node);
       }
-      return render(drawable, options);
+      return render(drawable, options, () => host.serverAnswers.isAsking());
+    },
+    async renderSettings(of = "extension") {
+      current2 = { host, api };
+      return render(settingsPage(host, of === "project" ? "projectSettings" : "settings"), {}, () => host.serverAnswers.isAsking());
     },
     canvas: {
+      ...host.canvasShown(),
+      notes: () => host.canvasShown().notes(),
+      links: () => host.canvasShown().links(),
       nodes: () => host.nodesInFront(),
-      notes: () => host.notes.flatMap((id) => {
-        const note = host.nodes.get(id);
-        return note === undefined ? [] : [{ id, title: note.title, text: note.text, color: note.color }];
-      }),
-      links: () => host.edges.map((edge) => ({ ...edge })),
       created,
       selection: () => [...host.selection],
       revealed: () => [...host.revealed]
@@ -9049,6 +17997,9 @@ function publicHost(host, api) {
       }
     },
     calls: host.calls,
+    get terminals() {
+      return host.terminals;
+    },
     storage: host.storage,
     settings: host.settings,
     logs: host.logs
@@ -9056,8 +18007,10 @@ function publicHost(host, api) {
 }
 var OPTIONS = Object.keys({
   manifest: true,
+  provenance: true,
   entry: true,
   project: true,
+  files: true,
   selection: true,
   machine: true,
   theme: true,
@@ -9068,7 +18021,7 @@ var OPTIONS = Object.keys({
   canvas: true,
   answers: true
 });
-var ANSWERS = Object.keys({
+var PERSON_ANSWERS = Object.keys({
   confirm: true,
   prompt: true,
   pick: true,
@@ -9080,25 +18033,9 @@ var ANSWERS = Object.keys({
   print: true,
   overlays: true,
   server: true,
-  "agents.run": true,
-  "agents.stream": true,
-  "agents.start": true,
-  "chats.list": true,
-  "chats.send": true,
-  "files.readText": true,
-  "files.write": true,
-  "files.list": true,
-  "files.readBytes": true,
-  "files.writeBytes": true,
-  "git.status": true,
-  "git.diff": true,
-  "git.log": true,
-  "database.connections": true,
-  "database.query": true,
-  "context.read": true,
-  "machine.run": true,
-  "usage.limits": true
+  "agents.stream": true
 });
+var ANSWERS = [...PERSON_ANSWERS, ...EXTENSION_PROJECT_CALL_NAMES.filter((call) => call !== "files.watch")];
 function assertKnownOptions(options) {
   const unknown = Object.keys(options).filter((key) => !OPTIONS.includes(key));
   for (const key of unknown) {
@@ -9121,13 +18058,33 @@ async function createTestHost(options = {}) {
   const api = clientApi(host);
   const entry = entryIn(folder, options.entry);
   current2 = { host, api };
+  if (host.notLoaded !== null) {
+    throw new Error(host.notLoaded);
+  }
   if (entry !== null) {
     await loadFresh(entry, { "@ruimte/extension/client": api });
+  }
+  for (const [key, value] of Object.entries(options.settings ?? {})) {
+    if (settingField(host, "settings", key)?.scope === "machine") {
+      delete host.settings[key];
+      chooseSetting(host, "settings", key, value);
+    }
   }
   return publicHost(host, api);
 }
 
 // apps/server/src/extensions/test-runtime.ts
+function proposedModule(module, load) {
+  let proposed = [];
+  try {
+    proposed = JSON.parse(readFileSync4(join8(process.cwd(), "manifest.json"), "utf8")).proposed ?? [];
+  } catch {}
+  const refused = proposedModuleRefusal({ proposed }, module);
+  if (refused !== null) {
+    throw new Error(refused);
+  }
+  return load();
+}
 function through(name) {
   return (...args) => currentServer()[name](...args);
 }
@@ -9144,19 +18101,35 @@ var server = {
   defineServer: through("defineServer"),
   onEvent: through("onEvent"),
   emit: through("emit"),
+  serverEvents: through("serverEvents"),
+  onDispose: through("onDispose"),
   defineNodeContext: through("defineNodeContext"),
   defineAgentTool: through("defineAgentTool"),
   schedule: through("schedule"),
-  defineLanguageServer: through("defineLanguageServer"),
-  agents: forwarded2("agents"),
-  chats: forwarded2("chats"),
+  defineTerminalProfile: through("defineTerminalProfile"),
+  defineLaunchSource: through("defineLaunchSource"),
+  defineProblemSource: through("defineProblemSource"),
+  defineMachineSource: through("defineMachineSource"),
+  defineNotificationChannel: through("defineNotificationChannel"),
+  defineUiSource: through("defineUiSource"),
+  defineReference: through("defineReference"),
+  defineSlashCommand: through("defineSlashCommand"),
+  defineAgentProvider: through("defineAgentProvider"),
+  projects: forwarded2("projects"),
+  inProject: through("inProject"),
   storage: forwarded2("storage"),
   secrets: forwarded2("secrets"),
   machine: forwarded2("machine"),
-  log: forwarded2("log")
+  languageServers: forwarded2("languageServers"),
+  log: forwarded2("log"),
+  settings: forwarded2("settings"),
+  callerProject: through("callerProject"),
+  unwrap: through("unwrap"),
+  ExtensionError
 };
 var testing = { createTestHost, createTestServer, refusal };
 afterEach(unmountAll);
+afterEach(restoreTime);
 afterAll(removeTestFolders);
 plugin({
   name: "ruimte-extension-fakes",
@@ -9165,7 +18138,7 @@ plugin({
     build.module("@ruimte/extension/server", () => ({ exports: server, loader: "object" }));
     build.module("@ruimte/extension/testing", () => ({ exports: testing, loader: "object" }));
     build.module("@ruimte/extension/ui", () => ({ exports: uiModule(), loader: "object" }));
-    build.module("@ruimte/extension/charts", () => ({ exports: chartsModule(), loader: "object" }));
-    build.module("@ruimte/extension/agents-ui", () => ({ exports: agentsUiModule(), loader: "object" }));
+    build.module("@ruimte/extension/charts", () => ({ exports: proposedModule("@ruimte/extension/charts", chartsModule), loader: "object" }));
+    build.module("@ruimte/extension/agents-ui", () => ({ exports: proposedModule("@ruimte/extension/agents-ui", agentsUiModule), loader: "object" }));
   }
 });

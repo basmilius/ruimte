@@ -3,6 +3,7 @@ import { z } from 'zod';
 import {
     PERSON_AND_VOICE,
     PERSON,
+    EVERY_ACTOR,
     PERSON_VOICE_AGENT_AND_AUTOMATION,
     ActionViewKindSchema,
     CREATABLE_VIEW_KINDS,
@@ -16,7 +17,8 @@ import {
     forActors,
     agentField,
     PERSON_VIEW_KINDS,
-    PERSON_VOICE_AND_AGENT,
+    PERSON_VOICE_AGENT_AND_EXTENSION,
+    PERSON_VOICE_AND_EXTENSION,
     PERSON_AND_AGENT,
     resumedSession,
     flagColor
@@ -45,7 +47,7 @@ export const VIEWS_ACTIONS = {
         agentDescription: 'Renames a view; nothing the view hosts renames over it again.',
         effect: 'shared',
         domain: 'views',
-        actors: PERSON_VOICE_AGENT_AND_AUTOMATION,
+        actors: EVERY_ACTOR,
         input: z.object({ viewId, name: givenName }),
         output: z.object({
             viewId,
@@ -62,7 +64,7 @@ export const VIEWS_ACTIONS = {
         agentDescription: 'Adds a view to the sidebar, written down as yours.',
         effect: 'shared',
         domain: 'views',
-        actors: PERSON_VOICE_AGENT_AND_AUTOMATION,
+        actors: EVERY_ACTOR,
         input: z.object({
             kind: z.union([ActionCreatableViewKindSchema, z.enum(PERSON_VIEW_KINDS).meta({ actors: [...PERSON] })]),
             name: givenName.nullable(),
@@ -110,7 +112,7 @@ export const VIEWS_ACTIONS = {
         description: 'Copies a canvas, drawing or diagram view with everything it holds. The copy goes right under it and is not opened.',
         effect: 'shared',
         domain: 'views',
-        actors: PERSON_AND_VOICE,
+        actors: PERSON_VOICE_AND_EXTENSION,
         input: z.object({ viewId }),
         output: z.object({ sourceViewId: viewId, viewId, view: viewName, kind: ActionViewKindSchema })
     },
@@ -177,7 +179,7 @@ export const VIEWS_ACTIONS = {
         description: 'Gives a view a mark of its own from the Lucide names the picker has, or takes its mark away with null.',
         effect: 'shared',
         domain: 'views',
-        actors: PERSON_VOICE_AND_AGENT,
+        actors: PERSON_VOICE_AGENT_AND_EXTENSION,
         input: z.object({ viewId, icon: z.string().min(1).nullable().describe('A Lucide name from the set the picker has') }),
         output: z.object({ viewId, kind: ActionViewKindSchema, icon: z.object({ kind: z.literal('lucide'), value: z.string() }).nullable() })
     },

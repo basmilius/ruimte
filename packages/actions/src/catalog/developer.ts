@@ -6,6 +6,7 @@ import {
     TEMPLATE_PLACES,
     LaunchConfigEntrySchema,
     LaunchConfigKindSchema,
+    LaunchSourceFailureSchema,
     LaunchStateSchema,
     RoutineEntrySchema,
     SECRET_LIMITS,
@@ -33,6 +34,7 @@ import { z } from 'zod';
 import {
     PERSON_AND_VOICE,
     AGENT,
+    AGENT_AND_EXTENSION,
     PERSON_AND_AGENT,
     PERSON,
     databaseConnection,
@@ -49,6 +51,7 @@ import {
     revision,
     forActors,
     PERSON_VOICE_AND_AGENT,
+    PERSON_VOICE_AGENT_AND_EXTENSION,
     routineId,
     optionalFields,
     launchName,
@@ -467,12 +470,14 @@ export const DEVELOPER_ACTIONS = {
             'Lists the worktrees of every repository: branch, path, nodes, from, changed, new, commits, and the repository when there are several',
         effect: 'read',
         domain: 'developer',
-        actors: PERSON_VOICE_AND_AGENT,
+        actors: PERSON_VOICE_AGENT_AND_EXTENSION,
         input: z.object({}),
         output: z.object({
+            // The project holds more repositories than Ruimte looks in, so worktrees may be missing.
+            truncated: z.boolean().optional(),
             worktrees: z.array(
                 z.object({
-                    // The repository as the git panel labels it; only when the project has several.
+                    // The repository as the git panel labels it, only when the project has several; for an extension always its folder in the project.
                     repo: z.string().optional(),
                     branch: z.string(),
                     // Null when the folder is gone.
@@ -493,11 +498,13 @@ export const DEVELOPER_ACTIONS = {
         agentDescription: 'Prints what a worktree changed since the branch it was made from, uncommitted and new files included',
         effect: 'read',
         domain: 'developer',
-        actors: PERSON_VOICE_AND_AGENT,
+        actors: PERSON_VOICE_AGENT_AND_EXTENSION,
         input: z.object({ branch: worktreeBranch, repo: worktreeRepo }),
         output: z.object({
             branch: z.string(),
             from: z.string().nullable(),
+            // More files changed than `files` carries.
+            truncated: z.boolean().optional(),
             files: z.array(
                 z.object({
                     path: z.string(),
@@ -608,7 +615,7 @@ export const DEVELOPER_ACTIONS = {
     'launch.list': {
         title: 'List launches',
         description: 'Lists the launches of the project with what runs of each on this machine and whether a person approved it here.',
-        agentDescription: 'Lists the launches of the project: id, name, kind, state, approved, port, url',
+        agentDescription: 'Lists the launches of the project: id, name, kind, state, approved, port, url, members, source',
         effect: 'read',
         domain: 'developer',
         actors: PERSON_AGENT_AND_EXTENSION,
@@ -626,9 +633,13 @@ export const DEVELOPER_ACTIONS = {
                     port: z.number().int().nullable(),
                     url: z.string().nullable(),
                     // The launches a group starts; empty for any other kind.
-                    members: z.array(z.string())
+                    members: z.array(z.string()),
+                    // What a person calls the extension's source that lists it; null for a launch of the project's own files.
+                    source: z.string().nullable().optional()
                 })
-            )
+            ),
+            // The sources of extensions that listed less than they have; absent while none failed.
+            failures: z.array(LaunchSourceFailureSchema).optional()
         })
     },
     'launch.read': {
@@ -651,12 +662,15 @@ export const DEVELOPER_ACTIONS = {
         effect: 'shared',
         domain: 'developer',
         // Only an agent of this machine in Full access approves what it saves; anyone else's launch waits on a person's card.
-        actors: PERSON_AND_AGENT,
+        actors: PERSON_AGENT_AND_EXTENSION,
         input: z.object({
             name: launchFieldName,
             kind: LaunchConfigKindSchema.describe('service runs until stopped, task runs once and ends, group starts other launches'),
             ...optionalFields(launchRunFields),
-            shared: z.boolean().optional().describe("Puts it in the project's shared file, which a team commits; this person's own file when omitted")
+            // What a team commits is not an extension's to add to.
+            shared: forActors(PERSON_AND_AGENT, z.boolean()).describe(
+                "Puts it in the project's shared file, which a team commits; this person's own file when omitted"
+            )
         }),
         output: launchSaved
     },
@@ -666,7 +680,7 @@ export const DEVELOPER_ACTIONS = {
             'Changes fields of a launch of the project. A change to what it runs waits on a person to approve it again, unless an agent in Full access saved it.',
         effect: 'shared',
         domain: 'developer',
-        actors: PERSON_AND_AGENT,
+        actors: PERSON_AGENT_AND_EXTENSION,
         input: z.object({ launch: launchName, ...optionalFields(launchFields) }),
         output: launchSaved
     },
@@ -715,8 +729,8 @@ export const DEVELOPER_ACTIONS = {
             'Adds a routine to the project that starts an agent, a command or a launch at a set time; it never runs until a person approves it on this machine as it stands.',
         effect: 'shared',
         domain: 'developer',
-        // An agent's save never approves; a person saves and approves through Routines in the app.
-        actors: PERSON_AND_AGENT,
+        // The save of an agent or an extension never approves; a person saves and approves through Routines in the app.
+        actors: PERSON_AGENT_AND_EXTENSION,
         input: z.object({
             title: routineTitle,
             schedule: routineSchedule,
@@ -730,7 +744,7 @@ export const DEVELOPER_ACTIONS = {
         description: 'Changes fields of a routine of the project; a change that touches what it runs or when waits on a person to approve it again.',
         effect: 'shared',
         domain: 'developer',
-        actors: PERSON_AND_AGENT,
+        actors: PERSON_AGENT_AND_EXTENSION,
         input: z.object({ routineId, ...optionalFields(routineFields) }),
         output: routineSaved
     },
@@ -863,7 +877,7 @@ export const DEVELOPER_ACTIONS = {
         description: 'Lists the schemas of a database connection and the tables and views of one of them, with the row count the server estimates.',
         effect: 'read',
         domain: 'developer',
-        actors: PERSON_AND_AGENT,
+        actors: PERSON_AGENT_AND_EXTENSION,
         input: z.object({
             connection: databaseConnection,
             schema: databaseSchema.describe("The schema whose tables to list; without it the connection's own database, or every schema when it has none")
@@ -879,7 +893,7 @@ export const DEVELOPER_ACTIONS = {
         description: 'Describes a table or view of a database connection: its columns, primary key, indexes and foreign keys.',
         effect: 'read',
         domain: 'developer',
-        actors: PERSON_AND_AGENT,
+        actors: PERSON_AGENT_AND_EXTENSION,
         input: z.object({
             connection: databaseConnection,
             table: z.string().min(1).describe('The table or view, by name'),
@@ -963,7 +977,7 @@ export const DEVELOPER_ACTIONS = {
             "Reads what the project's language servers find in one file: errors, warnings, information and hints, each with where it sits and which server found it.",
         effect: 'read',
         domain: 'developer',
-        actors: AGENT,
+        actors: AGENT_AND_EXTENSION,
         input: z.object({ path: languagePath }),
         output: z.object({
             ...languageHead,
@@ -983,7 +997,7 @@ export const DEVELOPER_ACTIONS = {
         description: "Reads what the project's language servers say of the name at a place in a file: its type, signature and documentation.",
         effect: 'read',
         domain: 'developer',
-        actors: AGENT,
+        actors: AGENT_AND_EXTENSION,
         input: z.object({ path: languagePath, line: languageLine, column: languageColumn }),
         output: z.object({ ...languageHead, contents: z.string().nullable() })
     },
@@ -992,7 +1006,7 @@ export const DEVELOPER_ACTIONS = {
         description: 'Finds where the name at a place in a file is defined, as the language servers of the project know it.',
         effect: 'read',
         domain: 'developer',
-        actors: AGENT,
+        actors: AGENT_AND_EXTENSION,
         input: z.object({ path: languagePath, line: languageLine, column: languageColumn }),
         output: z.object({ ...languageHead, locations: z.array(languageSpan) })
     },
@@ -1001,7 +1015,7 @@ export const DEVELOPER_ACTIONS = {
         description: 'Finds every place the name at a place in a file is used, its definition included, as the language servers of the project know it.',
         effect: 'read',
         domain: 'developer',
-        actors: AGENT,
+        actors: AGENT_AND_EXTENSION,
         input: z.object({ path: languagePath, line: languageLine, column: languageColumn }),
         output: z.object({ ...languageHead, locations: z.array(languageSpan) })
     },
@@ -1010,7 +1024,7 @@ export const DEVELOPER_ACTIONS = {
         description: 'Lists what a file defines, such as classes, functions, tables and columns, nested as the language servers of the project see them.',
         effect: 'read',
         domain: 'developer',
-        actors: AGENT,
+        actors: AGENT_AND_EXTENSION,
         input: z.object({ path: languagePath }),
         output: z.object({
             ...languageHead,
@@ -1034,7 +1048,7 @@ export const DEVELOPER_ACTIONS = {
             "Reads what the last whole-project check of the project's running language servers found in every file, also files nobody has open. It starts no check; a person does from the Problems panel.",
         effect: 'read',
         domain: 'developer',
-        actors: AGENT,
+        actors: AGENT_AND_EXTENSION,
         input: z.object({
             path: languagePath.nullable().describe('A file whose servers are started first; without it only servers already running are read')
         }),

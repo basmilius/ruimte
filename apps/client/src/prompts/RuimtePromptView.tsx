@@ -2,6 +2,7 @@ import type { PromptViewProps } from '@adecore/agents-react/prompts';
 import { ApprovalActions, PromptPrimary, PromptCard } from '@adecore/agents-react/prompts';
 import { Button, Icon, IconButton, Input, ScrollArea, Select, Spinner, TextMenu } from '@adecore/ui';
 import {
+    oneSourceOf,
     secretLifetimesOf,
     secretPageUrl,
     type LaunchApproval,
@@ -17,8 +18,10 @@ import { useId, useState, type FormEvent, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { isRuimteApp } from '@/computer/ruimte-app';
 import { openInSystemBrowser } from '@/desktop/bridge';
+import { titleHere } from '@/i18n/title-here';
 import { moveChatDialog } from '@/project/dialogs';
 import {
+    approveWithAction,
     computerButtons,
     launchApprovalHeading,
     mergeProposalHeading,
@@ -29,8 +32,11 @@ import {
     tunnelProposalHeading,
     type RuimtePrompt
 } from '@/prompts/ruimte-prompts';
+import { useSourceReview } from '@/prompts/source-review';
+import { SourceReviewButton } from '@/prompts/SourceReviewButton';
 import { startsGroup } from '@/state/launch-approvals';
 import { HeldCommands } from '@/surface/HeldCommand';
+import { HeldText } from '@/surface/HeldText';
 
 /* A card of Ruimte's own, drawn the way a chat draws its prompts. */
 export function RuimtePromptView({ prompt, props }: { prompt: RuimtePrompt; props: PromptViewProps }) {
@@ -86,7 +92,8 @@ export function RuimtePromptView({ prompt, props }: { prompt: RuimtePrompt; prop
     }
 
     if (data.kind === 'launch-approval') {
-        return <LaunchApprovalCard approval={data.approval} props={props} />;
+        // Keyed on the request, so a list a person opened never carries over to the card that replaces this one.
+        return <LaunchApprovalCard key={data.approval.requestId} endpointId={data.endpointId} approval={data.approval} props={props} />;
     }
 
     const { request } = data;
@@ -407,7 +414,9 @@ function MergeProposalCard({ proposal, props }: { proposal: MergeProposal; props
                         ) : (
                             <>
                                 <span className="text-xs text-text-muted">{t('mergeProposal.configured', { events: hook.events.join(', ') })}</span>
-                                <TextMenu className="break-all font-mono text-xs text-text-muted select-text">{hook.command}</TextMenu>
+                                <TextMenu className="break-all font-mono text-xs text-text-muted select-text whitespace-pre-wrap">
+                                    <HeldText text={hook.command} />
+                                </TextMenu>
                             </>
                         )}
                     </li>
@@ -429,14 +438,40 @@ function MergeProposalCard({ proposal, props }: { proposal: MergeProposal; props
  * Shows all a yes covers (command, folder and variables), since a change to any of them asks again. A card whose launch
  * changed can only be declined.
  */
-function LaunchApprovalCard({ approval, props }: { approval: LaunchApproval; props: PromptViewProps }) {
+function LaunchApprovalCard({ endpointId, approval, props }: { endpointId: string; approval: LaunchApproval; props: PromptViewProps }) {
     const { t } = useTranslation('prompts');
     const { onAction, sending } = props;
     const group = startsGroup(approval.launchId, approval.held);
+    const source = oneSourceOf(approval.held);
     const idle = approval.restart ? t('launchApproval.confirmRestart') : t('launchApproval.confirm');
+    const review = useSourceReview(endpointId, approval);
+
+    if (review.open !== null) {
+        const { heading, body, confirm, held, others } = review.open;
+
+        return (
+            <QuestionCard
+                key="source"
+                props={props}
+                heading={heading}
+                decline={t('launchApproval.back')}
+                onDecline={review.back}
+                primary={{
+                    label: sending ? t('launchApproval.confirming') : confirm,
+                    disabled: false,
+                    busy: sending,
+                    onClick: () => onAction(approveWithAction(others))
+                }}
+            >
+                <p className="text-sm text-text">{body}</p>
+                <HeldCommands held={held} group />
+            </QuestionCard>
+        );
+    }
 
     return (
         <QuestionCard
+            key="launch"
             props={props}
             heading={launchApprovalHeading(approval)}
             decline={t('launchApproval.decline')}
@@ -447,13 +482,19 @@ function LaunchApprovalCard({ approval, props }: { approval: LaunchApproval; pro
                 onClick: () => onAction({ kind: 'choose', choiceId: PROPOSAL_CONFIRM })
             }}
         >
-            <p className="text-sm text-text">{group ? t('launchApproval.group', { name: approval.name }) : t('launchApproval.body')}</p>
-            <HeldCommands held={approval.held} group={group} />
             {approval.changed ? (
-                <p className="text-xs text-status-needs-you">{t('launchApproval.changed', { name: approval.name })}</p>
+                // Without what it asked about, which is no longer what the launch runs.
+                <p className="text-sm text-text">{t('launchApproval.changed', { name: approval.name })}</p>
             ) : (
-                <p className="text-xs text-text-muted">{t('launchApproval.again')}</p>
+                <>
+                    <p className="text-sm text-text">{group ? t('launchApproval.group', { name: approval.name }) : t('launchApproval.body')}</p>
+                    <HeldCommands held={approval.held} group={group} />
+                    <p className="text-xs text-text-muted">
+                        {source === null ? t('launchApproval.again') : t('launchApproval.source', { name: titleHere(source) })}
+                    </p>
+                </>
             )}
+            <SourceReviewButton review={review} disabled={sending || props.disabled || approval.changed} />
         </QuestionCard>
     );
 }
@@ -463,11 +504,13 @@ interface QuestionCardProps {
     heading: string;
     decline: string;
     primary: { label: string; disabled: boolean; busy?: boolean; onClick(): void };
+    /* What `decline` does instead of telling the machine no, for a second step of the same question. */
+    onDecline?(): void;
     children: ReactNode;
 }
 
 /* A question of Ruimte's own: Decline goes to the machine, the primary is the card's own answer. */
-function QuestionCard({ props, heading, decline, primary, children }: QuestionCardProps) {
+function QuestionCard({ props, heading, decline, onDecline, primary, children }: QuestionCardProps) {
     const { t } = useTranslation('prompts');
     const { onAction, disabled, sending, error, top } = props;
     const locked = sending || disabled;
@@ -481,7 +524,7 @@ function QuestionCard({ props, heading, decline, primary, children }: QuestionCa
             error={error}
             actions={
                 <>
-                    <Button size="sm" disabled={locked} onClick={() => onAction({ kind: 'choose', choiceId: SECRET_DECLINE })}>
+                    <Button size="sm" disabled={locked} onClick={onDecline ?? (() => onAction({ kind: 'choose', choiceId: SECRET_DECLINE }))}>
                         {decline}
                     </Button>
                     <span className="grow" />

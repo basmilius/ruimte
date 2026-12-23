@@ -8,12 +8,14 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useDeviceList } from '@/clients/devices/state';
 import { useProjectRepos } from '@/controllers/git-repos';
+import { titleHere } from '@/i18n/title-here';
 import type { Translate } from '@/i18n/translate';
 import { openLaunchAddress, showLaunchDevice, startLaunch } from '@/launches/actions';
 import { deviceTargetOf, matchLaunchDevice, type DeviceTarget } from '@/launches/device-target';
 import { LaunchMenu } from '@/launches/LaunchChip';
 import { LaunchButtons, LaunchStatusIcon } from '@/launches/LaunchControls';
-import { chosenLaunch, othersOf, outputOf, shortAddress, type LaunchView } from '@/launches/model';
+import { chosenLaunch, launchSourceOf, othersOf, outputOf, shortAddress, shownLaunches, type LaunchView } from '@/launches/model';
+import { SourceFailures } from '@/launches/SourceFailures';
 import { useAddressReachable, useLaunches, useLaunchMenuOpen, useProjectLaunches } from '@/launches/state';
 import { basenameOf } from '@/paths/file-path';
 import { useEndpointId } from '@/state/current-endpoint';
@@ -27,6 +29,8 @@ import { TerminalMenu } from '@/terminal/TerminalMenu';
 import { drawSession, fittedGrid } from '@/terminal/xterm';
 import { LaunchesScene } from '@/ui/EmptyScenes';
 import { deviceClientFor, sessionClientFor } from '@/workspace/connections';
+
+const FAILURES_CLASS = 'flex shrink-0 flex-col gap-1 border-b border-border px-3 py-2';
 
 /* What the picker says after the name: how long it runs and where, or how it ended. */
 function pickerDetail(view: LaunchView, now: number, t: Translate): string {
@@ -64,19 +68,22 @@ export function LaunchesPanel() {
     if (document === null) {
         return <PanelEmpty busy>{t('panel.reading')}</PanelEmpty>;
     }
-    if (document.launches.length === 0) {
+    if (shownLaunches(document).length === 0) {
         return (
-            <PanelEmpty
-                scene={<LaunchesScene />}
-                title={t('panel.emptyTitle')}
-                action={
-                    <Button size="sm" variant="secondary" onClick={() => useLaunches.getState().setDialog({ kind: 'edit', launchId: null })}>
-                        <Icon icon={Plus} size={14} /> {t('menu.new')}
-                    </Button>
-                }
-            >
-                {t('panel.empty')}
-            </PanelEmpty>
+            <div className="flex min-h-0 grow flex-col">
+                <SourceFailures document={document} className={FAILURES_CLASS} />
+                <PanelEmpty
+                    scene={<LaunchesScene />}
+                    title={t('panel.emptyTitle')}
+                    action={
+                        <Button size="sm" variant="secondary" onClick={() => useLaunches.getState().setDialog({ kind: 'edit', launchId: null })}>
+                            <Icon icon={Plus} size={14} /> {t('menu.new')}
+                        </Button>
+                    }
+                >
+                    {t('panel.empty')}
+                </PanelEmpty>
+            </div>
         );
     }
 
@@ -87,6 +94,7 @@ export function LaunchesPanel() {
     return (
         <div className="flex min-h-0 grow flex-col">
             {view !== null && <LaunchPicker view={view} />}
+            <SourceFailures document={document} className={FAILURES_CLASS} />
             {output === null ? null : <LaunchOutput view={output} />}
         </div>
     );
@@ -226,10 +234,12 @@ function LaunchLineMenu({ command, address, reachable, className, children }: La
 function LaunchOutput({ view }: { view: LaunchView }) {
     const { t } = useTranslation('launches');
     const reachable = useAddressReachable();
+    const { document } = useProjectLaunches();
     const { launch, status } = view;
     const address = view.phase === 'running' && launch.url !== undefined ? launch.url : null;
     const { command } = launch;
     const device = command === undefined ? null : deviceTargetOf(command);
+    const source = launchSourceOf(document, launch.id);
 
     return (
         <div className="flex min-h-0 grow flex-col">
@@ -242,6 +252,7 @@ function LaunchOutput({ view }: { view: LaunchView }) {
                 {launch.cwd !== undefined && launch.cwd !== '' && <span className="shrink-0">{launch.cwd}</span>}
                 <span className="shrink-0">$</span>
                 <span className="min-w-0 grow truncate text-text-muted">{command}</span>
+                {source !== null && <span className="shrink-0 font-sans">{t('source.from', { name: titleHere(source) })}</span>}
                 {address !== null &&
                     (reachable ? (
                         <button

@@ -58,7 +58,7 @@ afterEach(async () => {
 describe('Settings > Machines of an app that runs no machine', () => {
     test('lists this computer, and its detail offers to run a machine, restarting only after a confirm', async () => {
         await open(machineBridge('none', { choose: (mode) => choose(mode) }));
-        await until(() => row('Only connects to your machines') !== null);
+        await until(() => row('Only containers and your machines') !== null);
         await clickOn(row('This computer'));
         await until(() => everything().includes('Run a machine on this computer'));
         await clickOn(buttonWithText('Set up'));
@@ -85,7 +85,7 @@ describe('Settings > Machines of an app that runs no machine', () => {
         release = connectFakeMachine(new FakeMachine());
         await open(undefined);
         await until(() => everything().includes('This machine'));
-        expect(row('Only connects to your machines')).toBeNull();
+        expect(row('Only containers and your machines')).toBeNull();
         expect(text()).not.toContain('Run a machine on this computer');
     });
 });

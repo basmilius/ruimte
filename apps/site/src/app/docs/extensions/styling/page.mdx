@@ -6,7 +6,7 @@ export const metadata = { title: 'Styling' };
 
 ## Components
 
-`@ruimte/extension/ui` gives you the components Ruimte itself is built from: `Button`, `IconButton`, `Pill`, `Switch`, `Select`, `Input`, `Tooltip`, `Banner`, `ListRow`, `Spinner` and more. They follow light and dark, the person's accent and every theme.
+`@ruimte/extension/ui` gives you the components Ruimte itself is built from: `Button`, `IconButton`, `Pill`, `Switch`, `Checkbox`, `Select`, `Input`, `Tooltip`, `Banner`, `EmptyState`, `ListRow`, `Spinner`, the rows and sections of a settings page and a few more. They follow light and dark, the person's accent and every theme.
 
 ```tsx
 import { Button, Pill } from '@ruimte/extension/ui';
@@ -21,9 +21,45 @@ export default function Header() {
 }
 ```
 
-The module hands on everything `@adecore/ui` exports, and your editor completes each name and shows the props of each component. The [reference](/docs/extensions/reference/ui) has the module, not every component in it. Any other React library works too, but does not follow the theme.
+The [reference](/docs/extensions/reference/ui) says what each component and each of its props is for, and your editor shows the same words. Each of them is part of API 1. Any other React library works too, but does not follow the theme.
 
-Two more modules come from Ruimte the same way. `@ruimte/extension/charts` has the charts of `@adecore/charts`, and `@ruimte/extension/agents-ui` the pieces of a chat from `@adecore/agents-react`: markdown, messages, tool rows and diffs. A pack leaves all three out, so an extension stays small, and they follow the ADE CORE version of the Ruimte that loads it. A name there can change between releases, and [Changes to the API](/docs/extensions/changelog) says when. For the types of `agents-ui`, add `@adecore/agents-react` at that version to your project's dev dependencies.
+A place with nothing in it yet gets an `EmptyState`, which says what is missing and offers the button that fixes it. A `ListRow` draws one row of a list:
+
+```tsx
+import { Button, EmptyState, IconButton, ListRow } from '@ruimte/extension/ui';
+
+export default function Tasks({ tasks, onAdd, onRemove }: { tasks: string[]; onAdd(): void; onRemove(task: string): void }) {
+    if (tasks.length === 0) {
+        return (
+            <EmptyState
+                icon="list-checks"
+                action={<Button onClick={onAdd}>Add a task</Button>}
+            >
+                No tasks in this project yet.
+            </EmptyState>
+        );
+    }
+
+    return tasks.map((task) => (
+        <ListRow
+            key={task}
+            variant="inset"
+        >
+            {task}
+            <IconButton
+                icon="x"
+                size="xs"
+                label={`Remove ${task}`}
+                onClick={() => onRemove(task)}
+            />
+        </ListRow>
+    ));
+}
+```
+
+For text a person or an agent wrote in markdown, use [`Markdown`](/docs/extensions/host#markdown-from-a-string) of `@ruimte/extension/client`.
+
+Two more modules come from Ruimte the same way, and API 1 promises nothing of them between releases, so each is a [proposed part](/docs/extensions/manifest#proposed-parts). `@ruimte/extension/charts` has the charts of `@adecore/charts`, and `@ruimte/extension/agents-ui` the pieces of a chat from `@adecore/agents-react`: markdown, messages, tool rows and diffs. Name `charts` or `agentsUi` under `proposed` in the manifest to import one; `ruimte extension pack` and a test refuse an import without it, and an installed extension that names one does not load. A pack leaves all three modules out, so an extension stays small, and they follow the ADE CORE version of the Ruimte that loads it. A name in `charts` or `agents-ui` can change in any release, and [Changes to the API](/docs/extensions/changelog) says when. For the types of `agents-ui`, add `@adecore/agents-react` at that version to your project's dev dependencies.
 
 ## One side of the theme
 
@@ -63,9 +99,39 @@ Ruimte's colors are CSS variables on the page. Use them instead of fixed colors:
 
 `useTheme()` tells you whether the page is light or dark, for the rare case a token is not enough, such as picking an image.
 
+## Type, spacing and corners
+
+The sizes Ruimte uses are variables too, so your own rows line up with the ones beside them:
+
+| Token | Size | For |
+| --- | --- | --- |
+| `--text-2xs` | 13px, on a line of 20px | A label inside a row, such as a count |
+| `--text-xs` | 14px, on a line of 20px | Rows, buttons and most of the interface |
+| `--text-sm` | 15px, on a line of 22px | Text to read, and the title of a section |
+| `--text-base` | 16px, on a line of 24px | A title in a panel or a dialog |
+| `--text-lg` | 18px, on a line of 24px | The largest title |
+| `--text-code` | 13px, on a line of 20px | Code |
+| `--spacing` | 4px | The unit of every gap and padding |
+| `--radius-sm`, `--radius-md` | 4px, 6px | A small control, something inside a row |
+| `--radius-lg`, `--radius-xl` | 8px, 12px | A row or a card, a dialog |
+
+Each text size has its line height beside it, such as `--text-xs--line-height`. Multiply `--spacing` for a gap. Ruimte mostly uses 4, 8, 12 and 16 pixels:
+
+```css
+.standup-card {
+    display: flex;
+    gap: calc(var(--spacing) * 2);
+    padding: calc(var(--spacing) * 3);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+    font-size: var(--text-xs);
+    line-height: var(--text-xs--line-height);
+}
+```
+
 ## Your own CSS
 
-Import a stylesheet from any file in `client/`:
+Import a stylesheet from any file in `client/`. TypeScript knows the import, so you need no declaration for it:
 
 ```tsx
 import './panel.css';
@@ -95,7 +161,29 @@ The attribute does nothing outside a render, so the same component works in a pa
 
 ## Icons
 
-Wherever a definition takes `icon`, give the name of a [Lucide](https://lucide.dev/icons) icon, such as `'calendar'`. Inside your own components, import icons from any library you like.
+Wherever a definition or a component takes an icon, give the name of a [Lucide](https://lucide.dev/icons) icon, such as `'calendar'`. `Icon` draws one on its own, in the color of the text around it:
+
+```tsx
+import { Button, Icon, IconButton } from '@ruimte/extension/ui';
+
+export default function Bar({ onRefresh }: { onRefresh(): void }) {
+    return (
+        <>
+            <Button variant="primary">
+                <Icon icon="play" size={14} />
+                Run
+            </Button>
+            <IconButton
+                icon="refresh-cw"
+                label="Refresh"
+                onClick={onRefresh}
+            />
+        </>
+    );
+}
+```
+
+Ruimte has the icons, so your pack holds no icon library. A name Lucide used before it renamed an icon keeps working. For a name it never had, Ruimte draws a box and a test fails. To draw an icon of your own, hand over a component in place of the name.
 
 ## In a frame
 

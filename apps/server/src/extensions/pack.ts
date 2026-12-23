@@ -6,14 +6,18 @@ import { gzipSync } from 'node:zlib';
 import {
     EXTENSION_API_VERSION,
     EXTENSION_ICON_PATH,
+    extensionApiText,
     ExtensionManifestSchema,
     extensionManifestProblem,
     ExtensionThemeSchema,
     extensionThemeCssProblem,
     isSafePackPath,
+    parseExtensionWords,
+    proposedModuleRefusal,
     MAX_THEME_THUMBNAIL_BYTES,
     type ExtensionManifest,
-    type ExtensionPack
+    type ExtensionPack,
+    type ExtensionWords
 } from '@ruimte/contracts';
 
 export const BUILD_FOLDER = 'dist';
@@ -34,6 +38,10 @@ const CLIENT_HOSTED: Readonly<Record<string, string>> = {
 const SERVER_HOSTED: Readonly<Record<string, string>> = { '@ruimte/extension/server': 'server' };
 const MAX_ICON_BYTES = 64 * 1024;
 const COPIED_FOLDERS = ['locales', 'assets', 'views', 'themes'];
+const PERMISSION_WORDS = 'manifest.permissions.';
+// What `ExtensionManifestSchema` lets the manifest say itself.
+const MAX_DESCRIPTION = 280;
+const MAX_REASON = 200;
 
 class ExtensionBuildError extends Error {}
 
@@ -52,7 +60,7 @@ export function readManifest(folder: string): ExtensionManifest {
 
     const problem = extensionManifestProblem(parsed.data, {
         subject: 'manifest.json',
-        refusesApi: (manifest) => `manifest.json asks for API ${manifest.api}; this Ruimte has ${EXTENSION_API_VERSION}`
+        refusesApi: (manifest) => `manifest.json asks for API ${extensionApiText(manifest.api)}; this Ruimte has ${EXTENSION_API_VERSION}`
     });
 
     if (problem !== null) {
@@ -112,6 +120,61 @@ function checkThemes(root: string, manifest: ExtensionManifest): void {
     }
 }
 
+/* Every word of a file by its whole key, however deep it is nested. */
+function wordsByKey(words: ExtensionWords, prefix = ''): [string, unknown][] {
+    return Object.entries(words).flatMap(([key, word]) =>
+        typeof word === 'object' && word !== null ? wordsByKey(word, `${prefix}${key}.`) : [[`${prefix}${key}`, word] as [string, unknown]]
+    );
+}
+
+/*
+ * The words of an extension are read where nobody sees why one is missing, and the store shows what they say of the
+ * manifest before anything runs. So a file that is no JSON, and a word for a permission the manifest does not ask for,
+ * stop the build.
+ */
+function checkLocales(root: string, manifest: ExtensionManifest): void {
+    const folder = join(root, 'locales');
+
+    for (const name of existsSync(folder) ? readdirSync(folder) : []) {
+        const file = `locales/${name}`;
+
+        // A file such as `.DS_Store`, which the system leaves without the author knowing.
+        if (name.startsWith('.')) {
+            continue;
+        }
+
+        if (!name.endsWith('.json')) {
+            throw new ExtensionBuildError(`${file} is no <language>.json`);
+        }
+
+        let words: ExtensionWords;
+
+        try {
+            words = parseExtensionWords(readFileSync(join(folder, name), 'utf8'));
+        } catch (e) {
+            throw new ExtensionBuildError(`${file}: ${e instanceof Error ? e.message : String(e)}`);
+        }
+
+        for (const [key, word] of wordsByKey(words)) {
+            if (typeof word !== 'string') {
+                throw new ExtensionBuildError(`${file}: ${key} is no text`);
+            }
+
+            const permission = key.startsWith(PERMISSION_WORDS) ? key.slice(PERMISSION_WORDS.length) : null;
+
+            if (permission !== null && !Object.hasOwn(manifest.permissions ?? {}, permission)) {
+                throw new ExtensionBuildError(`${file} gives a reason for ${permission}, which manifest.json does not ask for`);
+            }
+
+            const most = permission !== null ? MAX_REASON : key === 'manifest.description' ? MAX_DESCRIPTION : null;
+
+            if (most !== null && (word.trim() === '' || word.length > most)) {
+                throw new ExtensionBuildError(`${file}: ${key} holds 1 to ${most} characters`);
+            }
+        }
+    }
+}
+
 function entryIn(folder: string): string | null {
     return ['index.ts', 'index.tsx'].map((name) => join(folder, name)).find((path) => existsSync(path)) ?? null;
 }
@@ -125,13 +188,32 @@ function realPathOf(path: string): string {
  * only types cross. Checked on every file the bundle loads, by its real path, so no absolute import, alias or link
  * carries `server/` and its secrets into the public client bundle.
  */
-function hostPlugin(id: string, hosted: Readonly<Record<string, string>>, forbidden: string, part: string, violations: string[]): BunPlugin {
+function hostPlugin(
+    manifest: Pick<ExtensionManifest, 'id' | 'proposed'>,
+    hosted: Readonly<Record<string, string>>,
+    forbidden: string,
+    part: string,
+    violations: string[]
+): BunPlugin {
+    const { id } = manifest;
     const forbiddenFolder = realPathOf(forbidden);
 
     return {
         name: 'ruimte-extension-host',
         setup(build) {
-            build.onResolve({ filter: /.*/ }, (args) => (hosted[args.path] !== undefined ? { path: args.path, namespace: 'ruimte-host' } : undefined));
+            build.onResolve({ filter: /.*/ }, (args) => {
+                if (hosted[args.path] === undefined) {
+                    return undefined;
+                }
+
+                const refused = proposedModuleRefusal(manifest, args.path);
+
+                if (refused !== null && !violations.includes(refused)) {
+                    violations.push(refused);
+                }
+
+                return { path: args.path, namespace: 'ruimte-host' };
+            });
             build.onLoad({ filter: /.*/, namespace: 'file' }, (args) => {
                 const target = realPathOf(args.path);
 
@@ -188,6 +270,42 @@ async function bundle(
     }
 }
 
+/*
+ * The `server/` of an extension as one module, bundled as a pack bundles it, for a built-in the daemon carries as text.
+ * One file, since the daemon writes it out beside its manifest and runs nothing else of the folder.
+ */
+export async function bundleServerModule(folder: string): Promise<{ manifest: ExtensionManifest; source: string }> {
+    const root = realpathSync(resolve(folder));
+    const manifest = readManifest(root);
+    const entry = entryIn(join(root, 'server'));
+
+    if (entry === null) {
+        throw new ExtensionBuildError(`${folder} has no server/index.ts, which a built-in of the machine needs`);
+    }
+
+    const violations: string[] = [];
+    const result = await Bun.build({
+        entrypoints: [entry],
+        target: 'bun',
+        format: 'esm',
+        minify: false,
+        define: { 'process.env.NODE_ENV': '"production"' },
+        plugins: [hostPlugin(manifest, SERVER_HOSTED, join(root, 'client'), 'server/', violations)],
+        throw: false
+    });
+    const [output] = result.outputs;
+
+    if (violations.length > 0) {
+        throw new ExtensionBuildError(violations.join('\n'));
+    }
+
+    if (!result.success || output === undefined || result.outputs.length !== 1) {
+        throw new ExtensionBuildError(`${folder}/server did not bundle into one module: ${result.logs.map((log) => String(log)).join('\n')}`);
+    }
+
+    return { manifest, source: await output.text() };
+}
+
 /* Builds a project into `<folder>/dist`, as a pack holds it and a dev link reads it. */
 export async function buildExtension(folder: string): Promise<{ manifest: ExtensionManifest; outdir: string }> {
     // Real, since a bundler names importers by their real path and a temporary folder may be a link.
@@ -236,7 +354,7 @@ async function buildInto(root: string, manifest: ExtensionManifest, outdir: stri
             clientEntry,
             join(outdir, 'client'),
             'browser',
-            hostPlugin(manifest.id, CLIENT_HOSTED, join(root, 'server'), 'client/', violations),
+            hostPlugin(manifest, CLIENT_HOSTED, join(root, 'server'), 'client/', violations),
             violations,
             // Shadows the page's, so what an extension in development logs also reaches its terminal.
             `const console = globalThis.__ruimteExtension.for(${JSON.stringify(manifest.id)}, import.meta.url).console;`
@@ -244,13 +362,7 @@ async function buildInto(root: string, manifest: ExtensionManifest, outdir: stri
     }
 
     if (serverEntry !== null) {
-        await bundle(
-            serverEntry,
-            join(outdir, 'server'),
-            'bun',
-            hostPlugin(manifest.id, SERVER_HOSTED, join(root, 'client'), 'server/', violations),
-            violations
-        );
+        await bundle(serverEntry, join(outdir, 'server'), 'bun', hostPlugin(manifest, SERVER_HOSTED, join(root, 'client'), 'server/', violations), violations);
     }
 
     copyFileSync(join(root, 'manifest.json'), join(outdir, 'manifest.json'));
@@ -268,6 +380,7 @@ async function buildInto(root: string, manifest: ExtensionManifest, outdir: stri
         }
     }
 
+    checkLocales(outdir, manifest);
     checkThemes(outdir, manifest);
     checkIcon(outdir);
 }

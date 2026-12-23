@@ -23,7 +23,7 @@ Each permission is for one call below. The person reads the reasons before insta
     "id": "acme.explain",
     "name": "Explain",
     "version": "1.0.0",
-    "api": 1,
+    "api": "1.0",
     "publisher": "Acme",
     "description": "Asks an agent about a terminal or a canvas.",
     "color": "#7c3aed",
@@ -31,7 +31,8 @@ Each permission is for one call below. The person reads the reasons before insta
         "terminals.read": "Reads the terminal you ask about",
         "context.read": "Reads the canvas you ask about",
         "agents.run": "Asks one of your agents",
-        "canvas.write": "Writes the answer as a note"
+        "canvas.write": "Writes the answer as a note",
+        "agents.status": "Waits while the agent in a terminal works"
     }
 }
 ```
@@ -58,8 +59,7 @@ defineAction({
             throw new Error(screen.error.message);
         }
 
-        const answer = await agents.run({
-            prompt: 'Explain why the tests in this terminal fail.',
+        const answer = await agents.run('Explain why the tests in this terminal fail.', {
             context: [screen.value]
         });
 
@@ -67,16 +67,19 @@ defineAction({
             throw new Error(answer.error.message);
         }
 
-        canvas.createNote({
+        const note = await canvas.createNote(answer.value.text, {
             title: 'Why it fails',
-            text: answer.value.text,
             near: [node]
         });
+
+        if (!note.ok) {
+            throw new Error(note.error.message);
+        }
     }
 });
 ```
 
-Each call answers a `Result` ([When a call fails](/docs/extensions/machine#when-a-call-fails)). Here a failed one throws, since an action shows what it throws to the person.
+Each call answers a `Result` ([When a call fails](/docs/extensions/project#when-a-call-fails)). Here a failed one throws, since an action shows what it throws to the person.
 
 A header is tight, so the action shows as its icon alone, with the `title` as its tooltip. Without an `icon` it gets a package symbol. `terminalMenu` puts the same action in the terminal's right-click menu, with its title in words.
 
@@ -107,8 +110,7 @@ defineAction({
             throw new Error(sources.error.message);
         }
 
-        const answer = await agents.run({
-            prompt: 'Summarize this canvas in five lines.',
+        const answer = await agents.run('Summarize this canvas in five lines.', {
             context: sources.value.map((source) => `# ${source.title}\n${source.text}`)
         });
 
@@ -116,14 +118,15 @@ defineAction({
             throw new Error(answer.error.message);
         }
 
-        const note = canvas.createNote({
-            title: 'Summary',
-            text: answer.value.text
+        const note = await canvas.createNote(answer.value.text, {
+            title: 'Summary'
         });
 
-        if (note.ok) {
-            canvas.reveal(note.value);
+        if (!note.ok) {
+            throw new Error(note.error.message);
         }
+
+        canvas.reveal(note.value);
     }
 });
 ```

@@ -1,0 +1,55 @@
+{
+    "accountConnected": "Gekoppeld als {{name}}",
+    "accountDescription": "Trackline bewaart je sleutel op de machine, waar alleen jij hem kunt lezen.",
+    "accountDisconnect": "Ontkoppelen",
+    "accountNone": "Niet gekoppeld",
+    "accountTitle": "Trackline-account",
+    "actions": {
+        "add": "Trackline-issue toevoegen",
+        "chat": "Chat over dit issue starten",
+        "chatShort": "Chat starten",
+        "connect": "Trackline koppelen",
+        "show": "Tonen in Trackline"
+    },
+    "ask": {
+        "issue": "Welk issue?",
+        "key": "Je Trackline-sleutel"
+    },
+    "commands": {
+        "issue": "Zet een Trackline-issue in de prompt, op zijn sleutel",
+        "triage": "Vraagt om een Trackline-issue over wat je beschrijft"
+    },
+    "connect": "Koppel je account met Trackline koppelen in het opdrachtenpalet.",
+    "issueNode": "Trackline-issue",
+    "issues": "Trackline-issues",
+    "manifest": {
+        "description": "De issues van je Trackline-account naast je werk: op het canvas, in een chat en voor je agents.",
+        "permissions": {
+            "agents.start": "Start een chat over een issue als je daarom vraagt",
+            "canvas.write": "Zet een issue op het canvas en verbindt de chat ermee",
+            "agents.status": "Toont aan welke issues een chat werkt",
+            "clock": "Kijkt elke vijf minuten of je account nieuwe issues heeft",
+            "slashCommands.provide": "Biedt /issue en /triage aan in een chat, ook op je telefoon",
+            "references.provide": "Biedt je issues aan na # in een chat, ook op je telefoon",
+            "tools.provide": "Laat je agents een issue opzoeken",
+            "uiSources.provide": "Laat een agent je issues als actuele lijst in een chat tonen"
+        }
+    },
+    "none": "Geen issues om te tonen.",
+    "open_one": "{{count}} open issue",
+    "open_other": "{{count}} open issues",
+    "pick": "Voeg een issue toe vanuit het canvasmenu.",
+    "place": "Op het canvas zetten",
+    "settings": {
+        "account": "Account",
+        "asListed": "Zoals Trackline ze geeft",
+        "byKey": "Op sleutel",
+        "closed": "Gesloten issues",
+        "issues": "Issues",
+        "issuesDescription": "Welke issues de kaart en het paneel tonen.",
+        "mine": "Alleen van mij",
+        "mineDescription": "Laat issues weg die aan iemand anders zijn toegewezen",
+        "order": "Volgorde"
+    },
+    "working": "een chat werkt eraan"
+}

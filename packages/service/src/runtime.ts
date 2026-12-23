@@ -18,6 +18,16 @@ export const DEV_PORT = 4211;
 export const CLIENT_DEV_PORT = 4212;
 
 /*
+ * The quiet machine a desktop app in machine mode `none` runs beside itself (`--host-role`), installed and from a
+ * checkout. Clear of every port above and of the door and the external listener beside them (plus 10 and plus 20).
+ */
+export const HOST_PORT = 4213;
+export const DEV_HOST_PORT = 4214;
+
+/* The home of that machine, under the app's own `userData`, so it never meets the state of a machine of mode `local`. */
+export const HOST_HOME_FOLDER_NAME = 'host-machine';
+
+/*
  * The loopback ports the desktop's sign-in callback tries in turn. Fixed rather than picked by the system,
  * so a daemon knows them and never opens one on another device.
  */
@@ -43,6 +53,10 @@ type Environment = Record<string, string | undefined>;
 
 export function ruimteHome(env: Environment = process.env, userHome: string = homedir()): string {
     return env.RUIMTE_HOME ?? join(userHome, HOME_FOLDER_NAME);
+}
+
+export function hostRuimteHome(userData: string): string {
+    return join(userData, HOST_HOME_FOLDER_NAME);
 }
 
 /* A checkout's home, `$RUIMTE_DEV_HOME` else `~/.ruimte-dev`; an empty variable is no home. */

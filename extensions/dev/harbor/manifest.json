@@ -1,0 +1,26 @@
+{
+    "id": "dev.harbor",
+    "name": "Harbor",
+    "version": "0.1.0",
+    "api": "1.0",
+    "publisher": "Ruimte",
+    "category": "Containers",
+    "description": "The services of a project's harbor.yaml as launches, and a shell in one of them, opened from the menu of a new terminal or with its first command typed.",
+    "color": "#0369a1",
+    "permissions": {
+        "files.read": "Reads harbor.yaml in the project folder",
+        "launchSources.provide": "Lists the services of harbor.yaml as launches",
+        "launches.read": "Shows which of its services run",
+        "machineSources.provide": "Lists the machine of harbor.yaml as one Ruimte can start",
+        "projectSettings.provide": "Adds the service its shells open in to the settings of a project",
+        "terminalProfiles.provide": "Adds a shell in a service to the menu of a new terminal",
+        "terminals.read": "Shows the last line of the terminal you select",
+        "terminals.control": "Opens a shell in a service and types its first command"
+    },
+    "provides": {
+        "terminalProfiles": ["service-shell"],
+        "launchSources": ["compose"],
+        "machineSources": ["compose-machine"],
+        "projectSettings": ["service"]
+    }
+}

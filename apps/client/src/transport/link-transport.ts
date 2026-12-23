@@ -60,6 +60,7 @@ const UNBOUNDED_REQUESTS: ReadonlySet<RequestType> = new Set<RequestType>([
     'extension.clientFiles',
     'extension.agentStream',
     'extension.databaseQuery',
+    'extension.projectCall',
     'extension.call',
     'chat.summarize',
     'database.request',
@@ -743,7 +744,8 @@ export class LinkTransport implements PooledTransport {
         if (!handlers) {
             return;
         }
-        for (const handler of handlers) {
+        // A copy, since a `Set` goes on over what it gains: a handler that starts in another one hears from the next event on.
+        for (const handler of [...handlers]) {
             (handler as (payload: unknown) => void)(parsed.data);
         }
     }

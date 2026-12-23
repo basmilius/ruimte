@@ -43,6 +43,18 @@ export function mergeBaseFrom({ code, stdout }: Pick<GitResult, 'code' | 'stdout
     return bases[0]!;
 }
 
+/* Both names of a comparison as the commits they are at now, and the one its files start from. */
+export async function pinSides(
+    top: string,
+    from: string,
+    to: string,
+    mode: GitCompareMode
+): Promise<{ fromCommit: string; toCommit: string; baseCommit: string }> {
+    const [fromCommit, toCommit] = await Promise.all([pinCommit(top, from), pinCommit(top, to)]);
+
+    return { fromCommit, toCommit, baseCommit: mode === 'merge-base' ? await mergeBaseOf(top, fromCommit, toCommit) : fromCommit };
+}
+
 /*
  * Two refs of one repository as the files that differ and the commits only each side has. Both refs
  * are resolved first and everything after reads those commits, so a branch that moves meanwhile
@@ -56,8 +68,7 @@ export async function compareBranches(
     leftOut: LeftOut = LEAVE_NOTHING_OUT
 ): Promise<GitCompareResult> {
     const top = await toplevel(cwd);
-    const [fromCommit, toCommit] = await Promise.all([pinCommit(top, from), pinCommit(top, to)]);
-    const baseCommit = mode === 'merge-base' ? await mergeBaseOf(top, fromCommit, toCommit) : fromCommit;
+    const { fromCommit, toCommit, baseCommit } = await pinSides(top, from, to, mode);
     const [diff, left, right] = await Promise.all([
         diffCommits(top, baseCommit, toCommit, leftOut),
         readRangeLog(top, toCommit, fromCommit, 0, PAGE_SIZE),

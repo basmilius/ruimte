@@ -1,5 +1,5 @@
 import { messageOf } from '@adecore/ui';
-import { isExternalActor, type RoutineEntry } from '@ruimte/contracts';
+import { EXTENSION_ACTOR_PREFIX, isExternalActor, type RoutineEntry } from '@ruimte/contracts';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { refreshRoutines } from '@/routines/routine-list';
@@ -13,9 +13,12 @@ export function useRoutineApproval(endpointId: string, entry: RoutineEntry) {
     const origin =
         madeBy === undefined
             ? t(entry.shared ? 'approval.fromOutside' : 'approval.fromOutsidePrivate')
-            : isExternalActor(madeBy.chatId) && madeBy.title !== undefined
-              ? t('approval.byClient', { title: madeBy.title })
-              : t('approval.byAgent', { title: madeBy.title ?? t('approval.anAgent') });
+            : madeBy.chatId.startsWith(EXTENSION_ACTOR_PREFIX)
+              ? // Said to be one, since an extension picks its own name and may pick that of Ruimte or an agent.
+                t('approval.byExtension', { title: madeBy.title ?? madeBy.chatId.slice(EXTENSION_ACTOR_PREFIX.length) })
+              : isExternalActor(madeBy.chatId) && madeBy.title !== undefined
+                ? t('approval.byClient', { title: madeBy.title })
+                : t('approval.byAgent', { title: madeBy.title ?? t('approval.anAgent') });
     const answer = (type: 'routine.approve' | 'routine.decline'): void => {
         setBusy(true);
         setFailure(null);

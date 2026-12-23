@@ -11,7 +11,7 @@ export const metadata = { title: 'The manifest' };
     "id": "acme.standup",
     "name": "Standup",
     "version": "1.2.0",
-    "api": 1,
+    "api": "1.0",
     "publisher": "Acme",
     "description": "Collects what every agent did since yesterday.",
     "color": "#0891b2",
@@ -30,7 +30,7 @@ export const metadata = { title: 'The manifest' };
 | `id` | Two parts joined by a dot, lowercase letters, digits and hyphens: `acme.standup`. Never changes. |
 | `name` | What a person reads, up to 80 characters. |
 | `version` | Semantic version, such as `1.2.0` or `2.0.0-beta.1`. |
-| `api` | The version of the extension API it was written for. Today that is `1`, a preview that can still change; see [Changes to the API](/docs/extensions/changelog). |
+| `api` | The version of the extension API it was written for, as `"<major>.<minor>"`. Today that is `"1.0"`, a preview that can still change. See [The API version](#the-api-version). |
 | `description` | One or two sentences, up to 280 characters. |
 | `publisher` | Who made it. |
 | `category` | A word to group it by. |
@@ -39,6 +39,87 @@ export const metadata = { title: 'The manifest' };
 | `themes` | The paths of its theme files. See [Themes](/docs/extensions/themes). |
 | `activation` | When the client part loads. Without it, with the app. |
 | `autostart` | Starts the server part with the machine, for an extension that follows events with no client open. |
+| `provides` | What it supplies to Ruimte, per kind, by id. See [What it provides](#what-it-provides). |
+| `proposed` | The proposed parts of the API it uses, by name. See [Proposed parts](#proposed-parts). |
+
+## The API version
+
+`api` says which version of the API an extension needs. The major moves only when an extension written for the old one stops working. The minor moves when Ruimte adds to the API, so name the minor that brought the newest call you use; [Changes to the API](/docs/extensions/changelog) says which minor brought which.
+
+An extension installs and loads when its major is Ruimte's and its minor is at most Ruimte's. One that asks for `"1.2"` runs on a Ruimte with `1.2` or `1.4`, and not on one with `1.1` or `2.0`; Settings, Extensions says why on its row. A bare major, such as `1`, is the form of an earlier preview. Ruimte refuses it and asks you to rebuild the extension for `"1.0"`. A Ruimte of 0.32.0-beta.13 or before takes only a bare major, so it refuses a `"1.0"` extension as a pack without a valid `manifest.json`; update Ruimte there.
+
+### What a minor may add
+
+A minor adds calls, events and optional fields. It can also add a value to a list Ruimte answers with: an error code, the `status` or `activity` of an agent, a `kind` or a `state`. Your extension then meets a word that its types do not have. Give a `switch` over one of these a `default`:
+
+```ts
+function labelOf(status: AgentStatus): string {
+    switch (status) {
+        case 'running':
+            return 'At work';
+
+        case 'needsYou':
+            return 'Waits for you';
+
+        default:
+            return 'Quiet';
+    }
+}
+```
+
+Read an error code you do not know as `failed`, and show its `message`. A minor never takes a value away or changes what one means.
+
+## What it provides
+
+`provides` lists what an extension supplies, per kind, by id:
+
+```json
+{
+    "permissions": {
+        "terminalProfiles.provide": "Adds a shell in a service to the menu of a new terminal"
+    },
+    "provides": {
+        "terminalProfiles": ["service-shell"]
+    }
+}
+```
+
+Ruimte reads the list without starting your code, so a person sees what an extension supplies before it runs, and a provider of the server part shows before that process starts. Each id is registered by the part the table names, and an id the manifest does not list is refused, in `client/` as in `server/`.
+
+| Kind | Registered with | In | Permission |
+| --- | --- | --- | --- |
+| `terminalProfiles` | [`defineTerminalProfile`](/docs/extensions/server#terminal-profiles) | `server/` | `terminalProfiles.provide` |
+| `launchSources` | [`defineLaunchSource`](/docs/extensions/server#launch-sources) | `server/` | `launchSources.provide` |
+| `problemSources` | [`defineProblemSource`](/docs/extensions/server#problems) | `server/` | `problemSources.provide` |
+| `machineSources` | [`defineMachineSource`](/docs/extensions/server#machine-sources) | `server/` | `machineSources.provide` |
+| `notificationChannels` | [`defineNotificationChannel`](/docs/extensions/server#notification-channels) | `server/` | `notificationChannels.provide` |
+| `uiSources` | [`defineUiSource`](/docs/extensions/server#live-data-for-a-chat) | `server/` | `uiSources.provide` |
+| `references` | [`defineReference`](/docs/extensions/server#references-and-slash-commands) | `server/` | `references.provide` |
+| `slashCommands` | [`defineSlashCommand`](/docs/extensions/server#references-and-slash-commands) | `server/` | `slashCommands.provide` |
+| `agentProviders` | [`defineAgentProvider`](/docs/extensions/server#agent-providers) | `server/` | `agentProviders.provide` |
+| `projectSettings` | [`defineProjectSettings`](/docs/extensions/settings#settings-of-a-project) | `client/` | `projectSettings.provide` |
+| `languages` | [`defineLanguage`](/docs/extensions/surfaces#languages) | `client/` | `languages.provide` |
+| `editorDecorations` | [`defineEditorDecoration`](/docs/extensions/surfaces#marks-in-the-editors-margin) | `client/` | `editorDecorations.provide` |
+
+## Proposed parts
+
+A proposed part is open before its shape is settled. It can change or go in any release of Ruimte, also within API version `1`.
+
+- Name every proposed part you use under `proposed`. A call to one the manifest does not name is refused.
+- A proposed part works under `ruimte extension dev` and in the extensions Ruimte ships. An extension a person installed cannot use one.
+- `ruimte extension pack` builds the pack and warns that an install refuses it. `ruimte extension publish` stops.
+- An installed extension that names one does not load. Settings, Extensions shows why on its row.
+
+The machine decides this on where it knows an extension came from, never on the manifest. A part that left this list, such as `terminalProfiles` or `languages`, may stay under `proposed` in a manifest written before, and holds nothing back.
+
+| Part | What it opens |
+| --- | --- |
+| `uiSources` | `provides.uiSources` and `defineUiSource` |
+| `agentProviders` | `provides.agentProviders` and `defineAgentProvider` |
+| `viewAccessory` | The `viewAccessory` slot, with where the composer's card lies in pixels |
+| `canvasFloors` | Reading the `data-canvas-floor` marks under a canvas overlay. Nothing can hold a read of the page, so naming it only keeps the pack from an install. |
+| `charts` | Importing `@ruimte/extension/charts` |
+| `agentsUi` | Importing `@ruimte/extension/agents-ui` |
 
 ## The mark
 
@@ -58,35 +139,81 @@ Reading what is on screen needs no permission. Everything else does, and the API
 
 | Permission | What it allows |
 | --- | --- |
-| `canvas.write` | Create, change, link and arrange nodes. Opening a terminal also needs it. |
-| `views.write` | Create and rename views. |
-| `files.read` | Read and list files in the project folder, as text or as bytes. |
-| `files.write` | Write files in the project folder, as text or as bytes. |
-| `git.read` | Read status, diffs and the log. |
-| `database.read` | Run one read-only `SELECT` or `WITH` statement on a project's database. |
-| `context.read` | Read what an agent would read of nodes and views. |
-| `chats.read` | List chats and read their threads. |
+| `canvas.write` | Create, change, copy, move, link and arrange nodes, put text on a canvas and change it, and change drawings and diagrams. |
+| `views.write` | Create, rename, copy and remove views, and give them an icon. |
+| `files.read` | Read, list, find and follow files in the project folder, as text or as bytes, and search their text. |
+| `files.write` | Write files in the project folder, as text or as bytes, make folders, and move files and folders or put them in the trash. |
+| `editor.read` | Read what a person selected in the editor, in a file of the project. |
+| `git.read` | Read the repositories, status, diffs, the log, branches, tags and files as a commit holds them, compare branches, and hear when the repository changes. |
+| `git.write` | Stage and unstage files, commit, make a branch and fetch. |
+| `worktrees.read` | List the worktrees of the project and read what each changed. |
+| `worktrees.write` | Make a worktree. |
+| `database.read` | List the tables of a project's database, read how each is built, and run read-only `SELECT` and `WITH` statements. |
+| `language.read` | Read what the language servers know of the project's code: errors, types, symbols and where a name is defined and used. |
+| `context.read` | Read what an agent would read of nodes and views, list every node, text and view of the project, read its drawings and diagrams, and hear in the server part when a node or a view comes, changes or goes. |
+| `chats.read` | List chats, read and search their threads and plans, read what a turn changed, and see what each runs on and whether it waits, also with `useChat` and the events `chat.turnFinished` and `chat.event`. |
 | `chats.send` | Send a message to a chat, which wakes it. |
+| `chats.control` | Fork, compact and summarize a chat, set its model, take back a message the extension queued, and stop a chat the extension started. |
 | `agents.run` | Run a hidden prompt on one of the person's CLIs. |
 | `agents.start` | Start a chat a person sees. |
-| `agents.status` | Read what every agent is doing. |
-| `agents.tools` | Offer agents a tool. |
-| `usage.read` | Read how much of their plans the person used. |
-| `launches.read` | List and read launches. |
+| `agents.status` | List every agent and read what it is doing, also the `agent` of a node, the `status` of a chat and the event `agent.status`. |
+| `tools.provide` | Offer agents a tool. |
+| `agentProviders.provide` | Offer an agent of your own in the model pickers, which Ruimte starts for a chat. |
+| `usage.read` | Read how much of their plans the person used, and the tokens and costs per model. |
+| `processes.read` | Read what the terminals and chats of the project run, how much of the computer they take, and which of them the machine warns about. |
+| `launches.read` | List and read launches, and hear what they are doing. |
 | `launches.run` | Start, restart and stop launches. |
-| `routines.read` | List routines. |
+| `launches.write` | Add and change launches, which wait for the person's approval. |
+| `launchSources.provide` | List launches Ruimte finds for a project, each started only after the person approved it. |
+| `problemSources.provide` | Report problems that show with the editor's own. |
+| `machineSources.provide` | List places where Ruimte can start a machine, each started only after the person approved what runs. |
+| `notificationChannels.provide` | Deliver what Ruimte tells the person about their agents, once they turned the channel on. |
+| `notifications.send` | Show the person a system notification from the server part, at most 10 an hour. |
+| `uiSources.provide` | Give the blocks an agent writes in a chat live data to draw. |
+| `references.provide` | Offer things after `#` in a chat from the machine. |
+| `slashCommands.provide` | Offer commands after `/` in a chat from the machine. |
+| `projects.read` | List the open projects in the server part, and hear when one opens and closes. |
+| `projectSettings.provide` | Add a section to the settings of a project. |
+| `editorDecorations.provide` | Mark lines in the margin of the editor. |
+| `languages.provide` | Color the files of a language of your own. |
+| `languageServers.provide` | Add a language server, a program that starts without asking. |
+| `routines.read` | List routines, and hear when a run ends. |
 | `routines.run` | Run, pause and resume routines. |
-| `artifacts.read` | List and read what is in Output. |
+| `routines.write` | Add and change routines, which wait for the person's approval. |
+| `artifacts.read` | List and read what is in Output, and hear of a new version. |
 | `artifacts.write` | Publish to Output. |
-| `browser.control` | Read and drive any browser node of the project. |
-| `devices.control` | Read and operate any simulator or phone node of the project. |
+| `browser.read` | Read the page of any browser node of the project, and take a picture of it. |
+| `browser.control` | Drive any browser node of the project: navigate, go back and forward, reload, stop a load. It reads nothing of the page. |
+| `devices.read` | List the simulators and phones, read their state, and take a picture or a film of the screen. |
+| `devices.control` | Operate a simulator or phone: start it, tap, swipe, type, install and open apps, and change its settings. |
 | `terminals.read` | Read a terminal's screen. |
-| `languages.servers` | Add a language server, which starts without asking. |
+| `terminals.control` | Open a terminal, also with a command to run, type into, stop or close one the extension opened itself, and hear when it ends. |
+| `terminalProfiles.provide` | Add a kind of terminal to the menu of a new terminal. |
 | `clock` | Run work on a clock of its own. |
 | `net:<host>` | Let a `frame` surface reach that host over HTTPS, such as `net:api.example.com`. |
 
-`ruimte extension pack` refuses a name that is not in this table, and a `net:` that names no host. Ruimte refuses to install such a pack as well.
+A permission that lets an extension supply something is named after what it supplies: `<kind>.provide` for each kind of [What it provides](#what-it-provides), such as `problemSources.provide` for `provides.problemSources`, and `tools.provide` and `languageServers.provide` for an agent tool and a language server. An area you can both read and drive has `<area>.read` and `<area>.control`, and neither includes the other.
 
-Write the reason for a person: "Writes the summary as a note", not "Needs canvas access". They read it before installing, and again under Settings, Extensions:
+Some permissions had another name earlier in API version `1`. The earlier name opens nothing, and a manifest that asks for it is refused with a message that names the new one:
+
+| Earlier name | Now |
+| --- | --- |
+| `agents.tools` | `tools.provide` |
+| `languages.servers` | `languageServers.provide` |
+| `commands.provide` | `slashCommands.provide` |
+| `projects.provide` | `projectSettings.provide` |
+| `terminals.write` | `terminals.control` |
+| `terminals.provide` | `terminalProfiles.provide` |
+| `launches.provide` | `launchSources.provide` |
+| `problems.provide` | `problemSources.provide` |
+| `machines.provide` | `machineSources.provide` |
+| `notifications.provide` | `notificationChannels.provide` |
+| `ui.provide` | `uiSources.provide` |
+| `agents.provide` | `agentProviders.provide` |
+| `editor.provide` | `editorDecorations.provide` |
+
+`ruimte extension pack` refuses a name that is not in these tables, a `net:` that names no host, and a `provides` or `proposed` that names something Ruimte does not know. Ruimte refuses to install such a pack as well.
+
+Write the reason for a person: "Writes the summary as a note", not "Needs canvas access". They read it before installing, and again under Settings, Extensions, in their own language when you [translate it](/docs/extensions/settings#words):
 
 <InstallPermissions />

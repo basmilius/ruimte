@@ -17,7 +17,7 @@ const PLANS: Plan[] = [
         manifest: {
             id: 'acme.one',
             autostart: true,
-            permissions: { 'languages.servers': 'Adds one', 'agents.tools': 'Offers one', 'chats.read': 'Follows chats' }
+            permissions: { 'languageServers.provide': 'Adds one', 'tools.provide': 'Offers one', 'agents.status': 'Follows agents' }
         },
         onLoad: (child) => {
             child.say({ type: 'subscribe', name: 'chat.status' });
@@ -26,7 +26,7 @@ const PLANS: Plan[] = [
         }
     },
     {
-        manifest: { id: 'acme.two', permissions: { 'chats.read': 'Follows chats' } },
+        manifest: { id: 'acme.two', permissions: { 'agents.status': 'Follows agents' } },
         onLoad: (child) => child.say({ type: 'subscribe', name: 'chat.status' })
     }
 ];

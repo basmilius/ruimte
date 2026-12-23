@@ -3,7 +3,8 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { ExtensionHost, type ExtensionHostOptions } from './extension-host.ts';
-import { packExtension } from './pack.ts';
+import { bundleServerModule, packExtension } from './pack.ts';
+import { machineWith } from './project-calls-test-helpers.ts';
 import { ExtensionStore } from './store.ts';
 
 const root = mkdtempSync(join(tmpdir(), 'ruimte-extension-host-'));
@@ -21,7 +22,7 @@ async function packOf(name: string, server: string, manifest: object = {}): Prom
     const folder = join(root, `project-${name}`);
 
     mkdirSync(join(folder, 'server'), { recursive: true });
-    writeFileSync(join(folder, 'manifest.json'), JSON.stringify({ id: 'acme.builds', name: 'Builds', version: '0.1.0', api: 1, ...manifest }));
+    writeFileSync(join(folder, 'manifest.json'), JSON.stringify({ id: 'acme.builds', name: 'Builds', version: '0.1.0', api: '1.0', ...manifest }));
     writeFileSync(join(folder, 'server', 'index.ts'), server);
 
     const { path } = await packExtension(folder);
@@ -30,18 +31,18 @@ async function packOf(name: string, server: string, manifest: object = {}): Prom
 }
 
 const SERVER = `
-import { defineServer, storage } from '@ruimte/extension/server';
+import { defineServer, storage, unwrap } from '@ruimte/extension/server';
 
 export default defineServer({
     async add(left: number, right: number) { return left + right; },
-    async remember(value: string) { await storage.set('value', value); return storage.get('value'); },
+    async remember(value: string) { unwrap(await storage.machine.set('value', value)); return unwrap(await storage.machine.get('value')); },
     async fail() { throw new Error('On purpose'); },
     async die() { process.exit(1); }
 });
 `;
 
 const NOISY = `
-import { defineServer, secrets } from '@ruimte/extension/server';
+import { defineServer, secrets, unwrap } from '@ruimte/extension/server';
 
 console.debug('null');
 console.dir(42);
@@ -50,15 +51,103 @@ console.count('{"type":"ready"}');
 process.stdout.write('7\\n');
 
 export default defineServer({
-    async keep(value: string) { await secrets.set('token', value); return secrets.get('token'); },
-    async inherited() { return typeof (await secrets.get('constructor')); }
+    async keep(value: string) { unwrap(await secrets.set('token', value)); return unwrap(await secrets.get('token')); },
+    async inherited() { return typeof unwrap(await secrets.get('constructor')); }
+});
+`;
+
+const RUNNER = `
+import { defineServer, inProject, onEvent, unwrap } from '@ruimte/extension/server';
+
+export default defineServer({
+    async run() {
+        let opened;
+        const { promise, resolve } = Promise.withResolvers();
+
+        onEvent('terminal.exited', ({ terminal, exitCode }) => resolve({ knew: opened?.id === terminal.id, exitCode }));
+
+        const opening = inProject({ id: 'project-1' }).terminals.open({ command: 'true' });
+
+        // Busy with something else, so the answer and the end of the command wait for it together.
+        Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 200);
+        opened = unwrap(await opening);
+
+        return promise;
+    }
 });
 `;
 
 afterEach(() => hosts.splice(0).forEach((host) => host.stopAll()));
 afterAll(() => rmSync(root, { recursive: true, force: true }));
 
+describe('a built-in of the machine', () => {
+    test('runs its bundled server part with a proposed part, as a process of its own, and stops while a person turned it off', async () => {
+        const folder = join(root, 'project-built-in');
+
+        mkdirSync(join(folder, 'server'), { recursive: true });
+        writeFileSync(
+            join(folder, 'manifest.json'),
+            JSON.stringify({
+                id: 'ruimte.fixture',
+                name: 'Fixture',
+                version: '0.1.0',
+                api: '1.0',
+                permissions: { 'machineSources.provide': 'Starts machines' },
+                provides: { machineSources: ['boxes'] },
+                proposed: ['machineSources']
+            })
+        );
+        writeFileSync(
+            join(folder, 'server', 'index.ts'),
+            `
+import { defineMachineSource, defineServer } from '@ruimte/extension/server';
+
+defineMachineSource({
+    id: 'boxes',
+    title: 'Boxes',
+    list: async () => [{ id: 'box', title: 'Box', place: 'here', running: false }],
+    start: async () => ({ steps: [{ title: 'Up', spawn: { command: 'true' } }], fingerprint: 'one' })
+});
+
+export default defineServer({ async add(left: number, right: number) { return left + right; } });
+`
+        );
+
+        const { manifest, source } = await bundleServerModule(folder);
+        const host = new ExtensionHost({ store: new ExtensionStore(join(root, 'built-in'), undefined, [{ manifest, server: source }]) });
+
+        hosts.push(host);
+
+        expect(await host.call('ruimte.fixture', 'add', [2, 3])).toBe(5);
+        expect((await host.machineSources({ id: 'folder-1', name: 'shop', folder })).map((listing) => listing.source)).toEqual(['boxes']);
+
+        await host.setEnabled('ruimte.fixture', false);
+
+        await expect(host.call('ruimte.fixture', 'add', [1, 1])).rejects.toThrow('ruimte.fixture is turned off');
+    });
+});
+
 describe('an extension with a server part', () => {
+    test('hears how a command ended that is over at once, after `open` told it which terminal that is', async () => {
+        const ended = { project: { id: 'project-1' }, terminal: { id: 'tests' }, exitCode: 3 };
+        const host: ExtensionHost = hostIn('runner', {
+            machine: machineWith({
+                terminals: {
+                    open: async () => {
+                        // As the machine holds an end until the answer went out.
+                        setImmediate(() => host.forwardEvent('terminal.exited', ended));
+
+                        return { nodeId: 'tests' };
+                    }
+                }
+            })
+        });
+
+        await host.install(await packOf('runner', RUNNER, { permissions: { 'terminals.control': 'Runs your tests' } }));
+
+        expect(await host.call('acme.builds', 'run', [])).toEqual({ knew: true, exitCode: 3 });
+    });
+
     test('starts on the first call, answers, and keeps its own storage', async () => {
         const host = hostIn('answers');
 
@@ -142,7 +231,7 @@ describe('an extension with a server part', () => {
 
         await host.install(await packOf('unlink', SERVER, { autostart: true }));
         mkdirSync(join(folder, 'server'), { recursive: true });
-        writeFileSync(join(folder, 'manifest.json'), JSON.stringify({ id: 'acme.builds', name: 'Builds', version: '0.2.0', api: 1 }));
+        writeFileSync(join(folder, 'manifest.json'), JSON.stringify({ id: 'acme.builds', name: 'Builds', version: '0.2.0', api: '1.0' }));
         writeFileSync(join(folder, 'server', 'index.js'), `export default { async ping() { return 'pong'; } };`);
 
         await host.linked(folder);
@@ -161,7 +250,7 @@ describe('an extension with a server part', () => {
         const folder = join(root, 'linked');
 
         mkdirSync(join(folder, 'server'), { recursive: true });
-        writeFileSync(join(folder, 'manifest.json'), JSON.stringify({ id: 'acme.linked', name: 'Linked', version: '0.1.0', api: 1 }));
+        writeFileSync(join(folder, 'manifest.json'), JSON.stringify({ id: 'acme.linked', name: 'Linked', version: '0.1.0', api: '1.0' }));
         writeFileSync(join(folder, 'server', 'index.js'), `export default { async ping() { return 'pong'; } };`);
 
         await host.linked(folder);

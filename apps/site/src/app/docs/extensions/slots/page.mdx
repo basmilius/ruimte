@@ -41,6 +41,10 @@ Each slot gets a function that receives what is true at that place and answers:
 - `true` to show it as it is,
 - an object to change what it shows there: `title`, `icon`, `badge`, `order`, or `disabled` with an optional reason.
 
+Without an `order`, entries stand by extension: the built-ins first, then by the id of the extension, then in the order you defined them. Panels, sidebar cards, menus and palette rows go the same way, so a reload moves nothing.
+
+`editorToolbar` and `editorMenu` tell the `file`, and with `editor.read` also the [`selection`](/docs/extensions/surfaces#the-selection-in-the-editor) in it.
+
 ```ts
 slots: {
     nodeHeader: ({ node }) => node.kind === 'terminal' && {
@@ -96,6 +100,14 @@ Every slot also gets the base context: the `project`, the `view` in front, the `
 
 <SlotTable />
 
+`panel` of `panelHeader` is the long id of the panel in the header. A panel of an extension has the id of its extension in front, so `main` of `acme.standup` is `extension:acme.standup/main`. A slot function that wants one panel compares with that:
+
+```ts
+slots: {
+    panelHeader: ({ panel }) => panel === 'extension:acme.standup/main'
+}
+```
+
 ## The command palette
 
 `commandPalette` puts an action in the palette. `definePaletteSource` adds rows for what a person types, from your own search:
@@ -121,7 +133,9 @@ It runs after a pause in the typing. A source that is slow or fails costs only i
 
 <PaletteSource />
 
-`defineCommand` adds a plain command to the palette, with no slots and no context:
+`search` gets the same base context as its second argument.
+
+`defineCommand` adds a plain command to the palette, with no slots. Its `run` gets the base context, such as the `project` in front:
 
 ```ts
 defineCommand({
@@ -144,18 +158,19 @@ defineTemplate({
     id: 'review',
     title: 'Review setup',
     icon: 'list-checks',
-    create: ({ at }) => {
-        const note = canvas.createNote({
-            title: 'Review',
-            text: 'What to check'
+    create: async ({ at }) => {
+        const note = await canvas.createNote('What to check', {
+            title: 'Review'
         });
 
-        if (note.ok) {
-            canvas.update(note.value, {
-                x: at.x,
-                y: at.y
-            });
+        if (!note.ok) {
+            throw new Error(note.error.message);
         }
+
+        await canvas.update(note.value, {
+            x: at.x,
+            y: at.y
+        });
     }
 });
 ```

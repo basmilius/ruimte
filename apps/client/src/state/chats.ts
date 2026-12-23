@@ -1,5 +1,6 @@
-import { chatSink, useChats, type ChatsById, type ChatSink, type ChatStatuses } from '@adecore/agents-react/state';
-import type { AgentStatus } from '@ruimte/contracts';
+import { chatSink, useChats, type ChatsById, type ChatSink, type ChatStatuses, type ChatThreadEvent, type ChatThreadItem } from '@adecore/agents-react/state';
+import { readExtensionSetChatNote, type AgentStatus } from '@ruimte/contracts';
+import i18next from 'i18next';
 import { nodeWork, type AgentWork } from '@/state/agent-work';
 import { childWaitOf, openChildTasks, type ChildWait } from '@/state/delegation';
 import { endpointKey, useEndpointOfNode } from '@/state/keys';
@@ -9,7 +10,32 @@ import { useEndpointId } from './current-endpoint';
 
 /* The sink of one daemon's chat client: it hands over node ids, this puts them under its machine. */
 export function chatSinkFor(endpointId: string): ChatSink {
-    return chatSink((chatId) => endpointKey(endpointId, chatId));
+    return inPersonsWords(chatSink((chatId) => endpointKey(endpointId, chatId)));
+}
+
+/* The thread as the machine tells it, with a line of Ruimte's own in the language of the app. An older line stays as it was written. */
+function inPersonsWords(sink: ChatSink): ChatSink {
+    const eventOf = (event: ChatThreadEvent): ChatThreadEvent => {
+        if (event.type === 'item') {
+            return { ...event, item: worded(event.item) };
+        }
+
+        return event.type === 'reset' ? { ...event, items: event.items.map(worded) } : event;
+    };
+
+    return {
+        ...sink,
+        reset: (chatId, info, items, page) => sink.reset(chatId, info, items.map(worded), page),
+        prepend: (chatId, cursor, page) => sink.prepend(chatId, cursor, { ...page, items: page.items.map(worded) }),
+        apply: (chatId, event) => sink.apply(chatId, eventOf(event)),
+        replay: (chatId, events) => sink.replay?.(chatId, events.map(eventOf))
+    };
+}
+
+function worded(item: ChatThreadItem): ChatThreadItem {
+    const said = item.kind === 'note' && item.message === undefined ? readExtensionSetChatNote(item.text) : null;
+
+    return item.kind === 'note' && said !== null ? { ...item, text: i18next.t('chat:extensionSetChat', said) } : item;
 }
 
 interface ChatRows {

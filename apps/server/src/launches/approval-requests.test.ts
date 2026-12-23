@@ -583,6 +583,24 @@ describe('the launches changing while a card stands', () => {
         expect(cards.takeUnheard('chat-1', 'p1', 'dev')).toBe('changed');
     });
 
+    test('a card follows how many launches of its source still wait', async () => {
+        const source = { extension: 'dev.harbor', id: 'compose', title: 'Harbor' };
+
+        for (const id of ['dev', 'tests', 'api']) {
+            launches.set(id, { ...resolved(id), sourced: { source, fingerprint: 'digest-1' } });
+        }
+
+        cards.held(held('dev', null, { sourceWaiting: 3 }));
+        expect(cards.list()[0]?.sourceWaiting).toBe(3);
+
+        launches.set('api', { ...launches.get('api')!, approved: true });
+        published.length = 0;
+        await cards.refresh('p1');
+
+        expect(cards.list()).toEqual([expect.objectContaining({ sourceWaiting: 2, changed: false })]);
+        expect(published).toHaveLength(1);
+    });
+
     test('an edit marks the card changed, and undoing it clears that; a launch that went takes its card quietly', async () => {
         cards.held(held('dev', 'chat-1'));
         edit('dev', 'something else');

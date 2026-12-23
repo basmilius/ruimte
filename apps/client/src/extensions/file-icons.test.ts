@@ -1,7 +1,7 @@
 import { afterAll, afterEach, expect, spyOn, test } from 'bun:test';
 import * as ui from '@adecore/ui';
 import { addFileIcons } from '@/extensions/file-icons';
-import { fileInfoOf } from '@/extensions/file-info';
+import { fileInfoOf, repositoryPathOf } from '@/extensions/file-info';
 
 const overrides = spyOn(ui, 'setFileIconOverride');
 
@@ -35,6 +35,19 @@ test("keeps another extension's icon for a file extension when one that gave it 
 });
 
 test('names a file by what follows the last separator, a backslash too', () => {
-    expect(fileInfoOf('C:\\work\\v1.2\\notes')).toEqual({ path: 'C:\\work\\v1.2\\notes', name: 'notes', extension: '' });
-    expect(fileInfoOf('/work/a/Table.CSV')).toEqual({ path: '/work/a/Table.CSV', name: 'Table.CSV', extension: 'csv' });
+    expect(fileInfoOf('C:\\work\\v1.2\\notes', null)).toEqual({ path: null, absolutePath: 'C:\\work\\v1.2\\notes', name: 'notes', extension: '' });
+    expect(fileInfoOf('/work/a/Table.CSV', '/work/a')).toEqual({
+        path: 'Table.CSV',
+        absolutePath: '/work/a/Table.CSV',
+        name: 'Table.CSV',
+        extension: 'csv'
+    });
+});
+
+test('names a file and a checkout from the project folder, however the machine writes them, and none outside it', () => {
+    expect(fileInfoOf('c:\\Work\\src\\app.ts', 'C:\\Work').path).toBe('src/app.ts');
+    expect(fileInfoOf('/work/ab/app.ts', '/work/a').path).toBeNull();
+    expect(repositoryPathOf('/work/a/packages/ui', '/work/a')).toBe('packages/ui');
+    expect(repositoryPathOf('/work', '/work/a')).toBe('.');
+    expect(repositoryPathOf('/work/b', '/work/a')).toBeNull();
 });
