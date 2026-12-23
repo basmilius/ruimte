@@ -215,6 +215,8 @@ jobs:
             ios-derived-v1-${{ steps.setup.outputs.toolchain }}-${{ hashFiles('apps/ios/Ruimte.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved') }}-
       # SwiftTerm's shaders need it; an image that has it already answers with an error.
       - run: xcodebuild -downloadComponent MetalToolchain || xcrun -f metal
+      # Without it the watch app builds without Voice, so its code would go unchecked until the release.
+      - run: apps/ios/WatchRtc/build.sh
       - name: Build
         env:
           SIMULATOR: ${{ steps.setup.outputs.simulator }}

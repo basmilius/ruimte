@@ -67,6 +67,23 @@ private let reference = WatchRequestReference(machineID: "mac", chatID: "chat", 
         #expect(try !decode(WatchApproval.self, #"{"tool":"Bash","command":"ls"}"#).complete)
     }
 
+    @Test func anAskForVoiceAndACommandNeverReadAsEachOther() throws {
+        let session = WatchVoiceSession(machineID: "mac", sceneID: "s", sessionID: "v")
+        let ask = try WatchLink.encode(WatchVoiceAsk.stop(session))
+        #expect(try WatchLink.decode(WatchVoiceAsk.self, from: ask) == .stop(session))
+        #expect(throws: (any Error).self) { try WatchLink.decode(WatchCommand.self, from: ask) }
+        let command = try WatchLink.encode(WatchCommand(action: .now(WatchNow()), issuedAt: noon))
+        #expect(throws: (any Error).self) { try WatchLink.decode(WatchVoiceAsk.self, from: command) }
+    }
+
+    @Test func aProblemWithVoiceThisWatchDoesNotKnowReadsAsUnknown() throws {
+        #expect(try decode(WatchVoiceAnswer.self, #"{"problem":"busy"}"#).problem == .unknown)
+    }
+
+    @Test func aMachineOfAnIPhoneThatDoesNotSpeakOfVoiceStillReads() throws {
+        #expect(try decode(WatchMachine.self, #"{"id":"mac","name":"Mac","online":true}"#).voice == nil)
+    }
+
     @Test func theAgeOfAStateIsNoDifferenceInWhatItSays() {
         let machine = WatchMachine(id: "mac", name: "Mac", online: true, readAt: noon)
         let first = WatchSnapshot(updatedAt: noon, machines: [machine])

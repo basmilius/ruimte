@@ -117,6 +117,7 @@ From the repository root, with Xcode 27, XcodeGen and Bun installed:
 bun install --frozen-lockfile
 bun run --cwd packages/contracts generate:swift
 xcodebuild -downloadComponent MetalToolchain
+apps/ios/WatchRtc/build.sh   # Voice on the watch; needs Rust, and the app builds without it
 xcodegen generate --spec apps/ios/project.yml
 open apps/ios/Ruimte.xcodeproj
 ```
@@ -229,16 +230,13 @@ To measure, run a Debug build on both devices, give an answer, and open the stop
 
 ### Voice on the watch
 
-A trial, in Debug builds on a device alone. A build without it, shipping ones included, has no Voice button and asks for no microphone.
+The watch shows a Voice button once a machine says that it holds a key and keeps a session going without a link (`WatchMachine.voice`, `voice.keyStatus`).
 
-```sh
-apps/ios/WatchRtc/build.sh   # needs Rust; then build and install the app as usual
-```
-
-- The script builds `WatchRtc`, a WebRTC peer on [str0m](https://github.com/algesten/str0m), and leaves `target/Voice.xcconfig`, which `Configuration/WatchDebug.xcconfig` reads when it is there. That sets `VOICE_RTC`. Run it again after a change to `WatchRtc` or `Watch/Info.plist`, and remove `WatchRtc/target` to turn Voice off.
 - watchOS opens a socket to an app only during a call, so a conversation is a CallKit call with the system's call screen (`VoiceCall`). The audio goes straight from the watch to OpenAI (`VoicePeer`).
-- The iPhone only starts and stops the session on the machine (`VoiceProbeRelay`), with `outlivesLink`, so it may lock meanwhile. Right after a call it is out of reach for a while: the watch waits for it, and also leaves the stop with the system, which delivers it later. A stop that never arrives ends after the machine's 30 minutes.
-- `Documents/voice-call.txt` on the watch keeps counts, states and times of the last calls, never audio or words.
+- The iPhone only starts and stops the session on the machine (`WatchVoiceRelay`), with `outlivesLink`, so it may lock meanwhile. Right after a call it is out of reach for a while: the watch waits for it, and also leaves the stop with the system, which delivers it later. A session whose stop never arrives ends after the machine's 30 minutes.
+- `WatchRtc` is the WebRTC peer, in Rust on [str0m](https://github.com/algesten/str0m), since no WebRTC framework is built for watchOS. `WatchRtc/build.sh` builds it for a device and the simulator and leaves `target/Voice.xcconfig`, which `Configuration/Watch.xcconfig` reads and which sets `VOICE_RTC`. A checkout that never ran it builds the watch app without Voice. Xcode Cloud and CI run it, so a shipping app always has it.
+- A change to its dependencies changes `App/Resources/watch-rtc-licenses.txt`, the notices of every crate it links.
+- In a Debug build `Documents/voice-call.txt` on the watch keeps counts, states and times of the last calls, never audio or words.
 
 ## Xcode Cloud and TestFlight
 

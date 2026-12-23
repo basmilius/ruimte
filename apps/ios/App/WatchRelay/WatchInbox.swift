@@ -16,6 +16,8 @@ import RuimteWatchLink
     /// The link each machine was last read on, and when.
     private var reads: [String: (generation: Int, at: Date)] = [:]
     private var reading: Set<String> = []
+    /// Per machine, whether it runs Voice for a watch, as it last said.
+    private var voices: [String: Bool] = [:]
 
     init(runtime: AppRuntime) { self.runtime = runtime }
 
@@ -78,6 +80,7 @@ import RuimteWatchLink
                 }
             }
             for chat in chats.chats { session.attention.receive(chat: chat.chatId, info: chat) }
+            voices[machineID] = await WatchVoiceRelay.offers(session.rpc)
             reads[machineID] = (generation, .now)
         } catch {}
     }
@@ -91,10 +94,14 @@ import RuimteWatchLink
                 online: current.contains(machine.id)
                     || unread.contains(machine.id) && last?.machine(machine.id)?.online ?? true,
                 readAt: current.contains(machine.id)
-                    ? .now : reads[machine.id]?.at ?? last?.machine(machine.id)?.readAt)
+                    ? .now : reads[machine.id]?.at ?? last?.machine(machine.id)?.readAt,
+                voice: voices[machine.id] ?? last?.machine(machine.id)?.voice)
         }
         return WatchState.snapshot(board: model.board, machines: machines, read: current, last: last, at: .now)
     }
 
-    func forget() { reads.removeAll() }
+    func forget() {
+        reads.removeAll()
+        voices.removeAll()
+    }
 }

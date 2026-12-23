@@ -141,6 +141,16 @@
         }
       }
     },
+    "Allow the microphone for Ruimte in Settings on your watch." : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sta de microfoon voor Ruimte toe in Instellingen op je watch."
+          }
+        }
+      }
+    },
     "Allow?" : {
       "localizations" : {
         "nl" : {
@@ -491,6 +501,16 @@
         }
       }
     },
+    "No machine with Voice is in reach. It may be off or need an update." : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Geen machine met Voice bereikbaar. Misschien staat hij uit of is een update nodig."
+          }
+        }
+      }
+    },
     "Not sent" : {
       "localizations" : {
         "nl" : {
@@ -781,6 +801,16 @@
         }
       }
     },
+    "The connection was lost." : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "De verbinding is weggevallen."
+          }
+        }
+      }
+    },
     "The machine did not take it. The agent still waits." : {
       "localizations" : {
         "nl" : {
@@ -857,6 +887,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Voice"
+          }
+        }
+      }
+    },
+    "Voice could not start. Try again." : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Voice kon niet starten. Probeer het opnieuw."
           }
         }
       }

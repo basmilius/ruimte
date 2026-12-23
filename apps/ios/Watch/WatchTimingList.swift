@@ -10,9 +10,6 @@
 
         var body: some View {
             List {
-                #if VOICE_RTC
-                    NavigationLink(value: WatchRoute.voiceProbe) { Text(verbatim: "Voice probe") }
-                #endif
                 ForEach(log.entries) { timing in
                     VStack(alignment: .leading, spacing: 2) {
                         Text(verbatim: "\(timing.kind) · \(timing.side.rawValue)").font(.headline)

@@ -79,7 +79,8 @@
                     WatchMachine(
                         id: Self.mac, name: "Mac Studio", online: self != .offline,
                         readAt: [.unreachable, .checking].contains(self)
-                            ? Self.ago(6) : self == .offline ? Self.ago(14) : .now)
+                            ? Self.ago(6) : self == .offline ? Self.ago(14) : .now,
+                        voice: true)
                 ],
                 requests: requests,
                 working: [

@@ -238,11 +238,9 @@ targets:
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: WatchAccent
         SKIP_INSTALL: YES
-      configs:
-        Debug:
-          INFOPLIST_FILE: $(WATCH_INFO_PLIST:default=Watch/Info.plist)
     configFiles:
-      Debug: Configuration/WatchDebug.xcconfig
+      Debug: Configuration/Watch.xcconfig
+      Release: Configuration/Watch.xcconfig
     info:
       path: Watch/Info.plist
       properties:
@@ -252,6 +250,8 @@ targets:
         ITSAppUsesNonExemptEncryption: false
         WKApplication: true
         WKCompanionAppBundleIdentifier: app.ruimte.mobile
+        NSMicrophoneUsageDescription: Ruimte uses the microphone while you talk to Voice. The audio goes to OpenAI only during the conversation.
+        UIBackgroundModes: [audio, voip]
         UISupportedInterfaceOrientations:
           - UIInterfaceOrientationPortrait
           - UIInterfaceOrientationPortraitUpsideDown

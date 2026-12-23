@@ -58,6 +58,8 @@ public final class WatchModel {
 
     public var snapshot: WatchSnapshot? { stored }
     public var signedOut: Bool { stored?.account == .signedOut }
+    /// Whether a machine runs Voice for the watch, without which there is no button for it.
+    public var offersVoice: Bool { stored?.machines.contains { $0.voice == true } ?? false }
     /// The state on screen may no longer hold: it is the last one known, and nothing can be answered.
     public var stale: Bool { phone == .unreachable }
 

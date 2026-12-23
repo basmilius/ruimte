@@ -1,16 +1,20 @@
 #!/bin/sh
 set -eu
 
-# Builds the WebRTC library of Voice on the watch and turns Voice on for Debug builds in this checkout.
-# `Configuration/WatchDebug.xcconfig` reads the file this leaves in `target`; without it the app builds without Voice.
+# Builds the WebRTC library of Voice on the watch, for a device and the simulator, and turns Voice on in this checkout:
+# `Configuration/Watch.xcconfig` reads the file this leaves in `target`.
 cd "$(dirname "$0")"
-rustup target add aarch64-apple-watchos
-cargo build --release --locked --target aarch64-apple-watchos
-cp ../Watch/Info.plist target/Info.plist
-/usr/libexec/PlistBuddy \
-    -c "Add :NSMicrophoneUsageDescription string Ruimte uses the microphone while you talk to Voice. The audio goes to OpenAI only during the conversation." \
-    -c "Add :UIBackgroundModes array" \
-    -c "Add :UIBackgroundModes:0 string audio" \
-    -c "Add :UIBackgroundModes:1 string voip" \
-    target/Info.plist
+
+# A build machine may come without Rust; a person installs it themselves.
+if ! command -v rustup >/dev/null 2>&1; then
+    if [ -z "${CI:-}" ]; then
+        echo "Voice on the watch needs Rust: https://rustup.rs" >&2
+        exit 1
+    fi
+    brew install rustup
+    PATH="$(brew --prefix rustup)/bin:$PATH"
+fi
+
+rustup toolchain install
+cargo build --release --locked --target aarch64-apple-watchos --target aarch64-apple-watchos-sim
 cp Voice.xcconfig target/Voice.xcconfig

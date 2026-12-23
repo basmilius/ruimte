@@ -38,9 +38,6 @@ struct HomePage: View {
                 #if DEBUG
                     case .timings: WatchTimingList()
                 #endif
-                #if VOICE_RTC
-                    case .voiceProbe: VoiceCallPage()
-                #endif
                 }
             }
         }
@@ -112,7 +109,7 @@ private struct WaitingPage: View {
             RetryButton()
         } else if request.opensHere {
             #if VOICE_RTC
-                VoiceButton(round: true)
+                if model.offersVoice { VoiceButton(round: true) }
             #endif
             Button(request.kind == .question ? "Answer" : "Review") { navigation.path = [.request(request.id)] }
                 .buttonStyle(.watch(.white))
@@ -121,7 +118,7 @@ private struct WaitingPage: View {
             BusyBar(title: "Sending")
         } else {
             #if VOICE_RTC
-                VoiceButton(round: true)
+                if model.offersVoice { VoiceButton(round: true) }
             #endif
             ShowOnPhoneButton(request: request, title: "Show on iPhone")
         }
@@ -187,7 +184,7 @@ private struct StaleBar: ViewModifier {
             content.bottomBar { RetryButton() }
         } else {
             #if VOICE_RTC
-                content.bottomBar { VoiceButton() }
+                content.bottomBar(shown: model.offersVoice) { VoiceButton() }
             #else
                 content
             #endif

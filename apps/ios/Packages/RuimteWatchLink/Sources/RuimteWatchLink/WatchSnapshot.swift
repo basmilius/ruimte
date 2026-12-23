@@ -90,12 +90,15 @@ public struct WatchMachine: Codable, Equatable, Identifiable, Sendable {
     public var online: Bool
     /// When the iPhone last read it; nil when it never has.
     public var readAt: Date?
+    /// Whether it runs Voice for the watch; nil from an iPhone that does not say.
+    public var voice: Bool?
 
-    public init(id: String, name: String, online: Bool, readAt: Date?) {
+    public init(id: String, name: String, online: Bool, readAt: Date?, voice: Bool? = nil) {
         self.id = id
         self.name = name
         self.online = online
         self.readAt = readAt
+        self.voice = voice
     }
 }
 

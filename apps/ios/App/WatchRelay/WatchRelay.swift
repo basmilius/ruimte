@@ -37,14 +37,15 @@ import os
     private var accountID: String?
     private var last: WatchSnapshot?
     private var pendingShow: (destination: NotificationDestination, at: Date)?
+    private let voice: WatchVoiceRelay
     #if DEBUG
         private let log = WatchTimingLog()
-        private lazy var voiceProbe = VoiceProbeRelay(runtime: runtime)
     #endif
 
     private init(runtime: AppRuntime) {
         self.runtime = runtime
         inbox = WatchInbox(runtime: runtime)
+        voice = WatchVoiceRelay(runtime: runtime)
         desk = WatchDesk(machines: WatchAccountMachines(runtime: runtime), ledger: WatchLedger(defaults: .standard))
         desk.landed = { type in (UsageCounter.answering(type) ?? .messageSent).count() }
         desk.linked = { [weak self] in self?.mark($0, .linkUp) }
@@ -149,11 +150,9 @@ import os
     private func receive(_ data: Data) async -> Data {
         let background = UIApplication.shared.beginBackgroundTask(withName: "Ruimte watch")
         defer { if background != .invalid { UIApplication.shared.endBackgroundTask(background) } }
-        #if DEBUG
-            if let ask = try? WatchLink.decode(VoiceProbeAsk.self, from: data) {
-                return (try? WatchLink.encode(await voiceProbe.answer(ask))) ?? Data()
-            }
-        #endif
+        if let ask = try? WatchLink.decode(WatchVoiceAsk.self, from: data) {
+            return (try? WatchLink.encode(await voice.answer(ask))) ?? Data()
+        }
         guard let command = try? WatchLink.decode(WatchCommand.self, from: data) else { return Data() }
         start(command)
         var reply = await answer(command)
@@ -339,13 +338,11 @@ private final class WatchSessionBridge: NSObject, WCSessionDelegate, Sendable {
         Task { @MainActor in reply(await received(data)) }
     }
 
-    #if DEBUG
-        /// The end of a Voice trial on the watch, which has to arrive even when the iPhone was out of reach.
-        func session(_ session: WCSession, didReceiveUserInfo userInfo: [String: Any] = [:]) {
-            guard let data = userInfo[WatchLink.contextKey] as? Data else { return }
-            Task { @MainActor in _ = await received(data) }
-        }
-    #endif
+    /// The end of a Voice call on the watch, which has to arrive even when the iPhone was out of reach.
+    func session(_ session: WCSession, didReceiveUserInfo userInfo: [String: Any] = [:]) {
+        guard let data = userInfo[WatchLink.contextKey] as? Data else { return }
+        Task { @MainActor in _ = await received(data) }
+    }
 
     func session(
         _ session: WCSession, activationDidCompleteWith state: WCSessionActivationState, error: (any Error)?

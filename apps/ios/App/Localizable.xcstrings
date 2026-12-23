@@ -5316,6 +5316,16 @@
         }
       }
     },
+    "Voice on Apple Watch" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Voice op Apple Watch"
+          }
+        }
+      }
+    },
     "The paper of a note follows its color." : {
       "localizations" : {
         "nl" : {
