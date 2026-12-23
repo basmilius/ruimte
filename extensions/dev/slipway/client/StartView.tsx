@@ -1,5 +1,5 @@
 import { useLocale } from '@ruimte/extension/client';
-import { Button, Field, Input, ListRow, Pill } from '@ruimte/extension/ui';
+import { Button, EmptyState, Field, Input, ListRow, Pill } from '@ruimte/extension/ui';
 import { useState } from 'react';
 import type { Survey } from '../server';
 import { countGroups, draftNotes, isVersion, readChange, suggestVersion } from '../shared/release';
@@ -13,7 +13,9 @@ export function StartView({ survey, onStart }: { survey: Survey; onStart(draft: 
     const [newest] = survey.commits;
 
     if (newest === undefined) {
-        return <p className="slipway-empty">{survey.since === null ? t('empty.noCommits') : t('empty.nothingNew', { since: survey.since })}</p>;
+        return (
+            <EmptyState icon="git-commit-vertical">{survey.since === null ? t('empty.noCommits') : t('empty.nothingNew', { since: survey.since })}</EmptyState>
+        );
     }
 
     const start = () =>

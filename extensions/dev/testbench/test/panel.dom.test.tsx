@@ -99,7 +99,7 @@ test('failing files stand open, and a failing test shows its output and goes to 
     expect(screen.text()).toContain('2 failed');
     expect(screen.text()).toContain('totals');
 
-    await screen.click('rounds "up" <half>');
+    await screen.click('rounds "up" <half>12 ms');
 
     expect(screen.text()).toContain('Received: 1');
 
@@ -184,10 +184,8 @@ test('the editor marks a failing test and runs the one at the cursor', async () 
     expect(called.at(-1)).toEqual(['runAt', 'src/cart.test.ts', 3]);
     expect(host.slot(host.action('run-file'), 'editorToolbar', { file: code })).toBeNull();
 
-    editor.select({ line: 9 });
-    // `select` answers before React drew it, and nothing on the page tells which line it is.
-    await screen.until(() => true);
-    await screen.click(screen.container.querySelector('[aria-label="Run the test at the cursor"]') ?? '');
+    await editor.select({ line: 9 });
+    await screen.click('Run the test at the cursor');
 
     expect(called.at(-1)?.at(-1)).toBe(9);
 });

@@ -5,8 +5,7 @@ import type server from '../server';
 
 export type Machine = TestServer<typeof server>;
 
-const SECOND = 1000;
-export const MINUTE = 60 * SECOND;
+export const MINUTE = 60_000;
 export const HOUR = 60 * MINUTE;
 
 /** Monday, December 21, 2026. */
@@ -38,7 +37,6 @@ export async function startMachine({ answers, ...options }: TestServerOptions = 
         }
     });
 
-    machine.fire('project.opened', { project: SHOP });
     await turn();
 
     return machine;
@@ -49,21 +47,6 @@ export async function turn(): Promise<void> {
     for (let i = 0; i < 20; i++) {
         await new Promise((resolve) => setImmediate(resolve));
     }
-}
-
-/** Time goes by for the clock of the extension and for `Date` alike, which `clock.advance` alone leaves where it was. */
-export async function pass(machine: Machine, ms: number): Promise<void> {
-    for (let left = ms; left > 0; left -= 30 * SECOND) {
-        const step = Math.min(left, 30 * SECOND);
-
-        setSystemTime(Date.now() + step);
-        await machine.clock.advance(step);
-    }
-}
-
-/** The machine sleeps: `Date` moves on and nothing runs. */
-export function sleep(ms: number): void {
-    setSystemTime(Date.now() + ms);
 }
 
 export async function report(machine: Machine, node: string, status: AgentStatus, project = SHOP.id): Promise<void> {

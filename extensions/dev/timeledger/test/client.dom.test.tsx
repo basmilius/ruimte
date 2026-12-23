@@ -1,6 +1,6 @@
 import { afterEach, expect, setSystemTime, test } from 'bun:test';
 import { createTestHost, type TestHostOptions } from '@ruimte/extension/testing';
-import { HOUR, pass, report, SHOP, startMachine, turn, type Machine } from './machine';
+import { HOUR, report, SHOP, startMachine, turn, type Machine } from './machine';
 
 afterEach(() => {
     setSystemTime();
@@ -10,7 +10,7 @@ async function workedAnHour(): Promise<Machine> {
     const machine = await startMachine();
 
     await report(machine, 'a', 'running');
-    await pass(machine, HOUR);
+    await machine.clock.advance(HOUR);
     await report(machine, 'a', 'idle');
 
     return machine;
@@ -27,7 +27,7 @@ test('the panel shows the week and turns to another', async () => {
     expect(panel.text()).toContain('1:00');
     expect(panel.text()).toContain('Shop main');
 
-    await panel.click(panel.container.querySelector('[aria-label="Previous week"]') ?? 'Previous week');
+    await panel.click('Previous week');
     await panel.until(() => panel.text().includes('No agent worked in these seven days.'));
     await panel.click('This week');
     await panel.until(() => panel.text().includes('Shop main'));
@@ -38,19 +38,14 @@ test('a person corrects an entry, and a time that is none is refused', async () 
     const host = await hostOn(machine);
     const panel = await host.render(host.panel('week'));
 
-    await panel.click(panel.container.querySelector('[aria-label="Correct Shop, main"]') ?? 'Correct');
-
-    // `click` takes the first button that holds the words, and "Save as CSV…" holds them too.
-    const save = () => panel.container.querySelector('form button[type="submit"]') ?? 'Save';
-
+    await panel.click('Correct Shop, main');
     await panel.type('Time worked', 'soon');
-    await panel.click(save());
+    await panel.click('Save');
 
     expect(panel.text()).toContain('Write a time up to 24 hours');
 
     await panel.type('Time worked', '1:45');
-    await panel.click(save());
-    host.emit('ledger.changed');
+    await panel.click('Save');
     await panel.until(() => panel.text().includes('1:45') && panel.text().includes('corrected'));
 
     expect(await machine.call('totals')).toMatchObject({ value: { all: 105 } });
@@ -133,8 +128,7 @@ test('the node shows the running total and follows it', async () => {
     expect(node.text()).toContain('worked on this project');
 
     await report(machine, 'a', 'running');
-    await pass(machine, HOUR);
-    host.emit('ledger.changed');
+    await machine.clock.advance(HOUR);
     await node.until(() => node.text().includes('2:00') && node.text().includes('and counting'));
 });
 
@@ -142,11 +136,13 @@ test('a person turns the weekly summary on', async () => {
     const machine = await workedAnHour();
     const host = await hostOn(machine);
 
-    host.setSetting('weekday', '1');
-    host.setSetting('time', '11:00');
-    host.setSetting('summary', true);
+    const settings = await host.renderSettings();
+
+    await settings.click('Send a weekly summary');
+    await settings.type('Day', 'Monday');
+    await settings.type('Time', '11:00');
     await turn();
-    await pass(machine, 2 * HOUR);
+    await machine.clock.advance(2 * HOUR);
 
     expect(machine.asked.filter(({ method }) => method === 'notifications.send')).toHaveLength(1);
 });

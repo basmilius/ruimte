@@ -1,12 +1,11 @@
 import { artifacts, host, useLocale, useProject, useStorage } from '@ruimte/extension/client';
-import { Button, IconButton, Select } from '@ruimte/extension/ui';
+import { Button, EmptyState, IconButton, Select } from '@ruimte/extension/ui';
 import { useState, useTransition } from 'react';
 import type { LedgerRow, LedgerWeek } from '../shared/api';
 import { addDays, noonOf } from '../shared/days';
 import { clockOf } from '../shared/hours';
 import { EntryRow } from './EntryRow';
 import { csvOf, markdownOf, sumOf, type ExportWords } from './export';
-import { NextIcon, PreviousIcon } from './icons';
 import { useLedger } from './server';
 import './timeledger.css';
 
@@ -21,12 +20,18 @@ export default function WeekPanel() {
 
     if (!week.ok) {
         return (
-            <div className="timeledger-empty" role="alert">
-                <strong>{t('panel.failed')}</strong>
-                <span>{week.error.message}</span>
-                <Button variant="secondary" onClick={() => ledger.week.reload(day)}>
-                    {t('panel.retry')}
-                </Button>
+            <div role="alert">
+                <EmptyState
+                    icon="circle-alert"
+                    title={t('panel.failed')}
+                    action={
+                        <Button variant="secondary" onClick={() => void ledger.week.reload(day)}>
+                            {t('panel.retry')}
+                        </Button>
+                    }
+                >
+                    {week.error.message}
+                </EmptyState>
             </div>
         );
     }
@@ -46,13 +51,9 @@ function Week({ week, turning, onTurn }: { week: LedgerWeek; turning: boolean; o
     return (
         <div className="timeledger-panel" aria-busy={turning}>
             <header className="timeledger-head">
-                <IconButton label={t('panel.previous')} onClick={() => onTurn(addDays(week.from, -7))}>
-                    <PreviousIcon />
-                </IconButton>
+                <IconButton icon="chevron-left" label={t('panel.previous')} onClick={() => onTurn(addDays(week.from, -7))} />
                 <span className="timeledger-range">{range}</span>
-                <IconButton label={t('panel.next')} disabled={isCurrent} onClick={() => onTurn(addDays(week.from, 7))}>
-                    <NextIcon />
-                </IconButton>
+                <IconButton icon="chevron-right" label={t('panel.next')} disabled={isCurrent} onClick={() => onTurn(addDays(week.from, 7))} />
             </header>
             <div className="timeledger-bar">
                 <Select<Scope>
@@ -73,10 +74,9 @@ function Week({ week, turning, onTurn }: { week: LedgerWeek; turning: boolean; o
             </div>
             <WeekChart days={days} today={week.today} rows={rows} />
             {rows.length === 0 ? (
-                <div className="timeledger-empty">
-                    <strong>{t('panel.empty')}</strong>
-                    <span>{t(isCurrent ? 'panel.emptyNow' : 'panel.emptyThen')}</span>
-                </div>
+                <EmptyState icon="clock" title={t('panel.empty')}>
+                    {t(isCurrent ? 'panel.emptyNow' : 'panel.emptyThen')}
+                </EmptyState>
             ) : (
                 <>
                     {days.map((day) => (

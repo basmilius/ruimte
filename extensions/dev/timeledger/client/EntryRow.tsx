@@ -3,7 +3,6 @@ import { Button, Field, IconButton, Input, ListRow } from '@ruimte/extension/ui'
 import { useState, type FormEvent } from 'react';
 import type { LedgerRow } from '../shared/api';
 import { clockOf, minutesIn } from '../shared/hours';
-import { EditIcon } from './icons';
 import { useLedger } from './server';
 
 export function EntryRow({ row }: { row: LedgerRow }) {
@@ -21,13 +20,12 @@ export function EntryRow({ row }: { row: LedgerRow }) {
                 {row.corrected && <small title={t('entry.counted', { time: clockOf(row.counted) })}>{t('entry.corrected')}</small>}
                 <span className="timeledger-time">{clockOf(row.minutes)}</span>
                 <IconButton
+                    icon="pencil"
                     size="sm"
                     label={t('entry.edit', { project: row.projectName, branch })}
                     aria-expanded={editing}
                     onClick={() => setEditing(!editing)}
-                >
-                    <EditIcon />
-                </IconButton>
+                />
             </ListRow>
             {editing && <EntryForm row={row} onDone={() => setEditing(false)} />}
         </>

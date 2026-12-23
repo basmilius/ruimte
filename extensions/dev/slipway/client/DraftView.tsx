@@ -1,11 +1,10 @@
-import { agents, canvas, files, getServer, host, useLocale, useViews, views, type Result } from '@ruimte/extension/client';
+import { agents, canvas, files, getServer, host, Markdown, useLocale, useViews, views, type Result } from '@ruimte/extension/client';
 import { Banner, Button, Field, FormError, Input, Pill, Spinner, TextArea } from '@ruimte/extension/ui';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { Api, Survey } from '../server';
 import type { Checklist } from '../shared/checklist';
 import { draftNotes, isVersion, pushCommands, readChange, tagFor, type Repository } from '../shared/release';
 import { pictureOf, stepsDone, type Draft, type DraftHandle } from './draft';
-import { NoticeGlyph } from './icons';
 import { notesInAnswer, POLISH_PROMPT } from './polish';
 
 type Work = 'polish' | 'changelog' | 'branch' | 'report' | 'canvas';
@@ -21,6 +20,7 @@ export function DraftView({ repository, survey, draft, handle }: { repository: R
     const allViews = useViews();
     const [working, setWorking] = useState<Work | null>(null);
     const [problem, setProblem] = useState<{ work: Work; text: string } | null>(null);
+    const [isPreviewing, setIsPreviewing] = useState(false);
     const polishing = useRef<AbortController | null>(null);
     const server = getServer<Api>();
     const versionIsFine = isVersion(draft.version);
@@ -228,7 +228,7 @@ export function DraftView({ repository, survey, draft, handle }: { repository: R
         <>
             <p className="slipway-hint">{t('draft.from', { count: draft.commits, since: draft.since ?? t('since.start') })}</p>
             {draft.commit === null && newer.length > 0 && (
-                <Banner icon={NoticeGlyph} tone="attention" placement="inline" message={t('newer', { count: newer.length })}>
+                <Banner icon="circle-alert" tone="attention" placement="inline" message={t('newer', { count: newer.length })}>
                     <Button size="sm" variant="secondary" disabled={working !== null} onClick={() => void draftAgain()}>
                         {t('again.title')}
                     </Button>
@@ -272,7 +272,15 @@ export function DraftView({ repository, survey, draft, handle }: { repository: R
                         {t('polish.undo')}
                     </Button>
                 )}
+                <Button variant="ghost" size="sm" aria-expanded={isPreviewing} onClick={() => setIsPreviewing(!isPreviewing)}>
+                    {t(isPreviewing ? 'notes.hidePreview' : 'notes.preview')}
+                </Button>
             </div>
+            {isPreviewing && (
+                <div className="slipway-preview">
+                    <Markdown text={draft.notes} />
+                </div>
+            )}
             {problem?.work === 'polish' && <FormError>{problem.text}</FormError>}
 
             <section className="slipway-steps" aria-label={t('steps')}>

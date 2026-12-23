@@ -16,7 +16,6 @@
     },
     "panel": {
         "title": "Tests",
-        "loading": "Tests zoeken",
         "failed": "Je tests konden niet worden opgehaald",
         "again": "Opnieuw proberen",
         "noProject": "Geen projectmap",

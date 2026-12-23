@@ -26,14 +26,14 @@ describe('Pulseboard', () => {
         const { host } = await hostWith();
         const card = await host.render(host.card('now'));
 
-        expect(card.text()).toBe('Report waits for youSearch worksImport is done');
+        expect(card.text()).toBe('Report waits for your approvalSearch worksImport is done');
 
         await card.click('Search works');
 
         expect(host.canvas.revealed()).toEqual(['chat-2']);
 
         host.setAgent('chat-2', { status: 'needsYou' });
-        await card.until(() => card.find('Search waits for you') !== null);
+        await card.until(() => card.find('Search waits for your approval') !== null);
     });
 
     test('says what a waiting chat waits on once the machine told, and nothing more without chats.read', async () => {

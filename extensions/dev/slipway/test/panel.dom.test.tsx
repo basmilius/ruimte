@@ -48,6 +48,10 @@ describe('the panel', () => {
 
         await panel.click('Draft notes');
         await panel.type(field(panel, 'textarea'), '### Features\n\n- Find in files');
+        await panel.click('Show preview');
+
+        expect(panel.text()).toContain('Find in files');
+
         await panel.click('Commit');
         await panel.until(() => panel.text().includes('Push it yourself'));
 
@@ -257,7 +261,7 @@ describe('what follows the release', () => {
         const host = await createTestHost({ project: { nodes: [{ id: 'list', kind: 'extension', extension: { type: 'checklist', data } }] } });
         const node = await host.render(host.node('checklist'), { node: 'list' });
 
-        await node.click(node.container.querySelector('input[type=checkbox]')!);
+        await node.click('Read the notes');
         await node.type('Add a check', 'Tell support');
         node.container.querySelector('form')!.requestSubmit();
         await node.until(() => node.text().includes('Tell support') && node.text().includes('1 of 6'));

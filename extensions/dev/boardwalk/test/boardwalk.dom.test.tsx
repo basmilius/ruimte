@@ -175,11 +175,12 @@ describe('Boardwalk', () => {
     });
 
     test('renames a canvas from its menu', async () => {
-        const host = await hostWith({ project: { views: [{ id: 'board', kind: 'canvas', name: 'Board' }] }, answers: { prompt: 'Sprint 13' } });
+        const host = await hostWith({ answers: { prompt: 'Sprint 13' } });
+        const [board] = host.views();
 
-        await host.run(host.action('rename-board'), 'viewMenu', { target: { id: 'board', kind: 'canvas' } });
+        await host.run(host.action('rename-board'), 'viewMenu', { target: { id: board!.id, kind: 'canvas' } });
 
-        expect(host.views()).toMatchObject([{ id: 'board', name: 'Sprint 13' }]);
+        expect(host.views()).toMatchObject([{ id: board!.id, name: 'Sprint 13' }]);
     });
 
     test('writes the board to a file once a person agrees, and opens it', async () => {

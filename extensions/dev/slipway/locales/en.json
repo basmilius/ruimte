@@ -1,7 +1,6 @@
 {
     "panel": { "title": "Release" },
     "command": { "open": "Prepare a release" },
-    "loading": "Reading the commits",
     "retry": "Try again",
     "refresh": "Read the commits again",
     "open": "Open",
@@ -54,7 +53,9 @@
     },
     "notes": {
         "label": "Release notes",
-        "hint": "Markdown. Slipway keeps what you type."
+        "hint": "Markdown. Slipway keeps what you type.",
+        "preview": "Show preview",
+        "hidePreview": "Hide preview"
     },
     "polish": {
         "run": "Polish with an agent",

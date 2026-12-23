@@ -15,7 +15,6 @@
     },
     "panel": { "title": "Release" },
     "command": { "open": "Bereid een release voor" },
-    "loading": "Commits lezen",
     "retry": "Probeer opnieuw",
     "refresh": "Lees de commits opnieuw",
     "open": "Open",
@@ -68,7 +67,9 @@
     },
     "notes": {
         "label": "Release notes",
-        "hint": "Markdown. Slipway bewaart wat je typt."
+        "hint": "Markdown. Slipway bewaart wat je typt.",
+        "preview": "Toon voorbeeld",
+        "hidePreview": "Verberg voorbeeld"
     },
     "polish": {
         "run": "Laat een agent bijschaven",

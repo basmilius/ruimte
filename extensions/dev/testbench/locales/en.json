@@ -1,7 +1,6 @@
 {
     "panel": {
         "title": "Tests",
-        "loading": "Looking for tests",
         "failed": "Your tests could not be listed",
         "again": "Try again",
         "noProject": "No project folder",

@@ -1,8 +1,7 @@
 import { files, useLocale } from '@ruimte/extension/client';
-import { Button, IconButton, ListRow } from '@ruimte/extension/ui';
+import { Button, Icon, IconButton, ListRow } from '@ruimte/extension/ui';
 import { useState, type ReactNode } from 'react';
 import type { TestResult, TestState } from '../server/types';
-import { ChevronIcon, PlayIcon } from './icons';
 import { askAgent, run, tellFailure } from './runs';
 import { StateIcon } from './StateIcon';
 import { stateOf, type Branch, type FileBranch } from './tree';
@@ -42,7 +41,7 @@ function Row({ depth, state, title, tooltip, detail, isOpen, onToggle, children 
         <ListRow variant="inset" className="testbench-row" style={{ paddingInlineStart: 4 + depth * 14 }}>
             <button type="button" className="testbench-row-main" aria-expanded={isOpen} disabled={onToggle === undefined} title={tooltip} onClick={onToggle}>
                 <span className={`testbench-chevron${isOpen ? ' testbench-chevron-open' : ''}`}>
-                    {isOpen !== undefined && <ChevronIcon width={12} height={12} />}
+                    {isOpen !== undefined && <Icon icon="chevron-right" size={12} />}
                 </span>
                 <StateIcon state={state} label={t(`state.${state ?? 'unknown'}`)} />
                 <span className="testbench-name">{title}</span>
@@ -54,11 +53,7 @@ function Row({ depth, state, title, tooltip, detail, isOpen, onToggle, children 
 }
 
 function RunButton({ label, isRunning, onRun }: { label: string; isRunning: boolean; onRun: () => void }) {
-    return (
-        <IconButton size="xs" className="testbench-run" label={label} disabled={isRunning} onClick={onRun}>
-            <PlayIcon width={12} height={12} />
-        </IconButton>
-    );
+    return <IconButton icon="play" size="xs" className="testbench-run" label={label} disabled={isRunning} onClick={onRun} />;
 }
 
 function Failure({ result }: { result: TestResult }) {

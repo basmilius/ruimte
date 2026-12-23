@@ -1,8 +1,7 @@
 import { useLocale, useNodeData } from '@ruimte/extension/client';
-import { IconButton, Input, ScrollArea } from '@ruimte/extension/ui';
+import { Checkbox, IconButton, Input, ScrollArea } from '@ruimte/extension/ui';
 import { useState, type FormEvent } from 'react';
 import { STEPS, type Checklist, type Step } from '../shared/checklist';
-import { RemoveGlyph } from './icons';
 import './slipway.css';
 
 export default function ChecklistNode() {
@@ -36,17 +35,17 @@ export default function ChecklistNode() {
                 </div>
                 {STEPS.map((step) => (
                     <label key={step} className="slipway-check">
-                        <input type="checkbox" checked={data.done.includes(step)} onChange={() => toggleStep(step)} />
+                        <Checkbox checked={data.done.includes(step)} label={t(`step.${step}`)} onCheckedChange={() => toggleStep(step)} />
                         {t(`step.${step}`)}
                     </label>
                 ))}
                 {data.extra.map((item) => (
                     <div key={item.id} className="slipway-row">
                         <label className="slipway-check slipway-grow">
-                            <input type="checkbox" checked={item.done} onChange={() => toggleItem(item.id)} />
+                            <Checkbox checked={item.done} label={item.label} onCheckedChange={() => toggleItem(item.id)} />
                             {item.label}
                         </label>
-                        <IconButton icon={RemoveGlyph} size="xs" label={t('checklist.remove', { label: item.label })} onClick={() => removeItem(item.id)} />
+                        <IconButton icon="x" size="xs" label={t('checklist.remove', { label: item.label })} onClick={() => removeItem(item.id)} />
                     </div>
                 ))}
                 <form onSubmit={add}>
