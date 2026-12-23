@@ -170,10 +170,128 @@ describe('the client API', () => {
         machine.answersOnly(['chat.send']);
         disconnect = connectFakeMachine(machine);
         useProject.setState({ current: PROJECT });
+        useDocument.setState({ views: [{ kind: 'chat', id: 'chat-1', name: 'Chat', node: {} }] });
 
         expect(await api.chats.send({ id: 'chat-1' }, '/clear')).toMatchObject({ ok: false, error: { code: 'refused' } });
+        expect(await api.chats.send({ id: 'chat-of-another-project' }, 'Go on')).toMatchObject({ ok: false, error: { code: 'not-found' } });
         expect(await api.chats.send({ id: 'chat-1' }, 'Go on')).toEqual({ ok: true, value: { turn: { id: 'turn-1' }, queued: false } });
         expect(machine.requests('chat.send')).toMatchObject([{ text: 'Go on' }]);
+    });
+
+    test('reads a chat and a terminal through the machine that holds them to the project, also in a view of their own', async () => {
+        const machine = new FakeMachine();
+        const { api } = loaded({ 'chats.read': 'Reports', 'terminals.read': 'Reports' });
+
+        machine.answer('extension.projectCall', ({ call }) => ({ value: call === 'chats.read' ? { text: 'Hi', seq: 4, whole: true } : '$ ls' }));
+        disconnect = connectFakeMachine(machine);
+        useProject.setState({ current: PROJECT });
+
+        expect(await api.chats.read({ id: 'chat-1' }, { since: 2 })).toEqual({ ok: true, value: { text: 'Hi', seq: 4, whole: true } });
+        expect(await api.terminals.read({ id: 'shell-1' })).toEqual({ ok: true, value: '$ ls' });
+        expect(machine.requests('extension.projectCall')).toMatchObject([
+            { projectId: 'project-a', call: 'chats.read', args: [{ id: 'chat-1' }, { since: 2 }] },
+            { projectId: 'project-a', call: 'terminals.read', args: [{ id: 'shell-1' }] }
+        ]);
+        expect([machine.requests('extension.chatRead'), machine.requests('extension.contextRead')]).toEqual([[], []]);
+    });
+
+    test('reads on an older machine only a chat of the project in front, whatever else that machine runs', async () => {
+        const machine = new FakeMachine();
+        const { api } = loaded({ 'chats.read': 'Reports' });
+
+        machine.answer('extension.chatRead', () => ({ text: 'Hi', seq: 1, whole: true }));
+        machine.answersOnly(['extension.chatRead']);
+        disconnect = connectFakeMachine(machine);
+        useProject.setState({ current: PROJECT });
+        useDocument.setState({ views: [{ kind: 'chat', id: 'chat-1', name: 'Chat', node: {} }] });
+
+        expect(await api.chats.read({ id: 'chat-of-another-project' })).toMatchObject({ ok: false, error: { code: 'not-found' } });
+        expect(machine.requests('extension.chatRead')).toEqual([]);
+        expect(await api.chats.read({ id: 'chat-1' })).toEqual({ ok: true, value: { text: 'Hi', seq: 1, whole: true } });
+    });
+
+    test('removes the view a person read about, and none once it changed or the window went to another project', async () => {
+        const { api } = loaded({ 'views.write': 'Tidies up' });
+        const ids = (): string[] => useDocument.getState().views.map((view) => view.id);
+        const start = (view: { id: string }) => {
+            useProject.setState({ current: PROJECT });
+            useDocument.setState({ views: [emptyCanvas('main', 'Main'), emptyCanvas('plan', 'Plan'), emptyCanvas('notes', 'Notes')], activeViewId: 'main' });
+
+            return api.views.remove(view);
+        };
+        const say = (): void => useHostDialog.getState().request?.answer('');
+        const asked = () => until(() => useHostDialog.getState().request !== null);
+        const view = { id: 'plan' };
+        const swapped = start(view);
+
+        await asked();
+        view.id = 'notes';
+        say();
+
+        expect(await swapped).toEqual({ ok: true, value: true });
+        expect(ids()).toEqual(['main', 'notes']);
+
+        const renamed = start({ id: 'plan' });
+
+        await asked();
+        useDocument.setState({ views: [emptyCanvas('main', 'Main'), emptyCanvas('plan', 'Budget'), emptyCanvas('notes', 'Notes')] });
+        say();
+
+        expect(await renamed).toMatchObject({ ok: false, error: { code: 'conflict' } });
+
+        const moved = start({ id: 'plan' });
+
+        await asked();
+        useProject.setState({ current: { ...PROJECT, projectId: 'project-b' } });
+        say();
+
+        expect(await moved).toMatchObject({ ok: false, error: { code: 'unavailable' } });
+        expect(ids()).toEqual(['main', 'plan', 'notes']);
+    });
+
+    test('removes no nodes from another canvas or in another project than the person was asked about', async () => {
+        const { api } = loaded({ 'canvas.write': 'Tidies up' });
+        const node = { id: 'one', kind: 'note', title: 'One', x: 0, y: 0, w: 200, h: 120 } as CanvasNode;
+        const asking = async (meanwhile: () => void) => {
+            useProject.setState({ current: PROJECT });
+            focusedCanvas().setState({ viewId: 'view-1', nodes: { one: node }, selection: [] });
+
+            const removing = api.canvas.remove([{ id: 'one' }]);
+
+            await until(() => useHostDialog.getState().request !== null);
+            meanwhile();
+            useHostDialog.getState().request?.answer('');
+
+            return removing;
+        };
+
+        expect(await asking(() => focusedCanvas().setState({ viewId: 'view-2' }))).toMatchObject({ ok: false, error: { code: 'conflict' } });
+        expect(await asking(() => useProject.setState({ current: { ...PROJECT, projectId: 'project-b' } }))).toMatchObject({
+            ok: false,
+            error: { code: 'unavailable' }
+        });
+        expect(focusedCanvas().getState().nodes.one).toBeDefined();
+    });
+
+    test('sends a call the arguments it was made with, whatever the extension changes in them after', async () => {
+        const machine = new FakeMachine();
+        const { api } = loaded({ 'chats.send': 'Reports' });
+        const value = { open: ['one'] };
+        const chat = { id: 'chat-1' };
+
+        disconnect = connectFakeMachine(machine);
+        machine.answer('extension.projectCall', () => ({ value: { turn: { id: 'turn-1' }, queued: false } }));
+        useProject.setState({ current: PROJECT });
+
+        const stored = api.storage.machine.set('filter', value);
+        const sent = api.chats.send(chat, 'Go on');
+
+        value.open.push('two');
+        chat.id = 'chat-2';
+        await Promise.all([stored, sent]);
+
+        expect(machine.requests('extension.storageSet')).toMatchObject([{ value: { open: ['one'] } }]);
+        expect(machine.requests('extension.projectCall')).toMatchObject([{ args: [{ id: 'chat-1' }, 'Go on'] }]);
     });
 
     test('asks the person before a file goes to the trash, and only about one the machine lets go', async () => {

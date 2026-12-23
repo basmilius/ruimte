@@ -568,7 +568,7 @@ function projectAreas(host: TestHost, assertHeld: () => void = () => undefined):
                 settle('views.remove', [view], () => {
                     host.projectId();
 
-                    const { name } = host.viewNamed(view);
+                    const { id, name } = host.viewNamed(view);
                     const title = name === '' ? 'Remove this separator?' : `Remove “${name}”?`;
                     const body = `${host.name} asks to remove it. What runs in it stops.`;
 
@@ -576,7 +576,7 @@ function projectAreas(host: TestHost, assertHeld: () => void = () => undefined):
                         return false;
                     }
 
-                    host.removeView(view.id);
+                    host.removeView(id);
 
                     return true;
                 }),

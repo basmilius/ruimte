@@ -472,13 +472,6 @@ export const ExtensionTerminalOpenPayloadSchema = z.object({
 });
 export const ExtensionTerminalOpenResultSchema = z.object({ nodeId: z.string() });
 
-/* Text typed into a terminal the extension opened itself. */
-export const ExtensionTerminalWritePayloadSchema = z.object({
-    id: ExtensionIdSchema,
-    nodeId: z.string().min(1),
-    text: z.string().min(1).max(EXTENSION_TERMINAL_TEXT_MAX)
-});
-
 /*
  * A text file of the project an extension reads, with the version a write may name. The machine holds it to the
  * extension's permission and to the project folder, past every symlink. Bytes go over `fs.readBytes`, in pieces.
@@ -582,7 +575,6 @@ export const EXTENSION_REQUEST_SCHEMAS = {
     'extension.call': { payload: ExtensionCallPayloadSchema, result: ExtensionCallResultSchema },
     'extension.terminalProfiles': { payload: ExtensionTerminalProfilesPayloadSchema, result: ExtensionTerminalProfilesResultSchema },
     'extension.terminalOpen': { payload: ExtensionTerminalOpenPayloadSchema, result: ExtensionTerminalOpenResultSchema },
-    'extension.terminalWrite': { payload: ExtensionTerminalWritePayloadSchema, result: EmptySchema },
     'extension.notificationChannels': { payload: EmptySchema, result: ExtensionNotificationChannelsResultSchema },
     'extension.notificationChannelSet': { payload: ExtensionNotificationChannelSetPayloadSchema, result: EmptySchema },
     'extension.composerItems': { payload: ExtensionComposerItemsPayloadSchema, result: ExtensionComposerItemsResultSchema },

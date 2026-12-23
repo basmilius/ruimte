@@ -254,6 +254,8 @@ export function fileAreas({ settle, hold, tell, checkOnMachine }: ProjectCallHos
         open: (path, at) => {
             assertShape(openAtProblem(at));
 
+            const place = at === undefined ? {} : { line: at.line, ...(at.column === undefined ? {} : { column: at.column }) };
+
             return settle('files.open', async () => {
                 const scope = callScope();
                 // A person sees what opens, so the machine judges the real path as for a read, without reading the file.
@@ -264,8 +266,6 @@ export function fileAreas({ settle, hold, tell, checkOnMachine }: ProjectCallHos
                 }
 
                 assertScope(scope);
-
-                const place = at === undefined ? {} : { line: at.line, ...(at.column === undefined ? {} : { column: at.column }) };
 
                 await openLocatedFile(full, { path: full, directory: false, ...place }, scope.endpointId);
             });

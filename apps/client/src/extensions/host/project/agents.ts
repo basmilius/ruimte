@@ -1,5 +1,6 @@
 import { readChatPreferences } from '@adecore/agents-react/chat';
 import type { ExtensionResult } from '@ruimte/contracts';
+import { heldCopy } from '@/extensions/host/held-copy';
 import { stoppable, windowSaved, type ProjectCallHost, type WindowCalls } from '@/extensions/host/project/calls';
 import { agentCanvasId } from '@/extensions/host/project/canvas';
 import { callScope, currentProjectId, RUN_STOPPED } from '@/extensions/host/project/scope';
@@ -73,7 +74,8 @@ export function agentAreas(host: ProjectCallHost): Pick<typeof PublicClient.agen
     const { id, hold, tell } = host;
 
     return {
-        stream: (prompt, options) => streamed(host, prompt, options),
+        // Copied here, since the loop reads them only once somebody asks for the first piece.
+        stream: (prompt, options) => streamed(host, prompt, heldCopy(options)),
         // Stopped with the extension too, so a chat of one turned off opens as a view of its own again.
         onShow(listener) {
             const stop = onDrawnChatShow(id, (chatId) => tell('agents.onShow', () => listener({ id: chatId })));

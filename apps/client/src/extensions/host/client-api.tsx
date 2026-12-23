@@ -104,6 +104,7 @@ import {
     writeExtensionStorage
 } from '@/extensions/host/extension-storage';
 import { ExtensionChat } from '@/extensions/host/ExtensionChat';
+import { heldCopy } from '@/extensions/host/held-copy';
 import { askHost, openOverlay, type OpenOverlay } from '@/extensions/host/host-dialog-state';
 import { useMachineStorage } from '@/extensions/host/machine-storage';
 import { namedIcon } from '@/extensions/host/named-icon';
@@ -890,7 +891,7 @@ function callServer(
 function serverCallOf(id: string, method: string, args: unknown[]): RequestMap['extension.call']['payload'] {
     const projectId = useProject.getState().current?.projectId;
 
-    return { id, method, args, language: i18next.language, ...(projectId === undefined ? {} : { projectId }) };
+    return { id, method, args: heldCopy(args), language: i18next.language, ...(projectId === undefined ? {} : { projectId }) };
 }
 
 /* What `emit` of `server/` says, heard on the machine its calls go to, so an event comes from the `server/` a call just changed. */
@@ -1402,8 +1403,9 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
             set: <Value,>(key: string, value: Value) =>
                 settle(`storage.${scope}.set`, async () => {
                     const kept = keptAs('set', key);
+                    const held = heldCopy(value) as PublicClient.Json;
 
-                    await extensionRequest(await linkNow(), 'extension.storageSet', { id, key: kept, value: value as PublicClient.Json });
+                    await extensionRequest(await linkNow(), 'extension.storageSet', { id, key: kept, value: held });
                 }),
             // A key set to nothing is gone, as `useStorage` drops one set to undefined.
             delete: (key: string) =>

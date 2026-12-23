@@ -12,6 +12,8 @@ export function artifactAreas({ settle }: ProjectCallHost): Pick<PublicClient.Cl
             settle('artifacts.open', async () => {
                 const scope = callScope();
                 const projectId = currentProjectId();
+                // Taken before the machine is asked, as the id is.
+                const version = options?.version?.id;
 
                 if (!machineAnswers(scope.link.connection, 'artifact.list')) {
                     throw new Refused('unavailable', 'This machine keeps no Output');
@@ -20,7 +22,6 @@ export function artifactAreas({ settle }: ProjectCallHost): Pick<PublicClient.Cl
                 // The list of the project, since Output holds what other projects made too.
                 const { artifacts } = await scope.link.request('artifact.list', { projectId });
                 const found = artifacts.find((artifact) => artifact.artifactId === artifactId);
-                const version = options?.version?.id;
 
                 if (found === undefined) {
                     throw new Refused('not-found', `There is no artifact ${artifactId} in the Output of this project`);

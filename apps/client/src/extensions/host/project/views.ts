@@ -2,7 +2,7 @@ import { extensionViewInfo, isDividerView, isHiddenView, isProjectIconName, MAX_
 import i18next from 'i18next';
 import { askHost } from '@/extensions/host/host-dialog-state';
 import { callMachineSaved, performed, type ProjectCallHost, type WindowCalls } from '@/extensions/host/project/calls';
-import { currentProjectId } from '@/extensions/host/project/scope';
+import { assertScope, callScope, currentProjectId } from '@/extensions/host/project/scope';
 import { Refused } from '@/extensions/host/refused';
 import { focusView } from '@/extensions/view-focus';
 import { useDocument } from '@/state/document';
@@ -96,22 +96,33 @@ export function viewAreas({ name, settle, whileLive, assertLive }: ProjectCallHo
     return {
         remove: (view) =>
             settle('views.remove', async () => {
-                const words = { view: extensionViewInfo(viewNamed(view)).name, extension: name };
+                const scope = callScope();
+                // Taken before the question: the view the person reads about is the one that goes.
+                const held = { id: view.id };
+                const { kind, name: viewName } = extensionViewInfo(viewNamed(held));
+                const words = { view: viewName, extension: name };
                 const asked = await askHost({
                     title: i18next.t(words.view === '' ? 'shell:extensions.removeView.divider' : 'shell:extensions.removeView.title', words),
                     body: i18next.t('shell:extensions.removeView.body', words),
                     danger: true
                 });
 
-                // A person who said yes to a load that went meanwhile removes nothing for it.
+                // A person who said yes to a load that went meanwhile, or in another project, removes nothing for it.
                 assertLive();
+                assertScope(scope);
 
                 if (asked === null) {
                     return false;
                 }
 
+                const now = extensionViewInfo(viewNamed(held));
+
+                if (now.kind !== kind || now.name !== viewName) {
+                    throw new Refused('conflict', `The view ${held.id} changed while the person was asked`);
+                }
+
                 // As the person, who then has the moment to take it back they always have.
-                await performed('view.delete', { viewId: viewNamed(view).id });
+                await performed('view.delete', { viewId: held.id });
 
                 return true;
             }),

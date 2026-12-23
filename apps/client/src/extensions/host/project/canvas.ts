@@ -667,6 +667,7 @@ export function canvasAreas({ name, settle, whileLive, assertLive }: ProjectCall
         // A person confirms, as anywhere a node goes away.
         remove: (items) =>
             settle('canvas.remove', async () => {
+                const scope = callScope();
                 const canvas = canvasInFront();
                 const ids = [...new Set(items.map((item) => item.id))].filter((id) => canvas.nodes[id] !== undefined || canvas.texts[id] !== undefined);
 
@@ -684,15 +685,23 @@ export function canvasAreas({ name, settle, whileLive, assertLive }: ProjectCall
                     danger: true
                 });
 
-                // A person who said yes to a load that went meanwhile removes nothing for it.
+                // A person who said yes to a load that went meanwhile, or in another project, removes nothing for it.
                 assertLive();
+                assertScope(scope);
 
                 if (asked === null) {
                     return false;
                 }
 
-                canvas.select(ids);
-                canvas.deleteSelected();
+                // Read again, since the canvas in front may be another one, or no longer hold what the question counted.
+                const now = canvasInFront();
+
+                if (now.viewId !== canvas.viewId || ids.some((id) => now.nodes[id] === undefined && now.texts[id] === undefined)) {
+                    throw new Refused('conflict', 'The canvas changed while the person was asked');
+                }
+
+                now.select(ids);
+                now.deleteSelected();
 
                 return true;
             }),

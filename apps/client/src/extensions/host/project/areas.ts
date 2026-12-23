@@ -1,4 +1,5 @@
 import { extensionCallSignal, extensionProjectCalls, parseExtensionProjectArgs, type ExtensionProjectCall } from '@ruimte/contracts';
+import { heldCopy } from '@/extensions/host/held-copy';
 import { agentAreas, agentsCalls } from '@/extensions/host/project/agents';
 import { artifactAreas } from '@/extensions/host/project/artifacts';
 import { callMachine, type ProjectCallHost, type WindowCalls } from '@/extensions/host/project/calls';
@@ -38,7 +39,7 @@ export function projectAreas(host: ProjectCallHost): ProjectAreas {
 
         return host.settle(call, () => {
             const { args, signal } = extensionCallSignal(given);
-            const parsed = parseExtensionProjectArgs(call, args);
+            const parsed = parseExtensionProjectArgs(call, heldCopy(args));
 
             if (!parsed.ok) {
                 throw new TypeError(parsed.message);

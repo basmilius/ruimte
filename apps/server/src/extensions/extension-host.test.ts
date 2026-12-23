@@ -709,7 +709,9 @@ describe('ExtensionHost', () => {
 
         await expect(host.calls.openTerminal('acme.builds', start)).rejects.toMatchObject({ code: 'permission-denied' });
         await expect(host.calls.openTerminal('acme.builds', { ...start, profile: 'another', picked: true })).rejects.toMatchObject({ code: 'not-found' });
-        await expect(host.calls.writeTerminal('acme.builds', 'terminal-1', 'ls\n')).rejects.toMatchObject({ code: 'permission-denied' });
+        await expect(
+            host.calls.callFor('acme.builds', { projectId: 'project-1', call: 'terminals.write', args: [{ id: 'terminal-1' }, 'ls\n'] })
+        ).rejects.toMatchObject({ code: 'permission-denied' });
         expect(await host.calls.openTerminal('acme.builds', { ...start, picked: true })).toEqual({ nodeId: 'terminal-1' });
         expect(opened).toEqual([{ id: 'acme.builds', ...start, picked: true }]);
         expect(typed).toEqual([]);

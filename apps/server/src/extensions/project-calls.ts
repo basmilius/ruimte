@@ -130,12 +130,6 @@ export class ExtensionProjectCalls {
         return this.machine().terminals().open(id, start, grant.check);
     }
 
-    /* Typed only into a terminal this extension opened, which the port decides on the machine's own record. */
-    async writeTerminal(id: string, nodeId: string, text: string): Promise<void> {
-        await this.requirePermission(id, 'terminals.control');
-        await this.machine().terminals().write(id, nodeId, text);
-    }
-
     /* A chat a person sees, placed where the client says. */
     async startAgent(id: string, start: ExtensionChatStart): Promise<{ nodeId: string }> {
         const grant = await this.options.grantOf(id);

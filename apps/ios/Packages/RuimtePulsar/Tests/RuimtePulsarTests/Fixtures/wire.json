@@ -289,7 +289,6 @@
     "extension.storageSet",
     "extension.terminalOpen",
     "extension.terminalProfiles",
-    "extension.terminalWrite",
     "extension.unwatch",
     "extension.watch",
     "fs.browse",

@@ -50838,35 +50838,6 @@
       "profiles"
     ]
   },
-  "request.extension.terminalWrite.payload": {
-    "$schema": "https://json-schema.org/draft/2020-12/schema",
-    "type": "object",
-    "properties": {
-      "id": {
-        "type": "string",
-        "pattern": "^[a-z0-9][a-z0-9-]*\\.[a-z0-9][a-z0-9-]*$"
-      },
-      "nodeId": {
-        "type": "string",
-        "minLength": 1
-      },
-      "text": {
-        "type": "string",
-        "minLength": 1,
-        "maxLength": 65536
-      }
-    },
-    "required": [
-      "id",
-      "nodeId",
-      "text"
-    ]
-  },
-  "request.extension.terminalWrite.result": {
-    "$schema": "https://json-schema.org/draft/2020-12/schema",
-    "type": "object",
-    "properties": {}
-  },
   "request.extension.unwatch.payload": {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "type": "object",

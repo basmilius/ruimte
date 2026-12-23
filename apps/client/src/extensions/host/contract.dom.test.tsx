@@ -387,7 +387,7 @@ const openWorld: OpenClientWorld = async (permissions, seed = {}) => {
     const stopped = new Set<string>();
     const asked = Promise.withResolvers<void>();
     const start = Promise.withResolvers<void>();
-    // A chat the machine runs, with or without a node, as `extension.chatRead` finds it.
+    // A chat the machine runs, with or without a node, as `chats.read` finds it.
     const chats = new Map(nodes.flatMap((node) => (node.kind === 'chat' ? [[node.id, node.text] as const] : [])));
     // What a request carries and answers crosses as JSON and is checked against its schema, as over a real link.
     const answer = <T extends RequestType>(type: T, run: (payload: RequestMap[T]['payload']) => unknown): void => {
@@ -594,6 +594,16 @@ const openWorld: OpenClientWorld = async (permissions, seed = {}) => {
 
         return ran;
     };
+    /* What a chat or a terminal of the project says, or `not-found` for an id of another kind. */
+    const textOf = (kind: 'chat' | 'terminal', id: string): string => {
+        const text = kind === 'chat' ? chats.get(id) : nodes.find((node) => node.id === id && node.kind === kind)?.text;
+
+        if (text === undefined) {
+            throw new TransportError('not-found', `No ${kind} ${id} in this project`);
+        }
+
+        return text;
+    };
     const projectAnswers: Record<string, ((...args: never[]) => unknown) | undefined> = {
         ...Object.fromEntries(
             Object.entries(repositoryAnswers(seed.changed)).map(([call, run]) => [
@@ -620,6 +630,15 @@ const openWorld: OpenClientWorld = async (permissions, seed = {}) => {
                         node.kind === 'chat' || (seed.nodes ?? []).some((each) => each.id === node.id && each.kind === 'terminal' && each.agent !== undefined)
                 )
                 .map(agentInfoOf),
+        'chats.read': ({ id }: { id: string }) => ({ text: textOf('chat', id), seq: 0, whole: true }),
+        'terminals.read': ({ id }: { id: string }) => textOf('terminal', id),
+        'terminals.write': ({ id }: { id: string }, text: string) => {
+            if (!opened.has(id)) {
+                throw new TransportError('refused', `poc.contract did not open the terminal ${id}, so it cannot type into it`);
+            }
+
+            typed.push({ terminal: id, text });
+        },
         'terminals.stop': ({ id }: { id: string }) => {
             if (!opened.has(id)) {
                 throw new TransportError('refused', `poc.contract did not open the terminal ${id}, so it cannot stop it`);
@@ -728,15 +747,6 @@ const openWorld: OpenClientWorld = async (permissions, seed = {}) => {
 
         return { size: bytes.byteLength, mtime: 0, version: files.write(path, bytes, options) };
     });
-    answer('extension.chatRead', ({ chatId }) => {
-        const text = chats.get(chatId);
-
-        if (text === undefined) {
-            throw new TransportError('not-found', `No chat ${chatId} on this machine`);
-        }
-
-        return { text };
-    });
     // A node on the canvas the client names, a view of its own where it names none. It reaches the window as a change of the project does.
     const putSession = (kind: 'chat' | 'terminal', viewId: string | undefined, title: string): string => {
         const nodeId = `${kind}-${crypto.randomUUID()}`;
@@ -777,15 +787,6 @@ const openWorld: OpenClientWorld = async (permissions, seed = {}) => {
         opened.add(nodeId);
 
         return { nodeId };
-    });
-    answer('extension.terminalWrite', ({ id, nodeId, text }) => {
-        if (!opened.has(nodeId)) {
-            throw new TransportError('refused', `${id} did not open the terminal ${nodeId}, so it cannot type into it`);
-        }
-
-        typed.push({ terminal: nodeId, text });
-
-        return {};
     });
     // As the machine's runtime calls `server/`: only a method of its own, and a throw answers `failed` unless it says a code.
     answer('extension.call', async ({ method, args }) => {

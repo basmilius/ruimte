@@ -1,14 +1,14 @@
 import { windowSaved, type ProjectCallHost, type WindowCalls } from '@/extensions/host/project/calls';
 import { agentCanvasId, besideNode, createdNode, onScreen } from '@/extensions/host/project/canvas';
 import { callScope, currentProjectId } from '@/extensions/host/project/scope';
-import { readNodeText } from '@/extensions/host/project/threads';
+import { readTerminal } from '@/extensions/host/project/threads';
 import { Refused } from '@/extensions/host/refused';
 import { extensionRequest } from '@/extensions/machine-request';
 import { machineAnswers } from '@/transport/features';
 
 export function terminalsCalls({ id }: ProjectCallHost): WindowCalls<'terminals'> {
     return {
-        'terminals.read': (terminal) => readNodeText(id, terminal.id, 'terminal'),
+        'terminals.read': (terminal) => readTerminal(id, terminal),
         // The machine makes and starts it, and writes down that this extension opened it: that record is what `write` goes by.
         'terminals.open': async (options = {}) => {
             const { near, command, profile, title, cwd } = options;
@@ -48,9 +48,6 @@ export function terminalsCalls({ id }: ProjectCallHost): WindowCalls<'terminals'
             });
 
             return { id: nodeId };
-        },
-        'terminals.write': async (terminal, text) => {
-            await extensionRequest(callScope().link, 'extension.terminalWrite', { id, nodeId: terminal.id, text });
         }
     };
 }
