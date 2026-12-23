@@ -2,11 +2,16 @@ import { designFolderOf, designPlaces, isCanvasView, isSharedDesign, resolveStor
 import type { CanvasNode } from '@/state/canvas-model';
 import { useDocument } from '@/state/document';
 import { shownFolderOf, useProject } from '@/state/project';
-import { useViewNodes, type NodesOfView } from '@/state/view-nodes';
+import { nodesOfView, useViewNodes, type NodesOfView } from '@/state/view-nodes';
 
 /* Every design of the project, a node's as the editor of its canvas holds it now, ahead of the document. */
 function liveDesignPlaces(views: readonly ProjectView[], nodesOf: NodesOfView<CanvasNode>): DesignPlace[] {
     return designPlaces(views.map((view) => (isCanvasView(view) ? { ...view, nodes: [...nodesOf(view)] } : view)));
+}
+
+/* Every design of the project as it stands, for what reads it outside a render. */
+export function liveDesignPlacesNow(): DesignPlace[] {
+    return liveDesignPlaces(useDocument.getState().views, nodesOfView);
 }
 
 // A place is a new object on every read; the same design reads the same text.

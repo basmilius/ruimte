@@ -1,0 +1,67 @@
+import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
+import type { ProjectView, SplitLayout } from '@ruimte/contracts';
+import { startNewDesignChats } from '@/design/new-chats';
+import { activeDesignChat, useDesignChat } from '@/state/design-chat';
+import { useDocument } from '@/state/document';
+
+const OTHER = { kind: 'chat', id: 'lead', name: 'Lead', node: {} } as unknown as ProjectView;
+
+function chatOf(id: string) {
+    return { id, name: id, node: {} };
+}
+
+function designWith(...later: string[]): ProjectView {
+    return { kind: 'design', id: 'desktop', name: 'Desktop', path: 'desktop', node: {}, chats: later.map(chatOf) } as unknown as ProjectView;
+}
+
+function layoutOf(viewId: string): SplitLayout {
+    return { columns: [{ size: 1, cells: [{ viewId, size: 1 }] }], focus: { column: 0, cell: 0 } };
+}
+
+function shownIn(...later: string[]): string {
+    return activeDesignChat({ id: 'desktop', chats: ['desktop', ...later].map((id) => ({ id })) }, useDesignChat.getState().picked);
+}
+
+let stop: () => void;
+
+beforeEach(() => {
+    useDesignChat.setState({ picked: {} });
+    useDocument.setState({ views: [OTHER, designWith('second')], layout: layoutOf('lead') });
+    stop = startNewDesignChats();
+});
+
+afterEach(() => {
+    stop();
+    useDesignChat.setState({ picked: {} });
+});
+
+describe('a chat that joins a design', () => {
+    test('is what a design out of sight opens on, also over a chat picked earlier', () => {
+        useDesignChat.getState().pick('desktop', 'desktop');
+
+        useDocument.setState({ views: [OTHER, designWith('second', 'third')] });
+
+        expect(shownIn('second', 'third')).toBe('third');
+    });
+
+    test.each([
+        ['picked', 'desktop'],
+        ['shown as the newest', 'second']
+    ])('leaves a design in sight on the chat %s', (_how, chatId) => {
+        if (chatId === 'desktop') {
+            useDesignChat.getState().pick('desktop', 'desktop');
+        }
+
+        useDocument.setState({ layout: layoutOf('desktop') });
+        useDocument.setState({ views: [OTHER, designWith('second', 'third')] });
+
+        expect(shownIn('second', 'third')).toBe(chatId);
+    });
+
+    test('changes nothing for a design that opens with its project', () => {
+        useDocument.setState({ views: [] });
+        useDocument.setState({ views: [designWith('second', 'third')] });
+
+        expect(useDesignChat.getState().picked).toEqual({});
+    });
+});

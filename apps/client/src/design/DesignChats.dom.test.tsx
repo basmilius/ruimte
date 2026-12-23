@@ -1,8 +1,14 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
+import { useChats } from '@adecore/agents-react/state';
 import type { ProjectView } from '@ruimte/contracts';
 import { DesignComposerHeader } from '@/design/DesignChats';
+import { useAttention } from '@/state/attention';
+import { chatSinkFor } from '@/state/chats';
+import { currentEndpointId } from '@/state/current-endpoint';
 import { useDocument } from '@/state/document';
-import { mount, type Mounted } from '../../testing/dom';
+import { endpointKey } from '@/state/keys';
+import { chatInfoOf } from '../../testing/chat-info';
+import { clickOn, mount, type Mounted } from '../../testing/dom';
 
 const DESIGN: ProjectView = {
     kind: 'design',
@@ -22,6 +28,8 @@ beforeEach(() => {
 
 afterEach(async () => {
     await mounted.unmount();
+    useChats.setState({ activityByKey: {}, statusByKey: {} });
+    useAttention.getState().setUnseen(new Set());
 });
 
 function switcher(): HTMLButtonElement | null {
@@ -48,5 +56,43 @@ describe('the chats over the composer of a design', () => {
 
         expect(switcher()).not.toBeNull();
         expect(newChat()).toBeNull();
+    });
+
+    test('say beside the closed picker and in its row that another chat is at work', async () => {
+        chatSinkFor(currentEndpointId()).status('pricing', chatInfoOf('pricing', { status: 'running' }));
+        await mounted.render(<DesignComposerHeader scopeId="scope" chatId="pricing-2" disabled={false} focused={true} />);
+
+        expect(mounted.host.querySelector('[aria-label="Another chat is working"]')).not.toBeNull();
+
+        await clickOn(switcher());
+
+        const rows = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')];
+        expect(rows.map((row) => row.querySelector('[aria-label="Running"]') !== null)).toEqual([true, false]);
+    });
+
+    test('leave out what the chat in front does itself', async () => {
+        chatSinkFor(currentEndpointId()).status('pricing-2', chatInfoOf('pricing-2', { status: 'running' }));
+        await mounted.render(<DesignComposerHeader scopeId="scope" chatId="pricing-2" disabled={false} focused={true} />);
+
+        expect(mounted.host.querySelector('[aria-label="Another chat is working"]')).toBeNull();
+    });
+
+    test('put a chat that needs a person ahead of one that finished', async () => {
+        const endpointId = currentEndpointId();
+        useDocument.getState().load(
+            {
+                version: 3,
+                rev: 1,
+                name: 'p',
+                color: '#000',
+                views: [{ ...DESIGN, chats: [...DESIGN.chats!, { id: 'pricing-3', name: 'Bold', node: { provider: 'claude' } }] } as ProjectView]
+            },
+            { activeViewId: null, views: {} }
+        );
+        useAttention.getState().setUnseen(new Set([endpointKey(endpointId, 'pricing')]));
+        chatSinkFor(endpointId).status('pricing-3', chatInfoOf('pricing-3', { status: 'needs-you' }));
+        await mounted.render(<DesignComposerHeader scopeId="scope" chatId="pricing-2" disabled={false} focused={true} />);
+
+        expect(mounted.host.querySelector('[aria-label="Another chat needs you"]')).not.toBeNull();
     });
 });

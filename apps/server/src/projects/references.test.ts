@@ -201,7 +201,7 @@ describe('the note for a design', () => {
 
     test('says it is a design and how a new chat starts in it, on the CLI of its newest chat', () => {
         expect(lineOf(projects.referenceBeside('asker', 'desktop'))).toBe(
-            '- "Desktop" (design): `context_read desktop` · start a new chat in it with `agent_start cli codex view desktop prompt P`, and `task T` when you need its result · message its first chat with `notify desktop`'
+            '- "Desktop" (design): `context_read desktop` · start a new chat in it with `agent_start cli codex view desktop prompt P`, and `task T` when you need its result; link the person to that chat by the id the start answers, not to the design · message its first chat with `notify desktop`'
         );
         expect(lineOf(projects.referenceBeside('asker', 'site'))).toStartWith(
             '- "Site" (design on "Board"): `context_read site` · start a new chat in it with `agent_start cli <cli> view site prompt P`'

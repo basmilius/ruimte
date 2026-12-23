@@ -366,7 +366,13 @@
         },
         "chats": {
             "label": "Chat",
-            "new": "Nieuwe chat"
+            "new": "Nieuwe chat",
+            "elsewhere": {
+                "needs-you": "Een andere chat heeft je nodig",
+                "error": "Een andere chat heeft een fout",
+                "working": "Een andere chat is bezig",
+                "finished": "Een andere chat is klaar"
+            }
         },
         "node": {
             "closePage": "Pagina sluiten"

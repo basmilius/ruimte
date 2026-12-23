@@ -196,7 +196,7 @@ function writeCommand(reference: Reference): string | null {
     const { id, kind, canvas, design } = reference;
     if (design !== undefined) {
         const start = command('agent_start', `cli ${design.cli ?? '<cli>'} view ${id} prompt P`);
-        return `start a new chat in it with ${start}, and \`task T\` when you need its result · message its first chat with ${command('notify', id)}`;
+        return `start a new chat in it with ${start}, and \`task T\` when you need its result; link the person to that chat by the id the start answers, not to the design · message its first chat with ${command('notify', id)}`;
     }
     switch (kind) {
         case 'note':

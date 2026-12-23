@@ -1,6 +1,7 @@
 import { watchHostSkills } from '@/chat/host-skills';
 import { watchReachedProjects } from '@/chat/reached-referables';
 import { ensureDatabaseConnections } from '@/database/connections';
+import { startNewDesignChats } from '@/design/new-chats';
 import { startLaunchWatch } from '@/launches/watch';
 import { workspaceEffects } from '@/registry/workspace-effects';
 import { machineAnswers } from '@/transport/features';
@@ -15,6 +16,7 @@ export function installWorkspaceEffects(): void {
         { id: 'database-connections', mounted: () => ensureDatabaseConnections() },
         { id: 'voice', mounted: () => stopVoice },
         { id: 'launch-watch', mounted: () => startLaunchWatch() },
+        { id: 'new-design-chats', mounted: () => startNewDesignChats() },
         { id: 'view-windows', mounted: () => startViewWindows() },
         // Only a chat in a workspace offers Ruimte's skills, so the start screen's chunk does without them.
         {
