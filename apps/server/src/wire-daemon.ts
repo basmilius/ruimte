@@ -7,6 +7,7 @@ import { ConnectedClients } from './clients/connected-clients.ts';
 import { removeRetiredFiles } from './disk/retired-files.ts';
 import { Dispatcher } from './dispatcher.ts';
 import { errorText } from './error-text.ts';
+import { terminalIdsOf } from './extensions/terminals.ts';
 import { hostRoleRefusal } from './host-role.ts';
 import { buildCatalog } from './mcp/catalog.ts';
 import { countUsages } from './stats/usage-stats.ts';
@@ -96,7 +97,10 @@ export async function wireDaemon({ runtime, launcher, seams, shutdown }: WireInp
     const { identity } = machine;
     seams.redactions.secret(machine.access.localSecret);
     const stores = provide('stores', await loadAgentStores(home, seams.clock));
-    stores.lifecycle.on('placed', (projectId, ids) => extensions.terminals.places(projectId, ids));
+    // Not the ids themselves: one an extension's terminal had may be a note by now.
+    stores.lifecycle.on('placed', (projectId) =>
+        extensions.terminals.places(projectId, terminalIdsOf({ views: [...(later.projects().store.index.viewsOf(projectId) ?? [])] }))
+    );
     stores.lifecycle.on('closed', (nodeId) => {
         extensions.chatChanges.forget(nodeId);
         extensions.events.forget(nodeId);

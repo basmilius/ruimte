@@ -2,8 +2,9 @@ import { afterAll, describe, expect, test } from 'bun:test';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import type { ProjectContent } from '@ruimte/contracts';
 import { terminalProfileRefusal, terminalWriteRefusal } from './policy.ts';
-import { ExtensionTerminals } from './terminals.ts';
+import { ExtensionTerminals, terminalIdsOf, withoutTerminal } from './terminals.ts';
 
 const root = mkdtempSync(join(tmpdir(), 'ruimte-extension-terminals-unit-'));
 const HARBOR = {
@@ -40,6 +41,31 @@ describe('the terminals an extension had a hand in', () => {
             'project-2'
         ]);
         expect(new ExtensionTerminals(path).get('terminal-1')).toBeNull();
+    });
+});
+
+describe('taking a terminal away', () => {
+    const at = { x: 0, y: 0, w: 100, h: 100 };
+    const content = (kind: 'note' | 'terminal', view: 'drawing' | 'terminal'): ProjectContent =>
+        ({
+            name: 'Shop',
+            color: '#000',
+            views: [
+                { kind: 'canvas', id: 'main', name: 'Main', nodes: [{ id: 'one', kind, title: 'One', ...at }], texts: [], edges: [], layouts: [] },
+                { kind: view, id: 'two', name: 'Two', ...(view === 'terminal' ? { node: {} } : {}) }
+            ]
+        }) as ProjectContent;
+
+    test('takes a node or a view that is one, and leaves an id that became something else', () => {
+        expect(withoutTerminal(content('terminal', 'terminal'), 'one').views).toMatchObject([{ id: 'main', nodes: [] }, { id: 'two' }]);
+        expect(withoutTerminal(content('terminal', 'terminal'), 'two').views.map((view) => view.id)).toEqual(['main']);
+        expect(() => withoutTerminal(content('note', 'drawing'), 'one')).toThrow('No terminal one in this project');
+        expect(() => withoutTerminal(content('note', 'drawing'), 'two')).toThrow('No terminal two in this project');
+    });
+
+    test('counts only terminals as the ones a project has', () => {
+        expect([...terminalIdsOf(content('terminal', 'terminal'))]).toEqual(['one', 'two']);
+        expect([...terminalIdsOf(content('note', 'drawing'))]).toEqual([]);
     });
 });
 

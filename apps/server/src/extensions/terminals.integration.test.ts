@@ -72,6 +72,7 @@ beforeEach(async () => {
     ({ root, home, folder, store, projectId } = await releasedProject('ruimte-extension-terminals-', content()));
     daemon = await boot();
     await daemon.bundles.extensions.host.linked(built);
+    await request('project.open', { projectId });
 });
 
 afterEach(async () => {
@@ -110,7 +111,9 @@ describe('a terminal profile of an extension', () => {
         });
         expect((await store.read(projectId)).views[0]).toMatchObject({ nodes: [{ id: 'term-own' }, { id: nodeId, kind: 'terminal', title: 'Harbor shell' }] });
         // A person picked it, so Harbor did not open it and types nothing into it.
-        await expect(request('extension.terminalWrite', { id: ID, nodeId, text: 'ls\n' })).rejects.toMatchObject({ code: 'refused' });
+        await expect(request('extension.projectCall', { id: ID, projectId, call: 'terminals.write', args: [{ id: nodeId }, 'ls\n'] })).rejects.toMatchObject({
+            code: 'refused'
+        });
         expect(pty.typed).not.toContain('ls');
     });
 
@@ -125,14 +128,16 @@ describe('a terminal profile of an extension', () => {
         expect((await store.read(projectId)).views.at(-1)).toMatchObject({ kind: 'terminal', id: opened.id, name: 'Harbor: web' });
         expect(pty.typed).toBe('echo "Harbor: $HARBOR_SERVICE (harbor/web:4.2)"\n');
 
-        await request('extension.terminalWrite', { id: ID, nodeId: opened.id, text: 'pwd\n' });
+        await request('extension.projectCall', { id: ID, projectId, call: 'terminals.write', args: [{ id: opened.id }, 'pwd\n'] });
 
         expect(pty.typed.endsWith('pwd\n')).toBe(true);
         expect(await host.call(ID, 'type', [projectId, 'term-own', 'rm -rf .\n'])).toEqual({
             code: 'refused',
             message: 'dev.harbor did not open the terminal term-own, so it cannot type into it'
         });
-        await expect(request('extension.terminalWrite', { id: ID, nodeId: 'term-own', text: 'ls\n' })).rejects.toMatchObject({ code: 'refused' });
+        await expect(
+            request('extension.projectCall', { id: ID, projectId, call: 'terminals.write', args: [{ id: 'term-own' }, 'ls\n'] })
+        ).rejects.toMatchObject({ code: 'refused' });
         expect(daemon.adapter.forSession('term-own').typed).toBe('');
     });
 
@@ -142,6 +147,7 @@ describe('a terminal profile of an extension', () => {
         daemon.bundles.extensions.host.stopAll();
         await daemon.stop();
         daemon = await boot();
+        await request('project.open', { projectId });
         await daemon.sessions.create({ sessionId: opened.id, cols: 80, rows: 24, cwd: folder });
 
         const pty = daemon.adapter.forSession(opened.id);
@@ -149,7 +155,7 @@ describe('a terminal profile of an extension', () => {
         expect(pty.options.args.slice(-2)).toEqual(['-c', "'sh'"]);
         expect(pty.options.env.HARBOR_SERVICE).toBe('web');
 
-        await request('extension.terminalWrite', { id: ID, nodeId: opened.id, text: 'pwd\n' });
+        await request('extension.projectCall', { id: ID, projectId, call: 'terminals.write', args: [{ id: opened.id }, 'pwd\n'] });
 
         expect(pty.typed).toBe('pwd\n');
 
@@ -162,6 +168,26 @@ describe('a terminal profile of an extension', () => {
         expect(daemon.bundles.extensions.terminals.get(opened.id)).toBeNull();
     });
 
+    test('is forgotten once its id is a note, which a close leaves alone', async () => {
+        const { host, terminals } = daemon.bundles.extensions;
+        const opened = (await host.call(ID, 'openShell', [projectId])) as { id: string };
+        const { rev } = await store.openProject({ folder }).then((project) => project.document);
+        const kept = await store.read(projectId);
+        const note = { id: opened.id, kind: 'note' as const, title: 'Mine', body: 'Keep me', x: 0, y: 500, w: 200, h: 120 };
+
+        await store.save(projectId, rev, {
+            ...kept,
+            views: kept.views.flatMap((view) => (view.id === opened.id ? [] : [view.kind === 'canvas' ? { ...view, nodes: [...view.nodes, note] } : view]))
+        });
+        await until(() => terminals.get(opened.id) === null);
+
+        expect(terminals.get(opened.id)).toBeNull();
+        await expect(request('extension.projectCall', { id: ID, projectId, call: 'terminals.close', args: [{ id: opened.id }] })).rejects.toMatchObject({
+            code: 'refused'
+        });
+        expect((await store.read(projectId)).views[0]).toMatchObject({ nodes: [{ id: 'term-own' }, { id: opened.id, kind: 'note' }] });
+    });
+
     test('leaves the menu once its extension is turned off, while a terminal it started keeps running as it was', async () => {
         const { host } = daemon.bundles.extensions;
         const opened = (await host.call(ID, 'openShell', [projectId])) as { id: string };
@@ -170,7 +196,9 @@ describe('a terminal profile of an extension', () => {
 
         expect(await request('extension.terminalProfiles', { projectId })).toEqual({ profiles: [] });
         expect(daemon.sessions.live(opened.id)).toBeDefined();
-        await expect(request('extension.terminalWrite', { id: ID, nodeId: opened.id, text: 'ls\n' })).rejects.toMatchObject({ code: 'unavailable' });
+        await expect(request('extension.projectCall', { id: ID, projectId, call: 'terminals.write', args: [{ id: opened.id }, 'ls\n'] })).rejects.toMatchObject(
+            { code: 'unavailable' }
+        );
         await expect(
             request('extension.terminalOpen', { id: ID, projectId, profile: PROFILE, picked: true, viewId: 'main', at: { x: 0, y: 0 } })
         ).rejects.toMatchObject({ code: 'unavailable' });

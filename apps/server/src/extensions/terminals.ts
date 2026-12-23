@@ -1,5 +1,5 @@
 import { CodedError } from '@adecore/agents';
-import { DEFAULT_TITLES, isCanvasView, withoutNode, type ProjectContent, type ProjectNode, type ProjectView } from '@ruimte/contracts';
+import { DEFAULT_TITLES, isCanvasView, sessionNodesOfView, withoutNode, type ProjectContent, type ProjectNode, type ProjectView } from '@ruimte/contracts';
 import { z } from 'zod';
 import type { ProjectHost } from '../agent-calls/host.ts';
 import { checkCwd } from '../agent-calls/project-paths.ts';
@@ -43,9 +43,12 @@ export class ExtensionTerminals {
         this.save();
     }
 
-    /* For the `placed` event of the node lifecycle: a terminal that left its project takes its record along. */
-    places(projectId: string, ids: ReadonlySet<string>): void {
-        const gone = Object.entries(this.terminals).filter(([nodeId, terminal]) => terminal.projectId === projectId && !ids.has(nodeId));
+    /*
+     * For the `placed` event of the node lifecycle, with the terminals the project has now: one that left it takes its record
+     * along, and so does an id that is no terminal any more.
+     */
+    places(projectId: string, terminalIds: ReadonlySet<string>): void {
+        const gone = Object.entries(this.terminals).filter(([nodeId, terminal]) => terminal.projectId === projectId && !terminalIds.has(nodeId));
 
         for (const [nodeId] of gone) {
             delete this.terminals[nodeId];
@@ -89,8 +92,18 @@ export interface ExtensionTerminalPort {
     close(extensionId: string, projectId: string, nodeId: string, check: () => void): Promise<void>;
 }
 
+/* The ids in a project that are a terminal, on a canvas or as a view of its own. An id a person or a tool gave to a note is none. */
+export function terminalIdsOf({ views }: Pick<ProjectContent, 'views'>): Set<string> {
+    return new Set(views.flatMap(sessionNodesOfView).flatMap(({ id, kind }) => (kind === 'terminal' ? [id] : [])));
+}
+
 /* A project without one of its terminals, whether that stood on a canvas or as a view of its own. */
 export function withoutTerminal(content: ProjectContent, nodeId: string): ProjectContent {
+    // Judged on the content that is written, since the id may have become something else after the call was let through.
+    if (!terminalIdsOf(content).has(nodeId)) {
+        throw new ExtensionRefusal('not-found', `No terminal ${nodeId} in this project`);
+    }
+
     return {
         ...content,
         views: content.views
