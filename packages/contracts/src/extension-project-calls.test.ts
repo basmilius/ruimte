@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { extensionCallAction, extensionCallAnswer, extensionCallOutput } from './extension-project-calls.ts';
+import { extensionCallAction, extensionCallAnswer, extensionCallOutput, extensionValueFromJson, extensionValueToJson } from './extension-project-calls.ts';
 
 const PNG = new Uint8Array([137, 80, 78, 71]);
 
@@ -18,6 +18,25 @@ describe('the answer of a call that is an action of the machine', () => {
     test('is nothing for a call that only does something', () => {
         expect(extensionCallAnswer('launches.stop', { id: 'web', name: 'Web', stopping: 1 })).toBeUndefined();
         expect(extensionCallOutput('launches.stop', undefined)).toEqual({});
+    });
+});
+
+describe('a value on its way over the wire or the pipe', () => {
+    const overWire = (value: unknown): unknown => extensionValueFromJson(JSON.parse(JSON.stringify(extensionValueToJson(value))));
+
+    test.each([
+        ['bytes', PNG],
+        ['bytes deeper down', { files: [{ name: 'a.png', bytes: PNG }] }],
+        ['an object that reads as bytes', { $bytes: 'YQ==' }],
+        ['one deeper down', { file: { $bytes: 'YQ==' }, list: [{ $bytes: '' }] }],
+        ['one that reads as an escaped one', { $$bytes: 'YQ==' }],
+        ['one with more signs still', { $$$$bytes: { $bytes: 'YQ==' } }],
+        ['the key with something else under it', { $bytes: 4 }],
+        ['bytes under that key', { $bytes: PNG }],
+        ['the key beside another', { $bytes: 'YQ==', name: 'a' }],
+        ['keys that only look like it', { bytes: 'YQ==', $byte: 1 }]
+    ])('comes back as it went: %s', (_what, value) => {
+        expect(overWire(value)).toEqual(value);
     });
 });
 

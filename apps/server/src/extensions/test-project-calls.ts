@@ -317,11 +317,16 @@ function threadText(project: TestProject, id: string, kind: 'terminal' | 'chat')
 
     const node = project.nodes.get(id);
 
-    if (node?.kind !== kind) {
+    if (node?.kind === kind) {
+        return node.text;
+    }
+
+    // One in a view of its own, whose screen no test gave a text.
+    if (!project.views.some((view) => view.id === id && view.kind === kind)) {
         throw new Refused('not-found', `No ${kind} ${id} in this project`);
     }
 
-    return node.text;
+    return '';
 }
 
 function assertAllowed(refused: Refusal | null): void {
@@ -1018,7 +1023,7 @@ const CALLS: TestCalls = {
         answer(project, { id }) {
             const { terminal, record } = terminalOf(project, id);
 
-            if (!project.nodes.has(id) && !project.views.some((view) => view.id === id)) {
+            if (project.nodes.get(id)?.kind !== 'terminal' && !project.views.some((view) => view.id === id && view.kind === 'terminal')) {
                 throw new Refused('not-found', `No terminal ${id} in this project`);
             }
 

@@ -924,6 +924,20 @@ export function projectContract(open: OpenProjectWorld): void {
             expect(await codeOf(api.canvas.update(note, { title: 'Mine', version }))).toBe('refused');
         });
 
+        test('keeps data of any shape as it was given, and names its shape only along with it', async () => {
+            const { api, canvas } = await open(granted(['canvas.write', 'context.read']));
+            // Read as bytes, this would come back as an array of them.
+            const data = { file: { $bytes: 'YQ==' }, list: [{ $$bytes: 'YQ==' }] };
+            const own = valueOf(await api.canvas.createNode('probe', { view: canvas, data }));
+            const read = async () => valueOf(await api.canvas.ownNodes()).find((node) => node.id === own.id)!;
+
+            expect((await read()).data).toEqual(data);
+            expect(await api.canvas.update(own, { data: { $bytes: 'YQ==' }, dataVersion: 3 })).toEqual({ ok: true, value: undefined });
+            expect(await read()).toMatchObject({ data: { $bytes: 'YQ==' }, dataVersion: 3 });
+            await expect(api.canvas.update(own, { dataVersion: 4 })).rejects.toThrow('canvas.update');
+            expect((await read()).dataVersion).toBe(3);
+        });
+
         test('lists every agent of the project with what it does now, and no terminal without one', async () => {
             const { api, canvas } = await open(granted(['agents.status', 'agents.start', 'chats.control', 'terminals.control']));
             const doing = async (id: string) => valueOf(await api.agents.list()).find((agent) => agent.id === id);
@@ -940,12 +954,15 @@ export function projectContract(open: OpenProjectWorld): void {
         });
 
         test('runs a command in a terminal of its own, hears it end with its exit code, and takes away only that terminal', async () => {
-            const world = await open(granted(['terminals.control', 'context.read', 'canvas.write']));
+            const world = await open(granted(['terminals.control', 'terminals.read', 'context.read', 'canvas.write']));
             const { api } = world;
 
             await world.follow(['terminal.exited']);
 
+            // On the canvas in front, or a view of its own from `server/`, which has none.
             const tests = valueOf(await api.terminals.open({ command: 'bun test', title: 'Tests' }));
+
+            expect(await api.terminals.read(tests)).toEqual({ ok: true, value: expect.any(String) });
 
             await world.tell('terminal.exited', { terminal: tests, exitCode: 3 });
 

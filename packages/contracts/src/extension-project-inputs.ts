@@ -120,17 +120,20 @@ const INPUTS: Readonly<Record<Exclude<ExtensionServerProjectCall, ExtensionActio
     ]),
     'canvas.update': z.tuple([
         RefSchema,
-        z.object({
-            title: name.optional(),
-            x: at.optional(),
-            y: at.optional(),
-            width: size.optional(),
-            height: size.optional(),
-            color: z.enum(NODE_ACCENT_NAMES).nullable().optional(),
-            data: z.unknown().optional(),
-            version: z.string().min(1).max(200).optional(),
-            dataVersion
-        })
+        z
+            .object({
+                title: name.optional(),
+                x: at.optional(),
+                y: at.optional(),
+                width: size.optional(),
+                height: size.optional(),
+                color: z.enum(NODE_ACCENT_NAMES).nullable().optional(),
+                data: z.unknown().optional(),
+                version: z.string().min(1).max(200).optional(),
+                dataVersion
+            })
+            // Data already stored would count as migrated to a shape it does not have. With the data, whoever writes it holds the node to its owner.
+            .refine((patch) => patch.dataVersion === undefined || patch.data !== undefined, 'dataVersion goes along with the data it is the shape of')
     ]),
     'canvas.writeNote': z.tuple([RefSchema, z.string()]),
     'canvas.arrange': z.tuple([z.array(RefSchema), z.enum(['row', 'column', 'grid'])]),

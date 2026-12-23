@@ -286,6 +286,7 @@ var CALL_ACTIONS = {
 };
 var EXTENSION_ACTION_CALLS = Object.keys(CALL_ACTIONS);
 var BYTES_KEY = "$bytes";
+var LIKE_BYTES_KEY = /^\$+bytes$/;
 function isBytes(value) {
   return Object.prototype.toString.call(value) === "[object Uint8Array]";
 }
@@ -302,7 +303,9 @@ function extensionValueToJson(value) {
   if (!plainObject(value) || typeof value.toJSON === "function") {
     return value;
   }
-  return Object.fromEntries(Object.entries(value).map(([key, each]) => [key, extensionValueToJson(each)]));
+  const entries = Object.entries(value).map(([key, each]) => [key, extensionValueToJson(each)]);
+  const [only] = entries;
+  return only !== undefined && entries.length === 1 && LIKE_BYTES_KEY.test(only[0]) ? { [`$${only[0]}`]: only[1] } : Object.fromEntries(entries);
 }
 function extensionValueFromJson(value) {
   if (Array.isArray(value)) {
@@ -312,9 +315,13 @@ function extensionValueFromJson(value) {
     return value;
   }
   const keys = Object.keys(value);
+  const only = keys.length === 1 ? keys[0] : "";
   const bytes = value[BYTES_KEY];
-  if (keys.length === 1 && typeof bytes === "string") {
+  if (only === BYTES_KEY && typeof bytes === "string") {
     return bytesOfBase64(bytes);
+  }
+  if (only !== BYTES_KEY && LIKE_BYTES_KEY.test(only)) {
+    return { [only.slice(1)]: extensionValueFromJson(value[only]) };
   }
   return Object.fromEntries(keys.map((key) => [key, extensionValueFromJson(value[key])]));
 }

@@ -381,6 +381,8 @@ export function extensionCallOutput(call: string, answer: unknown): unknown {
 }
 
 const BYTES_KEY = '$bytes';
+// An object an extension made with this one key, which would read as bytes: it crosses with one `$` more.
+const LIKE_BYTES_KEY = /^\$+bytes$/;
 
 function isBytes(value: unknown): value is Uint8Array {
     return Object.prototype.toString.call(value) === '[object Uint8Array]';
@@ -405,7 +407,10 @@ export function extensionValueToJson(value: unknown): unknown {
         return value;
     }
 
-    return Object.fromEntries(Object.entries(value).map(([key, each]) => [key, extensionValueToJson(each)]));
+    const entries = Object.entries(value).map(([key, each]) => [key, extensionValueToJson(each)] as const);
+    const [only] = entries;
+
+    return only !== undefined && entries.length === 1 && LIKE_BYTES_KEY.test(only[0]) ? { [`$${only[0]}`]: only[1] } : Object.fromEntries(entries);
 }
 
 export function extensionValueFromJson(value: unknown): unknown {
@@ -418,10 +423,15 @@ export function extensionValueFromJson(value: unknown): unknown {
     }
 
     const keys = Object.keys(value);
+    const only = keys.length === 1 ? keys[0]! : '';
     const bytes = value[BYTES_KEY];
 
-    if (keys.length === 1 && typeof bytes === 'string') {
+    if (only === BYTES_KEY && typeof bytes === 'string') {
         return bytesOfBase64(bytes);
+    }
+
+    if (only !== BYTES_KEY && LIKE_BYTES_KEY.test(only)) {
+        return { [only.slice(1)]: extensionValueFromJson(value[only]) };
     }
 
     return Object.fromEntries(keys.map((key) => [key, extensionValueFromJson(value[key])]));

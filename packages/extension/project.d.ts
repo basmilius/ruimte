@@ -1520,7 +1520,10 @@ export interface NodePatch<Data = Json> {
      * changes nothing of it. Without one it writes over whatever is there.
      */
     version?: string;
-    /** The `dataVersion` the shape of `data` belongs to, so a client does not migrate it again; without one the node keeps the version it had. */
+    /**
+     * The `dataVersion` the shape of `data` belongs to, so a client does not migrate it again; without one the node keeps the
+     * version it had. Only together with `data`: on its own it is a wrong argument.
+     */
     dataVersion?: number;
 }
 

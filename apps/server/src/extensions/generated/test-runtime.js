@@ -341,6 +341,7 @@ function extensionCallOutput(call, answer) {
   return kept === undefined ? answer : answer ?? {};
 }
 var BYTES_KEY = "$bytes";
+var LIKE_BYTES_KEY = /^\$+bytes$/;
 function isBytes(value) {
   return Object.prototype.toString.call(value) === "[object Uint8Array]";
 }
@@ -357,7 +358,9 @@ function extensionValueToJson(value) {
   if (!plainObject(value) || typeof value.toJSON === "function") {
     return value;
   }
-  return Object.fromEntries(Object.entries(value).map(([key, each]) => [key, extensionValueToJson(each)]));
+  const entries = Object.entries(value).map(([key, each]) => [key, extensionValueToJson(each)]);
+  const [only] = entries;
+  return only !== undefined && entries.length === 1 && LIKE_BYTES_KEY.test(only[0]) ? { [`$${only[0]}`]: only[1] } : Object.fromEntries(entries);
 }
 function extensionValueFromJson(value) {
   if (Array.isArray(value)) {
@@ -367,9 +370,13 @@ function extensionValueFromJson(value) {
     return value;
   }
   const keys = Object.keys(value);
+  const only = keys.length === 1 ? keys[0] : "";
   const bytes = value[BYTES_KEY];
-  if (keys.length === 1 && typeof bytes === "string") {
+  if (only === BYTES_KEY && typeof bytes === "string") {
     return bytesOfBase64(bytes);
+  }
+  if (only !== BYTES_KEY && LIKE_BYTES_KEY.test(only)) {
+    return { [only.slice(1)]: extensionValueFromJson(value[only]) };
   }
   return Object.fromEntries(keys.map((key) => [key, extensionValueFromJson(value[key])]));
 }
@@ -13047,7 +13054,7 @@ var INPUTS = {
       data: unknown().optional(),
       version: string2().min(1).max(200).optional(),
       dataVersion
-    })
+    }).refine((patch) => patch.dataVersion === undefined || patch.data !== undefined, "dataVersion goes along with the data it is the shape of")
   ]),
   "canvas.writeNote": tuple([RefSchema2, string2()]),
   "canvas.arrange": tuple([array(RefSchema2), _enum(["row", "column", "grid"])]),
@@ -14291,10 +14298,13 @@ function threadText(project, id, kind) {
     return chat.text;
   }
   const node = project.nodes.get(id);
-  if (node?.kind !== kind) {
+  if (node?.kind === kind) {
+    return node.text;
+  }
+  if (!project.views.some((view) => view.id === id && view.kind === kind)) {
     throw new Refused("not-found", `No ${kind} ${id} in this project`);
   }
-  return node.text;
+  return "";
 }
 function assertAllowed(refused) {
   if (refused !== null) {
@@ -14842,7 +14852,7 @@ var CALLS = {
   "terminals.close": {
     answer(project, { id }) {
       const { terminal, record } = terminalOf(project, id);
-      if (!project.nodes.has(id) && !project.views.some((view) => view.id === id)) {
+      if (project.nodes.get(id)?.kind !== "terminal" && !project.views.some((view) => view.id === id && view.kind === "terminal")) {
         throw new Refused("not-found", `No terminal ${id} in this project`);
       }
       assertAllowed(terminalStopRefusal(project.id, id, record));
@@ -16297,13 +16307,13 @@ function projectAreas(host, assertHeld = () => {
       ...areas.views,
       remove: (view) => settle("views.remove", [view], () => {
         host.projectId();
-        const { name } = host.viewNamed(view);
+        const { id, name } = host.viewNamed(view);
         const title = name === "" ? "Remove this separator?" : `Remove \u201C${name}\u201D?`;
         const body = `${host.name} asks to remove it. What runs in it stops.`;
         if (!host.ask("confirm", title, ask(host.answers.confirm, { title, body }, true), body)) {
           return false;
         }
-        host.removeView(view.id);
+        host.removeView(id);
         return true;
       }),
       open: whileHeld((view) => host.openView(view.id)),
