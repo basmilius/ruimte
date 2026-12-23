@@ -33,13 +33,16 @@ afterAll(() => rmSync(root, { recursive: true, force: true }));
    fills more than one read carries, and with the rest they ran into the five seconds of a busy runner. */
 const CONTRACT_RUNS: readonly (readonly string[])[] = [
     ['test/client.dom.test.ts', 'test/server.test.ts'],
+    ['test/kit.dom.test.ts'],
     ['test/bytes.dom.test.ts'],
     ['test/suspend.dom.test.ts']
 ];
 
 describe('ruimte extension test', () => {
     test('runs every test file of extensions/poc/contract in one of its runs', () => {
-        const files = readdirSync(join(EXTENSIONS, 'poc/contract/test')).map((name) => `test/${name}`);
+        const files = readdirSync(join(EXTENSIONS, 'poc/contract/test'))
+            .filter((name) => name.includes('.test.'))
+            .map((name) => `test/${name}`);
 
         expect(CONTRACT_RUNS.flat().toSorted()).toEqual(files.toSorted());
     });
