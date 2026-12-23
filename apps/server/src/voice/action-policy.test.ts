@@ -49,6 +49,8 @@ const DAEMON_VOICE_REACH: Record<string, 'voice' | 'blocked'> = {
     'workspace.inspect': 'voice',
     'target.resolve': 'voice',
     'chat.inspect': 'voice',
+    'chat.answer': 'voice',
+    'chat.approve': 'voice',
     'agents.inspect': 'voice',
     'chat.send': 'voice',
     'chat.clear': 'voice',
@@ -138,7 +140,9 @@ describe('the daemon policy of Voice', () => {
             policy: voicePolicy(),
             tools: voiceToolDefinitions(),
             call: (): { actor: typeof call.actor; context: VoiceActionContext } => call,
-            live: () => true
+            live: () => true,
+            now: () => 0,
+            spokenAt: () => null
         });
         const output = await executor.execute('manage_views', JSON.stringify({ action: 'view.rename', viewId: 'v1', name: 'Renamed' }), 'call-1');
         expect(output).toMatchObject({ ok: false, code: 'not-for-voice' });

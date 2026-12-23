@@ -1,5 +1,14 @@
 import { ToolRefusal } from '@adecore/agents/context';
-import { MAX_PROMPT_LENGTH, pendingRequestsOf, type ActionHandlers, type ActionInput, type ActionOutput } from '@ruimte/actions';
+import {
+    answerConfirmation,
+    answeredQuestions,
+    approvalConfirmation,
+    MAX_PROMPT_LENGTH,
+    waitingRequestsOf,
+    type ActionHandlers,
+    type ActionInput,
+    type ActionOutput
+} from '@ruimte/actions';
 import { isChatNode, type ChatItem, type ProjectContent } from '@ruimte/contracts';
 import { matchName, resolveNames, type VoiceNameMatch } from '@ruimte/voice';
 import { type AgentHost } from '../agent-calls/host.ts';
@@ -278,19 +287,41 @@ export const voiceActions: ActionHandlers<ServerActionContext> = {
                 // The machine holds every thread whole, open in a window or not.
                 open: true,
                 queue: (info.queue ?? []).map((message) => ({ messageId: message.id, text: message.text })),
-                ...pendingRequestsOf(items),
+                ...waitingRequestsOf(info.requests),
                 // Voice stops nothing on the machine, so none of them is stoppable from here.
                 subagents: items.flatMap((item) =>
                     item.kind === 'subagent'
                         ? [{ toolUseId: item.toolUseId, title: item.description || (item.subagentType ?? 'Sub-agent'), status: item.status, stoppable: false }]
                         : []
                 ),
-                // A background task by its description, never its command, for the reason an approval leaves out its input.
+                // A background task by its description, never its command: nobody decides on it, and it may hold a secret.
                 tasks: (info.background ?? []).map((task) => ({ taskId: task.id, kind: task.kind, description: task.description, command: null })),
                 lastTurnId: lastSettledTurn(items),
                 forkOf: info.forkOf ? { chatId: info.forkOf.chatId, turnId: info.forkOf.turnId } : null
             }
         };
+    },
+    'chat.answer': async ({ chatId, requestId, answers }, { context, confirmed }) => {
+        const chat = await chatOfSession(context, chatId);
+        const prompts = runningPrompts(context, chatId, chat.name);
+        const given = new Map(answers.map((entry) => [entry.questionId, entry.answer]));
+        // Checked again once the person confirmed: the question may have been answered on a screen meanwhile.
+        const questions = answeredQuestions(chat.name, requestId, (await context.host.chatThreads?.info?.(chatId))?.requests, given);
+        if (!confirmed) {
+            return { confirmation: answerConfirmation(chat.name, questions, given) };
+        }
+        prompts.answer(chatId, requestId, Object.fromEntries(given));
+        return { output: { chatId, chat: chat.name, requestId } };
+    },
+    'chat.approve': async ({ chatId, requestId, decision, message }, { context, confirmed }) => {
+        const chat = await chatOfSession(context, chatId);
+        const prompts = runningPrompts(context, chatId, chat.name);
+        const confirmation = approvalConfirmation(chat.name, requestId, (await context.host.chatThreads?.info?.(chatId))?.requests, decision);
+        if (confirmation !== null && !confirmed) {
+            return { confirmation };
+        }
+        prompts.approve(chatId, requestId, confirmation === null ? 'deny' : 'allow', message ?? undefined);
+        return { output: { chatId, chat: chat.name, requestId } };
     },
     'agents.inspect': async (_input, { context }) => {
         const { projectId, content } = await sessionProject(context);

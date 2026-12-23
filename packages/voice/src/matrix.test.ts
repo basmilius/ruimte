@@ -16,7 +16,7 @@ function offered(): string[] {
 }
 
 describe('the daemon Voice matrix', () => {
-    test('reads, moves between the projects of its machine, and prompts, clears or starts a chat', () => {
+    test('reads, moves between the projects of its machine, and prompts, answers, clears or starts a chat', () => {
         expect(DAEMON_VOICE_ACTIONS.map((action) => action.name)).toEqual([
             'project.list',
             'project.switch',
@@ -24,13 +24,15 @@ describe('the daemon Voice matrix', () => {
             'target.resolve',
             'chat.read',
             'chat.inspect',
+            'chat.answer',
+            'chat.approve',
             'agents.inspect',
             'chat.send',
             'chat.clear',
             'agent.start'
         ]);
         for (const action of DAEMON_VOICE_ACTIONS) {
-            if (action.name === 'chat.send' || action.name === 'chat.clear' || action.name === 'agent.start') {
+            if (['chat.send', 'chat.clear', 'chat.answer', 'chat.approve', 'agent.start'].includes(action.name)) {
                 continue;
             }
             // A switch moves only the session, which the daemon keeps; it writes nothing a project holds.
@@ -40,8 +42,8 @@ describe('the daemon Voice matrix', () => {
         expect(offered()).toContain('agent.start');
     });
 
-    test('only a deletion asks first, as desktop Voice does by default', () => {
-        expect(DAEMON_VOICE_ACTIONS.filter((action) => action.confirms).map((action) => action.name)).toEqual(['chat.clear']);
+    test('a deletion and an answer to an agent ask first, as desktop Voice does by default', () => {
+        expect(DAEMON_VOICE_ACTIONS.filter((action) => action.confirms).map((action) => action.name)).toEqual(['chat.answer', 'chat.approve', 'chat.clear']);
         expect(offered()).toContain('chat.clear');
     });
 

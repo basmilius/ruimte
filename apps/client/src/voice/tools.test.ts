@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, spyOn, test } from 'bun:test';
+import { afterEach, beforeEach, describe, expect, setSystemTime, spyOn, test } from 'bun:test';
 import { useChats } from '@adecore/agents-react/state';
 import { VOICE_TOOL_ACTIONS, voiceToolDefinitions } from '@ruimte/actions';
 import type { ProjectDocument, ProjectNode } from '@ruimte/contracts';
@@ -56,6 +56,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+    setSystemTime();
     useSettings.setState({ voiceConfirmDestructiveActions: true });
     useDocument.getState().load(null, null);
     useChats.setState({ byKey: {} });
@@ -270,6 +271,26 @@ describe('Voice domain tools', () => {
             ],
             truncated: true
         });
+    });
+
+    test('an allowed approval waits for words spoken after its question, and an early confirm leaves that question open', async () => {
+        const askedAt = 1_800_000_000_000;
+        setSystemTime(askedAt);
+        const chatId = useDocument.getState().addStandaloneView({ kind: 'chat', name: 'Builder', node: {} });
+        const approval = { toolName: 'Bash', subject: 'rm -rf build', description: 'Clean the build', command: 'rm -rf build', canAllowAlways: false };
+        const info = { requests: [{ requestId: 'perm-1', itemId: 'approval', kind: 'approval', createdAt: 1, approval }] } as never;
+        useChats.setState({ byKey: { [endpointKey(currentEndpointId(), chatId)]: { info, items: {}, structure: {}, order: [] } } });
+
+        const asked = await run('run_sessions', { action: 'chat.approve', chatId, requestId: 'perm-1', decision: 'allow' });
+        expect(asked.output).toMatchObject({ ok: false, needs_confirmation: true });
+        const yes = JSON.stringify({ action: 'confirm', confirmation_token: asked.output.confirmation_token });
+        expect((await executeVoiceTool('control_action', yes)).output).toMatchObject({ code: 'not-spoken' });
+        expect((await executeVoiceTool('control_action', yes, askedAt - 5_000)).output).toMatchObject({ code: 'not-spoken' });
+
+        // No machine is connected here, so an answer that gets past the guard fails on the way out.
+        const answered = await executeVoiceTool('control_action', yes, askedAt + 5_000);
+        expect(answered.output.code).not.toBe('not-spoken');
+        expect(answered.output.code).not.toBe('stale-confirmation');
     });
 
     test('only a cancel runs beside the queue, since it is for the run the queue waits on', () => {

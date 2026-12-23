@@ -443,6 +443,7 @@ The key is a 0600 file in `$RUIMTE_HOME/nanogpt`, which no client reads; only th
 
 - `voice.start` answers once the sideband is attached, within 20 seconds. `voice.stop` by `startId` cancels a pending start for good. A reused start id with other fields is `voice-start-conflict`. One session per scene, four per machine.
 - A start with `outlivesLink` keeps the session for 30 minutes after its connection is gone, for a watch whose iPhone links only to start and stop. `voice.keyStatus` says whether the machine takes it.
+- Voice reports chats that wait for a person and answers their questions and approvals when that person says so. An allow is asked back first, with the command.
 - Preferences `{ language, voice, speechEagerness }` live in `voice/preferences.json`, read with `voice.preferences` and set with `voice.setPreferences` by any client but another machine. Default is English with marin and `medium`.
 - Ruimte sets `session.speech_eagerness` when a conversation starts. With `low`, Voice waits longer during a pause. With `high`, it replies sooner. Older clients omit `speechEagerness` when saving preferences, so the daemon keeps the stored value. The `voice.preferences` reply includes `supportsSpeechEagerness` so a phone can offer the setting even before anyone saves a preference.
 - `projectId` in `voice.start` is only where a session starts; `project.switch` moves it within this machine. `voice.status` names the current project.

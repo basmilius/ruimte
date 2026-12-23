@@ -77,6 +77,7 @@ function executor(
         live?: () => boolean;
         sessionId?: string;
         stateOf?: () => Promise<string>;
+        spokenAt?: () => number | null;
     } = {}
 ) {
     const runner = options.runner ?? new FakeRunner();
@@ -89,6 +90,8 @@ function executor(
         tools: options.tools ?? daemonVoiceTools(),
         call: () => ({ actor: { kind: 'voice', id: `voice:${sessionId}` }, context: null }),
         live: options.live ?? (() => true),
+        now: () => 10_000,
+        spokenAt: options.spokenAt ?? (() => null),
         ...(options.stateOf === undefined ? {} : { stateOf: options.stateOf }),
         observer: { started: () => undefined, finished: (callId, _name, ok) => finished.push(`${callId}:${ok}`) }
     });
@@ -235,6 +238,54 @@ describe('VoiceToolExecutor', () => {
         expect(runner.confirmed).toEqual([{ token: 'token-1', approved: true, actor: 'voice:session-1' }]);
     });
 
+    describe('allowing an approval', () => {
+        const approve = JSON.stringify({ action: 'chat.approve', chatId: 'c1', requestId: 'r1', decision: 'allow', message: null });
+        const yes = JSON.stringify({ action: 'confirm', confirmation_token: 'token-1' });
+
+        async function asked(spokenAt: () => number | null) {
+            const { tool, runner } = executor({ spokenAt, stateOf: async () => String(Math.random()) });
+            const asking = tool.execute('run_sessions', approve, 'approve-1');
+            await settle();
+            runner.ran[0]!.resolve({
+                status: 'needs_confirmation',
+                action: 'chat.approve',
+                confirmationToken: 'token-1',
+                confirmation: { title: 'Allow?', consequences: [] }
+            });
+            await asking;
+            return { tool, runner };
+        }
+
+        test('the model alone cannot, nor on words from before the question', async () => {
+            for (const spokenAt of [null, 9_000, 10_500]) {
+                const { tool, runner } = await asked(() => spokenAt);
+                expect(await tool.execute('control_action', yes, 'confirm-1')).toMatchObject({ ok: false, code: 'not-spoken' });
+                expect(runner.confirmed).toEqual([]);
+            }
+        });
+
+        test('a confirm that came too early leaves the question open for the answer that follows', async () => {
+            let spokenAt = 9_000;
+            const { tool, runner } = await asked(() => spokenAt);
+            expect(await tool.execute('control_action', yes, 'confirm-1')).toMatchObject({ ok: false, code: 'not-spoken' });
+            spokenAt = 12_000;
+            expect(await tool.execute('control_action', yes, 'confirm-2')).toMatchObject({ ok: true });
+            expect(runner.confirmed).toEqual([{ token: 'token-1', approved: true, actor: 'voice:session-1' }]);
+        });
+
+        test('it goes on once the person spoke after the question, also when the project was written meanwhile', async () => {
+            const { tool, runner } = await asked(() => 12_000);
+            expect(await tool.execute('control_action', yes, 'confirm-1')).toMatchObject({ ok: true });
+            expect(runner.confirmed).toEqual([{ token: 'token-1', approved: true, actor: 'voice:session-1' }]);
+        });
+
+        test('the button on the phone is the person’s own answer', async () => {
+            const { tool, runner } = await asked(() => null);
+            expect(await tool.confirm('token-1', true)).toMatchObject({ ok: true });
+            expect(runner.confirmed).toMatchObject([{ approved: true }]);
+        });
+    });
+
     test('a confirmation whose project moved on since it was asked is void, and Voice asks anew', async () => {
         let state = 'project-1@4';
         const { tool, runner } = executor({ stateOf: async () => state });
@@ -309,7 +360,9 @@ describe('VoiceToolExecutor', () => {
             policy: voicePolicy(),
             tools: daemonVoiceTools(),
             call: () => voiceActionCall(host, PLACE, CALLER),
-            live: () => true
+            live: () => true,
+            now: () => 0,
+            spokenAt: () => null
         });
         const output = await tool.execute('communicate', read('chat-1'), 'call-1');
         expect(output).toEqual({ ok: false, code: 'tool-error', message: '“chat.read” failed on this machine.' });
@@ -344,6 +397,8 @@ describe('VoiceToolExecutor', () => {
                 tools: daemonVoiceTools(),
                 call: () => voiceActionCall(host, PLACE, CALLER),
                 live: () => true,
+                now: () => 0,
+                spokenAt: () => null,
                 stateOf,
                 observer: {
                     started: (callId) => lines.push(`${callId} started`),

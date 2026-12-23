@@ -44,8 +44,10 @@ export const DAEMON_VOICE_ACTIONS: readonly DaemonVoiceAction[] = [
         name: 'chat.inspect',
         confirms: false,
         description:
-            'Reads what an AI Chat of the current project runs on and what waits in it: CLI, model and options, permission mode, whether a turn runs, queued messages, questions and approvals waiting for the user (an approval by its tool and description only), sub-agents, background tasks by their description, the last finished turn and where a fork came from.'
+            'Reads what an AI Chat of the current project runs on and what waits in it: CLI, model and options, permission mode, whether a turn runs, queued messages, questions and approvals waiting for the user with what each asks, sub-agents, background tasks by their description, the last finished turn and where a fork came from.'
     },
+    { name: 'chat.answer', confirms: true },
+    { name: 'chat.approve', confirms: true },
     { name: 'agents.inspect', confirms: false, description: 'Reads what every AI Chat and terminal agent of the current project does now.' },
     {
         name: 'chat.send',
@@ -72,7 +74,7 @@ const DOMAIN_WORDS: Readonly<Partial<Record<ActionDomain, string>>> = {
     projects: 'List the projects in use on this machine, or move Voice to one of them.',
     workspace: 'Read the current project, its views and the canvas actions land on, or resolve spoken names to the ids every other tool takes.',
     communicate: 'Read the recent messages of an AI Chat of the current project, send it a prompt, or clear it.',
-    sessions: 'Read what an AI Chat of the current project runs on and what waits in it. Approvals are the user’s to answer in the app.',
+    sessions: 'Read what an AI Chat of the current project runs on and what waits in it, and answer its questions and approvals the way the user decides.',
     agents: 'Read what the agents of the current project do, or start a new AI Chat.'
 };
 

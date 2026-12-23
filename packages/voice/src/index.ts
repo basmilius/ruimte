@@ -15,3 +15,4 @@ export * from './tool-arguments.ts';
 export * from './tool-events.ts';
 export * from './tool-loop.ts';
 export * from './tool-output.ts';
+export * from './waits.ts';

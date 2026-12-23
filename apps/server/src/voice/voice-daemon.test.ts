@@ -104,7 +104,8 @@ function voiceSessions(): VoiceSessions {
             thread: (chatId) => {
                 const chat = daemon.chats.get(chatId);
                 return chat === undefined ? null : { items: chat.thread.list(), info: chat.info };
-            }
+            },
+            waiting: () => daemon.chats.list().flatMap(({ chatId, requests }) => (requests === undefined ? [] : [{ chatId, requests }]))
         },
         index: store.index,
         projects: store,

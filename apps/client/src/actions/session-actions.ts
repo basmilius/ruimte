@@ -1,7 +1,16 @@
 import { forkRefusal, lastSettledTurn, summaryRefusal, recentSubagentMessages, stopOf, subagentTitle } from '@adecore/agents-react/chat';
 import { useChats, type ChatState, type ChatThreadInfo, type ChatThreadItem, providersOf } from '@adecore/agents-react/state';
 import { effectiveChecks, findItem } from '@adecore/plan';
-import { ActionRefusal, pendingRequestsOf, type ActionCall, type ActionHandlers, type ActionOutput } from '@ruimte/actions';
+import {
+    ActionRefusal,
+    answerConfirmation,
+    answeredQuestions,
+    approvalConfirmation,
+    waitingRequestsOf,
+    type ActionCall,
+    type ActionHandlers,
+    type ActionOutput
+} from '@ruimte/actions';
 import {
     AgentStatusSchema,
     ChatBackgroundTaskSchema,
@@ -357,7 +366,7 @@ export function sessionActions(document: StoreApi<DocumentState>, overrides: Par
                     working,
                     open,
                     queue: (info.queue ?? []).map((message) => ({ messageId: message.id, text: message.text })),
-                    ...pendingRequestsOf(thread),
+                    ...waitingRequestsOf(info.requests),
                     subagents: thread.flatMap((item) =>
                         item.kind === 'subagent'
                             ? [{ toolUseId: item.toolUseId, title: subagentTitle(item), status: item.status, stoppable: stopOf(item, working) !== null }]
@@ -688,32 +697,9 @@ export function sessionActions(document: StoreApi<DocumentState>, overrides: Par
             const chat = chatNamed(chatId, call);
             const given = new Map(answers.map((entry) => [entry.questionId, entry.answer]));
             if (call.actor.kind !== 'person') {
-                const item = pendingQuestion(openRowOf(chatId, chat), (candidate) => candidate.requestId === requestId);
-                if (item === null) {
-                    throw new ActionRefusal('unknown-question', `No question ${requestId} of “${chat}” waits for an answer.`);
-                }
-                const known = new Set(item.questions.map((question) => question.id));
-                const unknown = [...given.keys()].filter((id) => !known.has(id));
-                if (unknown.length > 0) {
-                    throw new ActionRefusal('unknown-question', `The question has no part ${quotedList(unknown)}. Its parts are ${quotedList([...known])}.`);
-                }
-                const missing = item.questions.filter((question) => !given.has(question.id));
-                if (missing.length > 0) {
-                    throw new ActionRefusal(
-                        'unanswered',
-                        `Every part is answered at once; ask the user about ${quotedList(missing.map((question) => question.question))}.`
-                    );
-                }
+                const questions = answeredQuestions(chat, requestId, rowOf(chatId, chat).info.requests, given);
                 if (asksFirst(call)) {
-                    return {
-                        confirmation: {
-                            title: `Send this answer to “${chat}”?`,
-                            consequences: [
-                                ...item.questions.map((question) => `${question.question} Answer: “${given.get(question.id)}”.`),
-                                'The agent goes on with it; an answer cannot be taken back.'
-                            ]
-                        }
-                    };
+                    return { confirmation: answerConfirmation(chat, questions, given) };
                 }
             }
             await ask('chat.answer', { chatId, requestId, answers: Object.fromEntries(given) });
@@ -746,6 +732,12 @@ export function sessionActions(document: StoreApi<DocumentState>, overrides: Par
         },
         'chat.approve': async ({ chatId, requestId, decision, message }, call) => {
             const chat = chatNamed(chatId, call);
+            if (call.actor.kind !== 'person') {
+                const confirmation = approvalConfirmation(chat, requestId, rowOf(chatId, chat).info.requests, decision);
+                if (confirmation !== null && asksFirst(call)) {
+                    return { confirmation };
+                }
+            }
             await ask('chat.approve', { chatId, requestId, decision, ...(message == null ? {} : { message }) });
             return { output: { chatId, chat, requestId } };
         },

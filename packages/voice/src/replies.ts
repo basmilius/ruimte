@@ -215,6 +215,10 @@ export const REPLIES: Replies = {
         message: `Sent the user's answer to “${output.chat}”.`,
         entry: { kind: 'chat', label: words.activity('answeredQuestion'), detail: output.chat }
     }),
+    'chat.approve': (output, words) => ({
+        message: `Passed the user's decision on to “${output.chat}”.`,
+        entry: { kind: 'chat', label: words.activity('answeredApproval'), detail: output.chat }
+    }),
     'terminal.stop': (output, words) => ({
         message: `Stopped the session of “${output.terminal}”. What ran in it ended unfinished.`,
         entry: { kind: 'terminal', label: words.activity('stoppedTerminal'), detail: output.terminal }

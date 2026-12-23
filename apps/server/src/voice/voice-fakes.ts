@@ -1,4 +1,4 @@
-import type { ChatInfo, ChatItem } from '@ruimte/contracts';
+import type { ChatInfo, ChatItem, ChatRequestSummary } from '@ruimte/contracts';
 import { liveSessionBody, type LiveEvent, type LiveSessionAnswer, type LiveSessionRequest } from '@ruimte/voice';
 import type { VoiceClock } from './clock.ts';
 import { LiveError, type OpenAiLive } from './openai-live.ts';
@@ -205,7 +205,7 @@ export async function settle(): Promise<void> {
 /* The daemon's chats as the follower hears them: a test sets a chat's thread and says that it changed. */
 export class FakeChats implements VoiceFollowChats {
     readonly #sinks = new Set<(event: VoiceChatEvent) => void>();
-    readonly #threads = new Map<string, { items: ChatItem[]; info: Pick<ChatInfo, 'status' | 'activeTurnId'> }>();
+    readonly #threads = new Map<string, { items: ChatItem[]; info: Pick<ChatInfo, 'status' | 'activeTurnId' | 'requests'> }>();
 
     observe(sink: (event: VoiceChatEvent) => void): () => void {
         this.#sinks.add(sink);
@@ -214,8 +214,12 @@ export class FakeChats implements VoiceFollowChats {
         };
     }
 
-    thread(chatId: string): { items: readonly ChatItem[]; info: Pick<ChatInfo, 'status' | 'activeTurnId'> } | null {
+    thread(chatId: string): { items: readonly ChatItem[]; info: Pick<ChatInfo, 'status' | 'activeTurnId' | 'requests'> } | null {
         return this.#threads.get(chatId) ?? null;
+    }
+
+    waiting(): { chatId: string; requests: readonly ChatRequestSummary[] }[] {
+        return [...this.#threads].flatMap(([chatId, { info }]) => (info.requests === undefined ? [] : [{ chatId, requests: info.requests }]));
     }
 
     get listening(): number {
@@ -223,7 +227,7 @@ export class FakeChats implements VoiceFollowChats {
     }
 
     /* Sets where a chat stands and tells every observer, as an item of that chat going out would. */
-    set(chatId: string, items: ChatItem[], info: Pick<ChatInfo, 'status' | 'activeTurnId'>, type: 'item' | 'info' | 'delta' = 'item'): void {
+    set(chatId: string, items: ChatItem[], info: Pick<ChatInfo, 'status' | 'activeTurnId' | 'requests'>, type: 'item' | 'info' | 'delta' = 'item'): void {
         this.#threads.set(chatId, { items, info });
         for (const sink of this.#sinks) {
             sink({ event: 'chat.event', payload: { chatId, event: { type } } });

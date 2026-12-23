@@ -19,6 +19,9 @@ export const VOICE_FIELD_RULES: Readonly<Record<string, FieldRule>> = {
     'target.resolve': { fields: ['target', 'names', 'nodeKind', 'scope'] },
     'chat.read': { fields: ['chatId', 'limit'] },
     'chat.inspect': { fields: null },
+    'chat.answer': { fields: ['chatId', 'requestId', 'answers'] },
+    // The handler refuses `allow-always`: a lasting rule is a person's to set on a screen.
+    'chat.approve': { fields: ['chatId', 'requestId', 'decision', 'message'] },
     'agents.inspect': { fields: null },
     'chat.send': { fields: ['chatId', 'prompt', 'delivery'] },
     // Not `force`: a person's composer asks on a busy chat, and Voice's question already said the turn stops.

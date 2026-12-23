@@ -15,9 +15,9 @@ import type {
     VoiceStartResult,
     VoiceStatusEvent
 } from '@ruimte/contracts';
-import { contextChunks, daemonVoiceTools, timeContext, VoiceCompletionDelivery, VoiceToolLoop, type LiveEvent } from '@ruimte/voice';
+import { contextChunks, daemonVoiceTools, timeContext, VoiceCompletionDelivery, VoiceToolLoop, type LiveEvent, type VoiceChatPlace } from '@ruimte/voice';
 import { voiceActionCall, type ServerActionContext, type VoiceCaller, type VoiceOpenProject } from '../actions/context.ts';
-import { openProjects } from '../actions/voice-project-reading.ts';
+import { openProjects, projectChat } from '../actions/voice-project-reading.ts';
 import { type AgentHost } from '../agent-calls/host.ts';
 import type { IndexedPlace } from '../projects/project-index.ts';
 import { voicePolicy } from './action-policy.ts';
@@ -28,6 +28,7 @@ import { sessionContext } from './session-context.ts';
 import type { LiveSideband } from './sideband.ts';
 import { VoiceToolExecutor, type VoiceActionRunner, type VoiceToolQuestion } from './tool-executor.ts';
 import { VoiceFollower, type VoiceFollowActivity, type VoiceFollowChats } from './voice-follower.ts';
+import { VoiceWaits } from './voice-waits.ts';
 
 /* From the start request to the answer the phone connects with; past it the session runs on the person's audio alone. */
 export const VOICE_START_DEADLINE_MS = 20_000;
@@ -128,6 +129,9 @@ export class VoiceSession {
     #executor: VoiceToolExecutor<ServerActionContext> | null = null;
     #delivery: VoiceCompletionDelivery | null = null;
     #follower: VoiceFollower | null = null;
+    #waits: VoiceWaits | null = null;
+    /* When the person was last heard; the words themselves are not kept. */
+    #spokenAt: number | null = null;
     #cancelDeadline: (() => void) | null = null;
     #cancelClock: (() => void) | null = null;
     #cancelContext: (() => void) | null = null;
@@ -228,6 +232,13 @@ export class VoiceSession {
                 clock,
                 activity: (entry) => this.#followed(entry)
             });
+            const follower = this.#follower;
+            this.#waits = new VoiceWaits({
+                chats: this.#deps.chats,
+                delivery: this.#delivery,
+                follows: (chatId) => follower.follows(chatId),
+                placeOf: (chatId) => this.#chatPlace(chatId)
+            });
             this.#executor = new VoiceToolExecutor({
                 sessionId: this.id,
                 runner: this.#deps.runner,
@@ -235,6 +246,8 @@ export class VoiceSession {
                 tools,
                 call: () => voiceActionCall(this.#deps.host, this.#place, this.#caller()),
                 live: () => this.#phase === 'active',
+                now: () => clock.now(),
+                spokenAt: () => this.#spokenAt,
                 stateOf: async () => {
                     const place = this.#place;
                     return place === null ? 'none' : `${place.projectId}@${await this.#deps.host.projects.revision(place.projectId)}`;
@@ -418,6 +431,9 @@ export class VoiceSession {
             this.#heardStart = true;
             void this.#sendContext();
         }
+        if (event.type === 'session.input_transcript.delta') {
+            this.#spokenAt = this.#deps.clock.now();
+        }
         this.#delivery?.handle(event);
         this.#loop?.handle(event);
     }
@@ -460,7 +476,8 @@ export class VoiceSession {
         const place = this.#place;
         try {
             const open = openProjects(await this.#deps.places.summaries());
-            const context = await sessionContext(this.#deps.host, place, open, this.#deps.clock.now(), this.#start.payload.timeZone);
+            const waiting = (await this.#waits?.lines()) ?? [];
+            const context = await sessionContext(this.#deps.host, place, open, waiting, this.#deps.clock.now(), this.#start.payload.timeZone);
             // A switch while this was read sends the context of the project it moved to itself.
             if (this.#phase === 'active' && this.#place === place) {
                 this.#append(context);
@@ -468,6 +485,18 @@ export class VoiceSession {
         } catch {
             // A project that cannot be read now is read again on its next change; the session goes on without.
         }
+    }
+
+    /* A chat by the names a person reads; null for one of another machine or one no view shows. */
+    async #chatPlace(chatId: string): Promise<VoiceChatPlace | null> {
+        const { projects } = this.#deps.host;
+        const place = projects.machineOfNode(chatId) === null ? projects.locate(chatId) : null;
+        if (place === null) {
+            return null;
+        }
+        const content = await projects.read(place.projectId);
+        const chat = projectChat(content, chatId);
+        return chat === null ? null : { chat: chat.name, project: content.name ?? place.projectId };
     }
 
     #tick(): void {
@@ -530,6 +559,7 @@ export class VoiceSession {
             this.#loop?.reset();
             // What Voice started keeps running; only the telling of it ends with the session.
             this.#follower?.stop();
+            this.#waits?.stop();
             // A token the session was given ends with it, so nobody answers a question Voice asked after it went.
             this.#executor?.forget();
             this.#delivery?.clear();

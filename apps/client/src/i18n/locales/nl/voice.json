@@ -130,6 +130,7 @@
         "stoppedSubagent": "Sub-agent gestopt",
         "stoppedTask": "Achtergrondtaak gestopt",
         "answeredQuestion": "Vraag van agent beantwoord",
+        "answeredApproval": "Toestemming van agent beantwoord",
         "stoppedTerminal": "Terminal gestopt",
         "replacedDrawing": "Tekening vervangen",
         "replacedDiagram": "Diagram vervangen",

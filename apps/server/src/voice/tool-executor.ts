@@ -10,7 +10,9 @@ import {
     toolErrorOutput,
     voiceReplyOf,
     type VoiceReplyWords,
-    type VoiceToolOutput
+    type VoiceToolOutput,
+    NOT_SPOKEN,
+    spokeSince
 } from '@ruimte/voice';
 import { bestEffort } from '../best-effort.ts';
 import type { VoicePolicy } from './action-policy.ts';
@@ -50,6 +52,9 @@ interface VoiceToolExecutorOptions<Context> {
     call(): ActionCall<Context>;
     /* Whether the session still runs; a call that waited past its end does nothing. */
     live(): boolean;
+    now(): number;
+    /* When the person was last heard; null before they said a word. */
+    spokenAt(): number | null;
     /*
      * Where what the actions act on stands, read when an action asks first and again when it is answered:
      * the current project and its revision. A token whose project changed or moved on in between is void,
@@ -64,12 +69,15 @@ interface PendingConfirmation {
     name: ActionName;
     input: Record<string, unknown>;
     state: string | null;
+    askedAt: number;
 }
 
 // Reads may overlap this far; every change runs alone, in the order the calls came.
 const PARALLEL_READS = 4;
 // A session that asks more than this is a loop, not a conversation, and is refused from then on.
 export const MAX_CALLS_PER_SESSION = 500;
+// Bound to a request that is read again on the answer, so a project other agents write meanwhile makes neither stale.
+const REQUEST_ANSWERS: ReadonlySet<ActionName> = new Set(['chat.answer', 'chat.approve']);
 // Calls kept to answer a repeated call id with the same promise.
 const CALL_MEMORY = 256;
 // Confirmations this session handed out and may still be answered.
@@ -155,10 +163,13 @@ export class VoiceToolExecutor<Context> {
     }
 
     /* The person's answer from the phone or the model's through the control tool, which go to the same confirmation. */
-    async confirm(token: string, approved: boolean): Promise<VoiceToolOutput> {
+    async confirm(token: string, approved: boolean, byModel = false): Promise<VoiceToolOutput> {
         const pending = this.#confirmations.get(token);
         if (pending === undefined || !this.#options.live()) {
             return refusedOutput('unknown-confirmation', 'This confirmation is no longer available.');
+        }
+        if (approved && byModel && pending.name === 'chat.approve' && !spokeSince(pending.askedAt, this.#options.spokenAt())) {
+            return refusedOutput('not-spoken', NOT_SPOKEN);
         }
         this.#confirmations.delete(token);
         const output = await this.#answer(token, pending, approved);
@@ -216,7 +227,7 @@ export class VoiceToolExecutor<Context> {
             if (answer === null) {
                 return refusedOutput('invalid-confirmation', 'Choose confirm or cancel and provide the confirmation token.');
             }
-            return this.confirm(answer.token, answer.approved);
+            return this.confirm(answer.token, answer.approved, true);
         }
         const name = typeof args.action === 'string' ? args.action : '';
         if (!this.#offered.get(tool)?.has(name)) {
@@ -241,7 +252,7 @@ export class VoiceToolExecutor<Context> {
             this.#runner(action, async () => {
                 const result = await this.#options.runner.execute(action, input, this.#options.call());
                 if (result.status === 'needs_confirmation') {
-                    this.#remember(result.confirmationToken, callId, action, input, await this.#state());
+                    this.#remember(result.confirmationToken, callId, action, input, REQUEST_ANSWERS.has(action) ? null : await this.#state());
                     question = { token: result.confirmationToken, title: result.confirmation.title, consequences: result.confirmation.consequences };
                 }
                 return result;
@@ -300,6 +311,6 @@ export class VoiceToolExecutor<Context> {
                 this.#options.observer?.finished(forgotten.callId, forgotten.name, false, true);
             }
         }
-        this.#confirmations.set(token, { callId, name, input, state });
+        this.#confirmations.set(token, { callId, name, input, state, askedAt: this.#options.now() });
     }
 }

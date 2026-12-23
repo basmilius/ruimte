@@ -4,7 +4,9 @@ import {
     confirmationOf,
     confirmationRequestOutput,
     failedActionOutput,
+    NOT_SPOKEN,
     objectArguments,
+    spokeSince,
     voiceReplyOf,
     type VoiceChatFollowUp,
     type VoiceReplyWords,
@@ -199,23 +201,38 @@ export function bypassesQueue(tool: string, rawArguments: string): boolean {
     return VOICE_TOOL_ACTIONS.get(tool)?.includes('operation.cancel') === true && objectArguments(rawArguments)?.action === 'operation.cancel';
 }
 
-const confirmationRevisions = new Map<string, number>();
+interface AskedConfirmation {
+    /* Null for an answer to a request of a chat, which is read again on the answer. */
+    revision: number | null;
+    approval: boolean;
+    askedAt: number;
+}
 
-export async function executeVoiceTool(tool: string, rawArguments: string): Promise<VoiceToolExecution> {
+const askedConfirmations = new Map<string, AskedConfirmation>();
+
+/* `spokenAt` is when the person was last heard, which an allowed approval has to follow. */
+export async function executeVoiceTool(tool: string, rawArguments: string, spokenAt: number | null = null): Promise<VoiceToolExecution> {
     const revision = voiceWorkspaceRevision();
     if (tool === VOICE_CONTROL_TOOL) {
-        const token = objectArguments(rawArguments)?.confirmation_token;
-        if (typeof token !== 'string' || confirmationRevisions.get(token) !== revision) {
+        const args = objectArguments(rawArguments);
+        const token = args?.confirmation_token;
+        const asked = typeof token === 'string' ? askedConfirmations.get(token) : undefined;
+        if (typeof token !== 'string' || asked === undefined || (asked.revision ?? revision) !== revision) {
             return failed('This confirmation no longer belongs to the current project. Request the action again.', { code: 'stale-confirmation' });
         }
-        confirmationRevisions.delete(token);
+        if (asked.approval && args !== null && confirmationOf(args)?.approved === true && !spokeSince(asked.askedAt, spokenAt)) {
+            return failed(NOT_SPOKEN, { code: 'not-spoken' });
+        }
+        askedConfirmations.delete(token);
     }
     const result = await runVoiceTool(tool, rawArguments);
     const token = result.output.confirmation_token;
     if (typeof token === 'string') {
-        confirmationRevisions.set(token, revision);
-        if (confirmationRevisions.size > 100) {
-            confirmationRevisions.delete(confirmationRevisions.keys().next().value!);
+        const action = objectArguments(rawArguments)?.action;
+        const approval = action === 'chat.approve';
+        askedConfirmations.set(token, { revision: approval || action === 'chat.answer' ? null : revision, approval, askedAt: Date.now() });
+        if (askedConfirmations.size > 100) {
+            askedConfirmations.delete(askedConfirmations.keys().next().value!);
         }
     }
     const action = result.action;

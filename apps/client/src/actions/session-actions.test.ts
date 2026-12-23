@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import type { ChatState } from '@adecore/agents-react/state';
 import { applyPlanOps } from '@adecore/plan';
 import { ActionRegistry } from '@ruimte/actions';
-import type { ChatForkResult, ChatInfo, ChatItem, Plan, PlanPersonOp, ProviderInfo, RequestMap, RequestType } from '@ruimte/contracts';
+import type { ChatForkResult, ChatInfo, ChatItem, ChatRequestSummary, Plan, PlanPersonOp, ProviderInfo, RequestMap, RequestType } from '@ruimte/contracts';
 import { PERSON_ACTION_CALL, VOICE_ACTION_CALL } from '@/action-port/perform';
 import { useDocument } from '@/state/document';
 import type { SessionState } from '@/state/sessions';
@@ -29,6 +29,7 @@ function info(patch: Partial<ChatInfo> = {}): ChatInfo {
         slashCommands: [],
         usage: { contextTokens: 0, contextWindow: null, costUsd: 0, turns: 2 },
         createdAt: 0,
+        requests: REQUESTS,
         ...patch
     };
 }
@@ -46,6 +47,19 @@ const question: ChatItem = {
     answers: null,
     state: 'pending'
 };
+
+/* What the machine says the chat waits on, as every client holds it. */
+const REQUESTS: ChatRequestSummary[] = [
+    { requestId: 'ask-1', itemId: 'q-item', kind: 'question', createdAt: 5, question: { questions: question.questions } },
+    { requestId: 'ask-2', itemId: 'optional', kind: 'question', createdAt: 6, question: { questions: [question.questions[0]!], async: true } },
+    {
+        requestId: 'perm-1',
+        itemId: 'approval',
+        kind: 'approval',
+        createdAt: 7,
+        approval: { toolName: 'Bash', subject: 'rm -rf build', description: 'Clean the build', command: 'rm -rf build', canAllowAlways: false }
+    }
+];
 
 const POSTGRES = { questionId: 'db', answer: 'Postgres' };
 
@@ -451,7 +465,7 @@ describe('answering', () => {
         expect(of('chat.answer')).toEqual([{ chatId: 'chat', requestId: 'ask-1', answers: { db: 'Postgres', name: 'orders' } }]);
     });
 
-    test('Voice cannot leave a part unanswered, answer a part that does not exist or answer a chat nobody has open', async () => {
+    test('Voice cannot leave a part unanswered or answer a part that does not exist, and answers a chat nobody has open', async () => {
         const { registry } = fake();
         expect(await registry.execute('chat.answer', { chatId: 'chat', requestId: 'ask-1', answers: [POSTGRES] }, VOICE_ACTION_CALL)).toMatchObject({
             error: { code: 'unanswered' }
@@ -461,7 +475,7 @@ describe('answering', () => {
         ).toMatchObject({ error: { code: 'unknown-question' } });
         const closed = fake({}, { isOpen: () => false });
         expect(await closed.registry.execute('chat.answer', { chatId: 'chat', requestId: 'ask-1', answers: [POSTGRES] }, VOICE_ACTION_CALL)).toMatchObject({
-            error: { code: 'chat-not-open' }
+            error: { code: 'unanswered' }
         });
     });
 
@@ -485,12 +499,22 @@ describe('answering', () => {
         expect(of('chat.dismiss')).toEqual([{ chatId: 'chat', itemId: 'optional' }]);
     });
 
-    test('an approval is the person’s alone', async () => {
+    test('Voice allows a call only after a question that repeats the command, and denies at once', async () => {
         const { registry, of } = fake();
-        expect(
-            await registry.execute('chat.approve', { chatId: 'chat', requestId: 'perm-1', decision: 'allow', message: null }, VOICE_ACTION_CALL)
-        ).toMatchObject({ error: { code: 'forbidden-action' } });
+        const approve = (decision: string) =>
+            registry.execute('chat.approve', { chatId: 'chat', requestId: 'perm-1', decision, message: null }, VOICE_ACTION_CALL);
+        const asked = await approve('allow');
+        expect(questionOf(asked)).toContain('Runs: rm -rf build');
+        expect(await approve('allow-always')).toMatchObject({ error: { code: 'allow-once-only' } });
         expect(of('chat.approve')).toEqual([]);
+        await confirmed(registry, asked);
+        expect(of('chat.approve')).toEqual([{ chatId: 'chat', requestId: 'perm-1', decision: 'allow' }]);
+        expect(await approve('deny')).toMatchObject({ status: 'completed' });
+        expect(of('chat.approve')).toHaveLength(2);
+    });
+
+    test('a person’s card answers an approval at once', async () => {
+        const { registry, of } = fake();
         await registry.execute('chat.approve', { chatId: 'chat', requestId: 'perm-1', decision: 'deny', message: 'too broad' }, PERSON_ACTION_CALL);
         expect(of('chat.approve')).toEqual([{ chatId: 'chat', requestId: 'perm-1', decision: 'deny', message: 'too broad' }]);
     });
@@ -512,7 +536,7 @@ describe('reading', () => {
                     { requestId: 'ask-1', itemId: 'q-item', optional: false },
                     { requestId: 'ask-2', itemId: 'optional', optional: true }
                 ],
-                approvals: [{ requestId: 'perm-1', tool: 'Bash', description: 'rm -rf build' }],
+                approvals: [{ requestId: 'perm-1', tool: 'Bash', description: 'Clean the build', asks: 'Runs: rm -rf build', allowable: true }],
                 subagents: [
                     { toolUseId: 'use-task', stoppable: true },
                     { toolUseId: 'use-own', stoppable: false }
@@ -522,7 +546,7 @@ describe('reading', () => {
         });
         const closed = fake({}, { isOpen: () => false });
         expect(await closed.registry.execute('chat.inspect', { chatId: 'chat' }, VOICE_ACTION_CALL)).toMatchObject({
-            output: { open: false, questions: [], approvals: [], lastTurnId: null }
+            output: { open: false, questions: [{ requestId: 'ask-1' }, { requestId: 'ask-2' }], approvals: [{ requestId: 'perm-1' }], lastTurnId: null }
         });
     });
 

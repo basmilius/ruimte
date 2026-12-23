@@ -76,10 +76,10 @@ describe('Voice tools', () => {
         expect(git.parameters.properties.strategy?.enum).toEqual(['merge', 'squash', null]);
     });
 
-    test('chats, terminals and plans leave out what only a person decides: approvals, the permission mode, unlocking and what the composer attaches', () => {
+    test('chats, terminals and plans leave out what only a person decides: the permission mode, unlocking and what the composer attaches', () => {
         const tool = (name: string) => voiceToolDefinitions().find((definition) => definition.name === name)!;
         const reachable = voiceToolDefinitions().flatMap((definition) => (definition.parameters.properties.action?.enum as string[] | undefined) ?? []);
-        for (const action of ['chat.approve', 'plan.unlock', 'plan.setStatus']) {
+        for (const action of ['plan.unlock', 'plan.setStatus']) {
             expect(reachable).not.toContain(action);
         }
         for (const field of ['runtimeMode', 'selection', 'asView', 'filesAfterTurn']) {

@@ -1,4 +1,4 @@
-import type { ChatInfo, ChatItem } from '@ruimte/contracts';
+import type { ChatInfo, ChatItem, ChatRequestSummary } from '@ruimte/contracts';
 import { FollowedTurn, waitingPrompt, WAITING_COMMENTARY, type VoiceChatCompletion, type VoiceChatFollowUp, type VoiceCompletionDelivery } from '@ruimte/voice';
 import type { VoiceFollowedChat, VoiceFollowHost, VoicePromptTicket, VoiceStartTicket } from '../actions/context.ts';
 import type { VoiceClock } from './clock.ts';
@@ -18,7 +18,9 @@ export interface VoiceChatEvent {
 export interface VoiceFollowChats {
     observe(sink: (event: VoiceChatEvent) => void): () => void;
     /* Null while the machine holds no running chat of that id, as before an agent's chat is made. */
-    thread(chatId: string): { items: readonly ChatItem[]; info: Pick<ChatInfo, 'status' | 'activeTurnId'> } | null;
+    thread(chatId: string): { items: readonly ChatItem[]; info: Pick<ChatInfo, 'status' | 'activeTurnId' | 'requests'> } | null;
+    /* The chats that wait on a person now, with what each waits on. */
+    waiting(): { chatId: string; requests: readonly ChatRequestSummary[] }[];
 }
 
 /* A line of the phone's timeline; never what a chat said. */
@@ -111,6 +113,10 @@ export class VoiceFollower implements VoiceFollowHost {
             this.#forget(chatId, entry);
         }
         this.#deps.delivery.cancelChat(chatId);
+    }
+
+    follows(chatId: string): boolean {
+        return this.#followed.has(chatId);
     }
 
     get size(): number {

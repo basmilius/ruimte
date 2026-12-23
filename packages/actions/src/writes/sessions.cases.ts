@@ -133,7 +133,7 @@ export const cases: WriteCases = {
         confirms: true
     },
     'chat.approve': {
-        actors: ['person'],
+        actors: ['person', 'voice'],
         input: { chatId: 'chat-1', requestId: 'request-1', decision: 'deny', message: 'Not on main' },
         refused: {
             'a decision it has not': { chatId: 'chat-1', requestId: 'request-1', decision: 'maybe', message: null },

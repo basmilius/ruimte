@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, test } from 'bun:test';
 import type { ActionOutput } from '@ruimte/actions';
-import type { AgentInfo, ChatInfo, ChatItem, ProjectContent } from '@ruimte/contracts';
+import type { AgentInfo, ChatInfo, ChatItem, ChatRequestSummary, ProjectContent } from '@ruimte/contracts';
 import type { AgentHost } from '../agent-calls/host.ts';
 import type { IndexedPlace } from '../projects/project-index.ts';
 import { serverActionCall, voiceActionCall, type VoiceCaller, type VoiceFollowHost } from './context.ts';
@@ -53,6 +53,7 @@ let running: Set<string>;
 let sent: { chatId: string; text: string; delivery: string | undefined }[];
 let sendFails: boolean;
 let cleared: string[];
+let answered: unknown[];
 let followed: string[];
 
 function item(id: string, kind: 'user' | 'assistant', text: string, extra: Record<string, unknown> = {}): ChatItem {
@@ -91,7 +92,9 @@ function host(): AgentHost {
             },
             clear: async (chatId) => {
                 cleared.push(chatId);
-            }
+            },
+            answer: (chatId, requestId, answers) => answered.push({ chatId, requestId, answers }),
+            approve: (chatId, requestId, decision, message) => answered.push({ chatId, requestId, decision, message })
         }
     } as Partial<AgentHost> as AgentHost;
 }
@@ -113,6 +116,7 @@ beforeEach(() => {
     sent = [];
     sendFails = false;
     cleared = [];
+    answered = [];
     followed = [];
 });
 
@@ -324,13 +328,76 @@ describe('target.resolve for Voice', () => {
     });
 });
 
+const APPROVAL: ChatRequestSummary = {
+    requestId: 'r1',
+    itemId: 'approval-r1',
+    kind: 'approval',
+    createdAt: 3,
+    approval: { toolName: 'Bash', subject: 'bun run deploy', description: 'Deploy the shop', command: 'bun run deploy', canAllowAlways: true }
+};
+
+const QUESTION: ChatRequestSummary = {
+    requestId: 'q1',
+    itemId: 'question-q1',
+    kind: 'question',
+    createdAt: 4,
+    question: { questions: [{ id: 'db', header: 'Database', question: 'Which database?', choices: [], multiSelect: false }] }
+};
+
+describe('answering a chat by Voice', () => {
+    const approve = (decision: string, chatId = 'chat-node') => asVoice('chat.approve', { chatId, requestId: 'r1', decision, message: null });
+
+    beforeEach(() => {
+        running.add('chat-node');
+        infos.set('chat-node', info('chat-node', { status: 'needs-you', activeTurnId: 't1', requests: [APPROVAL, QUESTION] }));
+    });
+
+    test('allows once, after a question with the command, and denies at once', async () => {
+        const asked = await approve('allow');
+        expect(asked).toMatchObject({ confirmation: { consequences: ['Runs: bun run deploy', expect.any(String), expect.any(String)] } });
+        expect(answered).toEqual([]);
+        await serverActions.confirm(tokenOf(asked), true, voiceActionCall(host(), PLACE, VOICE));
+        await approve('deny');
+        expect(answered).toMatchObject([{ decision: 'allow' }, { decision: 'deny' }]);
+        expect(await approve('allow-always')).toMatchObject({ status: 'failed', error: { code: 'allow-once-only' } });
+    });
+
+    test('a request answered on a screen before the person said yes is gone', async () => {
+        const asked = await approve('allow');
+        infos.set('chat-node', info('chat-node'));
+        expect(await serverActions.confirm(tokenOf(asked), true, voiceActionCall(host(), PLACE, VOICE))).toMatchObject({
+            status: 'failed',
+            error: { code: 'unknown-approval' }
+        });
+        expect(answered).toEqual([]);
+    });
+
+    test('repeats an answer to a question before it goes', async () => {
+        const asked = await asVoice('chat.answer', { chatId: 'chat-node', requestId: 'q1', answers: [{ questionId: 'db', answer: 'Postgres' }] });
+        expect(asked).toMatchObject({ confirmation: { consequences: ['Which database? Answer: “Postgres”.', expect.any(String)] } });
+        await serverActions.confirm(tokenOf(asked), true, voiceActionCall(host(), PLACE, VOICE));
+        expect(answered).toEqual([{ chatId: 'chat-node', requestId: 'q1', answers: { db: 'Postgres' } }]);
+    });
+
+    test('reaches no chat of another project, and no agent reaches it', async () => {
+        expect(await approve('deny', 'elsewhere')).toMatchObject({ status: 'failed', error: { code: 'not-in-project' } });
+        const asAgent = serverActionCall(host(), PLACE, 'chat-node');
+        expect(await serverActions.execute('chat.approve', { chatId: 'chat-node', requestId: 'r1', decision: 'allow', message: null }, asAgent)).toMatchObject({
+            status: 'failed',
+            error: { code: 'forbidden-action' }
+        });
+        expect(answered).toEqual([]);
+    });
+});
+
 describe('chat.inspect for Voice', () => {
-    test('reads what a chat runs on and waits on, an approval and a background task by description only', async () => {
+    test('reads what a chat runs on and waits on, an approval with its command and a background task by description only', async () => {
         infos.set(
             'chat-node',
             info('chat-node', {
                 status: 'needs-you',
                 activeTurnId: 'turn-2',
+                requests: [APPROVAL],
                 queue: [{ id: 'q1', turnId: 'turn-3', text: 'Then deploy', createdAt: 1 }],
                 background: [{ id: 'bg-1', kind: 'shell', description: 'Dev server', command: 'API_TOKEN=sk-background-secret bun dev', startedAt: 1 }]
             })
@@ -361,12 +428,11 @@ describe('chat.inspect for Voice', () => {
                 working: true,
                 open: true,
                 queue: [{ messageId: 'q1', text: 'Then deploy' }],
-                approvals: [{ requestId: 'r1', tool: 'Bash', description: 'Deploy the shop' }],
+                approvals: [{ requestId: 'r1', tool: 'Bash', description: 'Deploy the shop', asks: 'Runs: bun run deploy', allowable: true }],
                 tasks: [{ taskId: 'bg-1', kind: 'shell', description: 'Dev server', command: null }],
                 lastTurnId: 'turn-1'
             }
         });
-        expect(JSON.stringify(result)).not.toContain('sk-secret-value');
         expect(JSON.stringify(result)).not.toContain('sk-background-secret');
     });
 

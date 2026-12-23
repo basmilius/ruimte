@@ -105,7 +105,7 @@ describe('the voice requests', () => {
             machine: { id: 'machine-1', label: 'Studio' },
             agentHost: {} as AgentHost,
             actions: serverActions,
-            chats: { observe: () => () => undefined, get: () => undefined },
+            chats: { observe: () => () => undefined, get: () => undefined, list: () => [] },
             live: openAiLive()
         });
         const dispatcher = new Dispatcher();
@@ -160,7 +160,7 @@ describe('the voice requests', () => {
                 machine: { id: 'machine-1', label: 'Studio' },
                 agentHost: {} as AgentHost,
                 actions: serverActions,
-                chats: { observe: () => () => undefined, get: () => undefined },
+                chats: { observe: () => () => undefined, get: () => undefined, list: () => [] },
                 live: openAiLive()
             });
             expect(log).not.toHaveBeenCalled();

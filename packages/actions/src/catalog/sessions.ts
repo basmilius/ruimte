@@ -102,7 +102,16 @@ export const SESSIONS_ACTIONS = {
                     )
                 })
             ),
-            approvals: z.array(z.object({ requestId: z.string(), tool: z.string(), description: z.string().nullable() })),
+            approvals: z.array(
+                z.object({
+                    requestId: z.string(),
+                    tool: z.string(),
+                    description: z.string().nullable(),
+                    // What the call does; `allowable` is false where that is not all of it, so Voice may only deny it.
+                    asks: z.string(),
+                    allowable: z.boolean()
+                })
+            ),
             subagents: z.array(z.object({ toolUseId: z.string(), title: z.string(), status: ChatSubagentStatusSchema, stoppable: z.boolean() })),
             tasks: z.array(
                 z.object({ taskId: z.string(), kind: ChatBackgroundTaskSchema.shape.kind, description: z.string(), command: z.string().nullable() })
@@ -347,14 +356,14 @@ export const SESSIONS_ACTIONS = {
     },
     'chat.approve': {
         title: 'Answer a tool approval',
-        description: 'Allows or denies a tool call an AI Chat waits on.',
+        description:
+            'Allows or denies a tool call an AI Chat waits on, only when the user decided so. Allowing asks first and repeats what the call runs; denying happens at once. Only allow and deny; a lasting rule is set in the app.',
         effect: 'external',
         domain: 'sessions',
-        // Letting a tool run is the person's own call; Voice only says that one waits.
-        actors: PERSON,
+        actors: PERSON_AND_VOICE,
         input: z.object({
             chatId: chatTarget,
-            requestId: z.string().min(1),
+            requestId: z.string().min(1).describe('The approval, by the id chat.inspect gives it'),
             decision: z.enum(['allow', 'allow-always', 'deny']),
             message: z.string().nullable().describe('Why it was denied, for the agent')
         }),

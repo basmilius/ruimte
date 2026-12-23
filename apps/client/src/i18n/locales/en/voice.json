@@ -130,6 +130,7 @@
         "stoppedSubagent": "Stopped sub-agent",
         "stoppedTask": "Stopped background task",
         "answeredQuestion": "Answered agent question",
+        "answeredApproval": "Answered agent approval",
         "stoppedTerminal": "Stopped terminal",
         "replacedDrawing": "Replaced drawing",
         "replacedDiagram": "Replaced diagram",
