@@ -5,11 +5,11 @@ import { createElement, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { settingKey, useExtensionStorage, writeExtensionStorage } from '@/extensions/host/extension-storage';
 import { useMachineStorage } from '@/extensions/host/machine-storage';
+import { useServerMachine } from '@/extensions/host/server-link';
 import { useInstalledExtensions } from '@/extensions/loader';
 import { SettingsSection } from '@/machines/SettingsSection';
 import { useContributions, type ExtensionSettingsTab, type SettingField, type SettingGroup, type SettingValue } from '@/state/extension-registry';
 import { useToasts } from '@/state/toasts';
-import { useFocusedMachine } from '@/workspace/connections';
 
 /* The row reads back what is kept, so a refused write leaves the old value in view; this says why. */
 function useKeepFailed(id: string): (text: string) => void {
@@ -42,10 +42,10 @@ function ComputerField({ id, field }: FieldProps) {
     );
 }
 
-/* Kept on the machine in front, where `settings` of `server/` reads it. */
+/* Kept on the machine that runs `server/`, whose `settings` reads it. */
 function MachineField({ id, field }: FieldProps) {
     const failed = useKeepFailed(id);
-    const { transport, endpointId } = useFocusedMachine();
+    const { transport, endpointId } = useServerMachine(id);
     const [value, write] = useMachineStorage<SettingValue>(transport, endpointId, id, machineSettingKey(field.key), field.default, failed);
 
     return <SettingFieldRow field={field} value={value} onChange={write} />;

@@ -71,6 +71,7 @@ This is the shape API 1 is meant to keep. An extension from an earlier preview h
 
 - `storage` names where a value lives: `storage.computer`, `storage.machine` and `storage.project` in `client/`, and `storage.machine` in `server/`. Every call answers a promise of a `Result`. `useStorage` takes its scope every time, as in `useStorage('count', 0, 'computer')`.
 - Every store has `keys()`, and `storage.machine` in `server/` has `watch`. The setter of `useStorage` also takes a function that makes the next value from the last one, and a write lands in the project the component was drawn for. See [Storage](/docs/extensions/settings#storage).
+- In an app without a machine of its own, `storage.machine` and a setting with `scope: 'machine'` reach the small machine that runs your server part. The client wrote them on the machine in front, where the server part never read them.
 - One value on a machine is at most 4 MB, and everything an extension keeps there 32 MB.
 - `storage` still answers in `onDispose` of the server part.
 - A field of `defineExtensionSettings` takes `scope: 'machine'`, and `settings` in `server/` reads and follows it. `number` and `time` are new types of field. See [A setting the server part reads](/docs/extensions/settings#a-setting-the-server-part-reads).

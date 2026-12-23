@@ -100,7 +100,7 @@ export default function Summary() {
 
 ### A setting the server part reads
 
-A setting lives on the computer the person changed it on. Give a field `scope: 'machine'` when your server part needs it, and the machine in front keeps it instead:
+A setting lives on the computer the person changed it on. Give a field `scope: 'machine'` when your server part needs it, and the machine that runs your server part keeps it instead:
 
 ```ts
 defineExtensionSettings({
@@ -291,7 +291,9 @@ The third argument says where the value lives, and every call names it:
 | --- | --- | --- |
 | `computer` | This computer only | View preferences, what was last open |
 | `project` | The machine, per project | Data that belongs to a project, on every computer that opens it |
-| `machine` | The machine, for all projects | Data the server part also reads |
+| `machine` | The machine that runs your server part, for all projects | Data the server part also reads |
+
+Your server part runs on the machine in front. An app without a machine of its own runs it on a small machine Ruimte starts on that computer, and the `machine` values live there with it. The `project` values stay on the machine that has the project.
 
 Outside a component, `storage` names the scope the same way. In `client/index.ts` or a store of your own, `storage.computer`, `storage.machine` and `storage.project` from `@ruimte/extension/client` read and write the values of each scope, and the server part reads and writes the `machine` values with `storage.machine`:
 

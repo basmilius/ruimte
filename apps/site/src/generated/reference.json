@@ -1048,7 +1048,7 @@
             {
                 "name": "ExtensionSettingField",
                 "kind": "type",
-                "doc": "A field of the extension's own settings, with where its value is kept: on this computer, by default, or with `machine` on the machine in front, where `settings` of `server/` reads and follows it. Each machine then has its own.",
+                "doc": "A field of the extension's own settings, with where its value is kept: on this computer, by default, or with `machine` on the machine that runs `server/`, whose `settings` reads and follows it. Each machine then has its own.",
                 "code": "export type ExtensionSettingField = SettingField & { scope?: 'computer' | 'machine' };"
             },
             {
@@ -1276,7 +1276,7 @@
             {
                 "name": "StorageScope",
                 "kind": "type",
-                "doc": "Where a key lives: `computer` on this computer, shared by its windows; `machine` on the machine in front, where `storage.machine` of `server/` reads the same key; `project` on that machine too, for the project in front alone. Outside a component, `storage` reads and writes each scope by the same name.",
+                "doc": "Where a key lives: `computer` on this computer, shared by its windows; `machine` on the machine that runs `server/`, whose `storage.machine` reads the same key; `project` on the machine in front, for the project in front alone. `server/` runs on the machine in front, except in an app without a machine of its own, which runs it on a small machine beside itself. Outside a component, `storage` reads and writes each scope by the same name.",
                 "code": "export type StorageScope = 'computer' | 'project' | 'machine';"
             },
             {
@@ -1289,7 +1289,7 @@
                 "name": "storage",
                 "kind": "const",
                 "doc": "What an extension keeps outside a component, by the scopes of `useStorage`, which reads and writes the same keys. No key or password: those go to `secrets` of `server/`, since every page that loads the extension reads its storage.",
-                "code": "export const storage: {\n    /** Every window of this computer shares it. `set` also answers `limit` when the computer has no room left for it. */\n    computer: KeyStore;\n    /** The machine in front, where `storage.machine` of `server/` reads the same keys. `watch` follows the machine in front. */\n    machine: KeyStore;\n    /**\n     * The machine in front, for the project in front when it is called; with none, a call answers `no-project`. `watch`\n     * follows the machine and the project in front.\n     */\n    project: KeyStore;\n};"
+                "code": "export const storage: {\n    /** Every window of this computer shares it. `set` also answers `limit` when the computer has no room left for it. */\n    computer: KeyStore;\n    /**\n     * The machine that runs `server/`, whose `storage.machine` reads the same keys: the machine in front, or the small one of an\n     * app without a machine of its own. `watch` follows it as the window goes to another machine.\n     */\n    machine: KeyStore;\n    /**\n     * The machine in front, for the project in front when it is called; with none, a call answers `no-project`. `watch`\n     * follows the machine and the project in front.\n     */\n    project: KeyStore;\n};"
             },
             {
                 "name": "useProject",

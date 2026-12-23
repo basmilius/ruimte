@@ -111,6 +111,7 @@ import { projectAreas, projectAreasOf } from '@/extensions/host/project/areas';
 import type { ProjectCallHost, Settle } from '@/extensions/host/project/calls';
 import { assertScope, callScope, currentProjectId, pathInProject, projectFolder, RUN_STOPPED, untilAborted } from '@/extensions/host/project/scope';
 import { Refused } from '@/extensions/host/refused';
+import { followServerLink, runsOnHost, serverLinkOf, useServerMachine } from '@/extensions/host/server-link';
 import { said, saidDescription, speak, wordsOf } from '@/extensions/host/words';
 import { useInstalledExtensions } from '@/extensions/installed';
 import { fetchGrammar } from '@/extensions/languages';
@@ -156,7 +157,6 @@ import { canvasMembers } from '@/surface/canvas-members';
 import { machineTransport, TransportError, type Transport } from '@/transport';
 import { readFileWithin } from '@/transport-api/file-bytes';
 import { fireAndForget, orNull } from '@/transport-api/transport';
-import { hostLink } from '@/transport/host-transport';
 import { useFocusedMachine } from '@/workspace/connections';
 import { useWindow } from '@/workspace/window';
 import type * as PublicClient from '../../../../../packages/extension/client';
@@ -894,41 +894,15 @@ function serverCallOf(id: string, method: string, args: unknown[]): RequestMap['
     return { id, method, args, language: i18next.language, ...(projectId === undefined ? {} : { projectId }) };
 }
 
-/* Without a machine of its own, the app runs the `server/` of what its quiet machine holds there, and the rest on the machine in front. */
-async function serverLinkOf<Link extends Pick<Transport, 'request' | 'connection'>>(id: string, transport: Link): Promise<Link | Transport> {
-    return (useInstalledExtensions.getState().onHost?.includes(id) === true ? await hostLink() : null) ?? transport;
-}
-
-/*
- * What `emit` of `server/` says, heard on the machine its calls go to, so an event comes from the `server/` a call just
- * changed. A link to the quiet machine that does not open is logged, and nothing is heard until the next follow.
- */
+/* What `emit` of `server/` says, heard on the machine its calls go to, so an event comes from the `server/` a call just changed. */
 function onServerMessages(id: string, transport: Transport, listener: (name: string, payload: unknown) => void): () => void {
-    const follow = (link: Transport): (() => void) =>
+    return followServerLink(id, transport, (link) =>
         link.on('extension.message', (message) => {
             if (message.id === id) {
                 listener(message.name, message.payload);
             }
-        });
-
-    // At once where no quiet machine holds it, so nothing said right after the call is missed.
-    if (useInstalledExtensions.getState().onHost?.includes(id) !== true) {
-        return follow(transport);
-    }
-
-    let stopped = false;
-    let stopListening = (): void => undefined;
-
-    void orNull('extension server events', serverLinkOf(id, transport)).then((link) => {
-        if (!stopped && link !== null) {
-            stopListening = follow(link);
-        }
-    });
-
-    return () => {
-        stopped = true;
-        stopListening();
-    };
+        })
+    );
 }
 
 /*
@@ -1335,7 +1309,7 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
         });
     const useServerEvent = <Payload,>(name: string, listener: (payload: Payload) => void): void => {
         const extensionNow = useExtension();
-        const { transport } = useFocusedMachine();
+        const { transport } = useServerMachine(extensionNow.manifest.id);
         // A listener written inline is another one each draw, so it is read when the event comes rather than followed anew.
         const heard = useEffectEvent((payload: unknown): void => {
             // What `emit` was given in `server/`, which only the extension knows the shape of.
@@ -1359,19 +1333,24 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
             dispose();
         }
     };
-    /* Follows the machine in front with `on`, which answers how to stop, until the answer is called or the extension goes. */
+    /*
+     * Follows the machine in front with `on`, which answers how to stop, until the answer is called or the extension goes. Anew
+     * once the quiet machine says it holds the extension too, which it may do only after the extension loaded.
+     */
     const followMachineInFront = (on: (link: Transport) => () => void): (() => void) => {
         let link: Transport | null = null;
+        let onHost = runsOnHost(id);
         let stopListening = (): void => undefined;
         const follow = (): void => {
             const next = machineTransport(currentEndpointId());
 
-            if (next === link) {
+            if (next === link && runsOnHost(id) === onHost) {
                 return;
             }
 
             stopListening();
             link = next;
+            onHost = runsOnHost(id);
             stopListening = on(next);
         };
 
@@ -1380,9 +1359,11 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
         // `useWindow` names the machine of the workspace on screen, and `useEndpoints` the one of the start screen.
         const stopWindow = useWindow.subscribe(follow);
         const stopEndpoints = useEndpoints.subscribe(follow);
+        const stopInstalled = useInstalledExtensions.subscribe(follow);
         const stop = (): void => {
             stopWindow();
             stopEndpoints();
+            stopInstalled();
             stopListening();
         };
 
@@ -1400,12 +1381,17 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
             })
         );
     /*
-     * A key the machine in front keeps: `machine` as `server/` reads it with `storage.machine`, `project` under the
-     * project in front when it is called, each as `useStorage` keeps it in that scope. `watch` follows the machine and the
-     * project in front.
+     * A key a machine keeps: `machine` on the one that runs `server/`, which reads it with `storage.machine`, `project` on the
+     * machine in front, under the project in front when it is called, each as `useStorage` keeps it in that scope. `watch`
+     * follows both.
      */
     const machineStore = (scope: 'machine' | 'project'): PublicClient.KeyStore => {
         const prefix = (): string => (scope === 'project' ? projectKeyPrefix(currentProjectId()) : '');
+        const linkNow = async (): Promise<Transport> => {
+            const { link } = callScope();
+
+            return scope === 'project' ? link : serverLinkOf(id, link);
+        };
         // Held to what an extension may name before anything is asked of the machine.
         const keptAs = (call: string, key: string): string => {
             assertStorageKey(`storage.${scope}.${call}`, key);
@@ -1416,30 +1402,35 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
         return {
             get: <Value,>(key: string) =>
                 settle(`storage.${scope}.get`, async () => {
-                    const { value } = await extensionRequest(callScope().link, 'extension.storageGet', { id, key: keptAs('get', key) });
+                    const kept = keptAs('get', key);
+                    const { value } = await extensionRequest(await linkNow(), 'extension.storageGet', { id, key: kept });
 
                     return value as Value | undefined;
                 }),
             set: <Value,>(key: string, value: Value) =>
                 settle(`storage.${scope}.set`, async () => {
-                    await extensionRequest(callScope().link, 'extension.storageSet', { id, key: keptAs('set', key), value: value as PublicClient.Json });
+                    const kept = keptAs('set', key);
+
+                    await extensionRequest(await linkNow(), 'extension.storageSet', { id, key: kept, value: value as PublicClient.Json });
                 }),
             // A key set to nothing is gone, as `useStorage` drops one set to undefined.
             delete: (key: string) =>
                 settle(`storage.${scope}.delete`, async () => {
-                    await extensionRequest(callScope().link, 'extension.storageSet', { id, key: keptAs('delete', key) });
+                    const kept = keptAs('delete', key);
+
+                    await extensionRequest(await linkNow(), 'extension.storageSet', { id, key: kept });
                 }),
             keys: () =>
                 settle(`storage.${scope}.keys`, async () => {
                     const projectId = scope === 'project' ? currentProjectId() : null;
-                    const { keys } = await extensionRequest(callScope().link, 'extension.storageKeys', { id });
+                    const { keys } = await extensionRequest(await linkNow(), 'extension.storageKeys', { id });
 
                     return extensionKeysIn(keys, projectId);
                 }),
             watch(key: string, listener: () => void): () => void {
                 assertStorageKey(`storage.${scope}.watch`, key);
 
-                return followMachineInFront((link) =>
+                const onLink = (link: Transport): (() => void) =>
                     link.on('extension.storageChanged', (change) => {
                         const projectId = useProject.getState().current?.projectId;
                         const kept = scope === 'machine' ? key : projectId === undefined ? null : `${projectKeyPrefix(projectId)}${key}`;
@@ -1447,8 +1438,9 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
                         if (change.id === id && change.key === kept) {
                             tell(`storage.${scope}.watch`, listener);
                         }
-                    })
-                );
+                    });
+
+                return followMachineInFront((link) => (scope === 'project' ? onLink(link) : followServerLink(id, link, onLink)));
             }
         };
     };
@@ -2086,7 +2078,7 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
         },
         useServer<Server>(options: { reloadOn?: readonly string[] } = {}): ServerClient<Server> {
             const extensionNow = useExtension();
-            const { transport } = useFocusedMachine();
+            const { transport } = useServerMachine(extensionNow.manifest.id);
             const reloadOn = (options.reloadOn ?? []).join('\n');
             // Kept per machine, or `.use()` would ask again on every render and never settle.
             let server = servers.get(transport);
@@ -2209,7 +2201,9 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
             const extensionNow = useExtension();
             const full = computerKey(extensionNow.manifest.id, key);
             const local = useExtensionStorage(full, initial);
-            const { transport, endpointId } = useFocusedMachine();
+            const ofProject = useFocusedMachine();
+            const ofServer = useServerMachine(extensionNow.manifest.id);
+            const { transport, endpointId } = scope === 'machine' ? ofServer : ofProject;
             const projectId = useProject((state) => state.current?.projectId ?? '');
             const remoteKey = scope === 'computer' ? null : scope === 'project' ? `${projectKeyPrefix(projectId)}${key}` : key;
             const remote = useMachineStorage(transport, endpointId, extensionNow.manifest.id, remoteKey, initial, storageFailed);
@@ -2251,7 +2245,7 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
             const extensionNow = useExtension();
             const fields = useContributions((state) => state.extensionSchemas.find((schema) => schema.id === extensionNow.manifest.id)?.fields);
             const field = fields?.find((each) => each.key === key);
-            const { transport, endpointId } = useFocusedMachine();
+            const { transport, endpointId } = useServerMachine(extensionNow.manifest.id);
             const onMachine = field?.scope === 'machine';
             const local = useExtensionStorage(settingKey(extensionNow.manifest.id, key), field?.default);
             const [remote] = useMachineStorage(

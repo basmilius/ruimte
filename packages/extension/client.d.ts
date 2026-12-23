@@ -208,7 +208,7 @@ export type SettingField = { key: string; label: Text; description?: Text } & (
 
 /**
  * A field of the extension's own settings, with where its value is kept: on this computer, by default, or with `machine` on the
- * machine in front, where `settings` of `server/` reads and follows it. Each machine then has its own.
+ * machine that runs `server/`, whose `settings` reads and follows it. Each machine then has its own.
  */
 export type ExtensionSettingField = SettingField & { scope?: 'computer' | 'machine' };
 
@@ -513,8 +513,9 @@ export function onServerEvent<Payload = Json | undefined>(name: string, listener
  */
 export function useNodeData<Data>(): [Data, (next: Data | ((last: Data) => Data)) => boolean];
 /**
- * Where a key lives: `computer` on this computer, shared by its windows; `machine` on the machine in front, where
- * `storage.machine` of `server/` reads the same key; `project` on that machine too, for the project in front alone. Outside
+ * Where a key lives: `computer` on this computer, shared by its windows; `machine` on the machine that runs `server/`, whose
+ * `storage.machine` reads the same key; `project` on the machine in front, for the project in front alone. `server/` runs on
+ * the machine in front, except in an app without a machine of its own, which runs it on a small machine beside itself. Outside
  * a component, `storage` reads and writes each scope by the same name.
  */
 export type StorageScope = 'computer' | 'project' | 'machine';
@@ -533,7 +534,10 @@ export function useStorage<Value>(key: string, initial: Value, scope: StorageSco
 export const storage: {
     /** Every window of this computer shares it. `set` also answers `limit` when the computer has no room left for it. */
     computer: KeyStore;
-    /** The machine in front, where `storage.machine` of `server/` reads the same keys. `watch` follows the machine in front. */
+    /**
+     * The machine that runs `server/`, whose `storage.machine` reads the same keys: the machine in front, or the small one of an
+     * app without a machine of its own. `watch` follows it as the window goes to another machine.
+     */
     machine: KeyStore;
     /**
      * The machine in front, for the project in front when it is called; with none, a call answers `no-project`. `watch`
