@@ -27,7 +27,12 @@ export function HeldMore({ unit, count, whole, onToggle }: HeldMoreProps) {
     const { t } = useTranslation('common');
 
     return (
-        <button type="button" className="font-sans text-xs font-medium whitespace-normal text-text underline" aria-expanded={whole} onClick={onToggle}>
+        <button
+            type="button"
+            className="font-sans text-xs text-left font-medium whitespace-normal text-text underline"
+            aria-expanded={whole}
+            onClick={onToggle}
+        >
             {whole ? t('held.less') : t(`held.${unit}`, { count, number: formatNumber(count) })}
         </button>
     );
