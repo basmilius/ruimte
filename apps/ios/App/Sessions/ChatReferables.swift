@@ -56,14 +56,14 @@ enum ChatReferables {
     /// itself. Two of one name and kind on the canvas are told apart by the canvas's name. `place` is where the views
     /// live, so a view with an image wears it here as in its list.
     static func project(views: [StoredView], chatID: String, place: ViewArtworkPlace? = nil) -> [ChatReferable] {
+        // A later chat of a design node is no node of its own, so the canvas is the one its design stands on.
         let canvas = views.first { view in
-            view.canvas != nil && !unlisted(view) && view.nodes.contains { $0.id == chatID }
+            view.canvas != nil && !unlisted(view) && view.nodes.contains { holdsChat($0, chatID) }
         }?.canvas
         var onCanvas: [ChatReferable] = []
         if let canvas {
-            onCanvas += canvas.nodes.compactMap { node in
-                node.id == chatID ? nil : nodeReferable(node, views: views, place: place)
-            }
+            onCanvas += canvas.nodes.flatMap { nodeReferables($0, views: views, place: place, group: .canvas) }
+                .filter { $0.id != chatID }
             onCanvas += canvas.texts.map { text in
                 ChatReferable(id: text.id, name: textName(text.text), kind: "text", group: .canvas)
             }
@@ -92,14 +92,10 @@ enum ChatReferables {
             let own = viewReferables(view, place: place)
             guard !chatID.isEmpty, view.canvas != nil, !unlisted(view) else { return own }
             let step = ChatReferenceStep(id: view.id, name: view.name, kind: "canvas")
-            let nodes = view.nodes.compactMap { node -> ChatReferable? in
-                guard var item = nodeReferable(node, views: views, place: place), !viewIDs.contains(item.id)
-                else { return nil }
-                item.group = .views
-                item.trail = [step]
-                return item
+            let nodes = view.nodes.flatMap {
+                nodeReferables($0, views: views, place: place, group: .views, above: [step])
             }
-            return own + nodes
+            return own + nodes.filter { !viewIDs.contains($0.id) }
         }.filter { !taken.contains($0.id) }
     }
 
@@ -152,16 +148,28 @@ enum ChatReferables {
                 && (needle.isEmpty
                     || ([item.name] + item.trail.map(\.name)).contains { $0.lowercased().contains(needle) })
         }
-        // A node never stands in the list without its canvas above it, even a canvas that does not match or is picked.
+        // A node or a chat of a design never stands in the list without its parent above it, even one that does not
+        // match or is picked. A machine that takes only chats would drop a picked parent, so it is offered none.
         let foundIDs = Set(found.map(\.id))
-        let canvases = Set(found.flatMap { $0.trail.filter { $0.kind == "canvas" }.map(\.id) })
-        let matches = items.filter { foundIDs.contains($0.id) || canvases.contains($0.id) }
+        let parentIDs = chatsOnly ? [] : Set(found.flatMap { parents(of: $0) })
+        let matches = items.filter { foundIDs.contains($0.id) || parentIDs.contains($0.id) }
         var taken: [String: Int] = [:]
         return (matches.filter { $0.group == .canvas } + matches.filter { $0.group == .views }).filter { item in
             let section = item.section?.id ?? ""
             taken[section, default: 0] += 1
             return taken[section, default: 0] <= limit
         }
+    }
+
+    /// What a reference stands under in the menu, outermost first: a canvas, a design, or a design on a canvas.
+    private static func parents(of item: ChatReferable) -> [String] {
+        item.trail.filter { $0.kind == "canvas" || $0.kind == "design" }.map(\.id)
+    }
+
+    /// How many rows of `shown` an item stands under. A parent that is not listed, such as the design of the chat that
+    /// asks, indents nothing.
+    static func depth(_ item: ChatReferable, in shown: [ChatReferable]) -> Int {
+        parents(of: item).filter { id in shown.contains { $0.id == id } }.count
     }
 
     /// Whether `#` has anything to offer, so a `#fff` with nothing behind it opens no picker.
@@ -294,6 +302,33 @@ enum ChatReferables {
         }
     }
 
+    /// A node as a `#` reaches it, with the later chats of a design node under it.
+    private static func nodeReferables(
+        _ node: StoredNode, views: [StoredView], place: ViewArtworkPlace?, group: ChatReferable.Group,
+        above: [ChatReferenceStep] = []
+    ) -> [ChatReferable] {
+        guard var own = nodeReferable(node, views: views, place: place) else { return [] }
+        own.group = group
+        own.trail = above
+        guard node.kind == .design else { return [own] }
+        return [own] + laterChats(node.chats, of: own)
+    }
+
+    /// The later chats of a design, which are no view or node of their own and stand under the design.
+    private static func laterChats(_ chats: [[String: JSONValue]]?, of design: ChatReferable) -> [ChatReferable] {
+        let trail = design.trail + [ChatReferenceStep(id: design.id, name: design.name, kind: "design")]
+        return (chats ?? []).compactMap { chat in
+            guard let id = chat["id"]?.stringValue, let name = chat["name"]?.stringValue, !id.isEmpty, !name.isEmpty
+            else { return nil }
+            return ChatReferable(id: id, name: name, kind: "chat", group: design.group, trail: trail)
+        }
+    }
+
+    private static func holdsChat(_ node: StoredNode, _ chatID: String) -> Bool {
+        if node.id == chatID { return true }
+        return node.kind == .design && (node.chats ?? []).contains { $0["id"]?.stringValue == chatID }
+    }
+
     private static func viewReferable(_ view: StoredView, place: ViewArtworkPlace?) -> ChatReferable? {
         guard ProjectKinds.isReferable(view.kind), !unlisted(view) else { return nil }
         return ChatReferable(
@@ -305,13 +340,7 @@ enum ChatReferables {
     private static func viewReferables(_ view: StoredView, place: ViewArtworkPlace?) -> [ChatReferable] {
         guard let own = viewReferable(view, place: place) else { return [] }
         guard case .design(let design) = view else { return [own] }
-        let trail = [ChatReferenceStep(id: own.id, name: own.name, kind: "design")]
-        let later = (design.chats ?? []).compactMap { chat -> ChatReferable? in
-            guard let id = chat["id"]?.stringValue, let name = chat["name"]?.stringValue, !id.isEmpty, !name.isEmpty
-            else { return nil }
-            return ChatReferable(id: id, name: name, kind: "chat", group: .views, trail: trail)
-        }
-        return [own] + later
+        return [own] + laterChats(design.chats, of: own)
     }
 
     /// A chat nobody wrote in yet or an extension draws, or a view that is shown nowhere (an inline chat, another

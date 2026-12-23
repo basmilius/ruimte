@@ -278,6 +278,64 @@ final class ChatReferenceTrailTests: XCTestCase {
         XCTAssertEqual(items[1].trail.map(\.name), ["Board"])
     }
 
+    static let designs = """
+        [
+            {"kind": "canvas", "id": "board", "name": "Board", "nodes": [
+                {"id": "chat-here", "kind": "chat", "title": "Lead"},
+                {"id": "site", "kind": "design", "title": "Site", "chats": [{"id": "site-later", "name": "Second pass"}]},
+                {"id": "research", "kind": "note", "title": "Research"}
+            ]},
+            {"kind": "design", "id": "desktop", "name": "Desktop", "path": "desktop", "node": {}, "chats": [
+                {"id": "later", "name": "Darker", "node": {}}, {"id": "latest", "name": "Lighter", "node": {}}
+            ]},
+            {"kind": "chat", "id": "lead", "name": "Lead", "node": {}}
+        ]
+        """
+
+    /// Each row as its id behind a dot for every row it stands under.
+    private func menu(_ chatID: String, query: String = "", exclude: [String] = []) throws -> [String] {
+        let views = ProjectWire.stored(try JSONDecoder().decode([JSONValue].self, from: Data(Self.designs.utf8)))
+        let shown = ChatReferables.suggestions(
+            ChatReferables.project(views: views, chatID: chatID), chatsOnly: false, query: query, exclude: exclude)
+        return shown.map { String(repeating: ".", count: ChatReferables.depth($0, in: shown)) + $0.id }
+    }
+
+    func testTheLaterChatsOfADesignStandUnderIt() throws {
+        XCTAssertEqual(
+            try menu("lead"),
+            ["board", ".chat-here", ".site", "..site-later", ".research", "desktop", ".later", ".latest"])
+        XCTAssertEqual(
+            try menu("chat-here"),
+            ["site", ".site-later", "research", "board", "desktop", ".later", ".latest", "lead"])
+    }
+
+    func testADesignThatAsksIsLeftOutAndIndentsNothing() throws {
+        XCTAssertEqual(
+            try menu("desktop"),
+            ["board", ".chat-here", ".site", "..site-later", ".research", "later", "latest", "lead"])
+        XCTAssertEqual(
+            try menu("site"),
+            ["chat-here", "site-later", "research", "board", "desktop", ".later", ".latest", "lead"])
+        XCTAssertEqual(
+            try menu("site-later"), ["chat-here", "site", "research", "board", "desktop", ".later", ".latest", "lead"])
+    }
+
+    func testADesignStaysAboveAChatThatMatchesAlone() throws {
+        XCTAssertEqual(try menu("lead", query: "darker"), ["desktop", ".later"])
+        XCTAssertEqual(try menu("lead", query: "second"), ["board", ".site", "..site-later"])
+        XCTAssertEqual(try menu("lead", query: "darker", exclude: ["desktop"]), ["desktop", ".later"])
+    }
+
+    func testThePickerSheetIndentsAChatUnderItsDesign() throws {
+        let views = ProjectWire.stored(try JSONDecoder().decode([JSONValue].self, from: Data(Self.designs.utf8)))
+        let suggestions = ChatReferables.project(views: views, chatID: "lead").map {
+            ChatSuggestion(kind: "#", value: $0.id, title: $0.name, detail: "", referable: $0)
+        }
+        let groups = ChatPickerGroup.groups(suggestions)
+        XCTAssertEqual(groups.map(\.title), [String(localized: "Views"), "Board", String(localized: "Views")])
+        XCTAssertEqual(groups.map { group in group.items.map(group.depth) }, [[0], [1, 1, 2, 1], [0, 1, 1]])
+    }
+
     func testAnotherProjectComesBehindTheChatsOwn() {
         let reached: JSONValue = .object([
             "project": .object(["projectId": .string("other"), "name": .string("Other")]),

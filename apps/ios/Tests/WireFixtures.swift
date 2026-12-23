@@ -339,20 +339,27 @@ enum RoutineWire {
     static func entry(
         _ id: String, title: String? = nil, project: String = "p1", projectName: String = "ruimte",
         schedule: JSONValue? = nil, approved: Bool = true, pausedAt: Double? = nil, next: Double? = nil,
-        runs: [JSONValue] = []
+        runs: [JSONValue] = [], digest: String = "digest", declined: String? = nil, shared: Bool = false,
+        madeBy: String? = nil, routine: [String: JSONValue] = [:]
     ) -> JSONValue {
         var local: [String: JSONValue] = [:]
         if let pausedAt { local["pausedAt"] = .number(pausedAt) }
-        return .object([
-            "routine": .object([
-                "id": .string(id), "title": .string(title ?? id), "schedule": schedule ?? weekly([1]),
-                "outputKey": .string(id), "kind": .string("agent"), "prompt": .string("Check."),
-                "provider": .string("claude"), "mode": .string("supervised"), "perRun": .string("new"),
-            ]),
-            "projectId": .string(project), "projectName": .string(projectName), "shared": .bool(false),
-            "local": .object(local), "digest": .string("digest"), "approved": .bool(approved),
+        if let declined { local["declined"] = .string(declined) }
+        let what: [String: JSONValue] = [
+            "id": .string(id), "title": .string(title ?? id), "schedule": schedule ?? weekly([1]),
+            "outputKey": .string(id), "kind": .string("agent"), "prompt": .string("Check."),
+            "provider": .string("claude"), "mode": .string("supervised"), "perRun": .string("new"),
+        ]
+        var fields: [String: JSONValue] = [
+            "routine": .object(what.merging(routine) { _, new in new }),
+            "projectId": .string(project), "projectName": .string(projectName), "shared": .bool(shared),
+            "local": .object(local), "digest": .string(digest), "approved": .bool(approved),
             "next": next.map(JSONValue.number) ?? .null, "runs": .array(runs),
-        ])
+        ]
+        if let madeBy {
+            fields["madeBy"] = .object(["chatId": .string(madeBy), "title": .string("Plan"), "at": .number(0)])
+        }
+        return .object(fields)
     }
 }
 

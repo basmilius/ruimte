@@ -119,6 +119,88 @@ import UIKit
         for (type, problem) in design.invalid { print("design-invalid \(type): \(problem)") }
     }
 
+    /// A routine that waits for a yes, from its top and at its card, the same one declined, the list that leads there and
+    /// the `#` menu with the chats of a design.
+    @Test(.enabled(if: folder != nil)) func routineApproval() async throws {
+        let entry = { (id: String, declined: Bool) in
+            RoutineWire.entry(
+                id, title: "Dependency check", project: "ruimte", projectName: "Ruimte",
+                schedule: RoutineWire.interval([1, 2, 3, 4, 5], every: 30), approved: false, digest: "one",
+                declined: declined ? "one" : nil, shared: true, madeBy: "chat-1",
+                routine: DesignOutsideSample.fullAccess)
+        }
+        let design = DesignMachines(
+            order: ["MacBook Pro"],
+            answers: [
+                "MacBook Pro": { request, payload in
+                    guard request == .routineList else { return DesignSample.macBook(request, payload) }
+                    return .object([
+                        "routines": .array([entry("waiting", false), entry("declined", true)]),
+                        "revs": .object(["ruimte": .number(4)]), "timeZone": .string(TimeZone.current.identifier),
+                    ])
+                }
+            ], offline: [])
+        defer { design.shutdown() }
+        let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene)
+        window.windowLevel = .alert + 1
+        window.overrideUserInterfaceStyle = .dark
+        window.isHidden = false
+        defer { window.isHidden = true }
+        let model = ScheduledModel()
+        let machineID = try #require(design.machines.first).id
+        let page = { (id: String) in
+            NavigationStack {
+                RoutineDetailPage(
+                    runtime: design.runtime, model: model,
+                    target: RoutineTarget(machineID: machineID, projectID: "ruimte", routineID: id), open: { _ in })
+            }
+        }
+        for id in ["waiting", "declined"] {
+            window.rootViewController = UIHostingController(rootView: page(id))
+            try await Task.sleep(for: .milliseconds(3000))
+            try save(window, name: "R-\(id)-top")
+            let list = try #require(Self.scrollView(in: window))
+            for _ in 0..<3 {
+                list.setContentOffset(
+                    CGPoint(x: 0, y: list.contentSize.height - list.bounds.height + list.adjustedContentInset.bottom),
+                    animated: false)
+                try await Task.sleep(for: .milliseconds(400))
+            }
+            try save(window, name: "R-\(id)-card")
+        }
+        window.rootViewController = UIHostingController(
+            rootView: NavigationStack {
+                ScheduledPage(
+                    runtime: design.runtime, now: NowModel(), model: model, open: { _ in }, addMachine: {})
+            })
+        try await Task.sleep(for: .milliseconds(2000))
+        try save(window, name: "R-list")
+
+        let views = ProjectWire.stored(
+            try JSONDecoder().decode([JSONValue].self, from: Data(ChatReferenceTrailTests.designs.utf8)))
+        let chat = ChatModel(client: design.runtime.session(machineID: machineID)!.rpc, chatID: "lead")
+        chat.referenceSource = ChatReferenceSource(
+            items: { ChatReferables.project(views: views, chatID: "lead") }, viewReferences: { true })
+        await chat.search("#", query: "")
+        try await render(
+            VStack(alignment: .leading, spacing: 0) { ChatSuggestionRows(model: chat, limit: 20) { _ in } }
+                .padding(20).padding(.top, 80).frame(maxHeight: .infinity, alignment: .top)
+                .background(MobileStyle.surface),
+            in: window, name: "R-menu")
+        try await render(
+            ChatPickerList(model: chat) { _ in }.padding(.top, 60).background(MobileStyle.surface), in: window,
+            name: "R-menu-sheet")
+    }
+
+    private static func scrollView(in view: UIView) -> UIScrollView? {
+        if let found = view as? UICollectionView { return found }
+        for child in view.subviews {
+            if let found = scrollView(in: child) { return found }
+        }
+        return nil
+    }
+
     /// What the app draws outside itself, on a ground like the system's: the Live Activity on the lock screen, the
     /// compact island, and the Needs you and Working widgets. The notification's banner is the system's own.
     @Test(.enabled(if: folder != nil)) func outside() async throws {

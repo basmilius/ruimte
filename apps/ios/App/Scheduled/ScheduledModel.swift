@@ -101,6 +101,13 @@ final class ScheduledFeed: MachineFeed {
         try await send(.routineResume, entry)
     }
 
+    /// Answers a routine as it was on screen; false when it changed since, and the list then holds what it is now.
+    func answer(_ answer: RoutineAnswer, for entry: RoutineEntry) async throws -> Bool {
+        let taken = try await RoutineApproval.send(answer, for: entry, to: session.rpc)
+        await refresh()
+        return taken
+    }
+
     func runNow(_ entry: RoutineEntry) async throws -> RoutineRunNowResultOutcome {
         let answer = try await session.rpc.request(.routineRunNow, payload: payload(entry))
             .decoded(as: RoutineRunNowResult.self)

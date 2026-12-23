@@ -4,7 +4,7 @@ import SwiftUI
 
 /// Every routine of the connected machines, grouped by what a person needs to know: what waits on them, what still
 /// runs today, what runs tonight, what comes later and what stands still. Routines are made on the machine; the
-/// phone answers their runs, pauses, resumes and starts one now.
+/// phone approves them, answers their runs, pauses, resumes and starts one now.
 struct ScheduledPage: View {
     let runtime: AppRuntime
     let now: NowModel
@@ -205,7 +205,7 @@ struct ScheduledSections: View {
 }
 
 /// A routine in a group: its schedule in words and its project, and when it is due next, Resume while it is paused,
-/// or nothing while it waits for approval on its machine.
+/// or nothing while it waits for approval.
 struct ScheduledRow: View {
     let item: ScheduledItem
     let timeZone: TimeZone?
@@ -229,9 +229,8 @@ struct ScheduledRow: View {
             return place
         }
         if !entry.approved {
-            return String(
-                localized: "Approve on \(item.machineName) first · \(entry.projectName)",
-                comment: "A routine that waits for approval: the machine to approve it on, then its project")
+            let state = entry.isDeclined ? String(localized: "Declined") : String(localized: "Needs approval")
+            return "\(state) · \(place)"
         }
         let words = entry.schedule.words(timeZone: timeZone)
         if entry.waitingRun != nil {

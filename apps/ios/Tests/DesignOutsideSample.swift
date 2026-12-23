@@ -18,6 +18,19 @@ import RuimtePulsar
         }
     }
 
+    /// What a routine an agent proposed runs, in Full access and with a prompt longer than the screen.
+    static let fullAccess: [String: JSONValue] = [
+        "kind": .string("agent"),
+        "prompt": .string(
+            (1...30).map { "\($0). Read the changelog of the package and say what breaks when it is updated." }
+                .joined(separator: "\n") + "\nThis line ends the prompt."),
+        "provider": .string("claude"), "mode": .string("full-access"), "perRun": .string("new"),
+        "selection": .object([
+            "model": .string("claude-opus-5-6"), "options": .object(["effort": .string("high")]),
+        ]),
+        "picked": .object(["mentions": .array([.string("package.json")])]),
+    ]
+
     private static let calendar = Calendar.current
 
     private static func milliseconds(_ date: Date) -> JSONValue {

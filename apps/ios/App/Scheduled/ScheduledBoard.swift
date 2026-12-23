@@ -177,6 +177,14 @@ extension Routine {
         }
     }
 
+    var outputKey: String {
+        switch self {
+        case .agent(let routine): routine.outputKey
+        case .command(let routine): routine.outputKey
+        case .launch(let routine): routine.outputKey
+        }
+    }
+
     var kindName: String {
         switch self {
         case .agent: String(localized: "Agent")
@@ -206,7 +214,7 @@ extension RoutineEntry {
 
     /// The run that waits on a person, which keeps every next time from starting until it is answered.
     var waitingRun: RoutineRun? { runs.first { $0.state == .needsYou } }
-    var isHeld: Bool { pausedAt != nil || !approved }
+    var isHeld: Bool { pausedAt != nil || !approved || isDeclined }
 }
 
 struct RoutineTarget: Hashable {

@@ -1,6 +1,180 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "Approve this routine first." : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Keur deze routine eerst goed."
+          }
+        }
+      }
+    },
+    "Not approved" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Niet goedgekeurd"
+          }
+        }
+      }
+    },
+    "Refers to" : {
+      "comment" : "What the prompt of a routine points at",
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Verwijst naar"
+          }
+        }
+      }
+    },
+    "One ongoing chat" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Eén doorlopende chat"
+          }
+        }
+      }
+    },
+    "Each run" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Elke run"
+          }
+        }
+      }
+    },
+    "Run %@ on %@?" : {
+      "comment" : "A routine's title, then the name of a machine",
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ uitvoeren op %2$@?"
+          }
+        }
+      }
+    },
+    "You declined this routine" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Je hebt deze routine geweigerd"
+          }
+        }
+      }
+    },
+    "Read it again" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Opnieuw lezen"
+          }
+        }
+      }
+    },
+    "%@ is not connected." : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ is niet verbonden."
+          }
+        }
+      }
+    },
+    "This routine changed while you had it open. Read it again before you answer." : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Deze routine is veranderd terwijl je hem open had. Lees hem opnieuw voordat je antwoordt."
+          }
+        }
+      }
+    },
+    "It does not run unless you approve it." : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hij draait pas als je hem goedkeurt."
+          }
+        }
+      }
+    },
+    "A change to the routine asks again." : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Een wijziging van de routine vraagt het opnieuw."
+          }
+        }
+      }
+    },
+    "Added by an agent in \"%@\"" : {
+      "comment" : "%@ is the title of a chat",
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Toegevoegd door een agent in \"%@\""
+          }
+        }
+      }
+    },
+    "Added by %@" : {
+      "comment" : "%@ is the name of an external MCP client",
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Toegevoegd door %@"
+          }
+        }
+      }
+    },
+    "Changed outside Ruimte" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Buiten Ruimte veranderd"
+          }
+        }
+      }
+    },
+    "Added through the project file" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Toegevoegd via het projectbestand"
+          }
+        }
+      }
+    },
+    "Waits for your approval. Read it all, then answer below." : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wacht op je goedkeuring. Lees alles en antwoord dan hieronder."
+          }
+        }
+      }
+    },
     "%@ changed since this card asked. Start it again to see what it runs now." : {
       "localizations" : {
         "nl" : {
@@ -4736,38 +4910,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Een andere chat"
-          }
-        }
-      }
-    },
-    "Approve it on %@ before it runs." : {
-      "comment" : "%@ is the name of a machine",
-      "localizations" : {
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Keur hem goed op %@ voordat hij draait."
-          }
-        }
-      }
-    },
-    "Approve on %@ first · %@" : {
-      "comment" : "A routine that waits for approval: the machine to approve it on, then its project",
-      "localizations" : {
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Eerst goedkeuren op %@ · %@"
-          }
-        }
-      }
-    },
-    "Approve this routine on %@ first." : {
-      "localizations" : {
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Keur deze routine eerst goed op %@."
           }
         }
       }

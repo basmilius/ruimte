@@ -72,6 +72,14 @@ struct RoutineAgendaList: View {
     var body: some View {
         let items = all.filter { shown?.holds($0) ?? true }
         header(all)
+        let waiting = items.filter(\.entry.waitsForApproval)
+        if !waiting.isEmpty {
+            PageGroup(String(localized: "Needs approval")) {
+                ForEach(waiting) { item in
+                    still(item, icon: "hand", color: MobileStyle.statusNeedsYou)
+                }
+            }
+        }
         let start = weekStart
         let end = Calendar.current.date(byAdding: .day, value: 7, to: start) ?? start
         ForEach(
@@ -83,21 +91,33 @@ struct RoutineAgendaList: View {
                 }
             }
         }
-        let paused = items.filter { $0.entry.isHeld }
+        let paused = items.filter { $0.entry.isHeld && !$0.entry.waitsForApproval && !$0.entry.isDeclined }
         if !paused.isEmpty {
             PageGroup(String(localized: "Paused")) {
-                ForEach(paused) { item in
-                    Button {
-                        open(.routine(item.target))
-                    } label: {
-                        PageRow(title: item.entry.title, subtitle: item.place(namesMachine: namesMachines)) {
-                            PageGlyph(icon: "pause", color: MobileStyle.faint)
-                        }
-                    }
-                    .buttonStyle(.plain)
-                }
+                ForEach(paused) { item in still(item, icon: "pause", color: MobileStyle.faint) }
             }
         }
+        let declined = items.filter(\.entry.isDeclined)
+        if !declined.isEmpty {
+            PageGroup(String(localized: "Declined")) {
+                ForEach(declined) { item in still(item, icon: "ban", color: MobileStyle.faint) }
+            }
+        }
+    }
+
+    /// A routine that has no next run, which leads to its page.
+    private func still(_ item: ScheduledItem, icon: String, color: Color) -> some View {
+        Button {
+            open(.routine(item.target))
+        } label: {
+            PageRow(title: item.entry.title, subtitle: item.place(namesMachine: namesMachines)) {
+                PageGlyph(icon: icon, color: color)
+            } trailing: {
+                PageChevron()
+            }
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("routines.held.\(item.entry.id)")
     }
 
     /// Week or List, the week shown, and which project's routines.

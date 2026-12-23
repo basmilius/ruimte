@@ -415,6 +415,7 @@ struct ChatSuggestionRows: View {
             let shown =
                 sectioned
                 ? model.suggestions : model.suggestions.filter { $0.section != nil } + Array(files.prefix(limit))
+            let referables = shown.compactMap(\.referable)
             ForEach(Array(shown.enumerated()), id: \.element.id) { index, suggestion in
                 if let section = suggestion.referable?.section {
                     if index == 0 || shown[index - 1].referable?.section != section {
@@ -473,7 +474,9 @@ struct ChatSuggestionRows: View {
                         }
                         Spacer(minLength: 0)
                     }.frame(maxWidth: .infinity, minHeight: 44, alignment: .leading).contentShape(Rectangle())
-                        .padding(.leading, suggestion.referable?.trail.last?.kind == "canvas" ? 20 : 0)
+                        .padding(
+                            .leading,
+                            20 * CGFloat(suggestion.referable.map { ChatReferables.depth($0, in: referables) } ?? 0))
                 }.buttonStyle(.plain)
             }
             if let error = model.searchProblem {

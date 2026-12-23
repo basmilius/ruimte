@@ -1,7 +1,8 @@
 import SwiftUI
 
 /// What the sheet behind @, #, $ and / offers, as a plain list on the sheet: each heading above its rows, a row's
-/// kind under its name, and the nodes of a canvas indented under that canvas. The rows over the composer stay
+/// kind under its name, the nodes of a canvas indented under that canvas and the later chats of a design under that
+/// design. The rows over the composer stay
 /// `ChatSuggestionRows`.
 struct ChatPickerList: View {
     @Bindable var model: ChatModel
@@ -19,7 +20,7 @@ struct ChatPickerList: View {
                         if let note = group.note { Text(verbatim: note).fontWeight(.regular) }
                     } content: {
                         ForEach(group.items) { suggestion in
-                            row(suggestion, indented: group.indented)
+                            row(suggestion, depth: group.depth(suggestion))
                         }
                     }
                 }
@@ -30,11 +31,11 @@ struct ChatPickerList: View {
         }
     }
 
-    private func row(_ suggestion: ChatSuggestion, indented: Bool) -> some View {
+    private func row(_ suggestion: ChatSuggestion, depth: Int) -> some View {
         Button {
             choose(suggestion)
         } label: {
-            PageRow(title: suggestion.title, subtitle: Self.subtitle(suggestion), indented: indented) {
+            PageRow(title: suggestion.title, subtitle: Self.subtitle(suggestion), indented: depth > 0) {
                 if let provider = suggestion.provider {
                     ChatProviderMark(provider: provider, size: 18).foregroundStyle(MobileStyle.muted)
                 } else if suggestion.ruimte {
@@ -44,6 +45,7 @@ struct ChatPickerList: View {
                     PageGlyph(icon: suggestion.icon, artwork: suggestion.artwork)
                 }
             }
+            .padding(.leading, depth > 1 ? 24 : 0)
         }
         .buttonStyle(.plain)
     }
@@ -70,6 +72,12 @@ struct ChatPickerGroup: Identifiable {
 
     var id: String { "\(title ?? ""):\(items.first?.id ?? "")" }
 
+    /// The heading stands for the canvas, so only a design among the rows adds a level of its own.
+    func depth(_ suggestion: ChatSuggestion) -> Int {
+        let designs = items.compactMap(\.referable).filter { $0.kind == "design" }
+        return (indented ? 1 : 0) + (suggestion.referable.map { ChatReferables.depth($0, in: designs) } ?? 0)
+    }
+
     static func groups(_ suggestions: [ChatSuggestion]) -> [ChatPickerGroup] {
         var groups: [ChatPickerGroup] = []
         for suggestion in suggestions {
@@ -88,7 +96,7 @@ struct ChatPickerGroup: Identifiable {
     /// The canvas a node stands on heads it, indented; a view stands under its project, the current one said so.
     private static func heading(_ suggestion: ChatSuggestion) -> ChatPickerGroup {
         if let referable = suggestion.referable {
-            if let canvas = referable.trail.last, canvas.kind == "canvas" {
+            if let canvas = referable.trail.last(where: { $0.kind == "canvas" }) {
                 return ChatPickerGroup(title: canvas.name, indented: true)
             }
             if referable.group == .canvas {
