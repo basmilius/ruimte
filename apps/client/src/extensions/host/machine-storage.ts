@@ -1,9 +1,9 @@
 import { messageOf } from '@adecore/ui';
 import { useSyncExternalStore } from 'react';
-import { extensionRequest } from '@/extensions/machine-request';
+import { extensionRequest, type AskedLink } from '@/extensions/machine-request';
 import { TransportError, type Transport } from '@/transport';
 
-type StorageLink = Pick<Transport, 'request' | 'connection' | 'subscribeStatus' | 'on'>;
+export type StorageLink = AskedLink & Pick<Transport, 'subscribeStatus' | 'on'>;
 
 interface Entry {
     value: unknown;

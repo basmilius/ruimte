@@ -5,7 +5,7 @@ import { createElement, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { settingKey, useExtensionStorage, writeExtensionStorage } from '@/extensions/host/extension-storage';
 import { useMachineStorage } from '@/extensions/host/machine-storage';
-import { useServerMachine } from '@/extensions/host/server-link';
+import { useServerStorage } from '@/extensions/host/server-link';
 import { useInstalledExtensions } from '@/extensions/loader';
 import { SettingsSection } from '@/machines/SettingsSection';
 import { useContributions, type ExtensionSettingsTab, type SettingField, type SettingGroup, type SettingValue } from '@/state/extension-registry';
@@ -45,8 +45,8 @@ function ComputerField({ id, field }: FieldProps) {
 /* Kept on the machine that runs `server/`, whose `settings` reads it. */
 function MachineField({ id, field }: FieldProps) {
     const failed = useKeepFailed(id);
-    const { transport, endpointId } = useServerMachine(id);
-    const [value, write] = useMachineStorage<SettingValue>(transport, endpointId, id, machineSettingKey(field.key), field.default, failed);
+    const { link, endpointId } = useServerStorage(id);
+    const [value, write] = useMachineStorage<SettingValue>(link, endpointId, id, machineSettingKey(field.key), field.default, failed);
 
     return <SettingFieldRow field={field} value={value} onChange={write} />;
 }

@@ -111,9 +111,8 @@ import { projectAreas, projectAreasOf } from '@/extensions/host/project/areas';
 import type { ProjectCallHost, Settle } from '@/extensions/host/project/calls';
 import { assertScope, callScope, currentProjectId, pathInProject, projectFolder, RUN_STOPPED, untilAborted } from '@/extensions/host/project/scope';
 import { Refused } from '@/extensions/host/refused';
-import { followServerLink, runsOnHost, serverLinkOf, useServerMachine } from '@/extensions/host/server-link';
+import { followServerLink, serverLinkOf, useServerMachine, useServerStorage } from '@/extensions/host/server-link';
 import { said, saidDescription, speak, wordsOf } from '@/extensions/host/words';
-import { useInstalledExtensions } from '@/extensions/installed';
 import { fetchGrammar } from '@/extensions/languages';
 import { extensionRequest } from '@/extensions/machine-request';
 import { ProjectSchemaSettings } from '@/extensions/ProjectSchemaSettings';
@@ -1333,24 +1332,19 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
             dispose();
         }
     };
-    /*
-     * Follows the machine in front with `on`, which answers how to stop, until the answer is called or the extension goes. Anew
-     * once the quiet machine says it holds the extension too, which it may do only after the extension loaded.
-     */
+    /* Follows the machine in front with `on`, which answers how to stop, until the answer is called or the extension goes. */
     const followMachineInFront = (on: (link: Transport) => () => void): (() => void) => {
         let link: Transport | null = null;
-        let onHost = runsOnHost(id);
         let stopListening = (): void => undefined;
         const follow = (): void => {
             const next = machineTransport(currentEndpointId());
 
-            if (next === link && runsOnHost(id) === onHost) {
+            if (next === link) {
                 return;
             }
 
             stopListening();
             link = next;
-            onHost = runsOnHost(id);
             stopListening = on(next);
         };
 
@@ -1359,11 +1353,9 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
         // `useWindow` names the machine of the workspace on screen, and `useEndpoints` the one of the start screen.
         const stopWindow = useWindow.subscribe(follow);
         const stopEndpoints = useEndpoints.subscribe(follow);
-        const stopInstalled = useInstalledExtensions.subscribe(follow);
         const stop = (): void => {
             stopWindow();
             stopEndpoints();
-            stopInstalled();
             stopListening();
         };
 
@@ -2202,11 +2194,11 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
             const full = computerKey(extensionNow.manifest.id, key);
             const local = useExtensionStorage(full, initial);
             const ofProject = useFocusedMachine();
-            const ofServer = useServerMachine(extensionNow.manifest.id);
-            const { transport, endpointId } = scope === 'machine' ? ofServer : ofProject;
+            const ofServer = useServerStorage(extensionNow.manifest.id);
+            const { link, endpointId } = scope === 'machine' ? ofServer : { link: ofProject.transport, endpointId: ofProject.endpointId };
             const projectId = useProject((state) => state.current?.projectId ?? '');
             const remoteKey = scope === 'computer' ? null : scope === 'project' ? `${projectKeyPrefix(projectId)}${key}` : key;
-            const remote = useMachineStorage(transport, endpointId, extensionNow.manifest.id, remoteKey, initial, storageFailed);
+            const remote = useMachineStorage(link, endpointId, extensionNow.manifest.id, remoteKey, initial, storageFailed);
             const writeLocal = (next: Value | ((last: Value) => Value)): void => {
                 const last = readExtensionStorage(full);
                 const value = typeof next === 'function' ? (next as (last: Value) => Value)(last === undefined ? initial : (last as Value)) : next;
@@ -2245,11 +2237,11 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
             const extensionNow = useExtension();
             const fields = useContributions((state) => state.extensionSchemas.find((schema) => schema.id === extensionNow.manifest.id)?.fields);
             const field = fields?.find((each) => each.key === key);
-            const { transport, endpointId } = useServerMachine(extensionNow.manifest.id);
+            const { link, endpointId } = useServerStorage(extensionNow.manifest.id);
             const onMachine = field?.scope === 'machine';
             const local = useExtensionStorage(settingKey(extensionNow.manifest.id, key), field?.default);
             const [remote] = useMachineStorage(
-                transport,
+                link,
                 endpointId,
                 extensionNow.manifest.id,
                 onMachine ? machineSettingKey(key) : null,

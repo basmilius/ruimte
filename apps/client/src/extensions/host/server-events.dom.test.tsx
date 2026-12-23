@@ -8,7 +8,9 @@ import { SchemaSettings } from '@/extensions/SchemaSettings';
 import { useContributions } from '@/state/extension-registry';
 import { useProject } from '@/state/project';
 import { clickOn, mount, until, type Mounted } from '../../../testing/dom';
+import { installDesktop, removeDesktop } from '../../../testing/dom-helpers';
 import { connectFakeMachine, FakeMachine } from '../../../testing/fake-machine';
+import { machineBridge } from '../../../testing/machine-bridge';
 
 // The quiet machine of mode `none`, beside the machine in front.
 const quiet = new FakeMachine();
@@ -31,10 +33,20 @@ afterEach(() => {
     disconnect = null;
     forgetExtension('acme.probe');
     useInstalledExtensions.setState({ onHost: undefined });
+    removeDesktop();
 });
 
+const manifest: ExtensionManifest = { id: 'acme.probe', name: 'Probe', version: '0.1.0', api: '1.0', permissions: {} };
+
+/* The desktop app in machine mode `none`, whose quiet machine did not say yet what it holds. */
+function appWithQuietMachine(): void {
+    installDesktop({
+        machine: machineBridge('none'),
+        host: { connection: () => Promise.resolve(null), start: () => Promise.reject(new Error('not in this test')) }
+    });
+}
+
 function loaded(): ReturnType<typeof clientApiFor> {
-    const manifest: ExtensionManifest = { id: 'acme.probe', name: 'Probe', version: '0.1.0', api: '1.0', permissions: {} };
     const extension: LoadedExtension = { manifest, base: '/', disposers: [], settings: null };
 
     registerExtension(extension);
@@ -176,6 +188,90 @@ describe('what server/ reads as its own machine', () => {
         await act(async () => expect(await api.storage.machine.delete('count')).toEqual({ ok: true, value: undefined }));
         expect(onQuiet.size).toBe(0);
         expect(onFront.size).toBe(1);
+    });
+
+    test('is not there yet until the quiet machine said what it holds, and a write meanwhile lands there', async () => {
+        const inFront = new FakeMachine();
+        const onQuiet = keeping(quiet);
+        const onFront = keeping(inFront);
+        const api = loaded();
+        const listed = Promise.withResolvers<void>();
+
+        appWithQuietMachine();
+        quiet.answer('extension.list', async () => {
+            await listed.promise;
+
+            return { extensions: [{ manifest, enabled: true }] } as never;
+        });
+        onQuiet.set('count', 5);
+        onFront.set('count', 100);
+        disconnect = connectFakeMachine(inFront);
+        api.defineExtensionSettings({ fields: [{ key: 'loud', type: 'boolean', label: 'Loud', default: false, scope: 'machine' }] });
+
+        const Counts = panelOf(api, () => {
+            const [count, setCount] = api.useStorage('count', 0, 'machine');
+            const [name, setName] = api.useStorage('name', 'none', 'machine');
+
+            return (
+                <button
+                    type="button"
+                    onClick={() => {
+                        setCount((last) => last + 1);
+                        setName('new');
+                    }}
+                >{`${count} ${name} ${String(api.useSetting<boolean>('loud'))}`}</button>
+            );
+        });
+        const text = () => page.host.querySelector('button:not([role])')?.textContent;
+
+        await page.render(
+            <>
+                <Counts />
+                <SchemaSettings id="acme.probe" />
+            </>
+        );
+        await until(() => text() === '0 none false');
+        await clickOn(page.host.querySelector('button:not([role])'));
+        await clickOn(page.host.querySelector('[role="switch"]'));
+        expect(text()).toBe('0 new true');
+
+        await act(async () => listed.resolve());
+        await until(() => text() === '6 new true');
+        await act(async () => useInstalledExtensions.setState({ onHost: ['acme.probe'] }));
+        await until(() => text() === '6 new true');
+
+        expect(Object.fromEntries(onQuiet)).toMatchObject({ count: 6, name: 'new' });
+        expect(onQuiet.size).toBe(3);
+        expect([...onFront]).toEqual([['count', 100]]);
+    });
+
+    test('is on the machine in front once the quiet machine turns out not to hold it, changes from elsewhere included', async () => {
+        const inFront = new FakeMachine();
+        const onQuiet = keeping(quiet);
+        const onFront = keeping(inFront);
+        const api = loaded();
+        const heard: string[] = [];
+
+        appWithQuietMachine();
+        quiet.answer('extension.list', () => ({ extensions: [] }));
+        onFront.set('count', 7);
+        disconnect = connectFakeMachine(inFront);
+
+        const Count = panelOf(api, () => <p>{api.useStorage('count', 0, 'machine')[0]}</p>);
+
+        api.onServerEvent<{ count: number }>('counted', ({ count }) => void heard.push(`counted ${count}`));
+        await page.render(<Count />);
+        await until(() => page.host.textContent === '7');
+        await act(async () => inFront.emit('extension.storageChanged', { id: 'acme.probe', key: 'count', value: 8 }));
+        await until(() => page.host.textContent === '8');
+        inFront.emit('extension.message', { id: 'acme.probe', name: 'counted', payload: { count: 1 } });
+        quiet.emit('extension.message', { id: 'acme.probe', name: 'counted', payload: { count: 2 } });
+
+        await act(async () => useInstalledExtensions.setState({ onHost: [] }));
+        inFront.emit('extension.message', { id: 'acme.probe', name: 'counted', payload: { count: 3 } });
+
+        expect(heard).toEqual(['counted 1', 'counted 3']);
+        expect(onQuiet.size).toBe(0);
     });
 
     test('is where a person sets a setting of the machine, and where a surface reads it', async () => {
