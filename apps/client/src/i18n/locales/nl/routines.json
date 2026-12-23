@@ -109,6 +109,7 @@
         "fromOutside": "Toegevoegd via het projectbestand",
         "byAgent": "Toegevoegd door een agent in \"{{title}}\"",
         "byClient": "Toegevoegd door {{title}}",
+        "byExtension": "Toegevoegd door de extensie \"{{title}}\"",
         "anAgent": "een chat",
         "deny": "Weigeren",
         "approve": "Goedkeuren",

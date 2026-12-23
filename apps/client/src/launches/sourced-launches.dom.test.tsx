@@ -137,7 +137,7 @@ describe('the launches an extension lists', () => {
 
         expect(everything()).toContain("sh -c 'bun run dev'");
         expect(everything()).toContain('HARBOR_SERVICE=');
-        expect(everything()).toContain('Harbor read this from a file in the project. It asks again when that file changes.');
+        expect(everything()).toContain('"Harbor", from an extension, read this from a file in the project. It asks again when that file changes.');
 
         await clickOn(buttonWithText('Approve all from Harbor'));
         await until(() => machine.requests('launches.approveSource').length === 1);

@@ -134,6 +134,7 @@
         "limit": "Stopped on a usage limit",
         "error": "Stopped with an error",
         "needsYou": "Needs you",
+        "fromExtension": "{{name}} (extension): {{title}}",
         "asks": {
             "command": "Wants to run: {{detail}}",
             "commandBare": "Wants to run a command",
@@ -1490,20 +1491,20 @@
         "nodeNeeds": "This needs an extension",
         "removeFile": {
             "title": "Move {{name}} to trash?",
-            "body": "{{extension}} asks to remove {{path}}. It goes to the trash on this project's machine, where you can restore it."
+            "body": "The extension \"{{extension}}\" asks to remove {{path}}. It goes to the trash on this project's machine, where you can restore it."
         },
         "removeNodes": {
             "title_one": "Remove {{count}} node?",
             "title_other": "Remove {{count}} nodes?",
             "items_one": "Remove {{count}} item?",
             "items_other": "Remove {{count}} items?",
-            "body_one": "{{extension}} asks to remove it.",
-            "body_other": "{{extension}} asks to remove them."
+            "body_one": "The extension \"{{extension}}\" asks to remove it.",
+            "body_other": "The extension \"{{extension}}\" asks to remove them."
         },
         "removeView": {
             "title": "Remove “{{view}}”?",
             "divider": "Remove this separator?",
-            "body": "{{extension}} asks to remove it. What runs in it stops."
+            "body": "The extension \"{{extension}}\" asks to remove it. What runs in it stops."
         },
         "stopRun": "Stop {{title}}"
     },

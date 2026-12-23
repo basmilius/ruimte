@@ -619,7 +619,7 @@ test('an alert someone asked for sounds in the pack of its own project', async (
     }
 });
 
-test('a notification of an extension wears its name, and stays away in quiet hours or while alerts are off', async () => {
+test('a notification of an extension stays away in quiet hours or while alerts are off', async () => {
     const stage = soundStage([{ kind: 'terminal', id: 'build' }]);
     const before = useSettings.getState();
     const notice = { id: 'acme.builds', name: 'Builds', projectId: 'atlas', viewId: 'view', nodeId: 'node', title: 'Ruimte needs an update', body: 'Now.' };
@@ -637,7 +637,8 @@ test('a notification of an extension wears its name, and stays away in quiet hou
         useSettings.setState({ quietHoursOn: false, notifyEvents: { ...EVERY_EVENT, alert: false } });
         await tell('Off.');
 
-        expect(stage.shown).toEqual([{ title: 'Builds: Ruimte needs an update', options: { body: 'Shown.', silent: true } }]);
+        // Its title is in the words of the person's language, which only the DOM tests load.
+        expect(stage.shown.map(({ options }) => options)).toEqual([{ body: 'Shown.', silent: true }]);
     } finally {
         useSettings.setState({
             quietHoursOn: before.quietHoursOn,

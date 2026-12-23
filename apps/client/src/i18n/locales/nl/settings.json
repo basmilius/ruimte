@@ -2178,8 +2178,8 @@
             },
             "held": {
                 "title": "Dit op deze computer uitvoeren?",
-                "description": "{{source}} las dit uit een bestand in dit project. Er draait niets tot je het goedkeurt, en na een wijziging van dat bestand vraagt Ruimte het opnieuw.",
-                "read": "{{source}} las dit uit {{folder}}. Er draait niets tot je het goedkeurt, en na een wijziging daar vraagt Ruimte het opnieuw.",
+                "description": "\"{{source}}\", van een extensie, las dit uit een bestand in dit project. Er draait niets tot je het goedkeurt, en na een wijziging van dat bestand vraagt Ruimte het opnieuw.",
+                "read": "\"{{source}}\", van een extensie, las dit uit {{folder}}. Er draait niets tot je het goedkeurt, en na een wijziging daar vraagt Ruimte het opnieuw.",
                 "join": "De nieuwe machine op je account zetten",
                 "ask": "Dit draait na elkaar, in deze volgorde.",
                 "joins": "Met je goedkeuring komt de nieuwe machine ook op je account.",

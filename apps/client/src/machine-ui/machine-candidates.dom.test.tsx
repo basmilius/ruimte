@@ -189,7 +189,7 @@ describe('Settings > Machines with a place an extension can start a machine in',
         expect(machine.requests('extension.machineStart')).toEqual([TARGET]);
         expect(everything()).toContain("sh -c 'sh scripts/start.sh'");
         expect(everything()).toContain("HARBOR_MACHINE=workbench/work/atlas $ sh -c 'sh scripts/start.sh'");
-        expect(everything()).toContain('Harbor read this from a file in this project.');
+        expect(everything()).toContain('"Harbor", from an extension, read this from a file in this project.');
         expect(everything()).toContain('Waits for your approval');
 
         await clickOn(buttonWithText('Approve and start'));

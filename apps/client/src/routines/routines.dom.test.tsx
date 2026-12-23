@@ -241,7 +241,7 @@ describe('Routines', () => {
 
         const card = document.body.querySelector('article[aria-label="Weekly changelog draft"]')?.textContent;
 
-        expect(card).toContain('Added by Harbor');
+        expect(card).toContain('Added by the extension "Harbor"');
         expect(card).toContain('Read the harbor logs.');
         expect(card).toContain('Full access');
     });

@@ -81,7 +81,7 @@
         "body": "Het draait pas als je het goedkeurt:",
         "group": "{{name}} start deze zodra je ze goedkeurt:",
         "again": "Een wijziging van een commando, map of variabele vraagt het opnieuw.",
-        "source": "{{name}} las dit uit een bestand in het project. Het vraagt het opnieuw als dat bestand verandert.",
+        "source": "\"{{name}}\", van een extensie, las dit uit een bestand in het project. Het vraagt het opnieuw als dat bestand verandert.",
         "approveSource": "Alles van {{name}} goedkeuren",
         "approveSourceFailed": "Kon niet alles van {{name}} goedkeuren",
         "changed": "{{name}} is veranderd sinds deze kaart het vroeg. Start het opnieuw om te zien wat het nu draait.",

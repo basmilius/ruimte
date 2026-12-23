@@ -134,6 +134,7 @@
         "limit": "Gestopt op een verbruikslimiet",
         "error": "Gestopt met een fout",
         "needsYou": "Wacht op jou",
+        "fromExtension": "{{name}} (extensie): {{title}}",
         "asks": {
             "command": "Wil uitvoeren: {{detail}}",
             "commandBare": "Wil een commando uitvoeren",
@@ -1490,20 +1491,20 @@
         "nodeNeeds": "Hiervoor is een extensie nodig",
         "removeFile": {
             "title": "{{name}} naar prullenbak verplaatsen?",
-            "body": "{{extension}} vraagt om {{path}} te verwijderen. Het gaat naar de prullenbak op de machine van dit project, waar je het kunt terughalen."
+            "body": "De extensie \"{{extension}}\" vraagt om {{path}} te verwijderen. Het gaat naar de prullenbak op de machine van dit project, waar je het kunt terughalen."
         },
         "removeNodes": {
             "title_one": "{{count}} node verwijderen?",
             "title_other": "{{count}} nodes verwijderen?",
             "items_one": "{{count}} item verwijderen?",
             "items_other": "{{count}} items verwijderen?",
-            "body_one": "{{extension}} vraagt om hem te verwijderen.",
-            "body_other": "{{extension}} vraagt om ze te verwijderen."
+            "body_one": "De extensie \"{{extension}}\" vraagt om hem te verwijderen.",
+            "body_other": "De extensie \"{{extension}}\" vraagt om ze te verwijderen."
         },
         "removeView": {
             "title": "“{{view}}” verwijderen?",
             "divider": "Deze scheiding verwijderen?",
-            "body": "{{extension}} vraagt om hem te verwijderen. Wat erin draait, stopt."
+            "body": "De extensie \"{{extension}}\" vraagt om hem te verwijderen. Wat erin draait, stopt."
         },
         "stopRun": "{{title}} stoppen"
     },

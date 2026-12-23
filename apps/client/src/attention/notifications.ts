@@ -88,11 +88,14 @@ export function notifyFromExtension(endpointId: string, notice: EventMap['extens
                 return;
             }
 
-            const said = titleHere(notice);
-
-            raiseNotification(`${name}: ${said}`, { body: titleHere({ title: body, titles: notice.bodies }), silent: true }, () => {
-                void openNotice(endpointId, notice);
-            });
+            // The system shows it under Ruimte's own icon, and an extension picks its name itself.
+            raiseNotification(
+                i18next.t('shell:notifications.fromExtension', { name, title: titleHere(notice) }),
+                { body: titleHere({ title: body, titles: notice.bodies }), silent: true },
+                () => {
+                    void openNotice(endpointId, notice);
+                }
+            );
             playEventSound('alert', { endpointId, projectId });
         })
         .catch((e: unknown) => console.warn('A notification of an extension was not shown', e));
