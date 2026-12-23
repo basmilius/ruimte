@@ -399,6 +399,7 @@ export const START_SCREEN_MODULES: readonly string[] = [
     'state/push-attention.ts',
     'state/quiet-hours.ts',
     'state/release-notes.ts',
+    'state/routine-failures.ts',
     'state/routines-stage.ts',
     'state/selection.ts',
     'state/server.ts',
