@@ -11,17 +11,18 @@ export function stashStamp(at: Date = new Date()): string {
     return at.toISOString().replace(/[:.]/g, '-').replace(/Z$/, '');
 }
 
-/* Puts the paths in the index, deletions included: `git add` records a file that is gone. */
-export async function stagePaths(cwd: string, paths: readonly string[]): Promise<void> {
+/* Puts the paths in the index, deletions included: `git add` records a file that is gone. `except` are pathspecs a folder among them leaves out. */
+export async function stagePaths(cwd: string, paths: readonly string[], except: readonly string[] = []): Promise<void> {
     const top = await toplevel(cwd);
-    await gitOrThrow(['add', '--', ...literal(paths)], top);
+    await gitOrThrow(['add', '--', ...literal(paths), ...except], top);
 }
 
-export async function unstagePaths(cwd: string, paths: readonly string[]): Promise<void> {
+export async function unstagePaths(cwd: string, paths: readonly string[], except: readonly string[] = []): Promise<void> {
     const top = await toplevel(cwd);
     // A repository without a commit has no HEAD to restore from, so the index is emptied instead.
     const born = await verifyRev('HEAD', top);
-    await gitOrThrow(born !== null ? ['restore', '--staged', '--', ...literal(paths)] : ['rm', '--cached', '-r', '--', ...literal(paths)], top);
+    const named = [...literal(paths), ...except];
+    await gitOrThrow(born !== null ? ['restore', '--staged', '--', ...named] : ['rm', '--cached', '-r', '--', ...named], top);
 }
 
 /*

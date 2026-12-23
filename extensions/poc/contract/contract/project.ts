@@ -563,6 +563,22 @@ export function repositoryAnswers(changed: ProjectSeed['changed'] = () => undefi
     };
 }
 
+/* The files whose contents a git call reads or puts in the index, for a world that holds them as the machine does. */
+export function contentsNamedBy(call: string, args: readonly unknown[]): readonly string[] {
+    switch (call) {
+        case 'git.diff':
+        case 'git.blob':
+            return [args[0] as string];
+        case 'git.stage':
+        case 'git.unstage':
+            return args[0] as string[];
+        case 'git.commit':
+            return (args[1] as { paths?: string[] } | undefined)?.paths ?? [];
+        default:
+            return [];
+    }
+}
+
 /* The same answers by the call of each action, which is how a test host takes them. */
 export function answersOf(actions: ActionAnswers): Pick<TestProjectAnswers, ExtensionActionCall & keyof TestProjectAnswers> {
     return Object.fromEntries(
@@ -681,6 +697,34 @@ export function projectContract(open: OpenProjectWorld): void {
             ]);
             expect(await api.git.stage(['notes.md'], { repository: '../other' })).toMatchObject({ ok: false, error: { code: 'outside-project' } });
             expect(changed).toHaveLength(7);
+        });
+
+        test('hands git no contents of a file that files refuses, and puts none of it in the index', async () => {
+            const changed: string[] = [];
+            const { api } = await open(granted(['git.read', 'git.write']), { changed: (call) => void changed.push(call) });
+            const closed = [
+                ['.git/config', 'refused'],
+                ['.ruimte/private/project.json', 'refused'],
+                ['packages/lib/.ruimte/project.json', 'refused'],
+                ['../other/notes.md', 'outside-project']
+            ] as const;
+
+            for (const [path, code] of closed) {
+                const answers = await Promise.all(
+                    [
+                        api.git.diff(path),
+                        api.git.diff(path, { staged: true }),
+                        api.git.blob(path),
+                        api.git.stage(['notes.md', path]),
+                        api.git.unstage([path]),
+                        api.git.commit('Say hello', { paths: [path] })
+                    ].map(codeOf)
+                );
+
+                expect({ path, answers }).toEqual({ path, answers: Array.from({ length: 6 }, () => code) });
+            }
+
+            expect(changed).toEqual([]);
         });
 
         test('names the argument and its limit when a call takes less than it was given', async () => {

@@ -115,7 +115,7 @@ describe('the repository of a project as an extension reads it', () => {
 
         expect(above.root).toBe('..');
         expect(above.files.map((file) => file.path)).toContain('../notes.md');
-        expect((await git.blob(packages, '.', '../notes.md', 'HEAD')).text).toBe('Hi\n');
+        expect((await git.log(packages, '.', { path: '../notes.md' })).map((commit) => commit.subject)).toHaveLength(1);
     });
 
     test('narrows the log and a comparison to one path', async () => {
@@ -262,5 +262,145 @@ describe('the repository of a project as an extension changes it', () => {
 
         expect(await gitIn(other, ['status', '--porcelain'])).toBe(before);
         expect((await gitIn(other, ['branch', '--format=%(refname:short)'])).trim()).toBe('main');
+    });
+});
+
+describe('what git never hands an extension of the files it is kept from', () => {
+    /* A repository above the project, with a secret in every place `files` refuses. */
+    const seeded = async (): Promise<string> => {
+        const folder = join(project, 'app');
+
+        await mkdir(join(folder, '.ruimte', 'private'), { recursive: true });
+        await mkdir(join(folder, 'docs'));
+        await mkdir(join(project, '.ruimte'));
+        await mkdir(join(project, 'beside'));
+        await writeFile(join(project, '.gitignore'), '.env\n');
+        await writeFile(join(folder, 'docs', 'a.md'), 'A\n');
+        await writeFile(join(folder, '.ruimte', 'project.json'), 'app-state\n');
+        await writeFile(join(project, '.ruimte', 'project.json'), 'root-state\n');
+        await writeFile(join(project, 'beside', 'b.md'), 'beside\n');
+        await gitIn(project, ['add', '--all']);
+        await gitIn(project, ['commit', '--quiet', '--message', 'Seed']);
+
+        await writeFile(join(folder, 'docs', 'a.md'), 'A secret-free line\n');
+        await writeFile(join(folder, '.ruimte', 'project.json'), 'app-secret\n');
+        await writeFile(join(folder, '.ruimte', 'private', 'project.json'), 'private-secret\n');
+        await writeFile(join(folder, '.env'), 'env-secret\n');
+        await writeFile(join(project, '.ruimte', 'project.json'), 'root-secret\n');
+        await writeFile(join(project, 'beside', 'b.md'), 'beside-secret\n');
+        await writeFile(join(project, 'beside', '.env'), 'beside-env-secret\n');
+        await writeFile(join(project, 'beside', 'new.md'), 'beside-new-secret\n');
+
+        return folder;
+    };
+
+    const CLOSED = [
+        ['../.git/config', 'refused'],
+        ['../.GIT/config', 'refused'],
+        ['.ruimte/project.json', 'refused'],
+        ['.Ruimte/project.json', 'refused'],
+        ['.ruimte/private/project.json', 'refused'],
+        ['../.ruimte/project.json', 'refused'],
+        ['../beside/b.md', 'outside-project'],
+        ['../beside/.env', 'outside-project'],
+        ['../beside/new.md', 'outside-project']
+    ] as const;
+
+    test('a diff, a blob and every write to the index refuse a path `files` refuses, tracked or not', async () => {
+        const folder = await seeded();
+        const before = await gitIn(project, ['status', '--porcelain']);
+
+        for (const [path, code] of CLOSED) {
+            const calls = {
+                diff: () => git.diff(folder, '.', path, false),
+                staged: () => git.diff(folder, '.', path, true),
+                blob: () => git.blob(folder, '.', path, 'HEAD'),
+                stage: () => git.stage(folder, '.', [path]),
+                unstage: () => git.unstage(folder, '.', [path]),
+                commit: () => git.commit(folder, '.', 'Take it', [path], never)
+            };
+
+            for (const [call, run] of Object.entries(calls)) {
+                expect({ path, call, code: await codeOf(run()) }).toEqual({ path, call, code });
+            }
+        }
+
+        expect(await gitIn(project, ['status', '--porcelain'])).toBe(before);
+    });
+
+    test('an untracked file git ignores or that belongs to a repository inside is not given, a new one is', async () => {
+        const folder = await seeded();
+        const nested = join(folder, 'nested');
+
+        await initRepo(nested, { '.gitignore': 'hidden\n' });
+        await writeFile(join(nested, 'hidden'), 'nested-secret\n');
+        await writeFile(join(folder, 'new.md'), 'New\n');
+
+        expect(await codeOf(git.diff(folder, '.', '.env', false))).toBe('refused');
+        expect(await codeOf(git.diff(folder, '.', 'nested/hidden', false))).toBe('refused');
+        expect(await codeOf(git.diff(folder, 'nested', 'nested/hidden', false))).toBe('refused');
+        expect(await codeOf(git.diff(folder, '.', 'gone.md', false))).toBe('not-found');
+        expect(await git.diff(folder, '.', 'new.md', false)).toMatchObject({ path: 'new.md', added: 1, diff: expect.stringContaining('+New') });
+        // A file the index does not have has nothing staged, whatever is on disk.
+        expect(await git.diff(folder, '.', 'new.md', true)).toMatchObject({ added: 0, diff: '' });
+    });
+
+    test('a folder goes along without the state of Ruimte in it', async () => {
+        const folder = await seeded();
+
+        expect((await git.diff(folder, '.', '.', false)).diff).not.toContain('secret\n');
+
+        await git.stage(folder, '.', ['.']);
+
+        expect(await gitIn(project, ['diff', '--cached', '--name-only'])).toBe('app/docs/a.md\n');
+
+        await gitIn(project, ['add', '--', 'app/.ruimte/project.json']);
+        await git.unstage(folder, '.', ['.']);
+
+        expect(await gitIn(project, ['diff', '--cached', '--name-only'])).toBe('app/.ruimte/project.json\n');
+
+        await git.commit(folder, '.', 'The project', ['.'], never);
+
+        expect(await gitIn(project, ['show', '--name-only', '--format=', 'HEAD'])).toBe('app/docs/a.md\n');
+        expect(await gitIn(project, ['diff', '--cached', '--name-only'])).toBe('app/.ruimte/project.json\n');
+    });
+
+    test('a comparison names what it keeps back and leaves its contents out', async () => {
+        const folder = await seeded();
+
+        await gitIn(project, ['commit', '--quiet', '--all', '--message', 'Change it all']);
+
+        const { files } = await git.compare(folder, '.', 'HEAD~1', 'HEAD', {});
+
+        expect(files.map(({ path, diff }) => ({ path, told: diff !== '' }))).toEqual([
+            { path: '../.ruimte/project.json', told: false },
+            { path: '.ruimte/project.json', told: false },
+            { path: 'docs/a.md', told: true },
+            { path: '../beside/b.md', told: false }
+        ]);
+    });
+
+    test('a staged rename does not carry the text of a file that is kept back', async () => {
+        const folder = await seeded();
+        const secret = `${Array.from({ length: 40 }, (_, line) => `line ${line}`).join('\n')}\n`;
+
+        await writeFile(join(project, 'beside', 'b.md'), `${secret}outside-secret\n`);
+        await gitIn(project, ['add', 'beside/b.md']);
+        await gitIn(project, ['commit', '--quiet', '--message', 'Longer']);
+        await gitIn(project, ['mv', 'beside/b.md', 'app/b.md']);
+        await writeFile(join(folder, 'b.md'), secret);
+        await gitIn(project, ['add', 'app/b.md']);
+
+        expect((await git.diff(folder, '.', 'b.md', true)).diff).not.toContain('outside-secret');
+    });
+
+    test('a folder of the project that is a link reaches nothing it is kept from', async () => {
+        const folder = await seeded();
+
+        await symlink(join(folder, '.ruimte'), join(folder, 'state'), 'junction');
+        await symlink(join(project, 'beside'), join(folder, 'next'), 'junction');
+
+        expect(await codeOf(git.diff(folder, '.', 'state/private/project.json', false))).toBe('refused');
+        expect(await codeOf(git.diff(folder, '.', 'next/new.md', false))).toBe('outside-project');
     });
 });

@@ -23,7 +23,7 @@ import {
     type RoutineEntry
 } from '@ruimte/contracts';
 import type { ExtensionPublishInput } from '../artifacts/artifacts.ts';
-import { isClosedToExtensions } from './file-rules.ts';
+import { heldDiff, isClosedToExtensions } from './file-rules.ts';
 import { asExtensionRefusal, ExtensionRefusal } from './refusal.ts';
 
 /* Runs one action of the machine and answers its output, or throws why it did not run. */
@@ -348,7 +348,7 @@ const MACHINE_ACTIONS: { [Name in Exclude<ExtensionActionName, 'artifact.publish
         output: ({ branch, from, files }) => ({
             branch,
             from,
-            files: files.map(({ omitted, ...file }) => ({ ...file, binary: omitted === 'binary' }))
+            files: files.map(({ omitted, ...file }) => heldDiff({ ...file, binary: omitted === 'binary' }))
         })
     })
 };

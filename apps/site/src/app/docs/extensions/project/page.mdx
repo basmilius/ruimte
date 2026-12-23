@@ -421,9 +421,11 @@ for (const { name, folder } of repositories) {
 }
 ```
 
-A path is relative to the project folder here too, whatever repository the file is in. In a project that is a folder of a larger repository, a file above that folder starts with `../`, and only `git` reaches it.
+A path is relative to the project folder here too, whatever repository the file is in. In a project that is a folder of a larger repository, a file above that folder starts with `../`.
 
-`git.diff` reads one file of the working tree, or of the index with `staged: true`. `git.log` answers the newest commits first, each with `at` in milliseconds, the `body` below its subject, and the branches and tags on it as `refs`. With `path` it answers the commits that changed one file or folder, and `git.compare` takes the same `path`.
+`git` hands out the contents of the same files `files` does. `diff`, `blob`, `stage`, `unstage` and `commit` answer `outside-project` for a path outside the project folder, and `refused` for one in `.git` or in any `.ruimte` folder. `git.status`, `git.log`, `git.compare` and `worktrees.diff` still name such a file, with how many lines changed and an empty `diff`. A `git.commit` without `paths` commits whatever is staged, also outside the project folder.
+
+`git.diff` reads one file of the working tree, or of the index with `staged: true`. A file git ignores answers `refused`. `git.log` answers the newest commits first, each with `at` in milliseconds, the `body` below its subject, and the branches and tags on it as `refs`. With `path` it answers the commits that changed one file or folder, and `git.compare` takes the same `path`.
 
 `git.refs` lists the local and remote branches, and `git.tags` the newest 200 tags. `git.blob` reads a text file as a commit, branch or tag holds it. `git.compare` tells what differs between two of them, by default what the second added since they parted, with the commits only one side has:
 

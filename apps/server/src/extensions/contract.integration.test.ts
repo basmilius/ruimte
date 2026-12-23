@@ -16,7 +16,7 @@ import {
 } from '@ruimte/contracts';
 import { extensionActionOutputToWire, textInLanguage } from '@ruimte/contracts/extension-client';
 import { machineSettingKey, nodeDataVersion, projectSettingKey } from '@ruimte/contracts/extension-storage';
-import { worldFiles } from '../../../../extensions/poc/contract/contract/files.ts';
+import { assertOpenToGit, worldFiles } from '../../../../extensions/poc/contract/contract/files.ts';
 import { HOLDS, projectContract, type ActionAnswers } from '../../../../extensions/poc/contract/contract/project.ts';
 import { playedAgent, serverContract, serverProjectWorld, ID, type OpenServerWorld } from '../../../../extensions/poc/contract/contract/server.ts';
 import type { LanguageServer } from '../../../../packages/extension/server';
@@ -163,19 +163,35 @@ function repositoryOf(changed: (call: string, what: unknown) => void): Extension
 
         changed(call, what);
     };
+    const contents = (paths: readonly string[]): void => assertOpenToGit(projectFolder, paths, (code, message) => new ExtensionRefusal(code, message));
 
     return {
         status: async () => HOLDS.status,
         repositories: async () => HOLDS.repositories,
-        diff: async () => HOLDS.diff,
+        async diff(_folder, _repository, path) {
+            contents([path]);
+
+            return HOLDS.diff;
+        },
         log: async () => HOLDS.log,
         refs: async () => HOLDS.refs,
         tags: async () => HOLDS.tags,
-        blob: async () => HOLDS.blob,
+        async blob(_folder, _repository, path) {
+            contents([path]);
+
+            return HOLDS.blob;
+        },
         compare: async () => HOLDS.compare,
-        stage: async (_folder, repository, paths) => write(repository, 'git.stage', paths),
-        unstage: async (_folder, repository, paths) => write(repository, 'git.unstage', paths),
+        async stage(_folder, repository, paths) {
+            contents(paths);
+            write(repository, 'git.stage', paths);
+        },
+        async unstage(_folder, repository, paths) {
+            contents(paths);
+            write(repository, 'git.unstage', paths);
+        },
         async commit(_folder, repository, message, paths) {
+            contents(paths ?? []);
             write(repository, 'git.commit', { message, paths });
 
             return HOLDS.commit;
@@ -253,7 +269,9 @@ const heldChats: Omit<ExtensionChatsPort, 'list' | 'read' | 'start' | 'run' | 's
         files: [
             ...HOLDS.turnDiff.files.map(({ change: _change, ...file }) => ({ ...file, kind: 'update' as const })),
             // Ruimte's own folder, which an extension never reads.
-            { path: '.ruimte/project.json', kind: 'update' as const, added: 1, deleted: 0, diff: '+{}\n' }
+            { path: '.ruimte/project.json', kind: 'update' as const, added: 1, deleted: 0, diff: '+{}\n' },
+            // The same in a project deeper down, since each path counts from the root of the repository.
+            { path: 'packages/lib/.ruimte/private/project.json', kind: 'update' as const, added: 1, deleted: 0, diff: '+{}\n' }
         ]
     }),
     search: async () => ({

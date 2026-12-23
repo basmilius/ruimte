@@ -29,6 +29,7 @@ import type * as Project from '../../../../packages/extension/project';
 import type * as PublicTesting from '../../../../packages/extension/testing';
 import type { ProjectCallHandlers } from './calls/call.ts';
 import { newViewName } from './calls/view-name.ts';
+import { gitPathRefusal, gitPathsRefusal } from './file-rules.ts';
 import {
     chatStopRefusal,
     chatUnqueueRefusal,
@@ -271,6 +272,18 @@ function heldRepository(project: TestProject, options: { repository?: string } |
     project.inProject(options?.repository ?? '.');
 }
 
+/* The same for a call that hands out the contents of files or puts them in the index. */
+function heldContents(project: TestProject, paths: readonly string[], options: { repository?: string } | undefined): void {
+    heldRepository(project, options);
+    assertAllowed(gitPathsRefusal(project.inProject('.'), paths));
+}
+
+/* The same for one that only narrows to a path, which may lie in the repository above the project. */
+function heldNarrowed(project: TestProject, options: { repository?: string; path?: string } | undefined): void {
+    heldRepository(project, options);
+    assertAllowed(gitPathsRefusal(project.inProject('.'), options?.path === undefined ? [] : [options.path], gitPathRefusal));
+}
+
 /* A write answers the version it wrote, `2` when the test's answer names none. */
 function writtenVersion(answer: unknown): string {
     return typeof answer === 'string' ? answer : '2';
@@ -492,16 +505,16 @@ const CALLS: TestCalls = {
         }
     },
     'git.status': { held: (project, options) => heldRepository(project, options) },
-    'git.diff': { held: (project, _path, options) => heldRepository(project, options) },
-    'git.log': { held: (project, options) => heldRepository(project, options) },
+    'git.diff': { held: (project, path, options) => heldContents(project, [path], options) },
+    'git.log': { held: heldNarrowed },
     'git.refs': { held: (project, options) => heldRepository(project, options) },
     'git.tags': { held: (project, options) => heldRepository(project, options) },
     'git.repositories': { held: (project) => heldRepository(project, undefined) },
-    'git.blob': { held: (project, _path, options) => heldRepository(project, options) },
-    'git.compare': { held: (project, _from, _to, options) => heldRepository(project, options) },
-    'git.stage': { held: (project, _paths, options) => heldRepository(project, options) },
-    'git.unstage': { held: (project, _paths, options) => heldRepository(project, options) },
-    'git.commit': { held: (project, _message, options) => heldRepository(project, options) },
+    'git.blob': { held: (project, path, options) => heldContents(project, [path], options) },
+    'git.compare': { held: (project, _from, _to, options) => heldNarrowed(project, options) },
+    'git.stage': { held: heldContents },
+    'git.unstage': { held: heldContents },
+    'git.commit': { held: (project, _message, options) => heldContents(project, options?.paths ?? [], options) },
     'git.createBranch': { held: (project, _name, options) => heldRepository(project, options) },
     'git.fetch': { held: (project, options) => heldRepository(project, options) },
     'worktrees.create': { held: (project, _branch, options) => heldRepository(project, options) },

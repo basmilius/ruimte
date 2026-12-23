@@ -431,7 +431,7 @@ export interface GitRepository {
 
 export interface GitFileDiff {
     path: string;
-    /** The unified diff, empty for a binary file or one too large. */
+    /** The unified diff, empty for a binary file, one too large and one whose contents `files` does not reach. */
     diff: string;
     added: number;
     deleted: number;
@@ -515,8 +515,13 @@ export interface GitComparison {
 /**
  * The repositories of the project. Looking needs `git.read`, and `stage`, `unstage`, `commit`, `createBranch` and `fetch` need
  * `git.write`. `repository` is a folder in the project, the project folder by default, and names the repository it is in. Every
- * path a call takes and answers is relative to the project folder, as in `files`, whatever repository it is of; `../` leads to a
- * file of the repository above it, which only git reaches. A path that is not in that repository answers `refused`. Nothing here
+ * path a call takes and answers is relative to the project folder, as in `files`, whatever repository it is of. A path that is not
+ * in that repository answers `refused`.
+ *
+ * The contents of a file stay within what `files` reaches. `diff`, `blob`, `stage`, `unstage` and `commit` answer `outside-project`
+ * for a path outside the project folder and `refused` for one in `.git` or in a `.ruimte` at any depth, also through a symlink that
+ * leads there. A folder leaves its `.ruimte` out. `status`, `log`, `compare` and `worktrees.diff` do name such a file, as `../` for one
+ * of the repository above the project, with its counts and an empty `diff`. A commit without `paths` holds whatever is staged. Nothing here
  * pushes, moves the checkout to another branch, brings branches together or throws work away: a person or an agent may be at work
  * there.
  */
@@ -527,7 +532,10 @@ export interface ProjectGit {
      * those one folder down. 24 at most, and none in a project without git.
      */
     repositories(): Promise<Result<GitRepository[]>>;
-    /** What changed in one file of the working tree, or in the index with `staged`. */
+    /**
+     * What changed in one file of the working tree, or in the index with `staged`. A new file git does not ignore reads as all
+     * added; one it ignores, or one of a repository inside this one, answers `refused`.
+     */
     diff(path: string, options?: { repository?: string; staged?: boolean }): Promise<Result<GitFileDiff>>;
     /**
      * The commits of the checkout, the newest first. `path` keeps those that changed one file, or something under one folder, by the
@@ -673,7 +681,7 @@ export interface FoundMessages {
 
 /**
  * What the files of a chat's folder became during a turn, against how they were when it started. `diff` is empty for a binary or
- * very large file.
+ * very large file. A path counts from the root of the repository the chat works in, and a file in a `.ruimte` is not in it.
  */
 export interface TurnDiff {
     files: { path: string; change: 'added' | 'changed' | 'deleted'; added: number; deleted: number; diff: string }[];

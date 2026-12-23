@@ -13281,18 +13281,48 @@ function newViewName(view) {
   }
 }
 
-// apps/server/src/extensions/test-project.ts
-import { readFileSync } from "fs";
-import { join as join2 } from "path";
-
 // apps/server/src/fs/project-state.ts
-function isProjectState(path) {
-  const segments = path.toLowerCase().split("/");
-  return segments.includes(".git") || segments[0] === ".ruimte";
+function namesIn(path, platform) {
+  const names = path.toLowerCase().split("/");
+  if (platform !== "win32") {
+    return names;
+  }
+  return names.map((name) => name.split(":", 1)[0].replace(/(?<=[^. ])[. ]+$/, "").replace(/^(git|ruimte)~\d+$/, ".$1"));
+}
+function isGitState(path, platform = process.platform) {
+  return namesIn(path, platform).includes(".git");
+}
+function isProjectState(path, platform = process.platform) {
+  return isGitState(path, platform) || namesIn(path, platform)[0] === ".ruimte";
+}
+function isRepositoryState(path, platform = process.platform) {
+  return isGitState(path, platform) || namesIn(path, platform).includes(".ruimte");
 }
 
 // apps/server/src/extensions/file-rules.ts
-var isClosedToExtensions = isProjectState;
+function isClosedToExtensions(path) {
+  return isProjectState(path);
+}
+function gitPathRefusal(path) {
+  return isGitState(path) ? { code: "refused", message: `${path} is the state of a repository, which no extension reads or writes` } : null;
+}
+function gitContentsRefusal(path) {
+  if (isRepositoryState(path)) {
+    return { code: "refused", message: `${path} is the state of a repository or of Ruimte, which no extension reads or writes` };
+  }
+  return path === ".." || path.startsWith("../") ? { code: "outside-project", message: `${path} is outside the project folder, so its contents stay there` } : null;
+}
+function gitPathsRefusal(folder, paths, judge = gitContentsRefusal) {
+  for (const path of paths) {
+    const full = extensionProjectPath(folder, path);
+    const named = full === null ? `../${path}` : full.slice(folder.length).replace(/^[\\/]+/, "");
+    const refused = judge(named.replaceAll("\\", "/"));
+    if (refused !== null) {
+      return refused;
+    }
+  }
+  return null;
+}
 function findsFile(options) {
   const patterns = options.globs?.map((glob) => new Bun.Glob(glob));
   const under = options.folder === "" ? "" : `${options.folder}/`;
@@ -13300,6 +13330,8 @@ function findsFile(options) {
 }
 
 // apps/server/src/extensions/test-project.ts
+import { readFileSync } from "fs";
+import { join as join2 } from "path";
 class Refused extends Error {
   code;
   constructor(code, message) {
@@ -14120,6 +14152,14 @@ function assertFree(project, path) {
 function heldRepository(project, options) {
   project.inProject(options?.repository ?? ".");
 }
+function heldContents(project, paths, options) {
+  heldRepository(project, options);
+  assertAllowed(gitPathsRefusal(project.inProject("."), paths));
+}
+function heldNarrowed(project, options) {
+  heldRepository(project, options);
+  assertAllowed(gitPathsRefusal(project.inProject("."), options?.path === undefined ? [] : [options.path], gitPathRefusal));
+}
 function writtenVersion(answer) {
   return typeof answer === "string" ? answer : "2";
 }
@@ -14297,16 +14337,16 @@ var CALLS = {
     }
   },
   "git.status": { held: (project, options) => heldRepository(project, options) },
-  "git.diff": { held: (project, _path, options) => heldRepository(project, options) },
-  "git.log": { held: (project, options) => heldRepository(project, options) },
+  "git.diff": { held: (project, path, options) => heldContents(project, [path], options) },
+  "git.log": { held: heldNarrowed },
   "git.refs": { held: (project, options) => heldRepository(project, options) },
   "git.tags": { held: (project, options) => heldRepository(project, options) },
   "git.repositories": { held: (project) => heldRepository(project, undefined) },
-  "git.blob": { held: (project, _path, options) => heldRepository(project, options) },
-  "git.compare": { held: (project, _from, _to, options) => heldRepository(project, options) },
-  "git.stage": { held: (project, _paths, options) => heldRepository(project, options) },
-  "git.unstage": { held: (project, _paths, options) => heldRepository(project, options) },
-  "git.commit": { held: (project, _message, options) => heldRepository(project, options) },
+  "git.blob": { held: (project, path, options) => heldContents(project, [path], options) },
+  "git.compare": { held: (project, _from, _to, options) => heldNarrowed(project, options) },
+  "git.stage": { held: heldContents },
+  "git.unstage": { held: heldContents },
+  "git.commit": { held: (project, _message, options) => heldContents(project, options?.paths ?? [], options) },
   "git.createBranch": { held: (project, _name, options) => heldRepository(project, options) },
   "git.fetch": { held: (project, options) => heldRepository(project, options) },
   "worktrees.create": { held: (project, _branch, options) => heldRepository(project, options) },

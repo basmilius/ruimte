@@ -1,5 +1,5 @@
 import { extensionChatFor } from '@ruimte/contracts';
-import { isClosedToExtensions } from '../file-rules.ts';
+import { gitContentsRefusal } from '../file-rules.ts';
 import { chatStopRefusal, chatUnqueueRefusal, chatWorkingRefusal } from '../policy.ts';
 import { ExtensionRefusal, refuse } from '../refusal.ts';
 import { assertInProject, folderOf, type ExtensionChatState, type ProjectCallContext, type ProjectCallHandlers } from './call.ts';
@@ -79,7 +79,8 @@ export const chatsCalls: ProjectCallHandlers<'chats'> = {
             ? null
             : {
                   files: diff.files
-                      .filter(({ path }) => !isClosedToExtensions(path))
+                      // Each path counts from the root of the chat's repository, which may start above the project.
+                      .filter(({ path }) => gitContentsRefusal(path) === null)
                       .map(({ path, kind, added, deleted, diff: text }) => ({ path, change: CHANGES[kind], added, deleted, diff: text })),
                   truncated: diff.truncated
               };

@@ -63,8 +63,15 @@ import {
     type OpenClientWorld,
     type SeedNode
 } from '../../../../../extensions/poc/contract/contract/client';
-import { worldFiles } from '../../../../../extensions/poc/contract/contract/files';
-import { chatAnswers, HOLDS, machineAnswers, projectContract, repositoryAnswers } from '../../../../../extensions/poc/contract/contract/project';
+import { assertOpenToGit, worldFiles } from '../../../../../extensions/poc/contract/contract/files';
+import {
+    chatAnswers,
+    contentsNamedBy,
+    HOLDS,
+    machineAnswers,
+    projectContract,
+    repositoryAnswers
+} from '../../../../../extensions/poc/contract/contract/project';
 import type { NewView } from '../../../../../packages/extension/project';
 import { chatInfoOf } from '../../../testing/chat-info';
 import { clickOn, mount, until, type Mounted } from '../../../testing/dom';
@@ -592,6 +599,8 @@ const openWorld: OpenClientWorld = async (permissions, seed = {}) => {
                     if (typeof options === 'object' && options !== null && 'repository' in options) {
                         inFolder(String(options.repository));
                     }
+
+                    assertOpenToGit(SEED.project.folder, contentsNamedBy(call, args), (code, message) => new TransportError(code, message));
 
                     return (run as (...given: unknown[]) => unknown)(...args);
                 }

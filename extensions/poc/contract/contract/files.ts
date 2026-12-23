@@ -4,7 +4,7 @@
  * here is relative to the project folder, which is `''`.
  */
 import { EXTENSION_FIND_DEFAULT_LIMIT } from '@ruimte/contracts/extension-client';
-import { findsFile, isClosedToExtensions } from '../../../../apps/server/src/extensions/file-rules';
+import { findsFile, gitPathsRefusal, isClosedToExtensions } from '../../../../apps/server/src/extensions/file-rules';
 import type * as Project from '../../../../packages/extension/project';
 
 export type Refuse = (code: Project.ExtensionErrorCode, message: string) => Error;
@@ -22,6 +22,15 @@ export interface WorldFiles {
     createFolder(path: string): void;
     rename(path: string, to: string): void;
     remove(path: string): void;
+}
+
+/* Holds the files a git call reads or puts in the index as the machine does by their names. `project-git.integration.test.ts` holds the links on a disk. */
+export function assertOpenToGit(folder: string, paths: readonly string[], refuse: Refuse): void {
+    const refused = gitPathsRefusal(folder, paths);
+
+    if (refused !== null) {
+        throw refuse(refused.code, refused.message);
+    }
 }
 
 export function worldFiles(files: Map<string, Uint8Array>, refuse: Refuse, changed: (path: string) => void = () => undefined): WorldFiles {

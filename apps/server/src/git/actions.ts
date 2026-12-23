@@ -116,7 +116,7 @@ export class GitActions {
         };
     }
 
-    /* `only` narrows a commit to these paths, whatever else is staged. */
+    /* `only` narrows a commit to these pathspecs, whatever else is staged. */
     async run(payload: GitActionPayload, sink: ProgressSink, only?: readonly string[]): Promise<GitActionResult> {
         const job = new Job();
         this.running.set(payload.actionId, job);
@@ -353,14 +353,14 @@ export class GitActions {
      */
     private async commitOnly(payload: GitActionPayload, step: Step, top: string, only: readonly string[]): Promise<{ hash: string; subject: string }> {
         const subject = required(payload.subject?.trim(), 'a commit message');
-        const added = (await gitOrThrow(['ls-files', '--others', '--exclude-standard', '-z', '--', ...literal(only)], top)).split('\0').filter(Boolean);
+        const added = (await gitOrThrow(['ls-files', '--others', '--exclude-standard', '-z', '--', ...only], top)).split('\0').filter(Boolean);
 
         if (added.length > 0) {
             await step('stage', ['add', '--intent-to-add', '--', ...literal(added)]);
         }
 
         try {
-            await step('commit', ['commit', '--only', '--message', subject, '--', ...literal(only)]);
+            await step('commit', ['commit', '--only', '--message', subject, '--', ...only]);
         } catch (e) {
             if (added.length > 0) {
                 await runGit(['update-index', '--force-remove', '-z', '--stdin'], top, { stdin: `${added.join('\0')}\0` });

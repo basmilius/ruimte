@@ -325,6 +325,25 @@ describe('an extension publishing to Output', () => {
         expect(published[0]?.requestId).toMatch(/^[A-Za-z0-9_-]{1,64}$/);
     });
 
+    test('names a file of a worktree that files never reaches, without what is in it', async () => {
+        const fileOf = (path: string) => ({ path, diff: '+secret\n', added: 1, deleted: 0 });
+        const execute = (async () => ({
+            branch: 'topic',
+            from: 'main',
+            files: [fileOf('notes.md'), fileOf('.ruimte/project.json'), fileOf('packages/lib/.ruimte/project.json'), fileOf('../secret.md')]
+        })) as unknown as ExecuteAction;
+        const { files } = (await runMachineAction('worktree.diff', { branch: 'topic' }, { ...NOTHING, execute })) as {
+            files: { path: string; diff: string; added: number }[];
+        };
+
+        expect(files.map(({ path, diff, added }) => [path, diff, added])).toEqual([
+            ['notes.md', '+secret\n', 1],
+            ['.ruimte/project.json', '', 1],
+            ['packages/lib/.ruimte/project.json', '', 1],
+            ['../secret.md', '', 1]
+        ]);
+    });
+
     test('refuses an upload it cannot send, and more than one frame carries', async () => {
         const upload = { upload: 'u', files: [{ name: 'a.txt', size: 1 }], requestId: 'r' };
         const large = { files: [{ name: 'a.txt', text: 'x'.repeat(2 * 1024 * 1024 + 1) }] };

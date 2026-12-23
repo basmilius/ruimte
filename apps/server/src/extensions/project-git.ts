@@ -1,21 +1,23 @@
 import { randomUUID } from 'node:crypto';
-import { relative, resolve, sep } from 'node:path';
+import { lstat } from 'node:fs/promises';
+import { basename, dirname, join, relative, resolve, sep } from 'node:path';
 import { isWithin } from '@adecore/utils/path';
 import { extensionProjectPath, type GitActionPayload, type GitActionResult, type GitBlobResult, type GitDiffFile, type Worktree } from '@ruimte/contracts';
 import type * as Project from '../../../../packages/extension/project';
 import type { MachineHome } from '../disk/machine-home.ts';
-import { realOrSelf } from '../disk/real-path.ts';
+import { realOfNearest, realOrNull, realOrSelf } from '../disk/real-path.ts';
 import { refuseOutside } from '../fs/within.ts';
 import { GitActions, makeBranch } from '../git/actions.ts';
 import { pinSides, readSnapshot } from '../git/compare.ts';
 import { diffCommits, diffFile } from '../git/diff.ts';
 import { readHistory, type History, type HistoryCommit } from '../git/log.ts';
 import { listRefs, listTags } from '../git/refs.ts';
-import { repositoryRoot, toplevel, type LeftOut } from '../git/run.ts';
-import { stagePaths, unstagePaths } from '../git/stage.ts';
+import { readGit, repositoryRoot, toplevel, type LeftOut } from '../git/run.ts';
+import { literal, stagePaths, unstagePaths } from '../git/stage.ts';
 import type { GitStatusWatcher } from '../git/status-watcher.ts';
 import type { Worktrees } from '../git/worktrees.ts';
-import { ExtensionRefusal } from './refusal.ts';
+import { CLOSED_TO_GIT_CALLS, gitContentsRefusal, gitPathRefusal, heldDiff } from './file-rules.ts';
+import { ExtensionRefusal, refuse } from './refusal.ts';
 
 const COMMITS_LIMIT = 30;
 const TAGS_LIMIT = 200;
@@ -99,6 +101,29 @@ function noBlob(path: string, commit: string, omitted: GitBlobResult['omitted'])
     return new ExtensionRefusal('refused', `${path} is not a text file in ${commit}`);
 }
 
+/* Where a path leads past every link of the folders above it, with a link at its end left as it is. */
+async function realOfLink(path: string): Promise<string> {
+    const stats = await lstat(path).catch(() => null);
+
+    return stats?.isSymbolicLink() === true ? join(await realOfNearest(dirname(path)), basename(path)) : realOfNearest(path);
+}
+
+/*
+ * Refuses a file of the working tree git does not keep: one it ignores, one in a repository inside this one, one that is
+ * not there. Git itself compares any path that is not in the index with nothing, which hands out all of it.
+ */
+async function assertKept(top: string, file: string, path: string): Promise<void> {
+    const listed = async (...how: string[]): Promise<string[]> => (await readGit(['ls-files', '-z', ...how, '--', ...literal([file])], top))?.split('\0') ?? [];
+
+    if ((await listed()).some(Boolean) || (await listed('--others', '--exclude-standard')).includes(file)) {
+        return;
+    }
+
+    throw (await realOrNull(resolve(top, file))) === null
+        ? new ExtensionRefusal('not-found', `${path} is not there`)
+        : new ExtensionRefusal('refused', `${path} is no file git keeps in this repository`);
+}
+
 /* The reads and actions of a client's `git.*` requests, always held to the project folder, past every symlink. */
 export function extensionProjectGit({ machineHome, statuses, worktrees }: ProjectGitDeps): ExtensionGitPort {
     // A checkout may hold the machine's home, so what runs over all of it leaves the machine's state out.
@@ -112,6 +137,7 @@ export function extensionProjectGit({ machineHome, statuses, worktrees }: Projec
             throw new ExtensionRefusal('outside-project', `${repository} is outside the project folder`);
         }
 
+        refuse(gitPathRefusal(pathFrom(folder, cwd)));
         await machineHome.refuse(cwd);
         await refuseOutside(cwd, folder);
 
@@ -151,9 +177,31 @@ export function extensionProjectGit({ machineHome, statuses, worktrees }: Projec
         const place = await placed(folder, repository);
         const files = paths.map(place.toRepository);
 
-        await Promise.all(files.map((path) => machineHome.refuseHolding(resolve(place.top, path))));
+        await Promise.all(
+            files.map(async (path) => {
+                refuse(gitPathRefusal(place.toProject(path)));
+                await machineHome.refuseHolding(resolve(place.top, path));
+            })
+        );
 
         return { ...place, files };
+    };
+
+    /*
+     * The same for a call that hands out the contents of the files or puts them in the index, which stay within what `files`
+     * reaches: by their name, and by where the folders above them really lead. A link itself is only its target's name to git.
+     */
+    const withContents = async (folder: string, repository: string, paths: readonly string[]): Promise<Placed & { files: string[] }> => {
+        const place = await withFiles(folder, repository, paths);
+
+        await Promise.all(
+            place.files.map(async (path) => {
+                refuse(gitContentsRefusal(place.toProject(path)));
+                refuse(gitContentsRefusal(place.toProject(await realOfLink(resolve(place.top, path)))));
+            })
+        );
+
+        return place;
     };
 
     /* The one file or folder a read is narrowed to; none for the whole repository. */
@@ -240,11 +288,24 @@ export function extensionProjectGit({ machineHome, statuses, worktrees }: Projec
             return found.flat();
         },
         async diff(folder, repository, path, staged) {
-            const place = await withFiles(folder, repository, [path]);
+            const place = await withContents(folder, repository, [path]);
+            const [file] = place.files as [string];
+
+            if (!staged) {
+                await assertKept(place.top, file, path);
+            }
+
             const { files: _files, ...diff } = await diffFile(
                 place.cwd,
-                place.files[0]!,
-                { scope: 'worktree', staged, ignoreWhitespace: false, omitNewText: true },
+                file,
+                {
+                    scope: 'worktree',
+                    staged,
+                    ignoreWhitespace: false,
+                    omitNewText: true,
+                    except: CLOSED_TO_GIT_CALLS,
+                    mayShow: (oldPath) => gitContentsRefusal(place.toProject(oldPath)) === null
+                },
                 null
             );
 
@@ -275,7 +336,7 @@ export function extensionProjectGit({ machineHome, statuses, worktrees }: Projec
             return (await listTags(top, TAGS_LIMIT)).map(({ at, ...tag }) => ({ ...tag, at: at * 1000 }));
         },
         async blob(folder, repository, path, at) {
-            const { cwd, files, toProject } = await withFiles(folder, repository, [path]);
+            const { cwd, files, toProject } = await withContents(folder, repository, [path]);
             const { commit, text, omitted, symlink } = await readSnapshot(cwd, at, files[0]!);
 
             if (text === undefined) {
@@ -297,25 +358,26 @@ export function extensionProjectGit({ machineHome, statuses, worktrees }: Projec
                 from: fromCommit,
                 to: toCommit,
                 base: baseCommit,
-                files: (diff.files ?? []).map((file) => fileDiffOf(file, place)),
+                files: (diff.files ?? []).map((file) => heldDiff(fileDiffOf(file, place))),
                 truncated: diff.truncated === true,
                 onlyInFrom: sideOf(onlyInFrom),
                 onlyInTo: sideOf(onlyInTo)
             };
         },
         async stage(folder, repository, paths) {
-            const { cwd, files } = await withFiles(folder, repository, paths);
+            const { cwd, files } = await withContents(folder, repository, paths);
 
-            await stagePaths(cwd, files);
+            await stagePaths(cwd, files, CLOSED_TO_GIT_CALLS);
         },
         async unstage(folder, repository, paths) {
-            const { cwd, files } = await withFiles(folder, repository, paths);
+            const { cwd, files } = await withContents(folder, repository, paths);
 
-            await unstagePaths(cwd, files);
+            await unstagePaths(cwd, files, CLOSED_TO_GIT_CALLS);
         },
         async commit(folder, repository, message, paths, signal) {
-            const { cwd, files } = await withFiles(folder, repository, paths ?? []);
-            const { commit } = await act({ cwd, kind: 'commit', subject: message }, signal, paths === undefined ? undefined : files);
+            const { cwd, files } = await withContents(folder, repository, paths ?? []);
+            const only = paths === undefined ? undefined : [...literal(files), ...CLOSED_TO_GIT_CALLS];
+            const { commit } = await act({ cwd, kind: 'commit', subject: message }, signal, only);
 
             return { hash: commit?.hash ?? '' };
         },

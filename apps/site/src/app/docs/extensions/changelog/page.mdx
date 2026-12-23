@@ -80,7 +80,7 @@ This is the shape API 1 is meant to keep. An extension from an earlier preview h
 - `files.find` lists the files a person keeps, by `folder`, `extensions` and `globs`. `files.search` finds text in them.
 - `files.createFolder`, `files.rename` and `files.remove` are new, with `files.write`. `remove` moves to the trash, and in the client the person is asked first.
 - `files.watch` answers a promise, and its listener gets `{ paths }`: what changed, or null when Ruimte could not name it all.
-- Nothing in `.git` or `.ruimte` is read, listed, followed or opened, also through a symlink. `files.open`, `canvas.createFile` and `git.*` hold their path to the project folder past every symlink, and a file viewer gets `text: null` for a file outside it. A render and `FileDocument` keep the same rules for every file and picture they draw.
+- Nothing in `.git` or `.ruimte` is read, listed, followed or opened, also through a symlink. `files.open`, `canvas.createFile` and `git.*` hold their path to the project folder past every symlink, and a file viewer gets `text: null` for a file outside it. `git.diff` hands out no contents of a file that `files` refuses, which it did for one in `.ruimte` and for one git ignores. A render and `FileDocument` keep the same rules for every file and picture they draw.
 - A path may step up with `..` as long as it stays in the project, so a document in `docs` that shows `../assets/logo.png` renders with its picture.
 - `readText` answers `limit` for more than 2 MB of text, where it answered `refused`.
 
