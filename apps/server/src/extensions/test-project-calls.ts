@@ -7,6 +7,7 @@ import { diagramProblemIn } from '@adecore/diagram/protocol';
 import { applyDrawingEdit } from '@adecore/drawing';
 import {
     canvasTextProblem,
+    chatCommandProblem,
     EXTENSION_FILE_MAX_BYTES,
     EXTENSION_SEARCH_MAX_LIMIT,
     EXTENSION_TEXT_MAX_BYTES,
@@ -851,7 +852,15 @@ const CALLS: TestCalls = {
     // A test keeps no seq of a chat, so it reads the whole thread, as a machine does for a `since` it cannot answer.
     'chats.read': { answer: (project, chat) => ({ text: threadText(project, chat.id, 'chat'), seq: 0, whole: true }) },
     'chats.send': {
-        held: (project, chat) => project.countSend(chat.id),
+        held(project, chat, text) {
+            const command = chatCommandProblem(text);
+
+            if (command !== null) {
+                throw new Refused('refused', command);
+            }
+
+            project.countSend(chat.id);
+        },
         shaped(project, answer) {
             const sent = (answer as { turn: Project.TurnRef; queued: boolean } | undefined) ?? {
                 turn: { id: `turn-${project.sentTurns.length + 1}` },

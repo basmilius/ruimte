@@ -1,4 +1,4 @@
-import { extensionChatFor } from '@ruimte/contracts';
+import { chatCommandProblem, extensionChatFor } from '@ruimte/contracts';
 import { gitContentsRefusal } from '../file-rules.ts';
 import { chatStopRefusal, chatUnqueueRefusal, chatWorkingRefusal } from '../policy.ts';
 import { ExtensionRefusal, refuse } from '../refusal.ts';
@@ -41,6 +41,13 @@ export const chatsCalls: ProjectCallHandlers<'chats'> = {
     },
     'chats.send': async (context, chat, text) => {
         assertInProject(context, 'chat', chat.id);
+
+        const command = chatCommandProblem(text);
+
+        if (command !== null) {
+            throw new ExtensionRefusal('refused', command);
+        }
+
         context.countSend(chat.id);
 
         const { turnId, queued } = await context.machine.chats().send(chat.id, text);

@@ -197,13 +197,39 @@ describe('extension.chatDocument', () => {
     });
 });
 
+describe('a run of an agent in a project this machine does not know', () => {
+    test.each(['extension.agentRun', 'extension.agentStream'])('answers %s with not-found and looks for no CLI', async (type) => {
+        const handlers = new Map<string, Handler>();
+        const dispatcher = { register: (name: string, handler: Handler) => void handlers.set(name, handler) } as unknown as Dispatcher;
+        const looked: string[] = [];
+        const oneShotProvider = () => {
+            looked.push(type);
+
+            throw new Error('No CLI in this test');
+        };
+        const deps = { providers: { oneShotProvider }, folderOf: () => null } as unknown as ExtensionHandlerDeps;
+
+        extensionsArea({
+            host: {} as ExtensionHost,
+            ...deps,
+            readChat: async () => ({ text: '', seq: 0, whole: true }),
+            chatDocument: async () => null
+        }).handlers?.(dispatcher);
+
+        const asked = (handlers.get(type) as Handler)({ runId: 'run-1', prompt: 'Hi', projectId: 'gone' }, { id: 'client-1' });
+
+        await expect(asked).rejects.toMatchObject({ code: 'not-found' });
+        expect(looked).toEqual([]);
+    });
+});
+
 describe('extension.agentStream', () => {
     test('starts no CLI for a run stopped while its provider was looked up', async () => {
         const handlers = new Map<string, Handler>();
         const dispatcher = { register: (type: string, handler: Handler) => void handlers.set(type, handler) } as unknown as Dispatcher;
         const { promise: looked, resolve: lookUp } = Promise.withResolvers<unknown>();
         const provider = { kind: 'claude', name: 'Probe', command: ['ruimte-no-such-cli'], oneShotArgs: (prompt: string) => [prompt] };
-        const deps = { providers: { oneShotProvider: () => looked }, folderOf: () => null } as unknown as ExtensionHandlerDeps;
+        const deps = { providers: { oneShotProvider: () => looked }, folderOf: () => '/work' } as unknown as ExtensionHandlerDeps;
 
         extensionsArea({
             host: {} as ExtensionHost,

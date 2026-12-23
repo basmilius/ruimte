@@ -107,6 +107,7 @@ This is the shape API 1 is meant to keep. An extension from an earlier preview h
 
 ### Chats, plans and routines
 
+- `chats.send` no longer runs a command of the chat. A text whose first word is one, such as `/clear`, answers `refused`; use `chats.compact` for `/compact`.
 - `chats.send` answers `{ turn, queued }`, where it answered nothing, and `chat.turnFinished` names its `turn` and how it ended as `end`: `done`, `stopped` or `failed`.
 - `chats.search`, `chats.turnDiff`, `plans.list` and `plans.read` are new with `chats.read`.
 - `chats.stop`, `chats.unqueue`, `chats.configure`, `chats.compact`, `chats.fork` and `chats.summarize` need the new permission `chats.control`. See [Steering a chat](/docs/extensions/chats-and-agents#steering-a-chat).

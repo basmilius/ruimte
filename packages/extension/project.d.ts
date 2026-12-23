@@ -702,7 +702,9 @@ export interface ProjectChats {
     read(chat: NodeRef, options?: { since?: number }): Promise<Result<ChatThread>>;
     /**
      * Wakes the chat, and answers the turn the message starts, which `chat.turnFinished` names once it ends. `queued` says that it
-     * waits for the turn before it. From `server/` at most 20 messages per chat per hour, past which it answers `limit`.
+     * waits for the turn before it. From `server/` at most 20 messages per chat per hour, past which it answers `limit`. A text whose
+     * first word is a command of the chat, such as `/clear`, answers `refused`: use `compact` for that one, and leave the others to
+     * the person. A first word with a second `/` in it is a path and goes through.
      */
     send(chat: NodeRef, text: string): Promise<Result<{ turn: TurnRef; queued: boolean }>>;
     inspect(chat: NodeRef): Promise<Result<ChatState>>;
@@ -732,7 +734,8 @@ export interface ProjectChats {
     compact(chat: NodeRef): Promise<Result<void>>;
     /**
      * A copy of the chat beside it that goes on from its last finished turn, or from the turn in `after`, in the same folder and
-     * under the same mode. It is the person's: `stop` answers `refused` for it.
+     * under the same mode. Nothing of the original changes, so a chat may be copied while it works, where its CLI can do that, as
+     * Codex can; elsewhere it answers `refused` then. The copy is the person's: `stop` answers `refused` for it.
      */
     fork(chat: NodeRef, options?: { after?: TurnRef; title?: string }): Promise<Result<NodeRef>>;
     /**
@@ -905,7 +908,7 @@ export interface RoutineAgent {
     model?: string;
     /** `supervised` without one. */
     mode?: AgentMode;
-    /** `new`, the default, starts every run in a chat of its own; `continue` sends every run to one chat. */
+    /** `new`, the default, starts every run in a chat of its own; `continue` sends every run to one chat, word for word as the person approved it. */
     perRun?: 'new' | 'continue';
 }
 

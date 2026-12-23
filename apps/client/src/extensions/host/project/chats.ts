@@ -1,4 +1,4 @@
-import { extensionChatFor, extensionChatOf } from '@ruimte/contracts';
+import { chatCommandProblem, extensionChatFor, extensionChatOf } from '@ruimte/contracts';
 import { callMachine, type ProjectCallHost, type WindowCalls } from '@/extensions/host/project/calls';
 import { callScope, currentProjectId } from '@/extensions/host/project/scope';
 import { readChatThread } from '@/extensions/host/project/threads';
@@ -29,6 +29,12 @@ export function chatsCalls({ id, may }: ProjectCallHost): WindowCalls<'chats'> {
             currentProjectId();
 
             const { link } = callScope();
+            const command = chatCommandProblem(text);
+
+            // Held here too: a machine from before `extension.projectCall` takes any text over `chat.send`.
+            if (command !== null) {
+                throw new Refused('refused', command);
+            }
 
             // Through the machine's own handler, which keeps that this extension sent it, so `chats.unqueue` knows it again.
             if (machineAnswers(link.connection, 'extension.projectCall')) {

@@ -41,7 +41,7 @@ function handlersFor(script: string): { stream(client: Client, runId?: string): 
     const dispatcher = { register: (type: string, handler: Handler) => void handlers.set(type, handler) } as unknown as Dispatcher;
     const deps = {
         providers: { oneShotProvider: async () => provider } as unknown as ProviderRegistry,
-        folderOf: () => null
+        folderOf: () => tmpdir()
     } as unknown as ExtensionHandlerDeps;
 
     extensionsArea({

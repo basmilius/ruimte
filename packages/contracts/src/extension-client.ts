@@ -30,6 +30,16 @@ export function canvasTextProblem(text: string): string | null {
         : null;
 }
 
+/*
+ * Why a chat would not read `text` as a message, or null. A first word of `/` and a name runs a command of the CLI, such as
+ * `/clear`, which is the person's. One with another slash in it is a path.
+ */
+export function chatCommandProblem(text: string): string | null {
+    const command = /^\s*(\/[^\s/]+)(?:\s|$)/.exec(text)?.[1];
+
+    return command === undefined ? null : `${command} is a command of the chat, which only the person runs. Use chats.compact, or start with plain text`;
+}
+
 // Paths `files.find` answers when an extension names no limit, and the most it ever answers.
 export const EXTENSION_FIND_DEFAULT_LIMIT = 1000;
 export const EXTENSION_FIND_MAX_LIMIT = 5000;

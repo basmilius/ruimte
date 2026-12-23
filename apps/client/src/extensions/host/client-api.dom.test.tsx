@@ -138,6 +138,20 @@ describe('the client API', () => {
         });
     });
 
+    test('sends no command to a chat of a machine that holds no call of an extension itself', async () => {
+        const machine = new FakeMachine();
+        const { api } = loaded({ 'chats.send': 'Reports' });
+
+        machine.answer('chat.send', () => ({ turnId: 'turn-1', queued: false }) as never);
+        machine.answersOnly(['chat.send']);
+        disconnect = connectFakeMachine(machine);
+        useProject.setState({ current: PROJECT });
+
+        expect(await api.chats.send({ id: 'chat-1' }, '/clear')).toMatchObject({ ok: false, error: { code: 'refused' } });
+        expect(await api.chats.send({ id: 'chat-1' }, 'Go on')).toEqual({ ok: true, value: { turn: { id: 'turn-1' }, queued: false } });
+        expect(machine.requests('chat.send')).toMatchObject([{ text: 'Go on' }]);
+    });
+
     test('asks the person before a file goes to the trash, and only about one the machine lets go', async () => {
         const machine = new FakeMachine();
         const { api } = loaded({ 'files.write': 'Tidies up' });

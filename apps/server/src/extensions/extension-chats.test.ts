@@ -7,6 +7,7 @@ import { extensionOpener } from '../opener.ts';
 import type { ProjectStore } from '../projects/project-store.ts';
 import { bootTestDaemon, releasedProject, type TestDaemon } from '../testing/test-daemon.ts';
 import { extensionChatControl } from './extension-chats.ts';
+import { extensionFailureOf } from './refusal.ts';
 
 const ID = 'acme.helper';
 
@@ -99,5 +100,14 @@ describe('what an extension does to a chat of the machine', () => {
 
         expect(await control().state(nodeId)).toEqual({ working: false, startedBy: null, forkOf: 'chat-lead' });
         expect(daemon.chats.get(nodeId)!.info.runtimeMode).toBe('supervised');
+
+        // Claude Code writes its transcript during a turn, so only a CLI that cuts its own thread is forked at work, as `fork.test.ts` holds.
+        await control().send('chat-lead', 'Go on');
+
+        const busy = await control()
+            .fork('chat-lead', { turnId: null })
+            .catch((e: unknown) => extensionFailureOf(e));
+
+        expect(busy).toMatchObject({ code: 'refused' });
     });
 });

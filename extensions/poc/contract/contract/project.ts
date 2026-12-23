@@ -1227,7 +1227,20 @@ export function projectContract(open: OpenProjectWorld): void {
             expect(await codeOf(api.chats.configure(own, { model: 'sonnet' }))).toBe('refused');
             expect(await codeOf(api.chats.compact(own))).toBe('refused');
             expect(await codeOf(api.chats.summarize(own))).toBe('refused');
+            expect(await api.chats.fork(own)).toEqual({ ok: true, value: HOLDS.fork });
             expect(await api.chats.stop(own)).toEqual({ ok: true, value: true });
+        });
+
+        test('sends a chat no command of its CLI, and does send a text that starts with a path', async () => {
+            const { api } = await open(granted(['chats.send']));
+
+            for (const text of ['/clear', '  /model opus', '/compact\nkeep the plan']) {
+                expect({ text, code: await codeOf(api.chats.send(REF, text)) }).toEqual({ text, code: 'refused' });
+            }
+
+            for (const text of ['/src/app.ts is broken', 'Run /clear', '/ is the root']) {
+                expect({ text, code: await codeOf(api.chats.send(REF, text)) }).toEqual({ text, code: null });
+            }
         });
 
         test('hears each event the machine tells only with its permission', async () => {

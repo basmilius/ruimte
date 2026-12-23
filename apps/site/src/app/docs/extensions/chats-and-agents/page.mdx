@@ -211,6 +211,8 @@ onEvent('chat.turnFinished', ({ turn, end }) => {
 });
 ```
 
+A message cannot run a command of the chat. A text whose first word is one, such as `/clear`, answers `refused`. Use `chats.compact(chat)` for `/compact`. A text that starts with a path, such as `/src/app.ts is broken`, is a message.
+
 With `chats.control` an extension steers a chat:
 
 | Call | What it does |
@@ -222,7 +224,7 @@ With `chats.control` an extension steers a chat:
 | `fork(chat, { after })` | Copies the chat up to its last finished turn, or the turn you name. |
 | `summarize(fork)` | Has a fork tell the chat it came from what it did. |
 
-`configure`, `compact` and `summarize` answer `refused` while the chat works. From the server part, `compact` and `summarize` count toward the 20 messages per chat per hour of `chats.send`. No call changes the permission mode or the account of a chat, or answers a question or an approval.
+`configure`, `compact` and `summarize` answer `refused` while the chat works. `fork` changes nothing of the chat it copies, so Codex forks a chat at work too. Claude Code cannot, so there it answers `refused` until the turn ends. From the server part, `compact` and `summarize` count toward the 20 messages per chat per hour of `chats.send`. No call changes the permission mode or the account of a chat, or answers a question or an approval.
 
 ## Following agents
 

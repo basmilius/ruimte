@@ -488,6 +488,10 @@ var EXTENSION_CANVAS_TEXT_MAX_BYTES = 256 * 1024;
 function canvasTextProblem(text) {
   return new TextEncoder().encode(text).byteLength > EXTENSION_CANVAS_TEXT_MAX_BYTES ? `The text on a canvas is at most ${EXTENSION_CANVAS_TEXT_MAX_BYTES} bytes` : null;
 }
+function chatCommandProblem(text) {
+  const command = /^\s*(\/[^\s/]+)(?:\s|$)/.exec(text)?.[1];
+  return command === undefined ? null : `${command} is a command of the chat, which only the person runs. Use chats.compact, or start with plain text`;
+}
 var EXTENSION_FIND_DEFAULT_LIMIT = 1000;
 var EXTENSION_FIND_MAX_LIMIT = 5000;
 var EXTENSION_SEARCH_MAX_LIMIT = 200;
@@ -14610,7 +14614,13 @@ var CALLS = {
   },
   "chats.read": { answer: (project, chat) => ({ text: threadText(project, chat.id, "chat"), seq: 0, whole: true }) },
   "chats.send": {
-    held: (project, chat) => project.countSend(chat.id),
+    held(project, chat, text) {
+      const command = chatCommandProblem(text);
+      if (command !== null) {
+        throw new Refused("refused", command);
+      }
+      project.countSend(chat.id);
+    },
     shaped(project, answer) {
       const sent = answer ?? {
         turn: { id: `turn-${project.sentTurns.length + 1}` },

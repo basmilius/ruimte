@@ -1,4 +1,3 @@
-import { homedir } from 'node:os';
 import { cliExecutable, type ChatProvider } from '@adecore/agents/providers';
 import { type ContextSource, type ExtensionDatabaseValue, type ExtensionProjectCall, type ExtensionTerminalProfile, type ProjectView } from '@ruimte/contracts';
 import type { FoundFiles, VersionedText } from '../../../../packages/extension/project';
@@ -341,6 +340,17 @@ function registerExtensionCalls(dispatcher: Pick<Dispatcher, 'register'>, host: 
         return { sources: await readContext(deps, { views: [...views] }, { projectId: payload.projectId, folder }, payload) };
     });
 
+    /* A prompt reads the folder it runs in, so one for a project that is not here runs nowhere. */
+    const runFolderOf = (projectId: string): string => {
+        const folder = deps.folderOf(projectId);
+
+        if (folder === null) {
+            throw unknownProject(projectId);
+        }
+
+        return folder;
+    };
+
     const streams = new AgentStreams();
 
     // One process that reads a prompt and prints an answer, on the person's own CLI and plan. With a `runId`, `agentStop` stops it.
@@ -351,9 +361,9 @@ function registerExtensionCalls(dispatcher: Pick<Dispatcher, 'register'>, host: 
         try {
             await permitted(host, payload.id, 'agents.run');
 
+            const folder = runFolderOf(payload.projectId);
             const options = payload.provider === undefined ? {} : { provider: payload.provider as ChatProvider['kind'] };
             const provider = await oneShotProvider(deps.providers, options, 'answer an extension');
-            const folder = deps.folderOf(payload.projectId) ?? homedir();
             // A stop that came before the CLI started ends it as it starts.
             const result = await runOneShot(provider, folder, payload.prompt, AGENT_RUN_TIMEOUT_MS, {
                 ...options,
@@ -384,7 +394,7 @@ function registerExtensionCalls(dispatcher: Pick<Dispatcher, 'register'>, host: 
         try {
             await permitted(host, payload.id, 'agents.run');
 
-            await streamExtensionPrompt(deps.providers, deps.folderOf(payload.projectId) ?? homedir(), payload, stop, (text) => {
+            await streamExtensionPrompt(deps.providers, runFolderOf(payload.projectId), payload, stop, (text) => {
                 if (client.closed !== true) {
                     sendEvent(client, 'extension.agentChunk', { runId: payload.runId, text });
                 }
