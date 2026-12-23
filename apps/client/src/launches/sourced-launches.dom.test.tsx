@@ -109,10 +109,10 @@ describe('an extension that could not list its launches', () => {
         await until(() => everything().includes('Tests has not run'));
         await act(async () => void (await i18next.changeLanguage('nl')));
         await tell({ rev: 2, launches: [], approved: [], sourceFailures: FAILURES.slice(0, 1) });
-        await until(() => everything().includes('No launches yet'));
+        await until(() => !everything().includes('Tests'));
 
-        // The tests load only the English words of the app; what the extension said comes in the language itself.
-        expect(everything()).toContain('Harbor could not list its launches: harbor.yaml is stuk');
+        // Only what the extension said: the Dutch words of the app are there when an earlier test file loaded them.
+        expect(everything()).toContain('harbor.yaml is stuk');
     });
 });
 

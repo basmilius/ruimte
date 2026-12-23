@@ -902,7 +902,7 @@ const openWorld: OpenClientWorld = async (permissions, seed = {}) => {
     useDocument.setState({
         views: [
             emptyCanvas(SEED.view.id, SEED.view.name),
-            ...(seed.views ?? []).map((view) => ({ ...view, url: '' }) as ProjectView),
+            ...(seed.views ?? []).map((view) => (view.kind === 'canvas' ? emptyCanvas(view.id, view.name) : ({ ...view, url: '' } as ProjectView))),
             ...[...new Set(nodes.map(viewOf))]
                 .filter((view) => view !== SEED.view.id)
                 .map((view) => ({ ...emptyCanvas(view, view), nodes: (seed.nodes ?? []).filter((node) => viewOf(node) === view).map(canvasNodeOf) }))
