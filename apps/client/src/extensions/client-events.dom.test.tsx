@@ -142,6 +142,23 @@ test('tells a listener of the project that was open already, a moment after it s
     expect(heard).toEqual([project]);
 });
 
+test('tells a listener that starts inside another one of an opened project once', async () => {
+    const heard: string[] = [];
+    const current = useProject.getState().current!;
+    const stops: (() => void)[] = [];
+
+    await act(async () => useProject.setState({ current: null }));
+    stops.push(
+        onClientEvent('project.opened', () => {
+            stops.push(onClientEvent('project.opened', ({ project }) => void heard.push(project.id)));
+        })
+    );
+    await act(async () => useProject.setState({ current }));
+    stops.forEach((stop) => stop());
+
+    expect(heard).toEqual([current.projectId]);
+});
+
 test('tells every listener, also after one that throws', async () => {
     const heard: string[] = [];
     const quiet = spyOn(console, 'error').mockImplementation(() => undefined);

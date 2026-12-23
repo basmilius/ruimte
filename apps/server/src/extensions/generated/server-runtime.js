@@ -949,9 +949,13 @@ function createServerApi(options) {
       listeners.set(name, group);
       send({ type: "subscribe", name });
       if (name === "project.opened" && openProjects.size > 0) {
+        const open = [...openProjects.keys()];
         queueMicrotask(() => {
-          for (const payload of group.has(heard) ? [...openProjects.values()] : []) {
-            tell(name, () => heard(payload));
+          for (const id of open) {
+            const payload = openProjects.get(id);
+            if (payload !== undefined && group.has(heard)) {
+              tell(name, () => heard(payload));
+            }
           }
         });
       }
@@ -1107,7 +1111,7 @@ ${project.id}`;
       } else if (name === "project.closed" && project !== undefined) {
         openProjects.delete(project.id);
       }
-      for (const listener of listeners.get(name) ?? []) {
+      for (const listener of [...listeners.get(name) ?? []]) {
         tell(name, () => listener(payload));
       }
     },

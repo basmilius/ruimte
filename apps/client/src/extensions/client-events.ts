@@ -15,9 +15,12 @@ type Listener = (event: never) => void;
 
 const listeners = new Map<string, Set<Listener>>();
 
-// Each listener on its own: one that throws would otherwise end the store's notification, and every one after it hears nothing.
+/*
+ * Each listener on its own: one that throws would otherwise end the store's notification, and every one after it hears nothing.
+ * Over a copy, since a `Set` goes on over what it gains: one that starts in a listener hears from the next event on.
+ */
 function emit<Name extends keyof WindowEvents>(name: Name, event: WindowEvents[Name]): void {
-    for (const listener of listeners.get(name) ?? []) {
+    for (const listener of [...(listeners.get(name) ?? [])]) {
         try {
             (listener as (event: WindowEvents[Name]) => void)(event);
         } catch (e) {

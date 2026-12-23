@@ -577,6 +577,26 @@ export function clientContract(open: OpenClientWorld): void {
             expect(heard).toEqual([['note-1']]);
         });
 
+        test('tells a listener that starts inside another one of the next event, and of the open project once', async () => {
+            const world = await open({});
+            const heard: string[] = [];
+            const stopFirst = world.api.onEvent('project.opened', () => {
+                stopFirst();
+                world.api.onEvent('project.opened', ({ project }) => void heard.push(`opened ${project.id}`));
+            });
+            const stopSelection = world.api.onEvent('selection.changed', () => {
+                stopSelection();
+                world.api.onEvent('selection.changed', ({ nodes }) => void heard.push(`selected ${nodes.length}`));
+            });
+
+            await act(async () => undefined);
+            world.select(['note-1']);
+            expect(heard).toEqual([`opened ${SEED.project.id}`]);
+
+            world.select([]);
+            expect(heard).toEqual([`opened ${SEED.project.id}`, 'selected 0']);
+        });
+
         test('hears that nothing is selected once another view comes in front, and not again while that stays so', async () => {
             const world = await open(
                 {},

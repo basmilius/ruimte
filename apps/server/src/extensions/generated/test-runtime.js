@@ -9975,9 +9975,13 @@ function createServerApi(options) {
       listeners.set(name, group);
       send({ type: "subscribe", name });
       if (name === "project.opened" && openProjects.size > 0) {
+        const open = [...openProjects.keys()];
         queueMicrotask(() => {
-          for (const payload of group.has(heard) ? [...openProjects.values()] : []) {
-            tell(name, () => heard(payload));
+          for (const id of open) {
+            const payload = openProjects.get(id);
+            if (payload !== undefined && group.has(heard)) {
+              tell(name, () => heard(payload));
+            }
           }
         });
       }
@@ -10133,7 +10137,7 @@ ${project.id}`;
       } else if (name === "project.closed" && project !== undefined) {
         openProjects.delete(project.id);
       }
-      for (const listener of listeners.get(name) ?? []) {
+      for (const listener of [...listeners.get(name) ?? []]) {
         tell(name, () => listener(payload));
       }
     },
@@ -14135,6 +14139,17 @@ function withMembers2(project, ids) {
   }
   return going;
 }
+function moveWithMembers(project, id, corner) {
+  const { bounds } = project.nodes.get(id);
+  const shift = { x: corner.x - bounds.x, y: corner.y - bounds.y };
+  if (shift.x === 0 && shift.y === 0) {
+    return;
+  }
+  for (const moved of withMembers2(project, [id])) {
+    const from = project.nodes.get(moved).bounds;
+    project.changeNode(moved, { bounds: { ...from, x: from.x + shift.x, y: from.y + shift.y } });
+  }
+}
 function moveToView(project, items, view, options) {
   const source = project.canvasOf(items.map((item) => item.id));
   if (!project.views.some((each) => each.id === view.id && each.kind === "canvas")) {
@@ -14514,12 +14529,15 @@ var CALLS = {
       if (patch.color !== undefined && extension !== undefined) {
         throw new Refused("refused", `${node.id} draws its own look, so it takes no color`);
       }
-      project.changeNode(node.id, {
-        title: patch.title ?? title,
-        ...patch.color === undefined ? {} : { color: patch.color },
-        bounds: { x: patch.x ?? bounds.x, y: patch.y ?? bounds.y, width: patch.width ?? bounds.width, height: patch.height ?? bounds.height },
-        ...patch.data === undefined ? {} : { data: wire(patch.data) },
-        ...patch.dataVersion === undefined ? {} : { dataVersion: patch.dataVersion }
+      project.tellingNodes(() => {
+        moveWithMembers(project, node.id, { x: patch.x ?? bounds.x, y: patch.y ?? bounds.y });
+        project.changeNode(node.id, {
+          title: patch.title ?? title,
+          ...patch.color === undefined ? {} : { color: patch.color },
+          bounds: { ...project.nodes.get(node.id).bounds, width: patch.width ?? bounds.width, height: patch.height ?? bounds.height },
+          ...patch.data === undefined ? {} : { data: wire(patch.data) },
+          ...patch.dataVersion === undefined ? {} : { dataVersion: patch.dataVersion }
+        });
       });
     }
   },
@@ -14542,13 +14560,8 @@ var CALLS = {
         throw new Refused("refused", `${holder.id} is a group and takes along what it holds; name the group or its nodes`);
       }
       const rects = arrangeRects(placed.map(({ bounds: { x, y, width, height } }) => ({ x, y, w: width, h: height })), layout);
-      for (const [index, { id, bounds }] of placed.entries()) {
-        const { x, y } = rects[index];
-        const shift = { x: x - bounds.x, y: y - bounds.y };
-        for (const moved of withMembers2(project, [id])) {
-          const from = project.nodes.get(moved).bounds;
-          project.changeNode(moved, { bounds: { ...from, x: from.x + shift.x, y: from.y + shift.y } });
-        }
+      for (const [index, { id }] of placed.entries()) {
+        moveWithMembers(project, id, rects[index]);
       }
     }
   },

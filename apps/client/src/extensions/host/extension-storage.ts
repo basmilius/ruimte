@@ -12,7 +12,8 @@ export function settingKey(id: string, key: string): string {
 }
 
 function announce(): void {
-    for (const listener of listeners) {
+    // A copy, since a `Set` goes on over what it gains: a watch that starts in another one hears from the next change on.
+    for (const listener of [...listeners]) {
         listener();
     }
 }

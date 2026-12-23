@@ -406,9 +406,16 @@ export function createServerApi(options: ServerApiOptions): ServerCore {
 
             // The machine tells a process of them once, so a listener that starts later hears here of those it told.
             if (name === 'project.opened' && openProjects.size > 0) {
+                // Those open now: one that opens before the microtask runs reaches the listener by itself.
+                const open = [...openProjects.keys()];
+
                 queueMicrotask(() => {
-                    for (const payload of group.has(heard) ? [...openProjects.values()] : []) {
-                        tell(name, () => heard(payload));
+                    for (const id of open) {
+                        const payload = openProjects.get(id);
+
+                        if (payload !== undefined && group.has(heard)) {
+                            tell(name, () => heard(payload));
+                        }
                     }
                 });
             }
@@ -605,7 +612,8 @@ export function createServerApi(options: ServerApiOptions): ServerCore {
                 openProjects.delete(project.id);
             }
 
-            for (const listener of listeners.get(name) ?? []) {
+            // A copy, since a `Set` goes on over what it gains: one that starts in a listener hears from the next event on.
+            for (const listener of [...(listeners.get(name) ?? [])]) {
                 tell(name, () => listener(payload));
             }
         },

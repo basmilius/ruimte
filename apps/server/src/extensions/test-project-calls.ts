@@ -110,6 +110,22 @@ function withMembers(project: TestProject, ids: readonly string[]): Set<string> 
     return going;
 }
 
+/* Puts a node at a corner, with what it holds as far from it as before. */
+function moveWithMembers(project: TestProject, id: string, corner: { x: number; y: number }): void {
+    const { bounds } = project.nodes.get(id)!;
+    const shift = { x: corner.x - bounds.x, y: corner.y - bounds.y };
+
+    if (shift.x === 0 && shift.y === 0) {
+        return;
+    }
+
+    for (const moved of withMembers(project, [id])) {
+        const from = project.nodes.get(moved)!.bounds;
+
+        project.changeNode(moved, { bounds: { ...from, x: from.x + shift.x, y: from.y + shift.y } });
+    }
+}
+
 function moveToView(project: TestProject, items: readonly { id: string }[], view: Project.ViewRef, options?: { dropLines?: boolean }): void {
     const source = project.canvasOf(items.map((item) => item.id));
 
@@ -605,12 +621,16 @@ const CALLS: TestCalls = {
                 throw new Refused('refused', `${node.id} draws its own look, so it takes no color`);
             }
 
-            project.changeNode(node.id, {
-                title: patch.title ?? title,
-                ...(patch.color === undefined ? {} : { color: patch.color }),
-                bounds: { x: patch.x ?? bounds.x, y: patch.y ?? bounds.y, width: patch.width ?? bounds.width, height: patch.height ?? bounds.height },
-                ...(patch.data === undefined ? {} : { data: wire(patch.data) }),
-                ...(patch.dataVersion === undefined ? {} : { dataVersion: patch.dataVersion })
+            // One event for each node, also for a group that moves and grows at once.
+            project.tellingNodes(() => {
+                moveWithMembers(project, node.id, { x: patch.x ?? bounds.x, y: patch.y ?? bounds.y });
+                project.changeNode(node.id, {
+                    title: patch.title ?? title,
+                    ...(patch.color === undefined ? {} : { color: patch.color }),
+                    bounds: { ...project.nodes.get(node.id)!.bounds, width: patch.width ?? bounds.width, height: patch.height ?? bounds.height },
+                    ...(patch.data === undefined ? {} : { data: wire(patch.data) }),
+                    ...(patch.dataVersion === undefined ? {} : { dataVersion: patch.dataVersion })
+                });
             });
         }
     },
@@ -642,15 +662,8 @@ const CALLS: TestCalls = {
                 layout
             );
 
-            for (const [index, { id, bounds }] of placed.entries()) {
-                const { x, y } = rects[index]!;
-                const shift = { x: x - bounds.x, y: y - bounds.y };
-
-                for (const moved of withMembers(project, [id])) {
-                    const from = project.nodes.get(moved)!.bounds;
-
-                    project.changeNode(moved, { bounds: { ...from, x: from.x + shift.x, y: from.y + shift.y } });
-                }
+            for (const [index, { id }] of placed.entries()) {
+                moveWithMembers(project, id, rects[index]!);
             }
         }
     },

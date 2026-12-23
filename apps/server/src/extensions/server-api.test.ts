@@ -4,10 +4,8 @@ import { createServerApi } from './server-api.ts';
 
 const VALUES = { get: () => undefined, set: () => undefined, delete: () => undefined, keys: () => [] };
 
-test('logs a listener that throws or refuses, and tells every other one', async () => {
-    const failures: string[] = [];
-    const heard: string[] = [];
-    const core = createServerApi({
+function coreOf(failures: string[] = []): ReturnType<typeof createServerApi> {
+    return createServerApi({
         dataFolder: '',
         platform: 'linux',
         permissions: new Set(['files.read']),
@@ -20,6 +18,28 @@ test('logs a listener that throws or refuses, and tells every other one', async 
         secrets: VALUES as never,
         log: { info: () => undefined, error: (message, e) => void failures.push(`${message} ${(e as Error).message}`) }
     });
+}
+
+test('tells a listener that starts inside another one of each open project once, also of one that opens right after', async () => {
+    const core = coreOf();
+    const heard: string[] = [];
+    const stop = core.server.onEvent('project.opened', () => {
+        stop();
+        core.server.onEvent('project.opened', ({ project }) => void heard.push(project.id));
+    });
+
+    // Both in one piece of what the machine wrote, so no microtask comes between them.
+    core.deliver('project.opened', { project: { id: 'project-a' } });
+    core.deliver('project.opened', { project: { id: 'project-b' } });
+    await Promise.resolve();
+
+    expect(heard.toSorted()).toEqual(['project-a', 'project-b']);
+});
+
+test('logs a listener that throws or refuses, and tells every other one', async () => {
+    const failures: string[] = [];
+    const heard: string[] = [];
+    const core = coreOf(failures);
     const { server } = core;
     const broken = (): never => {
         throw new Error('Broken');
