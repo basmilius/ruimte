@@ -1,4 +1,11 @@
-import type { EditorDecorationMark, ExtensionManifest, ExtensionSlotName, ExtensionTheme } from '@ruimte/contracts';
+import {
+    compareExtensions,
+    type EditorDecorationMark,
+    type ExtensionManifest,
+    type ExtensionPlace,
+    type ExtensionSlotName,
+    type ExtensionTheme
+} from '@ruimte/contracts';
 import type { LucideIcon } from 'lucide-react';
 import type { ComponentType } from 'react';
 import { create } from 'zustand';
@@ -350,16 +357,36 @@ function idOf(item: { id: string } | { kind: string }): string {
     return 'id' in item ? item.id : item.kind;
 }
 
-/* Adds a contribution, or replaces the one with its id when an extension reloads. Answers how to take it out again. */
-export function contribute<Kind extends ContributionKind>(kind: Kind, item: ContributionOf<Kind>): () => void {
+// Whose each contribution is, which decides where it stands in every list.
+const owners = new WeakMap<object, ExtensionPlace>();
+const NOBODY: ExtensionPlace = { id: '', builtIn: false };
+
+function ownerOf(item: object): ExtensionPlace {
+    return owners.get(item) ?? NOBODY;
+}
+
+/* After everything of the same extension and of those before it, so a list never shows which extension loaded first. */
+function placed<Item extends object>(held: readonly Item[], item: Item): readonly Item[] {
+    const before = held.findLastIndex((entry) => compareExtensions(ownerOf(entry), ownerOf(item)) <= 0);
+
+    return held.toSpliced(before + 1, 0, item);
+}
+
+/*
+ * Adds a contribution of an extension, or replaces the one with its id when the extension reloads. Every list holds the
+ * built-ins first, then goes by the id of the extension, then by the order it registered in. Answers how to take it out again.
+ */
+export function contribute<Kind extends ContributionKind>(kind: Kind, item: ContributionOf<Kind>, owner: ExtensionPlace = NOBODY): () => void {
     const id = idOf(item);
+
+    owners.set(item, owner);
 
     useContributions.setState((state) => {
         const held = state[kind] as readonly ContributionOf<Kind>[];
         const at = held.findIndex((entry) => idOf(entry) === id);
 
         // In its own place, so a menu keeps its order when an entry only changes its words.
-        return { [kind]: at === -1 ? [...held, item] : held.with(at, item) } as Partial<Contributions>;
+        return { [kind]: at === -1 ? placed(held, item) : held.with(at, item) } as Partial<Contributions>;
     });
 
     return () => {

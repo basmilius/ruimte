@@ -133,7 +133,7 @@ function followerOf(builtIn: BuiltIn): (enabled: boolean) => void {
         }
 
         disposers = (builtIn.themes ?? []).map(({ path, theme, thumbnailUrl }) =>
-            contribute('builtInThemes', { id: `${id}/${path}`, extensionId: id, theme, thumbnailUrl })
+            contribute('builtInThemes', { id: `${id}/${path}`, extensionId: id, theme, thumbnailUrl }, { id, builtIn: true })
         );
 
         if (builtIn.activate !== undefined) {
@@ -149,17 +149,21 @@ function followerOf(builtIn: BuiltIn): (enabled: boolean) => void {
 export function defineBuiltIn(builtIn: BuiltIn): () => void {
     const { id } = builtIn.manifest;
     const follow = followerOf(builtIn);
-    const takeOut = contribute('builtIns', {
-        id,
-        manifest: builtIn.manifest,
-        base: '',
-        ...(builtIn.words === undefined ? {} : { words: builtIn.words }),
-        setEnabled: (enabled) => {
-            follow(enabled);
-            writeDisabled(id, !enabled);
+    const takeOut = contribute(
+        'builtIns',
+        {
+            id,
+            manifest: builtIn.manifest,
+            base: '',
+            ...(builtIn.words === undefined ? {} : { words: builtIn.words }),
+            setEnabled: (enabled) => {
+                follow(enabled);
+                writeDisabled(id, !enabled);
+            },
+            ...(builtIn.icon === undefined ? {} : { icon: builtIn.icon })
         },
-        ...(builtIn.icon === undefined ? {} : { icon: builtIn.icon })
-    });
+        { id, builtIn: true }
+    );
 
     followers.set(id, follow);
     follow(!readDisabled().includes(id));

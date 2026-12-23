@@ -238,6 +238,26 @@ describe('ExtensionHost under forced orders', () => {
         expect(gated.overlaps).toEqual([]);
     });
 
+    test('lists tools by the id of their extension, whichever process named its tool first', async () => {
+        const offering = (id: string): Plan => ({
+            manifest: { id, permissions: { 'tools.provide': 'Offers a tool' } },
+            onLoad: (child) => {
+                child.say({ type: 'tool', name: 'late', description: 'Defined first', parameters: {} });
+                child.say({ type: 'tool', name: 'early', description: 'Defined second', parameters: {} });
+            }
+        });
+        const { host, gates } = gatedHost(offering('acme.one'), offering('acme.two'));
+
+        for (const id of ['acme.two', 'acme.one']) {
+            const call = outcome(host.call(id, 'add', []));
+
+            await gates.drain();
+            await call;
+        }
+
+        expect(host.agentTools().map((tool) => tool.id)).toEqual(['acme.one/late', 'acme.one/early', 'acme.two/late', 'acme.two/early']);
+    });
+
     test('a save in dev starts again an extension that runs with the machine, with its tool', async () => {
         const gated = gatedHost({
             manifest: { id: 'acme.one', permissions: { 'tools.provide': 'Offers a tool' } },

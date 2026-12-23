@@ -8,6 +8,7 @@ import { isNotFound } from '@adecore/utils/errors';
 import {
     allowsProposed,
     ANSWER_TIMEOUT_MS,
+    compareExtensions,
     EXTENSION_API_VERSION,
     providedIds,
     extensionRunRefusal,
@@ -17,6 +18,7 @@ import {
     wireManifest,
     type ExtensionInfo,
     type ExtensionManifest,
+    type ExtensionPlace,
     type ExtensionStatus,
     type ExtensionComposerCommand,
     type ExtensionComposerReference,
@@ -787,8 +789,15 @@ export class ExtensionHost {
         }
     }
 
+    /* By extension and then as each defined them, since their processes start in any order. */
     agentTools(): readonly { id: string; description: string; parameters: unknown }[] {
-        return [...this.tools.entries()].map(([id, tool]) => ({ id, ...tool }));
+        const placeOf = (tool: { id: string }): ExtensionPlace => {
+            const id = tool.id.slice(0, tool.id.indexOf('/'));
+
+            return { id, builtIn: this.options.store.isBuiltIn(id) };
+        };
+
+        return [...this.tools.entries()].map(([id, tool]) => ({ id, ...tool })).toSorted((left, right) => compareExtensions(placeOf(left), placeOf(right)));
     }
 
     /* An agent's call of a tool. It answers in text, as anything an agent reads does. */

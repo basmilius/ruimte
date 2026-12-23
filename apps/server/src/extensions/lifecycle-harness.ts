@@ -222,6 +222,7 @@ export class GatedHost {
                 gates.hold('store.remove', id, () => {
                     this.extensions.delete(id);
                 }),
+            isBuiltIn: () => false,
             link: (id: string) => gates.hold('store.link', id, () => this.stored(this.plans.get(id) as Plan).manifest),
             unlink: (id: string) => gates.hold('store.unlink', id, () => true),
             serverEntry: (extension: StoredExtension) => `/extensions/${extension.manifest.id}/server/index.js`,

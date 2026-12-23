@@ -158,8 +158,8 @@ describe('ExtensionStore', () => {
 
         expect(await idsIn(store)).toEqual(['acme.broken', 'acme.kept']);
         expect(await host.list()).toMatchObject([
-            { manifest: { id: 'acme.kept' }, enabled: true },
-            { manifest: { id: 'acme.broken', name: 'acme.broken' }, enabled: false, status: 'disabled', error: expect.stringContaining('manifest.json') }
+            { manifest: { id: 'acme.broken', name: 'acme.broken' }, enabled: false, status: 'disabled', error: expect.stringContaining('manifest.json') },
+            { manifest: { id: 'acme.kept' }, enabled: true }
         ]);
         await expect(host.call('acme.broken', 'ping', [])).rejects.toMatchObject({ code: 'store-damaged' });
 

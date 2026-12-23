@@ -1471,6 +1471,8 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
             }
         });
     };
+    const owner = { id, builtIn: extension.builtIn === true };
+
     /*
      * Contributes an item until the extension goes. One with words in it comes as a function, which is asked again for
      * every language, so what draws it reads plain strings; a component is made outside of it, or it would mount anew.
@@ -1484,9 +1486,9 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
         }
 
         const make = typeof item === 'function' ? item : () => item;
-        let dispose = contribute(kind, make());
+        let dispose = contribute(kind, make(), owner);
         const again = (): void => {
-            dispose = contribute(kind, make());
+            dispose = contribute(kind, make(), owner);
         };
 
         if (typeof item === 'function') {

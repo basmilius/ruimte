@@ -7,6 +7,7 @@ import { Serializer } from '@adecore/utils/async';
 import { isNotFound } from '@adecore/utils/errors';
 import { writeAtomic } from '@adecore/utils/fs';
 import {
+    compareExtensions,
     EXTENSION_API_VERSION,
     EXTENSION_PACK_MAX_UNPACKED_BYTES,
     extensionApiText,
@@ -14,7 +15,8 @@ import {
     extensionManifestProblem,
     readExtensionPack,
     type ApiRefusal,
-    type ExtensionManifest
+    type ExtensionManifest,
+    type ExtensionPlace
 } from '@ruimte/contracts';
 import { EXTENSION_STORE } from '@ruimte/service/home';
 import { z } from 'zod';
@@ -48,6 +50,10 @@ export interface StoredExtension {
 export interface DamagedExtension {
     id: string;
     error: string;
+}
+
+function placeOf(entry: StoredExtension | DamagedExtension): ExtensionPlace {
+    return isDamaged(entry) ? { id: entry.id, builtIn: false } : { id: entry.manifest.id, builtIn: entry.builtIn === true };
 }
 
 export function isDamaged(entry: StoredExtension | DamagedExtension): entry is DamagedExtension {
@@ -136,6 +142,11 @@ export class ExtensionStore {
         this.root = join(home, EXTENSION_STORE.folder);
         this.write = write;
         this.builtIns = new Map(builtIns.map((builtIn) => [builtIn.manifest.id, builtIn]));
+    }
+
+    /* Whether the daemon brought this one along. */
+    isBuiltIn(id: string): boolean {
+        return this.builtIns.has(id);
     }
 
     private builtInsOff(): Promise<string[]> {
@@ -269,7 +280,7 @@ export class ExtensionStore {
             )
         );
 
-        return stored.filter((entry) => entry !== null);
+        return stored.filter((entry) => entry !== null).toSorted((left, right) => compareExtensions(placeOf(left), placeOf(right)));
     }
 
     async get(id: string): Promise<StoredExtension | null> {

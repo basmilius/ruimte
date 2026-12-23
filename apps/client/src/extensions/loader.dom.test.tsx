@@ -41,6 +41,7 @@ afterEach(async () => {
 
 afterAll(() => {
     removeDesktop();
+    delete (globalThis as { __helloRan?: unknown }).__helloRan;
     rmSync(folder, { recursive: true, force: true });
 });
 
@@ -49,6 +50,22 @@ async function untilUnderFakeClock(condition: () => boolean): Promise<void> {
         await new Promise((resolve) => setImmediate(resolve));
     }
     expect(condition()).toBe(true);
+}
+
+/*
+ * The module of an extension with the command `hello`, and a promise that it ran. Its files are imported from disk, which
+ * takes as long as the computer is busy, so a test waits on this rather than on a number of turns.
+ */
+function helloModule(id: string, before = ''): { module: string; ran: Promise<void> } {
+    const { promise, resolve } = Promise.withResolvers<void>();
+    const told = globalThis as { __helloRan?: Record<string, () => void> };
+
+    told.__helloRan = { ...told.__helloRan, [id]: resolve };
+
+    return {
+        module: `${before}globalThis.__ruimteExtension.for('${id}').client.defineCommand({ id: 'hello', title: 'Hello', run: () => undefined });\nglobalThis.__helloRan['${id}']();\n`,
+        ran: promise
+    };
 }
 
 function hasCommand(id: string, command = 'hello'): boolean {
@@ -216,14 +233,10 @@ describe('loading extensions', () => {
     });
 
     test('takes down what another window turned off in the shell, without a machine to say so', async () => {
+        const shared = helloModule('acme.shared');
         let changed = (): void => undefined;
 
-        installed = [
-            writeExtension(
-                'acme.shared',
-                "globalThis.__ruimteExtension.for('acme.shared').client.defineCommand({ id: 'hello', title: 'Hello', run: () => undefined });\n"
-            )
-        ];
+        installed = [writeExtension('acme.shared', shared.module)];
         installDesktop({
             extensions: {
                 list: async () => installed,
@@ -238,6 +251,7 @@ describe('loading extensions', () => {
         const stop = startExtensions();
 
         try {
+            await shared.ran;
             await until(() => hasCommand('acme.shared'));
             turn('acme.shared', false);
             changed();
@@ -341,16 +355,40 @@ describe('loading extensions', () => {
     });
 
     test('loads the others while one waits on a top-level await that never ends', async () => {
-        installed = [
-            writeExtension('acme.stuck', 'await new Promise(() => undefined);\n'),
-            writeExtension(
-                'acme.free',
-                "globalThis.__ruimteExtension.for('acme.free').client.defineCommand({ id: 'hello', title: 'Hello', run: () => undefined });\n"
-            )
-        ];
+        const free = helloModule('acme.free');
+
+        installed = [writeExtension('acme.stuck', 'await new Promise(() => undefined);\n'), writeExtension('acme.free', free.module)];
 
         void syncExtensions();
+        await free.ran;
         await until(() => hasCommand('acme.free'));
+    });
+
+    test('lists what extensions add in one order, whichever loads first and after one reloads', async () => {
+        const first = helloModule('acme.first', 'await globalThis.__firstMayLoad;\n');
+        const second = helloModule('acme.second');
+        const order = (): string[] => useContributions.getState().commands.map((each) => each.id);
+        const settled = ['extension:acme.first/hello', 'extension:acme.second/hello'];
+        const gate = Promise.withResolvers<void>();
+
+        (globalThis as { __firstMayLoad?: Promise<void> }).__firstMayLoad = gate.promise;
+        installed = [writeExtension('acme.first', first.module), writeExtension('acme.second', second.module)];
+
+        const synced = syncExtensions();
+
+        await second.ran;
+        await until(() => hasCommand('acme.second'));
+        expect(order()).toEqual(settled.slice(1));
+        gate.resolve();
+        await synced;
+        expect(order()).toEqual(settled);
+
+        turn('acme.first', false);
+        await syncExtensions();
+        turn('acme.first', true);
+        await syncExtensions();
+        expect(order()).toEqual(settled);
+        delete (globalThis as { __firstMayLoad?: Promise<void> }).__firstMayLoad;
     });
 
     test('runs the code only once its stylesheet loaded', async () => {

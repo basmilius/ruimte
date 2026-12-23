@@ -28,13 +28,24 @@ const PLACES: Readonly<Record<string, Place>> = {
         why: '`allowsProposed`, which both hosts and both test hosts ask'
     },
     'apps/client/src/extensions/host/client-api.tsx': {
-        count: 2,
+        count: 3,
         grants: ['a section in Settings', 'proposed parts'],
-        why: '`grantsSettingsSection`, and the proposed parts of the client in `mayProvide` and `slotsOf`'
+        why: '`grantsSettingsSection`, the proposed parts of the client in `mayProvide` and `slotsOf`, and the place of what it adds'
     },
+    'packages/contracts/src/extension-order.ts': {
+        count: 2,
+        grants: ['nothing'],
+        why: 'the built-ins stand first in every list, which is an order and opens nothing; an extension still sets `order` in a slot'
+    },
+    'apps/client/src/extensions/host/loads.ts': { count: 1, grants: ['nothing'], why: 'the place of an editor reader among the others' },
+    'apps/server/src/extensions/extension-host.ts': { count: 1, grants: ['nothing'], why: 'the place of its tools in the list agents read' },
     'apps/server/src/extensions/provenance.ts': { count: 1, grants: ['nothing'], why: 'the machine names its own built-ins `built-in`' },
-    'apps/server/src/extensions/store.ts': { count: 1, grants: ['nothing'], why: 'the store marks what came with the daemon' },
-    'apps/client/src/extensions/built-ins.ts': { count: 1, grants: ['nothing'], why: 'the client marks the load of what it ships' },
+    'apps/server/src/extensions/store.ts': { count: 3, grants: ['nothing'], why: 'the store marks what came with the daemon, and lists it first' },
+    'apps/client/src/extensions/built-ins.ts': {
+        count: 3,
+        grants: ['nothing'],
+        why: 'the client marks the load of what it ships, and the place of what that adds'
+    },
     'apps/client/src/extensions/themes.ts': { count: 3, grants: ['nothing'], why: 'a theme of a built-in is never one whose extension a person removed' },
     'apps/client/src/extensions/installed.ts': { count: 1, grants: ['nothing'], why: 'Settings lists the built-ins a machine named' },
     'apps/client/src/extensions/ExtensionsPane.tsx': { count: 2, grants: ['nothing'], why: 'Settings lists a built-in under Built-in, once' }

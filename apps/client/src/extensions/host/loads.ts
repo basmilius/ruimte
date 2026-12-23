@@ -54,7 +54,7 @@ export function registerExtension(extension: LoadedExtension, root?: string): ()
     extensions.set(id, { extension, generation, ...(root === undefined ? {} : { root }) });
 
     if (hasExtensionPermission(extension.manifest.permissions, 'editor.read')) {
-        extension.disposers.push(contribute('editorReaders', { id }));
+        extension.disposers.push(contribute('editorReaders', { id }, { id, builtIn: extension.builtIn === true }));
     }
 
     return () => extensions.get(id)?.generation === generation;

@@ -196,6 +196,7 @@ export * from './extension-chat-note.ts';
 export * from './extension-client.ts';
 export * from './extension-answers.ts';
 export * from './extension-ui.ts';
+export * from './extension-order.ts';
 export * from './extension-pack.ts';
 export * from './extension-permissions.ts';
 export * from './extension-problems.ts';
