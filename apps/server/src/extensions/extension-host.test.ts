@@ -209,6 +209,43 @@ describe('ExtensionHost', () => {
         expect(child.told.filter((message) => message.type === 'event')).toEqual([{ type: 'event', name: 'project.opened', payload: { project } }]);
     });
 
+    test('tells each opening of a project once, and none that closed while the open ones were listed', async () => {
+        const shop = { id: 'p1', name: 'Shop', folder: '/work/shop' };
+        const site = { id: 'p2', name: 'Site', folder: '/work/site' };
+        const listed = Promise.withResolvers<(typeof shop)[]>();
+        const hosted = hostWith({ permissions: { 'projects.read': 'Follows your projects' } }, { openProjects: () => listed.promise });
+        const child = await runningChild(hosted);
+        const told = (): unknown[] => child.told.flatMap((message) => (message.type === 'event' ? [[message.name, message.payload]] : []));
+
+        child.say({ type: 'subscribe', name: 'project.opened' });
+        await until(() => hosted.host.follows('project.opened'));
+        hosted.host.forwardEvent('project.opened', { project: shop });
+        hosted.host.forwardEvent('project.closed', { project: { id: 'p2' } });
+        listed.resolve([shop, site]);
+        await new Promise((resolve) => setImmediate(resolve));
+        hosted.host.forwardEvent('project.opened', { project: shop });
+        hosted.host.forwardEvent('project.closed', { project: { id: 'p1' } });
+        hosted.host.forwardEvent('project.opened', { project: shop });
+        await until(() => told().length >= 3);
+        await new Promise((resolve) => setImmediate(resolve));
+
+        expect(told()).toEqual([
+            ['project.opened', { project: shop }],
+            ['project.closed', { project: { id: 'p1' } }],
+            ['project.opened', { project: shop }]
+        ]);
+    });
+
+    test('follows an event for a process only until it says its last listener stopped', async () => {
+        const hosted = hostWith({ permissions: { 'git.read': 'Shows your branch' } });
+        const child = await runningChild(hosted);
+
+        child.say({ type: 'subscribe', name: 'git.changed' });
+        await until(() => hosted.host.follows('git.changed'));
+        child.say({ type: 'unsubscribe', name: 'git.changed' });
+        await until(() => !hosted.host.follows('git.changed'));
+    });
+
     test('hands on only the events its permissions cover', async () => {
         const hosted = hostWith({ permissions: { 'agents.status': 'Shows what your agents do' } });
         const child = await runningChild(hosted, (ready) => {

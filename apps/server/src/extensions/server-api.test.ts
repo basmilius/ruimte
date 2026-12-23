@@ -4,7 +4,7 @@ import { createServerApi } from './server-api.ts';
 
 const VALUES = { get: () => undefined, set: () => undefined, delete: () => undefined, keys: () => [] };
 
-function coreOf(failures: string[] = []): ReturnType<typeof createServerApi> {
+function coreOf(failures: string[] = [], sent: object[] = []): ReturnType<typeof createServerApi> {
     return createServerApi({
         dataFolder: '',
         platform: 'linux',
@@ -13,7 +13,7 @@ function coreOf(failures: string[] = []): ReturnType<typeof createServerApi> {
         proposedAllowed: false,
         ask: async () => ({ ok: true, value: undefined }),
         clock: { every: () => undefined },
-        send: () => undefined,
+        send: (message) => void sent.push(message),
         storage: VALUES as never,
         secrets: VALUES as never,
         log: { info: () => undefined, error: (message, e) => void failures.push(`${message} ${(e as Error).message}`) }
@@ -34,6 +34,36 @@ test('tells a listener that starts inside another one of each open project once,
     await Promise.resolve();
 
     expect(heard.toSorted()).toEqual(['project-a', 'project-b']);
+});
+
+test('lets the machine stop watching for an event once its last listener stops, and still knows the open projects', async () => {
+    const sent: object[] = [];
+    const heard: string[] = [];
+    const { server, deliver } = coreOf([], sent);
+    const stopFirst = server.onEvent('git.changed', () => undefined);
+    const stopLast = server.onEvent('git.changed', () => undefined);
+    const stopOpened = server.onEvent('project.opened', () => undefined);
+
+    deliver('project.opened', { project: { id: 'project-a' } });
+    deliver('project.opened', { project: { id: 'project-b' } });
+    sent.length = 0;
+    stopFirst();
+    stopFirst();
+
+    expect(sent).toEqual([]);
+
+    stopLast();
+    stopLast();
+    stopOpened();
+
+    expect(sent).toEqual([{ type: 'unsubscribe', name: 'git.changed' }]);
+
+    // Closed while nobody listened.
+    deliver('project.closed', { project: { id: 'project-a' } });
+    server.onEvent('project.opened', ({ project }) => void heard.push(project.id));
+    await Promise.resolve();
+
+    expect(heard).toEqual(['project-b']);
 });
 
 test('logs a listener that throws or refuses, and tells every other one', async () => {

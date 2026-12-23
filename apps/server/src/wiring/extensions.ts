@@ -25,6 +25,7 @@ import { linuxArchOf } from '../extensions/linux-runtime.ts';
 import { runMachineAction, outputOf } from '../extensions/machine-actions.ts';
 import { MachineSources, reachEnv } from '../extensions/machine-sources.ts';
 import { NotificationChannels } from '../extensions/notification-channels.ts';
+import { OpenProjects } from '../extensions/open-projects.ts';
 import { terminalStopRefusal, terminalWriteRefusal } from '../extensions/policy.ts';
 import { ExtensionProblems } from '../extensions/problems.ts';
 import { projectAgents } from '../extensions/project-agents.ts';
@@ -388,13 +389,16 @@ export function wireExtensions({ home, hostRole }: { home: string; hostRole: boo
         drawings: () => later.projects().drawings,
         diagrams: () => later.projects().diagrams
     };
-    // The projects a client has open, so each opening and each close is told once.
-    const open = new Set<string>();
+    const open = new OpenProjects({
+        describe: projectOf,
+        opened: (project) => events.projectOpened(project),
+        closed: (projectId) => events.projectClosed(projectId)
+    });
     const host = new ExtensionHost({
         clock: seams.clock,
         store: new ExtensionStore(home, undefined, seams.builtIns),
         projectOf: async (projectId) => (index().folderOf(projectId) === null ? null : projectOf(projectId)),
-        openProjects: () => Promise.all([...open].map(projectOf)),
+        openProjects: () => open.list(),
         developmentRoots: seams.developmentExtensions,
         machine,
         linuxRuntime: async (wanted) => linuxRuntimes.describe(linuxArchOf(wanted)),
@@ -425,7 +429,7 @@ export function wireExtensions({ home, hostRole }: { home: string; hostRole: boo
         host,
         projectOfNode,
         folderOf: (projectId) => index().folderOf(projectId),
-        openProjects: () => open,
+        openProjects: () => open.ids(),
         holdersOf: (projectId) => later.projects().store.holdersOf(projectId),
         git: () => later.git().statuses
     });
@@ -513,17 +517,10 @@ export function wireExtensions({ home, hostRole }: { home: string; hostRole: boo
             // A picker lists an agent only once its extension described it, which takes its process.
             void agentProviders.refresh(true);
 
-            open.add(projectId);
-            void projectOf(projectId).then(
-                (project) => events.projectOpened(project),
-                (e: unknown) => console.warn(`No extension heard that ${projectId} opened: ${errorText(e)}`)
-            );
+            open.open(projectId);
         },
         projectClosed: (projectId) => {
-            if (open.delete(projectId)) {
-                events.projectClosed(projectId);
-            }
-
+            open.close(projectId);
             problems.dropProject(projectId);
         },
         terminalProfiles: async (projectId) => host.terminalProfiles(await projectOf(projectId)),

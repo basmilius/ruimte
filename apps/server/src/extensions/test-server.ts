@@ -503,6 +503,8 @@ class TestMachine extends TestProject {
             } else {
                 this.uiSources.set(message.id, described);
             }
+        } else if (message.type === 'unsubscribe') {
+            this.subscriptions.delete(message.name);
         } else if (message.type === 'agentProvider') {
             const described = agentProviderDescribed(message.description);
 

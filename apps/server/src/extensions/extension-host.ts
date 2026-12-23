@@ -85,6 +85,7 @@ const ProtocolMessageSchema = z.discriminatedUnion('type', [
     z.object({ type: z.literal('tool'), name: z.string(), description: z.string(), parameters: z.unknown().optional() }),
     z.object({ type: z.literal('ready') }),
     z.object({ type: z.literal('subscribe'), name: z.string() }),
+    z.object({ type: z.literal('unsubscribe'), name: z.string() }),
     z.object({ type: z.literal('profile'), id: z.string(), title: z.unknown(), icon: z.string().max(60).optional().catch(undefined), available: z.boolean() }),
     z.object({ type: z.literal('launchSource'), id: z.string(), title: z.unknown(), watches: z.boolean() }),
     z.object({ type: z.literal('launchesChanged'), source: z.string(), projectId: z.string() }),
@@ -131,6 +132,24 @@ function damagedInfo({ id, error }: DamagedExtension): ExtensionInfo {
     };
 }
 
+/*
+ * Whether a process is told of an opening or a close of a project: each once, and no close of one it never heard of while it
+ * follows the openings. Any other event always goes.
+ */
+function noted(running: Running, name: string, payload: unknown): boolean {
+    if (name !== 'project.opened' && name !== 'project.closed') {
+        return true;
+    }
+
+    const { id } = (payload as { project: { id: string } }).project;
+    const last = running.projects.get(id);
+    const next = name === 'project.opened' ? 'open' : 'closed';
+
+    running.projects.set(id, next);
+
+    return next === 'open' ? last !== 'open' : last === 'open' || !running.subscriptions.has('project.opened');
+}
+
 function stopped(): ExtensionRefusal {
     return new ExtensionRefusal('unavailable', 'The extension stopped');
 }
@@ -170,6 +189,8 @@ interface Running {
     references: Map<string, Titled>;
     slashCommands: Map<string, { description: string; descriptions?: Translations }>;
     subscriptions: Set<string>;
+    // What the process was last told of a project, so it hears of each opening once.
+    projects: Map<string, 'open' | 'closed'>;
     // What lets go of an ask under way once the extension abandons it, by the number it asked under.
     asks: Map<number, AbortController>;
     nextCall: number;
@@ -469,7 +490,9 @@ export class ExtensionHost {
         const line = `${JSON.stringify({ type: 'event', name, payload })}\n`;
 
         for (const [, running] of listeners) {
-            running.child.stdin.write(line);
+            if (noted(running, name, payload)) {
+                running.child.stdin.write(line);
+            }
         }
     }
 
@@ -1010,6 +1033,7 @@ export class ExtensionHost {
             references: new Map(),
             slashCommands: new Map(),
             subscriptions: new Set(),
+            projects: new Map(),
             asks: new Map(),
             nextCall: 1,
             buffered: '',
@@ -1106,6 +1130,9 @@ export class ExtensionHost {
         } else if (message.type === 'ready') {
             // Loading proves nothing: one that loads and dies on every call would never count three in a row.
             markReady();
+        } else if (message.type === 'unsubscribe') {
+            running.subscriptions.delete(message.name);
+            this.options.followed?.();
         } else if (message.type === 'subscribe') {
             this.followEvent(id, running, message.name);
         } else if (message.type === 'profile') {
@@ -1202,7 +1229,11 @@ export class ExtensionHost {
         }
 
         for (const project of projects) {
-            running.child.stdin.write(`${JSON.stringify({ type: 'event', name: 'project.opened', payload: { project } })}\n`);
+            // The list was made a moment ago: one that closed since was told as closed, and one that opened again as opened.
+            if (!running.projects.has(project.id)) {
+                running.projects.set(project.id, 'open');
+                running.child.stdin.write(`${JSON.stringify({ type: 'event', name: 'project.opened', payload: { project } })}\n`);
+            }
         }
     }
 
@@ -1218,6 +1249,8 @@ export class ExtensionHost {
             if (first && name === 'project.opened') {
                 // Its runtime tells a listener that starts later, so it hears of the closing too, under the same permission.
                 running.subscriptions.add('project.closed');
+                // It heard only of closes until now, and a project may have opened since.
+                running.projects.clear();
                 void this.tellOpenProjects(id, running);
             }
 

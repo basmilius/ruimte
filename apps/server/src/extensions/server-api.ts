@@ -34,6 +34,8 @@ interface ServerClock {
 export type ServerMessage =
     | { type: 'tool'; name: string; description: string; parameters: unknown }
     | { type: 'subscribe'; name: string }
+    /* The last listener of the event stopped, so the machine may stop watching for it. */
+    | { type: 'unsubscribe'; name: string }
     // A terminal profile it defined; `available` says whether it has a say in where the profile shows.
     | { type: 'profile'; id: string; title: PublicServer.Text; icon?: string; available: boolean }
     // A launch source it defined; `watches` says whether it tells when its list changed.
@@ -421,7 +423,10 @@ export function createServerApi(options: ServerApiOptions): ServerCore {
             }
 
             return () => {
-                group.delete(heard);
+                // These two go on, since `openProjects` answers a listener that starts later and the machine watches nothing for them.
+                if (group.delete(heard) && group.size === 0 && name !== 'project.opened' && name !== 'project.closed') {
+                    send({ type: 'unsubscribe', name });
+                }
             };
         },
         emit<Events extends object>(...[name, payload]: PublicServer.ServerEventArgs<Events>): void {
