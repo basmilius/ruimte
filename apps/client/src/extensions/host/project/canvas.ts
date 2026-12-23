@@ -424,17 +424,22 @@ export function canvasCalls(host: ProjectCallHost): WindowCalls<'canvas'> {
                 return callMachineSaved(id, 'canvas.createNote', [text, options]) as Promise<NodeRef>;
             }
 
-            const created = createdNode(
-                withRoom(canvas).addNode('note', besideNode(canvas, options?.near?.[0]?.id), options?.title === undefined ? {} : { title: options.title })
-            );
+            const { title, color } = options ?? {};
+            let nodeId: string | null = null;
 
-            canvas.updateNode(created.id, { body: text });
+            withRoom(canvas).asOneStep(() => {
+                nodeId = canvas.addNode('note', besideNode(canvas, options?.near?.[0]?.id), title === undefined ? {} : { title });
 
-            if (options?.color !== undefined) {
-                canvas.setNodeColor(created.id, options.color satisfies NodeAccent);
-            }
+                if (nodeId !== null) {
+                    canvas.updateNode(nodeId, { body: text });
 
-            return created;
+                    if (color !== undefined) {
+                        canvas.setNodeColor(nodeId, color satisfies NodeAccent);
+                    }
+                }
+            });
+
+            return createdNode(nodeId);
         },
         'canvas.createFile': async (path, options) => {
             const scope = callScope();
@@ -536,29 +541,31 @@ export function canvasCalls(host: ProjectCallHost): WindowCalls<'canvas'> {
                 throw new Refused('refused', 'The person locked the size of what stands on this canvas');
             }
 
-            // A node of an extension is kept as `unknown`, which `renameNode` leaves alone; its title lives in `raw`.
-            if (current.kind === 'unknown' && (title !== undefined || data !== undefined)) {
-                canvas.updateExtensionNode(node.id, {
-                    ...(title === undefined ? {} : { title }),
-                    ...(data === undefined ? {} : { data }),
-                    ...(data === undefined || dataVersion === undefined ? {} : { dataVersion })
-                });
-            } else if (title !== undefined) {
-                canvas.renameNode(node.id, title);
-            }
+            canvas.asOneStep(() => {
+                // A node of an extension is kept as `unknown`, which `renameNode` leaves alone; its title lives in `raw`.
+                if (current.kind === 'unknown' && (title !== undefined || data !== undefined)) {
+                    canvas.updateExtensionNode(node.id, {
+                        ...(title === undefined ? {} : { title }),
+                        ...(data === undefined ? {} : { data }),
+                        ...(data === undefined || dataVersion === undefined ? {} : { dataVersion })
+                    });
+                } else if (title !== undefined) {
+                    canvas.renameNode(node.id, title);
+                }
 
-            if (resizes) {
-                resizeOnScreen(node.id, { w: width ?? current.w, h: height ?? current.h });
-            }
+                if (resizes) {
+                    resizeOnScreen(node.id, { w: width ?? current.w, h: height ?? current.h });
+                }
 
-            // Apart from the size, which a person can lock on its own, and with what a group holds.
-            if (moves) {
-                canvas.placeNodes({ [node.id]: { x: x ?? current.x, y: y ?? current.y } });
-            }
+                // Apart from the size, which a person can lock on its own, and with what a group holds.
+                if (moves) {
+                    canvas.placeNodes({ [node.id]: { x: x ?? current.x, y: y ?? current.y } });
+                }
 
-            if (color !== undefined) {
-                canvas.setNodeColor(node.id, color);
-            }
+                if (color !== undefined) {
+                    canvas.setNodeColor(node.id, color);
+                }
+            });
         },
         'canvas.writeNote': async (node, text) => {
             assertCanvasText(text);

@@ -238,6 +238,8 @@ export interface CanvasState extends CameraSlice {
     /* The nodes a gesture is moving or resizing right now, which a merge leaves where the person has them. */
     heldNodeIds(): string[];
     exportContent(): Pick<ProjectCanvasView, 'nodes' | 'texts' | 'edges' | 'layouts' | 'lines'>;
+    /* Everything `change` does to this canvas as one undo step, also what takes no step of its own; none when it changed nothing. */
+    asOneStep(change: () => void): void;
     undo(): void;
     redo(): void;
 }

@@ -1,5 +1,15 @@
 import type { CanvasState } from '@/state/canvas';
-import { hiddenIn, patchSnapshot, snapshotOf, type CanvasGet, type CanvasNode, type CanvasSet, type MoveUnderWay, type Snapshot } from '@/state/canvas-model';
+import {
+    hiddenIn,
+    patchSnapshot,
+    remember,
+    snapshotOf,
+    type CanvasGet,
+    type CanvasNode,
+    type CanvasSet,
+    type MoveUnderWay,
+    type Snapshot
+} from '@/state/canvas-model';
 import { finishLoad } from '@/state/editors';
 import type { CanvasPatch } from './canvas-model';
 
@@ -49,7 +59,10 @@ function pickedUpThere(move: MoveUnderWay | null, placed: CanvasPatch['placedThe
     return move === null || carried.length === 0 ? move : { ...move, origins: { ...move.origins, ...Object.fromEntries(carried) } };
 }
 
-export function createCanvasContentSlice(set: CanvasSet, get: CanvasGet): Pick<CanvasState, 'loadView' | 'applyExternal' | 'exportContent' | 'undo' | 'redo'> {
+export function createCanvasContentSlice(
+    set: CanvasSet,
+    get: CanvasGet
+): Pick<CanvasState, 'loadView' | 'applyExternal' | 'exportContent' | 'asOneStep' | 'undo' | 'redo'> {
     return {
         loadView(view, local) {
             const nodes = view ? Object.fromEntries(view.nodes.map((node) => [node.id, node])) : {};
@@ -154,6 +167,17 @@ export function createCanvasContentSlice(set: CanvasSet, get: CanvasGet): Pick<C
                 ...(get().linesPresent || Object.keys(lines).length > 0 ? { lines: Object.values(lines) } : {}),
                 layouts
             };
+        },
+        asOneStep(change) {
+            const before = get();
+
+            change();
+
+            const after = get();
+
+            if ((['nodes', 'order', 'texts', 'lines', 'edges', 'layouts'] as const).some((part) => after[part] !== before[part])) {
+                set(remember(before));
+            }
         },
         undo() {
             const s = get();

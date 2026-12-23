@@ -779,6 +779,49 @@ describe('the client API', () => {
         expect(placeOf('one')).toEqual({ x: 40, y: 1000, w: 100, h: 200 });
     });
 
+    test('makes everything one call changes one step to undo', async () => {
+        const { api } = loaded({ 'canvas.write': 'Writes' });
+        const raw = { kind: 'extension', id: 'own', extension: 'acme.probe', type: 'counter', title: 'Counter', data: { count: 1 } };
+        const frame = { x: 0, y: 0, w: 280, h: 160 };
+        const nodes = {
+            note: { id: 'note', kind: 'note', title: 'Note', ...frame },
+            own: { id: 'own', kind: 'unknown', title: 'Counter', ...frame, raw }
+        } as unknown as Record<string, CanvasNode>;
+
+        useProject.setState({ current: PROJECT });
+        useDocument.setState({ views: [emptyCanvas('view-1', 'Plan')], activeViewId: 'view-1' });
+        defaultCanvases.of('view-1');
+        defaultCanvases.focus('view-1');
+
+        const canvas = focusedCanvas();
+
+        canvas.setState({ viewId: 'view-1', nodes, order: ['note', 'own'], texts: {}, lines: {}, edges: [], past: [], future: [] });
+
+        expect(await api.canvas.update({ id: 'note' }, { title: 'Moved', x: 400, width: 320, color: 'red' })).toMatchObject({ ok: true });
+        expect(canvas.getState().nodes.note).toMatchObject({ title: 'Moved', x: 400, w: 320 });
+        canvas.getState().undo();
+        expect(canvas.getState().nodes).toEqual(nodes);
+        expect(canvas.getState().past).toEqual([]);
+        canvas.getState().redo();
+        expect(canvas.getState().nodes.note).toMatchObject({ title: 'Moved', x: 400, w: 320 });
+        canvas.getState().undo();
+
+        expect(await api.canvas.update({ id: 'own' }, { title: 'Tally', data: { count: 2 }, y: 40, height: 200 })).toMatchObject({ ok: true });
+        expect(canvas.getState().nodes.own).toMatchObject({ title: 'Tally', y: 40, h: 200, raw: { data: { count: 2 } } });
+        canvas.getState().undo();
+        expect(canvas.getState().nodes).toEqual(nodes);
+
+        // A title alone is a step too, so what a person undoes after it is the call and not their own last change.
+        expect(await api.canvas.update({ id: 'note' }, { title: 'Renamed' })).toMatchObject({ ok: true });
+        canvas.getState().undo();
+        expect(canvas.getState().nodes).toEqual(nodes);
+
+        expect(await api.canvas.createNote('Hello', { title: 'New', color: 'red' })).toMatchObject({ ok: true });
+        canvas.getState().undo();
+        expect(canvas.getState().nodes).toEqual(nodes);
+        expect(canvas.getState().past).toEqual([]);
+    });
+
     test('saves what the window holds before the machine writes a canvas that is not on screen', async () => {
         const { api } = loaded({ 'canvas.write': 'Writes' });
         const machine = new FakeMachine();
