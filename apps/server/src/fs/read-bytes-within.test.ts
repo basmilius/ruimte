@@ -37,7 +37,8 @@ function read(within: WriteBoundary) {
     return readBytesWithin({ path: join(folder, 'src', 'app.ts'), offset: 0, length: 100 } as FsReadBytesPayload, within);
 }
 
-test('never reads a file outside the folder, also when a folder above it becomes a link while it is judged', async () => {
+// Windows renames no folder that holds an open file, so the swap this plays cannot happen there.
+test.skipIf(process.platform === 'win32')('never reads a file outside the folder, also when a folder above it becomes a link while it is judged', async () => {
     const swapped = boundary(async () => {
         await rename(join(folder, 'src'), join(root, 'kept'));
         await symlink(join(root, 'outside'), join(folder, 'src'), 'dir');
