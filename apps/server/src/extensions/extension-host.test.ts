@@ -52,7 +52,7 @@ interface Hosted {
 
 function hostWith(
     manifest: Partial<ExtensionManifest>,
-    options: Partial<Pick<ExtensionHostOptions, 'removeLanguageServers' | 'machine' | 'files' | 'openProjects'>> = {},
+    options: Partial<Pick<ExtensionHostOptions, 'removeLanguageServers' | 'machine' | 'files' | 'openProjects' | 'started'>> = {},
     // With `devFolder` it is a dev link, where a proposed part works; without, one a person installed.
     stored: Partial<Pick<StoredExtension, 'devFolder'>> = {}
 ): Hosted {
@@ -628,6 +628,73 @@ describe('ExtensionHost', () => {
 
         expect((await listing).failures).toEqual([{ ...failed, source: 'slow', reason: 'failed' }]);
         await until(() => undefinedSource.log().includes('slow'));
+    });
+
+    test('a launch source is not taken as watched while its process is gone, and stopping a watch then is no failure', async () => {
+        const hosted = hostWith(SOURCES);
+        const child = await runningChild(hosted, (ready) => ready.say({ type: 'launchSource', id: 'quick', title: 'Quick', watches: true }));
+
+        child.emit('exit', 1);
+
+        await expect(hosted.host.watchLaunchSource('acme.builds', 'quick', PROJECT, true)).rejects.toMatchObject({ code: 'unavailable' });
+        expect(await hosted.host.watchLaunchSource('acme.builds', 'quick', PROJECT, false)).toBeUndefined();
+    });
+
+    test('a file watch the stopped process asked for late takes nothing from the one that runs now, which counts from one again', async () => {
+        const watches = new Map<string, () => void>();
+        const late = Promise.withResolvers<void>();
+        let asked = 0;
+        const port = {
+            watch: async (id: string, watch: string, _projectId: string, _path: string, changed: (paths: string[]) => void) => {
+                asked += 1;
+
+                if (asked === 1) {
+                    await late.promise;
+                }
+
+                watches.set(`${id}:${watch}`, () => changed(['harbor.yaml']));
+            },
+            unwatch: (id: string, watch: string) => void watches.delete(`${id}:${watch}`),
+            unwatchAll: () => watches.clear()
+        };
+        const hosted = hostWith({ permissions: { 'files.read': 'Reads' } }, { machine: machineWith({ files: port as never }) });
+        const ask = { type: 'ask', id: 1, method: 'project', args: ['project-1', 'files.watch', ['harbor.yaml', 1]] };
+        const before = await runningChild(hosted);
+
+        before.say(ask);
+        await until(() => asked === 1);
+        before.emit('exit', 1);
+
+        const call = hosted.host.call('acme.builds', 'add', []);
+
+        await until(() => hosted.children.length === 2);
+
+        const now = hosted.children[1] as FakeChild;
+
+        now.say({ type: 'ready' });
+        await until(() => now.told.length === 1);
+        now.say({ type: 'result', id: now.told[0]?.id, result: 1 });
+        await call;
+        now.say(ask);
+        await until(() => watches.size === 1);
+        late.resolve();
+        await until(() => hosted.log().includes('files.watch answered unavailable'));
+
+        expect(watches.size).toBe(1);
+
+        [...watches.values()][0]?.();
+        await until(() => now.told.some((message) => message.type === 'fileChanged'));
+
+        expect(now.told.findLast((message) => message.type === 'fileChanged')).toEqual({ type: 'fileChanged', watch: 1, paths: ['harbor.yaml'] } as never);
+    });
+
+    test('says that a process runs, once what it defined is known', async () => {
+        const started: string[] = [];
+        const hosted = hostWith(SOURCES, { started: (id) => void started.push(id) });
+
+        await runningChild(hosted);
+
+        expect(started).toEqual(['acme.builds']);
     });
 
     test('an extension that does not come up names itself, not its sources', async () => {

@@ -932,7 +932,12 @@ export async function createTestServer<Api>(options: PublicTesting.TestServerOpt
                         });
                     } finally {
                         // Also for one that failed, since its word of a change is what has the machine ask it again.
-                        await machine.core.askLaunchSource(id, 'watch', asked);
+                        try {
+                            await machine.core.askLaunchSource(id, 'watch', asked);
+                        } catch (e) {
+                            // As on the machine: the list stands, and the log says why nothing tells of a change.
+                            machine.logs.push(`The launch source ${id} did not watch ${asked.name}: ${errorText(e)}`);
+                        }
                     }
                 },
                 stop: async (project = {}) => {

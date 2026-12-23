@@ -83,7 +83,7 @@ describe('the files of a project as an extension reads them', () => {
         await expect(files.readText('p1', 'linked.txt')).rejects.toMatchObject({ code: 'outside-project' });
         await expect(files.readText('p1', 'machine/local.key')).rejects.toThrow();
         await expect(files.list('p1', '..')).rejects.toMatchObject({ code: 'outside-project' });
-        await expect(files.watch('dev.harbor', 1, 'p1', '../secret.txt', () => undefined)).rejects.toMatchObject({ code: 'outside-project' });
+        await expect(files.watch('dev.harbor', '1', 'p1', '../secret.txt', () => undefined)).rejects.toMatchObject({ code: 'outside-project' });
         await expect(files.readText('gone', 'harbor.yaml')).rejects.toMatchObject({ code: 'not-found' });
     });
 
@@ -138,7 +138,7 @@ describe('the files of a project as an extension reads them', () => {
             await expect(files.list('p1', path)).rejects.toMatchObject({ code: 'refused' });
         }
 
-        await expect(files.watch('dev.harbor', 1, 'p1', 'repo', () => undefined)).rejects.toMatchObject({ code: 'refused' });
+        await expect(files.watch('dev.harbor', '1', 'p1', 'repo', () => undefined)).rejects.toMatchObject({ code: 'refused' });
     });
 
     test('say what a path is without reading it, and refuse one that leads out', async () => {
@@ -161,7 +161,7 @@ describe('the files of a project as an extension reads them', () => {
         });
 
         await expect(linked.readText('p1', 'later.yaml')).rejects.not.toMatchObject({ code: 'outside-project' });
-        await linked.watch('dev.harbor', 1, 'p1', 'later.yaml', () => undefined);
+        await linked.watch('dev.harbor', '1', 'p1', 'later.yaml', () => undefined);
         linked.unwatchAll('dev.harbor');
     });
 
@@ -169,8 +169,8 @@ describe('the files of a project as an extension reads them', () => {
         let harbor = 0;
         let later = 0;
 
-        await files.watch('dev.harbor', 1, 'p1', 'harbor.yaml', () => (harbor += 1));
-        await files.watch('dev.harbor', 2, 'p1', 'later.yaml', () => (later += 1));
+        await files.watch('dev.harbor', '1', 'p1', 'harbor.yaml', () => (harbor += 1));
+        await files.watch('dev.harbor', '2', 'p1', 'later.yaml', () => (later += 1));
 
         fake.on(folder).emit(join('src', 'app.ts'));
         await fake.settle();
@@ -189,14 +189,14 @@ describe('the files of a project as an extension reads them', () => {
         let lintel = 0;
         let harbor = 0;
 
-        await files.watch('dev.lintel', 1, 'p1', '.', () => (lintel += 1));
-        await files.watch('dev.harbor', 1, 'p1', 'harbor.yaml', () => (harbor += 1));
+        await files.watch('dev.lintel', '1', 'p1', '.', () => (lintel += 1));
+        await files.watch('dev.harbor', '1', 'p1', 'harbor.yaml', () => (harbor += 1));
         fake.on(folder).emit(join('src', 'app.ts'));
         await fake.settle();
 
         expect([lintel, harbor]).toEqual([1, 0]);
 
-        files.unwatch('dev.lintel', 1);
+        files.unwatch('dev.lintel', '1');
         fake.on(folder).emit('harbor.yaml');
         await fake.settle();
 
@@ -211,7 +211,7 @@ describe('the files of a project as an extension reads them', () => {
     test('tell a watch of a burst that names no file, since it may have touched what the watch follows', async () => {
         const heard: (string[] | null)[] = [];
 
-        await files.watch('dev.harbor', 1, 'p1', 'harbor.yaml', (paths) => heard.push(paths));
+        await files.watch('dev.harbor', '1', 'p1', 'harbor.yaml', (paths) => heard.push(paths));
         fake.on(folder).emit(null);
         await fake.settle();
 
@@ -221,7 +221,7 @@ describe('the files of a project as an extension reads them', () => {
     test('tell a watch of a folder which files under it changed, relative to the project folder', async () => {
         const heard: (string[] | null)[] = [];
 
-        await files.watch('dev.lintel', 1, 'p1', 'src', (paths) => heard.push(paths));
+        await files.watch('dev.lintel', '1', 'p1', 'src', (paths) => heard.push(paths));
         fake.on(join(folder, 'src')).emit('app.ts');
         await fake.settle();
 

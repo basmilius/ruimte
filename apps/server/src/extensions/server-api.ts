@@ -507,17 +507,31 @@ export function createServerApi(options: ServerApiOptions): ServerCore {
                 let open = true;
                 let ended: (() => void) | null = null;
 
-                // There before `watch` answers, so a stop that comes meanwhile still ends it.
-                launchWatches.set(key, () => {
+                const end = (): void => {
                     open = false;
                     ended?.();
-                });
+                };
 
-                const answered: unknown = await source.watch(project, () => {
-                    if (open) {
-                        send({ type: 'launchesChanged', source: id, projectId: project.id });
+                // There before `watch` answers, so a stop that comes meanwhile still ends it.
+                launchWatches.set(key, end);
+
+                let answered: unknown;
+
+                try {
+                    answered = await source.watch(project, () => {
+                        if (open) {
+                            send({ type: 'launchesChanged', source: id, projectId: project.id });
+                        }
+                    });
+                } catch (e) {
+                    open = false;
+
+                    if (launchWatches.get(key) === end) {
+                        launchWatches.delete(key);
                     }
-                });
+
+                    throw e;
+                }
 
                 if (typeof answered !== 'function') {
                     options.log.error(`The watch of ${id} answered no function to stop it with`);

@@ -40,9 +40,9 @@ export interface ExtensionFilesPort {
     rename(projectId: string, path: string, to: string): Promise<void>;
     /* To the trash of the machine, refused where it has none. */
     remove(projectId: string, path: string): Promise<void>;
-    /* Follows a file or folder for one extension under a number of its own, until `unwatch` or `unwatchAll`. Null paths: it could not name them. */
-    watch(extensionId: string, watch: number, projectId: string, path: string, changed: (paths: string[] | null) => void): Promise<void>;
-    unwatch(extensionId: string, watch: number): void;
+    /* Follows a file or folder for one extension under a name of its own, until `unwatch` or `unwatchAll`. Null paths: it could not name them. */
+    watch(extensionId: string, watch: string, projectId: string, path: string, changed: (paths: string[] | null) => void): Promise<void>;
+    unwatch(extensionId: string, watch: string): void;
     unwatchAll(extensionId: string): void;
 }
 
@@ -57,7 +57,7 @@ interface ProjectFilesDeps {
 }
 
 /* The watcher keeps its watches per client; each watch of an extension is one of its own, so letting go of one leaves the rest. */
-function watchClient(extensionId: string, watch: number): string {
+function watchClient(extensionId: string, watch: string): string {
     return `extension:${extensionId}:${watch}`;
 }
 

@@ -157,6 +157,11 @@ export interface ExtensionGrant {
 
 /* What a call of `server/` has beside one of a client: the process that asked, which hears its watches and defined its sources. */
 export interface ServerCaller {
+    /*
+     * What the machine knows a file watch of this process by. A process counts its watches from one, so by the number
+     * alone an ask that outlives its process would take the place of a watch of the next.
+     */
+    watchName(watch: number): string;
     fileChanged(watch: number, paths: string[] | null): void;
     /* What a CLI wrote in a run of `agents.stream`, by the number the run was asked under. */
     agentPiece(run: number, text: string): void;

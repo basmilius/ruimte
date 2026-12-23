@@ -360,6 +360,158 @@ describe('the launches a source of an extension lists', () => {
         expect(lists).toBe(before + 1);
     });
 
+    /* Sources over a host whose lists and watches each answer when the test says so. */
+    function gatedSources() {
+        const listsAsked: ReturnType<typeof Promise.withResolvers<Awaited<ReturnType<LaunchSourceHost['list']>>>>[] = [];
+        const watchesAsked: ReturnType<typeof Promise.withResolvers<void>>[] = [];
+        const unwatched: string[] = [];
+        const timers = new ManualTimers();
+        const gated = new LaunchSources({
+            timers,
+            host: {
+                list: () => {
+                    const asked = Promise.withResolvers<Awaited<ReturnType<LaunchSourceHost['list']>>>();
+
+                    listsAsked.push(asked);
+
+                    return asked.promise;
+                },
+                watch: (_extension, source, _project, watch) => {
+                    if (!watch) {
+                        unwatched.push(source);
+
+                        return Promise.resolve();
+                    }
+
+                    const asked = Promise.withResolvers<void>();
+
+                    watchesAsked.push(asked);
+
+                    return asked.promise;
+                }
+            },
+            projectOf: async (id) => ({ id, name: 'Shop', folder: '/work' }),
+            changed: () => undefined
+        });
+        const turn = (): Promise<void> => new Promise((resolve) => setImmediate(resolve));
+
+        return {
+            gated,
+            timers,
+            watchesAsked,
+            unwatched,
+            turn,
+            answerList: async (failed: LaunchSourceFailure[] = [], listed = [harbor('digest-1')]) => {
+                await turn();
+                listsAsked.at(-1)?.resolve({ listings: listed, failures: failed });
+                await turn();
+            },
+            lists: () => listsAsked.length
+        };
+    }
+
+    test('are watched again when the extension stopped while a list was on its way', async () => {
+        const { gated, watchesAsked, turn, answerList } = gatedSources();
+
+        gated.follow('p1');
+        await answerList();
+
+        const reading = gated.refresh('p1');
+
+        await turn();
+        gated.extensionChanged('dev.harbor');
+        // What the process that stopped listed still comes in, and says nothing of the one that runs now.
+        await answerList();
+        await reading;
+
+        expect(watchesAsked).toHaveLength(1);
+
+        await answerList();
+
+        expect(watchesAsked).toHaveLength(2);
+    });
+
+    test('keep the watch of the process that runs when one asked of the process before it fails late', async () => {
+        const { gated, watchesAsked, unwatched, turn, answerList } = gatedSources();
+
+        gated.follow('p1');
+        await answerList();
+        gated.extensionChanged('dev.harbor');
+        await answerList();
+        watchesAsked[1]?.resolve();
+        watchesAsked[0]?.reject(new Error('The extension stopped'));
+        await turn();
+        void gated.refresh('p1');
+        await answerList();
+
+        expect(watchesAsked).toHaveLength(2);
+
+        gated.release('p1');
+
+        expect(unwatched).toEqual(['compose']);
+    });
+
+    test('are asked again for a watch that failed at the next read or once the extension runs again, never on the word of the source itself', async () => {
+        const { gated, timers, watchesAsked, turn, answerList } = gatedSources();
+
+        gated.follow('p1');
+        await answerList();
+        watchesAsked[0]?.reject(new Error('No'));
+        await turn();
+
+        expect(timers.waiting).toBe(0);
+
+        // A source that says it changed and then refuses would otherwise be asked for good.
+        gated.told('p1');
+        timers.advance(500);
+        await answerList();
+
+        expect(watchesAsked).toHaveLength(1);
+
+        void gated.refresh('p1');
+        await answerList();
+
+        expect(watchesAsked).toHaveLength(2);
+
+        watchesAsked[1]?.reject(new Error('No'));
+        await turn();
+        gated.extensionChanged('dev.harbor');
+        await answerList();
+
+        expect(watchesAsked).toHaveLength(3);
+    });
+
+    test.each([
+        ['after the list gave up on it', false],
+        ['while another extension still lists', true]
+    ])('are listed and watched once an extension that was slow to start runs, %s', async (_when, early) => {
+        const { gated, watchesAsked, lists, turn, answerList } = gatedSources();
+        const slow: LaunchSourceFailure = { extension: 'dev.harbor', name: 'Harbor', reason: 'timeout' };
+
+        gated.follow('p1');
+        await turn();
+
+        if (early) {
+            gated.extensionStarted('dev.harbor');
+        }
+
+        await answerList([slow], []);
+
+        if (!early) {
+            gated.extensionStarted('dev.harbor');
+        }
+
+        await answerList();
+
+        expect(lists()).toBe(2);
+        expect(watchesAsked).toHaveLength(1);
+
+        gated.extensionStarted('dev.harbor');
+        await turn();
+
+        expect(lists()).toBe(2);
+    });
+
     test('stop being followed when the project is let go of, and are asked for again when an extension changed', async () => {
         await store.resolveAll('p1');
 

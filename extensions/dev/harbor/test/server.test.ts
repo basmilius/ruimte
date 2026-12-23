@@ -207,7 +207,7 @@ describe('Harbor on the machine', () => {
             'launch.status needs the permission launches.read in manifest.json',
             'files.readText answered permission-denied: dev.harbor did not ask for the permission files.read in its manifest',
             'files.watch answered permission-denied: dev.harbor did not ask for the permission files.read in its manifest',
-            'Harbor does not follow harbor.yaml: dev.harbor did not ask for the permission files.read in its manifest'
+            'The launch source compose did not watch Project: dev.harbor did not ask for the permission files.read in its manifest'
         ]);
     });
 

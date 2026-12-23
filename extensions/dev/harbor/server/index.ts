@@ -5,7 +5,6 @@ import {
     defineTerminalProfile,
     emit,
     inProject,
-    log,
     onEvent,
     type LaunchRef,
     type ProjectRef,
@@ -81,13 +80,8 @@ defineLaunchSource({
         }));
     },
     async watch(project, changed) {
-        const watching = await inProject(project).files.watch(COMPOSE_FILE, changed);
-
-        if (!watching.ok) {
-            log.error(`Harbor does not follow ${COMPOSE_FILE}: ${watching.error.message}`);
-        }
-
-        return watching.ok ? watching.value : () => undefined;
+        // Throws when the file is not followed, so Ruimte knows and asks again.
+        return unwrap(await inProject(project).files.watch(COMPOSE_FILE, changed));
     }
 });
 

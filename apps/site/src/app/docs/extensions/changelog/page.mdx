@@ -178,6 +178,7 @@ This is the shape API 1 is meant to keep. An extension from an earlier preview h
 - `.use()` of `useServer` keeps its last answer on screen while it asks again. It showed the loading state of the surface each time. `.reload()` answers a promise that settles once the new answer is in. See [An answer that stays](/docs/extensions/server#an-answer-that-stays).
 - `schedule` skips a turn while the last run is still going, so two runs never overlap.
 - `import './panel.css'` typechecks without a `css.d.ts` of your own.
+- The `watch` of a launch source throws when it cannot follow, and Ruimte asks it again at the next start or once your extension runs again. The sample answered a function that did nothing, so Ruimte believed it was told of changes. Use `unwrap` on `files.watch` there.
 - What extensions add stands in one order in every panel rail, sidebar, slot, menu and palette: the built-ins, then by the id of the extension, then in the order you defined it. It followed which extension loaded first.
 - Your settings stand above your permissions on the page of your extension in Settings.
 

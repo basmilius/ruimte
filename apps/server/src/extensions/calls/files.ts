@@ -35,13 +35,15 @@ export const filesCalls: ProjectCallHandlers<'files'> = {
             throw new ExtensionRefusal('invalid-input', 'files.watch takes a path and a listener');
         }
 
-        await machine.files().watch(extension, watch, projectId, path, (paths) => server.fileChanged(watch, paths));
+        const name = server.watchName(watch);
+
+        await machine.files().watch(extension, name, projectId, path, (paths) => server.fileChanged(watch, paths));
 
         // The extension may have been turned off while the path was judged, after its watches were let go.
         try {
             grant.check();
         } catch (e) {
-            machine.files().unwatch(extension, watch);
+            machine.files().unwatch(extension, name);
 
             throw e;
         }

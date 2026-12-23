@@ -10059,15 +10059,25 @@ ${project.id}`;
       if (method === "watch" && source.watch !== undefined) {
         let open = true;
         let ended = null;
-        launchWatches.set(key, () => {
+        const end = () => {
           open = false;
           ended?.();
-        });
-        const answered = await source.watch(project, () => {
-          if (open) {
-            send({ type: "launchesChanged", source: id, projectId: project.id });
+        };
+        launchWatches.set(key, end);
+        let answered;
+        try {
+          answered = await source.watch(project, () => {
+            if (open) {
+              send({ type: "launchesChanged", source: id, projectId: project.id });
+            }
+          });
+        } catch (e) {
+          open = false;
+          if (launchWatches.get(key) === end) {
+            launchWatches.delete(key);
           }
-        });
+          throw e;
+        }
         if (typeof answered !== "function") {
           options.log.error(`The watch of ${id} answered no function to stop it with`);
         } else if (open) {
@@ -15832,7 +15842,11 @@ async function createTestServer(options = {}) {
               machine.logs.push(`${id} ${reason}`);
             });
           } finally {
-            await machine.core.askLaunchSource(id, "watch", asked);
+            try {
+              await machine.core.askLaunchSource(id, "watch", asked);
+            } catch (e) {
+              machine.logs.push(`The launch source ${id} did not watch ${asked.name}: ${errorText(e)}`);
+            }
           }
         },
         stop: async (project = {}) => {

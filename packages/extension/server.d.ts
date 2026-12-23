@@ -223,7 +223,11 @@ export function defineLaunchSource(source: {
     id: string;
     title: Text;
     list(project: ProjectInfo): LaunchDescription[] | Promise<LaunchDescription[]>;
-    /** Call `changed` when the list should be read again, such as after the file it comes from changed. Answers how to stop. */
+    /**
+     * Call `changed` when the list should be read again, such as after the file it comes from changed. Answers how to
+     * stop. Throw when it cannot follow: the log has the reason, and Ruimte asks again the next time it reads the list for
+     * another reason than your `changed`, such as a start or a new version of your extension.
+     */
     watch?(project: ProjectInfo, changed: () => void): (() => void) | Promise<() => void>;
 }): void;
 

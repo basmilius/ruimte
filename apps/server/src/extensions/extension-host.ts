@@ -164,6 +164,8 @@ interface Pending {
 }
 
 interface Running {
+    // Its number among the processes this host started, which tells what it asked from what a process before it did.
+    process: number;
     child: ChildProcessWithoutNullStreams;
     startedAt: number;
     ready: Promise<void>;
@@ -200,6 +202,10 @@ interface Running {
     stopping: boolean;
     // Settles once the process is gone, which a kill only asks for.
     ended: Promise<void>;
+}
+
+function watchNameOf({ process }: Running, watch: number): string {
+    return `${process}:${watch}`;
 }
 
 interface Starting {
@@ -298,6 +304,8 @@ export interface ExtensionHostOptions {
     launchesChanged?: (extensionId: string, source: string, projectId: string) => void;
     // What an extension supplies may differ from here on: it was turned on or off, changed, removed, or its process ended by itself.
     providersChanged?: (extensionId: string) => void;
+    // The process of an extension runs, and everything its module defined is known.
+    started?: (extensionId: string) => void;
     // The process of an extension described an agent for the machine to start.
     agentsDescribed?: (extensionId: string) => void;
     addLanguageServer?: (extensionId: string, server: object) => Promise<void>;
@@ -353,6 +361,7 @@ export class ExtensionHost {
     private readonly lifecycles = new Map<string, Promise<void>>();
     // Moves with every stop, so a start that read the store before one knows to read it again.
     private readonly generations = new Map<string, number>();
+    private processes = 0;
     // A process that was stopped and has not exited yet, which a new one of the same extension waits for.
     private readonly exiting = new Map<string, Promise<void>>();
     // Extensions whose folder is on its way out, which no storage write may make again.
@@ -1019,6 +1028,7 @@ export class ExtensionHost {
             resolveReady();
         };
         const running: Running = {
+            process: ++this.processes,
             child,
             startedAt: this.clock.now(),
             ready,
@@ -1139,6 +1149,7 @@ export class ExtensionHost {
         } else if (message.type === 'ready') {
             // Loading proves nothing: one that loads and dies on every call would never count three in a row.
             markReady();
+            this.options.started?.(id);
         } else if (message.type === 'unsubscribe') {
             running.subscriptions.delete(message.name);
             this.options.followed?.();
@@ -1442,6 +1453,11 @@ export class ExtensionHost {
         const running = this.running.get(id);
 
         if (running?.launchSources.get(source)?.watches !== true) {
+            // Nothing tells of changes, and an answer would have the machine wait for word of them.
+            if (watch) {
+                throw new ExtensionRefusal('unavailable', `${id} does not run, or its launch source ${source} watches nothing`);
+            }
+
             return;
         }
 
@@ -1933,7 +1949,7 @@ export class ExtensionHost {
 
         // Stopping a watch takes no project, since a stop only knows the number the watch went under.
         if (method === 'files.unwatch') {
-            this.options.machine?.files().unwatch(id, Number(args[0]));
+            this.options.machine?.files().unwatch(id, watchNameOf(running, Number(args[0])));
 
             return null;
         }
@@ -1963,6 +1979,7 @@ export class ExtensionHost {
     /* What a project call of this process reaches of the process itself. */
     private callerOf(id: string, running: Running): ServerCaller {
         return {
+            watchName: (watch) => watchNameOf(running, watch),
             fileChanged: (watch, paths) => {
                 if (this.running.get(id) === running) {
                     running.child.stdin.write(`${JSON.stringify({ type: 'fileChanged', watch, paths })}\n`);
