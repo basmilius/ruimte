@@ -1,4 +1,5 @@
 import type { ProjectApi, ProjectEvents } from '../../extension/project';
+import { base64Of, bytesOfBase64 } from './base64.ts';
 import type { ExtensionActionName } from './extension-actions.ts';
 
 /*
@@ -373,21 +374,9 @@ export function extensionCallOutput(call: string, answer: unknown): unknown {
 }
 
 const BYTES_KEY = '$bytes';
-// As many as one `String.fromCharCode` takes as arguments.
-const BASE64_CHUNK = 0x8000;
 
 function isBytes(value: unknown): value is Uint8Array {
     return Object.prototype.toString.call(value) === '[object Uint8Array]';
-}
-
-function base64Of(bytes: Uint8Array): string {
-    let binary = '';
-
-    for (let at = 0; at < bytes.length; at += BASE64_CHUNK) {
-        binary += String.fromCharCode(...bytes.subarray(at, at + BASE64_CHUNK));
-    }
-
-    return btoa(binary);
 }
 
 function plainObject(value: unknown): value is Record<string, unknown> {
@@ -425,7 +414,7 @@ export function extensionValueFromJson(value: unknown): unknown {
     const bytes = value[BYTES_KEY];
 
     if (keys.length === 1 && typeof bytes === 'string') {
-        return Uint8Array.from(atob(bytes), (character) => character.charCodeAt(0));
+        return bytesOfBase64(bytes);
     }
 
     return Object.fromEntries(keys.map((key) => [key, extensionValueFromJson(value[key])]));

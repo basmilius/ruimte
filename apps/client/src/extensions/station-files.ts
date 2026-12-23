@@ -1,5 +1,6 @@
 import { KeyedSerializer } from '@adecore/utils/async';
 import { manifestOfInfo, type ExtensionInfo, type ExtensionProvenance } from '@ruimte/contracts';
+import { bytesOfBase64 } from '@ruimte/contracts/base64';
 import { EXTENSION_FILE_TYPES, EXTENSION_FILES_PATH } from '@ruimte/csp';
 import type { InstalledClientExtension } from '@ruimte/desktop-bridge';
 import { provenanceOf } from '@/extensions/installed';
@@ -42,10 +43,6 @@ async function workerReady(): Promise<void> {
     }
 }
 
-function bytesOf(base64: string): Uint8Array<ArrayBuffer> {
-    return Uint8Array.from(atob(base64), (char) => char.charCodeAt(0));
-}
-
 async function dropUnder(cache: Cache, base: string): Promise<void> {
     for (const request of await cache.keys()) {
         if (new URL(request.url).pathname.startsWith(base)) {
@@ -61,7 +58,7 @@ async function put(cache: Cache, base: string, files: Readonly<Record<string, st
             Object.entries(files).map(([path, content]) =>
                 cache.put(
                     `${base}${path}`,
-                    new Response(bytesOf(content), {
+                    new Response(bytesOfBase64(content), {
                         headers: { 'content-type': EXTENSION_FILE_TYPES[path.slice(path.lastIndexOf('.') + 1)] ?? 'application/octet-stream' }
                     })
                 )

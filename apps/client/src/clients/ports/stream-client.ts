@@ -1,7 +1,6 @@
 import { PORT_CHUNK_BYTES, type PortEndEvent, type PortHost } from '@ruimte/contracts';
 // Relative, so the measurement in `scripts/measure-machine-ports` bundles this without the client's paths.
-import { base64Of } from '../../base64';
-import { decodeBase64 } from '../../transport-api/piece';
+import { base64Of, bytesOfBase64 } from '@ruimte/contracts/base64';
 import { fireAndForget, type Transport } from '../../transport-api/transport';
 
 /* As much of a `Transport` as the streams use, so a test or a measurement hands in a plainer one. */
@@ -125,7 +124,7 @@ export class PortStreamClient {
             return;
         }
 
-        const bytes = decodeBase64(data);
+        const bytes = bytesOfBase64(data);
 
         this.received += bytes.byteLength;
         this.handlers.data(bytes);

@@ -12,9 +12,9 @@ import {
     type ProjectSummary,
     type ProjectView
 } from '@ruimte/contracts';
+import { base64Of } from '@ruimte/contracts/base64';
 import type { RenderDocumentRequest } from '@ruimte/desktop-bridge';
 import { createElement } from 'react';
-import { base64Of } from '@/base64';
 import { notePaperFill } from '@/canvas-model/accents';
 import { inTheme } from '@/canvas-model/drawing-palette';
 import { paintDrawingSvg } from '@/drawing/export';

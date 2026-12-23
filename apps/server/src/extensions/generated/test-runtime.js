@@ -58,6 +58,32 @@ function extensionApiRefusal(api, name = "This extension") {
   return supportsExtensionApi(api) ? null : `This extension needs version ${extensionApiText(api)} of the extension API, and this Ruimte has ${EXTENSION_API_VERSION}. Update Ruimte, or install a version of the extension made for this one.`;
 }
 
+// packages/contracts/src/base64.ts
+var CHUNK = 32768;
+function base64Of(bytes) {
+  const { toBase64 } = bytes;
+  if (typeof toBase64 === "function") {
+    return toBase64.call(bytes);
+  }
+  let binary = "";
+  for (let at = 0;at < bytes.length; at += CHUNK) {
+    binary += String.fromCharCode(...bytes.subarray(at, at + CHUNK));
+  }
+  return btoa(binary);
+}
+function bytesOfBase64(base64) {
+  const { fromBase64 } = Uint8Array;
+  if (typeof fromBase64 === "function") {
+    return fromBase64.call(Uint8Array, base64);
+  }
+  const binary = atob(base64);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0;i < binary.length; i += 1) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  return bytes;
+}
+
 // packages/contracts/src/extension-project-calls.ts
 var EXTENSION_PROJECT_CALLS = {
   "files.readText": "files.read",
@@ -339,16 +365,8 @@ function extensionCallOutput(call, answer) {
   return kept === undefined ? answer : answer ?? {};
 }
 var BYTES_KEY = "$bytes";
-var BASE64_CHUNK = 32768;
 function isBytes(value) {
   return Object.prototype.toString.call(value) === "[object Uint8Array]";
-}
-function base64Of(bytes) {
-  let binary = "";
-  for (let at = 0;at < bytes.length; at += BASE64_CHUNK) {
-    binary += String.fromCharCode(...bytes.subarray(at, at + BASE64_CHUNK));
-  }
-  return btoa(binary);
 }
 function plainObject(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -375,7 +393,7 @@ function extensionValueFromJson(value) {
   const keys = Object.keys(value);
   const bytes = value[BYTES_KEY];
   if (keys.length === 1 && typeof bytes === "string") {
-    return Uint8Array.from(atob(bytes), (character) => character.charCodeAt(0));
+    return bytesOfBase64(bytes);
   }
   return Object.fromEntries(keys.map((key) => [key, extensionValueFromJson(value[key])]));
 }
@@ -524,7 +542,7 @@ function extensionActionOutputOf(action, output) {
   }
   const { path: _path, ...rest } = output;
   const base64 = rest[field];
-  return typeof base64 === "string" ? { ...rest, [field]: Uint8Array.from(atob(base64), (char) => char.charCodeAt(0)) } : rest;
+  return typeof base64 === "string" ? { ...rest, [field]: bytesOfBase64(base64) } : rest;
 }
 function extensionActionOutputToWire(action, output) {
   if (typeof output !== "object" || output === null) {
@@ -538,11 +556,7 @@ function extensionActionOutputToWire(action, output) {
   if (field === null || !(bytes instanceof Uint8Array)) {
     return output;
   }
-  let binary = "";
-  for (const byte of bytes) {
-    binary += String.fromCharCode(byte);
-  }
-  return { ...output, [field]: btoa(binary) };
+  return { ...output, [field]: base64Of(bytes) };
 }
 var EXTENSION_CLIENT_PERMISSIONS = {
   ...Object.fromEntries(Object.entries(EXTENSION_PROJECT_CALLS).flatMap(([call, permission]) => permission === null ? [] : [[call, permission]])),

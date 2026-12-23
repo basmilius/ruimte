@@ -5,6 +5,7 @@
     "type": "module",
     "exports": {
         ".": "./src/index.ts",
+        "./base64": "./src/base64.ts",
         "./extension-actions": "./src/extension-actions.ts",
         "./extension-api": "./src/extension-api.ts",
         "./extension-client": "./src/extension-client.ts",

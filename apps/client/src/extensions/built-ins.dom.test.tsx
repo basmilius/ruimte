@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, test } from 'bun:test';
 import type { ExtensionManifest, ProjectSummary } from '@ruimte/contracts';
+import { base64Of } from '@ruimte/contracts/base64';
 import i18next from 'i18next';
 import { Component, createElement, type ReactNode } from 'react';
-import { base64Of } from '@/base64';
 import { defineBuiltIn } from '@/extensions/built-ins';
 import { settingsGroupsWith } from '@/settings/sections';
 import { startSharedStorage } from '@/shared-storage';

@@ -1,9 +1,9 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { ThemeScope } from '@adecore/ui';
 import { BYTES_CHUNK_MAX, EMPTY_DIAGRAM, EXTENSION_FILE_MAX_BYTES, type ExtensionManifest, type ProjectSummary } from '@ruimte/contracts';
+import { base64Of } from '@ruimte/contracts/base64';
 import type { PrintDocumentRequest, PrintDocumentResult, RenderDocumentRequest, RenderDocumentResult } from '@ruimte/desktop-bridge';
 import { act, Component, createElement, type ComponentType, type ReactNode } from 'react';
-import { base64Of } from '@/base64';
 import { folderWatches } from '@/controllers/fs-watch';
 import type { OpenedFile } from '@/desktop/bridge';
 import { clientApiFor, type LoadedExtension } from '@/extensions/host/client-api';

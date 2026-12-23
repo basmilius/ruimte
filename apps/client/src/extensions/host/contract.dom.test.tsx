@@ -3,6 +3,7 @@ import { useChats, useProvidersStore } from '@adecore/agents-react/state';
 import { FakeEditor } from '@adecore/editor/fake';
 import { FileIcon } from '@adecore/ui';
 import { REQUEST_SCHEMAS, type ChatSubagentItem, type ExtensionManifest, type ProjectView, type RequestMap, type RequestType } from '@ruimte/contracts';
+import { base64Of } from '@ruimte/contracts/base64';
 import { parseExtensionActionInput, type ExtensionActionName } from '@ruimte/contracts/extension-actions';
 import { extensionActionOutputToWire, extensionProjectPath } from '@ruimte/contracts/extension-client';
 import { contextSelection } from '@ruimte/contracts/extension-context';
@@ -11,7 +12,6 @@ import { definedLanguageOf, extensionRunRefusal, projectSettingKey } from '@ruim
 import type { DesktopBridge } from '@ruimte/desktop-bridge';
 import i18next from 'i18next';
 import { act, createElement, type ComponentType, type ReactElement } from 'react';
-import { base64Of } from '@/base64';
 import { runAction } from '@/extensions/action-runs';
 import { DECORATION_COLORS, useEditorDecorations } from '@/extensions/editor-decorations';
 import { useEditorSelectionSource } from '@/extensions/editor-selection';

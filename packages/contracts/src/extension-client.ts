@@ -1,3 +1,4 @@
+import { base64Of, bytesOfBase64 } from './base64.ts';
 import { EXTENSION_PROJECT_CALLS, EXTENSION_PROJECT_EVENTS, EXTENSION_SERVER_PROJECT_CALLS } from './extension-project-calls.ts';
 import { EXTENSION_SLOT_NAMES, EXTENSION_UI_NAMES } from './extension-vocabularies.generated.ts';
 
@@ -156,7 +157,7 @@ export function extensionActionOutputOf(action: string, output: unknown): unknow
     const { path: _path, ...rest } = output as Record<string, unknown>;
     const base64 = rest[field];
 
-    return typeof base64 === 'string' ? { ...rest, [field]: Uint8Array.from(atob(base64), (char) => char.charCodeAt(0)) } : rest;
+    return typeof base64 === 'string' ? { ...rest, [field]: bytesOfBase64(base64) } : rest;
 }
 
 /* The other way, for a test host whose author answers as an extension reads it, so it crosses JSON as a machine sends it. */
@@ -176,13 +177,7 @@ export function extensionActionOutputToWire(action: string, output: unknown): un
         return output;
     }
 
-    let binary = '';
-
-    for (const byte of bytes) {
-        binary += String.fromCharCode(byte);
-    }
-
-    return { ...output, [field]: btoa(binary) };
+    return { ...output, [field]: base64Of(bytes) };
 }
 
 /*

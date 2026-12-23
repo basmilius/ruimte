@@ -5,6 +5,32 @@ import { Console } from "console";
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "fs";
 import { join } from "path";
 
+// packages/contracts/src/base64.ts
+var CHUNK = 32768;
+function base64Of(bytes) {
+  const { toBase64 } = bytes;
+  if (typeof toBase64 === "function") {
+    return toBase64.call(bytes);
+  }
+  let binary = "";
+  for (let at = 0;at < bytes.length; at += CHUNK) {
+    binary += String.fromCharCode(...bytes.subarray(at, at + CHUNK));
+  }
+  return btoa(binary);
+}
+function bytesOfBase64(base64) {
+  const { fromBase64 } = Uint8Array;
+  if (typeof fromBase64 === "function") {
+    return fromBase64.call(Uint8Array, base64);
+  }
+  const binary = atob(base64);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0;i < binary.length; i += 1) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  return bytes;
+}
+
 // packages/contracts/src/extension-project-calls.ts
 var EXTENSION_PROJECT_CALLS = {
   "files.readText": "files.read",
@@ -252,16 +278,8 @@ var CALL_ACTIONS = {
 };
 var EXTENSION_ACTION_CALLS = Object.keys(CALL_ACTIONS);
 var BYTES_KEY = "$bytes";
-var BASE64_CHUNK = 32768;
 function isBytes(value) {
   return Object.prototype.toString.call(value) === "[object Uint8Array]";
-}
-function base64Of(bytes) {
-  let binary = "";
-  for (let at = 0;at < bytes.length; at += BASE64_CHUNK) {
-    binary += String.fromCharCode(...bytes.subarray(at, at + BASE64_CHUNK));
-  }
-  return btoa(binary);
 }
 function plainObject(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -288,7 +306,7 @@ function extensionValueFromJson(value) {
   const keys = Object.keys(value);
   const bytes = value[BYTES_KEY];
   if (keys.length === 1 && typeof bytes === "string") {
-    return Uint8Array.from(atob(bytes), (character) => character.charCodeAt(0));
+    return bytesOfBase64(bytes);
   }
   return Object.fromEntries(keys.map((key) => [key, extensionValueFromJson(value[key])]));
 }

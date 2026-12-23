@@ -11,11 +11,11 @@ import type {
     LiveFrameHeader,
     LiveStreamFrame
 } from '@ruimte/contracts';
+import { bytesOfBase64 } from '@ruimte/contracts/base64';
 import i18next from 'i18next';
 import { powerKey, useDevicePowers } from '@/clients/devices/device-power';
 import { eventStreamFields, LatestFrames } from '@/clients/devices/latest-frames';
 import { useDevices } from '@/clients/devices/state';
-import { decodeBase64 } from '@/transport-api/piece';
 import { fireAndForget, isConnectionError, type Transport, type TransportStatus } from '@/transport-api/transport';
 import { machineAnswers } from '@/transport/features';
 import { HandlerTable } from '@/transport/handler-table';
@@ -60,7 +60,7 @@ export class DeviceClient {
         this.endpointId = endpointId;
         this.transport = transport;
         this.unsubscribe = [
-            transport.on('device.frame', ({ data, ...header }) => this.receiveFrame(header, decodeBase64(data))),
+            transport.on('device.frame', ({ data, ...header }) => this.receiveFrame(header, bytesOfBase64(data))),
             transport.on('device.changed', () => this.changed()),
             transport.onLiveFrame?.('device.frame', (header, bytes) => this.receiveFrame(header, bytes)) ?? (() => undefined),
             transport.subscribeStatus((status) => this.onStatus(status))

@@ -7,6 +7,7 @@ import {
     type ExtensionManifest,
     type ExtensionWords
 } from '@ruimte/contracts';
+import { base64Of, bytesOfBase64 } from '@ruimte/contracts/base64';
 import { EXTENSION_STORE_PUBLIC_KEY, extensionStoreMessage, ExtensionStoreIndexSchema, type ExtensionStoreEntry } from '@ruimte/pulsar';
 import { verifySignature } from '@ruimte/pulsar/verify-web';
 import { desktop } from '@/desktop/bridge';
@@ -61,16 +62,6 @@ async function sha256Hex(bytes: Uint8Array): Promise<string> {
     const digest = await crypto.subtle.digest('SHA-256', bytes as BufferSource);
 
     return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, '0')).join('');
-}
-
-function base64Of(bytes: Uint8Array): string {
-    let binary = '';
-
-    for (let at = 0; at < bytes.length; at += 0x8000) {
-        binary += String.fromCharCode(...bytes.subarray(at, at + 0x8000));
-    }
-
-    return btoa(binary);
 }
 
 /*
@@ -193,7 +184,7 @@ function wordsInPack(files: Readonly<Record<string, string>>): Record<string, Ex
             }
 
             try {
-                return [[language, parseExtensionWords(new TextDecoder().decode(Uint8Array.from(atob(base64), (char) => char.charCodeAt(0))))]];
+                return [[language, parseExtensionWords(new TextDecoder().decode(bytesOfBase64(base64)))]];
             } catch {
                 // A pack from another tool; the manifest says it all then.
                 return [];

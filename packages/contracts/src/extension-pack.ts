@@ -1,3 +1,4 @@
+import { bytesOfBase64 } from './base64.ts';
 import { earlierApiPreviewRefusal, EXTENSION_API_VERSION, extensionApiText, supportsExtensionApi } from './extension-api.ts';
 import { extensionPermissionProblems } from './extension-permissions.ts';
 import { extensionProvidesProblems, proposedRefusal } from './extension-providers.ts';
@@ -64,7 +65,7 @@ export function extensionManifestProblem(manifest: ExtensionManifest, words: Man
 }
 
 function utf8Of(base64: string): string {
-    return new TextDecoder().decode(Uint8Array.from(atob(base64), (char) => char.charCodeAt(0)));
+    return new TextDecoder().decode(bytesOfBase64(base64));
 }
 
 const UNREADABLE: ExtensionPackReading = { ok: false, code: 'pack-unreadable', message: 'This is not an extension pack' };
