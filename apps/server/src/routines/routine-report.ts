@@ -1,14 +1,11 @@
-import type { RoutineListResult } from '@ruimte/contracts';
+import type { RoutineEntry, RoutineListResult } from '@ruimte/contracts';
 import { field } from '../agent-calls/host.ts';
 import { approvalOf, runStateOf, scheduleText } from './routine-words.ts';
 
 // The newest runs a read prints; the stage and `routine_list` reach the rest.
 export const REPORTED_RUNS = 10;
 
-/*
- * What `read` of a routine node gives an agent: the routine's definition as `routine_list` words it,
- * then its newest runs. Only a routine of the reader's own project; any other reads as not there.
- */
+/* What `read` of a routine node gives an agent. Only a routine of the reader's own project; any other reads as not there. */
 export async function routineReport(
     routines: { list(projectId: string): Promise<RoutineListResult> },
     projectId: string,
@@ -16,16 +13,28 @@ export async function routineReport(
 ): Promise<string | null> {
     const { routines: entries, timeZone } = await routines.list(projectId);
     const entry = entries.find((candidate) => candidate.routine.id === routineId);
-    if (entry === undefined) {
-        return null;
-    }
+    return entry === undefined ? null : routineReportLines(entry, timeZone).join('\n');
+}
+
+/*
+ * A routine as it stands and its newest runs. Every field `routine_edit` replaces is in it under the name that tool
+ * gives it, and the prompt or the command comes last as it is written, since an edit replaces it whole.
+ */
+export function routineReportLines(entry: RoutineEntry, timeZone: string): string[] {
     const { routine } = entry;
     const what =
         routine.kind === 'agent'
-            ? `agent\t${routine.provider}\t${routine.selection?.model ?? '-'}\t${routine.mode}\t${routine.perRun}`
+            ? [
+                  `agent\t${routine.provider}`,
+                  `model\t${routine.selection?.model ?? '-'}`,
+                  `effort\t${routine.selection?.options.effort ?? '-'}`,
+                  `mode\t${routine.mode}`,
+                  `per_run\t${routine.perRun}`
+              ]
             : routine.kind === 'command'
-              ? `command\t${field(routine.command)}\t${routine.cwd ?? '.'}`
-              : `launch\t${routine.launchId}`;
+              ? [`cwd\t${routine.cwd ?? '.'}`]
+              : [`launch\t${routine.launchId}`];
+    const text = routine.kind === 'agent' ? routine.prompt : routine.kind === 'command' ? routine.command : null;
     const runs = entry.runs
         .slice(0, REPORTED_RUNS)
         .map((run) =>
@@ -45,10 +54,11 @@ export async function routineReport(
         `approved\t${approvalOf(entry)}`,
         `paused\t${entry.local.pausedAt === undefined ? 'no' : 'yes'}`,
         `next\t${entry.next === null ? '-' : new Date(entry.next).toISOString()}`,
-        what,
-        `output\t${routine.outputKey}\t${entry.artifactId ?? '-'}`,
+        ...what,
+        `key\t${routine.outputKey}`,
+        `output\t${entry.artifactId ?? '-'}`,
         ...(runs.length === 0 ? ['note\tIt has not run yet'] : runs),
         ...(entry.runs.length > REPORTED_RUNS ? [`note\t${entry.runs.length - REPORTED_RUNS} older runs are not printed`] : []),
-        ...(routine.kind === 'agent' ? ['', routine.prompt] : [])
-    ].join('\n');
+        ...(text === null ? [] : ['', text])
+    ];
 }

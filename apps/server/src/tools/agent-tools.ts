@@ -26,6 +26,13 @@ const READS_INPUT = z
     .optional()
     .describe('Node ids it reads from the start');
 
+/* Unlike the `view` of the other tools, a start also takes a design. */
+const START_VIEW_INPUT = z
+    .string({ error: 'view needs the id of a canvas or a design' })
+    .min(1, 'view needs the id of a canvas or a design')
+    .optional()
+    .describe('A canvas, or a design for a new chat in it');
+
 const CWD_INPUT = z.string({ error: 'cwd needs the path of a directory' }).min(1, 'cwd needs the path of a directory').optional();
 
 const MACHINE_INPUT = z
@@ -173,7 +180,7 @@ const agentStart = defineActionTool('agent', {
         prompt: z.string({ error: 'prompt is what the agent starts on, as text' }).optional(),
         cwd: CWD_INPUT,
         reads: READS_INPUT,
-        view: VIEW_INPUT,
+        view: START_VIEW_INPUT,
         beside: z
             .string({ error: 'beside needs the id of a node on that canvas' })
             .min(1, 'beside needs the id of a node on that canvas')

@@ -93,14 +93,14 @@ describe('toolsNote', () => {
 
     test('the UI and visual notes together stay within their size budget, listing names and required props instead of every prop', () => {
         const added = toolsNote({ depth: 0, visuals: true, uiFence: RUIMTE_UI_FENCE }).length - toolsNote({ depth: 0 }).length;
-        expect(added).toBeLessThanOrEqual(4300);
+        expect(added).toBeLessThanOrEqual(4455);
         expect(VISUAL_NOTE).not.toContain('Props:');
     });
 
     test('the note without UI blocks stays within its budget, since it rides along with every agent Ruimte starts', () => {
         const everything = { computer: true, device: true, databases: true, reach: true };
-        expect(toolsNote({ depth: 0, ...everything }).length).toBeLessThanOrEqual(2650);
-        expect(toolsNote({ depth: 0, standalone: true, ...everything }).length).toBeLessThanOrEqual(2775);
+        expect(toolsNote({ depth: 0, ...everything }).length).toBeLessThanOrEqual(2850);
+        expect(toolsNote({ depth: 0, standalone: true, ...everything }).length).toBeLessThanOrEqual(2975);
     });
 
     test('sends a question the turn waits on to the question tool, never to Choices, and names no tool', () => {
@@ -108,6 +108,23 @@ describe('toolsNote', () => {
         expect(VISUAL_NOTE).not.toContain('<Choices>');
         expect(VISUAL_NOTE).not.toContain('next steps to pick');
         expect(VISUAL_NOTE).not.toMatch(/AskUserQuestion|request_user_input|ask_user/i);
+    });
+
+    test('sends design work to a designer only from a chat that shows visuals, can open an agent and is no designer itself', () => {
+        const handsOff = '`agent_start` with `design` and `task`';
+        const chat = { sources: [], standalone: true, visuals: true, uiFence: RUIMTE_UI_FENCE };
+
+        expect(chatPrompt({ ...chat, depth: 0 })).toContain(handsOff);
+        expect(chatPrompt({ ...chat, depth: 1, standalone: false })).toContain(handsOff);
+        expect(chatPrompt({ ...chat, depth: 2, standalone: false })).not.toContain(handsOff);
+        expect(chatPrompt({ ...chat, depth: 0, visuals: false })).not.toContain(handsOff);
+        expect(chatPrompt({ ...chat, depth: 0, design: { folder: '/repo/designs/onboarding', onCanvas: false } })).not.toContain(handsOff);
+    });
+
+    test('sends recurring work to a routine, in a chat and a terminal alike', () => {
+        for (const note of [TOOLS_NOTE, TERMINAL_NOTE, toolsNote({ depth: 2, standalone: true })]) {
+            expect(note).toContain('`routine_new`');
+        }
     });
 
     test('names computer use only while it is on for this machine', () => {
@@ -136,7 +153,7 @@ describe('toolsNote', () => {
         expect(prompt).toContain('`<script type="application/json" id="ruimte-tweaks">`');
         expect(prompt).toContain('`<style id="ruimte-edits">`');
         expect(prompt).toContain('`var(--tweak-accent)`');
-        expect(chatPrompt({ sources: [], depth: 0, standalone: true, visuals: true, uiFence: RUIMTE_UI_FENCE })).not.toContain('design');
+        expect(chatPrompt({ sources: [], depth: 0, standalone: true, visuals: true, uiFence: RUIMTE_UI_FENCE })).not.toContain('You are a designer');
     });
 
     test('tells a chat of a design on a canvas to make every option a page of its own, and never a board', () => {

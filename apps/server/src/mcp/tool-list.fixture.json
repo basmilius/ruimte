@@ -293,7 +293,8 @@
                         "description": "Node ids it reads from the start"
                     },
                     "view": {
-                        "type": "string"
+                        "type": "string",
+                        "description": "A canvas, or a design for a new chat in it"
                     },
                     "beside": {
                         "type": "string",
@@ -2673,7 +2674,7 @@
         },
         {
             "name": "notify",
-            "description": "Messages the agent in a node your line runs into, waking a chat between turns.",
+            "description": "Messages a terminal or chat, or corrects a task its agent is working on.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -3187,7 +3188,7 @@
         },
         {
             "name": "routine_edit",
-            "description": "Changes a routine.",
+            "description": "Changes a routine; read it with routine_list first.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -3217,6 +3218,9 @@
                         "description": "The CLI, such as claude"
                     },
                     "model": {
+                        "type": "string"
+                    },
+                    "effort": {
                         "type": "string"
                     },
                     "mode": {
@@ -3262,10 +3266,14 @@
         },
         {
             "name": "routine_list",
-            "description": "Lists the routines of the project.",
+            "description": "Lists the routines of the project, or reads one whole.",
             "inputSchema": {
                 "type": "object",
-                "properties": {}
+                "properties": {
+                    "routine": {
+                        "type": "string"
+                    }
+                }
             },
             "annotations": {
                 "readOnlyHint": true
@@ -3303,8 +3311,12 @@
                     "model": {
                         "type": "string"
                     },
+                    "effort": {
+                        "type": "string"
+                    },
                     "mode": {
                         "type": "string",
+                        "description": "supervised when left out",
                         "enum": [
                             "supervised",
                             "auto-accept-edits",

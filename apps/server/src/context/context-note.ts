@@ -97,14 +97,20 @@ function uiNote(databases: boolean, uiFence: string | undefined): string {
     );
 }
 
+/* A chat of a design is the designer already, and one that opens no agents has none to hand it to. */
+const DESIGN_WORK_NOTE =
+    'Design work the person asks for and wants to iterate on goes to `agent_start` with `design` and `task`, or to a new chat in a design they referenced.';
+
 /* What an AI chat is told while visual replies are on; `ui` adds the block catalog, which keeps pages for what it cannot draw. */
-function visualNote(ui: boolean, databases: boolean, uiFence: string | undefined): string {
+function visualNote(ui: boolean, databases: boolean, designs: boolean, uiFence: string | undefined): string {
+    const sketch = designs ? 'a quick sketch' : 'a mockup';
     const page = ui
-        ? 'Keep an HTML visual for what the catalog cannot draw (a free diagram, a collage, a mockup, local images): show a self-contained page above your reply'
-        : 'When a chart, a table, a diagram, a collage of images or a mockup would say more than prose, show a self-contained HTML page above your reply';
+        ? `Keep an HTML visual for what the catalog cannot draw (a free diagram, a collage, ${sketch}, local images): show a self-contained page above your reply`
+        : `When a chart, a table, a diagram, a collage of images or ${sketch} would say more than prose, show a self-contained HTML page above your reply`;
     return [
         ...(ui ? [uiNote(databases, uiFence)] : []),
         `${page} with \`visual_show\`, and let the reply add only what the page does not say.`,
+        ...(designs ? [DESIGN_WORK_NOTE] : []),
         VISUAL_FILES_NOTE,
         VISUAL_LAYOUT_NOTE
     ].join(' ');
@@ -139,6 +145,10 @@ const BACKGROUND_WATCH_NOTE =
 export const PUBLISHED_INLINE_NOTE =
     'This chat shows what you publish where you published it, so your reply does not repeat its content or copy its tables: a short summary and what stands out are enough.';
 
+/* Without it a model asked for something every morning reaches for its CLI's own scheduler, which ends with the session and which no person approves. */
+const ROUTINE_NOTE =
+    "Recurring or later work the person wants from this project goes in `routine_new`, never your CLI's own scheduler; the person approves it before it runs. A short wait inside your task stays your own.";
+
 // The tool rather than the projects themselves, since which projects are open changes during a session.
 const REACH_NOTE =
     'This machine lets you reach its other open projects: `project_list` lists them, and the tools that take `project` work there. Use that only for what the person asks of another project.';
@@ -155,6 +165,7 @@ export function toolsNote({
     visuals = false,
     databases = false,
     reach = false,
+    designs = true,
     uiFence
 }: {
     depth: number;
@@ -166,6 +177,9 @@ export function toolsNote({
     databases?: boolean;
     reach?: boolean;
 
+    /* Whether design work goes to another agent; false in a chat of a design, which does it itself. */
+    designs?: boolean;
+
     /* The fence the chat core compiles UI blocks under; a chat with visuals is told about blocks, so it needs it. */
     uiFence?: string;
 }): string {
@@ -173,11 +187,12 @@ export function toolsNote({
     const ui = depth === 0;
     const closing = [
         ...(reach ? [REACH_NOTE] : []),
-        ...(visuals ? [visualNote(ui, databases, uiFence)] : []),
+        ...(visuals ? [visualNote(ui, databases, designs && depth < MAX_AGENT_DEPTH, uiFence)] : []),
         ...(databases ? [databaseNote(visuals && ui)] : []),
         ...(computer ? [COMPUTER_NOTE] : []),
         ...(device ? [DEVICE_NOTE] : []),
         OUTPUT_NOTE,
+        ROUTINE_NOTE,
         BACKGROUND_WATCH_NOTE,
         ui && !terminal ? CHAT_NAMES_NOTE : 'Ids are for tool calls; to the person, name things by their title, never by id.'
     ];
@@ -193,7 +208,7 @@ export function toolsNote({
                       FOLLOW_UP_NOTE,
                       AGENT_PERMISSION_NOTE,
                       TAG_NOTE,
-                      'Set `view` only when the person asks to place the agent on a canvas.'
+                      'Set `view` only when the person asks for a canvas or a `#` reference gives it.'
                   ]
                 : []),
             depth === 0 ? CHAT_VIEW_CANVAS_NOTE : HIDDEN_AGENT_PLACEMENT,
@@ -356,9 +371,10 @@ export interface ChatPromptOptions {
 
 /* The part of a chat's prompt that is about Ruimte's tools, without the names of what is linked. */
 export function chatNote({ sources, depth, standalone, computer, visuals, databases, reach, uiFence, design }: ChatPromptOptions): string {
-    const tools = toolsNote({ depth, standalone, computer, device: linksDevice(sources), visuals, databases, reach, uiFence });
+    const designs = design === null || design === undefined;
+    const tools = toolsNote({ depth, standalone, computer, device: linksDevice(sources), visuals, databases, reach, designs, uiFence });
 
-    return design === null || design === undefined ? tools : `${tools} ${designNote(design.folder, design.onCanvas)}`;
+    return designs ? tools : `${tools} ${designNote(design.folder, design.onCanvas)}`;
 }
 
 /*

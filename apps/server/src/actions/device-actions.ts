@@ -11,7 +11,7 @@ import type { ServerActionContext } from './context.ts';
 
 const NO_DEVICES = 'This machine has no simulator, emulator or phone right now; the person brings one';
 
-/* What an id an agent gave names: the device a node points at, or one of this machine by its id, null when this machine lacks it now. */
+/* What an id an agent gave names: the device a node or a view points at, or one of this machine by its id, null when this machine lacks it now. */
 interface DeviceTarget {
     reference: DeviceReference;
     device: DeviceInfo | null;
@@ -34,8 +34,8 @@ function referenceOf(device: DeviceInfo): DeviceReference {
 }
 
 /*
- * The device an agent names, by the id `device_list` gives it or by a device node of its project, with
- * no line or view: the device is a sandbox of its own, and one agent at a time holds it. Work another
+ * The device an agent names, by the id `device_list` gives it or by a device node or view of its project,
+ * with no line: the device is a sandbox of its own, and one agent at a time holds it. Work another
  * machine gave drives no device here, and a node bound to another machine is that machine's.
  */
 async function targetOf({ host, place }: ServerActionContext, caller: string, id: string): Promise<DeviceTarget> {
@@ -64,6 +64,12 @@ async function targetOf({ host, place }: ServerActionContext, caller: string, id
         }
 
         return { reference: node.device, device: await driver.find(node.device) };
+    }
+
+    const view = content.views.find((candidate) => candidate.id === id);
+
+    if (view?.kind === 'device') {
+        return { reference: view.device, device: await driver.find(view.device) };
     }
 
     const devices = await driver.list();

@@ -43,6 +43,8 @@ export interface Reference {
     sources: ContextSource[];
     /* The table a database view shows, which `read` names with the command that reads it. */
     database?: ProjectDatabaseTarget;
+    /* Set for a design, whose `kind` is the chats it is read as: a further chat starts in it, on the CLI of its newest chat where that is known. */
+    design?: { cli: string | null };
     /* The other project it stands in; its commands then take `project`, which checks the reach at every call. */
     project?: string;
 }
@@ -80,8 +82,16 @@ function nodeReference(canvas: ProjectCanvasView, id: string, folder: string | n
         return null;
     }
     const kind: ReferenceKind = node === undefined ? 'text' : node.kind === 'note' ? 'note' : source.kind === 'text' ? 'text' : source.kind;
-    const sources = node?.kind === 'design' ? designSources(nodeChats(node)) : [source];
-    return { id, kind, name: source.title, canvas: { id: canvas.id, name: canvas.name }, sources };
+    const on = { id: canvas.id, name: canvas.name };
+    if (node?.kind === 'design') {
+        const chats = nodeChats(node);
+        return { id, kind, name: source.title, canvas: on, sources: designSources(chats), design: designStart(chats) };
+    }
+    return { id, kind, name: source.title, canvas: on, sources: [source] };
+}
+
+function designStart(chats: readonly ViewChat[]): { cli: string | null } {
+    return { cli: chats.map((chat) => chat.node.provider).findLast((provider) => provider !== undefined) ?? null };
 }
 
 /* Every chat of a design works on the same pages, so a `#` to it reads them all, as a line to it does. */
@@ -112,7 +122,8 @@ export function resolveReference(views: readonly ProjectView[], id: string, fold
                 return { id, kind: 'database', name: view.name, canvas: null, sources: [], database };
             }
             if (isDesignView(view)) {
-                return { id, kind: 'chat', name: view.name, canvas: null, sources: designSources(viewChats(view)) };
+                const chats = viewChats(view);
+                return { id, kind: 'chat', name: view.name, canvas: null, sources: designSources(chats), design: designStart(chats) };
             }
             const source = viewSource(view, folder);
             return source === null ? null : { id, kind: source.kind === 'text' ? 'text' : source.kind, name: source.title, canvas: null, sources: [source] };
@@ -155,12 +166,10 @@ export function referablesOfViews(
         const standing = isCanvasView(view) ? view.nodes.filter((node) => node.machine === undefined) : [];
         const nodes = isCanvasView(view) ? standing.flatMap((node) => nodeReference(view, node.id, folder) ?? []) : [];
         // A reference to a design reads as its chats, but a person picks it by the mark of a design.
-        const designs = new Set([...(isDesignView(view) ? [view.id] : []), ...standing.filter((node) => node.kind === 'design').map((node) => node.id)]);
-
-        return [...(own === null ? [] : [own]), ...nodes].map(({ id, name, kind, canvas }) => ({
+        return [...(own === null ? [] : [own]), ...nodes].map(({ id, name, kind, canvas, design }) => ({
             id,
             name,
-            kind: designs.has(id) ? 'design' : kind,
+            kind: design === undefined ? kind : 'design',
             ...(canvas === null ? {} : { canvas })
         }));
     });
@@ -184,7 +193,11 @@ function command(tool: string, args: string): string {
 
 /* What the agent may do besides reading, as a reference gives it: what a line gives, and for a canvas adding nodes. */
 function writeCommand(reference: Reference): string | null {
-    const { id, kind, canvas } = reference;
+    const { id, kind, canvas, design } = reference;
+    if (design !== undefined) {
+        const start = command('agent_start', `cli ${design.cli ?? '<cli>'} view ${id} prompt P`);
+        return `start a new chat in it with ${start}, and \`task T\` when you need its result · message its first chat with ${command('notify', id)}`;
+    }
     switch (kind) {
         case 'note':
             return `write with ${command('node_edit', id)}`;
@@ -197,11 +210,11 @@ function writeCommand(reference: Reference): string | null {
             const viewId = reference.sources[0]?.id ?? id;
             return `see its elements with ${command('context_read', `${viewId} form elements`)} · write with ${command('view_drawing', `${viewId} revision R`)}`;
         }
-        // A browser or a device that is a view of its own has no node the tools drive.
+        // A browser that is a view of its own has no node the tools drive.
         case 'browser':
             return canvas === null ? null : `drive it with ${command('browser_go', `${id} url U`)}`;
         case 'device':
-            return canvas === null ? null : `operate it with ${command('device_shot', id)} and the other device tools`;
+            return `operate it with ${command('device_shot', id)} and the other device tools`;
         case 'canvas':
             return `read any node on it with ${command('context_read', '<id>')} · add nodes with ${command('node_new', `<kind> view ${id}`)}`;
         default:
@@ -218,7 +231,8 @@ function crossingLine(reference: Reference, what: string, project: string): stri
 }
 
 function referenceLine(reference: Reference): string {
-    const what = reference.canvas === null ? reference.kind : `${reference.kind} on ${JSON.stringify(reference.canvas.name)}`;
+    const kind = reference.design === undefined ? reference.kind : 'design';
+    const what = reference.canvas === null ? kind : `${kind} on ${JSON.stringify(reference.canvas.name)}`;
     if (reference.project !== undefined) {
         return crossingLine(reference, what, reference.project);
     }

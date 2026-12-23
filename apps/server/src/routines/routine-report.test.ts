@@ -14,7 +14,7 @@ const entry: RoutineEntry = {
         kind: 'agent',
         prompt: 'Summarize what changed on main.',
         provider: 'claude',
-        selection: { model: 'opus', options: {} },
+        selection: { model: 'opus', options: { effort: 'high' } },
         mode: 'supervised',
         perRun: 'new',
         schedule: { kind: 'weekly', days: [1, 2, 3, 4, 5], time: '09:00' },
@@ -40,17 +40,22 @@ const routines = { list: async (projectId: string) => ({ routines: projectId ===
 describe('a routine node read', () => {
     test('gives the definition, the newest runs and the prompt', async () => {
         const lines = (await routineReport(routines, 'p1', 'morning'))!.split('\n');
-        expect(lines.slice(0, 7)).toEqual([
+        expect(lines.slice(0, 12)).toEqual([
             'routine\tmorning\tMorning summary\tagent\tshared',
             'schedule\tweekdays 09:00\tEurope/Amsterdam',
             'approved\tyes',
             'paused\tno',
             'next\t2026-10-27T08:00:00.000Z',
-            'agent\tclaude\topus\tsupervised\tnew',
-            'output\tmorning\tart-1'
+            'agent\tclaude',
+            'model\topus',
+            'effort\thigh',
+            'mode\tsupervised',
+            'per_run\tnew',
+            'key\tmorning',
+            'output\tart-1'
         ]);
-        expect(lines[7]).toBe('run\trun-0\tscheduled\tdone\t2026-10-26T08:00:00.000Z\tv15\t-');
-        expect(lines[8]).toBe('run\trun-1\tscheduled\tskipped:overlap\t2026-10-25T08:00:00.000Z\t-\t-');
+        expect(lines[12]).toBe('run\trun-0\tscheduled\tdone\t2026-10-26T08:00:00.000Z\tv15\t-');
+        expect(lines[13]).toBe('run\trun-1\tscheduled\tskipped:overlap\t2026-10-25T08:00:00.000Z\t-\t-');
         expect(lines.filter((line) => line.startsWith('run\t'))).toHaveLength(REPORTED_RUNS);
         expect(lines).toContain('note\t4 older runs are not printed');
         expect(lines.at(-1)).toBe('Summarize what changed on main.');

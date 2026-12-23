@@ -36,7 +36,9 @@ function content(): ProjectContent {
         color: '#123456',
         views: [
             { kind: 'canvas', id: 'main', name: 'Canvas', nodes, texts: [], edges, layouts: [] },
-            { kind: 'canvas', id: 'other', name: 'Other', nodes: [{ ...PHONE, id: 'phone-2' }], texts: [], edges: [], layouts: [] }
+            { kind: 'canvas', id: 'other', name: 'Other', nodes: [{ ...PHONE, id: 'phone-2' }], texts: [], edges: [], layouts: [] },
+            { kind: 'device', id: 'phone-view', name: 'Phone', device: PHONE.device! },
+            { kind: 'device', id: 'gone-view', name: 'Gone', device: { ...PHONE.device!, name: 'iPhone 6' } }
         ]
     };
 }
@@ -240,6 +242,12 @@ describe('device tools', () => {
         expect((await run('device_input', { action: 'tap', device: 'sim-1', at: '1,1' }))[0]).toBe('done\ttap\tsim-1\tiPhone 18 Pro');
         expect((await run('device_input', { action: 'tap', device: 'phone-2', at: '1,1' }))[0]).toBe('done\ttap\tphone-2\tiPhone 18 Pro');
         expect(backend.source.inputs).toHaveLength(4);
+    });
+
+    test('operates the device of a device view by the id of the view, and says when this machine does not have it', async () => {
+        expect((await run('device_state', { device: 'phone-view' }))[0]).toBe('device\tsim-1\tiPhone 18 Pro\tios\tsimulator\tiOS 27.0');
+        expect((await run('device_shot', { device: 'phone-view' }))[0]).not.toStartWith('refused');
+        expect((await run('device_shot', { device: 'gone-view' }))[0]).toStartWith('refused\tdevice-missing\tThis machine has no iPhone 6');
     });
 
     test('refuses an id that is neither a device of this machine nor a device node, offering the devices it has', async () => {

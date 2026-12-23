@@ -23,7 +23,7 @@ The design agent runs on the chat's CLI, model and reasoning effort. To pick ano
 
 This works in a chat that is a view of its own and in a chat node on a canvas. The design agent gets no node of its own. It shows only as the card in the chat that asked for it.
 
-Ask for a mockup without `$design` and the chat answers with a page in the thread instead, as in [Visual replies](/docs/guide/plans-and-forks#visual-replies).
+Without `$design`, a chat answers a request for a quick sketch with a page in the thread, and may hand larger design work to a design agent itself. For the page in the thread, see [Visual replies](/docs/guide/plans-and-forks#visual-replies).
 
 ## The design card
 
@@ -47,4 +47,10 @@ On iPhone and iPad, **Open design** shows the pages and the design agent's chat,
 
 ## Where the pages go
 
-The pages are HTML files in a folder under `.ruimte/private/designs/` in the project. That folder is yours alone and stays out of git. The design belongs to its chat and does not show up as a Design view in the sidebar.
+The pages are HTML files in a folder under `.ruimte/private/designs/` in the project. That folder is yours alone and stays out of git. The design belongs to its chat and is not in the sidebar until you keep it.
+
+## Keep the design
+
+Click **Keep as design** on the card or in the open design. The design becomes a Design view in the sidebar, named after its task, and the design agent's chat comes along as its first chat. You can do this while the agent still works. New pages keep arriving in the view. After that, the button on the card reads **Go to view**.
+
+You keep a design in the app on your computer. A chat outside a project cannot keep one.

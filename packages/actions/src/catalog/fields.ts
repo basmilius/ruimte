@@ -441,6 +441,11 @@ export const routineFields = {
     prompt: z.string().trim().min(1).max(ROUTINE_LIMITS.prompt).describe('What the agent of every run is asked'),
     provider: AgentKindSchema.describe('The CLI of the agent; your own when omitted'),
     model: z.string().trim().min(1).describe('The model of the agent; the default of its CLI when omitted'),
+    effort: z
+        .string()
+        .trim()
+        .min(1)
+        .describe('The reasoning effort of the agent, one its model offers; on a change of model the effort stays where the new model has it'),
     mode: RuntimeModeSchema.describe('The permission mode of the agent, narrowed to your own; supervised when omitted on a new routine'),
     perRun: RoutinePerRunSchema.describe('new starts every run in a chat of its own with the previous result as context, continue sends every run to one chat'),
     command: z.string().trim().min(1).max(ROUTINE_LIMITS.prompt).describe('The command a shell runs'),

@@ -17,7 +17,7 @@ type RoutineFields = Omit<ActionInput<'routine.edit'>, 'routineId'>;
 
 /* The fields that belong to one kind only, so a call that names another kind's field is told so. */
 const KIND_FIELDS: Record<RoutineKind, readonly (keyof RoutineFields)[]> = {
-    agent: ['prompt', 'provider', 'model', 'mode', 'perRun'],
+    agent: ['prompt', 'provider', 'model', 'effort', 'mode', 'perRun'],
     command: ['command', 'cwd'],
     launch: ['launch']
 };
@@ -103,10 +103,18 @@ async function routineFrom(context: ServerActionContext, caller: string, id: str
                 throw new ToolRefusal('agent-needs-chat', `${cli.name} has no chat, and a routine runs its agent as a chat`);
             }
         }
+        // A routine that names a model keeps it and its options; another CLI, or none named yet, starts from the person's own pick.
+        const standing = agent?.provider === provider ? agent.selection : undefined;
         const selection =
-            input.model !== undefined || (input.provider !== undefined && input.provider !== agent?.provider)
-                ? selectionForOpening(host.starts.provider(provider), true, input.model, undefined, host.starts.preferredSelection(provider))
-                : agent?.selection;
+            input.model === undefined && input.effort === undefined
+                ? standing
+                : selectionForOpening(
+                      host.starts.provider(provider),
+                      true,
+                      input.model ?? standing?.model,
+                      input.effort,
+                      standing ?? host.starts.preferredSelection(provider)
+                  );
         const { selection: _selection, ...kept } = agent ?? {};
         routine = {
             ...kept,

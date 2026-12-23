@@ -4,7 +4,6 @@ import {
     designNodeChats,
     isCanvasView,
     isChatNode,
-    isDesignView,
     isDividerView,
     isExternalActor,
     isUnlistedView,
@@ -32,6 +31,7 @@ import { useUi } from '@/state/ui';
 import type { NodesOfView } from '@/state/view-nodes';
 
 type ReachedProject = ProjectReferablesResult['projects'][number];
+type Trail = NonNullable<Referable['trail']>;
 
 /* What a `#` reads of a node. The project source hands over each of these, and a drag or a resize changes none. */
 type ReferableNode = Pick<ProjectNode, 'id' | 'kind' | 'title' | 'viewId' | 'path' | 'device' | 'machine' | 'chats'>;
@@ -101,15 +101,27 @@ function viewReferable(view: ProjectView, draws?: (extensionId: string) => boole
     return { id: view.id, name: view.name, kind: view.kind as ReferableKind, group: 'views' };
 }
 
-// A later chat of a design is no view of its own, so it is reached through the design it works on.
-function laterDesignChats(view: ProjectView): Referable[] {
-    if (!isDesignView(view)) {
+/*
+ * The later chats of a design, which are no view or node of their own and stand under the design, itself under
+ * `above`. The design's id is its first chat, so for that chat the design is left out and these stand on their own.
+ */
+function laterDesignChats(design: { id: string; name: string; chats?: ProjectNode['chats'] }, group: Referable['group'], above: Trail = []): Referable[] {
+    const trail = [...above, { id: design.id, name: design.name, kind: 'design' as const }];
+
+    return designNodeChats(design).map((chat) => ({ id: chat.id, name: chat.name, kind: 'chat' as const, group, trail }));
+}
+
+/* A node on a canvas as a `#` reaches it, with the later chats of a design node under it. */
+function nodeReferables(node: ReferableNode, group: Referable['group'], above: Trail = []): Referable[] {
+    const found = nodeReferable(node);
+
+    if (found === null) {
         return [];
     }
 
-    const trail = [{ id: view.id, name: view.name, kind: 'design' as const }];
+    const own: Referable = { ...found, group, ...(above.length === 0 ? {} : { trail: above }) };
 
-    return designNodeChats(view).map((chat) => ({ id: chat.id, name: chat.name, kind: 'chat' as const, group: 'views' as const, trail }));
+    return node.kind === 'design' ? [own, ...laterDesignChats({ id: node.id, name: node.title, chats: node.chats }, group, above)] : [own];
 }
 
 /*
@@ -130,10 +142,9 @@ export function projectReferables(
         canvas === undefined
             ? []
             : [
-                  ...nodesOf(canvas).flatMap((node) => {
-                      const found = node.id === chatId ? null : nodeReferable(node);
-                      return found === null ? [] : [{ ...found, group: 'canvas' as const }];
-                  }),
+                  ...nodesOf(canvas)
+                      .flatMap((node) => nodeReferables(node, 'canvas'))
+                      .filter((item) => item.id !== chatId),
                   ...textsOf(canvas).map((text) => ({ id: text.id, name: textName(text.text), kind: 'text' as const, group: 'canvas' as const }))
               ];
     const taken = new Set([chatId, ...onCanvas.map((item) => item.id)]);
@@ -145,16 +156,12 @@ export function projectReferables(
 
         const trail = [{ id: view.id, name: view.name, kind: 'canvas' as const }];
 
-        return nodesOf(view).flatMap((node) => {
-            const found = node.id === chatId ? null : nodeReferable(node);
-
-            return found === null ? [] : [{ ...found, group: 'views' as const, trail }];
-        });
+        return nodesOf(view).flatMap((node) => nodeReferables(node, 'views', trail));
     };
     const offered = views.flatMap((view) => {
         const own = viewReferable(view, draws);
 
-        return own === null ? nodesUnder(view) : [own, ...laterDesignChats(view), ...nodesUnder(view)];
+        return own === null ? nodesUnder(view) : [own, ...(view.kind === 'design' ? laterDesignChats(view, 'views') : []), ...nodesUnder(view)];
     });
     // A node showing a drawing or a diagram has the id of that view, which is offered once, as a view.
     const viewIds = new Set(views.map((view) => view.id));

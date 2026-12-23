@@ -3,7 +3,16 @@ import type { ChatItem, ProjectCanvasView, ProjectView } from '@ruimte/contracts
 import fixture from '../../../ios/Tests/Fixtures/view-references.json';
 import { ContextStore } from '../context/context-store.ts';
 import { ProjectIndex } from './project-index.ts';
-import { attachedReferences, referablesOfViews, referenceNote, referenced, referencedIds, resolveReference, resolveReferences } from './references.ts';
+import {
+    attachedReferences,
+    referablesOfViews,
+    referenceNote,
+    referenced,
+    referencedIds,
+    resolveReference,
+    resolveReferences,
+    type Reference
+} from './references.ts';
 
 const canvas: ProjectCanvasView = {
     id: 'main',
@@ -142,6 +151,18 @@ describe('the note in front of a message', () => {
         );
     });
 
+    test('a device is operated by the id of its node or of its view alike', () => {
+        const device = { platform: 'ios', kind: 'simulator', name: 'iPhone', runtime: 'iOS 27.0' };
+        const devices = [
+            { ...canvas, nodes: [{ id: 'phone-node', kind: 'device', title: 'Phone', x: 0, y: 0, w: 400, h: 800, device }], texts: [] },
+            { id: 'phone', kind: 'device', name: 'iPhone', device }
+        ] as ProjectView[];
+
+        for (const id of ['phone', 'phone-node']) {
+            expect(referenceNote([resolveReference(devices, id, null)!])).toContain(`operate it with \`device_shot ${id}\` and the other device tools`);
+        }
+    });
+
     test('a name with brackets in it still leaves the link whole', () => {
         const note = referenceNote([{ id: 'runner', kind: 'terminal', name: 'Fix [RP-1] now', canvas: null, sources: [] }]);
 
@@ -150,6 +171,51 @@ describe('the note in front of a message', () => {
 
     test('a diagram node is written under the view it shows', () => {
         expect(referenceNote(resolveReferences(['flow-node'], lookupFor('asker')))).toContain('`context_read flow-node` · write with `view_diagram flow`');
+    });
+});
+
+describe('the note for a design', () => {
+    const designs = [
+        {
+            id: 'board',
+            kind: 'canvas',
+            name: 'Board',
+            texts: [],
+            edges: [],
+            layouts: [],
+            nodes: [{ id: 'site', kind: 'design', title: 'Site', path: 'site', x: 0, y: 0, w: 400, h: 300 }]
+        },
+        {
+            id: 'desktop',
+            kind: 'design',
+            name: 'Desktop',
+            path: 'desktop',
+            node: { provider: 'claude' },
+            chats: [{ id: 'header', name: 'Header', node: { provider: 'codex' } }]
+        }
+    ] as ProjectView[];
+    const projects = new ProjectIndex();
+    projects.set('mine', '/work/mine', { views: [...designs, { id: 'asker', kind: 'chat', name: 'Lead', node: {} }] });
+    projects.set('other', '/work/other', { views: [{ id: 'elsewhere', kind: 'chat', name: 'Elsewhere', node: {} }] });
+    const lineOf = (reference: Reference | null): string => referenceNote([reference!])!.split('\n')[1]!;
+
+    test('says it is a design and how a new chat starts in it, on the CLI of its newest chat', () => {
+        expect(lineOf(projects.referenceBeside('asker', 'desktop'))).toBe(
+            '- "Desktop" (design): `context_read desktop` · start a new chat in it with `agent_start cli codex view desktop prompt P`, and `task T` when you need its result · message its first chat with `notify desktop`'
+        );
+        expect(lineOf(projects.referenceBeside('asker', 'site'))).toStartWith(
+            '- "Site" (design on "Board"): `context_read site` · start a new chat in it with `agent_start cli <cli> view site prompt P`'
+        );
+    });
+
+    test('keeps a later chat of it an ordinary chat', () => {
+        expect(lineOf(projects.referenceBeside('asker', 'header'))).toBe('- "Header" (chat): `context_read header` · message it with `notify header`');
+    });
+
+    test('offers no start in another project, where one is refused', () => {
+        expect(lineOf(projects.referenceElsewhere('elsewhere', 'desktop'))).toBe(
+            '- "Desktop" (design in project mine): `context_read desktop project mine` · message it with `notify desktop project mine`'
+        );
     });
 });
 
@@ -236,7 +302,7 @@ describe('a reference in another project', () => {
 describe('what another project may point at', () => {
     test('a design wears its own kind, and a view that is shown nowhere is left out', () => {
         const views = [
-            { kind: 'design', id: 'design-1', name: 'Design', canvasId: null, chats: [{ id: 'design-1', name: 'Design', node: {} }] },
+            { kind: 'design', id: 'design-1', name: 'Design', node: {}, chats: [{ id: 'design-1', name: 'Design', node: {} }] },
             { kind: 'chat', id: 'hidden', name: 'Inline', node: {}, hidden: true }
         ] as unknown as ProjectView[];
 

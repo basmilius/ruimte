@@ -23,7 +23,7 @@ const INPUT_FIELDS: Readonly<Record<(typeof INPUTS)[number], readonly string[]>>
 /* Text past this many characters is cut in a state line, which says how long it was. */
 const MAX_TEXT = 200;
 
-/* The device a call names: the id device_list gives it, or a device node's id, with no line or view. */
+/* The device a call names: the id device_list gives it, or the id of a device node or view, with no line. */
 function deviceInput(tool: string): z.ZodString {
     return requiredField(`${tool} needs device, the id of a device as device_list gives it`);
 }

@@ -96,7 +96,7 @@ export function refuseDesignChatStart(start: DesignChatStart): void {
     }
 
     if (start.elsewhere) {
-        throw new ToolRefusal('cross-project-refused', 'A further chat of a design starts only in your own project; leave out project');
+        throw new ToolRefusal('cross-project-refused', 'A further chat of a design starts from its own project; notify with project messages a chat it has');
     }
 
     const placing = Object.entries(start.placing)
