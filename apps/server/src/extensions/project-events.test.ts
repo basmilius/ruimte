@@ -6,7 +6,7 @@ import { ExtensionProjectEvents } from './project-events.ts';
 import { ExtensionRefusal } from './refusal.ts';
 
 /* The events of a machine with two projects open, what `server/` was told of them and what the client `phone` was sent. */
-function eventsOf({ follows = [], refused = [] }: { follows?: ExtensionProjectEvent[]; refused?: string[] } = {}) {
+function eventsOf({ follows = [], refused = [], held = ['p1', 'p2'] }: { follows?: ExtensionProjectEvent[]; refused?: string[]; held?: string[] } = {}) {
     const told: { name: string; payload: unknown }[] = [];
     // Those handed to one extension alone.
     const only: { name: string; extension: string }[] = [];
@@ -34,6 +34,7 @@ function eventsOf({ follows = [], refused = [] }: { follows?: ExtensionProjectEv
         projectOfNode: (nodeId) => (nodeId === 'elsewhere' ? null : 'p1'),
         folderOf: (projectId) => `/work/${projectId}`,
         openProjects: () => ['p1', 'p2'],
+        holdersOf: (projectId) => (held.includes(projectId) ? ['phone'] : ['another']),
         git: () => ({
             subscribe: (_clientId: string, sink: SessionSink) => {
                 git = sink;
@@ -51,7 +52,7 @@ function eventsOf({ follows = [], refused = [] }: { follows?: ExtensionProjectEv
 
     events.subscribe('phone', (event) => void sent.push(event.payload));
 
-    return { events, told, only, sent, refused, watched, git: (event: SessionEvent) => git(event) };
+    return { events, told, only, sent, refused, held, watched, git: (event: SessionEvent) => git(event) };
 }
 
 function chat(event: object, seq?: number): SessionEvent {
@@ -202,6 +203,20 @@ describe('a client that follows an event', () => {
         expect(sent).toEqual([
             { id: 'acme.builds', projectId: 'p1', name: 'launch.status', payload: { launch: { id: 'dev' }, state: 'running', exitCode: null } }
         ]);
+    });
+
+    test('hears it only while it has the project open, so a watch sent before that still counts', async () => {
+        const { events, sent, held } = eventsOf({ held: [] });
+
+        await events.watch('phone', watch);
+        events.launchStatus(launch('p1'));
+
+        expect(sent).toEqual([]);
+
+        held.push('p1');
+        events.launchStatus(launch('p1'));
+
+        expect(sent).toHaveLength(1);
     });
 
     test('is refused without the permission, and hears no more once the extension lost it', async () => {

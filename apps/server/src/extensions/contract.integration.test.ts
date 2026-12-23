@@ -532,6 +532,7 @@ const openWorld: OpenServerWorld = async (
         projectOfNode: (nodeId) => projects.index.locate(nodeId)?.projectId ?? null,
         folderOf: (id) => projects.index.folderOf(id),
         openProjects: () => [],
+        holdersOf: () => [],
         git: () => ({ subscribe: () => () => undefined, watch: async () => undefined, unwatch: () => undefined })
     });
 

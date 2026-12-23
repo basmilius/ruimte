@@ -1,5 +1,12 @@
 import { cliExecutable, type ChatProvider } from '@adecore/agents/providers';
-import { type ContextSource, type ExtensionDatabaseValue, type ExtensionProjectCall, type ExtensionTerminalProfile, type ProjectView } from '@ruimte/contracts';
+import {
+    type ContextSource,
+    type ExtensionDatabaseValue,
+    type ExtensionProjectCall,
+    type ExtensionTerminalProfile,
+    type ProjectView,
+    type RequestType
+} from '@ruimte/contracts';
 import type { FoundFiles, VersionedText } from '../../../../packages/extension/project';
 import type { Area } from '../area.ts';
 import type { ChatDocument } from '../context/context-store.ts';
@@ -244,7 +251,7 @@ export function extensionsArea(deps: ExtensionsDeps): Area {
         sources: [host, deps.events],
         holders: [deps.events],
         handlers: (dispatcher) => {
-            const extensionDispatcher = forExtension(dispatcher);
+            const extensionDispatcher = forExtension(dispatcher, deps);
 
             registerExtensionCalls(extensionDispatcher, host, deps);
             registerExtensionAdmin(dispatcher, host);
@@ -288,14 +295,41 @@ export function extensionsArea(deps: ExtensionsDeps): Area {
     };
 }
 
-/* Registers on `dispatcher` with every failure turned into an `ExtensionRefusal`. */
-function forExtension(dispatcher: Dispatcher): Pick<Dispatcher, 'register'> {
+/*
+ * The requests that reach into the project they name, which a client may only ask of one it has open. The others with a
+ * `projectId` went out before this rule and answer a client that asks them of any project; `extension.watch` is judged
+ * per event (`ExtensionProjectEvents`).
+ */
+export const HELD_PROJECT_REQUESTS: ReadonlySet<RequestType> = new Set<RequestType>([
+    'extension.projectCall',
+    'extension.composerItems',
+    'extension.referenceRead',
+    'extension.commandExpand',
+    'extension.terminalProfiles',
+    'extension.terminalOpen',
+    'extension.fileRead',
+    'extension.fileWrite',
+    'extension.fileFind',
+    'extension.fileCheck',
+    'extension.fileView'
+]);
+
+/* Registers on `dispatcher` with every failure turned into an `ExtensionRefusal`, and held to a project the client has open. */
+function forExtension(dispatcher: Dispatcher, { projectHeldBy }: Pick<ExtensionHandlerDeps, 'projectHeldBy'>): Pick<Dispatcher, 'register'> {
     return {
         register(type, handler, options) {
             dispatcher.register(
                 type,
                 async (payload, client) => {
                     try {
+                        if (HELD_PROJECT_REQUESTS.has(type)) {
+                            const { projectId } = payload as { projectId: string };
+
+                            if ((await projectHeldBy(client.id, projectId)) === null) {
+                                throw new ExtensionRefusal('unavailable', `This client does not have the project ${projectId} open`);
+                            }
+                        }
+
                         return await handler(payload, client);
                     } catch (e) {
                         throw asExtensionRefusal(e);
@@ -439,11 +473,6 @@ function registerExtensionCalls(dispatcher: Pick<Dispatcher, 'register'>, host: 
 
     dispatcher.register('extension.terminalProfiles', async ({ projectId }) => ({ profiles: await deps.terminalProfiles(projectId) }));
     dispatcher.register('extension.terminalOpen', async ({ id, ...start }) => host.calls.openTerminal(id, start));
-    dispatcher.register('extension.terminalWrite', async ({ id, nodeId, text }) => {
-        await host.calls.writeTerminal(id, nodeId, text);
-
-        return {};
-    });
 
     dispatcher.register('extension.agentStop', async (payload, client) => {
         streams.stop(client.id, payload.runId);

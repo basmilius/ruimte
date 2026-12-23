@@ -111,6 +111,7 @@ beforeAll(async () => {
     writeFileSync(join(folder, 'src', 'app.ts'), 'export const port = 5173;\n// TODO: read the port from the environment\n');
     daemon = await bootTestDaemon({ home: join(root, 'home'), store, clock: new ManualClock() });
     host = daemon.bundles.extensions.host;
+    await daemon.request('project.open', { projectId });
     await link('harbor');
     await link('lintel');
 });
@@ -466,7 +467,7 @@ describe('Trackline, a reference and a slash command in a process of its own', (
             ok: false,
             error: { code: 'not-found' }
         });
-        expect(await daemon.request('extension.composerItems', { projectId: 'no-such-project' })).toMatchObject({ ok: false, error: { code: 'not-found' } });
+        expect(await daemon.request('extension.composerItems', { projectId: 'no-such-project' })).toMatchObject({ ok: false, error: { code: 'unavailable' } });
     });
 
     test('offers nothing more once it is turned off', async () => {

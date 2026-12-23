@@ -426,6 +426,7 @@ export function wireExtensions({ home, hostRole }: { home: string; hostRole: boo
         projectOfNode,
         folderOf: (projectId) => index().folderOf(projectId),
         openProjects: () => open,
+        holdersOf: (projectId) => later.projects().store.holdersOf(projectId),
         git: () => later.git().statuses
     });
     const launchSources: LaunchSources = new LaunchSources({
@@ -573,7 +574,7 @@ export function wireExtensions({ home, hostRole }: { home: string; hostRole: boo
             notificationChannels,
             projectOf,
             projectHeldBy: async (clientId, projectId) =>
-                index().folderOf(projectId) !== null && later.projects().store.holdersOf(projectId).includes(clientId) ? projectOf(projectId) : null,
+                (await later.projects().store.heldBy(clientId, projectId)) && index().folderOf(projectId) !== null ? projectOf(projectId) : null,
             databaseQuery: databases.query
         })
     };

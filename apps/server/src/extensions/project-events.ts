@@ -35,6 +35,8 @@ interface ProjectEventsDeps {
     projectOfNode(nodeId: string): string | null;
     folderOf(projectId: string): string | null;
     openProjects(): Iterable<string>;
+    /* The clients that have a project open, the only ones told what happens in it. */
+    holdersOf(projectId: string): readonly string[];
     git(): Pick<GitStatusWatcher, 'subscribe' | 'watch' | 'unwatch'>;
 }
 
@@ -129,9 +131,12 @@ export class ExtensionProjectEvents {
     emit<Name extends ExtensionProjectEvent>(name: Name, projectId: string, payload: EventPayload<Name>, only?: string): void {
         this.deps.host.forwardEvent(name, { ...payload, project: 'project' in payload ? payload.project : { id: projectId } }, only);
 
+        // Judged per event rather than as a watch comes in: a client sends its watches on a fresh socket before it holds its project.
+        const holders = this.watches.size === 0 ? [] : this.deps.holdersOf(projectId);
+
         for (const [clientId, held] of this.watches) {
             for (const watch of held.values()) {
-                if (watch.event === name && watch.projectId === projectId && (only === undefined || watch.id === only)) {
+                if (holders.includes(clientId) && watch.event === name && watch.projectId === projectId && (only === undefined || watch.id === only)) {
                     this.sinks.to(clientId, { event: 'extension.projectEvent', payload: { id: watch.id, projectId, name, payload: { ...payload } } });
                 }
             }
