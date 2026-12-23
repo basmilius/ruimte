@@ -32,6 +32,7 @@ import { projectAgents } from '../extensions/project-agents.ts';
 import { ExtensionProjectEvents } from '../extensions/project-events.ts';
 import { extensionProjectFiles, type ExtensionFilesPort } from '../extensions/project-files.ts';
 import { extensionProjectGit, type ExtensionGitPort } from '../extensions/project-git.ts';
+import { runPrompt, stoppedBy, streamPrompt } from '../extensions/prompt-runs.ts';
 import { ExtensionRefusal, refuse, unknownProject } from '../extensions/refusal.ts';
 import { ExtensionStore } from '../extensions/store.ts';
 import { TerminalExits } from '../extensions/terminal-exits.ts';
@@ -39,7 +40,7 @@ import { ExtensionTerminals, extensionTerminalOpener, insideProject, withoutTerm
 import { ExtensionUiSources } from '../extensions/ui-sources.ts';
 import { listSearchableFiles } from '../fs/search.ts';
 import { trashPath } from '../fs/trash.ts';
-import { runExtensionPrompt, streamServerPrompt, type ExtensionHandlerDeps } from '../handlers/extensions.ts';
+import type { ExtensionHandlerDeps } from '../handlers/extensions.ts';
 import { HostFolders } from '../host-role.ts';
 import { LaunchSources } from '../launches/sources.ts';
 import { HEADLESS_TERMINAL } from '../outbox/start-agent.ts';
@@ -309,13 +310,14 @@ export function wireExtensions({ home, hostRole }: { home: string; hostRole: boo
             });
         }
     };
+    const promptRunner = () => ({ providers: later.providers().providers, clock: seams.clock });
     const chats = (): ExtensionChatsPort => ({
         list: async (projectId) =>
             (await later.agents().chats.list()).filter((info) => info.hidden !== true && projectOfNode(info.chatId) === projectId).map(extensionChatOf),
         read: readChat,
         start: startChat,
-        run: (folder, options, signal) => runExtensionPrompt(later.providers().providers, folder, options, signal),
-        stream: (folder, options, chunk, signal) => streamServerPrompt(later.providers().providers, folder, options, chunk, signal),
+        run: (folder, options, signal) => stoppedBy(signal, (stop) => runPrompt(promptRunner(), folder, options, stop)),
+        stream: (folder, options, chunk, signal) => stoppedBy(signal, (stop) => streamPrompt(promptRunner(), folder, options, stop, chunk)),
         ...extensionChatControl({
             chats: later.agents().chats,
             lineage: later.stores().lineage,
@@ -566,7 +568,7 @@ export function wireExtensions({ home, hostRole }: { home: string; hostRole: boo
             viewsOf: (projectId) => index().viewsOf(projectId),
             folderOf: (projectId) => index().folderOf(projectId),
             readSource: projects.readSource,
-            providers: later.providers().providers,
+            ...promptRunner(),
             terminalProfiles: async (projectId) => host.terminalProfiles(await projectOf(projectId)),
             notificationChannels,
             projectOf,

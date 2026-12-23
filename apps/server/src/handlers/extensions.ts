@@ -1,4 +1,4 @@
-import { cliExecutable, type ChatProvider } from '@adecore/agents/providers';
+import type { Clock } from '@adecore/agents/coordination';
 import {
     type ContextSource,
     type ExtensionDatabaseValue,
@@ -16,13 +16,10 @@ import type { ExtensionChatThread } from '../extensions/chat-changes.ts';
 import type { ExtensionHost, ExtensionProject } from '../extensions/extension-host.ts';
 import type { NotificationChannels } from '../extensions/notification-channels.ts';
 import type { ExtensionProjectEvents } from '../extensions/project-events.ts';
+import { RunStop, runPrompt, streamPrompt } from '../extensions/prompt-runs.ts';
 import { asExtensionRefusal, ExtensionRefusal, unknownProject } from '../extensions/refusal.ts';
-import { oneShotProvider, oneShotRun, runOneShot } from '../git/one-shot.ts';
 import type { ProviderRegistry } from '../providers/registry.ts';
 import { sendEvent } from '../wire.ts';
-
-const AGENT_RUN_TIMEOUT_MS = 180_000;
-const STDERR_TAIL_CHARS = 2_000;
 
 export interface ExtensionHandlerDeps {
     events: ExtensionProjectEvents;
@@ -30,6 +27,8 @@ export interface ExtensionHandlerDeps {
     folderOf(projectId: string): string | null;
     readSource(source: ContextSource, projectId: string): Promise<string>;
     providers: ProviderRegistry;
+    /* Decides how long a prompt may run, and how long a CLI that was told to end may take. */
+    clock: Clock;
     terminalProfiles(projectId: string): Promise<ExtensionTerminalProfile[]>;
     notificationChannels: Pick<NotificationChannels, 'list' | 'set'>;
     /* A project as an extension is told of it; rejects for one this machine does not have. */
@@ -46,49 +45,28 @@ interface ExtensionsDeps extends ExtensionHandlerDeps {
     chatDocument(chatId: string, tail: number | null): Promise<ChatDocument | null>;
 }
 
-/* An `agentStop` for a run, also one that comes before its CLI started. */
-class StreamStop {
-    stopped = false;
-
-    private child: { kill(): void } | null = null;
-
-    started(child: { kill(): void }): void {
-        this.child = child;
-
-        // A stop that came while the CLI started.
-        if (this.stopped) {
-            child.kill();
-        }
-    }
-
-    kill(): void {
-        this.stopped = true;
-        this.child?.kill();
-    }
-}
-
 /*
  * The runs under way, each by the client that started it and its run id: a client chooses the id, so another client's
  * stop or a second run under the same id never reaches a run that is not its own.
  */
 class AgentStreams {
-    private readonly runs = new Map<string, StreamStop>();
+    private readonly runs = new Map<string, RunStop>();
 
-    claim(clientId: string, runId: string): StreamStop {
+    claim(clientId: string, runId: string): RunStop {
         const key = AgentStreams.keyOf(clientId, runId);
 
         if (this.runs.has(key)) {
             throw new ExtensionRefusal('refused', `A run ${runId} is already under way`);
         }
 
-        const stop = new StreamStop();
+        const stop = new RunStop();
 
         this.runs.set(key, stop);
 
         return stop;
     }
 
-    release(clientId: string, runId: string, stop: StreamStop): void {
+    release(clientId: string, runId: string, stop: RunStop): void {
         const key = AgentStreams.keyOf(clientId, runId);
 
         if (this.runs.get(key) === stop) {
@@ -102,140 +80,6 @@ class AgentStreams {
 
     private static keyOf(clientId: string, runId: string): string {
         return JSON.stringify([clientId, runId]);
-    }
-}
-
-/* The last `limit` characters of a stream, read to its end so the process never waits on a full pipe. */
-async function tailOf(stream: ReadableStream<Uint8Array>, limit: number): Promise<string> {
-    const decoder = new TextDecoder();
-    let tail = '';
-
-    for await (const piece of stream) {
-        tail = `${tail}${decoder.decode(piece, { stream: true })}`.slice(-limit);
-    }
-
-    return tail;
-}
-
-/* One process that reads a prompt and prints an answer, for `agents.run` through the machine, in the folder of its project. */
-export async function runExtensionPrompt(
-    providers: ProviderRegistry,
-    folder: string,
-    options: { prompt: string; provider?: string | undefined },
-    signal?: AbortSignal
-): Promise<{ text: string }> {
-    const provider = await oneShotProvider(
-        providers,
-        options.provider === undefined ? {} : { provider: options.provider as ChatProvider['kind'] },
-        'answer an extension'
-    );
-
-    signal?.throwIfAborted();
-
-    // The extension let go of the answer, so the CLI it waited on stops.
-    const onSpawn = (kill: () => void): void => {
-        if (signal?.aborted === true) {
-            kill();
-        } else {
-            signal?.addEventListener('abort', kill, { once: true });
-        }
-    };
-    const result = await runOneShot(provider, folder, options.prompt, AGENT_RUN_TIMEOUT_MS, { onSpawn });
-
-    if (result.code !== 0) {
-        throw new Error(`${provider.name} did not answer: ${result.stderr.trim()}`);
-    }
-
-    return { text: result.stdout };
-}
-
-/* The same process read as it writes, each piece handed to `chunk`, for `agents.stream` of a client and of `server/`. A run that was stopped ends without a word. */
-async function streamExtensionPrompt(
-    providers: ProviderRegistry,
-    folder: string,
-    options: { prompt: string; provider?: string | undefined },
-    stop: StreamStop,
-    chunk: (text: string) => void
-): Promise<void> {
-    const provider = await oneShotProvider(
-        providers,
-        options.provider === undefined ? {} : { provider: options.provider as ChatProvider['kind'] },
-        'answer an extension'
-    );
-    const run = oneShotRun(provider, options.prompt);
-
-    if (run === null) {
-        throw new ExtensionRefusal('unavailable', `${provider.name} cannot answer a single prompt`);
-    }
-
-    if (stop.stopped) {
-        return;
-    }
-
-    const child = Bun.spawn([cliExecutable(provider), ...run.args], {
-        cwd: folder,
-        ...(run.env === undefined ? {} : { env: { ...process.env, ...run.env } }),
-        stdin: run.stdin === undefined ? 'ignore' : new TextEncoder().encode(run.stdin),
-        stdout: 'pipe',
-        stderr: 'pipe'
-    });
-    const stderr = tailOf(child.stderr, STDERR_TAIL_CHARS).catch(() => '');
-    const decoder = new TextDecoder();
-    let timedOut = false;
-    // Whoever asked has no deadline of its own, so the run gets the one `extension.agentRun` has.
-    const timer = setTimeout(() => {
-        timedOut = true;
-        child.kill();
-    }, AGENT_RUN_TIMEOUT_MS);
-
-    stop.started(child);
-
-    try {
-        for await (const piece of child.stdout) {
-            chunk(decoder.decode(piece, { stream: true }));
-        }
-
-        await child.exited;
-    } finally {
-        clearTimeout(timer);
-
-        // A read that broke off leaves the process running otherwise.
-        if (child.exitCode === null && child.signalCode === null) {
-            child.kill();
-        }
-    }
-
-    if (timedOut) {
-        throw new ExtensionRefusal('timeout', `${provider.name} did not answer within ${AGENT_RUN_TIMEOUT_MS / 1000} seconds`);
-    }
-
-    // A CLI that is not signed in prints nothing and exits with a code. One that was stopped has none.
-    if (child.exitCode !== null && child.exitCode !== 0) {
-        throw new ExtensionRefusal('failed', `${provider.name} did not answer: ${(await stderr).trim()}`);
-    }
-}
-
-/* The stream of a run `server/` asked for, which stops with the signal of its ask. */
-export async function streamServerPrompt(
-    providers: ProviderRegistry,
-    folder: string,
-    options: { prompt: string; provider?: string | undefined },
-    chunk: (text: string) => void,
-    signal: AbortSignal
-): Promise<void> {
-    const stop = new StreamStop();
-    const kill = (): void => stop.kill();
-
-    if (signal.aborted) {
-        return;
-    }
-
-    signal.addEventListener('abort', kill, { once: true });
-
-    try {
-        await streamExtensionPrompt(providers, folder, options, stop, chunk);
-    } finally {
-        signal.removeEventListener('abort', kill);
     }
 }
 
@@ -390,31 +234,14 @@ function registerExtensionCalls(dispatcher: Pick<Dispatcher, 'register'>, host: 
     // One process that reads a prompt and prints an answer, on the person's own CLI and plan. With a `runId`, `agentStop` stops it.
     dispatcher.register('extension.agentRun', async (payload, client) => {
         // Taken before the first await, as for a stream.
-        const stop = payload.runId === undefined ? null : streams.claim(client.id, payload.runId);
+        const stop = payload.runId === undefined ? new RunStop() : streams.claim(client.id, payload.runId);
 
         try {
             await permitted(host, payload.id, 'agents.run');
 
-            const folder = runFolderOf(payload.projectId);
-            const options = payload.provider === undefined ? {} : { provider: payload.provider as ChatProvider['kind'] };
-            const provider = await oneShotProvider(deps.providers, options, 'answer an extension');
-            // A stop that came before the CLI started ends it as it starts.
-            const result = await runOneShot(provider, folder, payload.prompt, AGENT_RUN_TIMEOUT_MS, {
-                ...options,
-                ...(stop === null ? {} : { onSpawn: (kill: () => void) => stop.started({ kill }) })
-            });
-
-            if (stop?.stopped === true) {
-                throw new ExtensionRefusal('failed', 'The extension stopped the run');
-            }
-
-            if (result.code !== 0) {
-                throw new Error(`${provider.name} did not answer: ${result.stderr.trim()}`);
-            }
-
-            return { text: result.stdout };
+            return await runPrompt(deps, runFolderOf(payload.projectId), payload, stop);
         } finally {
-            if (stop !== null && payload.runId !== undefined) {
+            if (payload.runId !== undefined) {
                 streams.release(client.id, payload.runId, stop);
             }
         }
@@ -428,7 +255,7 @@ function registerExtensionCalls(dispatcher: Pick<Dispatcher, 'register'>, host: 
         try {
             await permitted(host, payload.id, 'agents.run');
 
-            await streamExtensionPrompt(deps.providers, runFolderOf(payload.projectId), payload, stop, (text) => {
+            await streamPrompt(deps, runFolderOf(payload.projectId), payload, stop, (text) => {
                 if (client.closed !== true) {
                     sendEvent(client, 'extension.agentChunk', { runId: payload.runId, text });
                 }

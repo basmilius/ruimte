@@ -66,7 +66,7 @@ export class GitError extends CodedError<GitErrorCode> {}
 export const FIELD = '\u001f';
 
 /* Ends a process started `detached` and whatever it started. Windows has no process groups, so there taskkill walks the tree. */
-function killGroup(proc: Bun.Subprocess, signal: NodeJS.Signals): void {
+export function killGroup(proc: Bun.Subprocess, signal: NodeJS.Signals): void {
     if (process.platform === 'win32') {
         void Bun.spawn(['taskkill', '/PID', String(proc.pid), '/T', '/F'], { stdin: 'ignore', stdout: 'ignore', stderr: 'ignore', windowsHide: true }).exited;
         return;
