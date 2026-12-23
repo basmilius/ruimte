@@ -18,6 +18,14 @@ struct NowRequest: Hashable, Identifiable {
         /// The diff or the command was cut short; the whole call is in the chat.
         let truncated: Bool
         let allowAlways: AllowAlways?
+
+        /// What the diff or the command does not show, in words. The machine sends the diff of the first file alone.
+        var missing: String? {
+            if files > 1, diff != nil {
+                return String(localized: "This shows 1 of \(files) files. The rest is in the chat.")
+            }
+            return truncated ? String(localized: "This is shortened. The rest is in the chat.") : nil
+        }
     }
 
     struct AllowAlways: Hashable {
@@ -68,7 +76,8 @@ struct NowRequest: Hashable, Identifiable {
                     truncated: approval.truncated == true,
                     allowAlways: approval.canAllowAlways
                         ? AllowAlways(
-                            label: rule?.label ?? String(localized: "Always allow"), description: rule?.description ?? "")
+                            label: rule?.label ?? String(localized: "Always allow"),
+                            description: rule?.description ?? "")
                         : nil))
         case "question":
             let questions = (value.question?.questions ?? []).map { question in
@@ -115,6 +124,17 @@ struct NowRequest: Hashable, Identifiable {
     var wants: String {
         if let description = approval?.description, !description.isEmpty { return description }
         return headline
+    }
+
+    /// What stands above the code of an approval: the file a diff lands in, which the diff itself does not name, or the
+    /// agent's words where there is no code. Nil for a command, which says itself.
+    var lead: String? {
+        guard let approval else { return wants }
+        if approval.diff != nil {
+            guard approval.files > 1, let path = approval.path else { return headline }
+            return "\(headline)\n\(path)"
+        }
+        return approval.command == nil ? wants : nil
     }
 
     /// What a row says of the request where only one line fits, such as a widget.
@@ -192,6 +212,11 @@ final class NowAnswers {
     private(set) var sending: Set<String> = []
     private(set) var problems: [String: String] = [:]
     private(set) var answered: Set<String> = []
+    @ObservationIgnored private let feedback: @MainActor (AnswerFeedback) -> Void
+
+    init(feedback: @escaping @MainActor (AnswerFeedback) -> Void = AnswerFeedback.play) {
+        self.feedback = feedback
+    }
 
     static func key(machineID: String, requestID: String) -> String { "\(machineID):\(requestID)" }
 
@@ -204,11 +229,14 @@ final class NowAnswers {
             _ = try await client.request(type, payload: payload)
             UsageCounter.answering(type).map(AppUsage.count)
             settle(key)
+            feedback(.success)
         } catch let error as MachineClientError where error.code == .requestNotFound {
             // Someone else answered first, on the desktop or as the parent agent.
             settle(key)
+            feedback(.error)
         } catch {
             problems[key] = error.localizedDescription
+            feedback(.error)
         }
     }
 

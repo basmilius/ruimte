@@ -24,7 +24,7 @@ The app follows the desktop wherever a phone can. These are the deliberate diffe
 - Git conflicts are resolved in the app, never through markers, with a Swift port of `@adecore/merge` that fingerprints as the daemon does. A merge into a branch checked out nowhere is refused.
 - `Format` in `RuimteShared` ports `@adecore/ui/format`: the iOS region writes the notation, the app language the words.
 - Usage counts in euros in a EUR region (at the machine's ECB rate) and dollars elsewhere, until a person picks a currency.
-- Widgets never connect. They show what the app wrote into the app group (`NeedsYouWidgetRecorder`, `ProjectWidgetRecorder`), refreshed at most every half hour.
+- Widgets never connect. They show what the app wrote into the app group (`NeedsYouWidgetRecorder`, `ProjectWidgetRecorder`), refreshed at most every half hour. On the Lock Screen, Needs you and Usage say how old their data is once it is an hour old (`WidgetAge`). A push changes no widget: it names no project and nothing tells the extension that a wait ended.
 
 ## Navigation on an iPhone
 
@@ -185,7 +185,9 @@ A push sounds as the desktop's packs do: the nine generated packs ship in the ap
 
 Notifications are opt-in. The phone picks the kinds (needs you, turn finished, process misbehaves) and per project All, Needs you only or Off (`NotificationPreferences`), and hands them to every machine with `push.subscribe`. Quiet hours (days, a start and an end on this phone's clock) ride along as `quietHours` while they are on; a machine that answers `push.preferences` without them needs an update, and the page says so. The daemon decides what to send (`apps/server/README.md#push-notifications`); the address book relays (`apps/pulsar-worker/APNS.md`).
 
-Alert content uses ephemeral X25519, HKDF-SHA256 and AES-256-GCM, with routing fields as additional authenticated data and the whole envelope signed with ed25519. The notification extension verifies the pinned machine key, device handle and validity window, then claims the message ID under a shared lock before it shows plaintext. A background approval action is claimed once and checked against fresh machine state; an expired or answered request opens its conversation without sending a decision. Responses that arrive before the account is restored wait in a queue.
+Alert content uses ephemeral X25519, HKDF-SHA256 and AES-256-GCM, with routing fields as additional authenticated data and the whole envelope signed with ed25519. The notification extension verifies the pinned machine key, device handle and validity window, then claims the message ID under a shared lock before it shows plaintext. A background answer is claimed once, and an approval is checked against fresh machine state. The notification counts as seen only once the answer landed. One that did not land, or a request that expired or was already answered, posts a local notification that says so and opens the chat (`NotificationAnswerDelivery`).
+
+A finished turn of a chat takes a reply, sent with `chat.send` under a `requestId` made from the push, so a machine that knows the field takes a repeat once. A reply that did not go out waits in the chat's draft. In both approval categories Open in Ruimte comes first, since Double Tap on an Apple Watch runs the first action that is not destructive. Responses that arrive before the account is restored wait in a queue.
 
 A Live Activity is one overview per machine, counting working agents and those that need you, and ends when neither remains. Review on a row opens the terminal or chat and grants no permission. Machine names, phases, counts and timing are plaintext on purpose; alerts and read receipts stay encrypted. iPad Live Activities are out of scope.
 

@@ -35,5 +35,6 @@ final class DefaultsKeysTests: XCTestCase {
         XCTAssertEqual(NotificationKeys.issuedAt, "ruimte.issuedAt")
         XCTAssertEqual(NotificationCategory.approval, "ruimte.approval")
         XCTAssertEqual(NotificationCategory.approvalRemember, "ruimte.approval.remember")
+        XCTAssertEqual(NotificationCategory.turn, "ruimte.turn")
     }
 }

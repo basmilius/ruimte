@@ -17,10 +17,15 @@ enum NeedsYouWidgetRecorder {
             updatedAt: date)
     }
 
-    /// Writes only what changed, since every write wakes the widgets.
+    /// Writes only what changed, since every write wakes the widgets, and what stayed the same once it aged, so a widget
+    /// does not call it old while the app still hears the machines.
     static func record(_ board: NowBoard) {
         let next = snapshot(board)
-        if let current = NeedsYouWidgetStore.snapshot(), current.says(next) { return }
+        if let current = NeedsYouWidgetStore.snapshot(), current.says(next),
+            next.updatedAt.timeIntervalSince(current.updatedAt) < WidgetAge.old / 4
+        {
+            return
+        }
         NeedsYouWidgetStore.save(next)
         WidgetCenter.shared.reloadTimelines(ofKind: NeedsYouWidgetStore.countKind)
         WidgetCenter.shared.reloadTimelines(ofKind: NeedsYouWidgetStore.listKind)

@@ -8,10 +8,9 @@ import WidgetKit
 struct RuimteActivityWidget: Widget {
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: RuimteActivityAttributes.self) { context in
-            ActivityCard(
+            ActivityBanner(
                 state: context.state, attributes: context.attributes, stale: context.isStale
             )
-            .padding(.horizontal, 16).padding(.vertical, 12)
             .activityBackgroundTint(.activityTint)
             .activitySystemActionForegroundColor(.white)
             .widgetURL(activityURL(context.attributes))
@@ -34,6 +33,60 @@ struct RuimteActivityWidget: Widget {
             .keylineTint(presentation.color)
             .widgetURL(activityURL(context.attributes))
         }
+        .supplementalActivityFamilies([.small])
+    }
+}
+
+/// The card on the Lock Screen, or the small one in the Smart Stack of an Apple Watch.
+private struct ActivityBanner: View {
+    let state: PushActivityContent
+    let attributes: RuimteActivityAttributes
+    let stale: Bool
+    @Environment(\.activityFamily) private var family
+
+    var body: some View {
+        if family == .small {
+            ActivitySmallCard(state: state, stale: stale).padding(.horizontal, 12).padding(.vertical, 8)
+        } else {
+            ActivityCard(state: state, attributes: attributes, stale: stale)
+                .padding(.horizontal, 16).padding(.vertical, 12)
+        }
+    }
+}
+
+/// What a wrist has room for: how many wait on you or work, and the one agent that matters most with how long it runs.
+struct ActivitySmallCard: View {
+    let state: PushActivityContent
+    let stale: Bool
+
+    private var presentation: ActivityPresentation { .init(state: state, stale: stale) }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            HStack(spacing: 5) {
+                ActivityMark(size: 14)
+                LucideIcon(presentation.countIcon, size: 14)
+                Text(presentation.headline).font(.headline).lineLimit(1).minimumScaleFactor(0.7)
+            }
+            .foregroundStyle(presentation.color)
+            if let agent = presentation.leadingAgent {
+                Text(verbatim: agent.title).font(.subheadline).foregroundStyle(.white).lineLimit(1)
+                if agent.phase != .needsYou, let startedAt = agent.startedAt {
+                    ActivityTimer(startedAt: startedAt).font(.caption).foregroundStyle(.white.opacity(0.6))
+                } else {
+                    machine
+                }
+            } else {
+                machine
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .combine)
+    }
+
+    private var machine: some View {
+        Text(verbatim: state.title).font(.caption).foregroundStyle(.white.opacity(0.6)).lineLimit(1)
+            .truncationMode(.middle)
     }
 }
 
@@ -179,6 +232,11 @@ struct ActivityPresentation {
     var singleAgent: PushActivityAgent? {
         guard !stale, state.phase != .done, working + waiting == 1, state.agents?.count == 1 else { return nil }
         return state.agents?.first
+    }
+    /// The agent to name where only one fits: one that waits on you before one that works.
+    var leadingAgent: PushActivityAgent? {
+        guard !stale, state.phase != .done else { return nil }
+        return state.agents?.first { $0.phase == .needsYou } ?? state.agents?.first
     }
     var color: Color {
         stale

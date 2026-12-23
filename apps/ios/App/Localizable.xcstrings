@@ -81,6 +81,107 @@
         }
       }
     },
+    "Reply" : {
+      "comment" : "Button on a notification that answers a chat",
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Antwoorden"
+          }
+        }
+      }
+    },
+    "This is shortened. The rest is in the chat." : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dit is ingekort. De rest staat in de chat."
+          }
+        }
+      }
+    },
+    "This request has expired. Open the chat to see where it stands." : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dit verzoek is verlopen. Open de chat om te zien hoe het ervoor staat."
+          }
+        }
+      }
+    },
+    "This request was already answered." : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dit verzoek is al beantwoord."
+          }
+        }
+      }
+    },
+    "This shows 1 of %lld files. The rest is in the chat." : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dit toont 1 van %lld bestanden. De rest staat in de chat."
+          }
+        }
+      }
+    },
+    "Your answer did not arrive. Open the chat to answer there." : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Je antwoord is niet aangekomen. Open de chat om daar te antwoorden."
+          }
+        }
+      }
+    },
+    "Your answer may not have arrived. Open the chat to check." : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Je antwoord is misschien niet aangekomen. Open de chat om het na te kijken."
+          }
+        }
+      }
+    },
+    "Your reply may not have arrived. It is a draft in the chat." : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Je bericht is misschien niet aangekomen. Het staat als concept in de chat."
+          }
+        }
+      }
+    },
+    "Your reply was not sent. It is a draft in the chat." : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Je bericht is niet verstuurd. Het staat als concept in de chat."
+          }
+        }
+      }
+    },
+    "Your reply was not sent: %@" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Je bericht is niet verstuurd: %@"
+          }
+        }
+      }
+    },
     "Approve this routine first." : {
       "localizations" : {
         "nl" : {

@@ -11,7 +11,7 @@ import UIKit
     static var latestToken: Data?
     private static let delivery = NotificationDeliveryBridge()
     private static weak var coordinator: NotificationCoordinator?
-    private static var pendingResponses: [(Data, String)] = []
+    private static var pendingResponses: [@MainActor (NotificationCoordinator) async -> Void] = []
 
     func application(
         _ application: UIApplication,
@@ -63,19 +63,27 @@ import UIKit
         }
     }
 
-    static func receive(_ data: Data, action: String) async {
+    static func receive(_ data: Data, response: NotificationResponse) async {
+        await hand { await $0.respond(data: data, response: response) }
+    }
+
+    static func open(_ route: NotificationDestination) async {
+        await hand { $0.destination = route }
+    }
+
+    private static func hand(_ response: @escaping @MainActor (NotificationCoordinator) async -> Void) async {
         guard let coordinator else {
-            pendingResponses.append((data, action))
+            pendingResponses.append(response)
             return
         }
-        await coordinator.respond(data: data, action: action)
+        await response(coordinator)
     }
 
     static func attach(_ value: NotificationCoordinator) async {
         coordinator = value
         let pending = pendingResponses
         pendingResponses.removeAll()
-        for (data, action) in pending { await value.respond(data: data, action: action) }
+        for response in pending { await response(value) }
     }
 
     static let tokenChanged = Notification.Name("ruimte.push-token")
@@ -113,15 +121,19 @@ private final class NotificationDeliveryBridge: NSObject, UNUserNotificationCent
         _ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
         withCompletionHandler completionHandler: @escaping @Sendable () -> Void
     ) {
-        let data = response.notification.request.content.userInfo[NotificationKeys.envelope].flatMap {
-            try? JSONSerialization.data(withJSONObject: $0)
-        }
-        let action = response.actionIdentifier
+        let info = response.notification.request.content.userInfo
+        let data = info[NotificationKeys.envelope].flatMap { try? JSONSerialization.data(withJSONObject: $0) }
+        let route = NotificationDestination(userInfo: info)
+        let answer = NotificationResponse(
+            action: response.actionIdentifier, text: (response as? UNTextInputNotificationResponse)?.userText)
         Task { @MainActor in
             // UIKit's notification completion updates scene snapshots and must run on the main thread.
             defer { completionHandler() }
-            if let data, action != UNNotificationDismissActionIdentifier {
-                await NotificationAppDelegate.receive(data, action: action)
+            guard let answer else { return }
+            if let route {
+                await NotificationAppDelegate.open(route)
+            } else if let data {
+                await NotificationAppDelegate.receive(data, response: answer)
             }
         }
     }
@@ -223,26 +235,8 @@ struct NotificationDestination: Identifiable, Hashable {
     func restore() async {
         guard !restored else { return }
         restored = true
+        UNUserNotificationCenter.current().setNotificationCategories(NotificationActions.categories())
         await NotificationAppDelegate.attach(self)
-        let action = { (decision: NotificationDecision, title: String, symbol: String, destructive: Bool) in
-            UNNotificationAction(
-                identifier: decision.actionIdentifier, title: title,
-                options: destructive ? [.authenticationRequired, .destructive] : [.authenticationRequired],
-                icon: UNNotificationActionIcon(systemImageName: symbol))
-        }
-        let allow = action(.allow, String(localized: "Allow"), "checkmark", false)
-        let deny = action(.deny, String(localized: "Deny"), "xmark", true)
-        let open = UNNotificationAction(
-            identifier: NotificationCategory.open, title: String(localized: "Open in Ruimte"), options: [.foreground],
-            icon: UNNotificationActionIcon(systemImageName: "arrow.up.right"))
-        let always = action(.allowAlways, String(localized: "Always allow"), "checkmark.circle", false)
-        UNUserNotificationCenter.current().setNotificationCategories([
-            UNNotificationCategory(
-                identifier: NotificationCategory.approval, actions: [allow, deny, open], intentIdentifiers: []),
-            UNNotificationCategory(
-                identifier: NotificationCategory.approvalRemember, actions: [allow, always, deny, open],
-                intentIdentifiers: []),
-        ])
         tokenObservers.append(
             NotificationCenter.default.addObserver(
                 forName: NotificationAppDelegate.tokenChanged, object: nil, queue: .main
@@ -703,68 +697,142 @@ struct NotificationDestination: Identifiable, Hashable {
         destination = NotificationDestination(machineID: machine, nodeID: node, target: target)
     }
 
-    fileprivate func respond(data: Data, action: String) async {
-        do {
-            let envelope = try JSONValue.decode(data)
-            let store = try store()
-            guard enabled, let context = try store.context() else { throw PushCryptoError.wrongDevice }
-            let alert = try store.key().decrypt(
-                envelope, handle: context.handle, machinePublicKeys: context.machinePublicKeys,
-                allowExpiredRouting: true)
-            guard let machineID = envelope["machineId"]?.stringValue else { throw PushCryptoError.invalid }
-            guard
-                runtime?.machines.contains(where: {
-                    $0.id == machineID && $0.publicKey == context.machinePublicKeys[machineID]
-                }) == true
-            else { throw PushCryptoError.unknownMachine }
-            let route = NotificationDestination(
-                machineID: machineID, nodeID: alert.nodeId, target: alert.target.rawValue)
-            await markSeen(machineID: machineID, nodeID: alert.nodeId)
-            guard let decision = NotificationDecision(actionIdentifier: action) else {
-                if action == UNNotificationDefaultActionIdentifier || action == NotificationCategory.open {
-                    destination = route
-                }
-                return
-            }
-            // A decision leaves the open project where it was; only an answer that did not land opens the node.
-            do {
-                guard Double(alert.expiresAt) > Date().timeIntervalSince1970 * 1000 else {
-                    throw PushCryptoError.expired
-                }
-                let actionKey = try PushReplayLedger.nodeKey(
-                    machineID: machineID,
-                    nodeID: String(
-                        decoding: try JSONValue.array([
-                            .string("action"), .string(alert.nodeId), .string(alert.requestId ?? ""),
-                        ]).encoded(), as: UTF8.self))
-                _ = try store.claim(
-                    id: actionKey, expiresAt: Double(alert.expiresAt), now: Date().timeIntervalSince1970 * 1000)
-                try await answerInBackground(alert, machineID: machineID, decision: decision)
-            } catch {
-                destination = route
-                throw error
-            }
-        } catch { problem = error.localizedDescription }
+    private struct OpenedPush {
+        let alert: PushAlertContent
+        let id: String
+        let route: NotificationDestination
     }
 
-    private func answerInBackground(
-        _ alert: PushAlertContent, machineID: String, decision: NotificationDecision
-    ) async throws {
+    private func open(_ data: Data) throws -> OpenedPush {
+        let envelope = try JSONValue.decode(data)
+        let store = try store()
+        guard enabled, let context = try store.context() else { throw PushCryptoError.wrongDevice }
+        let alert = try store.key().decrypt(
+            envelope, handle: context.handle, machinePublicKeys: context.machinePublicKeys,
+            allowExpiredRouting: true)
+        guard let machineID = envelope["machineId"]?.stringValue, let id = envelope["id"]?.stringValue else {
+            throw PushCryptoError.invalid
+        }
+        guard
+            runtime?.machines.contains(where: {
+                $0.id == machineID && $0.publicKey == context.machinePublicKeys[machineID]
+            }) == true
+        else { throw PushCryptoError.unknownMachine }
+        return OpenedPush(
+            alert: alert, id: id,
+            route: NotificationDestination(machineID: machineID, nodeID: alert.nodeId, target: alert.target.rawValue))
+    }
+
+    fileprivate func respond(data: Data, response: NotificationResponse) async {
+        let background = NotificationBackgroundLease(name: "Answer a notification")
+        defer { background.end() }
+        let push: OpenedPush
+        do { push = try open(data) } catch {
+            if response == .open {
+                problem = error.localizedDescription
+            } else {
+                await post(.unsent, for: response, push: nil)
+            }
+            return
+        }
+        guard response != .open else {
+            await markSeen(machineID: push.route.machineID, nodeID: push.route.nodeID)
+            destination = push.route
+            return
+        }
+        // An answer leaves the open project where it was; the notice about one that did not land opens the chat.
+        await NotificationAnswerDelivery(
+            send: { attempt in try await self.send(response, to: push, attempt: attempt) },
+            landed: { await self.markSeen(machineID: push.route.machineID, nodeID: push.route.nodeID) },
+            failed: { problem in await self.post(problem, for: response, push: push) }
+        ).run()
+    }
+
+    private func send(_ response: NotificationResponse, to push: OpenedPush, attempt: NotificationAnswerAttempt)
+        async throws
+    {
+        switch response {
+        case .open: return
+        case .decision(let decision):
+            guard Double(push.alert.expiresAt) > Date().timeIntervalSince1970 * 1000 else {
+                throw PushCryptoError.expired
+            }
+            try claim(["action", push.alert.nodeId, push.alert.requestId ?? ""], push: push)
+            try await answerInBackground {
+                try await self.answer(push.alert, machineID: push.route.machineID, decision: decision, attempt: attempt)
+            }
+        case .reply(let text):
+            let payload = try NotificationReply.payload(alert: push.alert, pushID: push.id, text: text)
+            try claim(["reply", push.alert.nodeId, push.id], push: push)
+            try await answerInBackground {
+                try await self.withSession(push.route.machineID) { session in
+                    attempt.sent = true
+                    _ = try await session.rpc.request(.chatSend, payload: payload)
+                    AppUsage.count(.messageSent)
+                }
+            }
+        }
+    }
+
+    /// Takes an answer once, so a response the system hands over twice is sent once. A reply may come after its push
+    /// expired, so its claim is held for a day at least.
+    private func claim(_ parts: [String], push: OpenedPush) throws {
+        let key = try PushReplayLedger.nodeKey(
+            machineID: push.route.machineID,
+            nodeID: String(decoding: try JSONValue.array(parts.map(JSONValue.string)).encoded(), as: UTF8.self))
+        let now = Date().timeIntervalSince1970 * 1000
+        _ = try store().claim(
+            id: key, expiresAt: max(Double(push.alert.expiresAt), now + 24 * 60 * 60 * 1000), now: now)
+    }
+
+    private func post(_ problem: NotificationAnswerProblem, for response: NotificationResponse, push: OpenedPush?)
+        async
+    {
+        var drafted = false
+        if case .reply(let text) = response, let push, push.alert.target == .chat,
+            let session = runtime?.session(machineID: push.route.machineID)
+        {
+            // The model on screen when the chat is open, whose composer would otherwise write over the saved draft.
+            let model = session.retainChat(
+                ChatModel(client: session.rpc, chatID: push.route.nodeID, machineID: push.route.machineID))
+            ChatDraftInbox.register(
+                model.composition, machineID: push.route.machineID, chatID: push.route.nodeID)
+            drafted = await NotificationReply.keep(
+                text, uncertain: problem == .uncertain, in: model.composition)
+            session.releaseChat(model)
+        }
+        let route = push?.route ?? NotificationDestination(machineID: "", nodeID: "", target: "machine")
+        let seenKey = push.flatMap {
+            try? PushReplayLedger.nodeKey(machineID: $0.route.machineID, nodeID: $0.route.nodeID)
+        }
+        let message = problem.message(for: response, drafted: drafted)
+        let content = NotificationAnswerNotice.content(
+            title: push?.alert.title ?? "Ruimte", message: message, route: route, seenKey: seenKey)
+        do {
+            try await UNUserNotificationCenter.current().add(
+                UNNotificationRequest(identifier: "ruimte.answer.\(UUID().uuidString)", content: content, trigger: nil))
+        } catch {
+            self.problem = message
+            destination = route
+        }
+    }
+
+    private func answerInBackground(_ send: @escaping @MainActor @Sendable () async throws -> Void) async throws {
         guard let runtime else { throw MachineClientError.disconnected }
         let sceneID = "push-action-" + UUID().uuidString
         runtime.connections.setScene(sceneID, foreground: true)
         let work = Task { @MainActor in
             try await withThrowingTaskGroup(of: Void.self) { group in
-                group.addTask { try await self.answer(alert, machineID: machineID, decision: decision) }
+                group.addTask { try await send() }
                 group.addTask {
                     try await Task.sleep(for: .seconds(25))
-                    throw MachineClientError.timeout("approval")
+                    throw MachineClientError.timeout("answer")
                 }
                 defer { group.cancelAll() }
                 _ = try await group.next()
             }
         }
-        let background = UIApplication.shared.beginBackgroundTask(withName: "Ruimte approval") { work.cancel() }
+        let background = UIApplication.shared.beginBackgroundTask(withName: "Ruimte answer") { work.cancel() }
         defer {
             work.cancel()
             runtime.connections.setScene(sceneID, foreground: false)
@@ -773,28 +841,49 @@ struct NotificationDestination: Identifiable, Hashable {
         try await work.value
     }
 
-    private func answer(_ alert: PushAlertContent, machineID: String, decision: NotificationDecision) async throws {
-        // Only a chat's request is answered from a notification; a terminal's stays in its TUI.
-        guard let runtime, let machine = runtime.machines.first(where: { $0.id == machineID }), alert.requestId != nil,
-            alert.kind == .approval, alert.target == .chat
-        else { throw PushCryptoError.invalid }
+    private func withSession(
+        _ machineID: String, _ body: @MainActor (SharedMachineSession) async throws -> Void
+    ) async throws {
+        guard let runtime, let machine = runtime.machines.first(where: { $0.id == machineID }) else {
+            throw PushCryptoError.unknownMachine
+        }
         let session = runtime.session(for: machine)
         session.retain()
         defer { session.release() }
         try await session.waitForConnection()
-        guard Double(alert.expiresAt) > Date().timeIntervalSince1970 * 1000 else { throw PushCryptoError.expired }
-        let lease = session.rpc.acquireAttachment(.chat, id: alert.nodeId)
-        defer {
-            await withTaskCancellationShield {
-                await lease.release()
-            }
+        try await body(session)
+    }
+
+    private func answer(
+        _ alert: PushAlertContent, machineID: String, decision: NotificationDecision,
+        attempt: NotificationAnswerAttempt
+    ) async throws {
+        // Only a chat's request is answered from a notification; a terminal's stays in its TUI.
+        guard alert.requestId != nil, alert.kind == .approval, alert.target == .chat else {
+            throw PushCryptoError.invalid
         }
-        let snapshot = try await lease.snapshot(
-            payload: .object(["chatId": .string(alert.nodeId), "historyLimit": .number(1)]))
-        try Task.checkCancellation()
-        let payload = try NotificationApproval.chatPayload(alert: alert, snapshot: snapshot, decision: decision)
-        _ = try await session.rpc.request(.chatApprove, payload: payload)
-        AppUsage.count(.approvalAnswered)
+        try await withSession(machineID) { session in
+            guard Double(alert.expiresAt) > Date().timeIntervalSince1970 * 1000 else { throw PushCryptoError.expired }
+            let lease = session.rpc.acquireAttachment(.chat, id: alert.nodeId)
+            defer {
+                await withTaskCancellationShield {
+                    await lease.release()
+                }
+            }
+            let snapshot = try await lease.snapshot(
+                payload: .object(["chatId": .string(alert.nodeId), "historyLimit": .number(1)]))
+            try Task.checkCancellation()
+            let payload: JSONValue
+            do {
+                payload = try NotificationApproval.chatPayload(alert: alert, snapshot: snapshot, decision: decision)
+            } catch PushCryptoError.expired where Double(alert.expiresAt) > Date().timeIntervalSince1970 * 1000 {
+                // Still in time, so what is missing is the request itself.
+                throw NotificationAnswerProblem.answered
+            }
+            attempt.sent = true
+            _ = try await session.rpc.request(.chatApprove, payload: payload)
+            AppUsage.count(.approvalAnswered)
+        }
     }
 
     private static let machineActivityNode = "__ruimte_machine_activity__"

@@ -370,7 +370,11 @@ struct ChatPromptCard: View {
     private func submit(_ action: WireRequest, _ values: [String: JSONValue]) {
         Task {
             await prompts.submit(item, connected: connected) {
-                try await perform(action, values)
+                do { try await perform(action, values) } catch {
+                    AnswerFeedback.play(.error)
+                    throw error
+                }
+                AnswerFeedback.play(.success)
                 UsageCounter.answering(action).map(AppUsage.count)
             }
         }

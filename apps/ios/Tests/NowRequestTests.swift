@@ -36,10 +36,15 @@ import XCTest
         XCTAssertEqual(edit.headline, "Edit src/pool.ts")
         XCTAssertEqual(edit.approval?.diff, "-old\n+new")
         XCTAssertEqual(edit.approval?.truncated, true)
+        XCTAssertEqual(edit.approval?.missing, "This is shortened. The rest is in the chat.")
         XCTAssertNil(edit.approval?.allowAlways)
 
         let several = try XCTUnwrap(NowRequest(approval(["path": .string("a.ts"), "files": .number(3)])))
         XCTAssertEqual(several.headline, "Edit 3 files")
+        let severalWithDiff = try XCTUnwrap(
+            NowRequest(approval(["path": .string("a.ts"), "files": .number(3), "diff": .string("+new")])))
+        XCTAssertEqual(
+            severalWithDiff.approval?.missing, "This shows 1 of 3 files. The rest is in the chat.")
 
         let command = try XCTUnwrap(
             NowRequest(
@@ -48,6 +53,7 @@ import XCTest
         XCTAssertEqual(command.headline, "Run a command")
         XCTAssertEqual(command.summary, "Run a command")
         XCTAssertEqual(command.wants, "Run a command")
+        XCTAssertNil(command.approval?.missing)
 
         let described = try XCTUnwrap(
             NowRequest(
@@ -67,6 +73,25 @@ import XCTest
                 ])))
         XCTAssertEqual(fetch.headline, "WebFetch https://ruimte.app")
         XCTAssertEqual(fetch.approval?.allowAlways?.label, "Always allow ruimte.app")
+    }
+
+    func testACardNamesTheFileAboveItsDiffAndLeavesACommandToItself() throws {
+        let path = "apps/server/src/pool.ts"
+        let one = try XCTUnwrap(NowRequest(approval(["path": .string(path), "diff": .string("+new")])))
+        XCTAssertEqual(one.lead, "Edit apps/server/src/pool.ts")
+        let described = try XCTUnwrap(
+            NowRequest(
+                approval([
+                    "path": .string(path), "diff": .string("+new"), "description": .string("Tidy the pool"),
+                ])))
+        XCTAssertEqual(described.lead, "Edit apps/server/src/pool.ts")
+        let several = try XCTUnwrap(
+            NowRequest(approval(["path": .string(path), "files": .number(3), "diff": .string("+new")])))
+        XCTAssertEqual(several.lead, "Edit 3 files\napps/server/src/pool.ts")
+        let command = try XCTUnwrap(NowRequest(approval(["command": .string("bun test")])))
+        XCTAssertNil(command.lead)
+        let fetch = try XCTUnwrap(NowRequest(approval(["description": .string("Read the docs")])))
+        XCTAssertEqual(fetch.lead, "Read the docs")
     }
 
     func testAKindThisAppDoesNotKnowOrAnEmptyQuestionMakesNoCard() {
@@ -131,7 +156,8 @@ import XCTest
 
     func testAnAnswerSettlesTheCardAndOneSomeoneElseGaveFirstToo() async {
         let machine = AnsweringMachine()
-        let answers = NowAnswers()
+        var felt: [AnswerFeedback] = []
+        let answers = NowAnswers { felt.append($0) }
         answers.drafts["mac:r1"] = NowRequestDraft(reply: "draft", replying: true)
         await answers.send(.chatApprove, payload: .object([:]), key: "mac:r1", client: machine)
         XCTAssertEqual(machine.requests, [.chatApprove])
@@ -148,6 +174,7 @@ import XCTest
         XCTAssertFalse(answers.answered.contains("mac:r3"))
         XCTAssertEqual(answers.problems["mac:r3"], "chat-busy")
         XCTAssertTrue(answers.sending.isEmpty)
+        XCTAssertEqual(felt, [.success, .error, .error])
 
         answers.keep(["mac:r3"])
         XCTAssertEqual(answers.answered, [])

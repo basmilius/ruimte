@@ -41,7 +41,7 @@ struct CodexUsageWidget: Widget {
     }
     .configurationDisplayName(name)
     .description(description)
-    .supportedFamilies([.systemSmall, .systemMedium])
+    .supportedFamilies([.systemSmall, .systemMedium, .accessoryCircular, .accessoryRectangular])
 }
 
 protocol UsageConfigurationIntent: WidgetConfigurationIntent {
@@ -190,10 +190,11 @@ struct UsageTimeline<Intent: UsageConfigurationIntent>: AppIntentTimelineProvide
     func timeline(for configuration: Intent, in context: Context) async -> Timeline<UsageEntry> {
         let now = Date.now
         let current = entry(for: configuration, at: now)
-        // A window that resets or a day that turns changes what the widget says, whether the app runs or not.
+        // A window that resets, a day that turns or data that ages changes what the widget says, whether the app runs or not.
         let resets = current.snapshot?.providers.flatMap(\.windows).compactMap(\.resetsAt) ?? []
         let midnight = Calendar.current.date(byAdding: .day, value: 1, to: Calendar.current.startOfDay(for: now))
-        let moments = Set(resets + [midnight].compactMap { $0 }).filter { $0 > now }.sorted().prefix(12)
+        let ages = current.snapshot.map { WidgetAge.moments(updatedAt: $0.updatedAt, after: now) } ?? []
+        let moments = Set(resets + ages + [midnight].compactMap { $0 }).filter { $0 > now }.sorted().prefix(24)
         let later = moments.map {
             UsageEntry(date: $0, machine: current.machine, snapshot: current.snapshot, account: current.account)
         }
@@ -219,11 +220,15 @@ struct UsageWidgetView: View {
     @Environment(\.locale) private var locale
 
     var body: some View {
-        let theme = UsageTheme(provider: provider)
-        content
-            .fontDesign(theme.fontDesign)
-            .environment(\.usageTheme, theme)
-            .containerBackground(for: .widget) { UsageBackdrop(theme: theme) }
+        if family == .accessoryCircular || family == .accessoryRectangular {
+            UsageAccessoryView(entry: entry, provider: provider)
+        } else {
+            let theme = UsageTheme(provider: provider)
+            content
+                .fontDesign(theme.fontDesign)
+                .environment(\.usageTheme, theme)
+                .containerBackground(for: .widget) { UsageBackdrop(theme: theme) }
+        }
     }
 
     @ViewBuilder private var content: some View {

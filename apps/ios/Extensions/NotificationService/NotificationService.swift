@@ -47,6 +47,8 @@ final class NotificationService: UNNotificationServiceExtension {
                 let remembers = alert.choices?.contains(where: { $0.kind == .remember }) == true
                 content.categoryIdentifier =
                     remembers ? NotificationCategory.approvalRemember : NotificationCategory.approval
+            } else if alert.kind == .turn, alert.target == .chat {
+                content.categoryIdentifier = NotificationCategory.turn
             }
             finish(content)
         } catch {

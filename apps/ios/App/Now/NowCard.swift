@@ -86,14 +86,14 @@ struct NowCard: View {
 
     /// The approval itself, with Deny, Reply where the CLI passes a reason on, and Allow.
     @ViewBuilder private func approvalBody(_ request: NowRequest, _ approval: NowRequest.Approval) -> some View {
-        // A command or a change says itself; the words go only above what has neither.
-        if approval.diff == nil && approval.command == nil {
-            MobileRequestHeadline(text: request.wants)
+        if let lead = request.lead {
+            // The end of a path is its file name, so it is never cut.
+            MobileRequestHeadline(text: lead, maxLines: approval.diff == nil ? 4 : nil)
         }
         if let diff = approval.diff {
-            MobileRequestCode(text: diff, diff: true, truncated: approval.truncated)
+            MobileRequestCode(text: diff, diff: true, missing: approval.missing, open: open)
         } else if let command = approval.command {
-            MobileRequestCode(text: command, truncated: approval.truncated)
+            MobileRequestCode(text: command, missing: approval.missing, open: open)
         }
         if draft.wrappedValue.replying {
             replyField(String(localized: "Tell the agent what to do instead")) {

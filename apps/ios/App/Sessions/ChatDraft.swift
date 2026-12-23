@@ -190,14 +190,19 @@ struct DraftFailure: LocalizedError, Sendable {
         open[key(machineID: machineID, chatID: chatID)] = Entry(composition)
     }
 
-    /// Adds `@path` to the chat's draft: the one on screen, or the saved one when the chat is not open.
+    /// The chat's draft: the one on screen, or the saved one when the chat is not open.
+    static func draft(machineID: String, chatID: String, root: URL? = nil) -> ChatComposition {
+        open[key(machineID: machineID, chatID: chatID)]?.composition
+            ?? ChatComposition(machineID: machineID, chatID: chatID, root: root)
+    }
+
+    static func isOpen(_ composition: ChatComposition, machineID: String, chatID: String) -> Bool {
+        open[key(machineID: machineID, chatID: chatID)]?.composition === composition
+    }
+
+    /// Adds `@path` to the chat's draft.
     static func mention(_ path: String, machineID: String, chatID: String, root: URL? = nil) async {
-        if let composition = open[key(machineID: machineID, chatID: chatID)]?.composition {
-            composition.addMention(path)
-            await composition.flush()
-            return
-        }
-        let composition = ChatComposition(machineID: machineID, chatID: chatID, root: root)
+        let composition = draft(machineID: machineID, chatID: chatID, root: root)
         composition.addMention(path)
         await composition.flush()
     }
