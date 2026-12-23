@@ -72,7 +72,8 @@ export interface ExtensionChatsPort {
     compact(chatId: string): void;
     fork(chatId: string, options: { turnId: string | null; title?: string | undefined }): Promise<{ nodeId: string }>;
     summarize(chatId: string): Promise<{ turnId: string }>;
-    turnDiff(chatId: string, turnId: string): Promise<ChatCheckpointDiff | null>;
+    /* Each path counts from `folder`, the folder of the project. */
+    turnDiff(chatId: string, turnId: string, folder: string): Promise<ChatCheckpointDiff | null>;
     search(projectId: string, query: string, limit: number | undefined): Promise<ChatSearchResult>;
     /* Oldest first. */
     plans(chatId: string): Promise<Plan[]>;

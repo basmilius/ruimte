@@ -195,7 +195,7 @@ if (state.ok && state.value.waitsOn === 'approval') {
 }
 ```
 
-`chats.search(query)` finds messages over every chat of the project, and `chats.turnDiff(chat, turn)` what a turn changed in the files. `plans.list(chat)` and `plans.read(chat)` read the plans an agent keeps, with the state of each step. All of these need `chats.read`.
+`chats.search(query)` finds messages over every chat of the project, and `chats.turnDiff(chat, turn)` what a turn changed in the files. Its paths count from the project folder, also when the chat works in a worktree. A file outside the project folder or in a `.ruimte` folder comes with how many lines changed and an empty `diff`. `plans.list(chat)` and `plans.read(chat)` read the plans an agent keeps, with the state of each step. All of these need `chats.read`.
 
 ## Steering a chat
 

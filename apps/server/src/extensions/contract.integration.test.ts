@@ -267,13 +267,8 @@ const heldChats: Omit<ExtensionChatsPort, 'list' | 'read' | 'start' | 'run' | 's
     summarize: async () => ({ turnId: HOLDS.summarized.turn.id }),
     turnDiff: async () => ({
         ...HOLDS.turnDiff,
-        files: [
-            ...HOLDS.turnDiff.files.map(({ change: _change, ...file }) => ({ ...file, kind: 'update' as const })),
-            // Ruimte's own folder, which an extension never reads.
-            { path: '.ruimte/project.json', kind: 'update' as const, added: 1, deleted: 0, diff: '+{}\n' },
-            // The same in a project deeper down, since each path counts from the root of the repository.
-            { path: 'packages/lib/.ruimte/private/project.json', kind: 'update' as const, added: 1, deleted: 0, diff: '+{}\n' }
-        ]
+        // The machine holds the text of every file, also of one an extension never reads.
+        files: HOLDS.turnDiff.files.map(({ change: _change, ...file }) => ({ ...file, diff: file.diff || '+{}\n', kind: 'update' as const }))
     }),
     search: async () => ({
         hits: HOLDS.found.matches.map(({ chat, item, author, snippet, start, length, at }) => ({

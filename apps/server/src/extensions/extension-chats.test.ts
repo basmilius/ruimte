@@ -42,7 +42,8 @@ function control() {
         forks: daemon.host.forks,
         summarize: (chatId) => daemon.bundles.work.summaries.summarize(chatId),
         plans: daemon.plans,
-        search: { search: async () => Promise.reject(new Error('Nothing searches here')) }
+        search: { search: async () => Promise.reject(new Error('Nothing searches here')) },
+        checkoutOf: async () => null
     });
 }
 

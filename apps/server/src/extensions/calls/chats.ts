@@ -1,5 +1,5 @@
 import { chatCommandProblem, extensionChatFor } from '@ruimte/contracts';
-import { gitContentsRefusal } from '../file-rules.ts';
+import { heldDiff } from '../file-rules.ts';
 import { chatStopRefusal, chatUnqueueRefusal, chatWorkingRefusal } from '../policy.ts';
 import { ExtensionRefusal, refuse } from '../refusal.ts';
 import { assertInProject, folderOf, type ExtensionChatState, type ProjectCallContext, type ProjectCallHandlers } from './call.ts';
@@ -80,15 +80,12 @@ export const chatsCalls: ProjectCallHandlers<'chats'> = {
     'chats.turnDiff': async (context, chat, turn) => {
         await stateOf(context, chat.id);
 
-        const diff = await context.machine.chats().turnDiff(chat.id, turn.id);
+        const diff = await context.machine.chats().turnDiff(chat.id, turn.id, folderOf(context));
 
         return diff === null
             ? null
             : {
-                  files: diff.files
-                      // Each path counts from the root of the chat's repository, which may start above the project.
-                      .filter(({ path }) => gitContentsRefusal(path) === null)
-                      .map(({ path, kind, added, deleted, diff: text }) => ({ path, change: CHANGES[kind], added, deleted, diff: text })),
+                  files: diff.files.map(({ path, kind, added, deleted, diff: text }) => heldDiff({ path, change: CHANGES[kind], added, deleted, diff: text })),
                   truncated: diff.truncated
               };
     },

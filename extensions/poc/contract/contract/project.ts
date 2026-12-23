@@ -415,7 +415,15 @@ export const HOLDS = {
         truncated: false,
         unread: [{ id: 'chat-9' }]
     },
-    turnDiff: { files: [{ path: 'notes.md', change: 'changed', added: 1, deleted: 1, diff: '@@ -1 +1 @@\n-Hi\n+Hello\n' }], truncated: false },
+    // A file outside the project folder or in a `.ruimte` is named and counted, and its contents stay on the machine.
+    turnDiff: {
+        files: [
+            { path: 'notes.md', change: 'changed', added: 1, deleted: 1, diff: '@@ -1 +1 @@\n-Hi\n+Hello\n' },
+            { path: '../other/a.txt', change: 'changed', added: 1, deleted: 0, diff: '' },
+            { path: 'packages/lib/.ruimte/private/project.json', change: 'changed', added: 1, deleted: 0, diff: '' }
+        ],
+        truncated: false
+    },
     plan: {
         id: 'plan-1',
         title: 'Import',
@@ -1116,6 +1124,9 @@ export function projectContract(open: OpenProjectWorld): void {
             expect(after[0].y).toBeGreaterThan(before[0].y);
             expect(after[1].x - after[0].x).toBe(before[1].x - before[0].x);
             expect(after[1].y - after[0].y).toBe(before[1].y - before[0].y);
+            expect(await api.canvas.update(frame, { x: after[0].x + 200, y: after[0].y - 40 })).toEqual({ ok: true, value: undefined });
+            expect((await read(frame.id)).bounds).toEqual({ ...after[0], x: after[0].x + 200, y: after[0].y - 40 });
+            expect((await read(near.id)).bounds).toEqual({ ...after[1], x: after[1].x + 200, y: after[1].y - 40 });
             expect(await codeOf(api.canvas.arrange([frame, near], 'row'))).toBe('refused');
             expect(await codeOf(api.canvas.arrange([{ id: 'gone' }], 'row'))).toBe('not-found');
             expect(await codeOf(api.canvas.group([{ id: 'gone' }]))).toBe('not-found');

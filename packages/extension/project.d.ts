@@ -729,8 +729,9 @@ export interface FoundMessages {
 }
 
 /**
- * What the files of a chat's folder became during a turn, against how they were when it started. `diff` is empty for a binary or
- * very large file. A path counts from the root of the repository the chat works in, and a file in a `.ruimte` is not in it.
+ * What the files of a chat's folder became during a turn, against how they were when it started. A path counts from the project
+ * folder, and a file of a worktree has the path it has in the project. A file outside the project folder starts with `../`. `diff`
+ * is empty for a binary or very large file, and for one whose contents `files` does not reach.
  */
 export interface TurnDiff {
     files: { path: string; change: 'added' | 'changed' | 'deleted'; added: number; deleted: number; diff: string }[];

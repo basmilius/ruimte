@@ -115,7 +115,7 @@ type ExtensionsLater = Later<
 >;
 
 /* What the extensions take from the seams: the built-ins, where the development extensions live, and what runs the programs of a machine start. */
-type ExtensionSeams = Pick<DaemonSeams, 'builtIns' | 'developmentExtensions' | 'machineSteps' | 'linuxRuntimes' | 'env'>;
+type ExtensionSeams = Pick<DaemonSeams, 'clock' | 'builtIns' | 'developmentExtensions' | 'machineSteps' | 'linuxRuntimes' | 'env'>;
 
 /*
  * The extension host with everything it asks of the machine, built before the machine is up: each
@@ -323,7 +323,8 @@ export function wireExtensions({ home, hostRole }: { home: string; hostRole: boo
             summarize: (chatId) => later.work().summaries.summarize(chatId),
             plans: later.agents().plans,
             // The call was held to the project it names before it came here.
-            search: projectChatSearch(index(), later.agents().chats, async () => true)
+            search: projectChatSearch(index(), later.agents().chats, async () => true),
+            checkoutOf: (folder) => later.git().checkouts.checkoutOf(folder)
         })
     });
     const agents: ExtensionAgentsPort = {
@@ -390,6 +391,7 @@ export function wireExtensions({ home, hostRole }: { home: string; hostRole: boo
     // The projects a client has open, so each opening and each close is told once.
     const open = new Set<string>();
     const host = new ExtensionHost({
+        clock: seams.clock,
         store: new ExtensionStore(home, undefined, seams.builtIns),
         projectOf: async (projectId) => (index().folderOf(projectId) === null ? null : projectOf(projectId)),
         openProjects: () => Promise.all([...open].map(projectOf)),

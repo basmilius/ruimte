@@ -6,6 +6,7 @@ import type { AgentHost } from '../agent-calls/host.ts';
 import { selectionForOpening } from '../agent-calls/model.ts';
 import type { AgentForkHost } from '../chat/fork.ts';
 import type { ProjectChatSearch } from '../chat/project-search.ts';
+import { projectPathsOf, type CheckoutOf } from '../git/project-paths.ts';
 import { openerOf } from '../opener.ts';
 import type { PlanStore } from '../plans/plan-store.ts';
 import type { ExtensionChatsPort } from './calls/call.ts';
@@ -19,6 +20,7 @@ interface ExtensionChatControlDeps {
     summarize(chatId: string): Promise<{ turnId: string }>;
     plans: Pick<PlanStore, 'read'>;
     search: Pick<ProjectChatSearch, 'search'>;
+    checkoutOf: CheckoutOf;
 }
 
 /* A search of an extension stops by no id, and is no client's to stop. */
@@ -44,7 +46,8 @@ export function extensionChatControl({
     forks,
     summarize,
     plans,
-    search
+    search,
+    checkoutOf
 }: ExtensionChatControlDeps): Omit<ExtensionChatsPort, 'list' | 'read' | 'start' | 'run' | 'stream'> {
     const infoOf = (chatId: string): ChatInfo => {
         const session = chats.get(chatId);
@@ -115,12 +118,27 @@ export function extensionChatControl({
             return forks.fork({ chatId, turnId, ...(title === undefined ? {} : { title }) });
         },
         summarize,
-        turnDiff: (chatId, turnId) => {
+        turnDiff: async (chatId, turnId, folder) => {
             if (chats.get(chatId)?.thread.get(turnId)?.kind !== 'turn') {
                 throw new ExtensionRefusal('not-found', `The chat ${chatId} has no turn ${turnId}`);
             }
 
-            return chats.turnDiff(chatId, turnId);
+            const diff = await chats.turnDiff(chatId, turnId);
+
+            if (diff === null) {
+                return null;
+            }
+
+            const checkout = await checkoutOf(infoOf(chatId).cwd).catch(() => null);
+
+            // Without the checkout nothing says which files of the project these are, or whether they are of it at all.
+            if (checkout === null) {
+                throw new ExtensionRefusal('unavailable', `The folder the chat ${chatId} worked in is gone`);
+            }
+
+            const named = await projectPathsOf(folder, checkout.main, checkoutOf);
+
+            return { ...diff, files: diff.files.map((file) => ({ ...file, path: named(file.path) })) };
         },
         search: (projectId, query, limit) =>
             search.search({ projectId, query, searchId: crypto.randomUUID(), ...(limit === undefined ? {} : { limit }) }, SEARCHER),
