@@ -1,6 +1,6 @@
-import { RUNTIME_MODES, runtimeModeLabel, type Referables } from '@adecore/agents-react/chat';
-import { ModelPicker, PromptEditor } from '@adecore/agents-react/chat/ui';
-import { Button, Checkbox, Field, FieldHint, FormError, Icon, Input, Segmented, Select, messageOf } from '@adecore/ui';
+import type { Referables } from '@adecore/agents-react/chat';
+import { PromptEditor } from '@adecore/agents-react/chat/ui';
+import { Button, Checkbox, Field, FieldHint, FormError, Icon, Input, Segmented, Select } from '@adecore/ui';
 import { localTimeZone } from '@adecore/ui/format';
 import { nextDue, parseCron, type Routine, type RoutineKind, type RoutinePerRun, type RoutineSchedule, type RuntimeMode } from '@ruimte/contracts';
 import { Package } from 'lucide-react';
@@ -15,7 +15,9 @@ import type { RoutineFormRequest } from '@/routines/form-state';
 import { promptDraftOf, routinePicked } from '@/routines/prompt-picks';
 import { useRoutineSkills } from '@/routines/prompt-skills';
 import { useRoutineLists } from '@/routines/routine-list';
-import { routineIdsTaken, saveRoutine } from '@/routines/routine-save';
+import { routineIdsTaken, saveFailureWords, saveRoutine } from '@/routines/routine-save';
+import { RoutineRunSettings } from '@/routines/RoutineRunSettings';
+import type { RunChange } from '@/routines/run-choice';
 import { cronProblemWords, dayClockWords, everyWords } from '@/routines/words';
 import { endpointKey } from '@/state/keys';
 import { useProject } from '@/state/project';
@@ -82,6 +84,7 @@ export function RoutineForm({
         editing?.kind === 'agent' ? { provider: editing.provider, selection: editing.selection } : (request.agent ?? null)
     );
     const [mode, setMode] = useState<RuntimeMode>(editing?.kind === 'agent' ? editing.mode : 'supervised');
+    const [account, setAccount] = useState(request.editing?.local.account);
     const [perRun, setPerRun] = useState<RoutinePerRun>(editing?.kind === 'agent' ? editing.perRun : 'new');
     const [command, setCommand] = useState(editing?.kind === 'command' ? editing.command : '');
     const [cwd, setCwd] = useState(editing?.kind === 'command' ? (editing.cwd ?? '') : '');
@@ -97,7 +100,6 @@ export function RoutineForm({
     const [every, setEvery] = useState(schedule.kind === 'interval' ? schedule.every : 60);
     const [until, setUntil] = useState(schedule.kind === 'interval' ? schedule.to : '17:00');
     const [shared, setShared] = useState(request.editing?.shared ?? false);
-    const [pickerOpen, setPickerOpen] = useState(false);
     const [failure, setFailure] = useState<string | null>(null);
     const [busy, setBusy] = useState(false);
 
@@ -108,8 +110,6 @@ export function RoutineForm({
     const launches = useLaunches((s) => s.documents[endpointKey(endpointId, projectId)]?.launches ?? null);
     const { pickable, provider, selection } = useAgentPick(pick);
     const providerInfo = pickable.find((entry) => entry.kind === provider);
-    // An account belongs to its CLI, so another agent picked in the form runs on that one's default account.
-    const account = editing?.kind === 'agent' && editing.provider === provider ? request.editing?.local.account : undefined;
     const skills = useRoutineSkills(endpointId, projectId, kind === 'agent' ? provider : null, account);
     const openProjectId = useProject((s) => s.current?.projectId ?? null);
     const openReferables = useReferables(endpointId, '');
@@ -130,6 +130,22 @@ export function RoutineForm({
         shownTitle !== '' &&
         scheduleReady &&
         (kind === 'agent' ? prompt.trim() !== '' && provider !== null : kind === 'command' ? command.trim() !== '' : launchId !== null);
+
+    const changeRun = (change: RunChange): void => {
+        const nextProvider = change.provider ?? provider;
+
+        if (change.selection !== undefined && nextProvider !== null) {
+            setPick({ provider: nextProvider, selection: change.selection });
+        }
+
+        if (change.mode !== undefined) {
+            setMode(change.mode);
+        }
+
+        if (change.account !== undefined) {
+            setAccount(change.account ?? undefined);
+        }
+    };
 
     const scheduleOf = (): RoutineSchedule => {
         const sorted = [...days].sort();
@@ -154,13 +170,15 @@ export function RoutineForm({
         const kept = editing?.kind === kind ? editing : {};
         if (kind === 'agent') {
             const picked = routinePicked(promptDraft, referables);
+            // A routine that names no model runs on the preferred one, and keeps doing so until a person picks one.
+            const written = pick === null ? selection : pick.selection;
             const routine: Routine = {
                 ...kept,
                 ...base,
                 kind,
                 prompt: prompt.trim(),
                 provider: provider!,
-                ...(selection === undefined ? {} : { selection }),
+                ...(written === undefined ? {} : { selection: written }),
                 mode,
                 perRun,
                 picked
@@ -185,9 +203,11 @@ export function RoutineForm({
         setBusy(true);
         setFailure(null);
         try {
-            onDone(projectId, await saveRoutine(endpointId, projectId, build(), shared));
+            const routine = build();
+            await saveRoutine(endpointId, { projectId, routine, shared, account: kind === 'agent' ? account : undefined });
+            onDone(projectId, routine.id);
         } catch (e) {
-            setFailure(messageOf(e, t('form.failed')));
+            setFailure(saveFailureWords(e));
             setBusy(false);
         }
     };
@@ -220,29 +240,6 @@ export function RoutineForm({
             />
             {kind === 'agent' && (
                 <>
-                    {pickable.length === 0 ? (
-                        <FieldHint>{t('form.noAgent')}</FieldHint>
-                    ) : (
-                        provider !== null &&
-                        selection !== undefined && (
-                            <Field label={t('form.agent')} group>
-                                <div>
-                                    <ModelPicker
-                                        providers={pickable}
-                                        provider={provider}
-                                        selection={selection}
-                                        open={pickerOpen}
-                                        onOpenChange={setPickerOpen}
-                                        onChange={(next, model) => setPick({ provider: next, selection: { model, options: {} } })}
-                                        kbd={null}
-                                        side="bottom"
-                                        trigger="chip"
-                                        chipSize="md"
-                                    />
-                                </div>
-                            </Field>
-                        )
-                    )}
                     <Field label={t('form.prompt')} group hint={t('form.promptHint')}>
                         <PromptEditor
                             value={promptDraft}
@@ -255,14 +252,25 @@ export function RoutineForm({
                             cwd={providerInfo?.capabilities.mentions === false ? null : folder}
                             referables={referables ?? NO_REFERABLES}
                             providerName={providerInfo?.name}
-                        />
-                    </Field>
-                    <Field label={t('form.mode')} group>
-                        <Select
-                            label={t('form.mode')}
-                            value={mode}
-                            onValueChange={setMode}
-                            items={RUNTIME_MODES.map((entry) => ({ value: entry, label: runtimeModeLabel(entry) }))}
+                            footer={
+                                pickable.length === 0 ? (
+                                    <FieldHint>{t('form.noAgent')}</FieldHint>
+                                ) : (
+                                    provider !== null &&
+                                    selection !== undefined && (
+                                        <RoutineRunSettings
+                                            endpointId={endpointId}
+                                            projectId={projectId}
+                                            providers={pickable}
+                                            provider={provider}
+                                            selection={selection}
+                                            mode={mode}
+                                            account={account}
+                                            onChange={changeRun}
+                                        />
+                                    )
+                                )
+                            }
                         />
                     </Field>
                     <Field label={t('form.perRun')} group>

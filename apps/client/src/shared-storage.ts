@@ -5,6 +5,7 @@ import { applyStoredExtensionTheme, EXTENSION_THEME_STORAGE_KEY } from '@/extens
 import { followLanguageAndRegion } from '@/i18n/index';
 import { ENDPOINTS_STORAGE_KEY, useEndpoints } from '@/state/endpoints';
 import { followOtherWindows, type StorageTarget } from '@/state/other-windows';
+import { reloadRoutineFailures, ROUTINE_FAILURES_KEY } from '@/state/routine-failures';
 import { SETTINGS_STORAGE_KEY, useSettings } from '@/state/settings';
 import { THEME_STORAGE_KEY, useTheme } from '@/state/theme';
 import { reloadOverrides, SHORTCUT_OVERRIDES_KEY } from '@/surface/shortcut-overrides';
@@ -23,7 +24,7 @@ function reloadSettings(): void {
 /*
  * The keys a person means for the whole app: the machines this client knows (with the keys it
  * pinned for them), the settings, the theme, the keys they rebound, the defaults a new agent starts with, how the usage
- * page reads and which built-ins are off. What a window keeps for itself (the open view, the camera,
+ * page reads, which built-ins are off and which failed routines they looked at. What a window keeps for itself (the open view, the camera,
  * the panels) stays out of it.
  */
 export function startSharedStorage(target?: StorageTarget | null): () => void {
@@ -35,7 +36,8 @@ export function startSharedStorage(target?: StorageTarget | null): () => void {
         followOtherWindows(EXTENSION_THEME_STORAGE_KEY, applyStoredExtensionTheme, target),
         followOtherWindows(BUILT_INS_DISABLED_KEY, followDisabledBuiltIns, target),
         followOtherWindows(CHAT_PREFERENCES_KEY, reloadChatPreferences, target),
-        followOtherWindows(USAGE_PREFERENCES_KEY, reloadUsagePreferences, target)
+        followOtherWindows(USAGE_PREFERENCES_KEY, reloadUsagePreferences, target),
+        followOtherWindows(ROUTINE_FAILURES_KEY, reloadRoutineFailures, target)
     ];
     return () => stops.forEach((stop) => stop());
 }

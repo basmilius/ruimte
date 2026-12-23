@@ -7,6 +7,7 @@ import { isOfEndpoint } from '@/state/keys';
 import { useLastSeen } from '@/state/last-seen';
 import { useProcesses, useProcessWarnings } from '@/state/processes';
 import { useProjectList } from '@/state/project-list';
+import { forgetRoutineFailures } from '@/state/routine-failures';
 import { useServers } from '@/state/server';
 import { useSessions } from '@/state/sessions';
 import { useSnoozes } from '@/state/snooze';
@@ -44,5 +45,6 @@ function forgetEndpointState(id: string): void {
     useProcessWarnings.getState().forget(id);
     useLastSeen.getState().forget(id);
     useSnoozes.getState().forget(id);
+    forgetRoutineFailures(id);
     dropClientLocalOf(browserStorage(), id);
 }

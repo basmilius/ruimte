@@ -20,6 +20,7 @@ import { dayWords, runWords } from '@/routines/words';
 import { useCanvas } from '@/state/canvas';
 import { useEndpointId } from '@/state/current-endpoint';
 import { useProject } from '@/state/project';
+import { lastFailure, markFailureSeen } from '@/state/routine-failures';
 import { showRoutine } from '@/state/routines-stage';
 import { OPEN_H } from '@/surface/canvas/beside-metrics';
 import { CHROME_H, FRAME, frameStyle, HEADER, HEADER_MIDDLE } from '@/surface/canvas/derived-card-look';
@@ -149,7 +150,17 @@ export function RoutineBeside({ id, z }: { id: string; z: number }) {
                     onCollapse={() => setPicked(null)}
                 />
             ) : (
-                <RunLine run={card.run} timeZone={timeZone} accent={accent} onOpen={() => setPicked(card.run.runId)} />
+                <RunLine
+                    run={card.run}
+                    timeZone={timeZone}
+                    accent={accent}
+                    onOpen={() => {
+                        setPicked(card.run.runId);
+                        if (lastFailure(entry)?.runId === card.run.runId) {
+                            markFailureSeen(endpointId, entry);
+                        }
+                    }}
+                />
             )
         };
     };

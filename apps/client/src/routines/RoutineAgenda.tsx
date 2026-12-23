@@ -14,6 +14,7 @@ import { useRoutineWhat } from '@/routines/routine-what';
 import { RemoveRoutineDialog, RoutineMenuItems } from '@/routines/RoutineMenu';
 import { RoutineRunPopover, type PickedRun } from '@/routines/RoutineRunPopover';
 import { blockWords, dayWords, foldWords, rowStatus, scheduleWords } from '@/routines/words';
+import { useUnseenFailures } from '@/state/routine-failures';
 import { showRoutine } from '@/state/routines-stage';
 
 const NAME_COLUMN = 248;
@@ -25,6 +26,8 @@ const KIND_ICONS: Record<RoutineKind, LucideIcon> = {
     command: SquareTerminal,
     launch: Rocket
 };
+
+const STATUS_TEXT = { needs: 'text-status-needs-you', failed: 'text-status-error', muted: 'text-text-muted' };
 
 export interface AgendaGroup {
     projectId: string;
@@ -233,12 +236,13 @@ function AgendaRow({
     const what = useRoutineWhat(entry, false);
     const blocks = blocksOf(entry, week, now, timeZone);
     const band = pausedBand(entry, blocks, week, now);
-    const status = rowStatus(entry, timeZone);
+    const failure = useUnseenFailures(endpointId, [entry])[0]?.run ?? null;
+    const status = rowStatus(entry, timeZone, failure);
     const paused = entry.local.pausedAt !== undefined;
     const declined = isDeclined(entry);
     const target = { projectId: entry.projectId, routineId: entry.routine.id };
     const subtitle =
-        status.tone === 'needs' || declined
+        status.tone !== 'muted' || declined
             ? status.text
             : [scheduleWords(entry.routine.schedule), what, paused ? t('row.paused') : null].filter((part) => part !== null).join(' · ');
     const cells = band === null ? week.days : week.days.slice(0, band.from);
@@ -252,9 +256,7 @@ function AgendaRow({
                         <span className={clsx('w-full truncate text-sm font-medium hover:underline', declined ? 'text-text-muted' : 'text-text')}>
                             {entry.routine.title}
                         </span>
-                        <span className={clsx('w-full truncate text-xs', status.tone === 'needs' ? 'text-status-needs-you' : 'text-text-muted')}>
-                            {subtitle}
-                        </span>
+                        <span className={clsx('w-full truncate text-xs', STATUS_TEXT[status.tone])}>{subtitle}</span>
                     </button>
                     <Switch
                         checked={!paused && !declined}

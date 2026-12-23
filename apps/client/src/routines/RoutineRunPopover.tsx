@@ -11,6 +11,7 @@ import { lookOfRun } from '@/routines/agenda';
 import { openRoutineForm } from '@/routines/form-state';
 import { LookIcon } from '@/routines/look';
 import { runRoutineNow } from '@/routines/routine-commands';
+import { useSeesFailure } from '@/routines/sees-failure';
 import { dayWords, runWords } from '@/routines/words';
 import { useDocument } from '@/state/document';
 import { useProject } from '@/state/project';
@@ -66,6 +67,7 @@ function RunCard({
     onClose(): void;
 }) {
     const { t } = useTranslation('routines');
+    useSeesFailure(endpointId, entry, run.runId);
     const projectId = useProject((s) => s.current?.projectId ?? null);
     const nodeId = useDocument((s) => {
         if (entry.projectId !== projectId) {

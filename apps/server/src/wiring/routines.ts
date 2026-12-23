@@ -1,6 +1,7 @@
 import { ChatError, chatOpener } from '@adecore/agents/chat';
 import { WatchedSinks } from '@adecore/agents/host';
-import type { RoutinePicked, RoutineSkillsPayload, RoutineSkillsResult } from '@ruimte/contracts';
+import { AccountError } from '@adecore/agents/providers';
+import type { AgentRoutine, ChatConfigurePayload, ChatInfo, RoutinePicked, RoutineSkillsPayload, RoutineSkillsResult } from '@ruimte/contracts';
 import { errorText } from '../error-text.ts';
 import { routineOpener } from '../opener.ts';
 import { attachedReferences, type Reference } from '../projects/references.ts';
@@ -63,6 +64,45 @@ export async function endRunProcess(chats: RunChats, chatId: string): Promise<vo
             throw e;
         }
     }
+}
+
+/* What setting a run's chat to its routine asks of the chats, narrow so a test stands in for it. */
+export interface AdaptableChats {
+    get(chatId: string): { info: Pick<ChatInfo, 'provider' | 'activeTurnId'> } | undefined;
+    configure(payload: ChatConfigurePayload): unknown;
+}
+
+/*
+ * Sets the chat a routine continues to what the routine says now, since a person may have changed its model, mode
+ * or account after the chat began. False for another CLI, or an account that cannot read the conversation: the run
+ * then starts a chat of its own. A routine that names no account leaves the chat on the one it has.
+ */
+export function adaptRunChat(chats: AdaptableChats, chatId: string, routine: AgentRoutine, account: string | undefined): boolean {
+    const info = chats.get(chatId)?.info;
+    if (info === undefined || info.provider !== routine.provider) {
+        return false;
+    }
+    // Somebody is in it, so the run is refused as an overlap and changes nothing.
+    if (info.activeTurnId !== null) {
+        return true;
+    }
+    try {
+        chats.configure({
+            chatId,
+            runtimeMode: routine.mode,
+            ...(routine.selection === undefined ? {} : { selection: routine.selection }),
+            ...(account === undefined ? {} : { account })
+        });
+    } catch (e) {
+        if (e instanceof AccountError && e.code === 'account-incompatible') {
+            return false;
+        }
+        // On its way to another folder, which refuses the run's turn as well.
+        if (!(e instanceof ChatError) || e.code !== 'chat-busy') {
+            throw e;
+        }
+    }
+    return true;
 }
 
 interface RoutinesInput {
@@ -142,8 +182,10 @@ export async function wireRoutines({ home, machineId, stores, agents, projects, 
                 });
             },
             // Opens a stored chat as well, so what it ran before is known before the run's turn opens.
-            exists: async (chatId) => placed(chatId) && (await openChat(chatId)) !== null
+            exists: async (chatId) => placed(chatId) && (await openChat(chatId)) !== null,
+            adapt: (chatId, routine, account) => adaptRunChat(chats, chatId, routine, account)
         },
+        accountsOf: (projectId) => project.index.accountsOf(projectId),
         commands: { run: runCommand },
         launches: {
             approved: async (projectId, launchId) => (await launches.store.resolve(projectId, launchId)).approved,
@@ -205,6 +247,11 @@ export async function wireRoutines({ home, machineId, stores, agents, projects, 
     });
     outboxLink.worker.handle('routine-run', (entry) => routines.handle(entry));
     outboxLink.worker.handle('end-run-process', (entry) => endRunProcess(chats, entry.target));
+    outboxLink.worker.onParked((entry, error) => {
+        if (entry.kind === 'start-agent') {
+            void routines.startFailed(entry.target, errorText(error)).catch((e: unknown) => console.error('Noting a routine run failed:', errorText(e)));
+        }
+    });
     store.onOutsideChange = (projectId) => {
         void routines
             .schedule(projectId)

@@ -1,19 +1,22 @@
 import { useChats } from '@adecore/agents-react/state';
 import { Button, FormError, Icon, ScrollArea, SectionLabel } from '@adecore/ui';
-import type { RoutineEntry } from '@ruimte/contracts';
+import type { RoutineEntry, RoutineRun } from '@ruimte/contracts';
+import clsx from 'clsx';
 import { CircleCheck } from 'lucide-react';
+import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { OutputProjectGlyph } from '@/output/look';
 import { awaitingApproval, runsWaiting } from '@/routines/agenda';
 import { useRoutineApproval } from '@/routines/routine-approval';
 import { useRoutineWhat } from '@/routines/routine-what';
-import { scheduleWords, weekdayClock } from '@/routines/words';
+import { runWords, scheduleWords, weekdayClock } from '@/routines/words';
 import { endpointKey } from '@/state/keys';
+import { useUnseenFailures } from '@/state/routine-failures';
 import { showRoutine } from '@/state/routines-stage';
 
 /*
  * The right column of the week, only while something waits on this machine, in any project: routines for
- * approval here, and runs waiting on a person. One of another project than `projectId` carries its badge.
+ * approval here, runs waiting on a person and failed runs nobody looked at. One of another project than `projectId` carries its badge.
  */
 export function RoutineSide({
     endpointId,
@@ -29,7 +32,8 @@ export function RoutineSide({
     const { t } = useTranslation('routines');
     const held = awaitingApproval(entries);
     const waiting = runsWaiting(entries);
-    if (held.length === 0 && waiting.length === 0) {
+    const failed = useUnseenFailures(endpointId, entries);
+    if (held.length === 0 && waiting.length === 0 && failed.length === 0) {
         return null;
     }
     return (
@@ -51,18 +55,19 @@ export function RoutineSide({
                 <section className="flex flex-col gap-2 border-b border-border p-3" aria-label={t('side.needsYou')}>
                     <SideHeading label={t('side.needsYou')} count={waiting.length} />
                     {waiting.map(({ entry, run }) => (
-                        <button
-                            key={run.runId}
-                            type="button"
-                            className="flex items-start gap-2 rounded-md px-1 py-1 text-left hover:bg-surface-hover"
-                            onClick={() => showRoutine({ projectId: entry.projectId, routineId: entry.routine.id }, run.runId)}
-                        >
-                            {entry.projectId !== projectId && <OutputProjectGlyph endpointId={endpointId} projectId={entry.projectId} />}
-                            <span className="flex min-w-0 flex-col">
-                                <span className="truncate text-sm text-text">{entry.routine.title}</span>
-                                <WaitingFor endpointId={endpointId} chatId={run.chatId} since={weekdayClock(run.at, timeZone)} />
-                            </span>
-                        </button>
+                        <SideRun key={run.runId} endpointId={endpointId} entry={entry} run={run} grouped={entry.projectId !== projectId}>
+                            <WaitingFor endpointId={endpointId} chatId={run.chatId} since={weekdayClock(run.at, timeZone)} />
+                        </SideRun>
+                    ))}
+                </section>
+            )}
+            {failed.length > 0 && (
+                <section className="flex flex-col gap-2 border-b border-border p-3" aria-label={t('side.failed')}>
+                    <SideHeading label={t('side.failed')} count={failed.length} failed />
+                    {failed.map(({ entry, run }) => (
+                        <SideRun key={run.runId} endpointId={endpointId} entry={entry} run={run} grouped={entry.projectId !== projectId}>
+                            <span className="line-clamp-2 text-xs break-words text-text-muted">{runWords(run, timeZone)}</span>
+                        </SideRun>
                     ))}
                 </section>
             )}
@@ -70,10 +75,39 @@ export function RoutineSide({
     );
 }
 
-function SideHeading({ label, count }: { label: string; count: number }) {
+/* One run of the column: its routine, what `children` says of it, and a click away in its page. */
+function SideRun({
+    endpointId,
+    entry,
+    run,
+    grouped,
+    children
+}: {
+    endpointId: string;
+    entry: RoutineEntry;
+    run: RoutineRun;
+    grouped: boolean;
+    children: ReactNode;
+}) {
+    return (
+        <button
+            type="button"
+            className="flex items-start gap-2 rounded-md px-1 py-1 text-left hover:bg-surface-hover"
+            onClick={() => showRoutine({ projectId: entry.projectId, routineId: entry.routine.id }, run.runId)}
+        >
+            {grouped && <OutputProjectGlyph endpointId={endpointId} projectId={entry.projectId} />}
+            <span className="flex min-w-0 flex-col">
+                <span className="truncate text-sm text-text">{entry.routine.title}</span>
+                {children}
+            </span>
+        </button>
+    );
+}
+
+function SideHeading({ label, count, failed = false }: { label: string; count: number; failed?: boolean }) {
     return (
         <SectionLabel render={<h3 />} className="flex items-center gap-2">
-            <span aria-hidden="true" className="size-1.5 rounded-full bg-status-needs-you" />
+            <span aria-hidden="true" className={clsx('size-1.5 rounded-full', failed ? 'bg-status-error' : 'bg-status-needs-you')} />
             {label}
             <span className="ml-auto tabular-nums">{count}</span>
         </SectionLabel>

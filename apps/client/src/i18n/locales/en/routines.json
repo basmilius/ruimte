@@ -1,8 +1,10 @@
 {
     "toolbar": {
         "routines": "Routines",
-        "attention_one": "Routines, {{count}} needs you",
-        "attention_other": "Routines, {{count}} need you"
+        "attention_one": "{{count}} needs you",
+        "attention_other": "{{count}} need you",
+        "failed_one": "{{count}} failed",
+        "failed_other": "{{count}} failed"
     },
     "stage": {
         "title": "Routines",
@@ -47,6 +49,7 @@
         "waits": "Needs you since {{time}}",
         "held": "Needs your approval",
         "declined": "Denied",
+        "failed": "Failed {{time}}",
         "ended": "Not scheduled"
     },
     "looks": {
@@ -102,6 +105,7 @@
         "label": "Approvals and runs",
         "approvals": "Needs approval",
         "needsYou": "Needs you",
+        "failed": "Failed",
         "waitsSince": "Since {{time}}",
         "legend": "What the blocks mean"
     },
@@ -191,9 +195,7 @@
         "prompt": "Prompt",
         "promptPlaceholder": "What should the agent do each time?",
         "promptHint": "Type / for a command, $ for a skill, @ for a file and # for a view.",
-        "agent": "Agent",
         "noAgent": "No agent is installed on this machine.",
-        "mode": "Mode",
         "perRun": "Per run",
         "command": "Command",
         "folder": "Folder",
@@ -234,8 +236,14 @@
         "create": "Create routine",
         "save": "Save",
         "failed": "Could not save the routine.",
+        "changedMeanwhile": "The routines changed in the meantime. Try again.",
         "outputAgent": "Results go to Output, not into the project.",
         "outputPrinted": "What it prints goes to Output."
+    },
+    "accountTrouble": {
+        "gone": "This account is no longer on this machine. Pick another one.",
+        "off": "This account is turned off. Turn it on or pick another one.",
+        "offInProject": "This project does not use this account. Pick another one."
     },
     "detail": {
         "definition": "What this routine does",
@@ -246,7 +254,6 @@
             "command": "Folder",
             "launch": "Launch"
         },
-        "mode": "Mode",
         "account": "Account",
         "defaultAccount": "Default",
         "runsOn": "Runs on",

@@ -1,8 +1,10 @@
 {
     "toolbar": {
         "routines": "Routines",
-        "attention_one": "Routines, {{count}} heeft je nodig",
-        "attention_other": "Routines, {{count}} hebben je nodig"
+        "attention_one": "{{count}} heeft je nodig",
+        "attention_other": "{{count}} hebben je nodig",
+        "failed_one": "{{count}} mislukt",
+        "failed_other": "{{count}} mislukt"
     },
     "stage": {
         "title": "Routines",
@@ -47,6 +49,7 @@
         "waits": "Heeft je nodig sinds {{time}}",
         "held": "Wacht op je goedkeuring",
         "declined": "Geweigerd",
+        "failed": "Mislukt {{time}}",
         "ended": "Niet gepland"
     },
     "looks": {
@@ -102,6 +105,7 @@
         "label": "Goedkeuringen en runs",
         "approvals": "Wacht op goedkeuring",
         "needsYou": "Heeft je nodig",
+        "failed": "Mislukt",
         "waitsSince": "Sinds {{time}}",
         "legend": "Wat de blokken betekenen"
     },
@@ -191,9 +195,7 @@
         "prompt": "Prompt",
         "promptPlaceholder": "Wat moet de agent elke keer doen?",
         "promptHint": "Typ / voor een commando, $ voor een skill, @ voor een bestand en # voor een weergave.",
-        "agent": "Agent",
         "noAgent": "Er is geen agent geïnstalleerd op deze machine.",
-        "mode": "Modus",
         "perRun": "Per run",
         "command": "Commando",
         "folder": "Map",
@@ -234,8 +236,14 @@
         "create": "Routine maken",
         "save": "Opslaan",
         "failed": "Kon de routine niet opslaan.",
+        "changedMeanwhile": "De routines zijn intussen veranderd. Probeer het opnieuw.",
         "outputAgent": "Resultaten gaan naar Output, niet in het project.",
         "outputPrinted": "Wat hij print, gaat naar Output."
+    },
+    "accountTrouble": {
+        "gone": "Dit account staat niet meer op deze machine. Kies een ander.",
+        "off": "Dit account staat uit. Zet het aan of kies een ander.",
+        "offInProject": "Dit project gebruikt dit account niet. Kies een ander."
     },
     "detail": {
         "definition": "Wat deze routine doet",
@@ -246,7 +254,6 @@
             "command": "Map",
             "launch": "Launch"
         },
-        "mode": "Modus",
         "account": "Account",
         "defaultAccount": "Standaard",
         "runsOn": "Draait op",

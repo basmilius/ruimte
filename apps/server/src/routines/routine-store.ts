@@ -9,6 +9,7 @@ import {
     ROUTINES_VERSION,
     RoutinesPrivateFileSchema,
     RoutinesSharedFileSchema,
+    type AgentKind,
     type Routine,
     type RoutineFileEntry,
     type RoutineLocal,
@@ -103,6 +104,10 @@ function isEmptyLocal(local: RoutineLocal | undefined): boolean {
     return local === undefined || Object.values(local).every((value) => value === undefined);
 }
 
+function providerOf(routine: Routine): AgentKind | null {
+    return routine.kind === 'agent' ? routine.provider : null;
+}
+
 function withoutEmpty(local: Record<string, RoutineLocal>): Record<string, RoutineLocal> {
     return Object.fromEntries(Object.entries(local).filter(([, value]) => !isEmptyLocal(value)));
 }
@@ -150,12 +155,17 @@ export class RoutineStore {
                 throw new RoutineError('too-many-routines', `A project keeps at most ${ROUTINE_LIMITS.perProject} routines`);
             }
             const order = state.order.includes(routine.id) ? state.order : [...state.order, routine.id];
-            const nextLocal = local === undefined ? state.local : { ...state.local, [routine.id]: { ...state.local[routine.id], ...local } };
+            const before = ordered(state).find((candidate) => candidate.id === routine.id);
+            const kept: RoutineLocal = { ...state.local[routine.id] };
+            // An account belongs to one CLI, so one kept for the CLI the routine had would fail every run of the new one.
+            if (before !== undefined && providerOf(before) !== providerOf(routine)) {
+                delete kept.account;
+            }
             await this.write(state, {
                 shared: shared ? [...sharedRoutines, routine] : sharedRoutines,
                 own: shared ? own : [...own, routine],
                 order,
-                local: nextLocal
+                local: { ...state.local, [routine.id]: { ...kept, ...local } }
             });
             return documentOf(state);
         });

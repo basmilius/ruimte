@@ -1,33 +1,50 @@
-import { runtimeModeLabel } from '@adecore/agents-react/chat';
-import { AgentModelLabel } from '@adecore/agents-react/providers';
+import { runtimeModeLabel, usePlannedAccountChoice } from '@adecore/agents-react/chat';
+import { ComposerBox } from '@adecore/agents-react/chat/ui';
+import { AccountDot, AgentModelLabel } from '@adecore/agents-react/providers';
 import { Button, EmptyState, ErrorBoundary, FormError, Icon, IconButton, KeyValueList, Pill, ScrollArea, SectionLabel, Segmented } from '@adecore/ui';
 import { formatDateTime } from '@adecore/ui/format';
-import { isDeclined, type RoutineEntry, type RoutineRun } from '@ruimte/contracts';
+import { isDeclined, type AgentRoutine, type RoutineEntry, type RoutineRun } from '@ruimte/contracts';
 import { Ban, CircleCheck, Hand, SquareArrowOutUpRight } from 'lucide-react';
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ArtifactOpenerContext } from '@/output/artifact-opener';
 import { ArtifactView } from '@/output/ArtifactView';
 import { openArtifact } from '@/output/open';
 import { lookOfRun } from '@/routines/agenda';
+import { useAgentPick } from '@/routines/agent-pick';
 import { LookIcon } from '@/routines/look';
 import { useRoutineApproval } from '@/routines/routine-approval';
 import { useRoutineWhat } from '@/routines/routine-what';
 import { RoutinePrompt } from '@/routines/RoutinePrompt';
 import { RoutineRunChat } from '@/routines/RoutineRunChat';
+import { RoutineRunSettings } from '@/routines/RoutineRunSettings';
+import { useRunEdit } from '@/routines/run-edit';
+import { useSeesFailure } from '@/routines/sees-failure';
 import { dayClockWords, dayWords, runWords, scheduleWords, weekdayClock } from '@/routines/words';
 import { useEndpoints } from '@/state/endpoints';
 import { isThisMachine } from '@/state/local-machine';
 import { leaveRoutines, showRoutine } from '@/state/routines-stage';
 import { FileToolbarSlotProvider, fixedSlot } from '@/surface/panels/file-toolbar-slot';
 
-export function RoutineDetail({ endpointId, entry, runId, timeZone }: { endpointId: string; entry: RoutineEntry; runId: string | null; timeZone: string }) {
+interface RoutineDetailProps {
+    endpointId: string;
+    entry: RoutineEntry;
+
+    /* The revision of the routine's project the entry was read at. */
+    rev: number;
+
+    runId: string | null;
+    timeZone: string;
+}
+
+export function RoutineDetail({ endpointId, entry, rev, runId, timeZone }: RoutineDetailProps) {
     const { t } = useTranslation('routines');
+    useSeesFailure(endpointId, entry);
     const run = entry.runs.find((candidate) => candidate.runId === runId) ?? entry.runs.find((candidate) => candidate.state !== 'skipped') ?? null;
     return (
         <div className="flex min-h-0 grow">
             <ScrollArea className="w-[440px] shrink-0 border-r border-border" viewportClassName="flex flex-col">
-                <Definition endpointId={endpointId} entry={entry} />
+                <Definition endpointId={endpointId} entry={entry} rev={rev} />
                 <RunTimeline entry={entry} picked={run?.runId ?? null} timeZone={timeZone} />
             </ScrollArea>
             <div className="flex min-w-0 grow flex-col">
@@ -50,67 +67,127 @@ function NoRunYet({ entry, timeZone }: { entry: RoutineEntry; timeZone: string }
     return <EmptyState>{entry.next === null ? t('detail.noRuns') : t('detail.firstRun', { time: weekdayClock(entry.next, timeZone) })}</EmptyState>;
 }
 
-function Definition({ endpointId, entry }: { endpointId: string; entry: RoutineEntry }) {
+function Definition({ endpointId, entry, rev }: { endpointId: string; entry: RoutineEntry; rev: number }) {
     const { t } = useTranslation('routines');
     const routine = entry.routine;
     const what = useRoutineWhat(entry);
-    const machine = useEndpoints((s) => s.endpoints.find((candidate) => candidate.id === endpointId)?.label ?? '');
     return (
         <section className="flex flex-col gap-3 border-b border-border p-4" aria-label={t('detail.definition')}>
             {(entry.held !== undefined || isDeclined(entry)) && <ApprovalBanner endpointId={endpointId} entry={entry} />}
-            {routine.kind === 'agent' && (
-                <div className="flex flex-col gap-1.5">
-                    <SectionLabel render={<h3 />}>{t('detail.instructions')}</SectionLabel>
-                    <div className="text-text select-text">
-                        <RoutinePrompt endpointId={endpointId} entry={entry} />
-                    </div>
-                </div>
-            )}
             {routine.kind === 'command' && (
                 <div className="flex flex-col gap-1.5">
                     <SectionLabel render={<h3 />}>{t('form.command')}</SectionLabel>
                     <p className="font-mono text-code whitespace-pre-wrap text-text select-text">{routine.command}</p>
                 </div>
             )}
-            <KeyValueList.Root>
-                <KeyValueList.Item>
-                    <KeyValueList.Name>{t('detail.repeat')}</KeyValueList.Name>
-                    <KeyValueList.Value>{scheduleWords(routine.schedule)}</KeyValueList.Value>
-                </KeyValueList.Item>
-                <KeyValueList.Item>
-                    <KeyValueList.Name>{t(`detail.what.${routine.kind}`)}</KeyValueList.Name>
-                    <KeyValueList.Value mono={routine.kind !== 'agent'}>
-                        {routine.kind === 'agent' ? (
-                            <AgentModelLabel scopeId={endpointId} provider={routine.provider} model={routine.selection?.model} />
-                        ) : routine.kind === 'command' ? (
-                            (routine.cwd ?? '.')
-                        ) : (
-                            what
-                        )}
-                    </KeyValueList.Value>
-                </KeyValueList.Item>
-                {routine.kind === 'agent' && (
-                    <>
-                        <KeyValueList.Item>
-                            <KeyValueList.Name>{t('detail.mode')}</KeyValueList.Name>
-                            <KeyValueList.Value>{runtimeModeLabel(routine.mode)}</KeyValueList.Value>
-                        </KeyValueList.Item>
-                        <KeyValueList.Item>
-                            <KeyValueList.Name>{t('detail.account')}</KeyValueList.Name>
-                            <KeyValueList.Value>{entry.local.account ?? t('detail.defaultAccount')}</KeyValueList.Value>
-                        </KeyValueList.Item>
-                    </>
-                )}
-                <KeyValueList.Item>
-                    <KeyValueList.Name>{t('detail.runsOn')}</KeyValueList.Name>
-                    <KeyValueList.Value>{isThisMachine(endpointId) ? t('detail.thisMachine') : machine}</KeyValueList.Value>
-                </KeyValueList.Item>
-                <KeyValueList.Item>
-                    <KeyValueList.Name>{t('detail.kept')}</KeyValueList.Name>
-                    <KeyValueList.Value>{entry.shared ? t('detail.shared') : t('detail.private')}</KeyValueList.Value>
-                </KeyValueList.Item>
-            </KeyValueList.Root>
+            {routine.kind === 'agent' ? (
+                <AgentDefinition key={`${entry.projectId}/${routine.id}`} endpointId={endpointId} entry={entry} routine={routine} rev={rev} />
+            ) : (
+                <Facts endpointId={endpointId} entry={entry}>
+                    <KeyValueList.Item>
+                        <KeyValueList.Name>{t(`detail.what.${routine.kind}`)}</KeyValueList.Name>
+                        <KeyValueList.Value mono>{routine.kind === 'command' ? (routine.cwd ?? '.') : what}</KeyValueList.Value>
+                    </KeyValueList.Item>
+                </Facts>
+            )}
         </section>
+    );
+}
+
+/* When and where a routine runs, with what its kind adds in `children`. */
+function Facts({ endpointId, entry, children }: { endpointId: string; entry: RoutineEntry; children: ReactNode }) {
+    const { t } = useTranslation('routines');
+    const machine = useEndpoints((s) => s.endpoints.find((candidate) => candidate.id === endpointId)?.label ?? '');
+
+    return (
+        <KeyValueList.Root>
+            <KeyValueList.Item>
+                <KeyValueList.Name>{t('detail.repeat')}</KeyValueList.Name>
+                <KeyValueList.Value>{scheduleWords(entry.routine.schedule)}</KeyValueList.Value>
+            </KeyValueList.Item>
+            {children}
+            <KeyValueList.Item>
+                <KeyValueList.Name>{t('detail.runsOn')}</KeyValueList.Name>
+                <KeyValueList.Value>{isThisMachine(endpointId) ? t('detail.thisMachine') : machine}</KeyValueList.Value>
+            </KeyValueList.Item>
+            <KeyValueList.Item>
+                <KeyValueList.Name>{t('detail.kept')}</KeyValueList.Name>
+                <KeyValueList.Value>{entry.shared ? t('detail.shared') : t('detail.private')}</KeyValueList.Value>
+            </KeyValueList.Item>
+        </KeyValueList.Root>
+    );
+}
+
+interface AgentDefinitionProps {
+    endpointId: string;
+    entry: RoutineEntry;
+    routine: AgentRoutine;
+    rev: number;
+}
+
+/*
+ * The prompt of an agent and how it runs, drawn as the composer it was written in; only the pill changes it here.
+ * A pick approves the routine as it stands, so one that waits on a person or was declined is only shown.
+ */
+function AgentDefinition({ endpointId, entry, routine, rev }: AgentDefinitionProps) {
+    const { t } = useTranslation('routines');
+    const { run, failure, change } = useRunEdit(endpointId, entry, routine, rev);
+    const { provider, mode } = run.routine;
+    const { pickable, selection } = useAgentPick({ provider, selection: run.routine.selection });
+    const account = usePlannedAccountChoice(provider, run.account);
+
+    return (
+        <>
+            <div className="flex flex-col gap-1.5">
+                <SectionLabel render={<h3 />}>{t('detail.instructions')}</SectionLabel>
+                <ComposerBox
+                    role="group"
+                    aria-label={t('detail.instructions')}
+                    footer={
+                        selection === undefined ? (
+                            <span className="text-xs text-text-muted">
+                                <AgentModelLabel scopeId={endpointId} provider={provider} /> · {runtimeModeLabel(mode)}
+                            </span>
+                        ) : (
+                            <RoutineRunSettings
+                                endpointId={endpointId}
+                                projectId={entry.projectId}
+                                providers={pickable}
+                                provider={provider}
+                                selection={selection}
+                                mode={mode}
+                                account={run.account}
+                                disabled={!entry.approved}
+                                onChange={change}
+                            />
+                        )
+                    }
+                >
+                    {/* The inset of the composer's text. */}
+                    <div className="pt-4.5 pr-3.5 pb-1.5 pl-5 text-text select-text">
+                        <RoutinePrompt endpointId={endpointId} entry={entry} />
+                    </div>
+                </ComposerBox>
+                {failure !== null && <FormError className="break-words">{failure}</FormError>}
+            </div>
+            <Facts endpointId={endpointId} entry={entry}>
+                {account !== null && (
+                    <KeyValueList.Item>
+                        <KeyValueList.Name>{t('detail.account')}</KeyValueList.Name>
+                        <KeyValueList.Value>
+                            {account.current === null ? (
+                                (account.currentId ?? t('detail.defaultAccount'))
+                            ) : (
+                                <span className="flex items-center gap-1.5">
+                                    <AccountDot color={account.current.account.color} />
+                                    {account.nameOf(account.current)}
+                                </span>
+                            )}
+                        </KeyValueList.Value>
+                    </KeyValueList.Item>
+                )}
+            </Facts>
+        </>
     );
 }
 

@@ -16,7 +16,7 @@ Press <Shortcut keys="Mod+Alt+S" /> to open Routines. The week view shows what r
 
 1. Drag across the days, or click **New routine**.
 2. Name it, pick the project and choose **What it runs**:
-   - **Agent**: a prompt, with the agent, its model and its mode. In the prompt, `/` opens a command, `$` a skill, `@` a file and `#` a view.
+   - **Agent**: a prompt in the same box as in a chat, with the model, the reasoning effort, the permissions and the account in one menu under it. In the prompt, `/` opens a command, `$` a skill, `@` a file and `#` a view.
    - **Command**: a shell command, in a folder of the project.
    - **Launch**: one of the project's [launches](/docs/guide/launches).
 3. Choose **Repeat**: **Once**, **On days**, **Through the day** or **Cron**.
@@ -24,17 +24,22 @@ Press <Shortcut keys="Mod+Alt+S" /> to open Routines. The week view shows what r
 
 Times follow the clock of the machine. A cron expression has five fields; `0 9 * * 1-5` runs on weekdays at 09:00. Runs stay at least 15 minutes apart.
 
-**Share with team** puts the routine in the project file your team commits.
+**Share with team** puts the routine in the project file your team commits. The account you pick stays yours.
+
+To change the model, permissions or account of an agent later, open the routine and use the same menu there. It saves at once.
 
 ### Approve a routine
 
-A routine runs only after you approve it as it stands. When it changes, by a teammate's commit, by hand or by an agent, it asks again. Agents can add and change routines in their project but never approve them.
+A routine runs only after you approve it as it stands. When it changes, by a teammate's commit, by hand or by an agent, it asks again. Agents can add and change routines in their project, with the model and reasoning effort, but never approve them or pick the account. Ask a chat for something recurring and it sets up a routine.
+
+Approve or decline it under Routines on your computer, or on the page of the routine in the iPhone and iPad app.
 
 ### When a routine runs
 
 - The machine runs it, whether or not the project is open.
 - Times missed while the machine was off or asleep run once when it wakes.
 - A run is skipped while the previous run still goes on.
+- When a run fails, the Routines button gets a red dot. Open the routine or that run to clear it. A later run that succeeds clears it too.
 - Pause a routine to stop it. Removing it keeps its past runs, their chats and its Output.
 
 <Note>A computer that sleeps runs no routines. See [Keep the computer awake](/docs/guide/attention#keep-the-computer-awake).</Note>

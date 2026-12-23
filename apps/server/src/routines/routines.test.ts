@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, test } from 'bun:test';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { FakeWatch } from '@adecore/agents/testing';
-import { zonedTime, type AgentRoutine, type ChatInfo, type Routine } from '@ruimte/contracts';
+import { zonedTime, type AgentRoutine, type ChatInfo, type ProjectAccounts, type Routine } from '@ruimte/contracts';
 import { OutboxStore, type RoutineRunEntry } from '../outbox/outbox.ts';
 import { CommandApprovals } from '../sessions/command-approvals.ts';
 import { tempHomes } from '../temp-home-test-helpers.ts';
@@ -23,6 +23,9 @@ let continued: Array<{ chatId: string; message: RunMessage }>;
 let chats: Map<string, Pick<ChatInfo, 'status'> & Partial<ChatInfo>>;
 let commands: Array<{ resolve: (result: CommandResult) => void }>;
 let delivered: string[];
+let adapted: Array<{ chatId: string; provider: string; model: string | undefined; account: string | undefined }>;
+let adaptable: boolean;
+let projectAccounts: ProjectAccounts | undefined;
 
 const morning: AgentRoutine = {
     id: 'morning',
@@ -71,8 +74,13 @@ async function build(): Promise<{ routines: Routines; store: RoutineStore; runs:
                 continued.push({ chatId, message });
                 return true;
             },
-            exists: async (chatId) => chats.has(chatId)
+            exists: async (chatId) => chats.has(chatId),
+            adapt: (chatId, routine, account) => {
+                adapted.push({ chatId, provider: routine.provider, model: routine.selection?.model, account });
+                return adaptable;
+            }
         },
+        accountsOf: () => projectAccounts,
         commands: {
             run: () =>
                 new Promise((resolve) => {
@@ -119,6 +127,9 @@ beforeEach(async () => {
     chats = new Map();
     commands = [];
     delivered = [];
+    adapted = [];
+    adaptable = true;
+    projectAccounts = undefined;
 });
 
 describe('the clock', () => {
@@ -232,6 +243,44 @@ describe('the clock', () => {
         expect(continued[0]?.message.brief).toMatch(/started at Tue, Oct 20(,| at) 09:00/);
     });
 
+    test('a run that continues its chat takes the model and account of the routine as it is now, or a new chat where that one cannot', async () => {
+        const { routines } = await build();
+        const ongoing: AgentRoutine = { ...morning, perRun: 'continue' };
+        const { rev } = await routines.save(PROJECT, 0, ongoing, false);
+        await routines.runNow(PROJECT, 'morning');
+        const chatId = started[0]!.chatId;
+        const idle = { status: 'idle', usage: { turns: 1 } } as ChatInfo;
+        chats.set(chatId, idle);
+        await routines.observe(chatId, idle);
+
+        const changed = await routines.save(PROJECT, rev, { ...ongoing, selection: { model: 'sonnet', options: {} } }, false, 'claude_work');
+        await routines.runNow(PROJECT, 'morning');
+        expect(adapted).toEqual([{ chatId, provider: 'claude', model: 'sonnet', account: 'claude_work' }]);
+        expect(continued.map((entry) => entry.chatId)).toEqual([chatId]);
+        await routines.observe(chatId, { status: 'idle', usage: { turns: 2 } } as ChatInfo);
+
+        adaptable = false;
+        await routines.save(PROJECT, changed.rev, { ...ongoing, provider: 'codex' }, false);
+        await routines.runNow(PROJECT, 'morning');
+        expect(continued).toHaveLength(1);
+        expect(started).toHaveLength(2);
+        expect(started[1]?.routine.provider).toBe('codex');
+    });
+
+    test('a run whose chat could not start fails with the reason, so the next one is no overlap', async () => {
+        const { routines, runs } = await build();
+        await routines.save(PROJECT, 0, morning, false, 'claude_gone');
+        const { runId } = await routines.runNow(PROJECT, 'morning');
+        expect(started[0]?.account).toBe('claude_gone');
+        // No chat came of it, so nothing but the start itself says how it ended.
+        chats.delete(started[0]!.chatId);
+        expect((await routines.runNow(PROJECT, 'morning')).outcome).toBe('busy');
+
+        await routines.startFailed(started[0]!.chatId, 'There is no account claude_gone');
+        expect(runs.get(runId!)).toMatchObject({ state: 'failed', error: 'There is no account claude_gone' });
+        expect((await routines.runNow(PROJECT, 'morning')).outcome).toBe('started');
+    });
+
     test('pause owes nothing, and resume owes the next time from now, not the ones it skipped', async () => {
         const { routines } = await build();
         await routines.save(PROJECT, 0, morning, false);
@@ -300,6 +349,43 @@ describe('the clock', () => {
         await routines.settled();
         expect(delivered).toEqual([result.runId!]);
         expect(runs.get(result.runId!)?.state).toBe('failed');
+    });
+});
+
+describe('the account', () => {
+    const accountOf = async (routines: Routines) => (await routines.list(PROJECT)).routines[0]?.local.account;
+
+    test('is kept by a save that says nothing of it, set and cleared by one that does, and never asks for an approval', async () => {
+        const { routines } = await build();
+        const { rev } = await routines.save(PROJECT, 0, morning, false, 'claude_work');
+        const digest = (await routines.list(PROJECT)).routines[0]!.digest;
+        const kept = await routines.save(PROJECT, rev, { ...morning, title: 'Renamed' }, false);
+        expect(await accountOf(routines)).toBe('claude_work');
+        await routines.save(PROJECT, kept.rev, morning, false, null);
+        expect(await accountOf(routines)).toBeUndefined();
+        expect((await routines.list(PROJECT)).routines[0]).toMatchObject({ digest, approved: true });
+    });
+
+    test('goes with the CLI it belongs to, whoever changes that, and stays through any other change of an agent', async () => {
+        const { routines } = await build();
+        const madeBy = { chatId: 'chat-agent', title: 'x', at: now };
+        await routines.save(PROJECT, 0, morning, false, 'claude_work');
+        await routines.saveByAgent(PROJECT, { ...morning, prompt: 'Another prompt.' }, 'supervised', madeBy);
+        expect(await accountOf(routines)).toBe('claude_work');
+        const { rev } = await routines.saveByAgent(PROJECT, { ...morning, provider: 'codex' }, 'supervised', madeBy);
+        expect(await accountOf(routines)).toBeUndefined();
+
+        const back = await routines.save(PROJECT, rev, morning, false, 'claude_work');
+        expect(await accountOf(routines)).toBe('claude_work');
+        await routines.save(PROJECT, back.rev, { ...morning, provider: 'codex' }, false);
+        expect(await accountOf(routines)).toBeUndefined();
+    });
+
+    test('is chosen within what the project says of accounts, which the list names per project', async () => {
+        const { routines } = await build();
+        expect((await routines.list()).accounts).toEqual({});
+        projectAccounts = { claude: { off: ['claude_work'] } };
+        expect((await routines.list()).accounts).toEqual({ [PROJECT]: { claude: { off: ['claude_work'] } } });
     });
 });
 

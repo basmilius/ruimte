@@ -11,6 +11,7 @@ import {
     type AgentRoutine,
     type ArtifactProvenance,
     type ChatInfo,
+    type ProjectAccounts,
     type Routine,
     type RoutineEntry,
     type RoutineGetResult,
@@ -73,7 +74,11 @@ interface RoutineDeps {
         /* Opens a turn in a chat a person already has; false while it is in one, or gone. */
         continueIn(chatId: string, message: RunMessage, routine: AgentRoutine): Promise<boolean>;
         exists(chatId: string): Promise<boolean>;
+        /* Sets a chat that exists to the model, mode and account of the routine as it stands now; false when that takes a new chat. */
+        adapt(chatId: string, routine: AgentRoutine, account: string | undefined): boolean;
     };
+    /* The accounts the project prefers and turns off, as its private file has them. */
+    accountsOf(projectId: string): ProjectAccounts | undefined;
     commands: { run(cwd: string, command: string, capBytes: number): Promise<CommandResult> };
     launches?: {
         approved(projectId: string, launchId: string): Promise<boolean>;
@@ -268,6 +273,7 @@ export class Routines {
         }
         const routines: RoutineEntry[] = [];
         const revs: Record<string, number> = {};
+        const accounts: Record<string, ProjectAccounts> = {};
         const since = this.deps.now() - LISTED_RUNS_MS;
         for (const project of projects) {
             let document: RoutinesDocument;
@@ -279,11 +285,17 @@ export class Routines {
                 continue;
             }
             revs[project.projectId] = document.rev;
+            const rule = this.deps.accountsOf(project.projectId);
+
+            if (rule !== undefined) {
+                accounts[project.projectId] = rule;
+            }
+
             for (const stored of document.routines) {
                 routines.push(this.entryOf(project.projectId, project.name, document.folder, stored, since));
             }
         }
-        return { routines, revs, timeZone: this.deps.timeZone() };
+        return { routines, revs, timeZone: this.deps.timeZone(), accounts };
     }
 
     async get(projectId: string, routineId: string): Promise<RoutineGetResult> {
@@ -461,6 +473,16 @@ export class Routines {
         this.deps.onChanged(run.projectId);
     }
 
+    /* A run whose chat never opened, such as on an account that is gone: without this it counts as starting and every later run as an overlap. */
+    async startFailed(chatId: string, error: string): Promise<void> {
+        const run = this.deps.runs.ofChat(chatId);
+        if (run === undefined || !LIVE.has(run.state)) {
+            return;
+        }
+        await this.deps.runs.put({ ...run, state: 'failed', endedAt: this.deps.now(), error });
+        this.deps.onChanged(run.projectId);
+    }
+
     /* What a version published from a run's chat records of the routine; nothing for any other chat. */
     provenanceOf(chatId: string): Pick<ArtifactProvenance, 'routineId' | 'runId'> | null {
         const run = this.deps.runs.ofChat(chatId);
@@ -599,7 +621,11 @@ export class Routines {
         const message: RunMessage = { prompt: routine.prompt, brief: runBrief(routine, formatDue(base.due, this.deps.timeZone()), previous, base.kind) };
         if (routine.perRun === 'continue') {
             const last = this.deps.runs.of(projectId, routine.id).find((run) => run.chatId !== undefined);
-            if (last?.chatId !== undefined && (await this.deps.agents.exists(last.chatId))) {
+            if (
+                last?.chatId !== undefined &&
+                (await this.deps.agents.exists(last.chatId)) &&
+                this.deps.agents.adapt(last.chatId, routine, stored.local.account)
+            ) {
                 const run: RoutineRun = { ...base, chatId: last.chatId, state: 'running', turnsBefore: this.deps.agents.info(last.chatId)?.usage.turns ?? 0 };
                 await this.deps.runs.put(run);
                 if (!(await this.deps.agents.continueIn(last.chatId, message, routine))) {

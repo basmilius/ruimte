@@ -144,13 +144,17 @@ export function dayClockWords(at: number, timeZone: string): string {
     return formatDateTime(at, { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', timeZone });
 }
 
-export function rowStatus(entry: RoutineEntry, timeZone: string): { tone: 'needs' | 'muted'; text: string } {
+/* `failure` is the failed run this person has yet to look at. */
+export function rowStatus(entry: RoutineEntry, timeZone: string, failure: RoutineRun | null = null): { tone: 'needs' | 'failed' | 'muted'; text: string } {
     const waiting = entry.runs.find((run) => run.state === 'needs-you');
     if (waiting !== undefined) {
         return { tone: 'needs', text: i18next.t('routines:row.waits', { time: weekdayClock(waiting.at, timeZone) }) };
     }
     if (awaitsApproval(entry)) {
         return { tone: 'needs', text: i18next.t('routines:row.held') };
+    }
+    if (failure !== null) {
+        return { tone: 'failed', text: i18next.t('routines:row.failed', { time: weekdayClock(failure.at, timeZone) }) };
     }
     if (isDeclined(entry)) {
         return { tone: 'muted', text: i18next.t('routines:row.declined') };

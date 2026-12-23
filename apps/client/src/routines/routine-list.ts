@@ -1,6 +1,7 @@
 import type { RoutineListResult } from '@ruimte/contracts';
 import { useEffect } from 'react';
 import { create } from 'zustand';
+import { startRoutineFailures } from '@/state/routine-failures';
 import { machineTransport, pool } from '@/transport';
 import { machineAnswers, useMachineAnswers } from '@/transport/features';
 import { startMachineWatch } from '@/transport/machine-watch';
@@ -38,6 +39,7 @@ export function refreshRoutines(endpointId: string): void {
         .request('routine.list', {})
         .then((result) => {
             if (holds.get(endpointId)?.generation === generation) {
+                startRoutineFailures(endpointId, result.routines);
                 setRow(endpointId, { status: 'ready', result });
             }
         })
