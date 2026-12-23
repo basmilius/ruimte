@@ -7,6 +7,8 @@ public struct WatchCommand: Codable, Equatable, Sendable {
         case approve(WatchApprove)
         case answer(WatchAnswer)
         case send(WatchSend)
+        /// Reads the end of one chat.
+        case chat(WatchChatRead)
         /// Has the iPhone open where something waits, which touches no machine.
         case show(WatchShow)
         /// A command of a newer watch, or one that does not read.
@@ -52,6 +54,7 @@ public struct WatchCommand: Codable, Equatable, Sendable {
         case "approve": .approve(try container.decode(WatchApprove.self, forKey: .body))
         case "answer": .answer(try container.decode(WatchAnswer.self, forKey: .body))
         case "send": .send(try container.decode(WatchSend.self, forKey: .body))
+        case "chat": .chat(try container.decode(WatchChatRead.self, forKey: .body))
         case "show": .show(try container.decode(WatchShow.self, forKey: .body))
         default: .unsupported(kind)
         }
@@ -63,6 +66,7 @@ public struct WatchCommand: Codable, Equatable, Sendable {
         case .approve: "approve"
         case .answer: "answer"
         case .send: "send"
+        case .chat: "chat"
         case .show: "show"
         case .unsupported(let kind): kind
         }
@@ -80,6 +84,7 @@ public struct WatchCommand: Codable, Equatable, Sendable {
         case .approve(let body): try container.encode(body, forKey: .body)
         case .answer(let body): try container.encode(body, forKey: .body)
         case .send(let body): try container.encode(body, forKey: .body)
+        case .chat(let body): try container.encode(body, forKey: .body)
         case .show(let body): try container.encode(body, forKey: .body)
         case .unsupported: break
         }
@@ -158,6 +163,16 @@ public struct WatchSend: Codable, Equatable, Sendable {
         self.machineID = machineID
         self.chatID = chatID
         self.text = text
+    }
+}
+
+public struct WatchChatRead: Codable, Equatable, Sendable {
+    public let machineID: String
+    public let chatID: String
+
+    public init(machineID: String, chatID: String) {
+        self.machineID = machineID
+        self.chatID = chatID
     }
 }
 

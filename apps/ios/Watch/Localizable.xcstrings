@@ -241,6 +241,16 @@
         }
       }
     },
+    "Chat" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chat"
+          }
+        }
+      }
+    },
     "Check" : {
       "localizations" : {
         "nl" : {
@@ -361,16 +371,6 @@
         }
       }
     },
-    "Go ahead" : {
-      "localizations" : {
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ga je gang"
-          }
-        }
-      }
-    },
     "Goes to %@." : {
       "localizations" : {
         "nl" : {
@@ -417,6 +417,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Laatst gezien: %@. De agent wacht."
+          }
+        }
+      }
+    },
+    "Loading" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Laden"
           }
         }
       }
@@ -611,16 +621,6 @@
         }
       }
     },
-    "Run the tests" : {
-      "localizations" : {
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Draai de tests"
-          }
-        }
-      }
-    },
     "Say it again" : {
       "localizations" : {
         "nl" : {
@@ -691,16 +691,6 @@
         }
       }
     },
-    "Stop and explain" : {
-      "localizations" : {
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Stop en leg uit"
-          }
-        }
-      }
-    },
     "Stopped with an error" : {
       "localizations" : {
         "nl" : {
@@ -747,6 +737,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "De agent kreeg nee te horen."
+          }
+        }
+      }
+    },
+    "The chat did not load." : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "De chat is niet geladen."
           }
         }
       }
@@ -827,6 +827,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Bezig"
+          }
+        }
+      }
+    },
+    "You: %@" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Jij: %@"
           }
         }
       }

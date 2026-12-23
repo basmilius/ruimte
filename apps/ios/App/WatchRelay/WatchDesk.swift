@@ -16,11 +16,16 @@ enum WatchMachineError: Error {
     func link(
         _ machineID: String, _ work: @escaping @MainActor (any MachineRequesting) async throws -> WatchOutcome
     ) async throws -> WatchOutcome
+    /// A person read this chat, said while its link is up.
+    func seen(_ machineID: String, _ chatID: String) async
 }
 
 /// The rules for an answer from the watch. It knows three writes to a machine, for a chat alone, and reads the request
 /// again before each decision.
 @MainActor final class WatchDesk {
+    /// Tool calls count too, so a last question further back than this is left out.
+    private static let historyLimit = 100
+
     private let machines: any WatchMachines
     private let ledger: WatchLedger
     private let now: @MainActor () -> Date
@@ -52,6 +57,47 @@ enum WatchMachineError: Error {
         running[command.id] = run
         defer { running[command.id] = nil }
         return await run.value
+    }
+
+    /// Reads the end of a chat. It changes nothing on the machine, so it needs no ledger.
+    func read(_ chat: WatchChatRead, for commandID: String) async -> (outcome: WatchOutcome, chat: WatchChat?) {
+        let result = await WatchLimit.run(.seconds(WatchLink.answerWindow), sleep: sleep) {
+            await self.end(of: chat, for: commandID)
+        }
+        return result ?? (.offline, nil)
+    }
+
+    private func end(of chat: WatchChatRead, for commandID: String) async -> (outcome: WatchOutcome, chat: WatchChat?) {
+        guard await machines.signedIn() else { return (.signedOut, nil) }
+        var end: WatchChat?
+        do {
+            let outcome = try await machines.link(chat.machineID) { client in
+                self.linked(commandID)
+                guard try await self.chat(chat.chatID, client) != nil else { return .refused }
+                let attachment = client.acquireAttachment(.chat, id: chat.chatID)
+                let result: Result<JSONValue, any Error>
+                do {
+                    result = .success(
+                        try await attachment.snapshot(
+                            payload: .object([
+                                "chatId": .string(chat.chatID), "historyLimit": .number(Double(Self.historyLimit)),
+                            ])))
+                } catch { result = .failure(error) }
+                await withTaskCancellationShield { await attachment.release() }
+                let thread = try result.get().decoded(as: ChatAttachResult.self)
+                end = WatchProse.chat(thread.items, running: thread.info.running)
+                self.answered(commandID)
+                await self.machines.seen(chat.machineID, chat.chatID)
+                return .done
+            }
+            return (outcome, end)
+        } catch WatchMachineError.unknownMachine {
+            return (.refused, nil)
+        } catch WatchMachineError.offline {
+            return (.offline, nil)
+        } catch {
+            return (.failed, nil)
+        }
     }
 
     /// How a command ended that the watch never heard back about. One that never came is refused from here on.
@@ -115,7 +161,7 @@ enum WatchMachineError: Error {
                             "chatId": .string(send.chatID), "text": .string(text), "requestId": .string(command.id),
                         ]), client, expiresAt: expiresAt)
                 }
-            case .now, .show, .unsupported:
+            case .now, .chat, .show, .unsupported:
                 return .unsupported
             }
         } catch WatchMachineError.unknownMachine {

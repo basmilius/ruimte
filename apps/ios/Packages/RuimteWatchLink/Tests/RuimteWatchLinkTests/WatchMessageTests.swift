@@ -16,6 +16,7 @@ private let reference = WatchRequestReference(machineID: "mac", chatID: "chat", 
         .approve(WatchApprove(request: reference, decision: .allow)),
         .answer(WatchAnswer(request: reference, questionID: "q", text: "Yes")),
         .send(WatchSend(machineID: "mac", chatID: "chat", text: "Go ahead")),
+        .chat(WatchChatRead(machineID: "mac", chatID: "chat")),
         .show(WatchShow(machineID: "mac", nodeID: "node", terminal: true)),
     ])
     func aCommandReadsBackAsItWasWritten(action: WatchCommand.Action) throws {

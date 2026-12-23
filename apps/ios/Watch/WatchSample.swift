@@ -153,6 +153,20 @@
                 if sample == .checking { try await Task.sleep(for: .seconds(3_600)) }
                 return try WatchLink.encode(WatchReply(commandID: command.id, outcome: .done, snapshot: snapshot))
             }
+            if case .chat = command.action {
+                let chat = WatchChat(
+                    asked: "Rename the checkout hooks and keep the old names working for one release.",
+                    answered: """
+                        Done. The three hooks now start with `useCheckout`.
+
+                        **Old names**
+                        • They still work and log a warning.
+                        • I marked them for removal in 2.0.
+
+                        All 48 tests pass.
+                        """, shortened: true)
+                return try WatchLink.encode(WatchReply(commandID: command.id, outcome: .done, chat: chat))
+            }
             switch sample {
             case .sending: try await Task.sleep(for: .seconds(3_600))
             case .failed: throw WatchChannelError.notDelivered

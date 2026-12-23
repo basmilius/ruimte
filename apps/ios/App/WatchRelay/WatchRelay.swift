@@ -161,6 +161,9 @@ import os
     private func answer(_ command: WatchCommand) async -> WatchReply {
         switch command.action {
         case .now(let now): return await read(now, for: command)
+        case .chat(let chat):
+            let read = await desk.read(chat, for: command.id)
+            return WatchReply(commandID: command.id, outcome: read.outcome, chat: read.chat)
         case .show(let show):
             await self.show(show)
             return WatchReply(commandID: command.id, outcome: .done)
@@ -294,6 +297,10 @@ extension UsageCounter {
     func signedIn() async -> Bool {
         await runtime.start()
         return runtime.account != nil
+    }
+
+    func seen(_ machineID: String, _ chatID: String) async {
+        await runtime.session(machineID: machineID)?.markSeen(chatID)
     }
 
     func link(

@@ -24,6 +24,25 @@ public enum WatchOutcome: String, WatchWord {
     case unknown
 }
 
+/// The end of a chat in prose, with bold, italic and inline code as Markdown. The watch keeps it only while its page is
+/// open.
+public struct WatchChat: Codable, Equatable, Sendable {
+    /// What the person sent last.
+    public var asked: String?
+    /// What the agent said last since then.
+    public var answered: String?
+    /// Whether the answer holds more than is here: it was cut, or had code, a table or a picture.
+    public var shortened: Bool
+    public var running: Bool
+
+    public init(asked: String? = nil, answered: String? = nil, shortened: Bool = false, running: Bool = false) {
+        self.asked = asked
+        self.answered = answered
+        self.shortened = shortened
+        self.running = running
+    }
+}
+
 public struct WatchReply: Codable, Equatable, Sendable {
     public let version: Int
     public let commandID: String
@@ -31,18 +50,20 @@ public struct WatchReply: Codable, Equatable, Sendable {
     /// How the command named by `WatchNow.settling` ended.
     public var settled: WatchOutcome?
     public var snapshot: WatchSnapshot?
+    public var chat: WatchChat?
     /// Only from a debug build.
     public var timings: [WatchTiming]?
 
     public init(
         commandID: String, outcome: WatchOutcome, settled: WatchOutcome? = nil, snapshot: WatchSnapshot? = nil,
-        timings: [WatchTiming]? = nil
+        chat: WatchChat? = nil, timings: [WatchTiming]? = nil
     ) {
         version = WatchLink.version
         self.commandID = commandID
         self.outcome = outcome
         self.settled = settled
         self.snapshot = snapshot
+        self.chat = chat
         self.timings = timings
     }
 }

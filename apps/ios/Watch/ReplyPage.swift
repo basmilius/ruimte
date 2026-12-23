@@ -2,15 +2,12 @@ import RuimteWatchLink
 import RuimteWatchModel
 import SwiftUI
 
-/// Words for a chat: dictated, typed or one of three short ones. None is sent before it was read back.
+/// The end of a chat, and words for it, dictated or typed. None is sent before it was read back.
 struct ReplyPage: View {
     let target: WatchTarget
+    @State private var reading: WatchModel.ChatReading?
     @Environment(WatchModel.self) private var model
     @Environment(WatchNavigation.self) private var navigation
-
-    private var phrases: [String] {
-        [String(localized: "Go ahead"), String(localized: "Run the tests"), String(localized: "Stop and explain")]
-    }
 
     var body: some View {
         ScrollView {
@@ -19,18 +16,104 @@ struct ReplyPage: View {
                 if model.stale {
                     StaleBanner().padding(.horizontal, 9)
                 } else {
+                    if let agent = target.agent { ChatEnd(agent: agent, reading: reading) { read() } }
                     SpeakRow(title: "Dictate", line: "Or type") { compose($0) }
-                    ForEach(phrases, id: \.self) { phrase in ChoiceRow(title: phrase) { compose(phrase) } }
                 }
             }
             .padding(.horizontal, 3)
         }
-        .navigationTitle("Reply")
+        .navigationTitle("Chat")
+        .task(id: model.phone == .reachable) {
+            if model.phone == .reachable, reading == nil { await load() }
+        }
+    }
+
+    private func read() {
+        reading = nil
+        Task { await load() }
+    }
+
+    private func load() async {
+        guard let agent = target.agent else { return }
+        let read = await model.readChat(agent)
+        if !Task.isCancelled { reading = read }
     }
 
     private func compose(_ text: String) {
         model.dismissExchange()
         navigation.path.append(.compose(target, text))
+    }
+}
+
+/// What the person asked last and what the agent said to it.
+private struct ChatEnd: View {
+    let agent: WatchAgent
+    let reading: WatchModel.ChatReading?
+    let retry: () -> Void
+    @Environment(WatchModel.self) private var model
+
+    private var shown: Bool {
+        guard let exchange = model.exchange, exchange.act == .show, case .chat(let shown) = exchange.subject else {
+            return false
+        }
+        return shown.id == agent.id && exchange.state == .done
+    }
+
+    var body: some View {
+        switch reading {
+        case nil: BusyBar(title: "Loading").padding(.vertical, 4)
+        case .chat(let chat): content(chat)
+        case .oldPhone:
+            Text("Update Ruimte on your iPhone first.").font(.callout).padding(.horizontal, 9).padding(.vertical, 4)
+        case .failed:
+            Text("The chat did not load.").font(.callout).padding(.horizontal, 9).padding(.top, 4)
+            Button(action: retry) { IconLabel("Try again", icon: "rotate-cw") }
+                .buttonStyle(.watch()).padding(.bottom, 4)
+        }
+    }
+
+    @ViewBuilder private func content(_ chat: WatchChat) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            if let asked = chat.asked {
+                Text(Self.styled(asked)).font(.caption).foregroundStyle(WatchStyle.muted).lineLimit(3)
+                    .accessibilityLabel(Text("You: \(asked)"))
+            }
+            if let answered = chat.answered {
+                Text(Self.styled(answered)).font(.body).fixedSize(horizontal: false, vertical: true)
+            }
+            if chat.running {
+                HStack(spacing: 6) {
+                    Spinner(size: 14).foregroundStyle(WatchStyle.running)
+                    Text("Working").font(.caption).foregroundStyle(WatchStyle.muted)
+                }
+                .accessibilityElement(children: .combine)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 9).padding(.vertical, 4)
+        if chat.shortened {
+            if shown {
+                Text("Continue on your iPhone.").font(.caption).foregroundStyle(WatchStyle.muted)
+                    .padding(.horizontal, 9).padding(.bottom, 4)
+            } else {
+                Button {
+                    Task { await model.show(agent) }
+                } label: {
+                    IconLabel("Show on iPhone", icon: "smartphone")
+                }
+                .buttonStyle(.watch()).padding(.bottom, 4)
+            }
+        }
+    }
+
+    /// A link leads nowhere on a watch, so only its words stay.
+    private static func styled(_ markdown: String) -> AttributedString {
+        let options = AttributedString.MarkdownParsingOptions(interpretedSyntax: .inlineOnlyPreservingWhitespace)
+        guard var text = try? AttributedString(markdown: markdown, options: options) else {
+            return AttributedString(markdown)
+        }
+        text.link = nil
+        return text
     }
 }
 
@@ -48,7 +131,7 @@ struct ComposePage: View {
 
     /// Only the exchange of this page: a chat's, since an answer to a question ends on the page of its request.
     private var state: WatchExchange.State? {
-        guard let exchange = model.exchange, case .chat(let agent) = exchange.subject,
+        guard let exchange = model.exchange, exchange.act == .reply, case .chat(let agent) = exchange.subject,
             agent.id == target.agent?.id
         else { return nil }
         return exchange.state

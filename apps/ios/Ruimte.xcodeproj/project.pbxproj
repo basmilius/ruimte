@@ -97,6 +97,7 @@
 		23CC646A3E9D532DFCC8A0ED /* ruimte-log-fall.wav in Resources */ = {isa = PBXBuildFile; fileRef = D5AF393123F24C49677A14E6 /* ruimte-log-fall.wav */; };
 		23CDD312532CDF5AE55DE682 /* OnboardingTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 210D752BD396B0B86AF4E33A /* OnboardingTests.swift */; };
 		24B349C3F95056EEE6F2813B /* NeedsYouWidget.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7ADB19BC0057C18E3665C69E /* NeedsYouWidget.swift */; };
+		24F03D0999500C809BA3AB9B /* WatchProse.swift in Sources */ = {isa = PBXBuildFile; fileRef = 348C2B94A9DA8E01501A21DE /* WatchProse.swift */; };
 		250CB8DD4F4E53FB323912C3 /* ProjectPageTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 660952DFC7C7DA25ADB2BC92 /* ProjectPageTests.swift */; };
 		254BA3EF896DAC1ADF0A813E /* CanvasEdgeRoute.swift in Sources */ = {isa = PBXBuildFile; fileRef = 182E8C7DB9B01A6BF8494776 /* CanvasEdgeRoute.swift */; };
 		2584E2F5B2AAE5CCA1F0E64A /* GitModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1DD11F76EADCD5FAC67A6C80 /* GitModel.swift */; };
@@ -910,6 +911,7 @@
 		33FD47557912133F592E6B16 /* PortHTTP.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PortHTTP.swift; sourceTree = "<group>"; };
 		3435380C211F36A9E6253DD8 /* ProviderAccountFlowsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProviderAccountFlowsTests.swift; sourceTree = "<group>"; };
 		345DA2EA11227AD01702D1DF /* Localizable.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; path = Localizable.xcstrings; sourceTree = "<group>"; };
+		348C2B94A9DA8E01501A21DE /* WatchProse.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchProse.swift; sourceTree = "<group>"; };
 		34EC3280A698C1121455FECB /* ChatOutputCards.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatOutputCards.swift; sourceTree = "<group>"; };
 		352E6538D511C1A7857179FD /* ChatSender.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatSender.swift; sourceTree = "<group>"; };
 		3573D906C3AEB8F033DE0471 /* UiInputViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UiInputViews.swift; sourceTree = "<group>"; };
@@ -1508,6 +1510,7 @@
 				6DFA51D9747AF6C226597E96 /* WatchInbox.swift */,
 				0AC68F1A9BDD20FBEFCFD4B1 /* WatchLedger.swift */,
 				0D79D8E83F237C9F0DB9D694 /* WatchLimit.swift */,
+				348C2B94A9DA8E01501A21DE /* WatchProse.swift */,
 				C33862540C4519EE0DC0C754 /* WatchRelay.swift */,
 				BD5C55DA85A75312484D57DF /* WatchState.swift */,
 				EADD6BBB25FC74506769842A /* WatchTimingPage.swift */,
@@ -3441,6 +3444,7 @@
 				0F8612E1127CFB525D9CB3BE /* WatchInbox.swift in Sources */,
 				3ECF00EA0B208F0F375B3604 /* WatchLedger.swift in Sources */,
 				7C6CEF81F5C4146E1ACB7FE6 /* WatchLimit.swift in Sources */,
+				24F03D0999500C809BA3AB9B /* WatchProse.swift in Sources */,
 				78EB0517653623922D49C79B /* WatchRelay.swift in Sources */,
 				31BB1F019E8A6B44F52D7FC2 /* WatchState.swift in Sources */,
 				95B412069330FF0AFE306F14 /* WatchTimingPage.swift in Sources */,

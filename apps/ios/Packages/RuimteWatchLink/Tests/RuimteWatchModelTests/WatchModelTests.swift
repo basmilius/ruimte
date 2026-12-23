@@ -119,6 +119,20 @@ private func state(_ requests: [WatchRequest], at date: Date = noon, online: Boo
         #expect(!scene.model.checking)
     }
 
+    @Test func anIPhoneThatDoesNotKnowTheCommandSaysSoInsteadOfAnEmptyChat() async {
+        let scene = Scene()
+        await scene.model.activate()
+        let agent = WatchAgent(machineID: "mac", nodeID: "chat", title: "Tests", project: "ruimte", chatID: "chat")
+        scene.phone.answer = {
+            WatchReply(commandID: $0.id, outcome: .done, chat: WatchChat(asked: "Go", answered: "Done"))
+        }
+        #expect(await scene.model.readChat(agent) == .chat(WatchChat(asked: "Go", answered: "Done")))
+        scene.phone.answer = { WatchReply(commandID: $0.id, outcome: .unsupported) }
+        #expect(await scene.model.readChat(agent) == .oldPhone)
+        scene.phone.answer = { WatchReply(commandID: $0.id, outcome: .offline) }
+        #expect(await scene.model.readChat(agent) == .failed)
+    }
+
     @Test func aRequestOpensForAnAnswerOnlyOnceItsMachineWasRead() async {
         let request = approval("a")
         let scene = Scene([request])

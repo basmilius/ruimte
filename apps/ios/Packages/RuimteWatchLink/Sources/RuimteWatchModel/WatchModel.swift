@@ -228,6 +228,30 @@ public final class WatchModel {
             act: .reply)
     }
 
+    public enum ChatReading: Equatable, Sendable {
+        case chat(WatchChat)
+        case failed
+        case oldPhone
+    }
+
+    /// The end of a chat, for its page to keep.
+    public func readChat(_ agent: WatchAgent) async -> ChatReading {
+        guard phone == .reachable, let chatID = agent.chatID else { return .failed }
+        let command = WatchCommand(
+            action: .chat(WatchChatRead(machineID: agent.machineID, chatID: chatID)), issuedAt: now())
+        guard let reply = try? await exchangeWords(command) else { return .failed }
+        if reply.outcome == .unsupported { return .oldPhone }
+        guard reply.outcome == .done, let chat = reply.chat else { return .failed }
+        return .chat(chat)
+    }
+
+    public func show(_ agent: WatchAgent) async {
+        guard phone == .reachable, exchange?.underWay != true else { return }
+        await write(
+            .show(WatchShow(machineID: agent.machineID, nodeID: agent.nodeID, terminal: agent.chatID == nil)),
+            subject: .chat(agent), act: .show)
+    }
+
     public func show(_ request: WatchRequest) async {
         guard phone == .reachable, exchange?.underWay != true else { return }
         await write(

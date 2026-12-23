@@ -83,6 +83,59 @@ import XCTest
             sleep: sleep ?? { _ in try await Task.sleep(for: .seconds(3_600)) })
     }
 
+    // MARK: Chats
+
+    private func thread(_ items: [JSONValue]) -> JSONValue {
+        .object(["info": ChatWire.info(), "items": .array(items)])
+    }
+
+    private func said(_ kind: String, _ text: String, parent: JSONValue = .null) -> JSONValue {
+        var item: [String: JSONValue] = [
+            "id": .string(UUID().uuidString), "createdAt": .number(1), "turnId": .null, "kind": .string(kind),
+            "text": .string(text),
+        ]
+        if kind == "assistant" {
+            item["streaming"] = .bool(false)
+            item["parentToolUseId"] = parent
+        }
+        return .object(item)
+    }
+
+    func testAChatGivesTheLastQuestionAndTheLastAnswerAndIsLeftAgain() async throws {
+        let machine = machine([])
+        machine.answers[.chatAttach] = { [unowned self] _ in
+            thread([
+                said("user", "First"), said("assistant", "Old"), said("user", "Second"), said("assistant", "Looking"),
+                said("assistant", "Done"), said("assistant", "From a subagent", parent: .string("tool")),
+            ])
+        }
+        let machines = FakeMachines(client: machine, account: true)
+        let desk = WatchDesk(machines: machines, ledger: WatchLedger(defaults: defaults))
+        let read = await desk.read(WatchChatRead(machineID: "mac", chatID: "chat"), for: "c1")
+        XCTAssertEqual(read.outcome, .done)
+        XCTAssertEqual(read.chat, WatchChat(asked: "Second", answered: "Done"))
+        XCTAssertEqual(machine.requests, [.chatList, .chatAttach, .chatDetach])
+        XCTAssertEqual(machines.read, ["chat"])
+
+        let gone = await desk.read(WatchChatRead(machineID: "mac", chatID: "terminal"), for: "c2")
+        XCTAssertEqual(gone.outcome, .refused)
+        XCTAssertNil(gone.chat)
+    }
+
+    func testAnAnswerKeepsItsProseAndSaysWhatWasLeftOut() {
+        let whole = WatchProse.readable("## Result\n\n- **One**\n- Two", limit: 100)
+        XCTAssertEqual(whole.text, "**Result**\n\n• **One**\n• Two")
+        XCTAssertFalse(whole.shortened)
+
+        let code = WatchProse.readable("Before\n\n```swift\nlet x = 1\n```\n\n| a | b |\n\nAfter", limit: 100)
+        XCTAssertEqual(code.text, "Before\n\nAfter")
+        XCTAssertTrue(code.shortened)
+
+        let long = WatchProse.readable("one two three", limit: 9)
+        XCTAssertEqual(long.text, "one two…")
+        XCTAssertTrue(long.shortened)
+    }
+
     // MARK: Decisions
 
     func testAnApprovalIsReadAgainAndThenAllowed() async throws {
@@ -336,7 +389,11 @@ import XCTest
         self.account = account
     }
 
+    private(set) var read: [String] = []
+
     func signedIn() async -> Bool { account }
+
+    func seen(_ machineID: String, _ chatID: String) async { read.append(chatID) }
 
     func link(
         _ machineID: String, _ work: @escaping @MainActor (any MachineRequesting) async throws -> WatchOutcome
