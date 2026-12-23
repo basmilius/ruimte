@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test';
+import { join, resolve } from 'node:path';
 import { ProjectViewSchema, type ChatInfo, type ExtensionProjectEvent, type LaunchStatus, type ProjectView, type RoutineRun } from '@ruimte/contracts';
 import type { SessionEvent, SessionSink } from '../wire.ts';
 import { ExtensionProjectEvents } from './project-events.ts';
@@ -187,12 +188,14 @@ describe('git.changed', () => {
     test('watches the repository of a project only while someone follows it there, and names paths in the project', async () => {
         const { events, sent, watched, git } = eventsOf();
         const watch = { id: 'acme.builds', projectId: 'p1', event: 'git.changed' } as const;
+        const folder = resolve('/work/p1');
+        const outside = resolve('/work/outside.ts');
 
         await events.watch('phone', watch);
 
-        expect(watched).toEqual(['/work/p1']);
+        expect(watched).toEqual([folder]);
 
-        git({ event: 'git.changed', payload: { cwd: '/work/p1', changedPaths: ['/work/p1/src/a.ts', '/work/outside.ts'] } } as unknown as SessionEvent);
+        git({ event: 'git.changed', payload: { cwd: folder, changedPaths: [join(folder, 'src', 'a.ts'), outside] } } as unknown as SessionEvent);
 
         expect(sent).toEqual([{ id: 'acme.builds', projectId: 'p1', name: 'git.changed', payload: { paths: ['src/a.ts'] } }]);
 
