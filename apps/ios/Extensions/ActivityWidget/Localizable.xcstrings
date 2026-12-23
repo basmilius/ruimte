@@ -1,6 +1,166 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "Start Voice" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Start Voice"
+          }
+        }
+      }
+    },
+    "Voice" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Voice"
+          }
+        }
+      }
+    },
+    "Start a conversation with Voice." : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Begin een gesprek met Voice."
+          }
+        }
+      }
+    },
+    "Start a chat." : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Start een chat."
+          }
+        }
+      }
+    },
+    "See the agents that wait for you." : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bekijk de agents die op je wachten."
+          }
+        }
+      }
+    },
+    "Opens Ruimte and starts a conversation with Voice." : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Opent Ruimte en begint een gesprek met Voice."
+          }
+        }
+      }
+    },
+    "New Chat" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nieuwe chat"
+          }
+        }
+      }
+    },
+    "Opens Ruimte to start a chat." : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Opent Ruimte om een chat te starten."
+          }
+        }
+      }
+    },
+    "Start a chat in ${project}" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Start een chat in ${project}"
+          }
+        }
+      }
+    },
+    "Start a chat" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Start een chat"
+          }
+        }
+      }
+    },
+    "Open Needs You" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open Wacht op jou"
+          }
+        }
+      }
+    },
+    "Opens Ruimte on the agents that wait for you." : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Opent Ruimte bij de agents die op je wachten."
+          }
+        }
+      }
+    },
+    "Open Project" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open project"
+          }
+        }
+      }
+    },
+    "Opens a project in Ruimte." : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Opent een project in Ruimte."
+          }
+        }
+      }
+    },
+    "Open ${project}" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open ${project}"
+          }
+        }
+      }
+    },
+    "Needs You" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wacht op jou"
+          }
+        }
+      }
+    },
     "%lld need you" : {
       "localizations" : {
         "en" : {

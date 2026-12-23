@@ -10,6 +10,7 @@ final class LocalizationTests: XCTestCase {
         "Extensions/ActivityWidget/InfoPlist.xcstrings",
         "Extensions/NotificationService/Localizable.xcstrings",
         "Extensions/NotificationService/InfoPlist.xcstrings",
+        "Extensions/Share/Localizable.xcstrings",
         "Packages/RuimtePulsar/Sources/RuimtePulsar/Localizable.xcstrings",
         "Packages/RuimteTransport/Sources/RuimteTransport/Localizable.xcstrings",
         "Packages/RuimteVoice/Sources/RuimteVoice/Localizable.xcstrings",

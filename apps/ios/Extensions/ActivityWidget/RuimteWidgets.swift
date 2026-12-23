@@ -12,5 +12,6 @@ import WidgetKit
         NeedsYouCountWidget()
         NeedsYouListWidget()
         ProjectWidget()
+        RuimteControls().body
     }
 }

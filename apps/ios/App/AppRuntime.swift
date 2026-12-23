@@ -298,6 +298,8 @@ final class AppRuntime {
         UsageWidgetStore.setMachines(machines.map { UsageWidgetMachine(id: $0.id, name: $0.name) })
         NeedsYouWidgetStore.keep(machineIDs: Set(machines.map(\.id)))
         ProjectWidgetStore.keep(machineIDs: Set(machines.map(\.id)))
+        ChatTargetStore.keep(machineIDs: Set(machines.map(\.id)))
+        ShareStore()?.keep(machineIDs: Set(machines.map(\.id)))
         WidgetCenter.shared.reloadAllTimelines()
     }
 

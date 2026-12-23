@@ -16,6 +16,11 @@ struct ChatComposerView: View {
     @State private var pastedText: String?
     @AccessibilityFocusState private var editorAccessible: Bool
 
+    private struct LandingMoment: Equatable {
+        let held: Bool
+        let files: Int
+    }
+
     private var maximumHeight: CGFloat { max(44, min(200, availableHeight * 0.3)) }
 
     var body: some View {
@@ -48,6 +53,14 @@ struct ChatComposerView: View {
             if phase != .active { Task { await model.composition.flush() } }
         }
         .onDisappear { Task { await model.composition.flush() } }
+        // Again once the draft may have room, or holds no message of its own anymore.
+        .task(id: LandingMoment(held: model.composition.isHeld || model.sending, files: model.attachments.count)) {
+            // Another model of this chat, made and dropped on the way here, may have taken its place.
+            ChatDraftInbox.register(model.composition, machineID: model.machineID, chatID: model.chatID)
+            guard !model.sending else { return }
+            await ShareLanding.shared.land(
+                in: model.composition, machineID: model.machineID, chatID: model.chatID)
+        }
         .onDrop(of: [UTType.fileURL.identifier, UTType.image.identifier], isTargeted: nil) { providers in
             guard model.canAttach, !model.queueBusy else { return false }
             importProviders(providers)

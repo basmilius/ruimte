@@ -74,6 +74,8 @@ targets:
         embed: true
       - target: RuimteActivityWidget
         embed: true
+      - target: RuimteShare
+        embed: true
       - target: RuimteWatch
         embed: true
     settings:
@@ -109,6 +111,17 @@ targets:
         CFBundleURLTypes:
           - CFBundleURLName: app.ruimte.mobile.pulsar
             CFBundleURLSchemes: [ruimte]
+        # The titles are keys of App/InfoPlist.xcstrings, the types those of App/Intents/QuickActions.swift.
+        UIApplicationShortcutItems:
+          - UIApplicationShortcutItemType: app.ruimte.mobile.voice
+            UIApplicationShortcutItemTitle: QuickActionVoice
+            UIApplicationShortcutItemIconSymbolName: mic
+          - UIApplicationShortcutItemType: app.ruimte.mobile.new-chat
+            UIApplicationShortcutItemTitle: QuickActionNewChat
+            UIApplicationShortcutItemIconSymbolName: plus.message
+          - UIApplicationShortcutItemType: app.ruimte.mobile.needs-you
+            UIApplicationShortcutItemTitle: QuickActionNeedsYou
+            UIApplicationShortcutItemIconSymbolName: bell.badge
         UIApplicationSceneManifest:
           UIApplicationSupportsMultipleScenes: true
         UISupportedInterfaceOrientations:
@@ -171,6 +184,38 @@ targets:
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         NSExtension:
           NSExtensionPointIdentifier: com.apple.widgetkit-extension
+  RuimteShare:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: Extensions/Share
+      - path: App/PrivacyInfo.xcprivacy
+    dependencies:
+      - package: RuimteShared
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: app.ruimte.mobile.share
+        CODE_SIGN_ENTITLEMENTS: Extensions/Share/Share.entitlements
+        APPLICATION_EXTENSION_API_ONLY: YES
+        SKIP_INSTALL: YES
+    info:
+      path: Extensions/Share/Info.plist
+      properties:
+        CFBundleDisplayName: Ruimte
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.share-services
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).ShareViewController
+          NSExtensionAttributes:
+            # Wider than the eight files a message holds, so the extension says so instead of missing from the list.
+            NSExtensionActivationRule:
+              NSExtensionActivationDictionaryVersion: 2
+              NSExtensionActivationSupportsText: true
+              NSExtensionActivationSupportsWebURLWithMaxCount: 50
+              NSExtensionActivationSupportsImageWithMaxCount: 50
+              NSExtensionActivationSupportsMovieWithMaxCount: 50
+              NSExtensionActivationSupportsFileWithMaxCount: 50
   RuimteWatch:
     type: application
     platform: watchOS

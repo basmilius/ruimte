@@ -26,6 +26,15 @@ The app follows the desktop wherever a phone can. These are the deliberate diffe
 - Usage counts in euros in a EUR region (at the machine's ECB rate) and dollars elsewhere, until a person picks a currency.
 - Widgets never connect. They show what the app wrote into the app group (`NeedsYouWidgetRecorder`, `ProjectWidgetRecorder`), refreshed at most every half hour. On the Lock Screen, Needs you and Usage say how old their data is once it is an hour old (`WidgetAge`). A push changes no widget: it names no project and nothing tells the extension that a wait ended.
 
+## Sharing, Shortcuts and controls
+
+- The share extension (`Extensions/Share`) never connects. It lists the projects and chats the app left in the app group (`ChatTargetRecorder`, titles only) and writes what was shared into a folder there (`ShareStore`), copied from disk to disk because an extension has little memory. The files are unreadable while the phone is locked.
+- The app puts a share in its chat's draft, under what stands there, as soon as it is on screen (`ShareLanding`). The draft saves the id of the share with its content, so a share lands once even if the app ended before it was cleared away. A draft without room for the files, or one that holds a message that may have gone out, leaves the share waiting until the chat's composer can take it.
+- A share goes after seven days, with its machine, and on a sign-out.
+- The intents that open the app stand in `Shared/Intents`, since the controls in the widget extension use them too. They leave a request at `AppDoor`, which the first window on screen takes (`AppDoorWatch`), within a minute. The quick actions on the app's icon use the same door.
+- Send to Chat runs in the background as a reply on a notification does (`ChatSender`): one link, 25 seconds, and an id with the message. What did not go out waits in the chat's draft.
+- No intent approves or answers what an agent asks, and none reaches a terminal.
+
 ## Navigation on an iPhone
 
 Four tabs (Inbox, Projects, Routines, Machines) and Search in the search role are the root of one stack (`PhoneHome`, `PhoneRouter`). Every other page is pushed and covers the tab bar. Settings is a sheet from the avatar on each tab.
@@ -112,7 +121,7 @@ xcodegen generate --spec apps/ios/project.yml
 open apps/ios/Ruimte.xcodeproj
 ```
 
-Set `DEVELOPMENT_TEAM = YOUR_TEAM_ID` in `apps/ios/Signing.xcconfig` (ignored by git, optional for simulator builds and CI) to keep your team across regeneration. The bundle ID is `app.ruimte.mobile`, the extensions `app.ruimte.mobile.notifications` and `app.ruimte.mobile.activity`, with automatic signing. Regenerate from `project.yml` when adding files or dependencies, and commit the generated project and resolved packages without user state or build products.
+Set `DEVELOPMENT_TEAM = YOUR_TEAM_ID` in `apps/ios/Signing.xcconfig` (ignored by git, optional for simulator builds and CI) to keep your team across regeneration. The bundle ID is `app.ruimte.mobile`, the extensions `app.ruimte.mobile.notifications`, `app.ruimte.mobile.activity` and `app.ruimte.mobile.share`, the watch app `app.ruimte.mobile.watchkitapp`, with automatic signing. Regenerate from `project.yml` when adding files or dependencies, and commit the generated project and resolved packages without user state or build products.
 
 Pins: SwiftTerm 1.15.0, Highlightr 2.3.0, Sentry 9.30.2, WebRTC 153.0.0, LiveKit's WebRTC 150.7871.03, and [LucideSwift](https://github.com/ajaxjiang96/lucide-swift) 0.9.5 with upstream icons 1.46.0 (notices in `App/Design/Lucide-LICENSE.txt`). SwiftTerm's shaders need the Metal Toolchain. A ```` ```mermaid ```` fence is laid out by Pele at the version `@adecore/agents-react` pins, copied by `Scripts/generate-mermaid.ts` to `App/Resources/pele.js` with its notice. It runs in one web view in its own content world, and each diagram shows as an image.
 
@@ -163,7 +172,7 @@ The system authorization sheet, with no browser callback and no web fallback. Th
 ## How the connection is built
 
 - `RuimtePulsar` owns the device key, Keychain store, PKCE, address-book API and session rotation. Every scene shares one `SessionVault` and ed25519 key. Keychain items use `AfterFirstUnlockThisDeviceOnly` without synchronization. Access tokens stay in memory.
-- `RuimteShared` holds what the app and the widget extension both draw: the colors, `Format`, the usage rows and sections, and the widget and Live Activity stores that carry data through the app group. It builds on `RuimtePulsar`, never the other way, and the Notification Service extension links only `RuimtePulsar`.
+- `RuimteShared` holds what the app and the widget extension both draw: the colors, `Format`, the usage rows and sections, and the widget, Live Activity and share stores that carry data through the app group. It builds on `RuimtePulsar`, never the other way, and the Notification Service extension links only `RuimtePulsar`.
 - `RuimteTransport` shares each broker socket by URL and public key. It sends the ICE request immediately after the proof on the same socket, waits for both replies before gathering, and refreshes expired credentials. One held connection per machine serves all scenes. The last release leaves a 30-second grace period; background closes links and foreground reconnects those still held. Liveness reads libwebrtc transport packets, not ping replies.
 - ICE prefers a direct route, with TURN as fallback. Relay-only exists only in Connection diagnostics, on its own link (`diagnostic:<machine id>`).
 - An attempt tries the machine's local door (`LanDoor.swift`, `Signaling.swift`) at every `lan` address from `endpoint.info` and `endpoint.changed`. The app sends a fresh nonce and says nothing about itself until the machine signed it with the pinned key (`pulsar-lan-door-v1`). On cellular the broker starts alongside the doors. On other networks it joins when no door is ready within 1000 ms, or at once when every door failed (also with Local Network permission refused). A door attempt gets STUN and no TURN. A door win that fails before its channel opens skips the local network for five minutes.

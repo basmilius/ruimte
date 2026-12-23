@@ -12,7 +12,7 @@ struct VoicePanel: View {
     var body: some View {
         VoiceSheet(
             voice: runtime.voice, scene: scene.id, place: scene.place(runtime.voice)?.target,
-            namesMachine: runtime.voiceMachines.count > 1,
+            namesMachine: runtime.voiceMachines.count > 1, seeking: scene.isSeeking,
             start: {
                 guard let place = scene.place(runtime.voice) else { return }
                 scene.start(runtime.voice, at: place)
@@ -45,6 +45,8 @@ struct VoiceSheet: View {
     let place: VoiceTarget?
     /// Whether more than one machine offers Voice, so the sheet says which one a start goes to.
     var namesMachine = false
+    /// Whether a machine that offers Voice may still answer.
+    var seeking = false
     let start: () -> Void
     let close: () -> Void
 
@@ -142,6 +144,11 @@ struct VoiceSheet: View {
                 if problem == .microphoneDenied {
                     Button("Open Settings") { VoiceText.openSettings() }.font(.callout.weight(.semibold))
                 }
+            }
+        } else if place == nil, seeking {
+            VStack(spacing: 12) {
+                Spinner(size: 20)
+                Text("Connecting to your machines").font(.callout).foregroundStyle(MobileStyle.muted)
             }
         } else if place == nil {
             VoiceHero(

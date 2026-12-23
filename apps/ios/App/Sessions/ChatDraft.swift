@@ -1,6 +1,7 @@
 import CryptoKit
 import Foundation
 import Observation
+import RuimteShared
 
 /// A view, node or chat picked with `#`, under the name the text spells it by, which a rename leaves alone.
 struct ChatDraftReference: Codable, Equatable, Identifiable, Sendable {
@@ -41,6 +42,9 @@ struct ChatDraftRecord: Codable, Equatable, Sendable {
     var editing: ChatQueueEditing?
     /// Where the text names an attached file. Optional, so a draft saved before it still reads.
     var imageRefs: [ChatDraftImageRef]?
+    /// The shares this draft took in, saved with what they added, so one the app could not clear away in time is not
+    /// added again. Optional, so a draft saved before it still reads.
+    var shares: [UUID]?
 }
 
 /// A queued message the composer holds while a person edits it where it stands, and what the composer held before,
@@ -60,10 +64,10 @@ final class ChatQueueEditing: Codable, Equatable, Sendable {
 }
 
 enum ChatDraftLimits {
-    static let files = 8
-    static let bytes = 10 * 1024 * 1024
-    static let characters = 120_000
-    static let pasteBytes = 32 * 1024
+    static let files = MessageLimits.files
+    static let bytes = MessageLimits.bytes
+    static let characters = MessageLimits.characters
+    static let pasteBytes = MessageLimits.inlineTextBytes
 
     static func attachmentProblem(count: Int, bytes: Int) -> String? {
         if count > files { return String(localized: "Choose up to 8 files per message.") }
@@ -115,6 +119,20 @@ actor ChatDraftFiles {
         try FileManager.default.createDirectory(
             at: file.url.deletingLastPathComponent(), withIntermediateDirectories: true)
         try data.write(to: file.url, options: .atomic)
+        staged.insert(file.id)
+        return file
+    }
+
+    /// Copies a file a person shared, which stays where it waits until the draft that holds it is saved.
+    func stage(_ shared: SharedFile, at source: URL) throws -> ChatUpload {
+        let file = upload(
+            ChatUploadDescriptor(id: UUID(), name: Self.safeName(shared.name), mime: shared.mime, size: shared.size))
+        try FileManager.default.createDirectory(
+            at: file.url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try FileManager.default.copyItem(at: source, to: file.url)
+        // A copy may keep the stricter class of a waiting share, and a draft is read on a locked phone too.
+        try FileManager.default.setAttributes(
+            [.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication], ofItemAtPath: file.url.path)
         staged.insert(file.id)
         return file
     }
@@ -249,6 +267,7 @@ final class ChatComposition {
     /// The files a person took out last, which an undo brings back.
     private(set) var removal: ChatDraftRemoval?
     private(set) var storageProblem: String?
+    @ObservationIgnored private(set) var shares: [UUID]
     @ObservationIgnored let files: ChatDraftFiles
     @ObservationIgnored private var saveTask: Task<Void, Never>?
     @ObservationIgnored private var revision = 0
@@ -277,6 +296,7 @@ final class ChatComposition {
         references = record.references ?? []
         deliveryUncertain = record.deliveryUncertain
         editing = record.editing
+        shares = record.shares ?? []
         uploads = record.uploads.map(files.upload)
         pills = ChatAttachmentText.valid(record.pills, in: record.text, uploads: Set(record.uploads.map(\.id)))
         selection = Self.selection(of: record)
@@ -300,12 +320,56 @@ final class ChatComposition {
         selection = NSRange(location: (text as NSString).length, length: 0)
     }
 
+    /// Whether the composer holds a message nothing may be added to: a queued one being edited, or one that may have
+    /// gone out already.
+    var isHeld: Bool { editing != nil || deliveryUncertain }
+
+    /// Adds what a person shared under what is written so far, once per share, and returns only once it is saved.
+    func add(_ share: SharedContent, file location: (SharedFile) -> URL) async throws {
+        guard canSave else { throw DraftFailure(storageProblem ?? "") }
+        if !shares.contains(share.id) {
+            var added: [ChatUpload] = []
+            do {
+                try checkRoom(for: share.files)
+                for file in share.files { added.append(try await files.stage(file, at: location(file))) }
+                // The draft may have changed while the files were copied.
+                try checkRoom(for: share.files)
+            } catch {
+                for upload in added { await files.discard(upload) }
+                throw error
+            }
+            if !share.text.isEmpty {
+                let empty = text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                text = empty ? share.text : text + "\n\n" + share.text
+            }
+            for upload in added {
+                uploads.append(upload)
+                insertPill(upload.id, at: (text as NSString).length)
+                AppUsage.count(.attachmentAdded)
+            }
+            selection = NSRange(location: (text as NSString).length, length: 0)
+            shares = (shares + [share.id]).suffix(20)
+        }
+        await flush()
+        if let storageProblem { throw DraftFailure(storageProblem) }
+    }
+
+    private func checkRoom(for added: [SharedFile]) throws {
+        guard !added.isEmpty else { return }
+        if let problem = ChatDraftLimits.attachmentProblem(
+            count: uploads.count + imports.count + added.count,
+            bytes: uploads.reduce(added.reduce(0) { $0 + $1.size }) { $0 + $1.size })
+        {
+            throw DraftFailure(problem)
+        }
+    }
+
     var record: ChatDraftRecord {
         ChatDraftRecord(
             text: text, mentions: mentions, skills: skills, chats: chats,
             uploads: uploads.map(\.descriptor), caret: selection.location, selectedLength: selection.length,
             deliveryUncertain: deliveryUncertain, references: references, editing: editing,
-            imageRefs: Self.refs(pills, uploads: uploads))
+            imageRefs: Self.refs(pills, uploads: uploads), shares: shares.isEmpty ? nil : shares)
     }
 
     private static func refs(_ pills: [ChatDraftPill], uploads: [ChatUpload]) -> [ChatDraftImageRef]? {

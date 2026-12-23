@@ -87,6 +87,7 @@ struct AppHome: View {
         .onChange(of: now.entries) { _, entries in
             if now.loaded {
                 ProjectWidgetRecorder.record(entries)
+                ChatTargetRecorder.record(now)
                 NotificationSounds.recordNodes(
                     entries.map { ($0.target.machineID, $0.target.itemID, $0.target.projectID) })
             }
@@ -95,6 +96,12 @@ struct AppHome: View {
             if now.loaded { NeedsYouWidgetRecorder.record(board) }
         }
         .modifier(SceneRestoration(runtime: runtime, router: router, padRouter: padRouter, opening: opening))
+        .modifier(
+            AppDoorWatch(runtime: runtime, now: now, router: router, padRouter: padRouter, voiceScene: voiceScene) {
+                settings = false
+                addingMachine = false
+            }
+        )
         .environment(\.machineSessions, MachineSessions(runtime: runtime))
         .task(id: now.attentionKeys) { await runtime.notifications.syncBadge(liveKeys: now.attentionKeys) }
         .onOpenURL { url in

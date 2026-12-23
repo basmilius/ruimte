@@ -1,0 +1,116 @@
+{
+  "sourceLanguage" : "en",
+  "strings" : {
+    "New chat in ${applicationName}" : {
+      "localizations" : {
+        "en" : {
+          "stringSet" : {
+            "state" : "translated",
+            "values" : [
+              "New chat in ${applicationName}",
+              "Start a chat in ${applicationName}"
+            ]
+          }
+        },
+        "nl" : {
+          "stringSet" : {
+            "state" : "translated",
+            "values" : [
+              "Nieuwe chat in ${applicationName}",
+              "Start een chat in ${applicationName}"
+            ]
+          }
+        }
+      }
+    },
+    "Open ${project} in ${applicationName}" : {
+      "localizations" : {
+        "en" : {
+          "stringSet" : {
+            "state" : "translated",
+            "values" : [
+              "Open ${project} in ${applicationName}",
+              "Open a project in ${applicationName}"
+            ]
+          }
+        },
+        "nl" : {
+          "stringSet" : {
+            "state" : "translated",
+            "values" : [
+              "Open ${project} in ${applicationName}",
+              "Open een project in ${applicationName}"
+            ]
+          }
+        }
+      }
+    },
+    "Send a message in ${applicationName}" : {
+      "localizations" : {
+        "en" : {
+          "stringSet" : {
+            "state" : "translated",
+            "values" : [
+              "Send a message in ${applicationName}",
+              "Send to a chat in ${applicationName}"
+            ]
+          }
+        },
+        "nl" : {
+          "stringSet" : {
+            "state" : "translated",
+            "values" : [
+              "Stuur een bericht in ${applicationName}",
+              "Stuur naar een chat in ${applicationName}"
+            ]
+          }
+        }
+      }
+    },
+    "Start Voice in ${applicationName}" : {
+      "localizations" : {
+        "en" : {
+          "stringSet" : {
+            "state" : "translated",
+            "values" : [
+              "Start Voice in ${applicationName}",
+              "Talk to ${applicationName}"
+            ]
+          }
+        },
+        "nl" : {
+          "stringSet" : {
+            "state" : "translated",
+            "values" : [
+              "Start Voice in ${applicationName}",
+              "Praat met ${applicationName}"
+            ]
+          }
+        }
+      }
+    },
+    "What needs me in ${applicationName}" : {
+      "localizations" : {
+        "en" : {
+          "stringSet" : {
+            "state" : "translated",
+            "values" : [
+              "What needs me in ${applicationName}",
+              "Open Needs You in ${applicationName}"
+            ]
+          }
+        },
+        "nl" : {
+          "stringSet" : {
+            "state" : "translated",
+            "values" : [
+              "Wat wacht op mij in ${applicationName}",
+              "Open Wacht op jou in ${applicationName}"
+            ]
+          }
+        }
+      }
+    }
+  },
+  "version" : "1.0"
+}

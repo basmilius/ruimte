@@ -1,6 +1,208 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "Opens Ruimte and starts a conversation with Voice." : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Opent Ruimte en begint een gesprek met Voice."
+          }
+        }
+      }
+    },
+    "New Chat" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nieuwe chat"
+          }
+        }
+      }
+    },
+    "Opens Ruimte to start a chat." : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Opent Ruimte om een chat te starten."
+          }
+        }
+      }
+    },
+    "Start a chat in ${project}" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Start een chat in ${project}"
+          }
+        }
+      }
+    },
+    "Start a chat" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Start een chat"
+          }
+        }
+      }
+    },
+    "Open Needs You" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open Wacht op jou"
+          }
+        }
+      }
+    },
+    "Opens Ruimte on the agents that wait for you." : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Opent Ruimte bij de agents die op je wachten."
+          }
+        }
+      }
+    },
+    "Open Project" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open project"
+          }
+        }
+      }
+    },
+    "Opens a project in Ruimte." : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Opent een project in Ruimte."
+          }
+        }
+      }
+    },
+    "Open ${project}" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open ${project}"
+          }
+        }
+      }
+    },
+    "Needs You" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wacht op jou"
+          }
+        }
+      }
+    },
+    "Send to Chat" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stuur naar chat"
+          }
+        }
+      }
+    },
+    "Sends a message to a chat without opening Ruimte." : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stuurt een bericht naar een chat zonder Ruimte te openen."
+          }
+        }
+      }
+    },
+    "Send ${message} to ${chat}" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stuur ${message} naar ${chat}"
+          }
+        }
+      }
+    },
+    "What do you want to send?" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wat wil je sturen?"
+          }
+        }
+      }
+    },
+    "Sent to %@." : {
+      "comment" : "%@ is the title of a chat",
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Verstuurd naar %@."
+          }
+        }
+      }
+    },
+    "Your message was not sent. It is a draft in the chat." : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Je bericht is niet verstuurd. Het staat als concept in de chat."
+          }
+        }
+      }
+    },
+    "Your message may not have arrived. It is a draft in the chat." : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Je bericht is misschien niet aangekomen. Het staat als concept in de chat."
+          }
+        }
+      }
+    },
+    "Your message was not sent." : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Je bericht is niet verstuurd."
+          }
+        }
+      }
+    },
+    "What you shared does not fit in this message yet. %@" : {
+      "comment" : "%@ is the limit it goes over, as a sentence",
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wat je deelde past nog niet in dit bericht. %@"
+          }
+        }
+      }
+    },
     "Could not end this terminal" : {
       "localizations" : {
         "nl" : {
