@@ -19,6 +19,28 @@ const { canvas } = inProject(project);
 const note = await canvas.createNote('Ready to ship');
 ```
 
+The client has `inProject` too, for work that goes on while the person may go to another project. The imports mean the project that is in front when you call them. `inProject(context.project)` keeps to the one you started in, and its calls answer `unavailable` once it is no longer in front:
+
+```ts
+import { inProject } from '@ruimte/extension/client';
+
+defineCommand({
+    id: 'summarize',
+    title: 'Summarize the readme',
+    async run({ project }) {
+        const { agents, canvas, files } = inProject(project);
+        const readme = unwrap(await files.readText('README.md'));
+        const answer = unwrap(
+            await agents.run('Summarize this.', {
+                context: [readme]
+            })
+        );
+
+        unwrap(await canvas.createNote(answer.text));
+    }
+});
+```
+
 This page covers `canvas`, `views`, `drawings`, `diagrams`, `files`, `git`, `worktrees`, `database`, `language` and `context`. [What runs on the machine](/docs/extensions/machine) covers `launches`, `routines`, `artifacts`, `browser`, `devices`, `terminals`, `processes`, `usage` and `providers`, and [Chats and agents](/docs/extensions/chats-and-agents) covers `chats`, `plans` and `agents`. The examples use the imports of the client. [The reference](/docs/extensions/reference/project) lists every call.
 
 ## How a call reads
@@ -27,7 +49,7 @@ A call takes what it is about first, then what it needs, then `options`. A node,
 
 A call that only does something answers nothing, as a `Result<void>`. One that makes something answers its ref. One that changes something takes the ref and a patch, and what the patch leaves out stays.
 
-What only a window can do is in the client alone: `files.open`, `canvas.select`, `canvas.reveal`, `canvas.remove`, `views.remove`, `views.open` and `views.focus`.
+What only a window can do is in the client alone: `files.open`, `artifacts.open`, `canvas.select`, `canvas.reveal`, `canvas.remove`, `views.remove`, `views.open` and `views.focus`.
 
 Reading what is on screen with a hook needs no permission. The rest names its permission below.
 
@@ -75,7 +97,22 @@ import { files, unwrap } from '@ruimte/extension/client';
 const text = unwrap(await files.readText('README.md'));
 ```
 
-A call throws only for an argument of the wrong shape or a registration Ruimte cannot take, which are mistakes in your code. A dialog the person dismissed answers `null`, and `canvas.remove`, `files.remove` and `host.print` answer `false` when the person kept the nodes or the file, or closed the print dialog. Hooks such as `useNodes`, the `define*` functions and `host.notify` and `host.openUrl` answer no Result. While `ruimte extension dev` runs, every failed call also shows in its terminal.
+A failure of your own is an `ExtensionError`, with one of the codes above and words for the person:
+
+```ts
+import { ExtensionError } from '@ruimte/extension/client';
+
+throw new ExtensionError('exists', {
+    t: 'release.exists',
+    values: {
+        tag
+    }
+});
+```
+
+`unwrap` throws one as well. Both sides export the class, and what a method of `defineServer` throws reaches the client with its code. See [What clients call](/docs/extensions/server#what-clients-call).
+
+A call throws only for an argument of the wrong shape or a registration Ruimte cannot take, which are mistakes in your code. A text or a list that is too long is one of those. The message names the argument and how much the call takes, and [the reference](/docs/extensions/reference/project) names that limit too. A dialog the person dismissed answers `null`, and `canvas.remove`, `files.remove` and `host.print` answer `false` when the person kept the nodes or the file, or closed the print dialog. Hooks such as `useNodes`, the `define*` functions and `host.notify` and `host.openUrl` answer no Result. While `ruimte extension dev` runs, every failed call also shows in its terminal.
 
 ## What is on screen
 
@@ -85,7 +122,7 @@ const terminals = useNodes((node) => node.kind === 'terminal');
 const project = useProject();
 ```
 
-`useProject` answers the project's `id`, `name` and `folder`, with a null `folder` for Chats, which has none. `useActiveView` answers null while no view is open. `useNode`, `useViews`, `useMachine` and `useTheme` read the rest. [Events](/docs/extensions/events) tells you when any of it changes.
+`useProject` answers the project's `id`, `name` and `folder`, with a null `folder` for Chats, which has none. Outside a component, such as in a listener, `currentProject()` answers the same, or null on the start screen. `useActiveView` answers null while no view is open. `useNode`, `useViews`, `useMachine` and `useTheme` read the rest. [Events](/docs/extensions/events) tells you when any of it changes.
 
 A node tells its `kind`, `title`, `color` and `bounds`, the `view` it stands on, the `group` it is in and the nodes it is `linkedTo`, the last three as refs. A chat's or a terminal's node carries its `agent` only with `agents.status`, wherever a node reaches you: these hooks, the context of a slot and an event.
 
@@ -192,6 +229,8 @@ In the client a new canvas, drawing or diagram opens. The others wait in the sid
 
 `views.list` reads the views in the order of the sidebar, with `context.read`: the `id`, `kind`, `name` and `icon` of each. `icon` is null for a view that wears the mark of its kind, and a separator has an empty `name`. In a surface, `useViews` does without a permission.
 
+The name of a view, the title of a node and the words in a drawing or a diagram are plain strings, never a `{ t: 'key' }`. They are stored in the project, which others read in their own language and without your extension.
+
 `views.open` needs nothing. Neither does `views.focus`, which hands the keyboard to a chat or terminal on screen: a chat's open question, or else the field to write in.
 
 ## Drawings and diagrams
@@ -268,7 +307,16 @@ if (watching.ok) {
 }
 ```
 
-`files.readText`, `readBytes`, `list`, `find`, `search` and `watch` need `files.read`. `write`, `writeBytes`, `createFolder`, `rename` and `remove` need `files.write`. `open` shows a file of the project in the editor without either, since it checks the path and reads nothing.
+`files.readText`, `readBytes`, `list`, `find`, `search` and `watch` need `files.read`. `write`, `writeBytes`, `createFolder`, `rename` and `remove` need `files.write`. `open` shows a file of the project in the editor without either, since it checks the path and reads nothing. It goes to a place in the file when you name one:
+
+```ts
+await files.open('src/cart.ts', {
+    line: 12,
+    column: 17
+});
+```
+
+Ruimte writes every path the same way, with `/` and from the project folder, whatever the machine runs on. A path that `git.status`, `files.find` or the `file` of a slot gives you goes into any other call as it is. A full path of the machine is always called `absolutePath`.
 
 ### Read and write
 
@@ -347,7 +395,7 @@ A machine of an earlier release answers `unavailable` for a call it does not hav
 
 ## Git
 
-`git.status`, `diff`, `log`, `refs`, `blob` and `compare` need `git.read`:
+`git.status`, `diff`, `log`, `refs`, `tags`, `blob`, `compare` and `repositories` need `git.read`:
 
 ```ts
 const status = await git.status();
@@ -357,9 +405,27 @@ const log = await git.log({
 });
 ```
 
-`repository` is a folder of the project, the project folder by default, held to it past every symlink. `git.diff` reads one file of the working tree, or of the index with `staged: true`. `git.log` answers the newest commits first, each with `at` in milliseconds.
+A project can hold several repositories, such as submodules. `git.repositories` lists them, and every other call takes the `folder` of one as `repository`. Without it a call is about the repository of the project folder:
 
-`git.refs` lists the local and remote branches. `git.blob` reads a text file as a commit, branch or tag holds it. `git.compare` tells what differs between two of them, by default what the second added since they parted, with the commits only one side has:
+```ts
+const repositories = unwrap(await git.repositories());
+
+for (const { name, folder } of repositories) {
+    const [latest] = unwrap(
+        await git.tags({
+            repository: folder
+        })
+    );
+
+    console.info(name, latest?.name ?? 'no tag yet');
+}
+```
+
+A path is relative to the project folder here too, whatever repository the file is in. In a project that is a folder of a larger repository, a file above that folder starts with `../`, and only `git` reaches it.
+
+`git.diff` reads one file of the working tree, or of the index with `staged: true`. `git.log` answers the newest commits first, each with `at` in milliseconds, the `body` below its subject, and the branches and tags on it as `refs`. With `path` it answers the commits that changed one file or folder, and `git.compare` takes the same `path`.
+
+`git.refs` lists the local and remote branches, and `git.tags` the newest 200 tags. `git.blob` reads a text file as a commit, branch or tag holds it. `git.compare` tells what differs between two of them, by default what the second added since they parted, with the commits only one side has:
 
 ```ts
 const before = await git.blob('src/app.ts', {
@@ -382,7 +448,15 @@ if (!commit.ok) {
 }
 ```
 
-`git.commit` commits everything that is staged, also what the person or an agent staged. The hooks of the repository run as they do for a commit in the Git panel, and a hook that stops it answers `refused` with what it said. `git.createBranch` makes a branch and leaves the checkout on its own. The paths of `stage` and `unstage` are relative to the root of the repository, as `git.status` answers them.
+`git.commit` commits everything that is staged, also what the person or an agent staged. Name `paths` to commit only files of your own. They go in as they are on disk, and whatever else is staged stays staged:
+
+```ts
+await git.commit('docs: update the changelog', {
+    paths: ['CHANGELOG.md']
+});
+```
+
+Git cannot commit a part while a merge waits to be finished, so that answers `refused`. The hooks of the repository run as they do for a commit in the Git panel, and a hook that stops it answers `refused` with what it said. `git.createBranch` makes a branch and leaves the checkout on its own.
 
 An extension cannot push, pull, check out, merge, rebase, stash, discard changes or delete a branch. A person or an agent may be at work on what those change.
 
@@ -401,7 +475,7 @@ if (listed.ok && listed.value.length > 0) {
 }
 ```
 
-`list` answers each worktree with its `branch`, its `path` on the machine, the chats and terminals that work in it as `nodes`, and how much changed. `diff` reads what it changed since the branch it was made from, with what is not committed. A worktree is mostly outside the project folder, where `files` does not reach.
+`list` answers each worktree with its `branch`, its folder on the machine as `absolutePath`, the chats and terminals that work in it as `nodes`, and how much changed. `diff` reads what it changed since the branch it was made from, with what is not committed. Each file in the diff has the path it has in the project. A worktree is mostly outside the project folder, where `files` does not reach.
 
 `create` answers the worktree a branch already has, with `created: false`. Merging and removing a worktree is for the person.
 

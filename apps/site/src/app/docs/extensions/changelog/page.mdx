@@ -28,11 +28,19 @@ This is the shape API 1 is meant to keep. An extension from an earlier preview h
 - `canvas.nodes` reads every node of the project with `context.read`, on both sides. `canvas.ownNodes` reads the nodes of your own types with their data.
 - `canvas.remove` and `host.print` answer `true`, or `false` when the person kept the nodes or closed the dialog. Both answered `refused`.
 - `database.connections` answers the connections of the project also before a person opened a database view.
+- `inProject(project)` in `client/` keeps the calls to one project while the person goes elsewhere, and answers `unavailable` once it is no longer in front. `currentProject()` is `useProject` outside a component. See [The project](/docs/extensions/project).
+- A project is one type on both sides. `useProject()`, an event and `projects.list()` all answer `{ id, name, folder }`.
+- `callerProject()` in `server/` answers the project in front of the window that called a method, so no method takes one as an argument. See [What clients call](/docs/extensions/server#what-clients-call).
+- `defineCommand`, `definePaletteSource`, `defineEditorDecoration` and `defineVoiceAction` hand their callbacks the base context, with the `project`.
+- `defineNodeContext` hands `read` the whole node, with its `id`, `title` and `view`, and the `project` it stands in.
 
 ### One set of events
 
 - Both sides hear the same events with the same names and payloads. In the server part each also names its `project`. See [the events](/docs/extensions/events#the-events).
-- `agent.status` takes the place of `chat.status` and `session.status` in the server part.
+- `agent.status` takes the place of `chat.status` and `session.status` in the server part. It carries the `activity` of the agent, and an agent that goes says `stopped` last.
+- `agents.list()` answers every agent of the project as it is now, on both sides. `useAgents` answers the same list, where it gave every chat and terminal of the canvas in front.
+- `terminal.exited` tells that a terminal your extension opened ended, with its exit code.
+- `project.opened` also comes for a project that is open already when you start to listen, on both sides.
 - `view.opened` is the view in front, which was `view.changed`. `view.changed` now says a view got another name or icon, beside `view.added` and `view.removed`.
 - `routine.finished`, `artifact.published` and `git.changed` are new. The client also hears `chat.event`, `launch.status` and `project.closed`, and the server part `chat.turnFinished` and the events of nodes and views, with `context.read`.
 
@@ -40,6 +48,8 @@ This is the shape API 1 is meant to keep. An extension from an earlier preview h
 
 - Every call that can fail for a reason outside your code answers a `Result`. New to that are `storage`, `secrets` and `projectSettings` on both sides, and `host.copy` with plain text, `host.pickFolder` and `files.open` in `client/`.
 - `unwrap` gives the value of a `Result`, or throws its error with the `code` on it. Use it where a failure ends the work, such as in the `run` of an action.
+- `throw new ExtensionError(code, text)` in a method of `server/` reaches the client with that code, and with the words in the language of the person. It was always `failed`. `unwrap` throws the same class, so a refused call keeps its code on the way to the client.
+- A text or a list that is too long for a call throws with the name of the argument and the limit.
 - `cancelled` is a new error code: the `signal` you passed stopped the call. `agents.run` on both sides and `host.render` take a `signal` now. `agents.stream` ends with `cancelled` as its last piece, where it ended without a word.
 
 ### Refs
@@ -55,13 +65,18 @@ This is the shape API 1 is meant to keep. An extension from an earlier preview h
 ### Storage
 
 - `storage` names where a value lives: `storage.computer`, `storage.machine` and `storage.project` in `client/`, and `storage.machine` in `server/`. Every call answers a promise of a `Result`. `useStorage` takes its scope every time, as in `useStorage('count', 0, 'computer')`.
+- Every store has `keys()`, and `storage.machine` in `server/` has `watch`. The setter of `useStorage` also takes a function that makes the next value from the last one, and a write lands in the project the component was drawn for. See [Storage](/docs/extensions/settings#storage).
+- One value on a machine is at most 4 MB, and everything an extension keeps there 32 MB.
+- `storage` still answers in `onDispose` of the server part.
+- A field of `defineExtensionSettings` takes `scope: 'machine'`, and `settings` in `server/` reads and follows it. `number` and `time` are new types of field. See [A setting the server part reads](/docs/extensions/settings#a-setting-the-server-part-reads).
 - `secrets.delete` forgets a secret. `host.prompt` takes `masked: true` for a key or a password.
 
 ### Files
 
 - `files` is the same in `client/` and `server/`, where the server part could only read text, list and watch. `write` writes text over what is there, and `writeBytes` makes only a new file unless you pass `replace` or `version`.
 - `readText` and `readBytes` take `{ version: true }` and answer the version beside the contents. Every write answers the version it wrote, and one that names a `version` answers `conflict` when the file is no longer that version.
-- `files.list` answers paths from the project folder, as every other call does. They were absolute.
+- Every path is relative to the project folder, with `/`. `files.list` answered absolute ones, and `git` ones from the root of the repository. The `path` of a `file` in a viewer, a slot or a decoration is null outside the project folder, with `absolutePath` beside it.
+- `files.open` takes a `line` and a `column` to go to.
 - `files.find` lists the files a person keeps, by `folder`, `extensions` and `globs`. `files.search` finds text in them.
 - `files.createFolder`, `files.rename` and `files.remove` are new, with `files.write`. `remove` moves to the trash, and in the client the person is asked first.
 - `files.watch` answers a promise, and its listener gets `{ paths }`: what changed, or null when Ruimte could not name it all.
@@ -73,7 +88,8 @@ This is the shape API 1 is meant to keep. An extension from an earlier preview h
 
 - `views.create({ kind: 'canvas', name })` takes the place of `views.createCanvas(name)`. It also makes a drawing, a diagram, a file, a page, a database table, a separator and a heading. See [Views](/docs/extensions/project#views).
 - `views.duplicate`, `views.setIcon` and `views.remove` are new with `views.write`, and `views.list` with `context.read`. `views.remove` is in the client alone, where it asks the person first.
-- `canvas.update` also changes the `color` of a node.
+- `canvas.update` also changes the `color` of a node. With the `version` that `canvas.ownNodes` answers, it writes `data` only over what you read, and answers `conflict` otherwise.
+- The setter of `useNodeData` takes a function too, and answers `false` when the data changed since the component drew.
 - `canvas.createText`, `canvas.updateText`, `canvas.duplicate` and `canvas.moveToView` are new with `canvas.write`, and `canvas.texts` with `context.read`. See [The canvas](/docs/extensions/project#the-canvas).
 - `canvas.arrange` and `canvas.group` work on any canvas of the project in the client too. They took only the one in front. Nodes on two canvases answer `refused` and nothing moves, where the ones elsewhere were left out without a word. `canvas.arrange` starts at the left top of the box the nodes stand in, on both sides, where the client started at the first node.
 - `canvas.remove` also takes texts, and answers `not-found` when nothing you name is on the canvas in front. It answered `true`.
@@ -84,7 +100,8 @@ This is the shape API 1 is meant to keep. An extension from an earlier preview h
 ### Git, worktrees and the editor
 
 - `git.refs`, `git.blob` and `git.compare` read branches, a file as a commit holds it, and what differs between two branches, with `git.read`.
-- `git.stage`, `git.unstage`, `git.commit`, `git.createBranch` and `git.fetch` need the new permission `git.write`. See [Git](/docs/extensions/project#git).
+- `git.repositories` lists the repositories of the project, and `git.tags` the tags. A commit of `git.log` has its `body`, and its `refs` say whether each is a branch or a tag. `git.log` and `git.compare` take a `path`.
+- `git.stage`, `git.unstage`, `git.commit`, `git.createBranch` and `git.fetch` need the new permission `git.write`. `git.commit` with `paths` commits those files alone. See [Git](/docs/extensions/project#git).
 - `worktrees.list` and `worktrees.diff` need `worktrees.read`, and `worktrees.create` needs `worktrees.write`. See [Worktrees](/docs/extensions/project#worktrees).
 - `useEditorSelection` reads what a person selected in the editor, with `editor.read`. `editorToolbar` and `editorMenu` tell the same `selection`. See [The selection in the editor](/docs/extensions/surfaces#the-selection-in-the-editor).
 
@@ -98,7 +115,9 @@ This is the shape API 1 is meant to keep. An extension from an earlier preview h
 
 ### Terminals, browsers, devices, databases and code
 
-- `terminals.stop` ends what runs in a terminal your extension opened, and `browser.stop` ends a load.
+- `terminals.open({ command })` runs one command, and `terminal.exited` tells how it ended. See [Terminals](/docs/extensions/machine#terminals).
+- `terminals.stop` ends what runs in a terminal your extension opened, and `terminals.close` also takes the terminal away. `browser.stop` ends a load.
+- `artifacts.open` in the client shows something in Output.
 - `devices.record` films the screen with `devices.read`. With `devices.control` an extension can also start a device, swipe, type, press buttons, install and close apps, open links, and change settings and permissions. See [Devices](/docs/extensions/machine#devices).
 - `database.tables` and `database.describe` read how a database is built.
 - `language` asks the language servers about the code, with the new permission `language.read`. See [What the code means](/docs/extensions/project#what-the-code-means).
@@ -107,7 +126,7 @@ This is the shape API 1 is meant to keep. An extension from an earlier preview h
 
 - `usage.summary` and `usage.limits` read tokens, costs and plan windows on both sides, with `usage.read`. `providers.list` names the installed CLIs and their models and needs no permission.
 - `processes.list` and `processes.alerts` need the new permission `processes.read`. See [Processes](/docs/extensions/machine#processes).
-- `notifications.send` in the server part shows a system notification, with the new permission of the same name. See [Telling the person](/docs/extensions/server#telling-the-person).
+- `notifications.send` in the server part shows a system notification, with the new permission of the same name. A click opens a view, a node or a panel of your extension. See [Telling the person](/docs/extensions/server#telling-the-person).
 
 ### Permissions
 
@@ -146,6 +165,7 @@ This is the shape API 1 is meant to keep. An extension from an earlier preview h
 - `files` of the test server takes bytes, `nodes` holds what `canvas.ownNodes` reads, and both hosts have `dispose()`.
 - An answer under `chats.read` gets the ref and answers `{ text, seq, whole }`. One for `browser.screenshot` answers the bytes.
 - `canvas.reveal` in a test host opens the canvas the node is on, as Ruimte does, and `fileIconOf(path)` answers the icon a file gets.
+- `openProject` of a test host goes to another project. `callFrom` of a test server says from which project a method is called, and `setSetting` chooses a setting of the machine.
 - `language`, `setLanguage` and `say` test [another language](/docs/extensions/testing#another-language).
 
 ### What to change
@@ -157,6 +177,7 @@ This is the shape API 1 is meant to keep. An extension from an earlier preview h
 5. In the server part, put `inProject(project)` before each call that named its project, and follow `agent.status` where you followed `chat.status` or `session.status`. A module that followed `view.changed` for the view in front follows `view.opened`.
 6. Read the `value` of `canvas.remove` and `host.print` where you read the code `refused`.
 7. Wrap the keys of a settings `section` in `{ t: 'key' }`.
+8. Handle a null `path` of a `file`, and drop what turned a path of `git` or an absolute one into a path of the project.
 
 ## 1.0, preview, an export menu, a progress toast and a saved file shown (December 2026)
 

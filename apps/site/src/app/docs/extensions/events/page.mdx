@@ -53,8 +53,6 @@ onEvent('chat.turnFinished', ({ chat }) => {
 
 ## The events
 
-| Event | Tells | When |
-| --- | --- | --- |
 Both parts of an extension hear these. The client hears the project in front. The [server part](/docs/extensions/server#events) hears every project of the machine, also with no window open, and each event there names its `project`.
 
 | Event | Tells | When | Permission |
@@ -65,7 +63,8 @@ Both parts of an extension hear these. The client hears the project in front. Th
 | `view.added` | `view` | A view appears in the sidebar | `context.read` in the server part |
 | `view.changed` | `view` | A view gets another name or icon | `context.read` in the server part |
 | `view.removed` | `view` | A view is gone | `context.read` in the server part |
-| `agent.status` | `node`, `status` | The agent in a chat or terminal changes what it is doing | `agents.status` |
+| `agent.status` | `node`, `status`, `activity` | The agent in a chat or terminal changes what it is doing. One that goes says `stopped` last | `agents.status` |
+| `terminal.exited` | `terminal`, `exitCode`, null when it was cut short | A terminal your extension opened ends | `terminals.control` |
 | `chat.turnFinished` | `chat`, `turn`, `end` | A turn of an AI chat ends: `done`, `stopped` when someone cut it short, or `failed` on an error or a limit | `chats.read` |
 | `chat.event` | `chat`, `seq`, `change`, `item` | Something new in a chat's thread. `change` is `item`, `text`, `info` or `reset` | `chats.read` |
 | `launch.status` | `launch`, `state`, `exitCode` | A launch starts, comes up, is being stopped or ends | `launches.read` |
@@ -74,6 +73,10 @@ Both parts of an extension hear these. The client hears the project in front. Th
 | `git.changed` | `paths`, or null when Ruimte could not name them all | The working tree or the state of git changes, while the project is open | `git.read` |
 | `project.opened` | `project`, with its `id`, `name` and `folder` | The window goes to a project, or in the server part its first client opens it | `projects.read` in the server part |
 | `project.closed` | `project` | The window leaves a project, or in the server part its last client closes it | `projects.read` in the server part |
+
+A project that is open already when you start to follow `project.opened` comes first, a moment later, on both sides. So one listener covers the project of now and every one after it. A connection that drops closes no project, and neither side hears `project.closed` for it.
+
+`agent.status` tells what changes. Read `agents.list()` for how things stand when you start, see [Following agents](/docs/extensions/chats-and-agents#following-agents).
 
 Two more are the window's own:
 
@@ -96,7 +99,7 @@ const stop = onServerEvent<{ open: number }>('issues.changed', ({ open }) => pan
 
 Both hear the server part the calls of `useServer` and `getServer` reach: the one of the machine in front, and follow the window when it moves to another machine. In the app without a machine of its own, that is the quiet machine Ruimte runs for your server part, so an event comes from the server part a call just changed.
 
-Name the events in one type in the server part and import it in the client, so both sides check the name and the payload. `serverEvents<Events>()` gives the client `useEvent` in a component and `on` outside one, both typed, and the server part `emit`, typed the same way. `reloadOn` `reloadOn` of `useServer` asks the server part again for every answer `.use()` kept once one of those events comes:
+Name the events in one type in the server part and import it in the client, so both sides check the name and the payload. `serverEvents<Events>()` gives the client `useEvent` in a component and `on` outside one, both typed, and the server part `emit`, typed the same way. `reloadOn` of `useServer` asks the server part again for every answer `.use()` kept once one of those events comes:
 
 ```tsx
 import { serverEvents, useServer } from '@ruimte/extension/client';

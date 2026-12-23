@@ -10,10 +10,10 @@ These calls work as [the ones of the project](/docs/extensions/project#how-a-cal
 | --- | --- | --- |
 | `launches` | `list`, `read`, `start`, `restart`, `stop`, `create`, `edit` | `launches.read` to read, `launches.write` for `create` and `edit`, `launches.run` for the rest |
 | `routines` | `list`, `create`, `edit`, `run`, `pause`, `resume` | `routines.read` to list, `routines.write` for `create` and `edit`, `routines.run` for the rest |
-| `artifacts` | `list`, `read`, `publish` | `artifacts.read` to read, `artifacts.write` to publish |
+| `artifacts` | `list`, `read`, `publish`, and `open` in the client | `artifacts.read` to read, `artifacts.write` to publish, none for `open` |
 | `browser` | `inspect`, `screenshot`, `navigate`, `back`, `forward`, `reload`, `stop` | `browser.read` for `inspect` and `screenshot`, `browser.control` for the rest |
 | `devices` | `list`, `inspect`, `screenshot`, `record`, and [what operates one](#devices) | `devices.read` for these four, `devices.control` for the rest |
-| `terminals` | `read`, `open`, `write`, `stop` | `terminals.read` to read, `terminals.control` for the rest |
+| `terminals` | `read`, `open`, `write`, `stop`, `close` | `terminals.read` to read, `terminals.control` for the rest |
 | `processes` | `list`, `alerts` | `processes.read` |
 | `usage` | `summary`, `limits` | `usage.read` |
 | `providers` | `list` | None |
@@ -87,7 +87,7 @@ if (shot !== null) {
 
 The same `key` adds a new version to the same artifact. Pass a `requestId` of your own when you may retry, and the retry lands once.
 
-`artifacts.list` answers each artifact with its `latest` version. `artifacts.read` reads the first file of that version, unless you name another `version` or `file`.
+`artifacts.list` answers each artifact with its `latest` version. `artifacts.read` reads the first file of that version, unless you name another `version` or `file`. In the client, `artifacts.open(artifact)` shows one to the person as a tab, at its latest version or the one you name, and needs no permission.
 
 ## Browsers
 
@@ -147,9 +147,34 @@ if (opened.ok) {
 }
 ```
 
-`terminals.stop(terminal)`, also with `terminals.control`, ends the shell and everything running in it. The terminal stays on the canvas and its screen is gone. It answers `false` when nothing ran.
+To run one command and know how it ended, open the terminal with a `command`. The terminal ends with the command, and the event `terminal.exited` tells its exit code. `terminals.read` still answers what it printed:
 
-An extension types only into a terminal it opened itself, and stops no other either. The machine writes down who opened a terminal when it makes it, and goes by that record alone. `write` answers `refused` for every other terminal, also one a person opened with your profile. It answers `refused` in your own terminal as well while an agent there waits for the person, since that answer is theirs.
+```ts
+const tests = unwrap(
+    await terminals.open({
+        title: 'Tests',
+        command: 'bun test'
+    })
+);
+
+const stop = onEvent('terminal.exited', async ({ terminal, exitCode }) => {
+    if (terminal.id !== tests.id) {
+        return;
+    }
+
+    stop();
+
+    if (exitCode === 0) {
+        await terminals.close(terminal);
+    }
+});
+```
+
+`exitCode` is null when something cut the command short, such as `terminals.stop` or a person who closed the terminal. The event never comes before the answer of `open`. The command is in no project file, so after a restart of the machine the terminal is a plain shell. On Windows it runs in Git Bash.
+
+`terminals.stop(terminal)`, also with `terminals.control`, ends the shell and everything running in it. The terminal stays on the canvas and its screen is gone. It answers `false` when nothing ran. `terminals.close(terminal)` ends it too and takes the terminal away, without asking the person.
+
+An extension types only into a terminal it opened itself, and stops or closes no other either. The machine writes down who opened a terminal when it makes it, and goes by that record alone. `write` answers `refused` for every other terminal, also one a person opened with your profile. It answers `refused` in your own terminal as well while an agent there waits for the person, since that answer is theirs.
 
 ## Processes
 

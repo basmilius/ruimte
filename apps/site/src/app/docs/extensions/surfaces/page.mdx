@@ -98,12 +98,14 @@ export default function Counter() {
     const [data, setData] = useNodeData<{ count: number }>();
 
     return (
-        <button onClick={() => setData({ count: data.count + 1 })}>
+        <button onClick={() => setData((last) => ({ count: last.count + 1 }))}>
             {data.count}
         </button>
     );
 }
 ```
+
+The setter takes the next data, or a function that makes it from the data as it is then. Your server part, an agent or another window can change the data too. Next data you made from an older version then writes nothing, and the setter answers `false`. A function always starts from the newest.
 
 A person adds it from the Extensions submenu of the canvas menu, or from the command palette. `addFrom` places that "Add" elsewhere.
 
@@ -262,6 +264,8 @@ defineFileIcon({
 
 A viewer opens every file with those extensions, with Ruimte's own view one click away. The file viewer gets `file` with its `text`, which is null for a file that is no text and for one outside the project folder or in `.git` or `.ruimte`; the diff viewer gets `file` and the `diff`.
 
+A `file` has the same shape in a viewer, a slot and a decoration. Its `path` is relative to the project folder, as `files` and `git` take it, and null for a file outside that folder. `absolutePath` says where the file is on the machine.
+
 ## Languages
 
 `defineLanguage` gives a file type Ruimte does not know its colors in the editor and the viewer:
@@ -292,6 +296,10 @@ List the id under `provides.languages` and ask for `languages.provide`. A langua
 const coverage = defineEditorDecoration({
     id: 'coverage',
     provide: async (file) => {
+        if (file.path === null) {
+            return [];
+        }
+
         const lines = await getServer<Server>().uncovered(file.path);
 
         return lines.ok
@@ -310,7 +318,7 @@ A mark is all an extension adds inside the editor. It can [read the selection](#
 
 Ruimte calls `provide` when a file opens in an editor, and again for every open file after `refresh()`. A mark names a `line`, counted from 1, an optional `endLine` and a `kind`. The kind is one of `info`, `success`, `warning`, `error` and `muted`, and Ruimte picks the color, so a mark fits both themes. A mark with any other kind or on a line the file does not have is left out, and a file shows at most 2000 marks of one decoration.
 
-A decoration only reads. `provide` gets the file's `path`, `name` and `extension`, never its text or the selection, and nothing it answers changes the file. Read the text yourself with `files` when you need it. A mark has no hover text yet.
+A decoration only reads. `provide` gets the `file` and, as its second argument, the `project`, view, machine and theme. It never gets the text or the selection, and nothing it answers changes the file. Read the text yourself with `files` when you need it. A mark has no hover text yet.
 
 Marks keep their lines while a person types and move with the text. They are yours to refresh after a save, for example from a `files.watch`.
 

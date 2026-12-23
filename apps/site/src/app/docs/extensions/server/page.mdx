@@ -27,7 +27,41 @@ export type Api = typeof api;
 export default api;
 ```
 
-In the client, `useServer<Api>()` makes those methods typed, each answering a `Result`. A method that throws answers `failed` with its message, so `throw` is how a method says no. Outside a component, such as in a command's `run`, `getServer<Api>()` calls the same methods; see [Add a command](/docs/extensions/how-to/command#call-the-server-part). [Server and secrets](/docs/extensions/how-to/server) builds a panel on a server part that calls an outside service with a stored key:
+In the client, `useServer<Api>()` makes those methods typed, each answering a `Result`. A method says no by throwing. Throw an `ExtensionError` to give the client a code to act on and words in the language of the person. Any other throw answers `failed` with its message:
+
+```ts
+import { callerProject, defineServer, ExtensionError, inProject, unwrap } from '@ruimte/extension/server';
+
+const api = defineServer({
+    async release(tag: string) {
+        const project = callerProject();
+
+        if (project === null) {
+            throw new ExtensionError('no-project', {
+                t: 'release.noProject'
+            });
+        }
+
+        const { git } = inProject(project);
+        const tags = unwrap(await git.tags());
+
+        if (tags.some(({ name }) => name === tag)) {
+            throw new ExtensionError('exists', {
+                t: 'release.exists',
+                values: {
+                    tag
+                }
+            });
+        }
+
+        // ...
+    }
+});
+```
+
+`callerProject()` answers the project in front of the window that called, also after an `await`. The machine says which one it is, so a method needs no project among its arguments. It answers null when that window has no project with a folder in front, and outside a method. A call that `unwrap` throws for keeps its code on the way to the client.
+
+Outside a component, such as in a command's `run`, `getServer<Api>()` calls the same methods; see [Add a command](/docs/extensions/how-to/command#call-the-server-part). [Server and secrets](/docs/extensions/how-to/server) builds a panel on a server part that calls an outside service with a stored key:
 
 <TicketsPanel />
 
@@ -75,7 +109,7 @@ onEvent('launch.status', ({ launch, state }) => log.info(`${launch.id} is ${stat
 });
 ```
 
-`project.opened` fires for a project a person opens while the server part runs. With `"autostart": true` that is every project, since the server part then starts with the machine.
+`project.opened` comes for each project that is open when the server part starts to follow it, and for each one a person opens later.
 
 ## Working in a project
 
@@ -125,7 +159,7 @@ Reading, finding and writing files work as in the client, which [Files](/docs/ex
 
 ## Storage and secrets
 
-`storage.machine` keeps JSON per extension on the machine, the same keys a client reads with the `machine` scope of `useStorage`. `secrets` keeps strings in a file only the person who runs the machine can read, such as an API key. `secrets.delete` forgets one, such as when a person disconnects. Every call answers a `Result`, so a file the machine cannot read or write answers `failed` with the reason. `get` answers `undefined` for a key nobody wrote. `unwrap` throws the error instead, which a client reads as `failed` with its message.
+`storage.machine` keeps JSON per extension on the machine, the same keys a client reads with the `machine` scope of `useStorage`. `secrets` keeps strings in a file only the person who runs the machine can read, such as an API key. `secrets.delete` forgets one, such as when a person disconnects. Every call answers a `Result`, so a file the machine cannot read or write answers `failed` with the reason. `get` answers `undefined` for a key nobody wrote. `storage.machine` also has `keys`, which lists what is kept, and `watch`, which calls back when a client or the server part changed a key. [Storage](/docs/extensions/settings#storage) says how much fits.
 
 `machine.dataFolder` is a folder of the extension's own for anything bigger.
 
@@ -151,6 +185,8 @@ defineNodeContext<{ items: string[] }>('checklist', (node) => [
 ]);
 ```
 
+`node` is the node as `canvas.ownNodes` answers it, with its `id`, `title` and `view` beside the data. A second argument holds the `project` it stands in, so `inProject(project)` reads what else the text needs.
+
 ## Your nodes without a window
 
 `canvas.ownNodes` reads the nodes of your own `defineNode` types in a project, on every canvas, also when no window has the project open. `canvas.update` changes the title, the place or the data of one, with `canvas.write`. A window that has the project open shows the change at once. `data` for a node of Ruimte or of another extension answers `refused`:
@@ -171,26 +207,30 @@ schedule({
                     ...node.data,
                     state: await stateOf(node.data.key)
                 },
-                dataVersion: 2
+                dataVersion: 2,
+                version: node.version
             });
         }
     }
 });
 ```
 
-`data` takes the place of what the node held, as the setter of `useNodeData` does. A node answers its `data` as it was stored and the `dataVersion` it was written in, and a window migrates older data only once it draws the node. Give `canvas.update` the `dataVersion` of your `defineNode`, so a window does not migrate the data again. The data of one node is at most 256 KB as JSON, since it lands in the project file a team commits; more answers `limit`.
+`data` takes the place of what the node held, as the setter of `useNodeData` does. Hand back the `version` you read it under, as here, and the update answers `conflict` when somebody changed the data in between, such as a person in a window. Read the node again then. Without a `version` you write over their change. A node answers its `data` as it was stored and the `dataVersion` it was written in, and a window migrates older data only once it draws the node. Give `canvas.update` the `dataVersion` of your `defineNode`, so a window does not migrate the data again. The data of one node is at most 256 KB as JSON, since it lands in the project file a team commits; more answers `limit`.
 
 ## When Ruimte stops it
 
-`onDispose` runs once Ruimte stops the server part: a person turns the extension off, changes or removes it, or the machine stops. Ruimte waits 5 seconds at most for all of them, then ends the process. The machine answers nothing the server part asks by then, so let go of what you hold yourself, such as a timer, a socket or a process you started:
+`onDispose` runs once Ruimte stops the server part: a person turns the extension off, changes or removes it, or the machine stops. Ruimte waits 5 seconds at most for all of them, then ends the process. `storage` still answers there, so it is the place for a last write. Every other call answers `unavailable`. Let go of what you hold yourself, such as a timer, a socket or a process you started:
 
 ```ts
 const socket = connect();
 
-onDispose(() => socket.close());
+onDispose(async () => {
+    socket.close();
+    await storage.machine.set('seen', seen);
+});
 ```
 
-On Windows a stop ends the process at once, and `onDispose` does not run.
+On Windows a stop ends the process at once, and `onDispose` does not run. It does not run after a crash either. Write what you cannot lose when it changes.
 
 ## Agents and chats
 
@@ -208,7 +248,7 @@ A `chat.event` says which item changed under which `seq`, and `chats.read(chat, 
 
 ## Terminals
 
-`terminals.read`, `terminals.open`, `terminals.write` and `terminals.stop` work as in [the client](/docs/extensions/machine#terminals), with the same permissions. With `near` the terminal stands beside that node on its canvas, and without it the terminal is a view of its own:
+`terminals.read`, `open`, `write`, `stop` and `close` work as in [the client](/docs/extensions/machine#terminals), with the same permissions. With `near` the terminal stands beside that node on its canvas, and without it the terminal is a view of its own:
 
 ```ts
 const { terminals } = inProject(project);
@@ -221,6 +261,8 @@ if (opened.ok) {
     await terminals.write(opened.value, 'ls\n');
 }
 ```
+
+To run one command and hear how it ended, open the terminal with `command` and follow `terminal.exited`, as [Terminals](/docs/extensions/machine#terminals) shows. Ruimte keeps no `terminal.exited` for a server part that was not running when the terminal ended.
 
 ## Terminal profiles
 
@@ -487,7 +529,7 @@ The agent reads it in a block as `@Query("extension", { source: "acme.builds/che
 
 ## Telling the person
 
-`notifications.send` shows a system notification in every window or app connected to the machine, with the permission `notifications.send`. A click opens a view of the project, or a node on one of its canvases:
+`notifications.send` shows a system notification in every window or app connected to the machine, with the permission `notifications.send`. A click brings the project in front and goes to what `opens` names. That is a view, a node on a canvas, or a panel of your extension as `{ panel: 'builds' }`. Without `opens` the click only brings the project in front:
 
 ```ts
 const { notifications } = inProject(project);

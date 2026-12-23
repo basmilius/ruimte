@@ -123,7 +123,9 @@ It runs after a pause in the typing. A source that is slow or fails costs only i
 
 <PaletteSource />
 
-`defineCommand` adds a plain command to the palette, with no slots and no context:
+`search` gets the same base context as its second argument.
+
+`defineCommand` adds a plain command to the palette, with no slots. Its `run` gets the base context, such as the `project` in front:
 
 ```ts
 defineCommand({

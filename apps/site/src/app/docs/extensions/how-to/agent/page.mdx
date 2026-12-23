@@ -62,11 +62,11 @@ A chat is named by the ref of its node, so `canvas.reveal` takes it as it is and
 
 <AgentFinished />
 
-`chat.turnFinished` comes when an AI chat goes from working to done. `agent.status` comes on every change of a chat's or a terminal's status, with `node` and `status`. [Events](/docs/extensions/events) lists the rest.
+`chat.turnFinished` comes when an AI chat goes from working to done. `agent.status` comes on every change of a chat's or a terminal's status, with `node`, `status` and `activity`. [Events](/docs/extensions/events) lists the rest.
 
 ## A card of agents
 
-`useAgents` gives every chat and terminal on the canvas in front with its `title` and its `status`: `idle`, `running`, `needsYou` or `stopped`. The card draws again on each change:
+`useAgents` gives every agent of the project in front with its `title` and its `status`: `idle`, `running`, `needsYou` or `stopped`. An agent is a chat, or a terminal with one in it. The card draws again on each change:
 
 ```tsx
 import { ListRow, Pill } from '@ruimte/extension/ui';
@@ -76,7 +76,7 @@ export default function AgentsCard() {
     const agents = useAgents();
 
     if (agents.length === 0) {
-        return <p>No agents on this canvas.</p>;
+        return <p>No agents in this project.</p>;
     }
 
     return agents.map((agent) => (
@@ -113,6 +113,6 @@ export default function Finished() {
 
 ## With no window open
 
-These events come from the window, so they stop when the person closes it. To follow the machine itself, listen in the [server part](/docs/extensions/server) with `onEvent('agent.status', listener)` and set `"autostart": true` in the manifest, so the server part starts with the machine.
+These events come from the window, so they stop when the person closes it. To follow the machine itself, listen in the [server part](/docs/extensions/server) with `onEvent('agent.status', listener)` and set `"autostart": true` in the manifest, so the server part starts with the machine. `inProject(project).agents.list()` answers the agents as they are when it starts, see [Following agents](/docs/extensions/chats-and-agents#following-agents).
 
 A chat that waits on the person already shows it in Ruimte's own Needs you list. Use a toast for what Ruimte does not say by itself.

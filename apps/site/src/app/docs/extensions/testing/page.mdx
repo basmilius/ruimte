@@ -49,6 +49,7 @@ test('summarize writes a note linked to each node', async () => {
 - `slot(definition, place, extra)` answers how a definition shows at a place, or null where it does not. It fills in the project, view, machine and theme, and the selection where the place tells it. A `{ id }` of a node you seeded becomes its full `NodeInfo`, and a place that does not exist throws.
 - `menuItems(menu, place, extra)` answers the rows of a menu, each with its own `run`.
 - `fire(name, payload)` hands a client event to `useEvent` and `onEvent`, and `select(ids)` selects as a person does.
+- `openProject(project)` goes to another project as a person does, with its own views, nodes and `project` storage. Null is the start screen.
 - `host.canvas`, `notifications`, `dialogs`, `opened`, `panels`, `saved`, `calls` and `logs` record what your extension did.
 
 The person answers through `answers` too. `confirm` is yes unless you say otherwise, also for the question before `canvas.remove`, `views.remove` and `files.remove`, and `prompt` and `pick` are dismissed:
@@ -248,7 +249,9 @@ test('pokes a chat at most 20 times an hour', async () => {
 
 Storage and secrets live in memory, `clock.advance('5m')` runs every `schedule` that falls due, and `fire` hands a machine event to `onEvent` only with its permission. A call checks its arguments as the machine does and throws for one of the wrong shape. `machine.dataFolder` is a fresh folder of each test server's own, removed once the tests are done. `emitted` lists what `emit` said; an `emit` without a payload has none there, as a client hears it.
 
-A test server opens terminals itself. `terminals` lists each one with the profile it runs, what that profile's `spawn` described and what `terminals.write` typed into it, and `stopped` after `terminals.stop`. `asked` lists every call to the machine with what it answered, which is where a test reads what `notifications.send` sent. Give `terminals` in the options for one a person opened, which refuses a write, and set `needsYou` on one for an agent that waits. `profile(id)` asks a terminal profile what the machine asks it:
+`call` calls from the project of the test, which is what `callerProject()` answers. `callFrom(project)` names another for the calls after it, and `callFrom(null)` calls with no project in front. `setSetting(key, value)` chooses a setting with the `machine` scope as a person would.
+
+A test server opens terminals itself. `terminals` lists each one with the profile it runs, what that profile's `spawn` described and what `terminals.write` typed into it, and `stopped` after `terminals.stop`. A `command` stands there too, and nothing runs it: fire `terminal.exited` yourself to say how it ended. `asked` lists every call to the machine with what it answered, which is where a test reads what `notifications.send` sent. Give `terminals` in the options for one a person opened, which refuses a write, and set `needsYou` on one for an agent that waits. `profile(id)` asks a terminal profile what the machine asks it:
 
 ```ts
 const machine = await createTestServer<typeof server>();

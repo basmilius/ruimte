@@ -123,7 +123,7 @@ Reading what is on screen needs no permission. Everything else does, and the API
 | `files.read` | Read, list, find and follow files in the project folder, as text or as bytes, and search their text. |
 | `files.write` | Write files in the project folder, as text or as bytes, make folders, and move files and folders or put them in the trash. |
 | `editor.read` | Read what a person selected in the editor, in a file of the project. |
-| `git.read` | Read status, diffs, the log, branches and files as a commit holds them, compare branches, and hear when the repository changes. |
+| `git.read` | Read the repositories, status, diffs, the log, branches, tags and files as a commit holds them, compare branches, and hear when the repository changes. |
 | `git.write` | Stage and unstage files, commit, make a branch and fetch. |
 | `worktrees.read` | List the worktrees of the project and read what each changed. |
 | `worktrees.write` | Make a worktree. |
@@ -135,7 +135,7 @@ Reading what is on screen needs no permission. Everything else does, and the API
 | `chats.control` | Fork, compact and summarize a chat, set its model, take back a message the extension queued, and stop a chat the extension started. |
 | `agents.run` | Run a hidden prompt on one of the person's CLIs. |
 | `agents.start` | Start a chat a person sees. |
-| `agents.status` | Read what every agent is doing, also the `agent` of a node, the `status` of a chat and the event `agent.status`. |
+| `agents.status` | List every agent and read what it is doing, also the `agent` of a node, the `status` of a chat and the event `agent.status`. |
 | `tools.provide` | Offer agents a tool. |
 | `agentProviders.provide` | Offer an agent of your own in the model pickers, which Ruimte starts for a chat. |
 | `usage.read` | Read how much of their plans the person used, and the tokens and costs per model. |
@@ -166,7 +166,7 @@ Reading what is on screen needs no permission. Everything else does, and the API
 | `devices.read` | List the simulators and phones, read their state, and take a picture or a film of the screen. |
 | `devices.control` | Operate a simulator or phone: start it, tap, swipe, type, install and open apps, and change its settings. |
 | `terminals.read` | Read a terminal's screen. |
-| `terminals.control` | Open a terminal, and type into or stop one the extension opened itself. |
+| `terminals.control` | Open a terminal, also with a command to run, type into, stop or close one the extension opened itself, and hear when it ends. |
 | `terminalProfiles.provide` | Add a kind of terminal to the menu of a new terminal. |
 | `clock` | Run work on a clock of its own. |
 | `net:<host>` | Let a `frame` surface reach that host over HTTPS, such as `net:api.example.com`. |

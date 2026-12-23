@@ -38,7 +38,7 @@ Writing the note reads the canvas, asks an agent and writes on the canvas:
 
 ## A plain command
 
-`defineCommand` is a row in the palette with a title and what it runs. It gets no context:
+`defineCommand` is a row in the palette with a title and what it runs. Its `run` gets the `project`, `view`, `machine` and `theme` of the moment, which this one does not need:
 
 ```ts
 import { defineCommand, definePanel } from '@ruimte/extension/client';

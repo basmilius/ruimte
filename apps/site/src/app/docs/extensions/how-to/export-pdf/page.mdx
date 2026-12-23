@@ -56,11 +56,11 @@ defineAction({
     title: 'Export to PDF…',
     icon: 'file-down',
     slots: {
-        editorMenu: ({ file }) => markdown(file.extension),
+        editorMenu: ({ file }) => file.path !== null && markdown(file.extension),
         nodeMenu: ({ node }) => node.kind === 'file' && markdown(node.path?.split('.').pop())
     },
     run: (context) => {
-        const path = 'file' in context ? context.file.path : (context.node.path ?? '');
+        const path = ('file' in context ? context.file.path : context.node.path) ?? '';
 
         void dialog.open({ path });
     }

@@ -45,15 +45,17 @@ defineExtensionSettings({
             fields: [
                 {
                     key: 'time',
-                    type: 'text',
+                    type: 'time',
                     label: 'Time',
-                    default: '09:00'
+                    default: '09:00',
+                    scope: 'machine'
                 },
                 {
                     key: 'weekdaysOnly',
                     type: 'boolean',
                     label: 'Weekdays only',
-                    default: true
+                    default: true,
+                    scope: 'machine'
                 }
             ]
         }
@@ -65,7 +67,7 @@ Save, and with `bun run dev` running, open Settings, Extensions and pick your ex
 
 <SettingsFields />
 
-Each group is a section with its title and description above a card of rows. A `boolean` is a switch, `select` a menu with `options`, and `text` an input. Until the person changes a field, it holds `default`.
+Each group is a section with its title and description above a card of rows. A `boolean` is a switch, `select` a menu with `options`, `time` an input for a time of day, and `text` and `number` are inputs. Until the person changes a field, it holds `default`.
 
 With one group and no title, pass `fields` instead of `groups`:
 
@@ -74,9 +76,10 @@ defineExtensionSettings({
     fields: [
         {
             key: 'time',
-            type: 'text',
+            type: 'time',
             label: 'Time',
-            default: '09:00'
+            default: '09:00',
+            scope: 'machine'
         }
     ]
 });
@@ -101,7 +104,17 @@ export default function Summary() {
 }
 ```
 
-Keys are unique across all groups. Settings stay on the computer where the person set them. The server part cannot read them, so pass what it needs as an argument when you call it.
+Keys are unique across all groups.
+
+A setting stays on the computer where the person set it, out of reach of the server part. The two fields of the schedule have `scope: 'machine'`, so the machine keeps them and `server/index.ts` reads them:
+
+```ts
+import { settings, unwrap } from '@ruimte/extension/server';
+
+const time = unwrap(await settings.get<string>('time')) ?? '09:00';
+```
+
+`settings.get` answers `undefined` until the person changes the field, so name the default there too. `settings.watch('time', listener)` calls back when they do.
 
 ## Draw a page of your own
 

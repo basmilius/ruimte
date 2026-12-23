@@ -36,7 +36,15 @@ defineExtensionSettings({
 });
 ```
 
-A field is `boolean` (a switch), `text` (an input) or `select` (a menu with `options`). `default` is the value until the person changes it.
+| Type | What the person gets | What it keeps |
+| --- | --- | --- |
+| `boolean` | A switch | A boolean |
+| `text` | An input | A string |
+| `select` | A menu of its `options` | The `value` of the option |
+| `number` | An input for a number, between `min` and `max`, in steps of `step` | A number |
+| `time` | An input for a time of day | `HH:MM` in 24 hours, such as `17:30` |
+
+`default` is the value until the person changes it.
 
 With more than a few fields, sort them into groups. Each group is a card with its title above it, as in Ruimte's own settings:
 
@@ -90,7 +98,35 @@ export default function Summary() {
 }
 ```
 
-Settings live on the computer the person changed them on. The server part does not see them; pass what it needs as an argument when you call it.
+### A setting the server part reads
+
+A setting lives on the computer the person changed it on. Give a field `scope: 'machine'` when your server part needs it, and the machine in front keeps it instead:
+
+```ts
+defineExtensionSettings({
+    fields: [
+        {
+            key: 'reminder',
+            type: 'time',
+            label: 'Remind me at',
+            default: '17:30',
+            scope: 'machine'
+        }
+    ]
+});
+```
+
+`useSetting` reads it as before. In the server part, `settings.get` answers what the person chose and `settings.watch` calls back when they change it:
+
+```ts
+import { settings, unwrap } from '@ruimte/extension/server';
+
+const reminder = unwrap(await settings.get<string>('reminder')) ?? '17:30';
+
+settings.watch('reminder', () => plan());
+```
+
+`get` answers `undefined` for a field nobody changed, since the default lives in your client part. Keep the defaults in one file both parts import.
 
 For more than fields, draw the page yourself:
 
@@ -232,6 +268,14 @@ List the id under `provides.projectSettings` and ask for `projectSettings.provid
 const [count, setCount] = useStorage('count', 0, 'project');
 ```
 
+The setter takes the next value, or a function that makes it from the last one. Use the function where the next value builds on what is there, since it waits until the machine said what that is:
+
+```tsx
+setCount((last) => last + 1);
+```
+
+A write lands in the project or on the machine the component was drawn for, also when the window went to another one before the click. If the machine refuses a write, the value goes back to what was kept and the person reads why.
+
 The third argument says where the value lives, and every call names it:
 
 | Scope | Where | Use it for |
@@ -254,7 +298,7 @@ const stop = storage.computer.watch('layout', async () => {
 });
 ```
 
-`get`, `set` and `delete` answer a promise of a `Result` in every store, also on this computer, where the answer comes at once. `get` holds `undefined` for a key nobody wrote, and `set` answers `limit` when the computer refused to keep the value. `watch` calls back when anyone changed the key, this window included, and answers a function that stops it. `storage.project` reaches the project in front when you call it, and answers `no-project` without one.
+`get`, `set`, `delete` and `keys` answer a promise of a `Result` in every store, also on this computer, where the answer comes at once. `get` holds `undefined` for a key nobody wrote. `keys` answers every key that holds a value, so you need no list of your own. On a machine one value is at most 4 MB of JSON, and everything your extension keeps there 32 MB. A `set` past either answers `limit` and leaves what was there, and so does one the computer has no room for. `watch` calls back when anyone changed the key, this window included, and answers a function that stops it. `storage.project` reaches the project in front when you call it, and answers `no-project` without one.
 
 A node keeps its own data with `useNodeData`, in the project itself. See [Surfaces](/docs/extensions/surfaces#nodes).
 
@@ -325,4 +369,4 @@ The manifest stays in English. Translate its `description` and the reasons of it
 
 A person reads those before they install, in Settings and in the store. `ruimte extension pack` stops at a file that is no JSON, at a reason for a permission the manifest does not ask for, and at a text longer than the manifest allows.
 
-What an agent or a model reads stays a plain string, such as the description of a tool, and so do the title of a problem source and what your own functions answer. The iPhone app shows the English titles.
+What your extension writes into a project stays a plain string too, such as the name of a view or the title of a node, since others read it without your words. So does what an agent or a model reads, such as the description of a tool, the title of a problem source and what your own functions answer. The iPhone app shows the English titles.

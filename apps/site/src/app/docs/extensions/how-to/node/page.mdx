@@ -72,7 +72,7 @@ export default function Counter() {
             <strong style={{ fontSize: 36 }}>{data.count}</strong>
             <Button
                 variant="secondary"
-                onClick={() => setData({ count: data.count + 1 })}
+                onClick={() => setData((last) => ({ count: last.count + 1 }))}
             >
                 +1
             </Button>
@@ -80,6 +80,8 @@ export default function Counter() {
     );
 }
 ```
+
+The setter takes a function, so two quick clicks count twice, also when another window changed the count in between.
 
 The data goes into the project file with the node. It survives a reload, shows on every computer that opens the project, and goes to git with the project if the view is shared. Keep it to what JSON can hold.
 
