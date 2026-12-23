@@ -29,7 +29,7 @@ This is the shape API 1 is meant to keep. An extension from an earlier preview h
 - `canvas.nodes` reads every node of the project with `context.read`, on both sides. `canvas.ownNodes` reads the nodes of your own types with their data.
 - `canvas.remove` and `host.print` answer `true`, or `false` when the person kept the nodes or closed the dialog. Both answered `refused`.
 - `database.connections` answers the connections of the project also before a person opened a database view. It leaves out one the person turned off for agents.
-- `inProject(project)` in `client/` keeps the calls to one project while the person goes elsewhere, and answers `unavailable` once it is no longer in front. `currentProject()` is `useProject` outside a component. See [The project](/docs/extensions/project).
+- `inProject(project)` in `client/` keeps the calls to one project while the person goes elsewhere, and answers `unavailable` once it is no longer in front. The machine answers `unavailable` as well to a call about a project the client does not have open. `currentProject()` is `useProject` outside a component. See [The project](/docs/extensions/project).
 - A project is one type on both sides. `useProject()`, an event and `projects.list()` all answer `{ id, name, folder }`.
 - `callerProject()` in `server/` answers the project in front of the window that called a method, so no method takes one as an argument. See [What clients call](/docs/extensions/server#what-clients-call).
 - `defineCommand`, `definePaletteSource`, `defineEditorDecoration` and `defineVoiceAction` hand their callbacks the base context, with the `project`.
@@ -94,7 +94,7 @@ This is the shape API 1 is meant to keep. An extension from an earlier preview h
 
 - `views.create({ kind: 'canvas', name })` takes the place of `views.createCanvas(name)`. It also makes a drawing, a diagram, a file, a page, a database table, a separator and a heading. See [Views](/docs/extensions/project#views).
 - `views.duplicate`, `views.setIcon` and `views.remove` are new with `views.write`, and `views.list` with `context.read`. `views.remove` is in the client alone, where it asks the person first.
-- `canvas.update` also changes the `color` of a node. With the `version` that `canvas.ownNodes` answers, it writes `data` only over what you read, and answers `conflict` otherwise.
+- `canvas.update` also changes the `color` of a node. With the `version` that `canvas.ownNodes` answers, it writes `data` only over what you read, and answers `conflict` otherwise. `dataVersion` is the version of the `data` beside it, so a `dataVersion` without `data` is `invalid-input`.
 - The setter of `useNodeData` takes a function too, and answers `false` when the data changed since the component drew.
 - `canvas.createText`, `canvas.updateText`, `canvas.duplicate` and `canvas.moveToView` are new with `canvas.write`, and `canvas.texts` with `context.read`. See [The canvas](/docs/extensions/project#the-canvas).
 - `canvas.arrange` and `canvas.group` work on any canvas of the project in the client too. They took only the one in front. Nodes on two canvases answer `refused` and nothing moves, where the ones elsewhere were left out without a word. `canvas.arrange` starts at the left top of the box the nodes stand in, on both sides, where the client started at the first node.
