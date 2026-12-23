@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
-import { mkdir, mkdtemp, realpath, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { FakeWatch } from '@adecore/agents/testing';
@@ -13,6 +13,7 @@ import { OPEN_BOUNDS } from '../sessions/open-bounds-test-helpers.ts';
 import { TEST_GIT_BASH } from '../sessions/test-helpers.ts';
 import type { SessionEvent } from '../wire.ts';
 import { agentLaunches } from './agent-host.ts';
+import type { HeldStart } from './approval-requests.ts';
 import { launchSessionIdOf, LaunchRunner } from './runner.ts';
 import { managerSessions } from './sessions.ts';
 import { LaunchSources, type LaunchSourceHost } from './sources.ts';
@@ -119,6 +120,11 @@ async function sourceChanged(next: Listing[]): Promise<void> {
     await sources.refresh('p1');
 }
 
+/* A person's yes to all that waits of the source, as they read it. */
+async function approveEverything(): Promise<void> {
+    await store.approveSource('p1', 'dev.harbor', 'compose', await store.sourceWaiting('p1', 'dev.harbor', 'compose'));
+}
+
 describe('the launches a source of an extension lists', () => {
     test('show beside the launches of the files, in no file and with their source, and tell every client', async () => {
         await store.save('p1', 0, [dev]);
@@ -174,6 +180,31 @@ describe('the launches a source of an extension lists', () => {
         expect(await runner.start('p1', API, { actor: 'agent' })).toMatchObject({ outcome: 'held' });
     });
 
+    test('tell the card of a held start how many of their source wait, and that of a launch of the files nothing', async () => {
+        const starts: HeldStart[] = [];
+        const carded = new LaunchRunner({
+            store,
+            sessions: managerSessions(manager, () => Promise.resolve(null)),
+            checkCwd: (inside, cwd) => checkCwd(inside, cwd, () => Promise.resolve([])),
+            holds: { held: (start) => `card-${starts.push(start)}`, answeredByStart: () => null, ended: () => undefined }
+        });
+
+        // Written before the project is read, so no person's save approved it.
+        await mkdir(join(folder, '.ruimte'), { recursive: true });
+        await writeFile(
+            join(folder, '.ruimte/launches.json'),
+            JSON.stringify({ version: 1, launches: [{ id: 'dev', name: 'Dev', kind: 'service', command: 'bun run dev' }] })
+        );
+        await carded.start('p1', WEB, { actor: 'person' });
+        await carded.start('p1', 'dev', { actor: 'person' });
+        carded.close();
+
+        expect(starts.map(({ launchId, sourceWaiting }) => [launchId, sourceWaiting])).toEqual([
+            [WEB, 2],
+            ['dev', undefined]
+        ]);
+    });
+
     test('ask a person again once the fingerprint of what the source read changed, though the command stayed', async () => {
         await runner.start('p1', WEB, { actor: 'person', approve: true });
         await runner.stop('p1', WEB, { force: true });
@@ -192,24 +223,44 @@ describe('the launches a source of an extension lists', () => {
         expect((await store.resolve('p1', WEB)).approved).toBe(true);
     });
 
-    test('are approved together for the whole source, as they stand, and one the source lists later asks again', async () => {
-        await store.resolveAll('p1');
-        await store.approveSource('p1', 'dev.harbor', 'compose');
+    test('are approved together as they were listed, and asked again once the source reads something else', async () => {
+        const shown = await store.sourceWaiting('p1', 'dev.harbor', 'compose');
 
-        expect((await store.read('p1')).approved).toEqual([WEB, API]);
-
-        await sourceChanged([harbor('digest-2', ['web', 'api', 'db'])]);
-
+        expect(shown.map(({ launchId, name, command, cwd, env }) => [launchId, name, command, cwd, env])).toEqual([
+            [WEB, 'web', "sh -c 'harbor up web'", folder, { HARBOR_SERVICE: 'web' }],
+            [API, 'api', "sh -c 'harbor up api'", folder, { HARBOR_SERVICE: 'api' }]
+        ]);
+        // Of another source nothing waits, and a yes to it approves none of this one.
+        expect(await store.sourceWaiting('p1', 'dev.harbor', 'another')).toEqual([]);
+        expect(await store.approveSource('p1', 'dev.harbor', 'another', shown)).toEqual([WEB, API]);
         expect((await store.read('p1')).approved).toEqual([]);
 
-        await store.approveSource('p1', 'dev.harbor', 'another');
+        expect(await store.approveSource('p1', 'dev.harbor', 'compose', shown)).toEqual([]);
+        expect((await store.read('p1')).approved).toEqual([WEB, API]);
+        expect(await store.sourceWaiting('p1', 'dev.harbor', 'compose')).toEqual([]);
+
+        await sourceChanged([harbor('digest-2')]);
 
         expect((await store.read('p1')).approved).toEqual([]);
     });
 
+    test('are approved only as a person read them when the file changes while the list is open, though the source never said so', async () => {
+        const shown = await store.sourceWaiting('p1', 'dev.harbor', 'compose');
+        const [web, api] = harbor('digest-1').launches;
+
+        // One launch changed, one stayed, and one is new.
+        listings = [{ ...harbor('digest-1'), launches: [web!, { ...api!, fingerprint: 'digest-2' }, ...harbor('digest-1', ['db']).launches] }];
+
+        expect(await store.approveSource('p1', 'dev.harbor', 'compose', shown)).toEqual([API]);
+        expect((await store.read('p1')).approved).toEqual([WEB]);
+
+        listings = [];
+
+        expect(await store.approveSource('p1', 'dev.harbor', 'compose', shown)).toEqual([WEB, API]);
+    });
+
     test('are read again before a start, so what starts is what the source reads now', async () => {
-        await store.resolveAll('p1');
-        await store.approveSource('p1', 'dev.harbor', 'compose');
+        await approveEverything();
         // The file changed and the source never said so.
         listings = [harbor('digest-2')];
 
@@ -254,7 +305,7 @@ describe('the launches a source of an extension lists', () => {
         ]);
         expect(await host.start('p1', WEB, false, null)).toMatchObject({ outcome: 'held' });
 
-        await store.approveSource('p1', 'dev.harbor', 'compose');
+        await approveEverything();
 
         expect(await host.start('p1', WEB, false, null)).toEqual({ outcome: 'started' });
         expect(await host.entries('p1')).toEqual([]);

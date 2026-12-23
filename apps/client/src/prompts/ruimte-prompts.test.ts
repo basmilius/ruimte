@@ -7,6 +7,7 @@ import {
     launchApprovalPrompt,
     PROPOSAL_CONFIRM,
     proposalPrompt,
+    approveWithAction,
     provideLaunchApprovalAnswers,
     ruimtePayloadOf,
     SECRET_DECLINE,
@@ -233,10 +234,11 @@ describe("a launch's approval card", () => {
     function launchMachine(accepted = true) {
         const calls: unknown[][] = [];
         const answers: LaunchApprovalAnswers = {
-            approve: async (endpointId, card) => {
-                calls.push(['approve', endpointId, card.requestId]);
+            approve: async (endpointId, card, others) => {
+                calls.push(['approve', endpointId, card.requestId, ...(others ?? [])]);
                 return accepted;
             },
+            sourceWaiting: async () => [],
             decline: async (endpointId, requestId) => {
                 calls.push(['decline', endpointId, requestId]);
                 return accepted;
@@ -276,6 +278,27 @@ describe("a launch's approval card", () => {
                 launchMachine(false).answers
             )
         ).rejects.toThrow('Already answered');
+    });
+
+    test('a yes to more of the source names each launch the person read with the digest of what they read', async () => {
+        const { calls, answers } = launchMachine();
+        const others = [
+            { launchId: 'dev.harbor:compose:web', digest: 'a1' },
+            { launchId: 'dev.harbor:compose:api', digest: 'b2' }
+        ];
+
+        await answerRuimtePrompt(
+            launchApprovalPrompt('remote', approval),
+            approveWithAction(others),
+            machine().answer,
+            NO_SECRETS,
+            undefined,
+            undefined,
+            undefined,
+            answers
+        );
+
+        expect(calls).toEqual([['approve', 'remote', 'card-1', ...others]]);
     });
 
     test('answers through what the workspace handed in when no answers are given', async () => {

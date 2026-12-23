@@ -14,6 +14,7 @@ import {
     launchCwdOf,
     launchGap,
     launchPortOf,
+    oneSourceOf,
     readLaunchEntries,
     type LaunchConfig,
     type LaunchConfigEntry,
@@ -24,6 +25,7 @@ import {
     type LaunchSourceFailure,
     type LaunchSourceRef,
     type LaunchSuggestion,
+    type LaunchWaiting,
     type LaunchesPrivateFile,
     type LaunchesSharedFile
 } from '@ruimte/contracts';
@@ -277,6 +279,21 @@ export function launchHeldOf(resolved: ResolvedLaunch): LaunchHeld {
         ...(resolved.sourced === undefined ? {} : { source: resolved.sourced.source }),
         name: resolved.launch.name
     };
+}
+
+/* How many launches of the one source of `held` wait on a person; undefined when they do not all come from one. */
+export function sourceWaitingOf(held: readonly LaunchHeld[], all: readonly ResolvedLaunch[]): number | undefined {
+    const source = oneSourceOf(held);
+
+    return source === null ? undefined : waitingIn(all, source.extension, source.id).length;
+}
+
+function waitingIn(all: readonly ResolvedLaunch[], extension: string, source: string): ResolvedLaunch[] {
+    return all.filter((resolved) => isOfSource(resolved, extension, source) && !resolved.approved);
+}
+
+function isOfSource({ sourced }: ResolvedLaunch, extension: string, source: string): boolean {
+    return sourced?.source.extension === extension && sourced.source.id === source;
 }
 
 /* A short fingerprint of everything a launch's approval covers, for an id that has to name exactly what was listed. */
@@ -535,22 +552,50 @@ export class LaunchStore {
         });
     }
 
+    /* Every launch of a source that waits on a person, as the source reads it now, each with the digest a yes to it has to name. */
+    async sourceWaiting(projectId: string, extension: string, source: string): Promise<LaunchWaiting[]> {
+        const all = await this.reread(projectId);
+
+        return waitingIn(all, extension, source).map((resolved) => ({ ...launchHeldOf(resolved), digest: launchDigest(resolved) }));
+    }
+
     /*
-     * A person's yes to everything one source of an extension lists in the project, as it stands now. A launch whose
-     * fingerprint changes afterwards, or one the source lists later, asks again.
+     * A person's yes to launches of one source as `sourceWaiting` listed them. Approves each that still is what the
+     * person read, and answers the ids of the others, which keep waiting.
      */
-    approveSource(projectId: string, extension: string, source: string): Promise<void> {
+    async approveSource(projectId: string, extension: string, source: string, launches: readonly { launchId: string; digest: string }[]): Promise<string[]> {
+        // A source without a watch never said that its file changed while the list was open.
+        await this.reread(projectId);
+
         return this.writes.run(async () => {
             const state = await this.load(projectId);
+            const all = this.resolvedAll(projectId, state);
+            const changed: string[] = [];
 
-            for (const resolved of this.resolvedAll(projectId, state)) {
-                if (resolved.sourced?.source.extension === extension && resolved.sourced.source.id === source) {
-                    await this.approvals.approve(state.folder, approvalKeyOf(resolved.launch.id), digestOf(resolved));
+            for (const { launchId, digest } of launches) {
+                const resolved = all.find((candidate) => candidate.launch.id === launchId);
+
+                if (resolved === undefined || !isOfSource(resolved, extension, source) || launchDigest(resolved) !== digest) {
+                    changed.push(launchId);
+                    continue;
                 }
+
+                await this.approvals.approve(state.folder, approvalKeyOf(launchId), digestOf(resolved));
             }
 
             this.emitChanged(projectId, state);
+
+            return changed;
         });
+    }
+
+    /* Every launch, after the sources of the project were asked again. */
+    private async reread(projectId: string): Promise<ResolvedLaunch[]> {
+        // Loading comes first: the sources of a project nobody read yet are not followed, and have nothing to ask again.
+        await this.writes.run(() => this.load(projectId));
+        await this.sources?.refresh(projectId);
+
+        return this.resolveAll(projectId);
     }
 
     /* What a source lists in a project changed, so every client reads the launches again. */

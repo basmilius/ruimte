@@ -1,4 +1,4 @@
-import type { LaunchApproval, LaunchHeld, LaunchSourceRef } from '@ruimte/contracts';
+import type { LaunchApproval, LaunchHeld } from '@ruimte/contracts';
 import { create } from 'zustand';
 
 interface LaunchApprovalStore {
@@ -48,14 +48,6 @@ export function projectLaunchesOwner(projectId: string): string {
 /* Whether a start runs other launches than the one it names, so each needs its own name. */
 export function startsGroup(launchId: string, held: readonly LaunchHeld[]): boolean {
     return held.length > 1 || held.some((launch) => launch.launchId !== launchId);
-}
-
-/* The one source of an extension every launch that waits comes from, or null when one is the project's own or they come from two. */
-export function oneSourceOf(held: readonly LaunchHeld[]): LaunchSourceRef | null {
-    const first = held[0]?.source;
-    const same = first !== undefined && held.every((each) => each.source?.extension === first.extension && each.source.id === first.id);
-
-    return same ? first : null;
 }
 
 /* The id of a card's prompt in a stack, which a start that raised it brings to the front. */

@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { cpSync, existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { ManualClock } from '@adecore/agents/testing';
-import type { LaunchesDocument, MachineCandidate, MachineSourceChangedEvent, ProjectContent, ServerFrame } from '@ruimte/contracts';
+import type { LaunchesDocument, LaunchWaiting, MachineCandidate, MachineSourceChangedEvent, ProjectContent, ServerFrame } from '@ruimte/contracts';
 import { launchSessionIdOf } from '../launches/runner.ts';
 import type { ProjectStore } from '../projects/project-store.ts';
 import { bootTestDaemon, invokeTool, releasedProject, type TestDaemon } from '../testing/test-daemon.ts';
@@ -303,7 +303,18 @@ describe('Harbor, a launch source in a process of its own', () => {
     });
 
     test('asks a person again for every launch once harbor.yaml changed, also one approved with the whole source', async () => {
-        expect(await daemon.request('launches.approveSource', { projectId, extension: HARBOR, source: 'compose' })).toMatchObject({ ok: true });
+        const waiting = await daemon.request('launches.sourceWaiting', { projectId, extension: HARBOR, source: 'compose' });
+
+        // `web` was approved on its own above, so only the other one still waits.
+        expect(waiting).toMatchObject({ ok: true, result: { launches: [{ launchId: MIGRATE }] } });
+        expect(
+            await daemon.request('launches.approveSource', {
+                projectId,
+                extension: HARBOR,
+                source: 'compose',
+                launches: (waiting as { result: { launches: LaunchWaiting[] } }).result.launches
+            })
+        ).toMatchObject({ ok: true, result: { changed: [] } });
         expect((await launches()).approved).toEqual([WEB, MIGRATE]);
 
         writeFileSync(join(folder, 'harbor.yaml'), `# Reviewed\n${COMPOSE}`);

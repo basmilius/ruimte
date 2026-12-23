@@ -392,6 +392,7 @@
     "launches.detect",
     "launches.read",
     "launches.save",
+    "launches.sourceWaiting",
     "nanogpt.configure",
     "nanogpt.status",
     "peer.artifactGet",

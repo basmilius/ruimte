@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { connect } from 'node:net';
 import { KeyedSerializer } from '@adecore/utils/async';
-import type { LaunchConfigKind, LaunchStartResult, LaunchState, LaunchStatus } from '@ruimte/contracts';
+import { oneSourceOf, type LaunchConfigKind, type LaunchStartResult, type LaunchState, type LaunchStatus } from '@ruimte/contracts';
 import { bestEffort } from '../best-effort.ts';
 import { ClientSinks } from '../client-sinks.ts';
 import { errorText } from '../error-text.ts';
@@ -9,7 +9,7 @@ import { countUsage } from '../stats/usage-stats.ts';
 import { realTimers } from '../timers.ts';
 import type { SessionSink } from '../wire.ts';
 import { partsOf, sameParts, type LaunchHolds, type LaunchPart } from './approval-requests.ts';
-import { LaunchError, launchHeldOf, startedMembersOf, type LaunchStore, type ResolvedLaunch } from './store.ts';
+import { LaunchError, launchHeldOf, sourceWaitingOf, startedMembersOf, type LaunchStore, type ResolvedLaunch } from './store.ts';
 
 export const STOP_GRACE_MS = 5_000;
 // How often a service that has not answered yet is asked again.
@@ -375,6 +375,9 @@ export class LaunchRunner {
         if (unapproved.length > 0) {
             // Only a person's yes counts, given on a card; `approve` is that yes from a client before the cards.
             if (options.actor !== 'person' || options.approve !== true) {
+                const held = unapproved.map(launchHeldOf);
+                const sourceWaiting = oneSourceOf(held) === null ? undefined : sourceWaitingOf(held, await this.store.resolveAll(projectId));
+
                 // A close that began while this start read the launches must not leave a card behind for a project that is gone.
                 this.requireOpen(projectId);
 
@@ -385,10 +388,11 @@ export class LaunchRunner {
                         name: launch.launch.name,
                         restart,
                         chatId: options.chatId ?? null,
-                        members
+                        members,
+                        sourceWaiting
                     }) ?? null;
 
-                return { outcome: 'held', held: unapproved.map(launchHeldOf), ...(requestId === null ? {} : { requestId }) };
+                return { outcome: 'held', held, ...(requestId === null ? {} : { requestId }) };
             }
 
             return this.approveAndStart(projectId, launchId, members, options, restart);

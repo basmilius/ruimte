@@ -42,10 +42,13 @@ function registerRequests(dispatcher: Dispatcher, { store, runner, approvals }: 
         return {};
     });
 
-    dispatcher.register('launches.approveSource', async (payload) => {
-        await store.approveSource(payload.projectId, payload.extension, payload.source);
-        return {};
-    });
+    dispatcher.register('launches.sourceWaiting', async (payload) => ({
+        launches: await store.sourceWaiting(payload.projectId, payload.extension, payload.source)
+    }));
+
+    dispatcher.register('launches.approveSource', async (payload) => ({
+        changed: await store.approveSource(payload.projectId, payload.extension, payload.source, payload.launches)
+    }));
 
     dispatcher.register('launch.start', (payload) =>
         runner.start(payload.projectId, payload.launchId, { actor: 'person', approve: payload.approve, replace: payload.replace })

@@ -300,6 +300,7 @@ public enum WireRequest: String, CaseIterable, Sendable {
     case `launchesDetect` = "launches.detect"
     case `launchesRead` = "launches.read"
     case `launchesSave` = "launches.save"
+    case `launchesSourceWaiting` = "launches.sourceWaiting"
     case `nanogptConfigure` = "nanogpt.configure"
     case `nanogptStatus` = "nanogpt.status"
     case `peerArtifactGet` = "peer.artifactGet"

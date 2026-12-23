@@ -193,11 +193,24 @@ export const LaunchesAfterSettlePayloadSchema = z.object({
     launchId: z.string().min(1).nullable()
 });
 
-/* A person's yes to everything one source lists in the project, as it stands now. */
-export const LaunchesApproveSourcePayloadSchema = z.object({
+export const LaunchesSourceWaitingPayloadSchema = z.object({
     projectId: ProjectIdSchema,
     extension: z.string().min(1),
     source: z.string().min(1)
+});
+
+/* A person's yes to launches of one source, each as it was shown. */
+export const LaunchesApproveSourcePayloadSchema = z.object({
+    projectId: ProjectIdSchema,
+    extension: z.string().min(1),
+    source: z.string().min(1),
+    // The digest is the one `launches.sourceWaiting` gave with what it listed; a client never makes one.
+    launches: z.array(z.object({ launchId: z.string().min(1), digest: z.string().min(1) })).min(1)
+});
+
+export const LaunchesApproveSourceResultSchema = z.object({
+    // The ids left out, since they changed or went after they were listed. They still wait.
+    changed: z.array(z.string())
 });
 
 export const LaunchStartPayloadSchema = z.object({
@@ -223,6 +236,20 @@ export const LaunchHeldSchema = z.object({
     name: z.string().optional()
 });
 export type LaunchHeld = z.infer<typeof LaunchHeldSchema>;
+
+/* A launch that waits, with the machine's digest of all an approval of it covers. */
+export const LaunchWaitingSchema = LaunchHeldSchema.extend({ digest: z.string() });
+export type LaunchWaiting = z.infer<typeof LaunchWaitingSchema>;
+
+export const LaunchesSourceWaitingResultSchema = z.object({ launches: z.array(LaunchWaitingSchema) });
+
+/* The one source of an extension every launch that waits comes from, or null when one is the project's own or they come from two. */
+export function oneSourceOf(held: readonly Pick<LaunchHeld, 'source'>[]): LaunchSourceRef | null {
+    const first = held[0]?.source;
+    const same = first !== undefined && held.every((each) => each.source?.extension === first.extension && each.source.id === first.id);
+
+    return same ? first : null;
+}
 
 export const LaunchBusySchema = z.object({
     projectId: ProjectIdSchema,
@@ -256,6 +283,8 @@ export const LaunchApprovalSchema = z.object({
     chatId: z.string().min(1).optional(),
     // Every launch the approval covers, a group's unapproved members each.
     held: z.array(LaunchHeldSchema),
+    // How many launches of the source of `held` wait on approval, those of `held` included; absent unless they all come from one source.
+    sourceWaiting: z.number().int().optional(),
     // A yes starts it again where it runs, as the start that was held asked.
     restart: z.boolean(),
     // What it runs changed since the card was raised, so a yes approves nothing; the card can only be declined.
@@ -368,8 +397,10 @@ export const LAUNCHES_REQUEST_SCHEMAS = {
     'launches.detect': { payload: LaunchesDetectPayloadSchema, result: LaunchesDetectResultSchema },
     // A person's choice, which approves the task for the project's worktrees as it stands now.
     'launches.afterSettle': { payload: LaunchesAfterSettlePayloadSchema, result: EmptySchema },
-    // A person's yes to every launch a source lists now; one whose file changes afterwards asks again.
-    'launches.approveSource': { payload: LaunchesApproveSourcePayloadSchema, result: EmptySchema },
+    // Every launch of a source that waits on approval, read from the source again, for a person to read before `launches.approveSource`.
+    'launches.sourceWaiting': { payload: LaunchesSourceWaitingPayloadSchema, result: LaunchesSourceWaitingResultSchema },
+    // A person's yes to the launches of a source they read. Each is approved only while it still is what was listed.
+    'launches.approveSource': { payload: LaunchesApproveSourcePayloadSchema, result: LaunchesApproveSourceResultSchema },
     'launch.start': { payload: LaunchStartPayloadSchema, result: LaunchStartResultSchema },
     'launch.restart': { payload: LaunchStartPayloadSchema, result: LaunchStartResultSchema },
     'launch.stop': { payload: LaunchStopPayloadSchema, result: EmptySchema },

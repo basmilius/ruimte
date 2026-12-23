@@ -10508,18 +10508,20 @@ public struct LaunchApproval: Codable, Sendable, Equatable {
     public let `name`: String
     public let `chatId`: String?
     public let `held`: [LaunchHeld]
+    public let `sourceWaiting`: Int64?
     public let `restart`: Bool
     public let `changed`: Bool
     public let `createdAt`: Double
     public let `expiresAt`: Double
 
-    public init(`requestId`: String, `projectId`: String, `launchId`: String, `name`: String, `chatId`: String? = nil, `held`: [LaunchHeld], `restart`: Bool, `changed`: Bool, `createdAt`: Double, `expiresAt`: Double) {
+    public init(`requestId`: String, `projectId`: String, `launchId`: String, `name`: String, `chatId`: String? = nil, `held`: [LaunchHeld], `sourceWaiting`: Int64? = nil, `restart`: Bool, `changed`: Bool, `createdAt`: Double, `expiresAt`: Double) {
         self.`requestId` = `requestId`
         self.`projectId` = `projectId`
         self.`launchId` = `launchId`
         self.`name` = `name`
         self.`chatId` = `chatId`
         self.`held` = `held`
+        self.`sourceWaiting` = `sourceWaiting`
         self.`restart` = `restart`
         self.`changed` = `changed`
         self.`createdAt` = `createdAt`
@@ -10534,6 +10536,7 @@ public struct LaunchApproval: Codable, Sendable, Equatable {
         `name` = try container.decode(String.self, forKey: .`name`)
         `chatId` = try container.decodeIfPresent(String.self, forKey: .`chatId`)
         `held` = try container.decode([LaunchHeld].self, forKey: .`held`)
+        `sourceWaiting` = try container.decodeIfPresent(Int64.self, forKey: .`sourceWaiting`)
         `restart` = try container.decode(Bool.self, forKey: .`restart`)
         `changed` = try container.decode(Bool.self, forKey: .`changed`)
         `createdAt` = try container.decode(Double.self, forKey: .`createdAt`)
@@ -10548,6 +10551,7 @@ public struct LaunchApproval: Codable, Sendable, Equatable {
         try container.encode(`name`, forKey: .`name`)
         try container.encodeIfPresent(`chatId`, forKey: .`chatId`)
         try container.encode(`held`, forKey: .`held`)
+        try container.encodeIfPresent(`sourceWaiting`, forKey: .`sourceWaiting`)
         try container.encode(`restart`, forKey: .`restart`)
         try container.encode(`changed`, forKey: .`changed`)
         try container.encode(`createdAt`, forKey: .`createdAt`)
@@ -10561,6 +10565,7 @@ public struct LaunchApproval: Codable, Sendable, Equatable {
         case `name` = "name"
         case `chatId` = "chatId"
         case `held` = "held"
+        case `sourceWaiting` = "sourceWaiting"
         case `restart` = "restart"
         case `changed` = "changed"
         case `createdAt` = "createdAt"

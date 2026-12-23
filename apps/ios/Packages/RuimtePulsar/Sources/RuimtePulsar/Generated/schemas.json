@@ -58270,6 +58270,11 @@
                 ]
               }
             },
+            "sourceWaiting": {
+              "type": "integer",
+              "minimum": -9007199254740991,
+              "maximum": 9007199254740991
+            },
             "restart": {
               "type": "boolean"
             },
@@ -58911,18 +58916,50 @@
       "source": {
         "type": "string",
         "minLength": 1
+      },
+      "launches": {
+        "minItems": 1,
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "launchId": {
+              "type": "string",
+              "minLength": 1
+            },
+            "digest": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "required": [
+            "launchId",
+            "digest"
+          ]
+        }
       }
     },
     "required": [
       "projectId",
       "extension",
-      "source"
+      "source",
+      "launches"
     ]
   },
   "request.launches.approveSource.result": {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "type": "object",
-    "properties": {}
+    "properties": {
+      "changed": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      }
+    },
+    "required": [
+      "changed"
+    ]
   },
   "request.launches.detect.payload": {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -59488,6 +59525,110 @@
     },
     "required": [
       "rev"
+    ]
+  },
+  "request.launches.sourceWaiting.payload": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "projectId": {
+        "type": "string",
+        "minLength": 1
+      },
+      "extension": {
+        "type": "string",
+        "minLength": 1
+      },
+      "source": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "required": [
+      "projectId",
+      "extension",
+      "source"
+    ]
+  },
+  "request.launches.sourceWaiting.result": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "launches": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "launchId": {
+              "type": "string"
+            },
+            "command": {
+              "type": "string"
+            },
+            "cwd": {
+              "type": "string"
+            },
+            "env": {
+              "type": "object",
+              "propertyNames": {
+                "type": "string"
+              },
+              "additionalProperties": {
+                "type": "string"
+              }
+            },
+            "source": {
+              "type": "object",
+              "properties": {
+                "extension": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "id": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "title": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "titles": {
+                  "type": "object",
+                  "propertyNames": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 20
+                  },
+                  "additionalProperties": {
+                    "type": "string",
+                    "maxLength": 400
+                  }
+                }
+              },
+              "required": [
+                "extension",
+                "id",
+                "title"
+              ]
+            },
+            "name": {
+              "type": "string"
+            },
+            "digest": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "launchId",
+            "command",
+            "cwd",
+            "digest"
+          ]
+        }
+      }
+    },
+    "required": [
+      "launches"
     ]
   },
   "request.nanogpt.configure.payload": {
@@ -100940,6 +101081,11 @@
                   "cwd"
                 ]
               }
+            },
+            "sourceWaiting": {
+              "type": "integer",
+              "minimum": -9007199254740991,
+              "maximum": 9007199254740991
             },
             "restart": {
               "type": "boolean"
