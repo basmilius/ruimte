@@ -381,16 +381,6 @@
         }
       }
     },
-    "Hold to Allow" : {
-      "localizations" : {
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Houd vast om toe te staan"
-          }
-        }
-      }
-    },
     "In %@ on %@" : {
       "localizations" : {
         "nl" : {
@@ -417,16 +407,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Het duurde te lang. De agent wacht nog."
-          }
-        }
-      }
-    },
-    "Keep holding" : {
-      "localizations" : {
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Blijf vasthouden"
           }
         }
       }

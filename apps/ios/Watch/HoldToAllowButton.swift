@@ -18,9 +18,8 @@ struct HoldToAllowButton: View {
     @Environment(\.scenePhase) private var phase
 
     var body: some View {
-        Text(gate.holding ? "Keep holding" : "Hold to Allow")
-            .font(.body.weight(.semibold)).lineLimit(2).minimumScaleFactor(0.7)
-            .multilineTextAlignment(.center)
+        Text("Allow")
+            .font(.body.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.75)
             .padding(.horizontal, 8)
             .frame(maxWidth: .infinity).frame(height: 44)
             .background {
@@ -29,9 +28,9 @@ struct HoldToAllowButton: View {
                         WatchStyle.accent.frame(width: geometry.size.width * shown(gate.progress(at: context.date)))
                     }
                 }
-                .background(WatchStyle.hold)
             }
             .clipShape(Capsule())
+            .glassEffect(.regular.tint(WatchStyle.hold), in: .capsule)
             .contentShape(Capsule())
             .foregroundStyle(.white)
             .gesture(

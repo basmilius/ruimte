@@ -98,16 +98,16 @@ struct WatchButtonStyle: ButtonStyle {
             .frame(maxWidth: kind == .round ? nil : .infinity)
             .frame(width: kind == .round ? 44 : nil, height: 44)
             .padding(.horizontal, kind == .round ? 0 : 6)
-            .background(fill, in: Capsule())
-            .opacity(enabled ? configuration.isPressed ? 0.7 : 1 : 0.5)
+            .glassEffect(glass.interactive(enabled), in: .capsule)
+            .opacity(enabled ? 1 : 0.5)
             .contentShape(Capsule())
     }
 
-    private var fill: Color {
+    private var glass: Glass {
         switch kind {
-        case .white: WatchStyle.text
-        case .blue: WatchStyle.accent
-        case .plain, .round: Color(rgb: 0x2F2F35)
+        case .white: .regular.tint(WatchStyle.text)
+        case .blue: .regular.tint(WatchStyle.accent)
+        case .plain, .round: .regular
         }
     }
 }
@@ -144,7 +144,7 @@ struct BusyBar: View {
         }
         .font(.callout.weight(.medium)).foregroundStyle(WatchStyle.muted)
         .frame(maxWidth: .infinity).frame(height: 44)
-        .background(Color(rgb: 0x232327), in: Capsule())
+        .glassEffect(.regular, in: .capsule)
         .accessibilityElement(children: .combine)
     }
 }
@@ -154,7 +154,7 @@ extension View {
     func bottomBar(shown: Bool = true, @ViewBuilder _ content: () -> some View) -> some View {
         safeAreaInset(edge: .bottom, spacing: 0) {
             if shown {
-                HStack(spacing: 6, content: content)
+                GlassEffectContainer(spacing: 0) { HStack(spacing: 6, content: content) }
                     .padding(.horizontal, 16).padding(.top, 8).padding(.bottom, 9)
                     .background {
                         LinearGradient(
