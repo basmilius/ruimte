@@ -364,11 +364,23 @@ export function createServerApi(options: ServerApiOptions): ServerCore {
                 throw new Error(SCHEDULE_NEEDS_CLOCK);
             }
 
-            options.clock.every(everyMs(task.every), () =>
-                (async () => {
+            let running = false;
+
+            options.clock.every(everyMs(task.every), async () => {
+                if (running) {
+                    return;
+                }
+
+                running = true;
+
+                try {
                     await task.run();
-                })().catch((e: unknown) => options.log.error(`${task.id} failed:`, e))
-            );
+                } catch (e) {
+                    options.log.error(`${task.id} failed:`, e);
+                } finally {
+                    running = false;
+                }
+            });
         },
         defineServer: <Api extends Record<string, (...args: never[]) => Promise<unknown>>>(api: Api): Api => api,
         onEvent<Name extends keyof PublicServer.ServerEvents>(

@@ -160,7 +160,12 @@ export function defineAgentTool<Input extends object = { [key: string]: Json | u
     run(input: Input, context: AgentToolContext): string | Promise<string>;
 }): void;
 
-/** Needs `clock`. Runs on this process's own clock: `every` is like 30s, 5m or 1h, at least 10 seconds and at most 596 hours. */
+/**
+ * Needs `clock`. Runs on this process's own clock: `every` is like 30s, 5m or 1h, at least 10 seconds and at most 596 hours. The
+ * first run is one `every` after the call, and a restart of the process counts from there again. A run that is still going when the
+ * next one is due skips it, so a task never runs twice at once. What fell due while the computer slept is not made up for: it goes
+ * on once the computer wakes, so compare `Date.now()` with a time you stored for work that belongs to a time of day.
+ */
 export function schedule(task: { id: string; every: string; run(): void | Promise<void> }): void;
 
 /**

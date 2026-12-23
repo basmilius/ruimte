@@ -29,7 +29,7 @@ describe('the vocabularies read from the .d.ts of @ruimte/extension', () => {
         expect(names).toContain('Button');
         expect(names).toContain('SettingsRow');
         expect(names.some((name) => name.startsWith('type ') || name.endsWith('Props'))).toBe(false);
-        expect(uiNamesOf('export { A, type AProps, b } from "x";\nexport { C } from "y";\n')).toEqual(['A', 'b', 'C']);
+        expect(uiNamesOf('export interface AProps {}\nexport function A(props: AProps): null;\nexport const b: string;\n')).toEqual(['A', 'b']);
     });
 
     test('are what the generated file holds', () => {

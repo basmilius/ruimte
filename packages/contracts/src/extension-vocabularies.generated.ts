@@ -62,6 +62,8 @@ export const EXTENSION_SLOT_NAMES = [
 export const EXTENSION_UI_NAMES = [
     'Banner',
     'Button',
+    'Checkbox',
+    'EmptyState',
     'ErrorBoundary',
     'Field',
     'FieldHint',

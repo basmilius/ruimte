@@ -194,6 +194,7 @@ function contextOf(extra: object): Record<string, unknown> {
 function screenOf(mounted: Mounted): ContractScreen {
     return {
         text: () => mounted.host.textContent ?? '',
+        count: (selector) => mounted.host.querySelectorAll(selector).length,
         click: async (label) => {
             await until(() => [...mounted.host.querySelectorAll('button')].some((button) => button.textContent === label));
             await clickOn([...mounted.host.querySelectorAll('button')].find((button) => button.textContent === label) ?? null);

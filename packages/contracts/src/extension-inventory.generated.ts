@@ -7,6 +7,7 @@
 export const EXTENSION_API_INVENTORY = {
     'client/call/Chat': { permission: 'agents.start' },
     'client/call/FileDocument': { permission: 'files.read' },
+    'client/call/Markdown': {},
     'client/call/agents.list': { permission: 'agents.status' },
     'client/call/agents.onShow': { stops: true },
     'client/call/agents.run': { permission: 'agents.run' },

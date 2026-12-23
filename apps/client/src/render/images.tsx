@@ -82,7 +82,8 @@ function immediateImage(src: string, path: string | null): ImageState {
 
 /*
  * Eager from its first render, and marked while it reads or once it failed, so the stage can tell the two apart. With
- * `foreign`, a picture on the web, outside the project or gone is a placeholder that names it by its alt text, never a failure.
+ * `foreign`, a picture on the web, outside the project or gone is a placeholder that names it by its alt text, never a failure,
+ * and with `any` so is one the extension may not read.
  */
 export function StageImage({
     src,
@@ -94,11 +95,12 @@ export function StageImage({
     style,
     foreign,
     read
-}: DocumentImageProps & { foreign?: 'placeholder'; read?: DocumentFileReader }) {
+}: DocumentImageProps & { foreign?: 'placeholder' | 'any'; read?: DocumentFileReader }) {
     const { t } = useTranslation('panels');
     const state = useStageImage(src ?? '', path, read);
     const props = { alt, title, width, height, style };
-    const placeholder = foreign === 'placeholder' && state.status === 'failed' && omitsMember(state.code);
+    const placeholder =
+        foreign !== undefined && state.status === 'failed' && (omitsMember(state.code) || (foreign === 'any' && state.code === 'permission-denied'));
     const omitted = useMemberOmits(state.status === 'failed' && !placeholder ? state : null);
 
     if (omitted) {

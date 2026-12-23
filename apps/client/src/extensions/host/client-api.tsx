@@ -18,6 +18,7 @@ import {
     extensionClientEventPermission,
     ExtensionError,
     extensionKeysIn,
+    KeptAnswers,
     machineSettingKey,
     nodeDataVersion,
     projectKeyPrefix,
@@ -119,7 +120,7 @@ import { sanitizeForeignHtml } from '@/foreign-html';
 import { basenameOf } from '@/paths/file-path';
 import { exportKindRegistry, filePathOf, subjectKind, type ExportSubject, type KindExportRequest } from '@/registry/export-kinds';
 import {
-    fileDocumentView,
+    documentViews,
     RENDER_IMAGE_WIDTH,
     RenderError,
     renderExport,
@@ -866,7 +867,7 @@ interface KeptServer {
     methods: unknown;
     subscribe(listener: () => void): () => void;
     version(): number;
-    /* Drops every kept answer, so each surface that read one asks again. */
+    /* Has each surface that reads an answer ask again. */
     reloadAll(): void;
     stop(): void;
 }
@@ -930,36 +931,34 @@ function onServerMessages(id: string, transport: Transport, listener: (name: str
 }
 
 /*
- * The `.use()` of a server method suspends, so its answers are kept by what was asked. `reload` drops one, and the link
- * coming back drops them all, a failure too, so every surface that read one asks again.
+ * The `.use()` of a server method suspends, so its answers are kept by what was asked. `reload` asks one again, and the link
+ * coming back asks them all, a failure too, as each surface reads them.
  */
 function serverClient(
     extension: LoadedExtension,
     transport: Pick<Transport, 'request' | 'connection' | 'status' | 'subscribeStatus'>,
     settle: Settle
 ): KeptServer {
-    const cache = new Map<string, Promise<ExtensionResult<unknown>>>();
     const listeners = new Set<() => void>();
     let version = 0;
-    const call = (method: string, args: unknown[]): Promise<ExtensionResult<unknown>> => callServer(extension, transport, settle, method, args);
-    // With the project in front, which `server/` may answer by (`callerProject`).
-    const keyOf = (method: string, args: unknown[]): string => JSON.stringify([useProject.getState().current?.projectId ?? null, method, args]);
-    const dropped = (): void => {
+    const answers = new KeptAnswers<ExtensionResult<unknown>>(() => {
         version += 1;
 
         for (const listener of listeners) {
             listener();
         }
-    };
+    });
+    const call = (method: string, args: unknown[]): Promise<ExtensionResult<unknown>> => callServer(extension, transport, settle, method, args);
+    // With the project in front, which `server/` may answer by (`callerProject`).
+    const keyOf = (method: string, args: unknown[]): string => JSON.stringify([useProject.getState().current?.projectId ?? null, method, args]);
     let open = transport.status === 'open';
     const stop = transport.subscribeStatus((status) => {
         const reopened = status === 'open' && !open;
 
         open = status === 'open';
 
-        if (reopened && cache.size > 0) {
-            cache.clear();
-            dropped();
+        if (reopened) {
+            answers.drop();
         }
     });
     const methods = new Proxy(
@@ -971,22 +970,8 @@ function serverClient(
                 }
 
                 return Object.assign((...args: unknown[]) => call(method, args), {
-                    use(...args: unknown[]) {
-                        const key = keyOf(method, args);
-                        let pending = cache.get(key);
-
-                        if (pending === undefined) {
-                            pending = call(method, args);
-                            cache.set(key, pending);
-                        }
-
-                        return use(pending);
-                    },
-                    reload(...args: unknown[]) {
-                        if (cache.delete(keyOf(method, args))) {
-                            dropped();
-                        }
-                    }
+                    use: (...args: unknown[]) => use(answers.read(keyOf(method, args), () => call(method, args))),
+                    reload: (...args: unknown[]) => answers.reload(keyOf(method, args), () => call(method, args))
                 });
             }
         }
@@ -1002,13 +987,7 @@ function serverClient(
             };
         },
         version: () => version,
-        // Every surface with the same `reloadOn` hears the event, and only the first finds something to drop.
-        reloadAll() {
-            if (cache.size > 0) {
-                cache.clear();
-                dropped();
-            }
-        },
+        reloadAll: () => answers.drop(),
         stop
     };
 }
@@ -2306,12 +2285,7 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
         },
         // Bound to this extension, wherever it is drawn: its reader and its permissions, never those of the surface around it.
         FileDocument({ path }: { path: string }) {
-            const View = fileDocumentView();
-
-            if (View === null) {
-                throw new Error('This window draws no file document');
-            }
-
+            const View = documentViews().file;
             const denied = hasPermission(extension, 'files.read') ? null : missingPermissionMessage(extension.manifest.name, 'files.read');
             // In full, since the pictures and links of a document count from its folder, which a bare name does not have. A path
             // outside the project stays as it was given, for the read to refuse.
@@ -2322,6 +2296,16 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
             return (
                 <Suspense fallback={<span data-render-pending="the file document" />}>
                     <View path={full} read={readDocumentFile} denied={denied} />
+                </Suspense>
+            );
+        },
+        Markdown({ text }: { text: string }) {
+            const View = documentViews().markdown;
+            const folder = useProject((state) => state.current?.folder ?? null);
+
+            return (
+                <Suspense fallback={<span data-render-pending="the markdown" />}>
+                    <View text={text} folder={folder} read={readDocumentFile} />
                 </Suspense>
             );
         },

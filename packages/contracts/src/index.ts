@@ -193,6 +193,8 @@ export * from './extension-actions.ts';
 export * from './extension-api.ts';
 export * from './extension-canvas.ts';
 export * from './extension-client.ts';
+export * from './extension-answers.ts';
+export * from './extension-ui.ts';
 export * from './extension-pack.ts';
 export * from './extension-permissions.ts';
 export * from './extension-problems.ts';

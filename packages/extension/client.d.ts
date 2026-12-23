@@ -1,3 +1,4 @@
+import './css';
 import type { ComponentType, ReactElement } from 'react';
 import type {
     AgentRunOptions,
@@ -301,6 +302,12 @@ export function Chat(props: { chat: NodeRef }): ReactElement;
  * answers `permission-denied`. Wrap it in `ThemeScope` of `@ruimte/extension/ui` to draw it in one side of the theme.
  */
 export function FileDocument(props: { path: string }): ReactElement;
+/**
+ * Markdown out of a string, drawn as a message in a chat, its code, tables and diagrams too. HTML in it is shown as text. A link to the web opens outside Ruimte, and one to a file of the project opens that file.
+ * It shows pictures of the project, which takes `files.read`; one on the web, outside the project or without that permission
+ * is a placeholder that names it by its alt text. For a file, use `FileDocument`.
+ */
+export function Markdown(props: { text: string }): ReactElement;
 
 export interface FileInfo {
     /** Relative to the project folder, with `/`, as `files` and `git` take and answer it. Null for a file outside that folder, which a person opens too. */
@@ -341,6 +348,7 @@ export interface SlotContexts {
      * while the view is empty.
      */
     exportMenu: { target: ViewRef & { kind: 'drawing' | 'diagram' } };
+    /** `panel` is `extension:<id of the extension>/<id of the panel>`, such as `extension:acme.standup/week`; a panel of Ruimte has a plain name. */
     panelHeader: { panel: string };
     commandPalette: { nodes: NodeInfo[] };
     projectMenu: {};
@@ -433,19 +441,23 @@ export function defineWidget<Place extends SlotName>(widget: {
 /**
  * Each method calls `server/` on the machine in front and answers a Result: the code and the words of an {@link ExtensionError} it
  * threw, `failed` with the message of any other throw, `not-found` for a method it lacks, `unavailable` while it cannot run.
- * `.use()` suspends until it answers, and keeps that answer for the same arguments until `.reload()` with them drops it, an
- * event of `reloadOn` comes, or the connection to the machine comes back. Every surface that read it then asks again. The
- * value crosses as JSON, see {@link Returned}.
+ * A method has 50 seconds, past which the call answers `timeout` and the method runs on: for longer work answer at once and say how
+ * it ends with `emit`.
+ *
+ * `.use()` suspends until the first answer for its arguments, which shows the loading state of the surface, and keeps that
+ * answer. It asks again after `.reload()` with the same arguments, an event of `reloadOn`, or the connection to the machine coming
+ * back. Until the new answer is there the last one stays on screen, a failure too, so nothing a person types in goes away.
+ * `.reload()` settles once the new answer is in. The value crosses as JSON, see {@link Returned}.
  */
 export type ServerClient<Server> = {
     [Method in keyof Server]: Server[Method] extends (...args: infer Args) => Promise<infer Value>
-        ? ((...args: Args) => Promise<Result<Returned<Value>>>) & { use(...args: Args): Result<Returned<Value>>; reload(...args: Args): void }
+        ? ((...args: Args) => Promise<Result<Returned<Value>>>) & { use(...args: Args): Result<Returned<Value>>; reload(...args: Args): Promise<void> }
         : never;
 };
 
 /**
  * `Events` is the type `server/` hands `emit`, such as `{ 'issues.changed': { open: number } | undefined }`. With
- * `reloadOn`, one of those events drops every answer `.use()` kept, so each surface that reads one asks again.
+ * `reloadOn`, one of those events has every answer `.use()` kept asked again, once a surface reads it.
  */
 export function useServer<Server, Events extends object = Record<string, Json | undefined>>(options?: {
     reloadOn?: readonly (keyof Events & string)[];
@@ -494,7 +506,8 @@ export function onServerEvent<Payload = Json | undefined>(name: string, listener
 /**
  * The data of the node a component draws, and what changes it. The setter takes the next data, or a function that makes it
  * from the data as it is then, and answers false where it wrote nothing: `server/`, an agent or another window changed the
- * data since this component drew, so the next data was made from data that is gone. A function never meets that.
+ * data since this component drew, so the next data was made from data that is gone. A function never meets that, so hand one over
+ * where two components of one node may write in the same moment: the one that writes last would else answer false.
  */
 export function useNodeData<Data>(): [Data, (next: Data | ((last: Data) => Data)) => boolean];
 /**

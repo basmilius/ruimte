@@ -1,10 +1,11 @@
-import { CodeBlock } from '@adecore/agents-react/chat/ui';
+import { CodeBlock, FileLinkContext, Markdown } from '@adecore/agents-react/chat/ui';
 import { useContext, useEffect, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { DocumentImageContext, type DocumentImageProps } from '@/files/document-image';
+import { DocumentImage } from '@/files/FileMarkdown';
 import { MarkdownDocument } from '@/files/MarkdownDocument';
 import { basenameOf } from '@/paths/file-path';
-import type { DocumentFileReader, FileDocumentProps } from '@/render-port/render-port';
+import type { DocumentFileReader, FileDocumentProps, MarkdownTextProps } from '@/render-port/render-port';
 import { drawsImageMime, extensionOf, isHtmlName, isMarkdownName } from '@/surface/panels/file-kind';
 import { StageImage } from './images';
 import { useMemberOmits } from './member-failure';
@@ -30,6 +31,28 @@ function useSurfaceImages(read: DocumentFileReader): (props: DocumentImageProps)
     const [draw] = useState(() => (props: DocumentImageProps) => <StageImage {...props} read={read} foreign="placeholder" />);
 
     return draw;
+}
+
+const TEXT_COMPONENTS = { img: DocumentImage };
+
+/*
+ * `<Markdown>` of an extension: a text of its own as a message in a chat is drawn, so HTML in it is no element and a link
+ * goes where one in a chat goes. Its pictures are those of the project alone, on the stage and in a surface alike, and any
+ * other one is a placeholder: a text may come from anywhere, and one picture never fails what stands around it.
+ */
+export function MarkdownTextView({ text, folder, read }: MarkdownTextProps) {
+    const sources = useContext(StageSourcesContext);
+    const [draw] = useState(
+        () => (props: DocumentImageProps) => (sources === null ? <StageImage {...props} read={read} foreign="any" /> : <StageImage {...props} foreign="any" />)
+    );
+
+    return (
+        <FileLinkContext.Provider value={folder}>
+            <DocumentImageContext.Provider value={draw}>
+                <Markdown text={text} componentOverrides={TEXT_COMPONENTS} />
+            </DocumentImageContext.Provider>
+        </FileLinkContext.Provider>
+    );
 }
 
 /*

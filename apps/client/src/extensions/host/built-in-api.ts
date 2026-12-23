@@ -84,6 +84,7 @@ export const useMachine = call('useMachine');
 export const useTheme = call('useTheme');
 export const Chat = call('Chat');
 export const FileDocument = call('FileDocument');
+export const Markdown = call('Markdown');
 export const useChat = call('useChat');
 export const useNode = call('useNode');
 export const useNodes = call('useNodes');

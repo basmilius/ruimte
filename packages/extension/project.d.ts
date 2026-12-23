@@ -806,7 +806,9 @@ export interface ProjectAgents {
     list(): Promise<Result<ProjectAgent[]>>;
     /**
      * Needs `agents.run`. One hidden prompt on a CLI of the person, in the project folder, with the answer whole. Once `signal`
-     * aborts, the CLI stops and the call answers `cancelled`.
+     * aborts, the CLI stops and the call answers `cancelled`; after 3 minutes it stops by itself and answers an error. Nobody is there
+     * to approve anything, so the CLI refuses what it would ask for. The agent reads the project, and Claude Code also does what the
+     * person's own settings of it allow without asking. For work on files, use `start`.
      */
     run(prompt: string, options?: AgentRunOptions): Promise<Result<{ text: string }>>;
     /**
@@ -841,7 +843,10 @@ export interface LaunchCommand {
     cwd?: string;
 }
 
-/** A launch `launches.create` adds. A `service` runs until somebody stops it, a `task` ends by itself, a `group` starts others. */
+/**
+ * A launch `launches.create` adds. A `service` runs until somebody stops it, a `task` ends by itself, a `group` starts others. A
+ * name is at most 200 characters; a command and an address have no limit of their own.
+ */
 export type NewLaunch =
     /** `url` is its address, whose port tells when it is up. */
     | ({ kind: 'service'; name: string; url?: string; env?: Record<string, string> } & LaunchCommand)
@@ -851,6 +856,7 @@ export type NewLaunch =
 
 /** What `launches.edit` changes; what it leaves out stays, and so does the kind. A field another kind has answers `refused`. */
 export interface LaunchPatch extends Partial<LaunchCommand> {
+    /** At most 200 characters. */
     name?: string;
     /** Of a `service`. */
     url?: string;
@@ -883,7 +889,7 @@ export type RoutineSchedule =
 
 /** What every run of an `agent` routine does. */
 export interface RoutineAgent {
-    /** What the agent of every run is asked. */
+    /** What the agent of every run is asked, at most 20,000 characters. */
     prompt: string;
     /** A CLI by its id, as `providers.list` answers it. */
     provider: string;
@@ -897,7 +903,7 @@ export interface RoutineAgent {
 
 /** What every run of a `command` routine does. */
 export interface RoutineCommand {
-    /** What a shell runs. */
+    /** What a shell runs, at most 20,000 characters. */
     command: string;
     /** A folder of the project; the project folder without one. */
     cwd?: string;
@@ -909,8 +915,9 @@ export interface RoutineLaunch {
     launch: LaunchRef;
 }
 
-/** A routine `routines.create` adds. */
+/** A routine `routines.create` adds. A project has at most 50. */
 export type NewRoutine = {
+    /** At most 120 characters. */
     title: string;
     schedule: RoutineSchedule;
     /** The key in Output that every run adds a version to; made from the title without one. */
@@ -1030,7 +1037,8 @@ export interface ProjectArtifacts {
     /** The latest version and its first file unless `version` and `file` say otherwise. */
     read(artifact: ArtifactRef, options?: { version?: ArtifactVersionRef; file?: number }): Promise<Result<ArtifactContents>>;
     /**
-     * The files themselves, as `text` or as `bytes`, up to 2 MB together. The same `key` makes a new version of the same artifact.
+     * The files themselves, as `text` or as `bytes`: at most 64, up to 2 MB together, past which it answers `limit`. A name is at
+     * most 255 characters and the title 200. The same `key` makes a new version of the same artifact.
      * The same `requestId` makes a retry land once, which then answers `existing`.
      */
     publish(
@@ -1346,7 +1354,7 @@ export interface ProjectLanguage {
 /**
  * A view `views.create` makes. A terminal and a chat have calls of their own, `terminals.open` and `agents.start`, each behind
  * its own permission. A `file` is held to the project as `files.readText` is, and a `database` view shows the rows of one table. A
- * `name` is at most 120 characters. It is a plain string and no {@link Text}, since it lands in the project, which others read in
+ * `name` is at most 120 characters, a `url` 8192. A name is a plain string and no {@link Text}, since it lands in the project, which others read in
  * their own language without your extension; the same holds for a title, a note and the words of a drawing or a diagram.
  */
 export type NewView =

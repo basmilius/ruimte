@@ -2012,6 +2012,35 @@ describe('a render to PDF', () => {
         expect(machine.requests('extension.fileCheck').map(({ path }) => path)).not.toContain('/work/pic.png');
     });
 
+    test('draws markdown from a string with a picture of the project, and a placeholder for one on the web or outside', async () => {
+        await projectWith({ '/work/a/notes/pic.png': new Uint8Array([137, 80, 78, 71]) });
+
+        const { api } = loaded({ 'files.read': 'Reads notes' });
+        const text = '**Ship** it <b onclick="x()">raw</b>\n\n![in](notes/pic.png)\n\n![web](https://example.com/x.png)\n\n![up](../pic.png)\n';
+
+        mounted = mount();
+        await mounted.render(createElement(api.Markdown, { text }));
+        await until(() => mounted?.host.querySelector('img[alt="in"][src^="blob:"]') !== null);
+
+        expect(mounted.host.querySelector('strong')?.textContent).toBe('Ship');
+        expect(mounted.host.querySelector('[onclick]')).toBeNull();
+        expect(mounted.host.querySelectorAll('img')).toHaveLength(1);
+        expect(mounted.host.textContent).toContain('Image not included: web');
+        expect(mounted.host.textContent).toContain('Image not included: up');
+    });
+
+    test('draws markdown without a permission, and a placeholder for a picture it may not read', async () => {
+        const machine = await projectWith({ '/work/a/pic.png': new Uint8Array([137, 80, 78, 71]) });
+        const { api } = loaded();
+
+        mounted = mount();
+        await mounted.render(createElement(api.Markdown, { text: 'Hello\n\n![in](pic.png)\n' }));
+        await until(() => mounted?.host.textContent?.includes('Image not included: in') === true);
+
+        expect(mounted.host.textContent).toContain('Hello');
+        expect(machine.requests('fs.readBytes')).toEqual([]);
+    });
+
     test('answers the theme of the scope it stands in, and of the window without one', async () => {
         const { api } = loaded({});
         const Side = () => createElement('i', null, api.useTheme().side);

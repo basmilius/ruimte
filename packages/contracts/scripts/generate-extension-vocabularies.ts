@@ -35,18 +35,13 @@ export function slotNamesOf(declarations: string): string[] {
 
 /* The values `ui.d.ts` exports, in its order: every name of its `export { ... }` blocks that is no type. */
 export function uiNamesOf(declarations: string): string[] {
-    const blocks = [...declarations.matchAll(/^export \{([^}]*)\}/gm)].map((match) => match[1] as string);
+    const names = [...declarations.matchAll(/^export (?:function|const) (\w+)/gm)].map((match) => match[1] as string);
 
-    if (blocks.length === 0) {
+    if (names.length === 0) {
         throw new Error('No export of components found');
     }
 
-    return blocks.flatMap((block) =>
-        block
-            .split(',')
-            .map((name) => name.trim())
-            .filter((name) => name !== '' && !name.startsWith('type '))
-    );
+    return names;
 }
 
 /* The way the formatter prints a list of strings: on one line while it fits, one per line past that. */

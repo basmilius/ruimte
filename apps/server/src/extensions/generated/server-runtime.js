@@ -913,9 +913,20 @@ function createServerApi(options) {
       if (!permissions.has("clock")) {
         throw new Error(SCHEDULE_NEEDS_CLOCK);
       }
-      options.clock.every(everyMs(task.every), () => (async () => {
-        await task.run();
-      })().catch((e) => options.log.error(`${task.id} failed:`, e)));
+      let running = false;
+      options.clock.every(everyMs(task.every), async () => {
+        if (running) {
+          return;
+        }
+        running = true;
+        try {
+          await task.run();
+        } catch (e) {
+          options.log.error(`${task.id} failed:`, e);
+        } finally {
+          running = false;
+        }
+      });
     },
     defineServer: (api) => api,
     onEvent(name, listener, filter) {
