@@ -7,7 +7,7 @@ enum NotificationActions {
         let open = UNNotificationAction(
             identifier: NotificationCategory.open, title: String(localized: "Open in Ruimte"), options: [.foreground],
             icon: UNNotificationActionIcon(systemImageName: "arrow.up.right"))
-        let deny = decision(.deny, String(localized: "Deny"), "xmark", destructive: true)
+        let deny = decision(.deny, String(localized: "Deny"), "xmark")
         let allow = decision(.allow, String(localized: "Allow"), "checkmark")
         let always = decision(.allowAlways, String(localized: "Always allow"), "checkmark.circle")
         let reply = UNTextInputNotificationAction(
@@ -15,8 +15,8 @@ enum NotificationActions {
             options: [.authenticationRequired],
             icon: UNNotificationActionIcon(systemImageName: "arrowshape.turn.up.left"),
             textInputButtonTitle: String(localized: "Send"), textInputPlaceholder: String(localized: "Message"))
-        // Double Tap on an Apple Watch runs the first action that is not destructive, so Open in Ruimte leads and a
-        // gesture never allows anything.
+        // Double Tap on an Apple Watch runs the first action that is not destructive, and the watch leaves out one that
+        // opens the app. So Deny stands before Allow and is not marked destructive, or the gesture would allow.
         return [
             category(NotificationCategory.approval, [open, deny, allow]),
             category(NotificationCategory.approvalRemember, [open, deny, allow, always]),
@@ -29,11 +29,10 @@ enum NotificationActions {
     }
 
     private static func decision(
-        _ decision: NotificationDecision, _ title: String, _ symbol: String, destructive: Bool = false
+        _ decision: NotificationDecision, _ title: String, _ symbol: String
     ) -> UNNotificationAction {
         UNNotificationAction(
-            identifier: decision.actionIdentifier, title: title,
-            options: destructive ? [.authenticationRequired, .destructive] : [.authenticationRequired],
+            identifier: decision.actionIdentifier, title: title, options: [.authenticationRequired],
             icon: UNNotificationActionIcon(systemImageName: symbol))
     }
 }

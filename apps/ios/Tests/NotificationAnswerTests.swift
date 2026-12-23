@@ -11,8 +11,8 @@ import XCTest
         PushAlertContent(kind: .turn, target: target, nodeId: "chat", title: "Tests", body: "Done", expiresAt: 100)
     }
 
-    /// Double Tap on an Apple Watch runs the first action that is not destructive.
-    func testNoApprovalStartsWithAnActionThatAllows() throws {
+    /// Double Tap on an Apple Watch runs the first action that is not destructive, of those that do not open the app.
+    func testDoubleTapOnAnApprovalDenies() throws {
         let categories = Dictionary(uniqueKeysWithValues: NotificationActions.categories().map { ($0.identifier, $0) })
         let approval = try XCTUnwrap(categories[NotificationCategory.approval])
         XCTAssertEqual(approval.actions.map(\.identifier), ["ruimte.open", "ruimte.deny", "ruimte.allow"])
@@ -21,8 +21,8 @@ import XCTest
             remember.actions.map(\.identifier),
             ["ruimte.open", "ruimte.deny", "ruimte.allow", "ruimte.allow-always"])
         for category in [approval, remember] {
-            let first = category.actions.first { !$0.options.contains(.destructive) }
-            XCTAssertEqual(first?.identifier, NotificationCategory.open)
+            let first = category.actions.first { $0.options.isDisjoint(with: [.destructive, .foreground]) }
+            XCTAssertEqual(first?.identifier, "ruimte.deny")
         }
         let reply = try XCTUnwrap(categories[NotificationCategory.turn]?.actions)
         XCTAssertEqual(reply.map(\.identifier), [NotificationCategory.reply])
