@@ -970,7 +970,7 @@
             "chatTextLarger": "Grotere chattekst",
             "chatTextSmaller": "Kleinere chattekst",
             "chatTextReset": "Standaard chattekstgrootte",
-            "captureRecord": "Ruimte opnemen",
+            "captureRecord": "Screenshot of opname van Ruimte maken",
             "captureScreenshot": "Screenshot van Ruimte maken",
             "captureStop": "Opname stoppen"
         },
@@ -1337,7 +1337,7 @@
         "chatTextLarger": "Grotere chattekst",
         "chatTextSmaller": "Kleinere chattekst",
         "chatTextReset": "Standaard chattekstgrootte",
-        "captureRecord": "Opnemen…",
+        "captureRecord": "Screenshot of opname…",
         "captureScreenshot": "Screenshot maken…",
         "captureStop": "Opname stoppen"
     },

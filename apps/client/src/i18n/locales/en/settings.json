@@ -758,7 +758,7 @@
             "title": "Capture",
             "opensOn": {
                 "label": "Open with",
-                "description": "What the capture button in the rail starts on.",
+                "description": "What the capture button in the rail and its shortcut start on.",
                 "options": {
                     "last": "Last used",
                     "video": "Recording",
