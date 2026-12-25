@@ -212,7 +212,10 @@ struct ChatVisualFrame: UIViewRepresentable {
         coordinator.page = scheme.pageURL
         coordinator.shownTheme = frame.theme
         coordinator.fits = frame.fits
-        if isBoard { coordinator.follow(view.scrollView) }
+        if isBoard {
+            view.alpha = 0
+            coordinator.follow(view.scrollView)
+        }
         view.load(URLRequest(url: address(scheme.pageURL, theme: frame.theme)))
         return view
     }
@@ -249,6 +252,13 @@ struct ChatVisualFrame: UIViewRepresentable {
         private var measured: (board: CGSize, frame: CGSize)?
         /// Whether the view's zoom and scroll are the person's here, which the board's camera then keeps.
         private var tracking = false
+        /// The zoom the app last gave the view, which tells a person's from it.
+        private var placedZoom: CGFloat?
+        private var keeping: Task<Void, Never>?
+        private var placing: Task<Void, Never>?
+        private var placed = false
+        /// Whether the page's process ended and nobody moved the board since.
+        private var recovering = false
         private var pinchFollowed = false
         private var observations: [NSKeyValueObservation] = []
 
@@ -304,11 +314,19 @@ struct ChatVisualFrame: UIViewRepresentable {
             guard recognizer.state == .began, let board = parent?.board else { return }
             board.touched = true
             tracking = true
+            recovering = false
         }
 
+        /// Keeps the zoom and scroll on the next turn. When the page's process ends, WebKit first puts the view back at
+        /// its start and only then says so, all in one turn, and that start is not where a person left the board.
         private func keep(_ scrollView: UIScrollView) {
-            guard tracking, let board = parent?.board else { return }
-            board.view = (scrollView.zoomScale, scrollView.contentOffset)
+            guard tracking, keeping == nil else { return }
+            keeping = Task { [weak self, weak scrollView] in
+                guard !Task.isCancelled, let self else { return }
+                keeping = nil
+                guard tracking, let scrollView, let board = parent?.board else { return }
+                board.view = (scrollView.zoomScale, scrollView.contentOffset)
+            }
         }
 
         private func measuredBoard(_ message: [String: Any], in view: WKWebView) {
@@ -322,59 +340,79 @@ struct ChatVisualFrame: UIViewRepresentable {
             // A pinch makes the page report again; the same board in the same frame keeps where it stands.
             if let measured, measured.board == size, measured.frame == frame { return }
             measured = (size, frame)
-            markShown()
             followPinch(view.scrollView)
             // A pinch that began before the web view had its pinch to follow still moved the board.
             let scrollView = view.scrollView
             if scrollView.isZooming || scrollView.isDragging
-                || scrollView.zoomScale > scrollView.minimumZoomScale + 0.001
+                || placedZoom.map({ scrollView.zoomScale > $0 + 0.001 }) == true
             {
                 board.touched = true
                 tracking = true
             }
             guard board.touched, let kept = board.world else {
-                place(DesignBoard.fit(board: size, frame: frame), in: view)
+                placeFitted(in: view)
                 return
             }
             let restored = first ? board.view : nil
-            place(kept, in: view) { [weak self, weak view] in
-                guard let view else { return }
-                if let restored {
-                    view.scrollView.setZoomScale(restored.zoom, animated: false)
-                    view.scrollView.setContentOffset(restored.offset, animated: false)
-                }
-                self?.tracking = true
-            }
+            place(kept, in: view, at: restored)
         }
 
-        /// The whole board again, at the view's own zoom of one and scrolled to its start.
+        /// The whole board again, scrolled to its start.
         func fitBoard(in view: WKWebView) {
-            guard let board = parent?.board, let measured else { return }
+            guard let board = parent?.board, measured != nil else { return }
             board.touched = false
             board.view = nil
             tracking = false
-            let scrollView = view.scrollView
-            scrollView.setZoomScale(scrollView.minimumZoomScale, animated: false)
-            scrollView.setContentOffset(
-                CGPoint(x: -scrollView.adjustedContentInset.left, y: -scrollView.adjustedContentInset.top),
-                animated: false)
-            place(DesignBoard.fit(board: measured.board, frame: measured.frame), in: view)
+            placeFitted(in: view)
         }
 
-        private func place(_ camera: DesignBoard.Camera, in view: WKWebView, then: (() -> Void)? = nil) {
+        private func placeFitted(in view: WKWebView) {
+            guard let measured else { return }
+            let camera = DesignBoard.fit(board: measured.board, frame: measured.frame)
+            let inset = view.scrollView.adjustedContentInset
+            place(camera, in: view, at: (camera.zoom, CGPoint(x: -inset.left, y: -inset.top)))
+        }
+
+        /// Lays the world out, and puts the view at a zoom and scroll unless a person takes the board first.
+        private func place(
+            _ camera: DesignBoard.Camera, in view: WKWebView, at target: (zoom: CGFloat, offset: CGPoint)?
+        ) {
             guard let measured else { return }
             parent?.board?.world = camera
-            let extent = DesignBoard.extent(board: measured.board, camera: camera)
+            let layout = DesignBoard.layout(board: measured.board, frame: measured.frame, camera: camera)
             let call =
-                "window.__ruimteBoard.place(\(camera.x), \(camera.y), \(camera.zoom), \(extent.width), \(extent.height)); true;"
-            Task {
-                _ = try? await view.evaluateJavaScript(call, contentWorld: ChatVisualFrame.world)
-                then?()
+                "return await window.__ruimteBoard.place(\(layout.minX), \(layout.minY), \(layout.width), \(layout.height));"
+            placedZoom = nil
+            placing?.cancel()
+            placing = Task { [weak self, weak view] in
+                _ = try? await view?.callAsyncJavaScript(call, contentWorld: ChatVisualFrame.world)
+                // A drawing of the page from before it heard of this zoom puts its own back, so the zoom is set again
+                // until it stays.
+                var held = 0
+                for _ in 0..<20 {
+                    guard !Task.isCancelled, let self, let scrollView = view?.scrollView else { return }
+                    guard let target, !tracking, held < 3 else { break }
+                    if abs(scrollView.zoomScale - target.zoom) < 0.001 {
+                        held += 1
+                    } else {
+                        held = 0
+                        scrollView.setZoomScale(target.zoom, animated: false)
+                        scrollView.setContentOffset(target.offset, animated: false)
+                    }
+                    try? await Task.sleep(for: .milliseconds(50))
+                }
+                guard !Task.isCancelled, let self else { return }
+                placedZoom = target?.zoom
+                if parent?.board?.touched == true { tracking = true }
+                placed = true
+                view?.alpha = 1
+                markShown()
             }
         }
 
+        /// A board shows once it stands in its place, so nobody sees it jump there.
         private func markShown() {
-            guard !shown else { return }
+            guard !shown, placed || parent?.board?.isBoard != true else { return }
             shown = true
             parent?.onShown()
         }
@@ -409,13 +447,24 @@ struct ChatVisualFrame: UIViewRepresentable {
             failed(error)
         }
 
-        /// Loads the page again with the theme in its address, which the page took off when it first ran.
+        /// Loads the page again with the theme in its address, which the page took off when it first ran. A board opens
+        /// where it stood, unless the page ends there a second time.
         func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
             guard let page, let theme = parent?.theme else { return }
             parent?.assets?.reopen()
             loaded = false
             measured = nil
             tracking = false
+            if parent?.board?.isBoard == true { webView.alpha = 0 }
+            placedZoom = nil
+            placing?.cancel()
+            keeping?.cancel()
+            keeping = nil
+            if recovering {
+                parent?.board?.touched = false
+                parent?.board?.view = nil
+            }
+            recovering = true
             shownTheme = theme
             webView.load(URLRequest(url: ChatVisualFrame.address(page, theme: theme)))
         }

@@ -7,7 +7,7 @@ import Observation
 /// a frame it talks to over `postMessage`, which a page that is the web view's own document has no parent for, so here
 /// the page's markup is moved into a world as the runtime moves it, and the app places that world by the same fit.
 enum DesignBoard {
-    /// Where the world stands in the page and how far it is scaled, in the page's own pixels.
+    /// Where the world stands in the frame and how far it is scaled, in the frame's points.
     struct Camera: Equatable {
         let x: Double
         let y: Double
@@ -17,6 +17,8 @@ enum DesignBoard {
     /// The runtime's `PAD` and `ZOOM_MIN`.
     static let pad = 48.0
     static let minZoom = 0.1
+    /// How far a pinch goes in, over the design's own size.
+    static let maxZoom = 4.0
 
     /// The runtime's `fitAll`: a wide board fits its width, a narrow one stays at its own size, and a board shorter
     /// than the frame stands in the middle, while a tall one starts at its top, the way a long page reads.
@@ -35,6 +37,16 @@ enum DesignBoard {
         CGSize(
             width: camera.x + max(Double(board.width), 1) * camera.zoom + pad,
             height: camera.y + Double(board.height) * camera.zoom + pad)
+    }
+
+    /// Where the world stands in the page and how large the page is, in the page's own pixels, for the web view to show
+    /// at the camera's zoom. The page is never smaller than the frame, so that zoom is the furthest out it goes.
+    static func layout(board: CGSize, frame: CGSize, camera: Camera) -> CGRect {
+        let extent = extent(board: board, camera: camera)
+        return CGRect(
+            x: camera.x / camera.zoom, y: camera.y / camera.zoom,
+            width: max(extent.width, frame.width) / camera.zoom,
+            height: max(extent.height, frame.height) / camera.zoom)
     }
 
     /// Whether a page asks to be a board, as the runtime's `meta[name="ruimte-design"][content="canvas"]` finds it:
@@ -76,8 +88,9 @@ enum DesignBoard {
 
     /// Runs in the app's world once the page's markup is there, only in a board: moves the markup into a world as the
     /// runtime does, and reports the world's size and the frame's whenever either changes, for the app to place it.
-    /// The viewport takes the device's width at a scale of one, so a pinch starts from the fit, and lets a pinch go
-    /// further in than a page usually allows, since a fitted board starts far out.
+    /// The web view's own zoom shows the board fitted, never a scale on the world: WebKit draws an animated or blurred
+    /// layer at the view's zoom whatever scale its parent has, so a scaled world took over a gigabyte zoomed in. The
+    /// page still opens at a scale of one, since a smaller one would widen its `100vw`.
     static let script = """
         (function () {
         if (window.__ruimteBoard || !document.body) { return; }
@@ -90,7 +103,7 @@ enum DesignBoard {
             viewport.setAttribute('name', 'viewport');
             head.appendChild(viewport);
         }
-        viewport.setAttribute('content', 'width=device-width, initial-scale=1, maximum-scale=10');
+        viewport.setAttribute('content', 'width=device-width, initial-scale=1, minimum-scale=\(minZoom), maximum-scale=\(maxZoom)');
         var body = document.body;
         var world = document.createElement('div');
         world.id = 'ruimte-design-world';
@@ -99,7 +112,7 @@ enum DesignBoard {
         var extent = document.createElement('div');
         body.appendChild(extent);
         var style = document.createElement('style');
-        style.textContent = '#ruimte-design-world { position: absolute; left: 0; top: 0; width: max-content; min-width: 100vw; transform-origin: 0 0; }';
+        style.textContent = '#ruimte-design-world { position: absolute; left: 0; top: 0; width: max-content; min-width: 100vw; }';
         head.appendChild(style);
         extent.style.cssText = 'position: absolute; left: 0; top: 0; width: 0; height: 0; visibility: hidden; pointer-events: none;';
         var reported = '';
@@ -118,10 +131,15 @@ enum DesignBoard {
         if (typeof ResizeObserver === 'function') { new ResizeObserver(schedule).observe(world); }
         addEventListener('resize', schedule);
         window.__ruimteBoard = {
-            place: function (x, y, zoom, width, height) {
-                world.style.transform = 'translate(' + x + 'px, ' + y + 'px) scale(' + zoom + ')';
+            // Answers once the page was drawn at its new size, which the view's zoom limits follow.
+            place: function (x, y, width, height) {
+                // A transform, which keeps what the page fixes in place inside the world, as the runtime's does.
+                world.style.transform = 'translate(' + x + 'px, ' + y + 'px)';
                 extent.style.width = width + 'px';
                 extent.style.height = height + 'px';
+                return new Promise(function (resolve) {
+                    requestAnimationFrame(function () { requestAnimationFrame(function () { resolve(true); }); });
+                });
             }
         };
         schedule();
