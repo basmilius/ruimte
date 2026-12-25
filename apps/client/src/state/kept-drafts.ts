@@ -35,19 +35,11 @@ export function keepDraft(key: string, draft: KeptDraft): boolean {
 
     const older = kept.read();
 
-    if (older === null) {
-        return false;
+    if (older !== null) {
+        // It comes back all the same, but as text that waits for the person: saved on its own it would pass for the last they typed.
+        // Written over the old record and never removed first, since a storage that refuses everything would then keep neither.
+        kept.write({ ...older, staged: true });
     }
-
-    // The older text makes room for the newer one.
-    kept.remove();
-
-    if (kept.write(draft)) {
-        return true;
-    }
-
-    // It comes back all the same, but as text that waits for the person: saved on its own it would pass for the last they typed.
-    kept.write({ ...older, staged: true });
 
     return false;
 }

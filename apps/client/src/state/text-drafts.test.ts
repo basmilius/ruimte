@@ -407,6 +407,24 @@ describe('text that did not reach the disk', () => {
         expect(link.writes).toEqual([]);
     });
 
+    test('older text stays when the storage takes nothing at all any more', async () => {
+        drafts.edit(MACHINE, PATH, 'first');
+        jest.advanceTimersByTime(AUTOSAVE_DELAY_MS);
+        await flush();
+        await link.refuse('not-connected');
+
+        globalThis.localStorage.setItem = () => {
+            throw new DOMException('Full', 'QuotaExceededError');
+        };
+
+        drafts.edit(MACHINE, PATH, 'first and second');
+        drafts.keepUnsaved();
+        nextPage();
+        await flush();
+
+        expect(draft()?.text).toBe('first');
+    });
+
     test('is kept when its save fails, so a page that crashes later loses nothing', async () => {
         drafts.edit(MACHINE, PATH, 'mine');
         jest.advanceTimersByTime(AUTOSAVE_DELAY_MS);
