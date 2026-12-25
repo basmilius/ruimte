@@ -247,15 +247,23 @@ describe('npmRegistry', () => {
         expect(asked.every((url) => url.startsWith('https://registry.npmjs.org/@adecore/ui/-/ui-0.24.0.tgz?'))).toBe(true);
     });
 
-    test('asks for the index an install reads only once npm lists the version', async () => {
-        const plain = 'https://registry.npmjs.org/@adecore%2fui';
+    test('asks for what an install reads only once npm lists the version', async () => {
+        const plain = ['https://registry.npmjs.org/@adecore%2fui', 'https://registry.npmjs.org/@adecore/ui/-/ui-0.24.0.tgz'];
         const behind = npm(200, ['0.23.0']);
         const ready = npm(200, ['0.23.0', '0.24.0']);
 
         expect(await behind.registry.has('@adecore/ui', '0.24.0')).toBe(false);
-        expect(behind.asked).not.toContain(plain);
+        expect(behind.asked.filter((url) => plain.includes(url))).toEqual([]);
         expect(await ready.registry.has('@adecore/ui', '0.24.0')).toBe(true);
-        expect(ready.asked.at(-1)).toBe(plain);
+        expect(ready.asked.slice(-2)).toEqual(plain);
+    });
+
+    test('waits while the tarball an install downloads is still an older 404', async () => {
+        const registry = npmRegistry(async (url) =>
+            url.includes('.tgz') ? new Response(null, { status: url.includes('?') ? 200 : 404 }) : Response.json({ versions: { '0.24.0': {} } })
+        );
+
+        expect(await registry.has('@adecore/ui', '0.24.0')).toBe(false);
     });
 });
 

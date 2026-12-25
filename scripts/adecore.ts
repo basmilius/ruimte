@@ -366,6 +366,8 @@ export type RegistryRequest = (url: string, init: RequestInit) => Promise<Respon
 const INDEX_ACCEPT = 'application/vnd.npm.install-v1+json; q=1.0, application/json; q=0.8, */*';
 
 export function npmRegistry(request: RegistryRequest = fetch): Registry {
+    const answers = async (url: string): Promise<boolean> => (await request(url, { method: 'HEAD' })).status === 200;
+
     const indexLists = async (name: string, version: string, query = ''): Promise<boolean> => {
         const index = await request(`${REGISTRY}/${name.replace('/', '%2f')}${query}`, { headers: { accept: INDEX_ACCEPT } });
         const { versions } = (await index.json()) as { versions?: Record<string, unknown> };
@@ -380,10 +382,14 @@ export function npmRegistry(request: RegistryRequest = fetch): Registry {
             try {
                 // The CDN keeps an answer for five minutes, a 404 included, so every ask has an address of its own.
                 const fresh = `?ask=${crypto.randomUUID()}`;
-                const tarball = await request(`${REGISTRY}/${name}/-/${short}-${version}.tgz${fresh}`, { method: 'HEAD' });
+                const tarball = `${REGISTRY}/${name}/-/${short}-${version}.tgz`;
 
-                // The address `bun install` reads comes last, once npm itself has the version, or this ask would be what caches the old index.
-                return tarball.status === 200 && (await indexLists(name, version, fresh)) && (await indexLists(name, version));
+                if (!(await answers(`${tarball}${fresh}`)) || !(await indexLists(name, version, fresh))) {
+                    return false;
+                }
+
+                // What `bun install` reads comes only now that npm itself has both, or these asks would be what caches the old answer.
+                return (await indexLists(name, version)) && (await answers(tarball));
             } catch {
                 // A network hiccup counts as not there yet; the tries bound the wait.
                 return false;
