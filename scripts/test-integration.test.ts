@@ -2,7 +2,7 @@ import { afterAll, beforeAll, expect, test } from 'bun:test';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { integrationFiles } from './test-integration.ts';
+import { integrationFiles, pathWithDeveloperTools, workerArgs } from './test-integration.ts';
 
 let root: string;
 beforeAll(async () => {
@@ -55,4 +55,15 @@ test('core and package jobs together cover every automatic integration file exac
 
 test('device discovery selects only tests that need a running simulator or device', () => {
     expect(integrationFiles(root, 'devices')).toEqual(['./apps/server/current.device.integration.test.ts']);
+});
+
+test('several files run side by side, and device tests or a single file in one process', () => {
+    expect(workerArgs(['./one.integration.test.ts', './two.integration.test.ts', './three.integration.test.ts'], 16)).toEqual(['--parallel=3', '--no-isolate']);
+    expect(workerArgs(integrationFiles(root), 16)).toEqual(['--parallel=4', '--no-isolate']);
+    expect(workerArgs(['./one.integration.test.ts'], 16)).toEqual([]);
+    expect(workerArgs(['./one.device.integration.test.ts', './two.device.integration.test.ts'], 16)).toEqual([]);
+});
+
+test.skipIf(process.platform === 'win32')('the developer tools go right in front of their stand-ins, behind what a person put before them', () => {
+    expect(pathWithDeveloperTools('/opt/homebrew/bin:/usr/bin:/bin', '/Xcode/usr/bin/git')).toBe('/opt/homebrew/bin:/Xcode/usr/bin:/usr/bin:/bin');
 });
