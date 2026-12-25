@@ -95,15 +95,15 @@ describe.skipIf(process.platform === 'win32')('what Claude Code is started with'
         return (await models.prepare())!;
     }
 
-    test('a commit message starts it without tools and MCP servers', async () => {
+    test('a commit message starts it with what reads the commit rules, and without MCP servers', async () => {
         await suggestMessage(repo, registry);
-        expect(await startedWith()).toEqual([...PRINT, '--tools', '', '--strict-mcp-config']);
+        expect(await startedWith()).toEqual([...PRINT, '--tools', 'Read,Skill', '--strict-mcp-config']);
 
         await suggestMessage(repo, registry, { writer: await chosenWriter() });
-        expect(await startedWith()).toEqual([...PRINT, '--tools', '', '--strict-mcp-config', ...MODEL]);
+        expect(await startedWith()).toEqual([...PRINT, '--tools', 'Read,Skill', '--strict-mcp-config', ...MODEL]);
     });
 
-    test('help with a conflict keeps both', async () => {
+    test('help with a conflict keeps every tool and server', async () => {
         const sides = { ours: 'main', theirs: 'side' };
 
         await resolveWithAgent(repo, 'a.txt', sides, registry);

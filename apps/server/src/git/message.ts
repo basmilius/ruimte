@@ -8,6 +8,8 @@ const MAX_PATCH_BYTES = 24 * 1024;
 const MAX_NAME_STATUS_BYTES = 4 * 1024;
 // A CLI that has not answered by now is one the person is waiting on for nothing.
 const TIMEOUT_MS = 60_000;
+// The prompt holds the patch, but a project's CLAUDE.md may keep its commit rules in another file or in a skill.
+const CLAUDE_TOOLS = ['Read', 'Skill'];
 
 /*
  * What the CLI is asked. It gets the file list and the patch and has to answer JSON, because a
@@ -66,7 +68,7 @@ export async function suggestMessage(cwd: string, registry: ProviderRegistry, op
         throw new GitError('git-failed', 'There are no staged changes to describe.');
     }
     const provider = await oneShotProvider(registry, options, 'write a commit message');
-    const result = await runOneShot(provider, top, buildMessagePrompt(input.nameStatus, input.patch), TIMEOUT_MS, { ...options, noTools: true });
+    const result = await runOneShot(provider, top, buildMessagePrompt(input.nameStatus, input.patch), TIMEOUT_MS, { ...options, claudeTools: CLAUDE_TOOLS });
     const suggestion = result.code === 0 ? parseSuggestion(result.stdout) : null;
     if (suggestion === null || suggestion.subject === '') {
         throw new GitError('git-failed', `${provider.name} wrote no message: ${result.stderr.trim() || 'no output'}`);

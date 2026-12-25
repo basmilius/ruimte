@@ -67,10 +67,10 @@ describe('oneShotRun', () => {
         expect(oneShotRun(codex, 'the prompt', 'small')).toEqual({ args: ['exec', '--model', 'small', '-'], stdin: 'the prompt' });
     });
 
-    test.each(['codex', 'grok', 'copilot', 'antigravity'] as const)('starts %s the same for a run that needs no tools', (kind) => {
+    test.each(['codex', 'grok', 'copilot', 'antigravity'] as const)('starts %s the same for a run that names tools of Claude Code', (kind) => {
         const other = new ProviderRegistry().get(kind);
 
-        expect(oneShotRun(other, 'the prompt', 'small', { noTools: true })).toEqual(oneShotRun(other, 'the prompt', 'small'));
+        expect(oneShotRun(other, 'the prompt', 'small', { claudeTools: ['Read'] })).toEqual(oneShotRun(other, 'the prompt', 'small'));
     });
 });
 

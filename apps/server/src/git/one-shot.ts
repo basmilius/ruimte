@@ -5,8 +5,8 @@ import { GitError, streamWithTimeout, type GitResult } from './run.ts';
 
 /* What a run asks of its CLI beyond an answer to the prompt. */
 export interface OneShotNeeds {
-    /* The prompt holds everything, so Claude Code starts without its tools and MCP servers, whose definitions cost more than the prompt. */
-    noTools?: boolean;
+    /* The only built-in tools Claude Code starts with, and then no MCP servers: the definitions of all of them cost more than a short prompt. */
+    claudeTools?: readonly string[];
 }
 
 /*
@@ -52,8 +52,9 @@ export function oneShotRun(
     model: string | null = null,
     needs: OneShotNeeds = {}
 ): { args: string[]; stdin?: string; env?: Record<string, string> } | null {
-    // `--tools` takes every value up to the next flag, so a flag always follows its empty one.
-    const toolArgs = needs.noTools === true && provider.claudeCode !== undefined ? ['--tools', '', '--strict-mcp-config'] : [];
+    // `--tools` takes every value up to the next flag, so a flag always follows it.
+    const toolArgs =
+        needs.claudeTools !== undefined && provider.claudeCode !== undefined ? ['--tools', needs.claudeTools.join(','), '--strict-mcp-config'] : [];
     const flags = [...toolArgs, ...(model === null ? [] : ['--model', model])];
     const env = provider.oneShotEnv === undefined ? {} : { env: { ...provider.oneShotEnv } };
 
@@ -85,7 +86,7 @@ function defaultAccountOf(provider: ChatProvider): Record<string, string> {
 
 export async function runOneShot(provider: ChatProvider, top: string, prompt: string, timeoutMs: number, options: OneShotOptions): Promise<GitResult> {
     if (options.writer !== undefined) {
-        return await options.writer.run(top, prompt, timeoutMs, options.onSpawn, { noTools: options.noTools });
+        return await options.writer.run(top, prompt, timeoutMs, options.onSpawn, { claudeTools: options.claudeTools });
     }
     const run = oneShotRun(provider, prompt, null, options);
     if (run === null) {
