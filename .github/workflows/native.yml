@@ -216,7 +216,17 @@ jobs:
       # SwiftTerm's shaders need it; an image that has it already answers with an error.
       - run: xcodebuild -downloadComponent MetalToolchain || xcrun -f metal
       # Without it the watch app builds without Voice, so its code would go unchecked until the release.
-      - run: apps/ios/WatchRtc/build.sh
+      # Compiling it takes over three minutes and it changes far less often than the app. The pattern reads the
+      # checkout before the build adds `target`, so it covers every source of the library.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: watch-rtc
+        with:
+          path: |
+            apps/ios/WatchRtc/target/Voice.xcconfig
+            apps/ios/WatchRtc/target/*/release/libwatch_rtc.a
+          key: watch-rtc-v1-${{ steps.setup.outputs.toolchain }}-${{ hashFiles('apps/ios/WatchRtc/**') }}
+      - if: steps.watch-rtc.outputs.cache-hit != 'true'
+        run: apps/ios/WatchRtc/build.sh
       - name: Build
         env:
           SIMULATOR: ${{ steps.setup.outputs.simulator }}
