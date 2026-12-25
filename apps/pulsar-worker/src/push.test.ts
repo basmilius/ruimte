@@ -549,12 +549,14 @@ describe('an automatic activity whose update token does not come', () => {
     let updates: PushEnvelope[];
     let startResult: { ok: boolean; status: number };
     let updateResult: { ok: boolean; status: number };
+    let duringStart: () => Promise<void>;
 
     const at = (now: number): PushDeliverySeams => ({
         now: () => now,
         send: async (_env, target, push) => {
             if (target.startsActivity) {
                 starts.push((now - NOW) / MINUTE);
+                await duringStart();
 
                 return startResult;
             }
@@ -592,10 +594,41 @@ describe('an automatic activity whose update token does not come', () => {
         expect(await send(minute, {}, { updateOnly: true })).toBe(204);
     };
 
-    const register = async (minute: number): Promise<void> => {
-        const body = { machineId: 'machine', collapseId, token: 'ef'.repeat(32), startedAt: NOW };
+    const putToken = async (minute: number, token: string | null): Promise<number> => {
+        const body = { machineId: 'machine', collapseId, token, startedAt: NOW };
 
-        expect((await changePushDevice(request(body, 'PUT'), env, handle, 'update', at(NOW + minute * MINUTE))).status).toBe(204);
+        return (await changePushDevice(request(body, 'PUT'), env, handle, 'update', at(NOW + minute * MINUTE))).status;
+    };
+
+    const register = async (minute: number): Promise<void> => {
+        expect(await putToken(minute, 'ef'.repeat(32))).toBe(204);
+    };
+
+    /* Runs once, when the next push has found no activity and has not claimed a start yet. */
+    const beforeNextClaim = (run: () => Promise<unknown>): void => {
+        const database = env.DB;
+
+        env.DB = {
+            prepare: (sql: string) => {
+                const statement = database.prepare(sql);
+
+                if (!sql.includes('push_receipt')) {
+                    return statement;
+                }
+
+                env.DB = database;
+
+                return {
+                    bind: (...values: unknown[]) => ({
+                        run: async () => {
+                            await run();
+
+                            return statement.bind(...values).run();
+                        }
+                    })
+                };
+            }
+        } as unknown as D1Database;
     };
 
     beforeEach(() => {
@@ -603,6 +636,7 @@ describe('an automatic activity whose update token does not come', () => {
         updates = [];
         startResult = { ok: true, status: 200 };
         updateResult = { ok: true, status: 200 };
+        duringStart = async () => {};
         sqlite.query("UPDATE push_device SET activity_scope = 'machines', start_token = ?").run('cd'.repeat(32));
     });
 
@@ -668,41 +702,48 @@ describe('an automatic activity whose update token does not come', () => {
         await change(0);
         await change(2);
         await change(6);
-
-        // Both have seen the held change before either claims the start.
-        const database = env.DB;
-        const both = Promise.withResolvers<void>();
-        let arrived = 0;
-        env.DB = {
-            prepare: (sql: string) => {
-                const statement = database.prepare(sql);
-
-                if (!sql.includes('push_receipt')) {
-                    return statement;
-                }
-
-                return {
-                    bind: (...values: unknown[]) => ({
-                        run: async () => {
-                            arrived++;
-
-                            if (arrived === 2) {
-                                both.resolve();
-                            }
-
-                            await both.promise;
-
-                            return statement.bind(...values).run();
-                        }
-                    })
-                };
-            }
-        } as unknown as D1Database;
-
-        await Promise.all([refresh(20), refresh(20)]);
-        expect(arrived).toBe(2);
+        beforeNextClaim(() => refresh(20));
+        await refresh(20);
         await refresh(40);
         expect(starts).toEqual([0, 2, 20]);
+    });
+
+    test.each([
+        { delivery: 'takes', status: 200, registered: 204 },
+        { delivery: 'does not take', status: 503, registered: 500 }
+    ])('is not started by a refresh when its token comes in between and APNs $delivery the held change', async ({ status, registered }) => {
+        await change(0);
+        await change(2);
+        await change(6);
+        updateResult = { ok: status === 200, status };
+        beforeNextClaim(async () => expect(await putToken(20, 'ef'.repeat(32))).toBe(registered));
+        await refresh(20);
+        expect(updates).toHaveLength(1);
+        expect(starts).toEqual([0, 2]);
+    });
+
+    test('is not brought back by a refresh once a person dismissed it, and its claim stays', async () => {
+        await change(0);
+        await change(2);
+        await change(6);
+        updateResult = { ok: false, status: 503 };
+        expect(await putToken(7, 'ef'.repeat(32))).toBe(500);
+        expect(await putToken(8, null)).toBe(204);
+        expect(sqlite.query('SELECT expires_at, pending_push FROM push_activity_start').get()).toEqual({ expires_at: NOW + 17 * MINUTE, pending_push: null });
+        await refresh(18);
+        await refresh(28);
+        expect(starts).toEqual([0, 2]);
+    });
+
+    test('keeps a newer change that came while the start of a refresh failed', async () => {
+        await change(0);
+        await change(2);
+        await change(6);
+        startResult = { ok: false, status: 503 };
+        duringStart = () => change(20, { runningCount: 5 });
+        expect(await send(20, {}, { updateOnly: true })).toBe(500);
+        await register(21);
+        expect(updates).toMatchObject([{ activity: { runningCount: 5 } }]);
     });
 
     test('is started by the next refresh when APNs did not take the start of the last one', async () => {

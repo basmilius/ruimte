@@ -113,16 +113,18 @@ async function holdForToken(env: Env, push: LiveActivityPush): Promise<void> {
         .run();
 }
 
-/* False for a held end, whose round is over. */
-async function holdsOverdueChange(env: Env, push: LiveActivityPush, now: number): Promise<boolean> {
-    const held = await env.DB.prepare(
-        `SELECT 1 FROM push_activity_start WHERE handle = ?1 AND collapse_id = ?2 AND machine_id = ?3 AND started_at = ?4
-            AND expires_at <= ?5 AND json_extract(pending_push, '$.activity.phase') <> 'done'`
+/* A refresh starts only a change that is still held. A held end belongs to a round that is over. */
+async function claimHeldChange(env: Env, push: LiveActivityPush, now: number): Promise<boolean> {
+    const claim = await env.DB.prepare(
+        `UPDATE push_activity_start SET expires_at = ?6, pending_push = NULL
+        WHERE handle = ?1 AND collapse_id = ?2 AND machine_id = ?3 AND started_at = ?4
+            AND expires_at <= ?5 AND json_extract(pending_push, '$.activity.phase') <> 'done'
+            AND NOT EXISTS (SELECT 1 FROM push_activity WHERE handle = ?1 AND collapse_id = ?2 AND machine_id = ?3 AND started_at = ?4)`
     )
-        .bind(push.handle, push.collapseId, push.machineId, push.activity.startedAt, now)
-        .first();
+        .bind(push.handle, push.collapseId, push.machineId, push.activity.startedAt, now, now + ACTIVITY_RESTART_MS)
+        .run();
 
-    return held !== null;
+    return claim.meta.changes > 0;
 }
 
 /* The machine repeats a failed refresh as a refresh, which starts nothing unless a change is held. */
@@ -208,14 +210,16 @@ export async function changePushDevice(
             return json({ reserved: claim.meta.changes > 0 });
         }
         if (body.value.token === null) {
-            await env.DB.prepare('DELETE FROM push_activity WHERE handle = ?1 AND collapse_id = ?2 AND machine_id = ?3 AND started_at IS ?4')
-                .bind(handle, body.value.collapseId, body.value.machineId, body.value.startedAt ?? null)
-                .run();
-            if (body.value.release) {
-                await env.DB.prepare('DELETE FROM push_activity_start WHERE handle = ?1 AND collapse_id = ?2 AND machine_id = ?3 AND started_at IS ?4')
-                    .bind(handle, body.value.collapseId, body.value.machineId, body.value.startedAt ?? null)
-                    .run();
-            }
+            // Without `release` a person dismissed the activity: the claim stays, and a refresh must not bring it back.
+            const changeStart = body.value.release
+                ? 'DELETE FROM push_activity_start WHERE handle = ?1 AND collapse_id = ?2 AND machine_id = ?3 AND started_at IS ?4'
+                : 'UPDATE push_activity_start SET pending_push = NULL WHERE handle = ?1 AND collapse_id = ?2 AND machine_id = ?3 AND started_at IS ?4';
+            const round = [handle, body.value.collapseId, body.value.machineId, body.value.startedAt ?? null];
+
+            await env.DB.batch([
+                env.DB.prepare('DELETE FROM push_activity WHERE handle = ?1 AND collapse_id = ?2 AND machine_id = ?3 AND started_at IS ?4').bind(...round),
+                env.DB.prepare(changeStart).bind(...round)
+            ]);
         } else {
             // A delayed callback from an ended activity must not replace the current round's token.
             const registered = await env.DB.prepare(
@@ -368,14 +372,9 @@ export async function sendPush(request: Request, env: Env, seams: PushDeliverySe
                 .run();
             activity = null;
         }
-        if (push.updateOnly && !activity) {
-            const startsHeldChange = device.start_token !== null && push.activity.phase !== 'done' && (await holdsOverdueChange(env, push, now));
-
-            if (!startsHeldChange) {
-                return noContent();
-            }
+        if (push.updateOnly && !activity && !device.start_token) {
+            return noContent();
         }
-
         token = activity?.token ?? device.start_token ?? '';
         startsActivity = !activity;
         endsUnregisteredActivity = startsActivity && push.activity.phase === 'done';
@@ -391,7 +390,9 @@ export async function sendPush(request: Request, env: Env, seams: PushDeliverySe
         return failure('bad-request', 'This notification was already submitted');
     }
     if (push.pushType === 'liveactivity') {
-        const waitsForToken = endsUnregisteredActivity || (startsActivity && !(await claimActivityStart(env, push, now, device.activity_scope === 'machines')));
+        const claimStart = () => (push.updateOnly ? claimHeldChange(env, push, now) : claimActivityStart(env, push, now, device.activity_scope === 'machines'));
+        const waitsForToken = endsUnregisteredActivity || (startsActivity && !(await claimStart()));
+
         if (waitsForToken) {
             // A refresh brings no change, and held it would start the activity once more.
             if (!push.updateOnly) {

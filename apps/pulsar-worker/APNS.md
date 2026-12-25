@@ -23,7 +23,7 @@ The daemon decides every alert, read receipt and Live Activity update (`apps/ser
 
 - A read receipt is a silent push, priority 5, under its own collapse key, so it never replaces a pending alert.
 - An automatic Live Activity accepts only the fixed machine-summary collapse ID. A token registration must match the work round that started the activity.
-- A Live Activity push with `updateOnly` (a refresh) reaches only an activity with a registered token. Without one, or with a token APNs refuses, nothing starts and the Worker answers 204. The exception is a held change whose start claim has expired: the refresh then starts the activity, once.
+- A Live Activity push with `updateOnly` (a refresh) reaches only an activity with a registered token. Without one, or with a token APNs refuses, nothing starts and the Worker answers 204. The exception is a held change whose start claim has expired: the refresh then starts the activity, once. Dismissing the activity drops the held change.
 - An automatic activity that registers no update token is started again by the first change after 2 minutes, then by the first change after every 15. Changes in between are held, and the latest goes out once the token arrives. A new work round starts at once. A replacement for an activity a person dismissed counts as a repeat while its start is on record. An activity for one conversation keeps the 2 minutes.
 - Live Activity requests append `.push-type.liveactivity` to the topic.
 
