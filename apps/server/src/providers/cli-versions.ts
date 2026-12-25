@@ -14,9 +14,29 @@ interface CliInstall {
     prefix: string | null;
     // The revision Homebrew gives a formula rebuilt at the same version (`_2` in `1.2.3_2`).
     revision?: number;
+    // Set where the maker's own script installed it, which leaves the update to the CLI itself.
+    script?: ScriptInstall;
 }
 
 const UNKNOWN: CliInstall = { method: 'unknown', package: null, version: null, prefix: null };
+
+interface ScriptInstall {
+    // Where the script puts the executable, once its links are followed.
+    place: RegExp;
+    // The npm package the maker brings out with the same versions; null where Ruimte offers no update.
+    package: string | null;
+    env?: Record<string, string>;
+}
+
+const SCRIPT_INSTALLS: Partial<Record<AgentKind, ScriptInstall>> = {
+    // On Windows the script copies the executable instead of linking to the folder with its versions.
+    claude: { place: /\/claude\/versions\/|\/\.local\/bin\/claude\.exe$/i, package: '@anthropic-ai/claude-code' },
+    // `codex update` runs the script again, which asks its questions in a terminal unless told not to.
+    codex: { place: /\/packages\/standalone\/releases\//i, package: '@openai/codex', env: { CODEX_NON_INTERACTIVE: '1' } },
+    grok: { place: /\/\.grok\/(?:downloads|bin)\/grok[^/]*$/i, package: '@xai-official/grok' },
+    // An update signs out every `agy` on the machine, so Ruimte never offers one.
+    antigravity: { place: /\/(?:\.local|agy)\/bin\/agy(?:\.exe)?$/i, package: null }
+};
 
 // The package under the last `node_modules` of a path: `@scope/name` or `name`, and the folder it is in.
 const NODE_PACKAGE = /^(.*\/node_modules\/((?:@[^/]+\/)?[^/]+))(?:\/|$)/;
@@ -119,7 +139,7 @@ interface Latest {
     outdated?: boolean;
 }
 
-/* Runs a package manager; the default spawns it, a test answers from memory. */
+/* Runs a package manager, or the update command of a CLI; the default spawns it, a test answers from memory. */
 export type VersionRun = (command: string[], env: Record<string, string>) => Promise<ProcessResult>;
 
 export function throwOnFailure(command: string[], result: ProcessResult): void {
@@ -129,8 +149,8 @@ export function throwOnFailure(command: string[], result: ProcessResult): void {
     }
 }
 
-/* Reads the newest version of an npm package; the default asks the npm registry. */
-type NpmLatest = (name: string) => Promise<string>;
+/* Reads the version an npm package has under a tag; the default asks the npm registry. */
+type NpmLatest = (name: string, tag: string) => Promise<string>;
 
 const LOOKUP_TIMEOUT_MS = 30_000;
 const UPDATE_TIMEOUT_MS = 10 * 60_000;
@@ -138,8 +158,8 @@ const UPDATE_TIMEOUT_MS = 10 * 60_000;
 const runVersionCommand: VersionRun = (command, env) =>
     runProcess(command, { env: { ...process.env, ...env }, timeoutMs: command.includes('info') ? LOOKUP_TIMEOUT_MS : UPDATE_TIMEOUT_MS });
 
-const npmRegistryLatest: NpmLatest = async (name) => {
-    const response = await fetch(`https://registry.npmjs.org/${name.replace('/', '%2f')}/latest`, { signal: AbortSignal.timeout(LOOKUP_TIMEOUT_MS) });
+const npmRegistryLatest: NpmLatest = async (name, tag) => {
+    const response = await fetch(`https://registry.npmjs.org/${name.replace('/', '%2f')}/${tag}`, { signal: AbortSignal.timeout(LOOKUP_TIMEOUT_MS) });
     if (!response.ok) {
         throw new Error(`Could not check for updates of ${name}`);
     }
@@ -289,6 +309,10 @@ export class CliVersions {
         }
         const name = install.package;
         const command = ((): string[] => {
+            if (install.script !== undefined) {
+                return [this.tool(this.options.executables[kind]!), 'update'];
+            }
+
             switch (install.method) {
                 case 'homebrew':
                     return [this.brew(install), 'upgrade', name];
@@ -307,7 +331,7 @@ export class CliVersions {
                     throw new Error(`Ruimte cannot update ${kind}. Update it the way you installed it.`);
             }
         })();
-        throwOnFailure(command, await this.run(command, {}));
+        throwOnFailure(command, await this.run(command, install.script?.env ?? {}));
     }
 
     private async versionOf(kind: AgentKind, providers: ProviderInfo[], refresh: boolean): Promise<CliVersion> {
@@ -333,17 +357,24 @@ export class CliVersions {
         const install = this.locate(kind);
         const detected = providers.find((provider) => provider.kind === kind);
         const version = install?.version ?? (detected?.installed ? detected.version : null);
-        const base = { provider: kind, path: install === null ? null : this.realOf(kind), version, state, ...failure };
-        if (install === null || install.method === 'unknown' || install.package === null) {
-            return { ...base, method: install?.method ?? 'unknown', package: install?.package ?? null, latest: null, updatable: false, checkedAt: null };
+        const base = {
+            provider: kind,
+            method: install?.method ?? 'unknown',
+            ...(install?.script === undefined ? {} : { script: true }),
+            package: install === null || install.script !== undefined ? null : install.package,
+            path: install === null ? null : this.realOf(kind),
+            version,
+            state,
+            ...failure
+        };
+        if (install === null || install.package === null) {
+            return { ...base, latest: null, updatable: false, checkedAt: null };
         }
-        const read = await this.cached(kind, `${install.method}:${install.package}:${version}`, refresh, () => this.latestOf(install));
+        const read = await this.cached(kind, `${install.method}:${install.package}:${version}`, refresh, () => this.latestOf(kind, install));
         const latest = read.latest.latest;
         const newer = latest !== null && version !== null && compareVersions(latest, version) > 0;
         return {
             ...base,
-            method: install.method,
-            package: install.package,
             latest,
             updatable: read.latest.outdated ?? newer,
             ...(read.error === undefined ? {} : { error: read.error }),
@@ -371,7 +402,7 @@ export class CliVersions {
         return entry;
     }
 
-    private async latestOf(install: CliInstall): Promise<Latest> {
+    private async latestOf(kind: AgentKind, install: CliInstall): Promise<Latest> {
         const name = install.package!;
         if (install.method === 'homebrew' || install.method === 'homebrew-cask') {
             const cask = install.method === 'homebrew-cask';
@@ -381,7 +412,19 @@ export class CliVersions {
             }
             return readBrewInfo(result.stdout, cask);
         }
-        return { latest: await this.npmLatest(name) };
+        const stable = kind === 'claude' && install.script !== undefined && this.claudeKeepsToStable();
+        return { latest: await this.npmLatest(name, stable ? 'stable' : 'latest') };
+    }
+
+    // `claude update` follows this channel, which runs about a week behind, so a newer version would never install.
+    private claudeKeepsToStable(): boolean {
+        const folder = process.env.CLAUDE_CONFIG_DIR ?? join(homedir(), '.claude');
+        try {
+            const settings = JSON.parse(this.readText(join(folder, 'settings.json')) ?? 'null') as { autoUpdatesChannel?: unknown } | null;
+            return settings?.autoUpdatesChannel === 'stable';
+        } catch {
+            return false;
+        }
     }
 
     private revisionOf(kind: AgentKind): number {
@@ -390,7 +433,13 @@ export class CliVersions {
 
     private locate(kind: AgentKind): CliInstall | null {
         const real = this.realOf(kind);
-        return real === null ? null : classifyInstall(real, this.readText);
+        if (real === null) {
+            return null;
+        }
+        const install = classifyInstall(real, this.readText);
+        const script = SCRIPT_INSTALLS[kind];
+        const scripted = install.method === 'unknown' && script !== undefined && script.place.test(real.replaceAll('\\', '/'));
+        return scripted ? { ...UNKNOWN, package: script.package, script } : install;
     }
 
     private realOf(kind: AgentKind): string | null {

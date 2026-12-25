@@ -41,6 +41,18 @@ const VERSIONS: CliVersion[] = [
         updatable: true,
         state: 'idle',
         checkedAt: 1
+    },
+    {
+        provider: 'grok',
+        method: 'unknown',
+        script: true,
+        package: null,
+        path: '/g',
+        version: '1.0.106',
+        latest: '1.0.116',
+        updatable: true,
+        state: 'idle',
+        checkedAt: 1
     }
 ];
 
@@ -131,6 +143,7 @@ describe('provider_info', () => {
         expect(await info({ action: 'versions' })).toEqual([
             'cli\tclaude\t2.1.304\tunknown\t-\t-\tno',
             'cli\tcopilot\t1.0.101\tnpm\t@github/copilot\t1.0.110\tyes',
+            'cli\tgrok\t1.0.106\tscript\t-\t1.0.116\tyes',
             PERSON
         ]);
     });

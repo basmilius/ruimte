@@ -76613,6 +76613,9 @@
               "unknown"
             ]
           },
+          "script": {
+            "type": "boolean"
+          },
           "package": {
             "type": [
               "string",
@@ -76726,6 +76729,9 @@
                 "ruimte",
                 "unknown"
               ]
+            },
+            "script": {
+              "type": "boolean"
             },
             "package": {
               "type": [
