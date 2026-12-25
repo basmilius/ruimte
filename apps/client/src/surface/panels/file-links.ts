@@ -125,6 +125,53 @@ const EXTENSIONLESS_FILES = new Set([
 /* The last part of a dotfile that is a copy of another, such as `.env.example`, which no extension list would take. */
 const DOTFILE_VARIANTS = new Set(['bak', 'dist', 'development', 'example', 'local', 'orig', 'production', 'sample', 'staging', 'template', 'test']);
 
+/* A folder that makes `folder/name` read as a path in a chat where nothing else does. The last few are where an absolute path starts. */
+const KNOWN_FOLDERS = new Set([
+    'app',
+    'apps',
+    'assets',
+    'bin',
+    'cmd',
+    'components',
+    'config',
+    'crates',
+    'database',
+    'dist',
+    'docs',
+    'examples',
+    'extensions',
+    'internal',
+    'lib',
+    'libs',
+    'node_modules',
+    'packages',
+    'public',
+    'resources',
+    'routes',
+    'scripts',
+    'spec',
+    'src',
+    'test',
+    'tests',
+    'vendor',
+    'etc',
+    'home',
+    'media',
+    'mnt',
+    'opt',
+    'private',
+    'root',
+    'srv',
+    'tmp',
+    'Users',
+    'usr',
+    'var',
+    'Volumes'
+]);
+
+/* A MIME type of a vendor or private tree, such as `application/vnd.ms-excel.sheet`, whose last part looks like an extension. */
+const VENDOR_MIME_TYPE = /^(?:application|audio|font|image|message|model|multipart|text|video)\/(?:vnd|prs|x)[.-]/;
+
 /* What Python prints in a traceback, `File "x.py", line 12, in main`, and what PHP prints, `in /x.php on line 12`. PHP spaces are only for an absolute path, so a sentence stays a sentence. */
 const TRACEBACK_FRAME = /^File "([^"\r\n]+)", line (\d+)(?:, in .+)?$/;
 const PHP_FRAME = /^in ((?:[/\\]|[A-Za-z]:[\\/]).+?|\S+) on line (\d+)$/;
@@ -269,6 +316,42 @@ export function parseFileRef(text: string, allowSpaces = false): FileRef | null 
     const separated = /[\\/]/.test(normalized);
     const known = separated || isDotfile(name) || EXTENSIONLESS_FILES.has(name.toLowerCase()) || (extension !== undefined && FILE_EXTENSIONS.has(extension));
     return known ? { path: normalized, ...position, directory: false } : null;
+}
+
+/*
+ * The file a chat names, stricter than {@link parseFileRef}: prose is full of `and/or`, `application/json` and
+ * `@scope/name`, so a name with a folder in it also needs a position, an extension or a folder people keep files in.
+ */
+export function parseChatFileRef(text: string): FileRef | null {
+    const ref = parseFileRef(text, true);
+
+    if (ref === null || ref.directory || ref.line !== undefined || !/[\\/]/.test(ref.path)) {
+        return ref;
+    }
+
+    if (VENDOR_MIME_TYPE.test(ref.path)) {
+        return null;
+    }
+
+    const name = basenameOf(ref.path);
+
+    if (/\.[A-Za-z\d]+$/.test(name) || isDotfile(name) || EXTENSIONLESS_FILES.has(name.toLowerCase())) {
+        return ref;
+    }
+
+    // A scoped package or an import alias: its folders are not the project's.
+    if (ref.path.startsWith('@')) {
+        return null;
+    }
+
+    // `./` is gone from the path by now, so the text is asked.
+    if (/^["'`(<]*\.{1,2}[\\/]/.test(text.trim()) || /^[A-Za-z]:/.test(ref.path)) {
+        return ref;
+    }
+
+    const folders = ref.path.split(/[\\/]/).slice(0, -1);
+
+    return folders.some((folder) => KNOWN_FOLDERS.has(folder) || folder.startsWith('.')) ? ref : null;
 }
 
 /*

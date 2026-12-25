@@ -3,6 +3,7 @@ import { act } from 'react';
 import { useDocument } from '@/state/document';
 import { LOCAL_ENDPOINT_ID, useEndpoints } from '@/state/endpoints';
 import { contribute } from '@/state/extension-registry';
+import { useFiles } from '@/state/files';
 import { useServers } from '@/state/server';
 import { useToasts } from '@/state/toasts';
 import { useUi } from '@/state/ui';
@@ -478,5 +479,23 @@ describe('the order of the actions', () => {
         await until(() => actions().some((label) => label.startsWith('Zoom to 100%')));
 
         expect(startingWith(['Zoom to fit', 'Zoom to selection', 'Zoom to 100%'])).toEqual(['Zoom to fit', 'Zoom to selection', 'Zoom to 100%']);
+    });
+});
+
+describe('a line number after a file name', () => {
+    test('finds the file by its name and opens it at that line', async () => {
+        const machine = new FakeMachine();
+        machine.answer('fs.search', ({ query }) => ({ files: query === 'main.tsx' ? ['src/main.tsx'] : [], truncated: false }));
+        workspace = await openFakeWorkspace(machine, { views: [] } as never, { activeViewId: null, views: {} });
+        await openPalette(
+            () => useUi.getState().setPaletteOpen(true),
+            () => rows().length > 0
+        );
+        await type('main.tsx:42:7');
+        await until(() => labels().some((label) => label.includes('main.tsx')));
+        await pressKey(field()!, 'Enter');
+        await until(() => useFiles.getState().revealLine !== null);
+
+        expect(useFiles.getState().revealLine).toMatchObject({ key: '/work/atlas/src/main.tsx', line: 42, column: 7 });
     });
 });

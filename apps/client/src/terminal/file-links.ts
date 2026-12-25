@@ -12,10 +12,13 @@ const PHP_FRAME = String.raw`in (?:(?:[/\\]|[A-Za-z]:[\\/])[^\r\n"'<>\x60]*?\.[A
 const SEPARATED_PATH = String.raw`(?:\.?\.?[/\\]|[\w.-]+[/\\])[^\r\n"'<>\x60:]*?(?:${SUFFIX}|${PAREN_SUFFIX})`;
 // grep's `src/a.ts:const x = 1` links the path and leaves the matched text out of the link. A digit or `//` after the colon is a position or a URL.
 const GREP_PATH = String.raw`[^\s"'<>\x60:]*[/\\.][^\s"'<>\x60:]*(?=:(?!\d|//))`;
+// A stack frame's absolute path may hold spaces and parentheses, so its parentheses mark where it ends. A second location in them is no part of the path.
+const FRAME_LOCATION = String.raw`\((?:file://|[/\\]|[A-Za-z]:[\\/])(?:(?!:\d)[^()\r\n"'<>\x60]|\([^()\r\n]*\))*?${SUFFIX}\)`;
 const CANDIDATES = new RegExp(
     [
         PYTHON_FRAME,
         PHP_FRAME,
+        FRAME_LOCATION,
         String.raw`"[^"\r\n]+"${SUFFIX}?`,
         String.raw`'[^'\r\n]+'${SUFFIX}?`,
         String.raw`\x60[^\x60\r\n]+\x60${SUFFIX}?`,
@@ -26,6 +29,13 @@ const CANDIDATES = new RegExp(
     ].join('|'),
     'g'
 );
+
+// One pair around the whole candidate, so the brackets of `app/[id]/page.tsx` or `[id]/[slug]` are not taken for a wrapper.
+const WRAPPED = /^(?:\(((?:[^()]|\([^()]*\))+)\)|\[((?:[^[\]]|\[[^[\]]*\])+)\]|\{((?:[^{}]|\{[^{}]*\})+)\})[.,;:!?]*$/;
+// git puts `a/` and `b/` before the paths in these lines of a diff.
+const DIFF_HEADER = /^(?:diff --git |--- |\+\+\+ )/;
+// How far around the pointer's row a wrapped line is read. A longer path than this is no path, and reading a whole long line costs every row the pointer crosses.
+const REACH = 2048;
 
 export interface TerminalFileLink {
     ref: FileRef;
@@ -94,30 +104,27 @@ function bufferText(term: Terminal, first: number, last: number): { text: string
 
 export function terminalFileLinks(term: Terminal, row: number, cwd: string | null, endpointId: string): Array<TerminalFileLink & Pick<ILink, 'range'>> {
     const buffer = term.buffer.active;
-    const first = logicalLineStart(term, row);
+    const start = logicalLineStart(term, row);
+    const reach = Math.ceil(REACH / term.cols);
     let last = row - 1;
 
-    while (buffer.getLine(last + 1)?.isWrapped) {
+    while (last < row - 1 + reach && buffer.getLine(last + 1)?.isWrapped) {
         last++;
     }
 
-    const { text, columns, rows } = bufferText(term, first, last);
+    const { text, columns, rows } = bufferText(term, Math.max(start, row - 1 - reach), last);
+    const inDiffHeader = DIFF_HEADER.test(bufferText(term, start, start).text);
 
     return Array.from(text.matchAll(CANDIDATES)).flatMap((match) => {
         let from = match.index;
         let candidate = match[0];
 
-        // A Node stack frame wraps its location, `at fn (/x.js:10:5)`, and the link stays inside the parentheses.
-        if (candidate.length > 2 && candidate.startsWith('(') && candidate.endsWith(')')) {
+        // The link stays inside what wraps it, such as `at fn (/x.js:10:5)` or `[src/a.ts:5]`.
+        const wrapped = WRAPPED.exec(candidate);
+
+        if (wrapped) {
             from++;
-            candidate = candidate.slice(1, -1);
-        }
-
-        const ref = parseFileRef(candidate, true);
-        const path = ref === null ? null : resolveFileRef(cwd, ref);
-
-        if (ref === null || ref.directory || path === null) {
-            return [];
+            candidate = (wrapped[1] ?? wrapped[2] ?? wrapped[3])!;
         }
 
         const through = from + candidate.length - 1;
@@ -125,6 +132,18 @@ export function terminalFileLinks(term: Terminal, row: number, cwd: string | nul
         const endRow = rows[through];
 
         if (startRow === undefined || endRow === undefined || row < startRow || row > endRow) {
+            return [];
+        }
+
+        const ref = parseFileRef(candidate, true);
+
+        if (ref === null || ref.directory) {
+            return [];
+        }
+
+        const path = resolveFileRef(cwd, inDiffHeader ? { ...ref, path: ref.path.replace(/^[ab]\//, '') } : ref);
+
+        if (path === null) {
             return [];
         }
 

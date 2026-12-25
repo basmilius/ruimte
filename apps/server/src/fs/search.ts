@@ -169,7 +169,8 @@ async function gitLsFiles(cwd: string, args: string[]): Promise<string[] | null>
         if ((await proc.exited) !== 0) {
             return null;
         }
-        return output.split('\0').filter((entry) => entry !== '');
+        // `--cached` names a file in a merge conflict once per stage.
+        return [...new Set(output.split('\0').filter((entry) => entry !== ''))];
     } catch {
         return null;
     }
