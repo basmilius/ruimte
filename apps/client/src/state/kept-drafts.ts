@@ -27,7 +27,29 @@ function keptDraft(key: string) {
 
 /* False when the storage has no room, which leaves the text in this window alone. */
 export function keepDraft(key: string, draft: KeptDraft): boolean {
-    return keptDraft(key).write(draft);
+    const kept = keptDraft(key);
+
+    if (kept.write(draft)) {
+        return true;
+    }
+
+    const older = kept.read();
+
+    if (older === null) {
+        return false;
+    }
+
+    // The older text makes room for the newer one.
+    kept.remove();
+
+    if (kept.write(draft)) {
+        return true;
+    }
+
+    // It comes back all the same, but as text that waits for the person: saved on its own it would pass for the last they typed.
+    kept.write({ ...older, staged: true });
+
+    return false;
 }
 
 /* Another window may have kept newer text of the same file since, which stays. */
