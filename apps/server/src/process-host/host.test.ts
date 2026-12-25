@@ -85,14 +85,14 @@ describe('a process and its daemon', () => {
         const daemon = new Daemon();
         await start(daemon);
         const pty = adapter.spawned[0]!;
-        const flood = 'x'.repeat(1024 * 1024);
+        const flood = 'x'.repeat(128 * 1024);
         pty.emit(flood);
         pty.emit(flood);
         expect(pauses).toBe(0);
         pty.emit('more');
         expect(pauses).toBe(1);
         turn();
-        host.receive(daemon, { type: 'read', id: 1, offset: 2 * 1024 * 1024 });
+        host.receive(daemon, { type: 'read', id: 1, offset: 256 * 1024 });
         pty.emit('more');
         expect(pauses).toBe(1);
     });

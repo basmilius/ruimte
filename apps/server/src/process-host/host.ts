@@ -6,8 +6,8 @@ import { HOST_PROTOCOL, type HostedProcess, type HostMessage, type HostOutput, t
 
 /* What one process may have waiting for the next daemon. A full screen of any program redraws well within it. */
 const KEEP_LIMIT = 4 * 1024 * 1024;
-/* How far a process may run ahead of the daemon's screen before it is slowed down. */
-const AHEAD_LIMIT = 2 * 1024 * 1024;
+/* How far a process may run ahead of the daemon's screen before it is slowed down. Other terminals wait behind what is on its way, so more costs them their echo. */
+const AHEAD_LIMIT = 256 * 1024;
 const SLOW_DOWN_MS = 1;
 
 /*

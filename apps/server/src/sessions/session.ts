@@ -20,7 +20,7 @@ const KILL_ESCALATION_MS = 2000;
 const SNAPSHOT_BUSY_PASSES = 2;
 
 // How much output may come in before the process hears how far the screen got; a message per read would cost more than the read.
-const READ_REPORT_BYTES = 256 * 1024;
+const READ_REPORT_BYTES = 32 * 1024;
 
 export const RESTORED_TEXT = '[session restored, previous shell ended]';
 const RESTORED_MARKER = `\r\n\x1b[2m${RESTORED_TEXT}\x1b[0m\r\n`;
