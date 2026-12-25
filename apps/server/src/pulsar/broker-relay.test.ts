@@ -25,7 +25,11 @@ class FakeSocket {
         this.closed = true;
     }
 
-    addEventListener(): void {}
+    ping: () => void = () => undefined;
+
+    addEventListener(_type: 'ping', listener: () => void): void {
+        this.ping = listener;
+    }
 
     deliver(frame: unknown): void {
         this.onmessage?.({ data: JSON.stringify(frame) });
@@ -227,6 +231,85 @@ describe('BrokerRelay and ICE servers', () => {
             { urls: 'turns:turn.example.com:5349', username: 'u', credential: 'c' }
         ]);
         expect(weriftIceServers([])).toEqual([]);
+    });
+});
+
+describe('BrokerRelay and a silent broker', () => {
+    const SILENT = `The broker went silent; reconnecting to ${BROKER_URL}`;
+    const SLEPT = `This machine slept, so the broker connection is stale; reconnecting to ${BROKER_URL}`;
+
+    const awake = (ms: number) => jest.advanceTimersByTime(ms);
+
+    /* The wall clock moves on and no timer runs, as on a machine that sleeps. */
+    const sleep = (ms: number) => jest.setSystemTime(Date.now() + ms);
+
+    const connectLogged = async () => {
+        const logs: string[] = [];
+        const warnings: string[] = [];
+        const machine = generateKeyPair();
+        const gate = new SignalGate({ publicKey: machine.publicKey, isPaired: async () => true, receive: () => undefined });
+
+        const connected = await connect(machine, gate, {
+            log: { log: (line: string) => logs.push(line), warn: (line: string) => warnings.push(line) }
+        });
+        logs.length = 0;
+
+        return { ...connected, logs, warnings };
+    };
+
+    test('a broker that says nothing while the machine is awake is warned about', async () => {
+        const { relay, socket, logs, warnings } = await connectLogged();
+        awake(90_000);
+        expect(socket.closed).toBe(false);
+        awake(15_000);
+        expect(socket.closed).toBe(true);
+        expect(warnings).toEqual([SILENT]);
+        expect(logs).toEqual([]);
+        await relay.stop();
+    });
+
+    test.each([
+        ['one long sleep', [600_000], 15_000],
+        ['several short sleeps', [20_000, 20_000, 20_000], 15_000],
+        ['one short sleep, found by a later check that is on time,', [60_000], 45_000]
+    ])('a silence after %s is logged and not warned about, and the machine reconnects', async (_name, sleeps, awakeMs) => {
+        const { relay, socket, sockets, logs, warnings } = await connectLogged();
+
+        for (const ms of sleeps) {
+            sleep(ms);
+            awake(awakeMs);
+        }
+
+        expect(socket.closed).toBe(true);
+        expect(logs).toEqual([SLEPT]);
+        expect(warnings).toEqual([]);
+        await waitUntil(() => sockets.length === 2);
+        await relay.stop();
+    });
+
+    test('a reconnect that fails after a sleep is warned about', async () => {
+        const { relay, sockets, logs, warnings } = await connectLogged();
+        sleep(600_000);
+        awake(15_000);
+        await waitUntil(() => sockets.length === 2);
+        sockets[1]!.onclose?.();
+        expect(logs).toEqual([SLEPT]);
+        expect(warnings).toEqual([`The broker closed the connection; reconnecting to ${BROKER_URL}`]);
+        await relay.stop();
+    });
+
+    test.each([
+        ['before', 0],
+        ['after', 15_000]
+    ])('a ping %s the first check after a sleep makes the silence that follows a real one', async (_name, awakeMs) => {
+        const { relay, socket, logs, warnings } = await connectLogged();
+        sleep(60_000);
+        awake(awakeMs);
+        socket.ping();
+        awake(105_000);
+        expect(warnings).toEqual([SILENT]);
+        expect(logs).toEqual([]);
+        await relay.stop();
     });
 });
 

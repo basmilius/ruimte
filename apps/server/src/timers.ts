@@ -11,7 +11,7 @@ export const realTimers: Timers = {
 };
 
 // A busy event loop runs a timer a little late; one this much later means the machine slept.
-const SLEPT_AFTER_MS = 5_000;
+export const SLEPT_AFTER_MS = 5_000;
 
 /*
  * A limit on work this machine does itself, answering how to call it off. Work that slept along with the machine did not
