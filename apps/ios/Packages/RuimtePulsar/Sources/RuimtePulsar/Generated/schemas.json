@@ -6063,6 +6063,9 @@
               "startedAt"
             ]
           },
+          "updateOnly": {
+            "type": "boolean"
+          },
           "signature": {
             "type": "string",
             "pattern": "^[A-Za-z0-9_-]{86}$"

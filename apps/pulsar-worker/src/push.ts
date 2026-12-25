@@ -342,6 +342,9 @@ export async function sendPush(request: Request, env: Env, seams: PushDeliverySe
                 .run();
             activity = null;
         }
+        if (push.updateOnly && !activity) {
+            return noContent();
+        }
         token = activity?.token ?? device.start_token ?? '';
         startsActivity = !activity;
         endsUnregisteredActivity = startsActivity && push.activity.phase === 'done';
@@ -367,7 +370,7 @@ export async function sendPush(request: Request, env: Env, seams: PushDeliverySe
     if (!startsActivity && push.pushType === 'liveactivity' && invalidApnsToken(result)) {
         if (await forgetActivityToken(env, push, token)) {
             await releaseStart(env, push);
-            if (push.activity.phase === 'done') {
+            if (push.activity.phase === 'done' || push.updateOnly) {
                 return noContent();
             }
             if (device.start_token && (await claimActivityStart(env, push, now, device.activity_scope === 'machines'))) {

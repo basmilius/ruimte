@@ -34,6 +34,7 @@ import {
     type PushRouting
 } from '@ruimte/pulsar';
 import type { AuthStore } from '../auth/auth-store.ts';
+import { MAX_WAIT_MS } from '../timers.ts';
 import type { SessionEvent } from '../wire.ts';
 import { PushAttention } from './attention.ts';
 import { encryptPush } from './encrypt.ts';
@@ -66,11 +67,27 @@ interface PushServiceOptions {
 interface Delivery {
     /* Someone asked for this alert (`alert` tool), so quiet hours do not hold it. */
     asked?: boolean;
+
+    /* The limit this alert raises, which counts as raised only once a phone got it. */
     limit?: LimitReservation;
+
+    /* A wait's alert, whose body says what the node asks when it goes out rather than when it was raised. */
     wait?: boolean;
 
-    /* Only this session hears it: the one whose quiet hours ended. */
-    session?: string;
+    /* Only these sessions hear it: the one whose quiet hours ended, or those an earlier try did not reach. */
+    sessions?: readonly string[];
+
+    /* How often this alert was tried again before. */
+    retries?: number;
+}
+
+/* `failed` may work a moment later; `refused` never will for this push. */
+type SendOutcome = 'sent' | 'failed' | 'refused';
+
+interface MachineActivityState {
+    /* What the device was last told, null when a change did not arrive. */
+    key: string | null;
+    refreshAt: number;
 }
 
 /* The provider and account of a chat as it stopped, which `limitContext` names when it can. */
@@ -86,18 +103,12 @@ interface Snoozes {
     observe(listener: (change: SnoozeChange) => void): () => void;
 }
 
-interface HeldAlert {
+interface HeldAlert extends Delivery {
     content: PushAlertContent;
     issuedAt: number;
     preference: PushNotifyKind;
     ledger: boolean;
     dueAt: number;
-
-    /* A wait's alert, whose body says what the node asks when it goes out rather than when it was raised. */
-    wait?: boolean;
-
-    /* The limit this alert raises, which counts as raised only once a phone got it. */
-    limit?: LimitReservation;
 }
 
 interface LimitReservation {
@@ -128,6 +139,15 @@ const APPROVAL_HOLD_MS = 10_000;
 const LIMIT_QUIET_MS = 3_600_000;
 // The CLI opens its final turn for a Monitor once the stream ended, so a line's turn that ends after the Monitor waits for it.
 const MONITOR_GRACE_MS = 5_000;
+// Together past the minute the address book counts its rate limit in, and within the life of an alert.
+const ALERT_RETRY_DELAYS_MS = [5_000, 15_000, 45_000];
+// The address book has an activity go stale 15 minutes after its last update, and Apple may hold a low-priority one back a while.
+const ACTIVITY_REFRESH_MS = 10 * 60_000;
+const ACTIVITY_RETRY_MS = 2 * 60_000;
+
+function holdMs(content: PushAlertContent): number {
+    return content.kind === 'approval' ? APPROVAL_HOLD_MS : HOLD_MS;
+}
 
 /* A Monitor still running in the chat's background work; a scheduled wakeup is listed as a monitor too, but is none. */
 function holdsMonitor(info: Pick<ChatInfo, 'background'>): boolean {
@@ -188,18 +208,23 @@ export class PushService {
     private readonly clock: Clock;
     private machineActivityQueue = Promise.resolve();
     private machineStartedAt = 0;
-    private readonly machineActivityStates = new Map<string, string>();
+    private readonly machineActivityStates = new Map<string, MachineActivityState>();
+    private cancelActivityRefresh: (() => void) | null = null;
+    /* When the newest alert each device was due for a node was issued, so an older one tried again does not replace it on the phone. */
+    private readonly newestAlerts = new Map<string, number>();
     private readonly pending = new Set<Promise<void>>();
     private readonly presentClients = new Map<string, number>();
     private held: HeldAlert[] = [];
     private cancelRelease: (() => void) | null = null;
     private readonly now: () => number;
+    private readonly schedule: (delayMs: number, run: () => void) => () => void;
     private readonly quietHold: QuietHold;
 
     constructor(options: PushServiceOptions) {
         this.options = options;
         this.now = options.now ?? Date.now;
         this.clock = options.clock ?? systemClock;
+        this.schedule = options.schedule ?? unrefTimeout;
         this.attention = new PushAttention(options.attentionPath, this.now);
         options.snoozes?.observe((change) => this.snoozeChanged(change));
         this.quietHold = new QuietHold({
@@ -556,7 +581,7 @@ export class PushService {
                 expiresAt: issuedAt + (content.kind === 'approval' ? PUSH_APPROVAL_MAX_AGE_MS : PUSH_MAX_AGE_MS)
             };
 
-            this.queueAlert(() => this.deliverAlert(fresh, issuedAt, alert.preference, alert.ledger, { session: sessionId }));
+            this.queueAlert(() => this.deliverAlert(fresh, issuedAt, alert.preference, alert.ledger, { sessions: [sessionId], wait: alert.wait }));
         }
 
         if (activities) {
@@ -817,6 +842,8 @@ export class PushService {
     }
 
     private async deliverMachineActivity(activity: PushActivityContent): Promise<void> {
+        const active = activity.phase !== 'done';
+        let refreshAt = Infinity;
         const state = JSON.stringify(activity.phase === 'done' ? { ...activity, startedAt: 0 } : activity);
         for (const { sessionId, subscription } of await this.options.auth.pushSubscriptions()) {
             if (!subscription.activities || subscription.activityScope !== 'machine') {
@@ -830,14 +857,44 @@ export class PushService {
                 continue;
             }
             const cacheKey = JSON.stringify([subscription.handle, state]);
-            if (this.machineActivityStates.get(sessionId) === cacheKey) {
+            const last = this.machineActivityStates.get(sessionId);
+            const refresh = last?.key === cacheKey;
+            if (refresh && this.now() < last.refreshAt) {
+                refreshAt = Math.min(refreshAt, last.refreshAt);
                 continue;
             }
-            const push = this.signedActivity(this.routing(subscription, MACHINE_ACTIVITY_NODE, this.now() + PUSH_MAX_AGE_MS), activity);
-            if (await this.sendCurrent(sessionId, subscription, push)) {
-                this.machineActivityStates.set(sessionId, cacheKey);
+            const push = this.signedActivity(this.routing(subscription, MACHINE_ACTIVITY_NODE, this.now() + PUSH_MAX_AGE_MS), activity, refresh);
+            const outcome = await this.sendCurrent(sessionId, subscription, push);
+            if (outcome === 'sent') {
+                this.machineActivityStates.set(sessionId, { key: cacheKey, refreshAt: active ? this.now() + ACTIVITY_REFRESH_MS : Infinity });
+            } else if (outcome === 'failed' && active) {
+                this.machineActivityStates.set(sessionId, { key: refresh ? cacheKey : null, refreshAt: this.now() + ACTIVITY_RETRY_MS });
+            } else if (refresh) {
+                // Forgotten, the same content would go out as a change, which starts an activity.
+                this.machineActivityStates.set(sessionId, { key: cacheKey, refreshAt: this.now() + ACTIVITY_REFRESH_MS });
+            } else {
+                this.machineActivityStates.delete(sessionId);
             }
+            refreshAt = Math.min(refreshAt, this.machineActivityStates.get(sessionId)?.refreshAt ?? Infinity);
         }
+        this.refreshActivitiesAt(refreshAt);
+    }
+
+    private refreshActivitiesAt(at: number): void {
+        this.cancelActivityRefresh?.();
+        this.cancelActivityRefresh = null;
+
+        if (at === Infinity) {
+            return;
+        }
+
+        // Looked at every minute, since a timer that slept along with the machine runs late by as long.
+        const delay = Math.min(Math.max(0, at - this.now()), MAX_WAIT_MS);
+
+        this.cancelActivityRefresh = this.schedule(delay, () => {
+            this.cancelActivityRefresh = null;
+            this.synchronizeActivities();
+        });
     }
 
     private enqueue(content: PushAlertContent, immediate = false, wait = false, limit?: LimitReservation): void {
@@ -888,11 +945,10 @@ export class PushService {
 
     private dispatch(alert: Omit<HeldAlert, 'dueAt'>): void {
         if (!this.present()) {
-            this.queueAlert(() => this.deliverAlert(alert.content, alert.issuedAt, alert.preference, alert.ledger, { limit: alert.limit, wait: alert.wait }));
+            this.queueAlert(() => this.deliverAlert(alert.content, alert.issuedAt, alert.preference, alert.ledger, alert));
             return;
         }
-        const dueAt = this.now() + (alert.content.kind === 'approval' ? APPROVAL_HOLD_MS : HOLD_MS);
-        this.held.push({ ...alert, dueAt });
+        this.held.push({ ...alert, dueAt: this.now() + holdMs(alert.content) });
         this.releaseHeld();
     }
 
@@ -922,7 +978,8 @@ export class PushService {
             const content = alert.wait ? { ...alert.content, body: clipText(this.waitBody(alert.content.nodeId), BODY_MAX) } : alert.content;
             if (
                 (present && !alert.ledger) ||
-                this.snoozed(content.nodeId) ||
+                (this.snoozed(content.nodeId) && !alert.asked) ||
+                (alert.retries && alert.wait && !this.waiting(content.nodeId)) ||
                 (content.kind === 'approval' && !this.approvals.get(content.nodeId)?.has(content.requestId ?? ''))
             ) {
                 if (alert.limit) {
@@ -931,13 +988,13 @@ export class PushService {
 
                 continue;
             }
-            this.queueAlert(() => this.deliverAlert(content, alert.issuedAt, alert.preference, alert.ledger, { limit: alert.limit, wait: alert.wait }));
+            this.queueAlert(() => this.deliverAlert(content, alert.issuedAt, alert.preference, alert.ledger, alert));
         }
         if (this.held.length === 0) {
             return;
         }
         const next = Math.min(...this.held.map((alert) => alert.dueAt), ...this.presentClients.values());
-        this.cancelRelease = (this.options.schedule ?? unrefTimeout)(Math.max(0, next - now), () => {
+        this.cancelRelease = this.schedule(Math.max(0, next - now), () => {
             this.cancelRelease = null;
             this.releaseHeld();
         });
@@ -975,15 +1032,24 @@ export class PushService {
         ledger: boolean,
         delivery: Delivery = {}
     ): Promise<void> {
-        const { limit, session } = delivery;
+        const { limit, sessions } = delivery;
+        const failed: string[] = [];
         let sent = false;
         let withheld = false;
+        let retrying = false;
+
+        for (const [key, newest] of this.newestAlerts) {
+            // An alert older than this has expired, so no retry is left to compare with.
+            if (newest < this.now() - PUSH_MAX_AGE_MS) {
+                this.newestAlerts.delete(key);
+            }
+        }
 
         try {
             const projectId = this.options.projectOf?.(content.nodeId) ?? null;
             for (const { sessionId, subscription } of await this.options.auth.pushSubscriptions()) {
                 if (
-                    (session !== undefined && sessionId !== session) ||
+                    (sessions !== undefined && !sessions.includes(sessionId)) ||
                     (ledger && this.attention.isRead(content.nodeId, issuedAt)) ||
                     this.connectedSessions.has(sessionId) ||
                     (content.kind === 'approval' ? !subscription.approvals : !subscription.followAll && !subscription.follow.includes(content.nodeId)) ||
@@ -991,6 +1057,18 @@ export class PushService {
                 ) {
                     continue;
                 }
+
+                if (ledger) {
+                    const key = `${sessionId}:${content.nodeId}`;
+                    const newest = Math.max(this.newestAlerts.get(key) ?? 0, issuedAt);
+
+                    if (delivery.retries && newest > issuedAt) {
+                        continue;
+                    }
+
+                    this.newestAlerts.set(key, newest);
+                }
+
                 const quiet = delivery.asked ? null : this.quietHoursOf(subscription);
 
                 if (quiet) {
@@ -1015,16 +1093,53 @@ export class PushService {
                 if (routing.expiresAt <= this.now()) {
                     continue;
                 }
-                if (await this.sendCurrent(sessionId, subscription, this.encrypt(routing, subscription, { ...content, expiresAt: routing.expiresAt }))) {
+                const outcome = await this.sendCurrent(
+                    sessionId,
+                    subscription,
+                    this.encrypt(routing, subscription, { ...content, expiresAt: routing.expiresAt })
+                );
+
+                if (outcome === 'sent') {
                     sent = true;
+                } else if (outcome === 'failed') {
+                    failed.push(sessionId);
                 }
             }
+
+            // A finished turn or a process warning is over by the time a push gets through.
+            if (failed.length > 0 && preference === 'needs-you') {
+                const { asked, wait, retries = 0 } = delivery;
+
+                retrying = this.retryAlert(
+                    { content, issuedAt, preference, ledger, asked, wait, sessions: failed, ...(sent || withheld ? {} : { limit }) },
+                    retries
+                );
+            }
         } finally {
-            if (limit) {
-                // An alert held for the morning counts as raised, or every chat on the limit would hold its own.
+            // An alert held for the morning counts as raised, or every chat on the limit would hold its own.
+            if (limit && (sent || withheld || !retrying)) {
                 this.settleLimit(limit, sent || withheld);
             }
         }
+    }
+
+    /*
+     * Tries an alert again for the devices it did not reach, through the held alerts, so it goes out only if it
+     * still holds and a person who came to a desktop meanwhile sees it there first. False when it is given up.
+     */
+    private retryAlert(alert: Omit<HeldAlert, 'dueAt' | 'retries'>, retries: number): boolean {
+        const delay = ALERT_RETRY_DELAYS_MS[retries];
+
+        if (delay === undefined || this.now() + delay >= alert.content.expiresAt) {
+            return false;
+        }
+
+        this.schedule(delay, () => {
+            this.held.push({ ...alert, retries: retries + 1, dueAt: alert.issuedAt + (alert.asked ? 0 : holdMs(alert.content)) });
+            this.releaseHeld();
+        });
+
+        return true;
     }
 
     private async deliverActivity(nodeId: string, activity: PushActivityContent): Promise<void> {
@@ -1048,7 +1163,7 @@ export class PushService {
                 continue;
             }
             const push = this.signedActivity(this.routing(subscription, nodeId, this.now() + PUSH_MAX_AGE_MS), activity);
-            if (await this.sendCurrent(sessionId, subscription, push)) {
+            if ((await this.sendCurrent(sessionId, subscription, push)) === 'sent') {
                 this.activityTimes.set(cacheKey, { phase: activity.phase, at: this.now() });
             }
         }
@@ -1058,13 +1173,13 @@ export class PushService {
         return encryptPush(routing, subscription.publicKey, content, (message) => this.options.identity.sign(message));
     }
 
-    private signedActivity(routing: PushRouting, activity: PushActivityContent): PushEnvelope {
-        const push: PushEnvelope = { ...routing, pushType: 'liveactivity', activity, signature: '' };
+    private signedActivity(routing: PushRouting, activity: PushActivityContent, updateOnly = false): PushEnvelope {
+        const push: PushEnvelope = { ...routing, pushType: 'liveactivity', activity, ...(updateOnly ? { updateOnly } : {}), signature: '' };
         push.signature = this.options.identity.sign(pushMessage(push));
         return push;
     }
 
-    private async sendCurrent(sessionId: string, subscription: PushSubscribePayload, push: PushEnvelope): Promise<boolean> {
+    private async sendCurrent(sessionId: string, subscription: PushSubscribePayload, push: PushEnvelope): Promise<SendOutcome> {
         const current = (await this.options.auth.pushSubscriptions()).find((entry) => entry.sessionId === sessionId);
         // A revoke, changed destination, or resumed foreground connection wins over queued delivery.
         if (
@@ -1072,12 +1187,28 @@ export class PushService {
             JSON.stringify(current.subscription) !== JSON.stringify(subscription) ||
             (push.pushType === 'alert' && this.connectedSessions.has(sessionId))
         ) {
-            return false;
+            return 'refused';
         }
-        const status = await (this.options.send ?? sendToAddressBook)(push);
+
+        let status: number;
+
+        try {
+            status = await (this.options.send ?? sendToAddressBook)(push);
+        } catch (e) {
+            // One device that cannot be reached must not keep the next one from its push.
+            this.options.onError?.(e);
+
+            return 'failed';
+        }
+
         if (status === 401 || status === 410) {
             await this.options.auth.removePush(sessionId, subscription.handle);
         }
-        return status >= 200 && status < 300;
+
+        if (status >= 200 && status < 300) {
+            return 'sent';
+        }
+
+        return status === 429 || status >= 500 ? 'failed' : 'refused';
     }
 }
