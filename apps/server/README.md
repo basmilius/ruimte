@@ -407,7 +407,7 @@ Its chat runs on `agy acp`, from agy 1.5.15 on; the provider list offers no chat
 
 Any other agent of the public ACP registry (`cdn.agentclientprotocol.com/registry/v1/latest/registry.json`) is added from Settings, Providers, Add provider (`provider.registry`, read at most hourly, cached in `agent-registry/registry.json`). Only a person's Install (`provider.installAgent`, local secret only) fetches it into `agent-registry/agents/<id>/<version>`, checked against the registry's sha256 where given, or through `npm install --prefix` or `uv tool install`. Each is a chat-only provider of its own kind; `provider.removeAgent` removes one.
 
-`provider.versions` says how each CLI and server was installed and whether a newer version exists, without starting it (`src/providers/cli-versions.ts`); `provider.update` (local secret only, never on a clock) upgrades through the same route.
+`provider.versions` says how each CLI and server was installed and whether a newer version exists, without starting it (`src/providers/cli-versions.ts`); `provider.update` (local secret only, never on a clock) upgrades through the same route. Claude Code, Codex and Grok installed with their maker's script are recognized by where the executable is, compared with the version the maker has on npm, and updated with `claude update`, `codex update` or `grok update`. Antigravity shows its version only, since an update signs out every `agy` on the machine.
 
 Ruimte no longer offers Gemini: a node with `provider: 'gemini'` keeps it and opens a plain shell saying the CLI is unavailable.
 

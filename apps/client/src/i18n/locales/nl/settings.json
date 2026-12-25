@@ -2286,6 +2286,7 @@
                 "pnpm": "Geïnstalleerd met pnpm ({{package}})",
                 "bun": "Geïnstalleerd met Bun ({{package}})",
                 "ruimte": "Geïnstalleerd door Ruimte",
+                "script": "Geïnstalleerd met de installer van de maker",
                 "unknown": "Op een andere manier geïnstalleerd"
             },
             "current": "Versie {{version}}.",
