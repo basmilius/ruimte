@@ -187,8 +187,7 @@ final class ProjectListState {
     func readDrafts(machineID: String, chatIDs: [String]) {
         drafts = Set(
             chatIDs.filter { id in
-                guard let record = try? ChatDraftFiles(machineID: machineID, chatID: id).read() else { return false }
-                return !record.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !record.uploads.isEmpty
+                (try? ChatDraftFiles(machineID: machineID, chatID: id).read())?.holdsMessage == true
             })
     }
 

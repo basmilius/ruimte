@@ -20,6 +20,15 @@ struct ChatPromptDraft {
     var expanded = false
 }
 
+/// What a person filled in on the cards of requests that still wait, per chat and request, for as long as the app
+/// runs. It lives apart from the card, so looking something up elsewhere and coming back loses nothing.
+@MainActor @Observable
+final class ChatPromptDrafts {
+    static let shared = ChatPromptDrafts()
+
+    fileprivate var drafts: [String: ChatPromptDraft] = [:]
+}
+
 /// The agent a request of a child or delegated chat comes from, which its card names.
 struct ChatPromptSource: Equatable {
     let label: String
@@ -58,7 +67,9 @@ extension ChatItem {
 final class ChatPromptState {
     private var live: [ChatPromptSubject] = []
     private var completed: Set<String> = []
-    private var drafts: [String: ChatPromptDraft] = [:]
+    private let machineID: String
+    private let chatID: String
+    private let drafts: ChatPromptDrafts
     var activeID: String?
     var sendingID: String?
     var error: String?
@@ -70,16 +81,34 @@ final class ChatPromptState {
     var activeSubject: ChatPromptSubject? { subjects.first { $0.key == activeID } }
     var active: ChatItem? { activeSubject?.item }
     var draft: ChatPromptDraft {
-        get { activeID.flatMap { drafts[$0] } ?? ChatPromptDraft() }
-        set { if let activeID { drafts[activeID] = newValue } }
+        get { activeSubject.flatMap { drafts.drafts[draftKey($0)] } ?? ChatPromptDraft() }
+        set { if let activeSubject { drafts.drafts[draftKey(activeSubject)] = newValue } }
     }
 
-    /// The chat's own requests first, then those of the chats it opened that still wait.
-    func update(_ requests: [ChatItem], others: [ChatPromptSubject] = []) {
-        live = requests.map { ChatPromptSubject(chatID: nil, item: $0) } + others
-        let keys = Set(live.map(\.key))
+    init(machineID: String = "local", chatID: String = "", drafts: ChatPromptDrafts = ChatPromptDrafts()) {
+        self.machineID = machineID
+        self.chatID = chatID
+        self.drafts = drafts
+    }
+
+    /// By the chat that asked, so its own screen and the one of the chat that opened it show the same answer.
+    private func draftKey(_ subject: ChatPromptSubject) -> String {
+        [machineID, subject.chatID ?? chatID, subject.item.requestId ?? "", subject.item.id].joined(separator: "\u{0}")
+    }
+
+    /// The chat's own requests first, then those of the chats it opened that still wait. Once the thread is `loaded`,
+    /// what was filled in for a request of the chat it no longer lists goes.
+    func update(_ requests: [ChatItem], others: [ChatPromptSubject] = [], loaded: Bool = false) {
+        let own = requests.map { ChatPromptSubject(chatID: nil, item: $0) }
+        live = own + others
+        if loaded {
+            let chat = [machineID, chatID, ""].joined(separator: "\u{0}")
+            let kept = Set(own.map(draftKey))
+            for key in drafts.drafts.keys where key.hasPrefix(chat) && !kept.contains(key) {
+                drafts.drafts.removeValue(forKey: key)
+            }
+        }
         completed.formIntersection(live.map(\.answerKey))
-        drafts = drafts.filter { keys.contains($0.key) }
         reconcile()
     }
 
@@ -122,7 +151,7 @@ final class ChatPromptState {
             try await perform()
             // Hidden only while the machine still lists it: once it left, an answer may not hide its return.
             if live.contains(where: { $0.answerKey == subject.answerKey }) { completed.insert(subject.answerKey) }
-            drafts.removeValue(forKey: id)
+            drafts.drafts.removeValue(forKey: draftKey(subject))
             reconcile()
         } catch {
             guard activeID == id else { return }

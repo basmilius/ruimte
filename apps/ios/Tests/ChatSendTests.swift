@@ -65,6 +65,62 @@ import XCTest
         XCTAssertFalse(model.sendUncertain)
     }
 
+    func testTypingOnDuringSendLeavesOnlyWhatWasTypedSince() async throws {
+        model.draft = "Read @file.swift"
+        model.mentions = ["file.swift"]
+        client.holdSend = true
+        let sending = Task { await model.send() }
+        await client.waitForSend()
+        model.draft += " and this"
+        client.finishSend()
+        await sending.value
+        XCTAssertEqual(model.draft, " and this")
+        XCTAssertTrue(model.mentions.isEmpty)
+    }
+
+    func testARefusedMessageComesBackAboveWhatWasTypedSince() async throws {
+        model.draft = "First @file.swift"
+        model.mentions = ["file.swift"]
+        await model.addAttachment(data: Data("First".utf8), name: "first.txt", mime: "text/plain")
+        let first = model.draft
+        client.holdSend = true
+        let sending = Task { await model.send() }
+        await client.waitForSend()
+        XCTAssertEqual(model.draft, "")
+        XCTAssertTrue(model.attachments.isEmpty)
+        model.draft = "Second"
+        model.composition.selection = NSRange(location: 3, length: 0)
+        client.failSend(.server(code: "invalid", message: "Refused"))
+        await sending.value
+        XCTAssertEqual(model.draft, first + "\n\nSecond")
+        XCTAssertEqual(model.composition.selection.location, (first as NSString).length + 2 + 3)
+        XCTAssertEqual(model.mentions, ["file.swift"])
+        XCTAssertEqual(model.sendProblem, "Refused")
+        XCTAssertTrue(model.canSend)
+        let file = try XCTUnwrap(model.attachments.first)
+        XCTAssertEqual(try Data(contentsOf: file.url), Data("First".utf8))
+        XCTAssertEqual(model.composition.pills.map(\.upload), [file.id])
+    }
+
+    func testAnAppThatEndsDuringSendKeepsTheMessageAndWhatWasTypedSince() async throws {
+        model.draft = "First"
+        await model.addAttachment(data: Data("First".utf8), name: "first.txt", mime: "text/plain")
+        let first = model.draft
+        client.holdSend = true
+        let sending = Task { await model.send() }
+        await client.waitForSend()
+        model.draft = "Second"
+        await model.composition.flush()
+
+        let reopened = ChatModel(client: client, chatID: "chat", machineID: "machine", draftRoot: root)
+        XCTAssertEqual(reopened.draft, first + "\n\nSecond")
+        XCTAssertTrue(reopened.sendUncertain)
+        let file = try XCTUnwrap(reopened.attachments.first)
+        XCTAssertEqual(try Data(contentsOf: file.url), Data("First".utf8))
+        client.finishSend()
+        await sending.value
+    }
+
     func testTimeoutRetainsDraftAndRequiresCheckingAfterReopening() async {
         model.draft = "Keep this"
         client.failure = MachineClientError.timeout("chat.send")
@@ -333,6 +389,11 @@ import XCTest
     func waitForSend() async {
         if pendingSend != nil { return }
         await withCheckedContinuation { waiting = $0 }
+    }
+
+    func failSend(_ error: MachineClientError) {
+        pendingSend?.resume(throwing: error)
+        pendingSend = nil
     }
 
     func finishSend() {
