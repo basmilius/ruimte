@@ -18,6 +18,12 @@ import UIKit
         didFinishLaunchingWithOptions options: [UIApplication.LaunchOptionsKey: Any]? = nil
     ) -> Bool {
         UNUserNotificationCenter.current().delegate = Self.delivery
+        #if DEBUG && targetEnvironment(simulator)
+            // Apple hands a simulator no token, and `bun run phone-rig` delivers its pushes without one.
+            if UserDefaults.standard.string(forKey: AppRuntime.debugAddressBook) != nil {
+                Self.latestToken = Data(repeating: 0xA5, count: 32)
+            }
+        #endif
         let background = NotificationBackgroundLease(name: "Restore notification delivery")
         Task { @MainActor in
             defer { background.end() }

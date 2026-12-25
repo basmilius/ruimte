@@ -7,7 +7,7 @@
         "dev": "WRANGLER_BUILD_CONDITIONS=source,workerd,worker,browser wrangler dev --local",
         "deploy": "bun ../../scripts/deploy-pulsar-worker.ts",
         "migrate:local": "wrangler d1 migrations apply ruimte-pulsar --local",
-        "typecheck": "bun check --no-script && bun check --no-script -p tsconfig.test.json"
+        "typecheck": "bun check --no-script && bun check --no-script -p tsconfig.test.json && bun check --no-script -p tsconfig.scripts.json"
     },
     "dependencies": {
         "@adecore/agents": "catalog:",

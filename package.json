@@ -58,6 +58,7 @@
     "test:package": "bun scripts/test-integration.ts --suite package",
     "test:devices": "bun scripts/test-integration.ts --suite devices",
     "ui-check": "bun scripts/ui-check.ts",
+    "phone-rig": "bun --conditions=source apps/pulsar-worker/scripts/phone-rig/main.ts",
     "test:terminal": "bun --config=integration.bunfig.toml test --conditions=source apps/server/src/sessions/terminal-stream.integration.test.ts",
     "fmt": "bun fmt --no-script \"apps/*/{src,testing,scripts,Scripts,build}/**/*.{ts,tsx,mjs,cjs}\" \"apps/*/*.{ts,tsx,mjs}\" \"extensions/**/*.{ts,tsx,js}\" \"packages/*/{src,scripts}/**/*.{ts,tsx}\" \"packages/extension/*.d.ts\" \"scripts/**/*.ts\"",
     "format": "bun fmt",

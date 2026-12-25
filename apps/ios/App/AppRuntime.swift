@@ -53,7 +53,7 @@ final class AppRuntime {
     private(set) var connectionRevision = 0
 
     init(
-        client: AddressBookClient = AddressBookClient(), vault: SessionVault? = nil, defaults: UserDefaults = .standard,
+        client: AddressBookClient = addressBook(), vault: SessionVault? = nil, defaults: UserDefaults = .standard,
         connections: MachineConnections? = nil, pairings: StatementPairings? = nil, lanDoors: LanDoors? = nil,
         deviceKey: DeviceKey? = nil, pushAPI: PushAPI? = nil,
         pushStore: @escaping @Sendable () throws -> SharedPushStore = { try SharedPushStore() }
@@ -67,6 +67,20 @@ final class AppRuntime {
         self.connections = connections ?? MachineConnections()
         self.pairings = pairings ?? StatementPairings(store: UserDefaultsPairingStore(defaults: defaults))
         self.lanDoors = lanDoors ?? LanDoors(defaults: defaults)
+    }
+
+    /// The preference `bun run phone-rig` writes. Not a launch variable, since a tapped notification starts the app
+    /// without one.
+    static let debugAddressBook = "ruimte.debug.addressBook"
+
+    /// A debug build in a simulator takes the address book of the rig.
+    private static func addressBook() -> AddressBookClient {
+        #if DEBUG && targetEnvironment(simulator)
+            if let url = UserDefaults.standard.string(forKey: debugAddressBook).flatMap(URL.init(string:)) {
+                return AddressBookClient(baseURL: url)
+            }
+        #endif
+        return AddressBookClient()
     }
 
     /// The session of a machine still on the account; nil once it left.
