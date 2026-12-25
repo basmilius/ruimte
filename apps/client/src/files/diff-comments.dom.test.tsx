@@ -138,6 +138,18 @@ describe('commenting on a diff', () => {
         expect(useDiffReviews.getState().reviews).toEqual({});
     });
 
+    test('a worktree a person made names no chat, so the only chat that works in it gets the comments', async () => {
+        await act(async () => useGit.getState().setCommitFile(`checkout:${TREE}`, 'src/cart.ts'));
+        await open(TREE, { kind: 'diff', cwd: TREE, scope: 'base', staged: false, base: 'main' });
+        await comment(3, 'cart.ts:3', 'Rename this.');
+        machine.answer('git.worktree-list', () => ({ worktrees: [{ path: TREE, branch: 'cart' } as Worktree] }) as never);
+        await act(async () => machine.emit('git.worktrees', { repo: CWD } as never));
+        await until(() => document.body.textContent?.includes('Goes to the draft in Writer') === true);
+        await clickOn(buttonWithText('Add to draft'));
+
+        expect(readDraft('writer').text).toContain('src/cart.ts:3');
+    });
+
     test('a comment waits while its diff is closed, and Remove takes it away', async () => {
         await open(`${CWD}/src/cart.ts`, FILE_DIFF);
         await comment(3, 'cart.ts:3', 'Rename this.');

@@ -3,11 +3,13 @@ import { storedPathOf } from '@ruimte/contracts';
 import i18next from 'i18next';
 import { useTranslation } from 'react-i18next';
 import { useWorktreeOf } from '@/controllers/worktrees';
-import { useChatIdentity } from '@/editor-ai/use-chat-identity';
 import { commentsMessage, NO_COMMENTS, sendable, useDiffReviews, type DiffComment } from '@/files/diff-comments';
+import { chooserChats, type ChooserChat } from '@/language/chat-chooser';
 import { offerSelection, sendOffer, type SelectionOffer } from '@/language/selection-to-chat';
+import { useProjectSource } from '@/project/project-source';
 import { useProject } from '@/state/project';
 import { useToasts } from '@/state/toasts';
+import { worktreeOfPath } from '@/worktree-rules/worktree-rows';
 
 interface DiffCommentBarProps {
     review: string;
@@ -36,14 +38,30 @@ export function DiffCommentBar({ review, cwd, commit }: DiffCommentBarProps) {
 }
 
 /*
- * The chat the worktree was made for gets the comments, and any chat a person picks. Like every text for a chat
- * they go to its prompt as one message, and the person sends it.
+ * The chat of a worktree: the one it was made for, else the only one that works in it. The machine names no chat
+ * for a worktree a person made, such as the one of New chat in worktree.
+ */
+function useWorktreeChat(cwd: string): ChooserChat | null {
+    const worktree = useWorktreeOf(cwd);
+    const source = useProjectSource();
+
+    if (worktree === null) {
+        return null;
+    }
+
+    const inside = chooserChats(source.views, source.nodesOf).filter((chat) => chat.id === worktree.nodeId || worktreeOfPath([worktree], chat.cwd) !== null);
+
+    return inside.find((chat) => chat.id === worktree.nodeId) ?? (inside.length === 1 ? inside[0]! : null);
+}
+
+/*
+ * The chat of the worktree gets the comments, and any chat a person picks. Like every text for a chat they go to
+ * its prompt as one message, and the person sends it.
  */
 function WaitingComments({ review, cwd, commit, comments }: DiffCommentBarProps & { comments: readonly DiffComment[] }) {
     const { t } = useTranslation('panels');
     const folder = useProject((state) => state.current?.folder ?? null);
-    const owner = useWorktreeOf(cwd)?.nodeId ?? null;
-    const chat = useChatIdentity(owner ?? '');
+    const chat = useWorktreeChat(cwd);
     const files = new Set(comments.map((comment) => comment.path)).size;
 
     const offer: SelectionOffer = {
@@ -70,16 +88,16 @@ function WaitingComments({ review, cwd, commit, comments }: DiffCommentBarProps 
             <span className="min-w-0 truncate">
                 {files === 1 ? t('diff.comment.waiting', { count: comments.length }) : t('diff.comment.waitingFiles', { count: comments.length, files })}
             </span>
-            {chat.exists && <span className="min-w-0 truncate text-xs text-text-muted">{t('diff.comment.goesTo', { chat: chat.title ?? '' })}</span>}
+            {chat !== null && <span className="min-w-0 truncate text-xs text-text-muted">{t('diff.comment.goesTo', { chat: chat.title })}</span>}
             <span className="grow" />
             <Button size="xs" onClick={() => removeAll(review, comments)}>
                 {t('diff.comment.removeAll')}
             </Button>
-            <Button size="xs" variant={chat.exists ? 'secondary' : 'primary'} onClick={(event) => choose(event.currentTarget)}>
-                {chat.exists ? t('diff.comment.otherChat') : t('diff.comment.chooseChat')}
+            <Button size="xs" variant={chat !== null ? 'secondary' : 'primary'} onClick={(event) => choose(event.currentTarget)}>
+                {chat !== null ? t('diff.comment.otherChat') : t('diff.comment.chooseChat')}
             </Button>
-            {owner !== null && chat.exists && (
-                <Button size="xs" variant="primary" onClick={() => sendOffer(owner, offer)}>
+            {chat !== null && (
+                <Button size="xs" variant="primary" onClick={() => sendOffer(chat.id, offer)}>
                     {t('file.review.addToDraft')}
                 </Button>
             )}

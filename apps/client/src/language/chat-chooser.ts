@@ -7,6 +7,7 @@ import {
     type ProjectNode,
     type ProjectView,
     type SplitLayout,
+    type ViewChat,
     designNodeChats
 } from '@ruimte/contracts';
 import { create } from 'zustand';
@@ -22,6 +23,8 @@ export interface ChooserChat {
     readonly title: string;
     /* Absent where the node names no CLI yet. */
     readonly provider: AgentKind | null;
+    /* The folder it works in, absent for the project folder itself. */
+    readonly cwd?: string;
 }
 
 /* The three lists of the chooser, each left out of the menu when empty. */
@@ -31,20 +34,21 @@ interface ChooserSections {
     readonly others: readonly ChooserChat[];
 }
 
-type ChooserNode = Pick<ProjectNode, 'id' | 'kind' | 'title' | 'provider' | 'chats'>;
+type ChooserNode = Pick<ProjectNode, 'id' | 'kind' | 'title' | 'provider' | 'cwd' | 'chats'>;
+
+function chooserChatOf({ id, name, node }: ViewChat): ChooserChat {
+    return { id, title: name, provider: node.provider ?? null, cwd: node.cwd };
+}
 
 /* Every chat of the project with the CLI it runs, node or view, in sidebar order. */
 export function chooserChats(views: readonly ProjectView[], nodesOf: NodesOfView<ChooserNode>, draws?: (extensionId: string) => boolean): ChooserChat[] {
     return views.flatMap((view): ChooserChat[] => {
         if (isChatHostView(view)) {
-            return isUnlistedView(view, draws) ? [] : viewChats(view).map((chat) => ({ id: chat.id, title: chat.name, provider: chat.node.provider ?? null }));
+            return isUnlistedView(view, draws) ? [] : viewChats(view).map(chooserChatOf);
         }
         return nodesOf(view).flatMap((node) =>
             node.kind === 'chat' || node.kind === 'design'
-                ? [
-                      { id: node.id, title: node.title, provider: node.provider ?? null },
-                      ...designNodeChats(node).map((chat) => ({ id: chat.id, title: chat.name, provider: chat.node.provider ?? null }))
-                  ]
+                ? [{ id: node.id, title: node.title, provider: node.provider ?? null, cwd: node.cwd }, ...designNodeChats(node).map(chooserChatOf)]
                 : []
         );
     });
