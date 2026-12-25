@@ -157,6 +157,8 @@ $RUIMTE_HOME/
   endpoint.json                    the machine's id, key pair and settings (above)
   agent-integrations.json          0600, which CLIs Ruimte may write status hooks into, and what it wrote
   local.key                        the local secret (0600), written on the first start
+  daemon.lock                      0600, locked while a daemon uses this home
+  daemon.json                      0600, the pid and port of the daemon that took the lock last
   peer-machines/<machineId>.json   0700, a machine this one works in: the key the account lists it with and the broker it signals through
   peer-key.json                    the key other machines let this one in under (0600), made when this machine first asks to work in one
   auth.json                        the clients this machine let in by public key, their push subscriptions, and the account the machine is on
@@ -267,7 +269,9 @@ The desktop shell and helpers add `speech.json`, and `apple-foundation/` for the
 
 Disposable files expire on the rule of their writer: `screenshots/` after a day, `device-captures/` after a week (never `placed/`), the computer use helper's captures after an hour, and a temporary write in `chats/` (`<file>.<pid>-<n>.tmp`) after a day. Each folder is swept on a new write, and by a maintenance pass at start and every hour while no agent is in a turn (`src/maintenance`). A pass reads at most 5000 entries and removes at most 1000 files per folder, only regular files whose name or time says they expired, and stops between files on shutdown.
 
-File names are the id through `encodeURIComponent`, so an id never names a path outside its directory. One home belongs to one daemon: two daemons on one `RUIMTE_HOME` are two machines a client cannot tell apart.
+File names are the id through `encodeURIComponent`, so an id never names a path outside its directory.
+
+One home belongs to one daemon. Before it reads anything there, a daemon locks `daemon.lock` (`src/disk/home-lock.ts`), and a second one on another port prints the port and process of the first and exits with 1. The operating system drops the lock when the process ends, also after a crash. When the process that has the lock does not answer on its port, a start waits up to five seconds, so a restart gets past a daemon that is still exiting. Where the home cannot be locked, as on a disk without file locks, the daemon warns and starts anyway. The desktop app starts nothing while a machine of its home runs on another port. It names that port and process, and quits.
 
 ## Projects
 
