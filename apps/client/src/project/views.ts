@@ -189,7 +189,7 @@ export async function askAgentAboutDiagram(viewId: string): Promise<string | nul
     return chat;
 }
 
-function canvasForFile(): string | null {
+export function canvasForNode(): string | null {
     const { views, activeViewId, lastCanvasViewId } = useDocument.getState();
     const active = views.find((view) => view.id === activeViewId);
     if (active && isCanvasView(active)) {
@@ -204,7 +204,7 @@ function canvasForFile(): string | null {
  * the camera travels to it.
  */
 export async function showFileOnCanvas(path: string, at?: Point): Promise<string | null> {
-    const canvasViewId = canvasForFile();
+    const canvasViewId = canvasForNode();
     if (canvasViewId === null) {
         return null;
     }

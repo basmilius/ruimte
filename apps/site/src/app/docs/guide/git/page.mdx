@@ -37,6 +37,16 @@ With several repositories, **Pull all**, **Sync all** and **Fetch all** act on a
 
 Changes are grouped as code, tests, mocks and generated files. Click a file to see its diff.
 
+## Comment on a diff
+
+In the diff of a file, a commit or a worktree you can write comments on the lines and hand them to an agent as one message.
+
+1. Point at a line or click it, then click **Comment** after it. Select several lines first to comment on all of them.
+2. Say what should change and click **Add comment**. The comment stays under its lines, where you can edit or remove it.
+3. Click **Add to draft**. The comments go to the prompt of the chat the worktree was made for, each with its file, line numbers and code. **Another chat** picks a different one. For a checkout no chat was given, click **Choose a chat** instead.
+
+The chat gets nothing until you press Enter there. Until then your comments wait, also when you close the diff or open another file. They belong to the window, so reloading removes them.
+
 ## Compare two branches
 
 To see what one branch has that another lacks, compare them. Neither branch is checked out, so your files and your current work stay as they are.

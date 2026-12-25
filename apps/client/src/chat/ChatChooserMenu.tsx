@@ -6,7 +6,7 @@ import { Plus } from 'lucide-react';
 import { Fragment, useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useChatChooser, useChooserSections, type ChooserChat } from '@/language/chat-chooser';
-import { linkedChatsOfNode, sendToChat, startLinkedChatOrTell, type SelectionOffer } from '@/language/selection-to-chat';
+import { linkedChatsOfNode, sendOffer, startLinkedChatOrTell, type SelectionOffer } from '@/language/selection-to-chat';
 import { availableAgents } from '@/state/agent-availability';
 import { useDetectProviders } from '@/transport/provider-detection';
 
@@ -83,7 +83,7 @@ function ChooserMenu({ offer, x, y }: { offer: SelectionOffer; x: number; y: num
                             providerName={providerName}
                             onPick={(chatId) => {
                                 picked.current = true;
-                                sendToChat(chatId, offer.block);
+                                sendOffer(chatId, offer);
                             }}
                         />
                     </ContextMenu.Group>

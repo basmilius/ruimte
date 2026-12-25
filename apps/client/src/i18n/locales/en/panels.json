@@ -43,6 +43,25 @@
         }
     },
     "diff": {
+        "comment": {
+            "action": "Comment",
+            "onLine": "Comment on line {{line}}",
+            "label": "Comment on {{label}}",
+            "placeholder": "What should change here?",
+            "before": "{{label}} before the change",
+            "add": "Add comment",
+            "waiting_one": "{{count}} comment not sent yet",
+            "waiting_other": "{{count}} comments not sent yet",
+            "waitingFiles": "{{count}} comments in {{files}} files not sent yet",
+            "name_one": "{{count}} comment",
+            "name_other": "{{count}} comments",
+            "goesTo": "Goes to the draft in {{chat}}",
+            "chooseChat": "Choose a chat",
+            "otherChat": "Another chat",
+            "removeAll": "Remove all",
+            "removed_one": "{{count}} comment removed",
+            "removed_other": "{{count}} comments removed"
+        },
         "commitCrashed": "Could not show the commit",
         "commitFailed": "Could not read the commit.",
         "layout": {
