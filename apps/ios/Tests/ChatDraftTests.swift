@@ -94,6 +94,70 @@ final class ChatDraftTests: XCTestCase {
         await draft.flush()
     }
 
+    @MainActor func testASecondPictureThatNoLongerFitsShrinksWhenBothArriveAtOnce() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let draft = ChatComposition(machineID: "machine", chatID: "chat", root: root, defaults: defaults)
+        let png = try noise(width: 1900, height: 1000)
+        XCTAssertGreaterThan(png.count * 2, ChatDraftLimits.bytes)
+        let first = try XCTUnwrap(draft.reserve("First.png"))
+        let second = try XCTUnwrap(draft.reserve("Second.png"))
+        async let one: Void = draft.finishPhoto(first, data: png, name: "First.png", mime: "image/png")
+        async let two: Void = draft.finishPhoto(second, data: png, name: "Second.png", mime: "image/png")
+        _ = await (one, two)
+        XCTAssertTrue(draft.imports.isEmpty)
+        XCTAssertEqual(draft.uploads.map(\.mime).sorted(), ["image/jpeg", "image/png"])
+    }
+
+    /// A picture a PNG cannot make smaller.
+    private func noise(width: Int, height: Int) throws -> Data {
+        var seed: UInt32 = 1
+        let bytes = (0..<width * height * 4).map { _ -> UInt8 in
+            seed = seed &* 1_664_525 &+ 1_013_904_223
+            return UInt8(truncatingIfNeeded: seed >> 24)
+        }
+        let image = try XCTUnwrap(
+            CGImage(
+                width: width, height: height, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: width * 4,
+                space: CGColorSpaceCreateDeviceRGB(),
+                bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.noneSkipLast.rawValue),
+                provider: XCTUnwrap(CGDataProvider(data: Data(bytes) as CFData)), decode: nil, shouldInterpolate: false,
+                intent: .defaultIntent))
+        return try XCTUnwrap(UIImage(cgImage: image).pngData())
+    }
+
+    @MainActor func testReadingADraftThatWasBeingSentWritesNothing() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let draft = ChatComposition(machineID: "machine", chatID: "chat", root: root, defaults: defaults)
+        draft.text = "First"
+        _ = draft.takeOut()
+        await draft.flush()
+        let second = ChatComposition(machineID: "machine", chatID: "chat", root: root, defaults: defaults)
+        XCTAssertEqual(second.text, "First")
+        draft.sent()
+        await draft.flush()
+        // Past the pause a change waits before it is saved.
+        try await Task.sleep(for: .milliseconds(700))
+        XCTAssertNil(try second.files.read()?.leaving)
+        XCTAssertEqual(try second.files.read()?.text, "")
+    }
+
+    @MainActor func testAMessageAnEndedAppWasSendingCountsAsADraft() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let draft = ChatComposition(machineID: "machine", chatID: "chat", root: root, defaults: defaults)
+        XCTAssertFalse(draft.record.holdsMessage)
+        draft.text = "First"
+        XCTAssertTrue(draft.record.holdsMessage)
+        _ = draft.takeOut()
+        await draft.flush()
+        XCTAssertEqual(try draft.files.read()?.holdsMessage, true)
+        draft.sent()
+        await draft.flush()
+        XCTAssertEqual(try draft.files.read()?.holdsMessage, false)
+    }
+
     @MainActor func testAttachmentLimitsIncludePendingImportsAndActualBytes() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }

@@ -33,6 +33,46 @@ import XCTest
         XCTAssertEqual(draft.text, "Next")
     }
 
+    func testAMessageThatComesBackWhileAWordIsComposedStays() async throws {
+        let (composition, view, window) = try await savedComposer()
+        defer { window.close() }
+        composition.text = "First"
+        _ = composition.takeOut()
+        await displayFrames(2)
+        view.insertText("Second ")
+        view.setMarkedText("ni", selectedRange: NSRange(location: 2, length: 0))
+        await displayFrames(2)
+        composition.putBack()
+        await displayFrames(2)
+        XCTAssertEqual(view.text, "First\n\nSecond ni")
+        view.insertText("!")
+        await displayFrames(2)
+        XCTAssertEqual(composition.text, "First\n\nSecond ni!")
+    }
+
+    func testAFileThatArrivesWhileAWordIsComposedStays() async throws {
+        let (composition, view, window) = try await savedComposer()
+        defer { window.close() }
+        let id = try XCTUnwrap(composition.reserve("note.txt"))
+        view.setMarkedText("ni", selectedRange: NSRange(location: 2, length: 0))
+        await displayFrames(2)
+        await composition.finishImport(id, data: Data("Note".utf8), name: "note.txt", mime: "text/plain")
+        await displayFrames(2)
+        view.insertText("!")
+        await displayFrames(2)
+        XCTAssertEqual(composition.uploads.map(\.name), ["note.txt"])
+        XCTAssertEqual(composition.pills.count, 1)
+        XCTAssertTrue(composition.text.contains("ni"))
+    }
+
+    private func savedComposer() async throws -> (ChatComposition, ComposerTextView, UIWindow) {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        addTeardownBlock { try? FileManager.default.removeItem(at: root) }
+        let composition = ChatComposition(machineID: "machine", chatID: "chat", root: root)
+        let (view, window) = try await composer { _ in CompositionField(composition: composition) }
+        return (composition, view, window)
+    }
+
     private func type(in view: ComposerTextView, line: UInt = #line) async throws {
         for word in 1...60 {
             view.insertText("word\(word) ")
@@ -71,6 +111,21 @@ private struct Field: View {
         RichChatComposer(
             text: $draft.text, selection: $draft.selection, mentions: [], skills: [], focused: $draft.focused,
             maximumHeight: 147)
+    }
+}
+
+private struct CompositionField: View {
+    @Bindable var composition: ChatComposition
+    @State private var focused = true
+
+    var body: some View {
+        RichChatComposer(
+            text: $composition.text, selection: $composition.selection, mentions: [], skills: [], focused: $focused,
+            pills: composition.pillLooks,
+            edited: { text, edit in
+                composition.edit(text, replacing: edit)
+                return composition.pillLooks
+            })
     }
 }
 

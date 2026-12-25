@@ -103,7 +103,7 @@ The field is empty as soon as a message is sent, and the draft on disk keeps the
 
 Agents read PNG, JPEG, GIF and WebP. A photo from the library, the camera, a paste or a drop, and a HEIC from Files, is attached as a JPEG of at most 2048 pixels on its long side (`MessagePhoto`). A PNG that fits in the message, a GIF and a JPEG or WebP within that size stay as they are. Any other file from Files goes untouched.
 
-What a person filled in on a request's card is kept per chat and request while the app runs (`ChatPromptDrafts`).
+What a person filled in on a request's card is kept per chat and request while the app runs (`ChatPromptDrafts`), until the chat no longer lists that request.
 
 Edit on a queued message changes it where it stands (`chat.editQueued`), on a machine that answers it: the composer holds the message until Save or Cancel, and what it held before waits in the saved draft and comes back after either. A message that went out meanwhile comes back above the draft as Already sent. An older machine takes the message out of the queue into the draft.
 

@@ -173,7 +173,7 @@ final class ChatModel {
     @ObservationIgnored private(set) var lastSeq: Int?
     /// Whether the machine answered the last attach on this link. Until then the thread here may miss events, and one
     /// applied over that gap would move `lastSeq` past it for good.
-    @ObservationIgnored private var isAttached = false
+    @ObservationIgnored private(set) var isAttached = false
     @ObservationIgnored private var generation = 0
     /// One reattach per connection is enough, since the snapshot brings the thread up to date. A machine that keeps
     /// sending unreadable events would otherwise cause a reattach on every one.

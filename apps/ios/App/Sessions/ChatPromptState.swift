@@ -96,9 +96,18 @@ final class ChatPromptState {
         [machineID, subject.chatID ?? chatID, subject.item.requestId ?? "", subject.item.id].joined(separator: "\u{0}")
     }
 
-    /// The chat's own requests first, then those of the chats it opened that still wait.
-    func update(_ requests: [ChatItem], others: [ChatPromptSubject] = []) {
-        live = requests.map { ChatPromptSubject(chatID: nil, item: $0) } + others
+    /// The chat's own requests first, then those of the chats it opened that still wait. Once the thread is `loaded`,
+    /// what was filled in for a request of the chat it no longer lists goes.
+    func update(_ requests: [ChatItem], others: [ChatPromptSubject] = [], loaded: Bool = false) {
+        let own = requests.map { ChatPromptSubject(chatID: nil, item: $0) }
+        live = own + others
+        if loaded {
+            let chat = [machineID, chatID, ""].joined(separator: "\u{0}")
+            let kept = Set(own.map(draftKey))
+            for key in drafts.drafts.keys where key.hasPrefix(chat) && !kept.contains(key) {
+                drafts.drafts.removeValue(forKey: key)
+            }
+        }
         completed.formIntersection(live.map(\.answerKey))
         reconcile()
     }

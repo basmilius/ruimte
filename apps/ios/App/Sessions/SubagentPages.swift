@@ -416,10 +416,10 @@ struct SubagentConversationPage: View {
             viewportHeight = $0
         }
         .onChange(of: model.pending, initial: true) { _, requests in
-            prompts.update(requests, others: delegatedPrompts)
+            prompts.update(requests, others: delegatedPrompts, loaded: model.isAttached)
         }
         .onChange(of: conversation.pending) { _, _ in
-            prompts.update(model.pending, others: delegatedPrompts)
+            prompts.update(model.pending, others: delegatedPrompts, loaded: model.isAttached)
         }
         .overlay {
             switch conversation.status {

@@ -48,6 +48,11 @@ struct ChatDraftRecord: Codable, Equatable, Sendable {
     /// The message on its way to the machine, kept apart from what is typed after it, so an app that ends meanwhile
     /// loses neither. A list, since a record cannot hold a record by value; it holds one at most.
     var leaving: [ChatDraftRecord]?
+
+    /// Whether it holds a message that did not go out, also one an app that ended was still sending.
+    var holdsMessage: Bool {
+        !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !uploads.isEmpty || leaving?.isEmpty == false
+    }
 }
 
 /// A queued message the composer holds while a person edits it where it stands, and what the composer held before,
@@ -276,6 +281,7 @@ final class ChatComposition {
     @ObservationIgnored private(set) var shares: [UUID]
     @ObservationIgnored let files: ChatDraftFiles
     @ObservationIgnored private var saveTask: Task<Void, Never>?
+    @ObservationIgnored private var lastPhoto: Task<Void, Never>?
     @ObservationIgnored private var revision = 0
     /// The span the next change of `text` replaces, as the text view reports it.
     @ObservationIgnored private var nextEdit: ChatTextEdit?
@@ -308,6 +314,8 @@ final class ChatComposition {
         selection = Self.selection(of: record)
         leaving = record.leaving?.first
         putBack()
+        // A second model of an open chat reads the draft too, and may not write over the one on screen.
+        saveTask?.cancel()
         if uploads.contains(where: { !FileManager.default.fileExists(atPath: $0.url.path) }) {
             problem = String(localized: "A saved attachment is missing. Remove it and attach it again before sending.")
         }
@@ -602,8 +610,19 @@ final class ChatComposition {
         } catch { failImport(id, error: error) }
     }
 
-    /// Finishes the import of a picture, in a form the agent can see.
+    /// Finishes the import of a picture, in a form the agent can see. One at a time, since each takes from the room
+    /// that decides the format of the next.
     func finishPhoto(_ id: UUID, data: Data, name: String, mime: String) async {
+        let before = lastPhoto
+        let photo = Task {
+            await before?.value
+            await convertPhoto(id, data: data, name: name, mime: mime)
+        }
+        lastPhoto = photo
+        await photo.value
+    }
+
+    private func convertPhoto(_ id: UUID, data: Data, name: String, mime: String) async {
         let room = ChatDraftLimits.bytes - uploads.reduce(0) { $0 + $1.size }
         let photo = await Task.detached { MessagePhoto(data, room: room) }.value
         await finishImport(id, data: photo?.data ?? data, name: photo?.name(name) ?? name, mime: photo?.mime ?? mime)

@@ -93,6 +93,25 @@ final class ChatPromptStateTests: XCTestCase {
         XCTAssertNil(open("chat").draft.answers["question"])
     }
 
+    @MainActor func testAnAnswerGoesOnceTheLoadedChatNoLongerListsItsRequest() {
+        let drafts = ChatPromptDrafts()
+        let item = request("a", question: true)
+        let other = ChatPromptState(machineID: "machine", chatID: "other", drafts: drafts)
+        let state = ChatPromptState(machineID: "machine", chatID: "chat", drafts: drafts)
+        for open in [other, state] {
+            open.update([item], loaded: true)
+            open.draft.answers["question"] = ChatPromptAnswer(text: "Half an answer", custom: true)
+        }
+        // A thread that still loads lists nothing yet.
+        state.update([])
+        state.update([item], loaded: true)
+        XCTAssertEqual(state.draft.answers["question"]?.value, "Half an answer")
+        state.update([], loaded: true)
+        state.update([item], loaded: true)
+        XCTAssertNil(state.draft.answers["question"])
+        XCTAssertEqual(other.draft.answers["question"]?.value, "Half an answer")
+    }
+
     @MainActor func testDuplicateSubmissionAndDisconnectedSubmissionAreIgnored() async {
         let state = ChatPromptState()
         let item = request("a")
