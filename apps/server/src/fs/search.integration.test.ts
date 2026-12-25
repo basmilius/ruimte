@@ -41,6 +41,26 @@ describe('searchFiles in a repository', () => {
         expect(files.some((file) => file.startsWith('.hidden'))).toBe(false);
     });
 
+    test('a file in a merge conflict is listed once', async () => {
+        const commit = async (content: string): Promise<void> => {
+            await writeFile(join(root, 'clash.ts'), content);
+            await gitIn(root, ['add', 'clash.ts']);
+            await gitIn(root, ['commit', '--quiet', '-m', content]);
+        };
+
+        await commit('base');
+        const base = (await gitIn(root, ['branch', '--show-current'])).trim();
+        await gitIn(root, ['checkout', '--quiet', '-b', 'side']);
+        await commit('side');
+        await gitIn(root, ['checkout', '--quiet', base]);
+        await commit('main');
+        await gitIn(root, ['merge', 'side']).catch(() => undefined);
+
+        const { files } = await searchFiles(root, 'clash', 8);
+
+        expect(files).toEqual(['clash.ts']);
+    });
+
     test('an ignored file ranks behind a kept one on the same score', async () => {
         await writeFile(join(root, 'notes.log'), '');
         await writeFile(join(root, 'notes.md'), '');
