@@ -91,6 +91,7 @@ test('completed turns only leave an unread mark; needs-you and requested alerts 
         setStatus(key, 'needs-you');
         expect(shown).toEqual([]);
         jest.advanceTimersByTime(1_000);
+        await settled();
         expect(shown).toHaveLength(1);
         notifyRequested(endpointId, { projectId: 'project', viewId: 'agent', nodeId: 'agent', title: 'Build', body: 'The build is ready.' });
         await settled();
@@ -217,9 +218,9 @@ test.each(['chat', 'terminal'] as const)('%s requests settle into one notificati
         jest.advanceTimersByTime(599);
         expect(shown).toEqual([]);
         jest.advanceTimersByTime(1);
+        await settled();
         expect(shown).toEqual([{ title: 'Build', options: { body: 'Wants to run: bun test (+1 more)', silent: true } }]);
         expect(closed).toEqual([]);
-        await settled();
         expect(played).toEqual(['/sounds/marimba-low/rise.wav']);
 
         jest.advanceTimersByTime(10_000);
@@ -243,7 +244,7 @@ test.each(['chat', 'terminal'] as const)('%s requests settle into one notificati
     }
 });
 
-test('a new wait after a quick resume gets its own full settle interval', () => {
+test('a new wait after a quick resume gets its own full settle interval', async () => {
     const shown: { title: string; options: NotificationOptions }[] = [];
     const restore = fakeNotifications(shown);
     const key = endpointKey(currentEndpointId(), 'agent');
@@ -258,8 +259,10 @@ test('a new wait after a quick resume gets its own full settle interval', () => 
         jest.advanceTimersByTime(200);
         setStatus(key, 'needs-you');
         jest.advanceTimersByTime(999);
+        await settled();
         expect(shown).toEqual([]);
         jest.advanceTimersByTime(1);
+        await settled();
         expect(shown).toHaveLength(1);
     } finally {
         stopNotifications();
@@ -269,7 +272,7 @@ test('a new wait after a quick resume gets its own full settle interval', () => 
     }
 });
 
-test('a snooze that runs out announces the wait again, one a person ended does not', () => {
+test('a snooze that runs out announces the wait again, one a person ended does not', async () => {
     const shown: { title: string; options: NotificationOptions }[] = [];
     const restore = fakeNotifications(shown);
     const endpointId = currentEndpointId();
@@ -282,16 +285,20 @@ test('a snooze that runs out announces the wait again, one a person ended does n
         stopNotifications = startAgentNotifications(() => now);
         setStatus(key, 'needs-you');
         jest.advanceTimersByTime(1_000);
+        await settled();
         expect(shown).toHaveLength(1);
 
         useSnoozes.getState().snooze(endpointId, 'agent', now + 60_000);
         useSnoozes.getState().unsnooze(endpointId, 'agent');
+        jest.advanceTimersByTime(1_000);
+        await settled();
         expect(shown).toHaveLength(1);
 
         useSnoozes.getState().snooze(endpointId, 'agent', now + 60_000);
         now += 60_000;
         useSnoozes.getState().prune(now);
         jest.advanceTimersByTime(1_000);
+        await settled();
         expect(shown).toHaveLength(2);
     } finally {
         stopNotifications();
@@ -318,6 +325,7 @@ test('a wait in quiet hours raises nothing, and the end of the hours announces i
         stopNotifications = startAgentNotifications(() => now);
         setStatus(key, 'needs-you');
         jest.advanceTimersByTime(1_000);
+        await settled();
         expect(shown).toEqual([]);
 
         notifyRequested(endpointId, { projectId: 'project', viewId: 'agent', nodeId: 'agent', title: 'Build', body: 'Asked for.' });
@@ -327,6 +335,7 @@ test('a wait in quiet hours raises nothing, and the end of the hours announces i
         now = new Date(2026, 10, 4, 13, 0).getTime();
         jest.advanceTimersByTime(30 * 60_000);
         jest.advanceTimersByTime(1_000);
+        await settled();
         expect(shown).toHaveLength(2);
         expect(shown[1]).toEqual({ title: 'Build', options: { body: 'Needs you', silent: true } });
     } finally {
@@ -343,7 +352,7 @@ test('a wait in quiet hours raises nothing, and the end of the hours announces i
     }
 });
 
-test('a wait that was answered during quiet hours is not announced when they end', () => {
+test('a wait that was answered during quiet hours is not announced when they end', async () => {
     const shown: { title: string; options: NotificationOptions }[] = [];
     const restore = fakeNotifications(shown);
     const key = endpointKey(currentEndpointId(), 'agent');
@@ -358,6 +367,7 @@ test('a wait that was answered during quiet hours is not announced when they end
         setStatus(key, 'running');
         now = new Date(2026, 10, 4, 13, 0).getTime();
         jest.advanceTimersByTime(30 * 60_000 + 1_000);
+        await settled();
         expect(shown).toEqual([]);
     } finally {
         stopNotifications();
@@ -373,7 +383,7 @@ test('a wait that was answered during quiet hours is not announced when they end
     }
 });
 
-test.each(['resume', 'snooze', 'remove', 'permission', 'visible', 'stop'] as const)('a pending notification is suppressed after %s', (change) => {
+test.each(['resume', 'snooze', 'remove', 'permission', 'visible', 'stop'] as const)('a pending notification is suppressed after %s', async (change) => {
     const shown: { title: string; options: NotificationOptions }[] = [];
     const restore = fakeNotifications(shown);
     const endpointId = currentEndpointId();
@@ -409,6 +419,7 @@ test.each(['resume', 'snooze', 'remove', 'permission', 'visible', 'stop'] as con
         }
 
         jest.advanceTimersByTime(2_000);
+        await settled();
         expect(shown).toEqual([]);
     } finally {
         stopNotifications();
@@ -498,13 +509,13 @@ test('a turn that stops is announced with its own line and sound, and a usage li
         setStatus(key('lint'), 'error');
         useChats.getState().status(key('review'), chatInfoOf('review', { status: 'running' }));
         useChats.getState().status(key('review'), chatInfoOf('review', { status: 'idle', limit: { kind: 'usage' } }));
+        await settled();
 
         expect(stage.shown).toEqual([
             { title: 'build', options: { body: 'Finished', silent: true } },
             { title: 'lint', options: { body: 'Stopped with an error', silent: true } },
             { title: 'review', options: { body: 'Stopped on a usage limit', silent: true } }
         ]);
-        await settled();
         expect(stage.played).toEqual(['marimba-low/trio.wav', 'marimba-low/knock.wav', 'marimba-low/fall.wav']);
     } finally {
         stage.stop();
@@ -547,8 +558,8 @@ test('a project sounds in its own pack, and one that plays nothing still raises 
         stage.clock.now = 5_000;
         setStatus(key, 'running');
         setStatus(key, 'idle');
-        expect(stage.shown).toHaveLength(2);
         await settled();
+        expect(stage.shown).toHaveLength(2);
         expect(stage.played).toHaveLength(1);
     } finally {
         stage.stop();
@@ -581,8 +592,8 @@ test.each(['in sight', 'snoozed', 'quiet hours'] as const)('a turn that stops pl
         }
 
         setStatus(key, 'idle');
-        expect(stage.shown).toEqual([]);
         await settled();
+        expect(stage.shown).toEqual([]);
         expect(stage.played).toEqual([]);
     } finally {
         useSettings.setState({

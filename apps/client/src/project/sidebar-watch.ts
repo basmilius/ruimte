@@ -16,10 +16,18 @@ import { knownWord } from '@/transport-api/known-word';
 import { fireAndForget, type Transport } from '@/transport-api/transport';
 import { machineAnswers } from '@/transport/features';
 
+type AgentTurn = 'running' | 'limited';
+
 export interface SidebarMachineSnapshot {
     projects: ProjectSidebarResult['projects'];
     statuses: Record<string, AgentStatus>;
     waitingSince: Record<string, number>;
+
+    /*
+     * What a status leaves open: a terminal reads running while a shell sits at its prompt, so only a turn of
+     * an agent is running here, and a chat that stopped on a usage limit reads idle.
+     */
+    turns: Record<string, AgentTurn>;
     state: 'loading' | 'ready' | 'offline' | 'error';
 }
 
@@ -56,6 +64,21 @@ function waitingAt(status: AgentStatus, requests: readonly { createdAt: number }
     }
 
     return waitDate(requests, previous, fallback);
+}
+
+function terminalTurn(agent: { status: string; live?: boolean } | null | undefined): AgentTurn | null {
+    return agent?.live === true && agent.status === 'running' ? 'running' : null;
+}
+
+function chatTurn(info: { status: string; limit?: { kind: string } }): AgentTurn | null {
+    return info.status === 'running' ? 'running' : info.limit?.kind === 'usage' ? 'limited' : null;
+}
+
+/* `values` with `key` at `value`, or without it for null. */
+function withEntry<Value>(values: Readonly<Record<string, Value>>, key: string, value: Value | null): Record<string, Value> {
+    const { [key]: _before, ...rest } = values;
+
+    return value === null ? rest : { ...rest, [key]: value };
 }
 
 type SidebarNode = ProjectSidebarView['nodes'][number];
@@ -101,7 +124,7 @@ function sameProjects(left: SidebarMachineSnapshot['projects'], right: SidebarMa
 }
 
 export class SidebarWatch {
-    private snapshot: SidebarMachineSnapshot = { projects: [], statuses: {}, waitingSince: {}, state: 'loading' };
+    private snapshot: SidebarMachineSnapshot = { projects: [], statuses: {}, waitingSince: {}, turns: {}, state: 'loading' };
     private readonly listeners = new Set<() => void>();
     private readonly off: (() => void)[];
     private interval: ReturnType<typeof setInterval> | null = null;
@@ -144,10 +167,10 @@ export class SidebarWatch {
             transport.on('project.listChanged', () => this.queue(['projects'])),
             transport.on('session.list-changed', () => this.queue(['sessions'])),
             transport.on('session.status', ({ sessionId, agent }) =>
-                this.status(`terminal:${sessionId}`, agent?.status ?? 'running', agent?.requests, agent?.updatedAt)
+                this.status(`terminal:${sessionId}`, agent?.status ?? 'running', terminalTurn(agent), agent?.requests, agent?.updatedAt)
             ),
-            transport.on('session.exit', ({ sessionId }) => this.status(`terminal:${sessionId}`, 'exited')),
-            transport.on('chat.status', ({ chatId, info }) => this.status(`chat:${chatId}`, info.status, info.requests))
+            transport.on('session.exit', ({ sessionId }) => this.status(`terminal:${sessionId}`, 'exited', null)),
+            transport.on('chat.status', ({ chatId, info }) => this.status(`chat:${chatId}`, info.status, chatTurn(info), info.requests))
         ];
         this.syncWatch();
         this.refresh();
@@ -226,32 +249,26 @@ export class SidebarWatch {
         }
     }
 
-    private status(key: string, word: FromMachine<AgentStatus>, requests?: readonly { createdAt: number }[], fallback?: number): void {
+    private status(key: string, word: FromMachine<AgentStatus>, turn: AgentTurn | null, requests?: readonly { createdAt: number }[], fallback?: number): void {
         this.touched.add(key);
         const status = knownWord(AgentStatusSchema.options, word);
         const at = status === null ? null : waitingAt(status, requests, this.snapshot.waitingSince[key], fallback);
 
-        if (this.snapshot.statuses[key] === (status ?? undefined) && this.snapshot.waitingSince[key] === (at ?? undefined)) {
+        if (
+            this.snapshot.statuses[key] === (status ?? undefined) &&
+            this.snapshot.waitingSince[key] === (at ?? undefined) &&
+            this.snapshot.turns[key] === (turn ?? undefined)
+        ) {
             return;
         }
 
-        const statuses = { ...this.snapshot.statuses };
-        const waitingSince = { ...this.snapshot.waitingSince };
-
-        // A status of a newer machine draws as none, rather than as the last one this client could read.
-        if (status === null) {
-            delete statuses[key];
-        } else {
-            statuses[key] = status;
-        }
-
-        if (at === null) {
-            delete waitingSince[key];
-        } else {
-            waitingSince[key] = at;
-        }
-
-        this.set({ ...this.snapshot, statuses, waitingSince });
+        this.set({
+            ...this.snapshot,
+            // A status of a newer machine draws as none, rather than as the last one this client could read.
+            statuses: withEntry(this.snapshot.statuses, key, status),
+            waitingSince: withEntry(this.snapshot.waitingSince, key, at),
+            turns: withEntry(this.snapshot.turns, key, turn)
+        });
     }
 
     /* The document comes along to a client that holds the project, so its rows come from it without asking. */
@@ -293,6 +310,7 @@ export class SidebarWatch {
             (snapshot.state === this.snapshot.state &&
                 sameValues(snapshot.statuses, this.snapshot.statuses) &&
                 sameValues(snapshot.waitingSince, this.snapshot.waitingSince) &&
+                sameValues(snapshot.turns, this.snapshot.turns) &&
                 sameProjects(snapshot.projects, this.snapshot.projects))
         ) {
             return;
@@ -341,8 +359,15 @@ export class SidebarWatch {
                 }
                 const fetched: Record<string, AgentStatus> = {};
                 const waitingSince: Record<string, number> = {};
+                const turns: Record<string, AgentTurn> = {};
 
-                const remember = (key: string, word: FromMachine<AgentStatus>, requests?: readonly { createdAt: number }[], fallback?: number): void => {
+                const remember = (
+                    key: string,
+                    word: FromMachine<AgentStatus>,
+                    turn: AgentTurn | null,
+                    requests?: readonly { createdAt: number }[],
+                    fallback?: number
+                ): void => {
                     const status = knownWord(AgentStatusSchema.options, word);
 
                     if (this.touched.has(key) || status === null) {
@@ -355,27 +380,28 @@ export class SidebarWatch {
                     if (at !== null) {
                         waitingSince[key] = at;
                     }
+
+                    if (turn !== null) {
+                        turns[key] = turn;
+                    }
                 };
 
                 for (const session of sessions?.sessions ?? []) {
                     remember(
                         `terminal:${session.sessionId}`,
                         session.agent?.live || session.agent?.status === 'exited' ? session.agent.status : session.exited ? 'error' : 'running',
+                        terminalTurn(session.agent),
                         session.agent?.requests,
                         session.agent?.updatedAt
                     );
                 }
                 for (const chat of chats?.chats ?? []) {
-                    remember(`chat:${chat.chatId}`, chat.status, chat.requests);
+                    remember(`chat:${chat.chatId}`, chat.status, chatTurn(chat), chat.requests);
                 }
                 const replaced = parts.map(statusKeyOf).filter((prefix): prefix is string => prefix !== null);
                 // A list replaces every status of its kind, except one an event set while the list was out.
-                const kept = Object.entries(this.snapshot.statuses).filter(
-                    ([key]) => this.touched.has(key) || !replaced.some((prefix) => key.startsWith(prefix))
-                );
-                const keptDates = Object.entries(this.snapshot.waitingSince).filter(
-                    ([key]) => this.touched.has(key) || !replaced.some((prefix) => key.startsWith(prefix))
-                );
+                const keptOf = <Value>(values: Readonly<Record<string, Value>>): Record<string, Value> =>
+                    Object.fromEntries(Object.entries(values).filter(([key]) => this.touched.has(key) || !replaced.some((prefix) => key.startsWith(prefix))));
 
                 this.set({
                     projects:
@@ -384,8 +410,9 @@ export class SidebarWatch {
                             views: project.views === null ? null : readableViews(project.views),
                             drawn: readableViews(project.drawn ?? [])
                         })) ?? this.snapshot.projects,
-                    statuses: { ...fetched, ...Object.fromEntries(kept) },
-                    waitingSince: { ...waitingSince, ...Object.fromEntries(keptDates) },
+                    statuses: { ...fetched, ...keptOf(this.snapshot.statuses) },
+                    waitingSince: { ...waitingSince, ...keptOf(this.snapshot.waitingSince) },
+                    turns: { ...turns, ...keptOf(this.snapshot.turns) },
                     state: 'ready'
                 });
             })
