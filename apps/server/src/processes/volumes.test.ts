@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { dirname, join } from 'node:path';
-import { readVolume, VOLUME_THRESHOLDS, VolumeWatch, type VolumeReading } from './volumes.ts';
+import { readVolume, VOLUME_MEMORY_MS, VOLUME_THRESHOLDS, VolumeWatch, type VolumeReading } from './volumes.ts';
 
 const GB = 1024 ** 3;
 const HOME = '/home/.ruimte';
@@ -39,9 +39,9 @@ describe('a volume that fills up', () => {
 
         readings[HOME] = reading(lowBytes - 1);
         await watch.check(2);
-        readings[HOME] = reading(lowBytes + 1);
+        readings[HOME] = reading(1.2 * lowBytes);
         await watch.check(3);
-        expect(watch.alerts()).toEqual([{ id: 'volume:1', folder: HOME, free: lowBytes + 1, total: 1000 * GB, since: 2 }]);
+        expect(watch.alerts()).toEqual([{ id: 'volume:1', folder: HOME, free: 1.2 * lowBytes, total: 1000 * GB, since: 2 }]);
 
         readings[HOME] = reading(lowBytes * VOLUME_THRESHOLDS.recovery);
         await watch.check(4);
@@ -66,6 +66,22 @@ describe('a volume that fills up', () => {
         readings[HOME] = reading(GB);
         await watch.check(4);
         expect(since()).toEqual([4]);
+    });
+
+    test('is not told again for every reading, only when the free space moved', async () => {
+        const { watch, readings, changes } = watching({ [HOME]: reading(GB) });
+
+        for (let at = 1; at <= 30; at += 1) {
+            readings[HOME] = reading(GB - at);
+            await watch.check(at);
+        }
+
+        expect(changes()).toBe(1);
+
+        readings[HOME] = reading(GB / 2);
+        await watch.check(31);
+        expect(changes()).toBe(2);
+        expect(watch.alerts()[0]?.free).toBe(GB / 2);
     });
 
     test('is judged by its share when it is small', async () => {
@@ -94,6 +110,40 @@ describe('the volumes of the home and the projects', () => {
         delete readings[PROJECT];
         await watch.check(2);
         expect(watch.alerts()).toEqual([]);
+    });
+
+    test('stay dismissed while they are out of sight for a while, but are not remembered forever', async () => {
+        const { watch, readings, since } = watching({ [HOME]: reading(100 * GB, '2'), [PROJECT]: reading(GB) });
+        await watch.check(1);
+        watch.dismiss('volume:1');
+
+        // A share that cannot be read for a moment, and a project that is closed and opened again.
+        readings[PROJECT] = null;
+        await watch.check(2);
+        readings[PROJECT] = reading(GB);
+        await watch.check(3);
+        delete readings[PROJECT];
+        await watch.check(4);
+        readings[PROJECT] = reading(GB);
+        await watch.check(3 + VOLUME_MEMORY_MS);
+        expect(since()).toEqual([]);
+
+        delete readings[PROJECT];
+        await watch.check(4 + 2 * VOLUME_MEMORY_MS);
+        readings[PROJECT] = reading(GB);
+        await watch.check(5 + 2 * VOLUME_MEMORY_MS);
+        expect(since()).toEqual([5 + 2 * VOLUME_MEMORY_MS]);
+    });
+
+    test('keep the start of a warning that comes back into sight', async () => {
+        const { watch, readings, since } = watching({ [PROJECT]: reading(GB) });
+        await watch.check(1);
+        readings[PROJECT] = null;
+        await watch.check(2);
+        expect(since()).toEqual([]);
+        readings[PROJECT] = reading(GB);
+        await watch.check(3);
+        expect(since()).toEqual([1]);
     });
 
     test('do not wait for one that hangs', async () => {

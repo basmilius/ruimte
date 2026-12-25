@@ -7,8 +7,13 @@ export const VOLUME_THRESHOLDS = {
     /* A small disk is not low at five gigabytes, so it warns at this share of its size. */
     lowShare: 0.05,
     /* How far above the line a volume has to come before it can warn again. */
-    recovery: 1.5
+    recovery: 1.5,
+    /* How far the free space has to move before clients hear it, as a share of the line. */
+    step: 0.02
 } as const;
+
+/* How long a volume nobody sees stays known, so an unplugged disk or a share that drops does not warn again on its return. */
+export const VOLUME_MEMORY_MS = 24 * 60 * 60_000;
 
 export interface VolumeReading {
     /* The device number, which tells folders on the same volume apart from those on another. */
@@ -41,7 +46,7 @@ export class VolumeWatch {
     private folders: string[] = [];
     private readonly readings = new Map<string, VolumeReading>();
     private readonly pending = new Set<string>();
-    private readonly low = new Map<string, { since: number; dismissed: boolean }>();
+    private readonly low = new Map<string, { since: number; seenAt: number; dismissed: boolean }>();
     private published: VolumeAlert[] = [];
 
     constructor(options: VolumeWatchOptions) {
@@ -99,8 +104,8 @@ export class VolumeWatch {
             }
         }
 
-        for (const device of this.low.keys()) {
-            if (!volumes.has(device)) {
+        for (const [device, { seenAt }] of this.low) {
+            if (!volumes.has(device) && at - seenAt > VOLUME_MEMORY_MS) {
                 this.low.delete(device);
             }
         }
@@ -109,14 +114,14 @@ export class VolumeWatch {
 
         for (const { device, folder, free, total } of volumes.values()) {
             const known = this.low.get(device);
-            const line = Math.min(VOLUME_THRESHOLDS.lowBytes, total * VOLUME_THRESHOLDS.lowShare);
+            const line = lineOf(total);
 
             if (free >= (known === undefined ? line : line * VOLUME_THRESHOLDS.recovery)) {
                 this.low.delete(device);
                 continue;
             }
 
-            const state = known ?? { since: at, dismissed: false };
+            const state = { since: known?.since ?? at, seenAt: at, dismissed: known?.dismissed ?? false };
             this.low.set(device, state);
 
             if (!state.dismissed) {
@@ -128,13 +133,28 @@ export class VolumeWatch {
     }
 
     private publish(alerts: VolumeAlert[]): void {
-        if (JSON.stringify(this.published) === JSON.stringify(alerts)) {
+        if (alerts.length === this.published.length && alerts.every((alert, i) => isSameWarning(alert, this.published[i]!))) {
             return;
         }
 
         this.published = alerts;
         this.options.onChange();
     }
+}
+
+function lineOf(total: number): number {
+    return Math.min(VOLUME_THRESHOLDS.lowBytes, total * VOLUME_THRESHOLDS.lowShare);
+}
+
+/* The free space changes with every reading, which is no news to a client. */
+function isSameWarning(alert: VolumeAlert, published: VolumeAlert): boolean {
+    return (
+        alert.id === published.id &&
+        alert.folder === published.folder &&
+        alert.since === published.since &&
+        alert.total === published.total &&
+        Math.abs(alert.free - published.free) < lineOf(alert.total) * VOLUME_THRESHOLDS.step
+    );
 }
 
 function alertId(device: string): string {

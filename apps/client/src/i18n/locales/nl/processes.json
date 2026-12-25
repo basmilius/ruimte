@@ -15,7 +15,7 @@
     "volume": {
         "low": "Nog maar {{free}} van {{total}} vrij op de schijf met {{folder}}",
         "toastTitle": "Schijf bijna vol op {{machine}}",
-        "toastBody": "Er is {{free}} van {{total}} vrij op de schijf met {{folder}}. Maak ruimte, anders kunnen Ruimte en je agents daar geen bestanden meer opslaan."
+        "toastBody": "Er is {{free}} van {{total}} vrij op de schijf met {{folder}}. Maak ruimte, anders kunnen Ruimte en je agents daar misschien geen bestanden meer opslaan."
     },
     "action": {
         "interrupt": "Onderbreken",

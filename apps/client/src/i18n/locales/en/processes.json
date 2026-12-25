@@ -15,7 +15,7 @@
     "volume": {
         "low": "Only {{free}} of {{total}} free on the disk with {{folder}}",
         "toastTitle": "Disk nearly full on {{machine}}",
-        "toastBody": "{{free}} of {{total}} is free on the disk with {{folder}}. Make room, or Ruimte and your agents can no longer save files there."
+        "toastBody": "{{free}} of {{total}} is free on the disk with {{folder}}. Make room, or Ruimte and your agents may not be able to save files there."
     },
     "action": {
         "interrupt": "Interrupt",
