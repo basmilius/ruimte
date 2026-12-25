@@ -17,6 +17,7 @@ let root: string;
 let folder: string;
 let home: string;
 let now: number;
+let zone: string;
 let outbox: OutboxStore;
 let started: AgentRunStart[];
 let continued: Array<{ chatId: string; message: RunMessage }>;
@@ -96,7 +97,7 @@ async function build(): Promise<{ routines: Routines; store: RoutineStore; runs:
         },
         machineId: 'machine',
         now: () => now,
-        timeZone: () => ZONE,
+        timeZone: () => zone,
         onChanged: () => undefined,
         log: () => undefined
     });
@@ -122,6 +123,7 @@ beforeEach(async () => {
     await mkdir(folder, { recursive: true });
     // Monday 19 Oct 2026, 08:00 in Amsterdam.
     now = zonedTime(2026, 10, 19, 8, 0, ZONE);
+    zone = ZONE;
     started = [];
     continued = [];
     chats = new Map();
@@ -332,6 +334,105 @@ describe('the clock', () => {
         await fire(routines, owed()[0]!);
         expect(started).toHaveLength(1);
         expect(owed()).toEqual([]);
+    });
+
+    test('a once whose time has passed is not saved, by a person or an agent, and the refusal names the time here', async () => {
+        const { routines } = await build();
+        const past: Routine = { ...morning, schedule: { kind: 'once', date: '2020-01-01', time: '09:00' } };
+        const refusal = { code: 'routines-invalid', message: expect.stringMatching(/Mon, Oct 19(,| at) 08:00 on this machine \(Europe\/Amsterdam\)/) };
+        await expect(routines.save(PROJECT, 0, past, false)).rejects.toMatchObject(refusal);
+        await expect(routines.saveByAgent(PROJECT, past, 'supervised', { chatId: 'chat-agent', title: 'x', at: now })).rejects.toMatchObject(refusal);
+        expect((await routines.list(PROJECT)).routines).toEqual([]);
+    });
+
+    test('a once that already ran can still be changed, as long as its time stays', async () => {
+        const { routines } = await build();
+        const nightly: Routine = { ...morning, id: 'nightly', schedule: { kind: 'once', date: '2026-10-19', time: '22:00' } };
+        const { rev } = await routines.save(PROJECT, 0, nightly, false);
+        now = zonedTime(2026, 10, 20, 9, 0, ZONE);
+        const saved = await routines.save(PROJECT, rev, { ...nightly, title: 'Last night' }, false);
+        await expect(
+            routines.save(PROJECT, saved.rev, { ...nightly, schedule: { kind: 'once', date: '2026-10-20', time: '08:00' } }, false)
+        ).rejects.toMatchObject({
+            code: 'routines-invalid'
+        });
+    });
+
+    test('a restart fails an agent run whose turn nothing takes up again, so the next one is no overlap', async () => {
+        const first = await build();
+        await first.routines.save(PROJECT, 0, { ...morning, perRun: 'continue' }, false);
+        await first.routines.runNow(PROJECT, 'morning');
+        const chatId = started[0]!.chatId;
+        chats.set(chatId, { status: 'idle', usage: { turns: 1 } as ChatInfo['usage'] });
+        await first.routines.observe(chatId, chats.get(chatId) as ChatInfo);
+        const second = await first.routines.runNow(PROJECT, 'morning');
+        chats.set(chatId, { status: 'running', usage: { turns: 1 } as ChatInfo['usage'] });
+        await first.routines.observe(chatId, chats.get(chatId) as ChatInfo);
+        // The restart closed the turn without ending it, so the chat is idle with the turns it had before.
+        chats.set(chatId, { status: 'idle', activeTurnId: null, usage: { turns: 1 } as ChatInfo['usage'] });
+        const { routines, runs } = await build();
+        await routines.start();
+        expect(runs.get(second.runId!)).toMatchObject({ state: 'failed', error: 'The machine restarted during the run' });
+        expect((await routines.runNow(PROJECT, 'morning')).outcome).toBe('started');
+    });
+
+    test('a restart leaves a run alone while its chat takes the turn up again or waits on what goes on', async () => {
+        const goingOn: Array<Partial<ChatInfo>> = [
+            { status: 'running', activeTurnId: 'turn-1' },
+            { status: 'needs-you' },
+            { status: 'idle', delegating: true }
+        ];
+
+        for (const info of goingOn) {
+            const first = await build();
+            await first.routines.save(PROJECT, (await first.routines.list(PROJECT)).revs[PROJECT]!, morning, false);
+            const { runId } = await first.routines.runNow(PROJECT, 'morning');
+            const chatId = started.at(-1)!.chatId;
+            chats.set(chatId, { ...info, usage: { turns: 0 } as ChatInfo['usage'] } as ChatInfo);
+            await first.routines.observe(chatId, chats.get(chatId) as ChatInfo);
+            const { routines, runs } = await build();
+            await routines.start();
+            expect(runs.get(runId!)?.endedAt).toBeUndefined();
+            await routines.startFailed(chatId, 'done with this case');
+        }
+    });
+
+    test('after a flight west, a time owed in the old zone waits for the same time of day here', async () => {
+        const { routines } = await build();
+        await routines.save(PROJECT, 0, morning, false);
+        zone = 'America/New_York';
+        // 09:00 in Amsterdam, which is 03:00 where the machine is now.
+        now = zonedTime(2026, 10, 19, 9, 0, ZONE);
+        await fire(routines, owed()[0]!);
+        expect(started).toEqual([]);
+        expect(owed().map((entry) => entry.payload.due)).toEqual([zonedTime(2026, 10, 19, 9, 0, zone)]);
+        now = zonedTime(2026, 10, 19, 9, 0, zone);
+        await fire(routines, owed()[0]!);
+        expect(started).toHaveLength(1);
+    });
+
+    test('after a flight east, a time owed in the old zone runs when it fires, since the day’s time passed', async () => {
+        const { routines } = await build();
+        await routines.save(PROJECT, 0, morning, false);
+        zone = 'Asia/Tokyo';
+        now = zonedTime(2026, 10, 19, 9, 0, ZONE);
+        await fire(routines, owed()[0]!);
+        expect(started).toHaveLength(1);
+        expect(owed().map((entry) => entry.payload.due)).toEqual([zonedTime(2026, 10, 20, 9, 0, zone)]);
+    });
+
+    test('a once owed in the old zone still runs, at its time where the machine is now or at once when that passed', async () => {
+        const { routines } = await build();
+        const nightly: Routine = { ...morning, id: 'nightly', schedule: { kind: 'once', date: '2026-10-19', time: '22:00' } };
+        await routines.save(PROJECT, 0, nightly, false);
+        zone = 'America/New_York';
+        now = zonedTime(2026, 10, 19, 22, 0, ZONE);
+        await fire(routines, owed()[0]!);
+        expect(started).toEqual([]);
+        zone = 'Asia/Tokyo';
+        now = zonedTime(2026, 10, 19, 22, 0, 'America/New_York');
+        await fire(routines, owed()[0]!);
+        expect(started).toHaveLength(1);
     });
 
     test('a command delivers its output to Output under the run, and its exit code decides the state', async () => {

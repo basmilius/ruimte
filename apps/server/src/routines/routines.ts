@@ -6,8 +6,10 @@ import {
     chatActivity,
     dueTimesBetween,
     isDeclined,
+    isPastOnce,
     nextDue,
     ROUTINE_LIMITS,
+    wallTimeOf,
     type AgentRoutine,
     type ArtifactProvenance,
     type ChatInfo,
@@ -22,6 +24,7 @@ import {
     type RoutineRunKind,
     type RoutineRunNowResult,
     type RoutineRunState,
+    type RoutineSchedule,
     type RoutineSkip,
     type RuntimeMode
 } from '@ruimte/contracts';
@@ -38,6 +41,9 @@ const CATCH_UP_AFTER_MS = 5 * 60_000;
 const LISTED_RUNS_MS = 15 * 24 * 60 * 60_000;
 
 const OUTPUT_CAP_BYTES = 4 * 1024 * 1024;
+
+// Wider than any hour a clock skips, which can push a time past the day it was written for.
+const SKIPPED_HOUR_MS = 3 * 60 * 60_000;
 
 /* What starts the chat of an agent run; the daemon puts it in the project as a hidden agent of the routine and owes its start through the outbox. */
 export interface AgentRunStart {
@@ -182,6 +188,24 @@ function formatDue(at: number, timeZone: string): string {
     }).format(at);
 }
 
+/*
+ * Whether a time owed in another time zone, before this machine moved, is still to come here. A time whose
+ * turn has already passed here runs now rather than being lost.
+ */
+function stillToComeHere(schedule: RoutineSchedule, due: number, timeZone: string): boolean {
+    if (dueTimesBetween(schedule, due - SKIPPED_HOUR_MS, due, timeZone).includes(due)) {
+        return false;
+    }
+
+    const next = nextDue(schedule, due, timeZone);
+
+    if (next === null || schedule.kind === 'once') {
+        return next !== null;
+    }
+
+    return wallTimeOf(next, timeZone).day === wallTimeOf(due, timeZone).day;
+}
+
 /* What a run of an agent routine says: the person's prompt as the message, and Ruimte's brief heard beside it. */
 export interface RunMessage {
     prompt: string;
@@ -251,7 +275,7 @@ export class Routines {
 
     /*
      * An agent run the last daemon noted as live: its chat says how it ended, since no observer heard it
-     * after the restart. One its chat never began, with no start still owed, would stay busy forever.
+     * after the restart. One its chat never began, or whose turn nothing takes up again, would stay busy forever.
      */
     private async settleAfterRestart(run: RoutineRun, chatId: string): Promise<void> {
         if (this.deps.agents.starting(chatId)) {
@@ -259,10 +283,14 @@ export class Routines {
         }
         const info = (await this.deps.agents.exists(chatId).catch(() => false)) ? this.deps.agents.info(chatId) : undefined;
         const now = info === undefined ? null : chatState(info, run);
-        if (now !== null && LIVE.has(now.state) && now.state !== 'starting') {
+        // An idle chat keeps the state the run had, which only holds while something will still open a turn in it.
+        const goesOn = info !== undefined && (now?.state === 'limit' || !['settled', 'holding'].includes(chatActivity(info)));
+
+        if (now !== null && LIVE.has(now.state) && goesOn) {
             return;
         }
-        const ended = now === null || now.state === 'starting' ? { state: 'failed' as const, error: RESTARTED } : now;
+
+        const ended = now === null || LIVE.has(now.state) ? { state: 'failed' as const, error: RESTARTED } : now;
         await this.deps.runs.put({ ...run, ...ended, endedAt: this.deps.now() });
     }
 
@@ -308,7 +336,8 @@ export class Routines {
     /* A person's save: what it sets is approved on this machine as it stands, the way a save that sets a terminal's command is. */
     async save(projectId: string, baseRev: number, routine: Routine, shared: boolean, account?: string | null): Promise<{ rev: number; routineId: string }> {
         await this.projectOf(projectId);
-        this.check(routine);
+        const before = await this.deps.store.read(projectId);
+        this.check(routine, before.routines.find((candidate) => candidate.routine.id === routine.id)?.routine);
         const local: Partial<RoutineLocal> = account === undefined ? {} : { account: account ?? undefined };
         const document = await this.deps.store.put(projectId, baseRev, routine, shared, local);
         await this.deps.approvals.approve(document.folder, approvalKey(routine.id), digestOf(routine));
@@ -328,9 +357,9 @@ export class Routines {
         shared = false
     ): Promise<{ routine: Routine; rev: number; shared: boolean }> {
         const bounded = routine.kind === 'agent' ? { ...routine, mode: narrowerMode(routine.mode, ceiling) } : routine;
-        this.check(bounded);
         const before = await this.deps.store.fresh(projectId);
         const existing = before.routines.find((candidate) => candidate.routine.id === routine.id);
+        this.check(bounded, existing?.routine);
         const placed = existing?.shared ?? shared;
         const document = await this.deps.store.put(projectId, before.rev, bounded, placed);
         await this.deps.authors.put(projectId, bounded.id, digestOf(bounded), madeBy);
@@ -417,6 +446,13 @@ export class Routines {
         }
         const now = this.deps.now();
         const late = now - due > CATCH_UP_AFTER_MS;
+
+        if (!late && stillToComeHere(stored.routine.schedule, due, this.deps.timeZone())) {
+            await this.owe(entry.projectId, document.folder, stored, entry.id);
+            this.deps.onChanged(entry.projectId);
+            return;
+        }
+
         const missed = late ? [due, ...dueTimesBetween(stored.routine.schedule, due, now, this.deps.timeZone(), 20)] : [];
         const kind: RoutineRunKind = late ? 'caught-up' : 'scheduled';
         const skip: RoutineSkip | null = !this.approved(document.folder, stored) ? 'held' : this.busy(entry.projectId, routineId) ? 'overlap' : null;
@@ -473,7 +509,7 @@ export class Routines {
         this.deps.onChanged(run.projectId);
     }
 
-    /* A run whose chat never opened, such as on an account that is gone: without this it counts as starting and every later run as an overlap. */
+    /* A run whose chat never opened or whose turn could not be resumed, such as on an account that is gone: without this it counts as starting and every later run as an overlap. */
     async startFailed(chatId: string, error: string): Promise<void> {
         const run = this.deps.runs.ofChat(chatId);
         if (run === undefined || !LIVE.has(run.state)) {
@@ -722,9 +758,27 @@ export class Routines {
         };
     }
 
-    private check(routine: Routine): void {
+    /* `before` is the routine as it is kept, whose one time may have passed since. */
+    private check(routine: Routine, before: Routine | undefined): void {
         if (routine.kind === 'command' && routine.cwd !== undefined && isAbsolute(routine.cwd)) {
             throw new RoutineError('routines-invalid', 'The folder of a command is relative to the project');
+        }
+
+        const { schedule } = routine;
+
+        if (schedule.kind !== 'once') {
+            return;
+        }
+
+        const kept = before?.schedule.kind === 'once' && before.schedule.date === schedule.date && before.schedule.time === schedule.time;
+        const now = this.deps.now();
+        const timeZone = this.deps.timeZone();
+
+        if (!kept && isPastOnce(schedule, now, timeZone)) {
+            throw new RoutineError(
+                'routines-invalid',
+                `${schedule.date} ${schedule.time} has passed: it is now ${formatDue(now, timeZone)} on this machine (${timeZone}). Pick a later time.`
+            );
         }
     }
 

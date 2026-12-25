@@ -6,6 +6,7 @@ import { errorText } from '../error-text.ts';
 import { routineOpener } from '../opener.ts';
 import { attachedReferences, type Reference } from '../projects/references.ts';
 import { runCommand } from '../routines/command-run.ts';
+import { machineTimeZone } from '../routines/machine-time-zone.ts';
 import { RoutineAuthorStore, RoutineRunStore } from '../routines/routine-runs.ts';
 import { RoutineError, RoutineStore } from '../routines/routine-store.ts';
 import { Routines } from '../routines/routines.ts';
@@ -242,13 +243,13 @@ export async function wireRoutines({ home, machineId, stores, agents, projects, 
         },
         machineId,
         now: () => Date.now(),
-        timeZone: () => Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC',
+        timeZone: () => machineTimeZone(),
         onChanged: (projectId) => watchers.changed(projectId)
     });
     outboxLink.worker.handle('routine-run', (entry) => routines.handle(entry));
     outboxLink.worker.handle('end-run-process', (entry) => endRunProcess(chats, entry.target));
     outboxLink.worker.onParked((entry, error) => {
-        if (entry.kind === 'start-agent') {
+        if (entry.kind === 'start-agent' || entry.kind === 'resume-run') {
             void routines.startFailed(entry.target, errorText(error)).catch((e: unknown) => console.error('Noting a routine run failed:', errorText(e)));
         }
     });
