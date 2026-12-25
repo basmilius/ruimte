@@ -156,12 +156,17 @@ const KNOWN_FOLDERS = new Set([
     'vendor',
     'etc',
     'home',
+    'media',
+    'mnt',
     'opt',
     'private',
+    'root',
+    'srv',
     'tmp',
     'Users',
     'usr',
-    'var'
+    'var',
+    'Volumes'
 ]);
 
 /* A MIME type of a vendor or private tree, such as `application/vnd.ms-excel.sheet`, whose last part looks like an extension. */

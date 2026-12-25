@@ -143,6 +143,10 @@ describe('terminalFileLinks', () => {
         expect(linksOf(line).map((link) => ({ text: link.text, path: link.path, line: link.line }))).toEqual([{ text, path, line: lineNumber }]);
     });
 
+    test('two locations in one pair of parentheses are not one path', () => {
+        expect(linksOf('(/a/b.ts:3, /c/d.ts:4)').at(-1)).toMatchObject({ text: '/c/d.ts:4', path: '/c/d.ts', line: 4 });
+    });
+
     test('a folder named in brackets keeps them', () => {
         expect(linksOf('app/[id]/page.tsx:3 and [id]/page.tsx').map((link) => link.path)).toEqual(['/repo/app/[id]/page.tsx', '/repo/[id]/page.tsx']);
     });

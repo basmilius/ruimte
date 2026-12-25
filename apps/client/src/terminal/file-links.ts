@@ -12,8 +12,8 @@ const PHP_FRAME = String.raw`in (?:(?:[/\\]|[A-Za-z]:[\\/])[^\r\n"'<>\x60]*?\.[A
 const SEPARATED_PATH = String.raw`(?:\.?\.?[/\\]|[\w.-]+[/\\])[^\r\n"'<>\x60:]*?(?:${SUFFIX}|${PAREN_SUFFIX})`;
 // grep's `src/a.ts:const x = 1` links the path and leaves the matched text out of the link. A digit or `//` after the colon is a position or a URL.
 const GREP_PATH = String.raw`[^\s"'<>\x60:]*[/\\.][^\s"'<>\x60:]*(?=:(?!\d|//))`;
-// A stack frame's absolute path may hold spaces and parentheses, so its parentheses mark where it ends.
-const FRAME_LOCATION = String.raw`\((?:file://|[/\\]|[A-Za-z]:[\\/])(?:[^()\r\n"'<>\x60]|\([^()\r\n]*\))*?${SUFFIX}\)`;
+// A stack frame's absolute path may hold spaces and parentheses, so its parentheses mark where it ends. A second location in them is no part of the path.
+const FRAME_LOCATION = String.raw`\((?:file://|[/\\]|[A-Za-z]:[\\/])(?:(?!:\d)[^()\r\n"'<>\x60]|\([^()\r\n]*\))*?${SUFFIX}\)`;
 const CANDIDATES = new RegExp(
     [
         PYTHON_FRAME,

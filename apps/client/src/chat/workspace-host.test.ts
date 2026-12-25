@@ -35,6 +35,11 @@ describe('the file links of a chat', () => {
         'tools/release.sh:12',
         'weird/place:12',
         '/Users/bas/project/LICENSE',
+        '/Volumes/Work/repo',
+        '/srv/app',
+        '/mnt/data/repo',
+        '/media/usb/repo',
+        '/root/repo',
         '@adecore/ui/theme.css',
         'image/logo.png'
     ])('a file or a known folder is a link, %s', (text) => {
