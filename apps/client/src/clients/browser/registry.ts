@@ -21,13 +21,15 @@ import { machinePages, useMachinePartitions } from './machine-pages';
 import { localBrowserRouteAvailable, machinePageRouteAvailable } from './owner-route';
 import { prepareGuestPaint, webContentsIdOf } from './preview-guests';
 
-/* A main-frame load that did not arrive, in Chromium's own terms. What to say about it is
+/* A main-frame load that did not arrive or a page that crashed, in Chromium's own terms. What to say about it is
    `classifyLoadError`; the registry only reports what happened. */
 interface LoadFailure {
     url: string;
     code: number;
     description: string;
     ownerRoute?: boolean;
+    /* The page's process went, so `code` is its exit code. */
+    crashed?: boolean;
 }
 
 export interface BrowserState {
@@ -582,6 +584,12 @@ class BrowserRegistry {
                 return;
             }
             patch({ loading: false, error: { url: detail.validatedURL, code: detail.errorCode, description: detail.errorDescription } });
+        });
+        // Chromium leaves a dead page blank. A reload starts a new process for it, and that load clears this.
+        element.addEventListener('render-process-gone', (event) => {
+            const { details } = event as unknown as { details: { exitCode: number } };
+            const url = useBrowser.getState().byKey[key]?.url ?? '';
+            patch({ loading: false, error: { url, code: details.exitCode, description: 'The page crashed', crashed: true } });
         });
         // Every new document runs the preload again, and it starts out not listening to the wheel.
         element.addEventListener('dom-ready', () => this.tellGuest(element));

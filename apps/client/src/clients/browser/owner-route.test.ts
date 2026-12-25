@@ -152,6 +152,24 @@ async function drawGuest(frames: Array<() => void>): Promise<void> {
     }
 }
 
+test('a page whose process crashed says so until it loads again', async () => {
+    const id = key('local');
+    browserRegistry.ensure(id, 'https://example.org/');
+    const element = elements[0]!;
+    await element.attach();
+
+    element.emit('render-process-gone', { details: { reason: 'crashed', exitCode: 5 } });
+    expect(useBrowser.getState().byKey[id]).toMatchObject({
+        url: 'https://example.org/',
+        loading: false,
+        error: { url: 'https://example.org/', code: 5, description: 'The page crashed', crashed: true }
+    });
+
+    browserRegistry.reload(id, true);
+    expect(element.history).toBe(1);
+    expect(useBrowser.getState().byKey[id]?.error).toBeNull();
+});
+
 test('a browser with no paint report waits for its first loaded frame', async () => {
     const frames = captureFrames();
     const id = key('local');
