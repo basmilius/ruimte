@@ -365,6 +365,7 @@ export class ProcessMonitor {
         return {
             at: raw.at,
             durationMs,
+            awakeMs: raw.awakeMs,
             daemonPid: this.daemonPid,
             groups: latest.index.groups.flatMap((group): ObservedGroup[] => {
                 if ((group.kind !== 'terminal' && group.kind !== 'chat') || group.nodeId === null) {
