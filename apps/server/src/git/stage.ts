@@ -1,3 +1,5 @@
+import { lstat } from 'node:fs/promises';
+import { join } from 'node:path';
 import type { GitDiscardResult } from '@ruimte/contracts';
 import { stagedRenames } from './diff.ts';
 import { git, gitOrThrow, toplevel, verifyRev } from './run.ts';
@@ -12,6 +14,20 @@ async function oldPaths(top: string, paths: readonly string[]): Promise<string[]
     const renames = await stagedRenames(top);
 
     return paths.flatMap((path) => renames.get(path) ?? []);
+}
+
+/* Only the paths where nothing stands: what stands at the old path of a rename is a file of its own, which nobody asked to discard. */
+async function vacant(top: string, paths: readonly string[]): Promise<string[]> {
+    const standing = await Promise.all(
+        paths.map((path) =>
+            lstat(join(top, path)).then(
+                () => true,
+                () => false
+            )
+        )
+    );
+
+    return paths.filter((_path, i) => !standing[i]);
 }
 
 /* The moment a stash of ours was made, in a form a stash message and a ref both take. */
@@ -50,7 +66,7 @@ export async function discardPaths(cwd: string, paths: readonly string[]): Promi
         await gitOrThrow(['restore', '--staged', '--', ...literal(old)], top);
     }
 
-    await gitOrThrow(['stash', 'push', '--include-untracked', '--message', name, '--', ...literal([...old, ...paths])], top);
+    await gitOrThrow(['stash', 'push', '--include-untracked', '--message', name, '--', ...literal([...(await vacant(top, old)), ...paths])], top);
     const latest = (await git(['stash', 'list', '--format=%gs', '-1'], top))?.trim() ?? '';
     return { stash: latest.includes(name) ? name : null };
 }

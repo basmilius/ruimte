@@ -101,7 +101,11 @@ function branchOf(status: GitStatus): string {
 }
 
 function remoteOf(status: GitStatus): string {
-    return status.upstream !== null && followsOwnBranch(status) ? status.upstream : `the remote as a new upstream for ${branchOf(status)}`;
+    if (status.upstream === null) {
+        return `the remote as a new upstream for ${branchOf(status)}`;
+    }
+
+    return followsOwnBranch(status) ? status.upstream : 'the remote';
 }
 
 function changedFiles(status: GitStatus, staged: boolean): string[] {

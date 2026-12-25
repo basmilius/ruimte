@@ -105,6 +105,16 @@ describe('discarding', () => {
         expect(await fileExists(join(repo, 'tracked.txt'))).toBe(false);
     });
 
+    test('a new file at the old path of a renamed one stays as it is', async () => {
+        await git(['mv', 'tracked.txt', 'moved.txt']);
+        await write('tracked.txt', 'something else\n');
+
+        expect((await discardPaths(repo, ['moved.txt'])).stash).not.toBeNull();
+        expect(await readFile(join(repo, 'tracked.txt'), 'utf-8')).toBe('something else\n');
+        expect(await fileExists(join(repo, 'moved.txt'))).toBe(false);
+        expect(await statesOf()).toEqual(['tracked.txt unstaged']);
+    });
+
     test('a path with nothing to discard leaves no stash behind', async () => {
         expect(await discardPaths(repo, ['tracked.txt'])).toEqual({ stash: null });
         expect(await git(['stash', 'list'])).toBe('');

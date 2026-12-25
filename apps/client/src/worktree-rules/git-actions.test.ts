@@ -114,7 +114,7 @@ describe('the push button', () => {
         expect(pushButton(status({ branch: 'feature/new', upstream: 'origin/feature/old', ahead: 1 }))).toMatchObject({
             kind: 'push',
             disabled: false,
-            reason: 'Push feature/new to the remote and track it'
+            reason: 'Push feature/new to the remote'
         });
         expect(pushButton(status({ branch: 'feature/new', upstream: 'origin/feature/new', ahead: 1 })).reason).toBe('Push 1 commit to origin/feature/new');
     });

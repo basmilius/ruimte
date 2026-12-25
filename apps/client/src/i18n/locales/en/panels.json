@@ -755,6 +755,7 @@
             "allLabel": "Push all",
             "allReason_one": "Push {{count}} repository",
             "allReason_other": "Push {{count}} repositories",
+            "branchReason": "Push {{branch}} to the remote",
             "detached": "No branch to push on a detached HEAD",
             "label": "Push",
             "noRepo": "No repository",

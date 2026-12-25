@@ -240,7 +240,7 @@ describe('git actions for Voice', () => {
         const { registry } = fake({ 'git.status': () => status({ branch: 'new', upstream: 'origin/old', ahead: 1 }) });
         const asked = await registry.execute('git.push', { repository: 'atlas', run: null }, VOICE_ACTION_CALL);
 
-        expect(questionOf(asked)).toContain('atlas: 1 commit of new to the remote as a new upstream for new.');
+        expect(questionOf(asked)).toContain('atlas: 1 commit of new to the remote.');
     });
 
     test('nothing to push anywhere is refused before anything is asked', async () => {

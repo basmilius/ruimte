@@ -10,8 +10,8 @@ export function nextActionId(): string {
 }
 
 /*
- * Whether the upstream is the branch's own on the remote. A rename and a branch cut from `origin/main` leave one of
- * another name, and the machine pushes such a branch under its own name instead.
+ * Whether the upstream is certainly the branch's own on the remote, and so where a push goes. A rename and a branch cut
+ * from `origin/main` leave one of another name, and then the machine and git's configuration decide.
  */
 export function followsOwnBranch(status: GitStatus): boolean {
     return status.upstream !== null && status.upstream.slice(status.upstream.indexOf('/') + 1) === status.branch;
@@ -52,7 +52,7 @@ export function pushButton(status: GitStatus | null): PushButton {
 
     const reason = followsOwnBranch(status)
         ? i18next.t('panels:git.push.reason', { count: status.ahead, upstream: status.upstream })
-        : i18next.t('panels:git.push.publishReason', { branch: status.branch });
+        : i18next.t('panels:git.push.branchReason', { branch: status.branch });
 
     return { label: push, kind: 'push', disabled: false, reason };
 }
