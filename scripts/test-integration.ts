@@ -9,8 +9,9 @@ export type IntegrationSuite = (typeof SUITES)[number];
 
 const EXTENSION_HOST_TESTS = /^extensions\/(?:poc\/)?[^/]+\/test\//;
 const DEVICE_TEST = '.device.integration.test.ts';
-// They hold the counters of a process against `ps` and `top`, or a shell against a time, which busy workers beside them skew.
-const MEASURES_THE_MACHINE = /(?:^|\/)apps\/(?:server\/src\/processes\/|desktop\/src\/login-path\.)/;
+// They hold the counters of a process against `ps` and `top`, or give a real shell a second or two, which busy workers beside them skew.
+const MEASURES_THE_MACHINE =
+    /(?:^|\/)apps\/(?:server\/src\/(?:processes\/|sessions\/(?:background-cwd|shell-editor|shell-integration)\.)|desktop\/src\/login-path\.)/;
 
 // Most of a run waits on git and shells. More workers than this only make several agents' runs crowd each other out.
 const MAX_WORKERS = 4;
