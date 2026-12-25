@@ -3,6 +3,8 @@ import type { EventMap, EventType, RequestMap, RequestType } from '@ruimte/contr
 import type { Transport, TransportStatus } from '../transport-api/transport';
 import { SidebarWatch, type SidebarWatchOptions } from './sidebar-watch';
 
+const USAGE = { turns: 0 };
+
 class FakeTransport implements Transport {
     status: TransportStatus = 'open';
     calls: string[] = [];
@@ -70,7 +72,7 @@ describe('background sidebar updates', () => {
             type === 'session.list'
                 ? { sessions: [{ sessionId: 'terminal', exited: false, agent: { live: true, status: 'needs-you', updatedAt } }] }
                 : type === 'chat.list'
-                  ? { chats: [{ chatId: 'chat', status: 'needs-you', requests: [{ createdAt: 80 }, { createdAt: 40 }] }] }
+                  ? { chats: [{ chatId: 'chat', usage: USAGE, status: 'needs-you', requests: [{ createdAt: 80 }, { createdAt: 40 }] }] }
                   : { projects: [] };
         const watcher = watch(transport);
         await settle();
@@ -94,7 +96,7 @@ describe('background sidebar updates', () => {
         const transport = new FakeTransport();
         const watcher = watch(transport);
         await settle();
-        transport.emit('chat.status', { chatId: 'chat', info: { status: 'needs-you', requests: [{ createdAt: 10 }] } });
+        transport.emit('chat.status', { chatId: 'chat', info: { usage: USAGE, status: 'needs-you', requests: [{ createdAt: 10 }] } });
         let reply: (value: unknown) => void = () => {};
         transport.answer = (type) =>
             type === 'chat.list'
@@ -105,8 +107,8 @@ describe('background sidebar updates', () => {
                   ? { projects: [] }
                   : { sessions: [] };
         watcher.refresh();
-        transport.emit('chat.status', { chatId: 'chat', info: { status, requests: [{ createdAt: 30 }] } });
-        reply({ chats: [{ chatId: 'chat', status: 'needs-you', requests: [{ createdAt: 20 }] }] });
+        transport.emit('chat.status', { chatId: 'chat', info: { usage: USAGE, status, requests: [{ createdAt: 30 }] } });
+        reply({ chats: [{ chatId: 'chat', usage: USAGE, status: 'needs-you', requests: [{ createdAt: 20 }] }] });
         await settle();
         expect(watcher.getSnapshot().statuses['chat:chat']).toBe(status);
         expect<number | undefined>(watcher.getSnapshot().waitingSince['chat:chat']).toBe(expected);
@@ -119,13 +121,13 @@ describe('background sidebar updates', () => {
                 ? { projects: [] }
                 : type === 'session.list'
                   ? { sessions: [{ sessionId: 'terminal', exited: false, agent: { live: true, status: 'needs-you' } }] }
-                  : { chats: [{ chatId: 'chat', status: 'running' }] };
+                  : { chats: [{ chatId: 'chat', usage: USAGE, status: 'running' }] };
         const watcher = watch(transport);
         await settle();
         expect(watcher.getSnapshot().state).toBe('ready');
         expect(watcher.getSnapshot().statuses).toEqual({ 'terminal:terminal': 'needs-you', 'chat:chat': 'running' });
         expect(transport.calls).toEqual(['project.sidebar', 'session.list', 'chat.list']);
-        transport.emit('chat.status', { chatId: 'chat', info: { status: 'needs-you' } });
+        transport.emit('chat.status', { chatId: 'chat', info: { usage: USAGE, status: 'needs-you' } });
         expect(watcher.getSnapshot().statuses['chat:chat']).toBe('needs-you');
         transport.emit('session.status', { sessionId: 'terminal', agent: { status: 'idle' } });
         expect(watcher.getSnapshot().statuses['terminal:terminal']).toBe('idle');
@@ -135,7 +137,11 @@ describe('background sidebar updates', () => {
         const transport = new FakeTransport();
         transport.answer = (type) =>
             type === 'chat.list'
-                ? { chats: [{ chatId: 'chat', status: 'needs-you', requests: [{ createdAt: 40 }], slashCommands: [{ name: 'review' }], skills: [] }] }
+                ? {
+                      chats: [
+                          { chatId: 'chat', usage: USAGE, status: 'needs-you', requests: [{ createdAt: 40 }], slashCommands: [{ name: 'review' }], skills: [] }
+                      ]
+                  }
                 : type === 'project.sidebar'
                   ? { projects: [] }
                   : { sessions: [] };
@@ -315,7 +321,7 @@ describe('background sidebar updates', () => {
         const transport = new FakeTransport();
         const watcher = watch(transport);
         await settle();
-        transport.emit('chat.status', { chatId: 'chat', info: { status: 'needs-you' } });
+        transport.emit('chat.status', { chatId: 'chat', info: { usage: USAGE, status: 'needs-you' } });
         let reply: (value: unknown) => void = () => {};
         transport.answer = () =>
             new Promise((resolve) => {

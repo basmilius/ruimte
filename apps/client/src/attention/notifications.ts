@@ -1,47 +1,57 @@
-import { useChats } from '@adecore/agents-react/state';
 import type { EventMap } from '@ruimte/contracts';
 import i18next from 'i18next';
 import { openSidebarTarget } from '@/project/sidebar-navigation';
+import { watchSidebarMachine } from '@/project/sidebar-projects';
 import { revealNode } from '@/project/views';
 import { subscribeChatStatuses } from '@/state/chats';
 import { currentEndpointId } from '@/state/current-endpoint';
+import { useDocument, viewOfNode } from '@/state/document';
+import { endpointById } from '@/state/endpoints';
 import { seenNodeIds } from '@/state/in-sight';
-import { endpointKey, endpointOfNode } from '@/state/keys';
 import { useProject } from '@/state/project';
 import { clientQuietState } from '@/state/quiet-hours';
-import { nodeStatus, nodeWaitAsk, useSessions } from '@/state/sessions';
+import { useSessions } from '@/state/sessions';
 import { useSettings } from '@/state/settings';
-import { snoozeOf, useSnoozes } from '@/state/snooze';
+import { useSnoozes } from '@/state/snooze';
 import { projectSoundKey, soundFor, type SoundChoice, type SoundEvent } from '@/state/sounds';
-import { projectNodes } from '@/state/view-nodes';
+import { nodesOfView, projectNodes } from '@/state/view-nodes';
+import { auxWindowId } from '@/state/window-target';
 import { bringPromptToFront } from '@/surface/canvas/prompt-stack';
+import { watchPool } from '@/transport/pool-watch';
 import { watchEveryMachine } from '@/workspace/connections';
+import { announcedNodes, type AnnouncedNode } from './announced-nodes';
 import { claimAnnouncement, playEventSound, playSound } from './sounds';
 import { mayNotify, raiseNotification } from './system-notification';
 import { waitAskLine } from './wait-ask';
+import { holdWindowProjects, isLeftToAnotherWindow } from './window-projects';
 
 /*
- * Nothing is announced about a node somebody is already looking at. The question is per node, not per
- * window: a chat on a view behind the one you are reading is as unseen as one in a window behind it.
+ * Clicking any of these brings the window up and goes to the node, in whichever view and project it lives. Every
+ * one is silent to the system: the sound is the client's own, so it is the same on every computer.
  */
-function canNotify(nodeId: string, seen: ReadonlySet<string>): boolean {
-    return mayNotify() && !seen.has(nodeId);
+function notify(title: string, body: string, reveal: () => void): Notification {
+    return raiseNotification(title, { body, silent: true }, reveal);
 }
 
-/*
- * Clicking any of these brings the window up and goes to the node, in whichever view it lives. Every one is
- * silent to the system: the sound is the client's own, so it is the same on every computer.
- */
-function notify(nodeId: string, title: string, body: string, reveal?: () => void): Notification {
-    return raiseNotification(title, { body, silent: true }, () => {
-        if (reveal) {
-            reveal();
+function notifyOfNode(node: AnnouncedNode, body: string): Notification {
+    const { id, project } = node;
+    const viewId = node.viewId ?? viewOfNode(useDocument.getState().views, nodesOfView, id)?.id;
+
+    return notify(node.title, body, () => {
+        const { current, currentEndpointId: endpointId } = useProject.getState();
+
+        if (project === null || viewId === undefined || (endpointId === project.endpointId && current?.projectId === project.projectId)) {
+            revealNode(id);
+            bringPromptToFront(id);
 
             return;
         }
 
-        revealNode(nodeId);
-        bringPromptToFront(nodeId);
+        void openSidebarTarget({ ...project, viewId, nodeId: id }).then(() => {
+            if (projectNodes().some((shown) => shown.id === id)) {
+                bringPromptToFront(id);
+            }
+        });
     });
 }
 
@@ -58,7 +68,7 @@ export function notifyRequested(endpointId: string, alert: EventMap['push.notifi
                 return;
             }
 
-            notify(alert.nodeId, alert.title, alert.body, () => {
+            notify(alert.title, alert.body, () => {
                 void openSidebarTarget({ endpointId, projectId: alert.projectId, viewId: alert.viewId, nodeId: alert.nodeId });
             });
             playEventSound('alert', { endpointId, projectId: alert.projectId });
@@ -66,11 +76,9 @@ export function notifyRequested(endpointId: string, alert: EventMap['push.notifi
         .catch((e: unknown) => console.warn('An alert was not announced', e));
 }
 
-/* The sound an event makes in the project this window shows, or null for none. */
-function soundHere(event: SoundEvent): SoundChoice | null {
-    const { current, currentEndpointId: endpointId } = useProject.getState();
-
-    return soundFor(useSettings.getState(), event, current === null || endpointId === null ? null : projectSoundKey(endpointId, current.projectId));
+/* The sound an event makes in the project of a node, or null for none. */
+function soundOf(event: SoundEvent, { project }: AnnouncedNode): SoundChoice | null {
+    return soundFor(useSettings.getState(), event, project === null ? null : projectSoundKey(project.endpointId, project.projectId));
 }
 
 /* What a turn that stopped is announced as. The daemon tells a phone the same three apart (`push/service.ts`). */
@@ -92,17 +100,20 @@ const CLOCK_SLACK_MS = 5_000;
 // Concurrent approvals must settle first: a line that changes closes the banner and raises a new one.
 const WAIT_SETTLE_MS = 1_000;
 
+// A hidden window runs its timers up to a second late, and more than one stands between a wait and its notification.
+const WAIT_CLAIM_MS = 5_000;
+
 // A timer holds at most this long; a longer wait comes back to the clock and arms again.
 const MAX_TIMER_MS = 2_000_000_000;
 
 /*
- * Notify once while a hidden node needs input, then withdraw when it resumes. A snoozed wait reads as no
- * wait, so a snooze that runs out is a new one and announces itself; one that ended before its time was
- * a person's own doing (here or on another client), and stays quiet. Quiet hours read the same way, and
+ * Notify once while a hidden node of any open project needs input, then withdraw when it resumes. A snoozed
+ * wait reads as no wait, so a snooze that runs out is a new one and announces itself; one that ended before
+ * its time was a person's own doing (here or on another client), and stays quiet. Quiet hours read the same way, and
  * one timer on their end announces what still waits. Counts, the queue and the marks stay as they are.
  *
  * Each of these is raised only while its event is on in the settings, and sounds only in a pack that
- * has a sound for it.
+ * has a sound for it. Of several windows one raises it: one that shows the project, else one that has it as a tab.
  */
 export function startAgentNotifications(now: () => number = Date.now): () => void {
     const shown = new Map<string, Notification>();
@@ -110,6 +121,7 @@ export function startAgentNotifications(now: () => number = Date.now): () => voi
     const stopped = new Map<string, Notification>();
     const pending = new Map<string, { timer: ReturnType<typeof setTimeout>; ready: boolean; sound: SoundChoice | null }>();
     let previous = new Map<string, string | undefined>();
+    let ended = false;
     /* When the snooze on each node that was snoozed at the last pass runs out. */
     let asleep = new Map<string, number>();
 
@@ -157,12 +169,24 @@ export function startAgentNotifications(now: () => number = Date.now): () => voi
         }
     };
 
+    const raiseOnce = async (node: AnnouncedNode, tag: string, stands: () => boolean, raise: () => void, holdMs?: number): Promise<void> => {
+        // Only a window that shows the project knows whether a person is looking at the node.
+        if (!node.here && node.project !== null && (await isLeftToAnotherWindow(node.project))) {
+            return;
+        }
+
+        // The node may have moved on while the claim was out.
+        if ((await claimAnnouncement(`ruimte-${tag}`, holdMs)) && !ended && stands()) {
+            raise();
+        }
+    };
+
+    const announce = (...announcement: Parameters<typeof raiseOnce>): void => {
+        void raiseOnce(...announcement).catch((e: unknown) => console.warn('An agent was not announced', e));
+    };
+
     const check = (): void => {
-        const nodes = projectNodes();
         const seen = seenNodeIds();
-        const endpointId = currentEndpointId();
-        const sessions = useSessions.getState().byKey;
-        const chats = useChats.getState().statusByKey;
         const settings = useSettings.getState();
         const snoozes = useSnoozes.getState().byKey;
         const quiet = clientQuietState(settings, now());
@@ -171,80 +195,102 @@ export function startAgentNotifications(now: () => number = Date.now): () => voi
 
         armQuietTimer(quiet.changesAt);
 
-        for (const node of nodes) {
-            const until = snoozeOf(snoozes, endpointOfNode(node, endpointId), node.id);
+        for (const node of announcedNodes()) {
+            const { key } = node;
+            const until = snoozes[key] ?? null;
             if (until !== null) {
-                sleeping.set(node.id, until);
+                sleeping.set(key, until);
             }
-            const status = until === null && !quiet.quiet ? nodeStatus(node, sessions, chats, endpointId) : undefined;
-            const endedEarly = status === 'needs-you' && (asleep.get(node.id) ?? 0) - now() > CLOCK_SLACK_MS;
-            current.set(node.id, status);
+            const status = until === null && !quiet.quiet ? node.status : undefined;
+            const endedEarly = status === 'needs-you' && (asleep.get(key) ?? 0) - now() > CLOCK_SLACK_MS;
+            // What another project was at when this window first heard of it is no news, or every start would announce it all.
+            const before = node.here || previous.has(key) ? previous.get(key) : status;
+            // Nothing is announced about a node somebody is already looking at. A chat on a view behind the one you are
+            // reading is as unseen as one in a window behind it.
+            const visible = node.here && seen.has(node.id);
+            current.set(key, status);
 
             if (status === 'running') {
-                stopped.get(node.id)?.close();
-                stopped.delete(node.id);
+                stopped.get(key)?.close();
+                stopped.delete(key);
             }
 
-            const limit = chats[endpointKey(endpointOfNode(node, endpointId), node.id)]?.info.limit;
-            const event = previous.get(node.id) === 'running' ? stopEvent(status, limit?.kind === 'usage') : null;
+            const event = before === 'running' ? stopEvent(status, node.usageLimited) : null;
 
-            if (event !== null && settings.notifyEvents[event] && canNotify(node.id, seen)) {
-                const sound = soundHere(event);
+            if (event !== null && settings.notifyEvents[event] && mayNotify() && !visible) {
+                const sound = soundOf(event, node);
 
-                stopped.set(node.id, notify(node.id, node.title, i18next.t(`shell:notifications.${event}`)));
+                announce(
+                    node,
+                    // The turn is in it, so a quick next one is not taken for the same news in another window.
+                    `${event}-${key}-${node.turn}`,
+                    () => previous.get(key) === status,
+                    () => {
+                        stopped.set(key, notifyOfNode(node, i18next.t(`shell:notifications.${event}`)));
 
-                if (sound !== null) {
-                    playSound(sound);
-                }
+                        if (sound !== null) {
+                            playSound(sound);
+                        }
+                    }
+                );
             }
 
             if (status !== 'needs-you') {
-                cancelPending(node.id);
-                shown.get(node.id)?.close();
-                shown.delete(node.id);
-                lines.delete(node.id);
+                cancelPending(key);
+                shown.get(key)?.close();
+                shown.delete(key);
+                lines.delete(key);
                 continue;
             }
 
-            const ask = nodeWaitAsk(node, sessions, chats, endpointId);
-            const line = ask ? waitAskLine(ask) : i18next.t('shell:notifications.needsYou');
-            const mayAsk = settings.notifyEvents.question && canNotify(node.id, seen);
+            const said = node.asksWithStatus ? undefined : lines.get(key);
+            const line = node.ask ? waitAskLine(node.ask) : (said ?? i18next.t('shell:notifications.needsYou'));
+            const mayAsk = settings.notifyEvents.question && mayNotify() && !visible;
             // The request can land after the status, or a second one join it: the notification follows, without a second sound.
-            if (shown.has(node.id)) {
-                if (lines.get(node.id) !== line && mayAsk) {
-                    shown.get(node.id)?.close();
-                    shown.set(node.id, notify(node.id, node.title, line));
-                    lines.set(node.id, line);
+            if (shown.has(key)) {
+                if (lines.get(key) !== line && mayAsk) {
+                    shown.get(key)?.close();
+                    shown.set(key, notifyOfNode(node, line));
+                    lines.set(key, line);
                 }
                 continue;
             }
             if (endedEarly || !mayAsk) {
-                cancelPending(node.id);
+                cancelPending(key);
                 continue;
             }
 
-            const waiting = pending.get(node.id);
+            const waiting = pending.get(key);
 
             if (waiting) {
                 if (waiting.ready) {
-                    pending.delete(node.id);
-                    shown.set(node.id, notify(node.id, node.title, line));
-                    lines.set(node.id, line);
+                    pending.delete(key);
+                    announce(
+                        node,
+                        // The date tells one wait from the next, so holding this claim keeps no later wait quiet.
+                        `question-${key}-${node.waitingSince}`,
+                        () => previous.get(key) === 'needs-you',
+                        () => {
+                            shown.set(key, notifyOfNode(node, line));
+                            lines.set(key, line);
 
-                    if (waiting.sound !== null) {
-                        playSound(waiting.sound);
-                    }
+                            if (waiting.sound !== null) {
+                                playSound(waiting.sound);
+                            }
+                        },
+                        WAIT_CLAIM_MS
+                    );
                 }
 
                 continue;
             }
 
-            if (previous.get(node.id) === 'needs-you') {
+            if (before === 'needs-you') {
                 continue;
             }
 
             const timer = setTimeout(() => {
-                const scheduled = pending.get(node.id);
+                const scheduled = pending.get(key);
 
                 if (scheduled?.timer === timer) {
                     scheduled.ready = true;
@@ -252,12 +298,12 @@ export function startAgentNotifications(now: () => number = Date.now): () => voi
                 }
             }, WAIT_SETTLE_MS);
 
-            pending.set(node.id, { timer, ready: false, sound: soundHere('question') });
+            pending.set(key, { timer, ready: false, sound: soundOf('question', node) });
         }
 
-        for (const nodeId of pending.keys()) {
-            if (!current.has(nodeId)) {
-                cancelPending(nodeId);
+        for (const key of pending.keys()) {
+            if (!current.has(key)) {
+                cancelPending(key);
             }
         }
 
@@ -269,9 +315,18 @@ export function startAgentNotifications(now: () => number = Date.now): () => voi
     const offChats = subscribeChatStatuses(check);
     const offSettings = useSettings.subscribe(check);
     const offSnoozes = useSnoozes.subscribe(check);
+    const offProjects = holdWindowProjects();
+    const offMachines = watchPool((_link, endpointId) => {
+        const endpoint = auxWindowId() === null ? endpointById(endpointId) : null;
+
+        return { subscriptions: endpoint ? [watchSidebarMachine(endpoint, check, false)] : [] };
+    });
     const offPush = watchEveryMachine((endpointId, transport) => transport.on('push.notification', (alert) => notifyRequested(endpointId, alert)));
     return () => {
+        ended = true;
         window.removeEventListener('pointerdown', askOnce);
+        offProjects();
+        offMachines();
         offPush();
         offSessions();
         offChats();
