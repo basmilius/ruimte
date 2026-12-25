@@ -32,6 +32,7 @@ import {
     formatBytes,
     formatPercent,
     formatRate,
+    volumeText,
     type AlertAction
 } from '@/processes/format';
 import { processOutline, type OutlineNode, type OutlineProject, type OutlineSource, type OutlineView, type Totals } from '@/processes/outline';
@@ -42,7 +43,7 @@ import { ViewGlyph } from '@/project/ViewGlyph';
 import { useEndpointId } from '@/state/current-endpoint';
 import { useDocument } from '@/state/document';
 import { useEndpoints } from '@/state/endpoints';
-import { EMPTY_PROCESSES, useProcessAlerts, useProcesses } from '@/state/processes';
+import { EMPTY_PROCESSES, useProcessAlerts, useProcesses, useVolumeAlerts } from '@/state/processes';
 import { useProject } from '@/state/project';
 import { useProjectList } from '@/state/project-list';
 import { useToasts } from '@/state/toasts';
@@ -241,6 +242,21 @@ function SignalMenu({ target, onSignal, onForce }: { target: Target; onSignal(ta
     );
 }
 
+function WarningCard({ text, inset, onDismiss, children }: { text: string; inset: number; onDismiss(): void; children?: ReactNode }) {
+    const { t } = useTranslation('common');
+
+    return (
+        <div className="my-1 mr-2 flex flex-col gap-1.5 rounded-md border border-border bg-surface-sunken py-2 pr-2 pl-3" style={{ marginInlineStart: inset }}>
+            <div className="flex items-start gap-1.5">
+                <Icon icon={TriangleAlert} size={12} className="mt-1 shrink-0 text-status-needs-you" />
+                <p className="min-w-0 grow text-xs wrap-anywhere text-text">{text}</p>
+                <IconButton icon={X} size="xs" label={t('action.dismiss')} className="-my-1" onClick={onDismiss} />
+            </div>
+            {children}
+        </div>
+    );
+}
+
 function AlertLine({
     alert,
     now,
@@ -254,14 +270,8 @@ function AlertLine({
     onAction(action: AlertAction): void;
     onDismiss(): void;
 }) {
-    const { t } = useTranslation('common');
     return (
-        <div className="my-1 mr-2 flex flex-col gap-1.5 rounded-md border border-border bg-surface-sunken py-2 pr-2 pl-3" style={{ marginInlineStart: inset }}>
-            <div className="flex items-start gap-1.5">
-                <Icon icon={TriangleAlert} size={12} className="mt-1 shrink-0 text-status-needs-you" />
-                <p className="grow text-xs text-text">{alertText(alert, now)}</p>
-                <IconButton icon={X} size="xs" label={t('action.dismiss')} className="-my-1" onClick={onDismiss} />
-            </div>
+        <WarningCard text={alertText(alert, now)} inset={inset} onDismiss={onDismiss}>
             <div className="flex flex-wrap gap-1.5 pl-[18px]">
                 {alertActions(alert).map((action) => (
                     <Button key={action} size="sm" variant="secondary" onClick={() => onAction(action)}>
@@ -269,7 +279,7 @@ function AlertLine({
                     </Button>
                 ))}
             </div>
-        </div>
+        </WarningCard>
     );
 }
 
@@ -306,6 +316,7 @@ export function ProcessesPanel() {
     const machineName = useEndpoints((s) => s.endpoints.find((entry) => entry.id === endpointId)?.label ?? null);
     const row = useProcesses((s) => s.byEndpoint[endpointId] ?? EMPTY_PROCESSES);
     const alerts = useProcessAlerts(endpointId);
+    const volumes = useVolumeAlerts(endpointId);
     const sources = useOutlineSources(endpointId);
     const nodes = useProjectNodes();
     const [toggled, setToggled] = useState<ReadonlySet<string>>(new Set());
@@ -412,7 +423,7 @@ export function ProcessesPanel() {
         }
     };
 
-    const dismiss = (alert: ProcessAlert): void => {
+    const dismiss = (alert: { id: string }): void => {
         void perform('process.dismissAlert', { alertId: alert.id }).catch(ignoreRefusal);
     };
 
@@ -582,6 +593,9 @@ export function ProcessesPanel() {
                 ))}
             </div>
             <ScrollArea className="grow">
+                {volumes.map((volume) => (
+                    <WarningCard key={volume.id} text={volumeText(volume)} inset={ROW_START} onDismiss={() => dismiss(volume)} />
+                ))}
                 {loose.map((alert) => (
                     <AlertLine
                         key={alert.id}

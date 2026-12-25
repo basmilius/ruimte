@@ -556,6 +556,11 @@ export class ProjectStore {
         return (await this.registry.load()).map((entry) => ({ projectId: entry.projectId, name: entry.name, folder: entry.folder }));
     }
 
+    /* The folders of the projects open on this machine, held by a client right now or not. */
+    async openFolders(): Promise<string[]> {
+        return (await this.registry.load()).filter((entry) => entry.closedAt == null).map((entry) => entry.folder);
+    }
+
     /* Reading the list makes nothing: a daemon nobody has opened a project on answers an empty list,
        and a client that has just paired with one is not handed a project it never asked for. */
     async list(): Promise<ProjectSummary[]> {

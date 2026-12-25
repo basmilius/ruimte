@@ -1,4 +1,4 @@
-import { useProcessWarnings } from '@/state/processes';
+import { receiveWarnings } from '@/processes/volume-warnings';
 import { snapshotWatch, watchPool } from '@/transport/pool-watch';
 
 /*
@@ -8,7 +8,5 @@ import { snapshotWatch, watchPool } from '@/transport/pool-watch';
  * A daemon older than the panel does not know the request; it simply has no warnings.
  */
 export function startProcessWarnings(): () => void {
-    return watchPool((link, endpointId) =>
-        snapshotWatch(link, 'processes.listAlerts', 'processes.alerts', (payload) => useProcessWarnings.getState().setAlerts(endpointId, payload.alerts))
-    );
+    return watchPool((link, endpointId) => snapshotWatch(link, 'processes.listAlerts', 'processes.alerts', (payload) => receiveWarnings(endpointId, payload)));
 }

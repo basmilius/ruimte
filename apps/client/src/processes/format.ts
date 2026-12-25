@@ -1,5 +1,5 @@
 import { formatDuration, formatBytes as bytesOf, formatPercent as percentOf } from '@adecore/ui/format';
-import type { ProcessAlert, ProcessGroup, ProcessPoint } from '@ruimte/contracts';
+import type { ProcessAlert, ProcessGroup, ProcessPoint, VolumeAlert } from '@ruimte/contracts';
 import i18next from 'i18next';
 
 /* A number that could not be read is shown as a dash, never as zero. */
@@ -55,6 +55,10 @@ export function alertText(alert: ProcessAlert, now: number): string {
         case 'probe-hung':
             return i18next.t('processes:alert.probeHung', { name, elapsed: formatDuration(now - alert.since) });
     }
+}
+
+export function volumeText({ free, total, folder }: VolumeAlert): string {
+    return i18next.t('processes:volume.low', { free: formatBytes(free), total: formatBytes(total), folder });
 }
 
 export type AlertAction = 'interrupt' | 'terminate' | 'show' | 'resume';

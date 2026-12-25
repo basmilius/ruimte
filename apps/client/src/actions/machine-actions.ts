@@ -16,7 +16,8 @@ import {
     type UsageLimitsSnapshot,
     type UsageProvider,
     type UsageSummaryPayload,
-    type UsageSummaryResult
+    type UsageSummaryResult,
+    type VolumeAlert
 } from '@ruimte/contracts';
 import { refusing, type Requester } from '@/actions/refusal';
 import { useComputer } from '@/computer/computer';
@@ -36,6 +37,8 @@ export interface MachineReach {
     /* The last sample of the machine, which exists only while its processes panel measures. */
     sample(): ProcessesSampleEvent | null;
     alerts(): readonly ProcessAlert[];
+    /* The volumes of the machine that are nearly full. */
+    volumes(): readonly VolumeAlert[];
     /* The plan windows this window already holds for the machine, or null before any read. */
     limits(): UsageLimitsSnapshot | null;
     /* Node titles by id, for a group or a warning that names a node. */
@@ -55,6 +58,7 @@ const LIVE_MACHINE: MachineReach = {
     transport: () => machineFor(currentEndpointId())?.transport ?? null,
     sample: () => useProcesses.getState().byEndpoint[currentEndpointId()]?.sample ?? null,
     alerts: () => useProcessWarnings.getState().byEndpoint[currentEndpointId()] ?? [],
+    volumes: () => useProcessWarnings.getState().volumesByEndpoint[currentEndpointId()] ?? [],
     limits: () => useUsageStore.getState().byScope[currentEndpointId()]?.limits ?? null,
     titles: () => new Map(projectNodes().map((node) => [node.id, node.title])),
     now: () => new Date(),
@@ -212,9 +216,9 @@ export function machineActions(overrides: Partial<MachineReach> = {}): ActionHan
             };
         },
         'process.dismissAlert': async ({ alertId }) => {
-            const alert = alertNamed(alertId);
-            await ask((transport) => transport.request('processes.dismiss', { id: alert.id }));
-            return { output: { alertId, kind: alert.kind } };
+            const kind = machine.volumes().some((volume) => volume.id === alertId) ? 'disk' : alertNamed(alertId).kind;
+            await ask((transport) => transport.request('processes.dismiss', { id: alertId }));
+            return { output: { alertId, kind } };
         },
         'process.signal': async ({ pid, startTime, name, signal }, { confirmed }) => {
             if (signal === 'SIGKILL' && !confirmed) {

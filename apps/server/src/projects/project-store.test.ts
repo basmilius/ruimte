@@ -619,9 +619,11 @@ describe('ProjectStore', () => {
         await summarySent();
         expect(summaries.at(-1)).toMatchObject({ event: 'project.summary', payload: { summary: { projectId, closedAt: null } } });
         summaries.length = 0;
+        expect(await store.openFolders()).toEqual([opened.summary.folder]);
 
         await store.closeProject(projectId, 'c1');
         expect(store.openProjectIds()).toEqual([]);
+        expect(await store.openFolders()).toEqual([]);
         const listed = (await store.list()).find((project) => project.projectId === projectId)!;
         expect(listed.closedAt).toBeNumber();
         const restarted = new ProjectStore(home, projectLinks(), projectOverlays(home), fake);

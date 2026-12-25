@@ -9811,23 +9811,28 @@ public struct ProcessRow: Codable, Sendable, Equatable {
 
 public struct ProcessesAlerts: Codable, Sendable, Equatable {
     public let `alerts`: [ProcessAlert]
+    public let `volumes`: [VolumeAlert]?
 
-    public init(`alerts`: [ProcessAlert]) {
+    public init(`alerts`: [ProcessAlert], `volumes`: [VolumeAlert]? = nil) {
         self.`alerts` = `alerts`
+        self.`volumes` = `volumes`
     }
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         `alerts` = try container.decode([ProcessAlert].self, forKey: .`alerts`)
+        `volumes` = try container.decodeIfPresent([VolumeAlert].self, forKey: .`volumes`)
     }
 
     public func encode(to encoder: Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
         try container.encode(`alerts`, forKey: .`alerts`)
+        try container.encodeIfPresent(`volumes`, forKey: .`volumes`)
     }
 
     private enum CodingKeys: String, CodingKey {
         case `alerts` = "alerts"
+        case `volumes` = "volumes"
     }
 }
 
@@ -9895,6 +9900,48 @@ public enum ProcessAlertKind: String, CaseIterable, Codable, Sendable, Equatable
     case `agentGone` = "agent-gone"
     case `orphan` = "orphan"
     case `probeHung` = "probe-hung"
+}
+
+public struct VolumeAlert: Codable, Sendable, Equatable {
+    public let `id`: String
+    public let `folder`: String
+    public let `free`: Double
+    public let `total`: Double
+    public let `since`: Double
+
+    public init(`id`: String, `folder`: String, `free`: Double, `total`: Double, `since`: Double) {
+        self.`id` = `id`
+        self.`folder` = `folder`
+        self.`free` = `free`
+        self.`total` = `total`
+        self.`since` = `since`
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        `id` = try container.decode(String.self, forKey: .`id`)
+        `folder` = try container.decode(String.self, forKey: .`folder`)
+        `free` = try container.decode(Double.self, forKey: .`free`)
+        `total` = try container.decode(Double.self, forKey: .`total`)
+        `since` = try container.decode(Double.self, forKey: .`since`)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(`id`, forKey: .`id`)
+        try container.encode(`folder`, forKey: .`folder`)
+        try container.encode(`free`, forKey: .`free`)
+        try container.encode(`total`, forKey: .`total`)
+        try container.encode(`since`, forKey: .`since`)
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case `id` = "id"
+        case `folder` = "folder"
+        case `free` = "free"
+        case `total` = "total"
+        case `since` = "since"
+    }
 }
 
 public struct LaunchesDocument: Codable, Sendable, Equatable {
