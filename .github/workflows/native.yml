@@ -219,9 +219,9 @@ jobs:
       # the restore: Swift only looks whether it is newer than the last build.
       - name: Date every source by its content
         run: |
-          git ls-files -s apps/ios | perl -MTime::HiRes=utime -ne '
+          git ls-files -s apps/ios | perl -MTime::HiRes=utime,time -ne '
             chomp; my ($entry, $file) = split /\t/, $_, 2; my $blob = (split / /, $entry)[1];
-            my $time = $file =~ /\.h$/ ? undef : hex(substr($blob, 0, 7)) + hex(substr($blob, 7, 6)) / 16 ** 6;
+            my $time = $file =~ /\.h$/ ? time : hex(substr($blob, 0, 7)) + hex(substr($blob, 7, 6)) / 16 ** 6;
             utime($time, $time, $file) or die "$file: $!"; $dated++;
             END { $dated or die "No source was dated" }'
       # SwiftTerm's shaders need it; an image that has it already answers with an error.
