@@ -176,11 +176,15 @@ export class TextDrafts {
     /* Sets the draft's text without a save ever being scheduled: an edit nobody typed waits until a person saves it. */
     stage(endpointId: string, path: string, disk: DiskText, text: string): void {
         const key = endpointKey(endpointId, path);
-        if (useTextDrafts.getState().rows[key] === undefined) {
+        const draft = useTextDrafts.getState().rows[key];
+
+        if (draft === undefined) {
             this.put(key, { disk: disk.text, mtime: disk.mtime, text, saving: false, problem: null });
         } else {
-            this.patch(key, { text });
+            // A failed save is tried again by itself, which would write this edit along with it.
+            this.patch(key, { text, problem: waitsForPerson(draft) ? draft.problem : null });
         }
+
         if (this.isUnsaved(endpointId, path)) {
             this.noteProject(key);
         }
@@ -391,6 +395,17 @@ export class TextDrafts {
 
         useTextDrafts.setState((state) => ({ rows: dropEndpoint(state.rows, endpointId) }));
         forgetKeptDrafts(endpointId);
+    }
+
+    /* The project was deleted, and nothing opens it again to bring its text back. */
+    forgetProject(endpointId: string, projectId: string): void {
+        for (const [key, pending] of [...this.pending]) {
+            if (isOfEndpoint(key, endpointId) && pending.projectId === projectId) {
+                this.discard(endpointId, splitKey(key).id);
+            }
+        }
+
+        keptDraftsOf(endpointId, projectId).forEach(([key, { text }]) => dropKeptDraft(key, text));
     }
 
     private noteProject(key: string): void {

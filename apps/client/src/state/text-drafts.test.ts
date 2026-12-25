@@ -433,6 +433,38 @@ describe('text that did not reach the disk', () => {
         expect(link.writes).toHaveLength(0);
     });
 
+    test('goes with its project, and what another project kept stays', async () => {
+        const OTHER = '/other/b.ts';
+        drafts.edit(MACHINE, PATH, 'mine');
+        useProject.getState().setCurrent({ projectId: 'p2' } as ProjectSummary, 1, MACHINE);
+        drafts.open(MACHINE, OTHER, { text: 'two', mtime: 1 });
+        drafts.edit(MACHINE, OTHER, 'theirs');
+        drafts.keepUnsaved();
+        expect(items.size).toBe(2);
+
+        drafts.forgetProject(MACHINE, PROJECT);
+        drafts.keepUnsaved();
+        expect([...items.keys()]).toEqual([expect.stringContaining(OTHER)]);
+    });
+
+    test('of an edit nobody typed is not saved by a machine that is back, also after an earlier save failed', async () => {
+        drafts.edit(MACHINE, PATH, 'mine');
+        jest.advanceTimersByTime(AUTOSAVE_DELAY_MS);
+        await flush();
+        await link.refuse('not-connected');
+        drafts.stage(MACHINE, PATH, { text: 'one', mtime: 1 }, 'mine, renamed');
+
+        drafts.retry(MACHINE);
+        await flush();
+        expect(link.writes).toHaveLength(1);
+
+        drafts.keepUnsaved();
+        nextPage();
+        await flush();
+        expect(draft()?.text).toBe('mine, renamed');
+        expect(link.writes).toHaveLength(0);
+    });
+
     test('goes with an answer of a person and with the machine', async () => {
         drafts.edit(MACHINE, PATH, 'mine');
         drafts.keepUnsaved();

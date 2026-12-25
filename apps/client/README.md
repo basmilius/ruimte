@@ -57,7 +57,7 @@ Agent changes have Off, Gutter and Review modes. The daemon records provenance f
 
 When disk changes overlap an unsaved draft, the editor compares original, draft and incoming text. Non-overlapping changes merge as one undo step. Overlapping ones offer Keep yours, Keep theirs and Keep both, and autosave waits until each is answered.
 
-Text that is not on disk yet is kept in `localStorage` (`state/kept-drafts.ts`) when a save fails, while it waits for an answer and when the page goes. The next open of the project restores it and tries the save again. A save that failed is also tried again when the machine is back.
+Text that is not on disk yet is kept in `localStorage` (`state/kept-drafts.ts`) when a save fails, while it waits for an answer and when the page goes. The next open of the project restores it in the window that has the project, not in an auxiliary window, and tries the save again. A save that failed is also tried again when the machine is back.
 
 Explain, rename suggestions and ghost text use the model chosen under Settings > Editor > AI. Automatic picks the cheapest available model, trying Claude, Codex, Grok, then Antigravity. Inline edits also default to the cheapest model. The selected provider receives the code. Ghost text runs on request: Tab accepts, Option+] accepts a word, Escape dismisses. Settings show the resolved model or why it is unavailable. See the [daemon's editor model documentation](../server/README.md#editor-model).
 
