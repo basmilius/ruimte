@@ -247,9 +247,15 @@ describe('npmRegistry', () => {
         expect(asked.every((url) => url.startsWith('https://registry.npmjs.org/@adecore/ui/-/ui-0.24.0.tgz?'))).toBe(true);
     });
 
-    test('waits for the index that an install reads as well', async () => {
-        expect(await npm(200, ['0.23.0']).registry.has('@adecore/ui', '0.24.0')).toBe(false);
-        expect(await npm(200, ['0.23.0', '0.24.0']).registry.has('@adecore/ui', '0.24.0')).toBe(true);
+    test('asks for the index an install reads only once npm lists the version', async () => {
+        const plain = 'https://registry.npmjs.org/@adecore%2fui';
+        const behind = npm(200, ['0.23.0']);
+        const ready = npm(200, ['0.23.0', '0.24.0']);
+
+        expect(await behind.registry.has('@adecore/ui', '0.24.0')).toBe(false);
+        expect(behind.asked).not.toContain(plain);
+        expect(await ready.registry.has('@adecore/ui', '0.24.0')).toBe(true);
+        expect(ready.asked.at(-1)).toBe(plain);
     });
 });
 
