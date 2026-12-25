@@ -355,6 +355,8 @@ describe('an agent in a turn in the checkout', () => {
         await until(() => document.body.textContent?.includes('Switch to release?') === true);
         expect(document.body.textContent).toContain(NOTE);
         expect(document.body.textContent).not.toContain('uncommitted changes');
+        // An open list of branches would stand on top of the question. A closed one stays in the page here, marked as such.
+        await until(() => document.querySelector('[role="menu"][data-open]') === null);
         await clickOn(buttonWithText('Switch'));
         await until(() => machine.requests('git.action').length === 1);
         expect(machine.requests('git.action')).toEqual([{ cwd: API, actionId: expect.any(String), kind: 'checkout', ref: 'release' }]);

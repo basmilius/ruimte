@@ -267,6 +267,8 @@ test('the branch menu opens the dialog on its current branch, and a branch row s
     await clickOn(chip());
     await openSubmenu('Switch branch');
     await until(() => menuItem('left', 'menuitemradio') !== null);
+    const hinted = [...document.querySelectorAll('[role="menuitemradio"]')].filter((row) => row.textContent?.includes('in another worktree'));
+    expect(hinted.map((row) => row.textContent)).toEqual([expect.stringContaining('right')]);
     await act(async () => {
         menuItem('left', 'menuitemradio')!.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
     });
