@@ -1,4 +1,4 @@
-import type { ChatQuestion, ChatRequestApproval, ChatRequestSummary, FromMachine } from '@ruimte/contracts';
+import { CHAT_REQUEST_LIMITS, type ChatQuestion, type ChatRequestApproval, type ChatRequestSummary, type FromMachine } from '@ruimte/contracts';
 import { ActionRefusal, type ActionConfirmation } from './registry.ts';
 
 type Requests = readonly FromMachine<ChatRequestSummary>[] | undefined;
@@ -13,8 +13,25 @@ export interface SpokenApproval {
     whole: boolean;
 }
 
-/* An approval as Voice may read it to a person: a command goes word for word, a change by its file alone. */
+/*
+ * An approval as Voice may read it to a person: a command goes word for word, a change by its file alone. The
+ * reason goes along, since it can say that the file lies outside the folders of the chat.
+ */
 export function spokenApproval(approval: FromMachine<ChatRequestApproval>): SpokenApproval {
+    const said = spokenCall(approval);
+    const reason = approval.reason?.trim() ?? '';
+
+    if (reason === '') {
+        return said;
+    }
+
+    // The summary marks any part it cut short, and only a reason that fills its limit can be that part.
+    const cut = approval.truncated === true && approval.reason!.length >= CHAT_REQUEST_LIMITS.description;
+
+    return { asks: `${said.asks}\nIt asks because: ${reason}`, whole: said.whole && !cut };
+}
+
+function spokenCall(approval: FromMachine<ChatRequestApproval>): SpokenApproval {
     if (approval.command !== undefined && approval.command.trim() !== '') {
         const whole = approval.truncated !== true && approval.command.length <= MAX_SPOKEN_COMMAND;
         return { asks: `Runs: ${whole ? approval.command : `${approval.command.slice(0, MAX_SPOKEN_COMMAND)}…`}`, whole };
