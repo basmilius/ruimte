@@ -97,7 +97,7 @@ function codeOf(key: string): string {
 export async function pressKey(
     target: Element,
     key: string,
-    modifiers: Partial<Pick<KeyboardEventInit, 'metaKey' | 'ctrlKey' | 'shiftKey' | 'altKey'>> = {}
+    modifiers: Partial<Pick<KeyboardEventInit, 'metaKey' | 'ctrlKey' | 'shiftKey' | 'altKey' | 'repeat' | 'isComposing'>> = {}
 ): Promise<void> {
     await act(async () => {
         target.dispatchEvent(new KeyboardEvent('keydown', { key, code: codeOf(key), bubbles: true, cancelable: true, ...modifiers }));

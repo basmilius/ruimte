@@ -33,12 +33,14 @@ function canPlay(kind: MediaFileProps['kind'], mime: string): boolean {
 export function MediaFile({ kind, source, name, read }: MediaFileProps) {
     const { t } = useTranslation('panels');
     const [loaded, setLoaded] = useState<Loaded | null>(null);
-    const [failed, setFailed] = useState(!canPlay(kind, read.mime));
+    // The URL that failed, not a flag: a changed file comes under a new one and gets another try.
+    const [failedUrl, setFailedUrl] = useState<string | null>(null);
     const endpointId = useEndpointIdOf(source);
     const bytes = useMachineUrl(machineResourceOf(source, read, true), endpointId);
     const path = revealablePath(source);
     const Media = kind;
-    const unplayable = failed || bytes.failure !== null;
+    const failed = bytes.url !== null && bytes.url === failedUrl;
+    const unplayable = !canPlay(kind, read.mime) || failed || bytes.failure !== null;
 
     return (
         <div className="flex min-h-0 min-w-0 grow flex-col">
@@ -73,7 +75,7 @@ export function MediaFile({ kind, source, name, read }: MediaFileProps) {
                                     height: media instanceof HTMLVideoElement ? media.videoHeight : 0
                                 });
                             }}
-                            onError={() => setFailed(true)}
+                            onError={() => setFailedUrl(bytes.url)}
                         />
                     )
                 )}
