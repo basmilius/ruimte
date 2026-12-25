@@ -2,7 +2,7 @@ import type { Activity } from './activity.ts';
 import { blockedEvent } from './blocked-event.ts';
 import type { DaemonState } from './daemon-state.ts';
 import { StallLog } from './loop-lag.ts';
-import { HEARTBEAT_MS, LoopWatch } from './loop-watch.ts';
+import { HEARTBEAT_MS, LoopWatch, STARTING_THRESHOLD_MS } from './loop-watch.ts';
 import { daemonBeforeSend, daemonClientOptions, nodeContext, type TelemetrySettings } from './reporter.ts';
 
 declare const self: Worker;
@@ -28,6 +28,7 @@ export interface WatchdogLag {
 type Sentry = typeof import('@sentry/bun');
 
 let watch: LoopWatch | null = null;
+let startWatch: LoopWatch | null = null;
 let stalls: StallLog | null = null;
 let sentry: Sentry | null = null;
 let activity: readonly Activity[] = [];
@@ -45,6 +46,7 @@ self.onmessage = (event: MessageEvent<WatchdogStart | WatchdogBeat>) => {
         state = event.data.state;
 
         const verdict = watch.beat(now);
+        startWatch?.beat(now);
         if (verdict?.state === 'recovered') {
             log(`The event loop answers again after ${seconds(verdict.blockedMs)} s`);
         }
@@ -64,6 +66,7 @@ self.onmessage = (event: MessageEvent<WatchdogStart | WatchdogBeat>) => {
         return;
     }
     watch = new LoopWatch(now);
+    startWatch = new LoopWatch(now, STARTING_THRESHOLD_MS);
     stalls = new StallLog(now);
     lastBeatAt = now;
     if ('telemetry' in event.data && event.data.telemetry !== null) {
@@ -85,16 +88,24 @@ function check(): void {
 
     const now = Date.now();
     const verdict = watch?.check(now);
-    if (verdict?.state !== 'blocked') {
+    const startVerdict = startWatch?.check(now);
+
+    if (verdict?.state === 'blocked') {
+        // The main thread's console is stuck with it, and its log lines carry no time of their own here.
+        log(`The event loop has not answered for ${seconds(verdict.sinceMs)} s`);
+    }
+
+    // The daemon hands over its state once it is wired.
+    const reported = state === null ? startVerdict : verdict;
+
+    if (reported?.state !== 'blocked') {
         return;
     }
-    // The main thread's console is stuck with it, and its log lines carry no time of their own here.
-    log(`The event loop has not answered for ${seconds(verdict.sinceMs)} s`);
 
     sentry?.captureEvent(
         blockedEvent(
             {
-                blockedMs: verdict.sinceMs,
+                blockedMs: reported.sinceMs,
                 activity,
                 state,
                 // Of the whole process, so the worker reads it while the main thread cannot.

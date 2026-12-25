@@ -1,4 +1,7 @@
 export const HANG_THRESHOLD_MS = 5000;
+
+/* From when a block of a daemon that still starts is reported: a slow disk or a virus scanner holds up its first reads, and the app waits this long for it. */
+export const STARTING_THRESHOLD_MS = 20_000;
 export const HEARTBEAT_MS = 1000;
 
 type LoopVerdict = { state: 'blocked'; sinceMs: number } | { state: 'recovered'; blockedMs: number } | null;
