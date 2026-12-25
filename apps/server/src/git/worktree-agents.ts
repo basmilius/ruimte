@@ -93,5 +93,5 @@ export async function agentsWorkingIn(
         })
     ]);
 
-    return working.filter((_, index) => lists[index]?.isDisjointFrom(asked) === false).map((agent) => agent.nodeId);
+    return working.filter((_, index) => [...(lists[index] ?? [])].some((path) => asked.has(path))).map((agent) => agent.nodeId);
 }
