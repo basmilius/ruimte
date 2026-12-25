@@ -48,8 +48,11 @@ function writes(): unknown[] {
     return machine.sent.filter(({ type }) => type === 'git.action' || type === 'fs.write' || type === 'fs.rename' || type === 'fs.delete');
 }
 
+/* An option of the list that is open. A closed one stays in the page, and the one of the other branch has the same options. */
 function option(text: string): HTMLElement | null {
-    return [...document.querySelectorAll<HTMLElement>('[role="option"]')].find((row) => row.textContent === text) ?? null;
+    return (
+        [...document.querySelectorAll<HTMLElement>('[role="option"]')].find((row) => row.textContent === text && row.closest('[data-closed]') === null) ?? null
+    );
 }
 
 async function choose(field: string, text: string): Promise<void> {
