@@ -6,7 +6,7 @@ import { replaceSync, tempNameFor } from '@adecore/utils/fs';
 import type { BuildIdentity } from '@ruimte/contracts';
 import { probeHealth } from '@ruimte/service/health';
 import { commandLineServiceProgram, daemonServiceSpec, pathsOf, platformServiceManager, type HostEnvironment } from '@ruimte/service/host';
-import { BUILD_FILE } from '@ruimte/service/runtime';
+import { BUILD_FILE, daemonFiles } from '@ruimte/service/runtime';
 import { describeError } from '../error-text.ts';
 import { buildFileOf, readBuildFile } from '../service/self-update.ts';
 
@@ -16,14 +16,6 @@ import { buildFileOf, readBuildFile } from '../service/self-update.ts';
  * that npm clears whenever it likes. It runs a copy under `$RUIMTE_HOME/bin` instead, and a later
  * install replaces that copy, which the daemon under the service notices through `ruimte.build`.
  */
-
-/* What travels with the daemon: `ruimte.build` is how an update is seen. */
-function binaryFiles(platform: NodeJS.Platform): string[] {
-    if (platform === 'win32') {
-        return ['ruimte.exe', BUILD_FILE];
-    }
-    return ['ruimte', BUILD_FILE];
-}
 
 /* What an earlier release copied and this one no longer does; a copy left behind would answer in place of the new one. */
 const FORMER_FILES = ['ruimte-context', 'ruimte-context.exe', 'ruimte-context.cmd'];
@@ -250,7 +242,7 @@ export function copyServiceBinaries(from: string, to: string, platform: NodeJS.P
         replaceSync(temporary, native);
     }
     removeLeftovers(to);
-    for (const name of binaryFiles(platform)) {
+    for (const name of daemonFiles(platform)) {
         const target = join(to, name);
         const temporary = tempNameFor(target);
         copyFileSync(join(from, name), temporary);
@@ -279,7 +271,7 @@ function removeLeftovers(dir: string): void {
 
 /* Removes the copy, and answers with what must stay: on Windows the executable this very command runs from, moved aside. */
 export function removeServiceBinaries(dir: string, platform: NodeJS.Platform = process.platform): string[] {
-    for (const name of binaryFiles(platform)) {
+    for (const name of daemonFiles(platform)) {
         const target = join(dir, name);
         try {
             rmSync(target, { force: true });

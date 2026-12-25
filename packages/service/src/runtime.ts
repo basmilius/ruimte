@@ -32,6 +32,19 @@ export const SERVICE_LABEL = 'app.ruimte.daemon';
 /* The file beside the daemon's binary that holds its build id, which is how an update is seen. */
 export const BUILD_FILE = 'ruimte.build';
 
+/* The command line of `ruimte extension`, a script the runtime beside the daemon runs. */
+export const EXTENSION_CLI_FILE = 'ruimte-extension.js';
+
+/* The daemon is compiled ahead of time and holds no `bun`, so what runs on Bun (language servers, extensions) gets this one. */
+export function bunRuntimeFile(platform: NodeJS.Platform = process.platform): string {
+    return platform === 'win32' ? 'ruimte-bun.exe' : 'ruimte-bun';
+}
+
+/* What travels with a compiled daemon in its folder, `native/` aside. The build id goes last: it is what tells a daemon that the rest is there. */
+export function daemonFiles(platform: NodeJS.Platform = process.platform): string[] {
+    return [platform === 'win32' ? 'ruimte.exe' : 'ruimte', bunRuntimeFile(platform), EXTENSION_CLI_FILE, BUILD_FILE];
+}
+
 // Finder must reveal the exact bundle the daemon launches for macOS permissions.
 export function computerUseAppPath(location: { resources: string } | { apps: string }): string {
     return 'resources' in location

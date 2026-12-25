@@ -19,6 +19,9 @@ import { renderReport, type Channel, type ChannelRun, type Environment, type Pha
  *
  *   bun apps/server/scripts/measure-latency.ts --channel both --seconds 30 --out latency.json > latency.md
  *
+ * `--serve <binary>` measures a compile of this script as the daemon, to compare Bun's JIT with a build ahead
+ * of time; the CPU time and the peak memory of the daemon go to stderr.
+ *
  * The daemon is the real wiring over real terminals and the in-process fake Claude. The direct channel
  * is werift on both ends over loopback, which measures the daemon's side of it and not a network.
  */
@@ -437,7 +440,8 @@ async function measure(): Promise<void> {
             seconds: { type: 'string', default: '30' },
             warmup: { type: 'string', default: '5' },
             busy: { type: 'string', default: DEFAULT_BUSY },
-            out: { type: 'string' }
+            out: { type: 'string' },
+            serve: { type: 'string' }
         },
         strict: true
     });
@@ -454,11 +458,14 @@ async function measure(): Promise<void> {
         chatMs: 2000
     };
 
-    const child: Subprocess<'pipe', 'pipe', 'inherit'> = Bun.spawn([process.execPath, import.meta.path, 'serve'], {
-        stdin: 'pipe',
-        stdout: 'pipe',
-        stderr: 'inherit'
-    });
+    const child: Subprocess<'pipe', 'pipe', 'inherit'> = Bun.spawn(
+        values.serve === undefined ? [process.execPath, import.meta.path, 'serve'] : [values.serve, 'serve'],
+        {
+            stdin: 'pipe',
+            stdout: 'pipe',
+            stderr: 'inherit'
+        }
+    );
     const send = (message: ParentMessage): void => {
         child.stdin.write(`${JSON.stringify(message)}\n`);
         void child.stdin.flush();
@@ -514,6 +521,11 @@ async function measure(): Promise<void> {
         send({ type: 'stop' });
         await Promise.race([child.exited, sleep(10_000)]);
         child.kill();
+        await child.exited;
+        const used = child.resourceUsage();
+        console.error(
+            `daemon: ${(Number(used?.cpuTime.total ?? 0) / 1e6).toFixed(1)} s CPU, ${((used?.maxRSS ?? 0) / 1024 / 1024).toFixed(0)} MiB at its peak`
+        );
     }
 
     const run: Run = {

@@ -5,17 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { MACHINE_SHUTDOWN_PATH } from '@ruimte/contracts';
 import { isAppRedirectUri } from '@ruimte/pulsar';
 import { LOCAL_KEY_FILE } from './home';
-import {
-    BUILD_FILE,
-    CLIENT_DEV_PORT,
-    DEFAULT_PORT,
-    DEV_HOME_FOLDER_NAME,
-    DEV_PORT,
-    devRuimteHome,
-    HOME_FOLDER_NAME,
-    ruimteHome,
-    SERVICE_LABEL
-} from './runtime';
+import { CLIENT_DEV_PORT, DEFAULT_PORT, DEV_HOME_FOLDER_NAME, DEV_PORT, devRuimteHome, HOME_FOLDER_NAME, ruimteHome, SERVICE_LABEL } from './runtime';
 
 const ROOT = fileURLToPath(new URL('../../../', import.meta.url));
 
@@ -71,9 +61,5 @@ describe('the copies of the runtime constants', () => {
         expect(stop).toContain(`'${LOCAL_KEY_FILE}'`);
         expect(stop).toContain(MACHINE_SHUTDOWN_PATH);
         expect(read('apps/desktop/build/installer.nsh')).toContain(`!define MACHINE_TASK "${SERVICE_LABEL}"`);
-    });
-
-    test('the npm packages lay out the build file under its name', () => {
-        expect(read('packages/npm/scripts/build.ts')).toContain(`'${BUILD_FILE}'`);
     });
 });

@@ -48,7 +48,14 @@ Other environment variables:
 
 ## Compile
 
-`bun run compile` (`scripts/compile.ts`) builds one executable with `bun build --compile` into `dist/<os>-<arch>/ruimte`, with `ruimte.build` beside it.
+`bun run compile` (`scripts/compile.ts`) builds the daemon into `dist/<os>-<arch>/ruimte`, with `ruimte.build` beside it.
+
+The daemon is compiled ahead of time to machine code (`bun build --compile --aot`), which Bun only does for the platform it runs on. A build for another platform, or one with `--no-aot`, bundles the JavaScript for Bun's JIT. Ahead of time there is no JIT and no `bun` in the binary, so two files travel with it (`daemonFiles` in `packages/service/src/runtime.ts`):
+
+- `ruimte-bun` is Bun itself, for the language servers, the extensions and the packages they install (`bunRuntime` in `src/language/runtime.ts`). It is the `bun` command line while `BUN_BE_BUN=1` is set.
+- `ruimte-extension.js` is `ruimte extension`, which `ruimte-bun` runs. One call to `Bun.build` in the daemon would keep Bun's bundler and JIT in it, about 65 MB.
+
+What an ahead-of-time build cannot do is in https://bun.com/docs/compiler/compatibility. `bun scripts/measure-builds.ts jit=<binary> aot=<binary>` compares two builds at rest, `bun scripts/measure-latency.ts --serve <binary>` under load.
 
 It builds for this machine, or for another with `--os mac|linux --arch arm64|x64`. `--target darwin-arm64` names the target the way the npm packages do, and `--outdir` picks the folder. A macOS binary compiles only on macOS, since `codesign` has to repair the signature Bun leaves. `RUIMTE_VERSION` stamps a version in. The desktop app packages the folder as its `bin` resource.
 
@@ -504,7 +511,7 @@ The daemon looks up no addresses, holds no map ticket and never contacts the map
 
 Intelephense (kind `php`) was removed, and nothing removes a `language-servers/php` install left on disk.
 
-Pinned npm versions are in `src/language/versions.ts`. A kind installs only on a person's Install (`language.install`). Each install has its own folder, `$RUIMTE_HOME/language-servers/<kind>/versions/<id>`, and `<kind>/current.json` names the current and previous one; a kind keeps at most two. An npm kind runs `bun install --ignore-scripts` with exact versions, through the daemon's own executable (`BUN_BE_BUN=1` in a compiled daemon), so no Node is needed. A moved pin offers Update; `language.rollback` switches back.
+Pinned npm versions are in `src/language/versions.ts`. A kind installs only on a person's Install (`language.install`). Each install has its own folder, `$RUIMTE_HOME/language-servers/<kind>/versions/<id>`, and `<kind>/current.json` names the current and previous one; a kind keeps at most two. An npm kind runs `bun install --ignore-scripts` with exact versions, through `ruimte-bun`, the Bun beside a compiled daemon (`bunRuntime`), so no Node is needed. A moved pin offers Update; `language.rollback` switches back.
 
 npm packages live in shared, immutable sets under `language-servers/packages/<setId>/` (`src/language/package-store.ts`, rules in `src/language/CLAUDE.md`), which an install links its `node_modules` to; on Windows an install keeps its own. `bun apps/server/scripts/measure-language-storage.ts [folder]` prints bytes and entry counts per folder without changing anything.
 

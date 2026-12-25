@@ -1,5 +1,7 @@
 // werift's @peculiar/x509 imports this before tsyringe, but a compiled bundle runs tsyringe first and the daemon dies on start.
 import 'reflect-metadata';
+// Before anything builds a schema.
+import './zod-without-codegen.ts';
 import { settledHealth } from '@ruimte/service/health';
 import { portTaken, startMachine } from './cli/start.ts';
 import { forgetInheritedSession, parseServerArgs } from './config.ts';
@@ -110,8 +112,8 @@ if (config.command === 'notify') {
 }
 
 if (config.command === 'extension') {
-    const { runExtension } = await import('./cli/extension.ts');
-    process.exit(await runExtension(config.args, { port: config.port, home: config.home }));
+    const { runExtensionCli } = await import('./cli/extension-process.ts');
+    process.exit(await runExtensionCli(arguments_));
 }
 
 if (config.command === 'voice') {

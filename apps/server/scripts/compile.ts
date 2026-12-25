@@ -2,7 +2,7 @@ import { existsSync } from 'node:fs';
 import { chmod, copyFile, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { basename, dirname, join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
-import { BUILD_FILE } from '@ruimte/service/runtime';
+import { BUILD_FILE, bunRuntimeFile, EXTENSION_CLI_FILE } from '@ruimte/service/runtime';
 import { downloadScrcpyServer } from '../src/devices/scrcpy-server.ts';
 import { placeDatabaseHelper } from './database-helper.ts';
 
@@ -13,6 +13,10 @@ import { placeDatabaseHelper } from './database-helper.ts';
  *   bun scripts/compile.ts                                     the machine it runs on
  *   bun scripts/compile.ts --os mac --arch x64                 cross-compile
  *   bun scripts/compile.ts --target darwin-arm64 --outdir out  the names the npm packages use, into a folder of choice
+ *   bun scripts/compile.ts --no-aot                            on Bun's JIT, as a build for another platform always is
+ *
+ * The daemon is compiled ahead of time, which Bun only does for the platform it runs on. That binary holds
+ * no `bun`, so `ruimte-bun` goes beside it for what runs on Bun (`bunRuntime`, `src/language/runtime.ts`).
  */
 const { values: flags } = parseArgs({
     args: process.argv.slice(2),
@@ -20,7 +24,8 @@ const { values: flags } = parseArgs({
         os: { type: 'string', default: process.platform === 'darwin' ? 'mac' : process.platform === 'win32' ? 'win' : 'linux' },
         arch: { type: 'string', default: process.arch },
         target: { type: 'string' },
-        outdir: { type: 'string' }
+        outdir: { type: 'string' },
+        'no-aot': { type: 'boolean', default: false }
     },
     strict: true
 });
@@ -42,6 +47,7 @@ const outDir = flags.outdir ? resolve(flags.outdir) : join(root, 'dist', `${valu
 const binary = join(outDir, values.os === 'win' ? 'ruimte.exe' : 'ruimte');
 await mkdir(outDir, { recursive: true });
 
+const aot = !flags['no-aot'] && nodePlatform[values.os] === process.platform && values.arch === process.arch;
 const entries = [
     join(root, 'src', 'main.ts'),
     // A worker is a module of its own in the binary; `src/fs/grep.ts` finds it at `./fs/grep-worker.ts`.
@@ -53,40 +59,48 @@ const args = [
     '--conditions=source',
     '--compile',
     `--target=bun-${bunOs[values.os]}-${values.arch}`,
-    // Keep top-level await and dynamic imports while moving JavaScript compilation out of every daemon start.
-    '--bytecode',
     '--format=esm',
-    // Names stay, so a stack trace reads without a source map.
-    '--minify-whitespace',
-    '--minify-syntax',
+    // Without a JIT the bytecode saves the compilation of every start. Names stay, so a stack trace reads without a source map.
+    ...(aot ? ['--aot'] : ['--bytecode', '--minify-whitespace', '--minify-syntax']),
     ...entries
 ];
+// What a program that runs on Bun gets, and the command line of `ruimte extension`, which bundles with it.
+const bunRuntime = join(outDir, bunRuntimeFile(nodePlatform[values.os] as NodeJS.Platform));
+const bunRuntimeArgs = ['build', '--compile', `--target=bun-${bunOs[values.os]}-${values.arch}`, join(root, 'src', 'bun-runtime-stub.ts')];
+const extensionCliArgs = ['build', '--conditions=source', '--target=bun', '--format=esm', join(root, 'src', 'cli', 'extension-main.ts')];
+const defines: string[] = [];
 // Windows names a program by these wherever it asks a person about it, in the firewall's question among them; Bun writes them only on Windows.
 if (values.os === 'win' && process.platform === 'win32') {
     const version = (process.env.RUIMTE_VERSION ?? '0.0.0').split(/[-+]/)[0];
-    args.push(
+    const metadata = [
         '--windows-title=Ruimte',
         '--windows-publisher=Bas Milius',
         '--windows-copyright=Copyright © 2026 Bas Milius',
         '--windows-description=Ruimte',
         `--windows-version=${version}.0`,
         `--windows-icon=${resolve(root, '../desktop/build/icon/AppIcon.ico')}`
-    );
+    ];
+    args.push(...metadata);
+    bunRuntimeArgs.push(...metadata);
 }
 // A release believes the pinned statement keys and nothing else, whatever its environment holds.
-args.push('--define', 'process.env.RUIMTE_PULSAR_TEST_STATEMENT_KEY=""');
+defines.push('--define', 'process.env.RUIMTE_PULSAR_TEST_STATEMENT_KEY=""');
 if (process.env.RUIMTE_VERSION) {
-    args.push('--define', `process.env.RUIMTE_VERSION=${JSON.stringify(process.env.RUIMTE_VERSION)}`);
+    defines.push('--define', `process.env.RUIMTE_VERSION=${JSON.stringify(process.env.RUIMTE_VERSION)}`);
 }
 // Only a release reports crashes (`src/telemetry/reporter.ts`); any other compile is stamped silent, whatever runs it later.
-args.push('--define', `process.env.RUIMTE_TELEMETRY=${JSON.stringify(process.env.RUIMTE_TELEMETRY === '1' ? '1' : '')}`);
+defines.push('--define', `process.env.RUIMTE_AOT=${JSON.stringify(aot ? '1' : '')}`);
+defines.push('--define', `process.env.RUIMTE_TELEMETRY=${JSON.stringify(process.env.RUIMTE_TELEMETRY === '1' ? '1' : '')}`);
 // The same id goes into the binary and into `ruimte.build` beside it, which is how the desktop app
 // tells the daemon in its bundle from an older one still running as the background service.
 const buildId = `${process.env.RUIMTE_VERSION ?? 'dev'}-${crypto.randomUUID()}`;
-args.push('--define', `process.env.RUIMTE_BUILD=${JSON.stringify(buildId)}`);
-// The binary ships without its source map; `scripts/upload-source-map.ts` hands it to Observatory under this id.
-const debugId = crypto.randomUUID();
-args.push('--define', `process.env.RUIMTE_DEBUG_ID=${JSON.stringify(debugId)}`);
+defines.push('--define', `process.env.RUIMTE_BUILD=${JSON.stringify(buildId)}`);
+// A bundle on the JIT ships without its source map; `scripts/upload-source-map.ts` hands it to Observatory under this id.
+// Compiled ahead of time, a stack trace names the source file and line by itself and there is no map.
+const debugId = aot ? '' : crypto.randomUUID();
+defines.push('--define', `process.env.RUIMTE_DEBUG_ID=${JSON.stringify(debugId)}`);
+args.push(...defines);
+extensionCliArgs.push(...defines);
 const symbolsDir = `${outDir}.symbols`;
 if (values.os === 'mac' && process.platform !== 'darwin') {
     // Only `codesign` can repair the daemon's signature, so a macOS binary built elsewhere is one the kernel refuses to start.
@@ -102,14 +116,10 @@ const rustTarget = `${values.arch === 'arm64' ? 'aarch64' : 'x86_64'}-apple-darw
 
 // The daemon and every native helper write to places of their own, so they build side by side.
 const builds: Array<Promise<number>> = [
-    run(['bun', ...args, '--sourcemap=none', '--outfile', binary], root).then(async (exitCode) => {
-        if (exitCode !== 0 || values.os !== 'mac') {
-            return exitCode;
-        }
-        // Bun 1.4 writes the bundle after signing, which leaves a signature the kernel refuses (SIGKILL on launch); an ad-hoc re-sign fixes it and a release signs again with the real identity anyway.
-        return run(['codesign', '--sign', '-', '--force', binary], root, 'ignore');
-    }),
-    sourceMap()
+    executable([...args, '--sourcemap=none'], binary),
+    executable(bunRuntimeArgs, bunRuntime),
+    run(['bun', ...extensionCliArgs, '--outfile', join(outDir, EXTENSION_CLI_FILE)], root),
+    ...(aot ? [rm(symbolsDir, { recursive: true, force: true }).then(() => 0)] : [sourceMap()])
 ];
 
 if (values.os === 'mac') {
@@ -190,6 +200,17 @@ if (values.os === 'mac' || values.os === 'linux') {
 
 await writeFile(join(outDir, BUILD_FILE), `${buildId}\n`);
 console.log(`Compiled ${binary}`);
+
+async function executable(buildArgs: string[], outfile: string): Promise<number> {
+    const exitCode = await run(['bun', ...buildArgs, '--outfile', outfile], root);
+
+    if (exitCode !== 0 || values.os !== 'mac') {
+        return exitCode;
+    }
+
+    // Bun 1.4 writes the bundle after signing, which leaves a signature the kernel refuses (SIGKILL on launch); an ad-hoc re-sign fixes it and a release signs again with the real identity anyway.
+    return run(['codesign', '--sign', '-', '--force', outfile], root, 'ignore');
+}
 
 /*
  * The source map of the binary, from a second build with the same arguments, which lays the bundle out
