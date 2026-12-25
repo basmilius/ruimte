@@ -183,7 +183,7 @@ export const STEPS: readonly Step[] = [
     { name: 'capture', start: startCapture },
     // With the window rather than its workspace: a recording of the window goes on when its project closes.
     { name: 'captureControls', start: startCaptureControls },
-    { name: 'animations', start: () => syncAnimations(['status-pulse']) },
+    { name: 'animations', start: () => syncAnimations(['status-pulse', 'design-shine']) },
     { name: 'keepAwake', start: () => startKeepAwake() },
     { name: 'keepAwakeMove', start: () => startKeepAwakeMove() },
     // Before the account, since a `/link` address must leave the address bar and wait for whoever signs in.
