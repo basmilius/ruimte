@@ -116,15 +116,15 @@ async function main(): Promise<void> {
         if (!(SUITES as readonly string[]).includes(suite)) {
             throw new Error(`Unknown integration suite: ${suite}`);
         }
-        const found = integrationFiles(process.cwd(), suite as IntegrationSuite);
-        if (files.length === 0 && found.length === 0) {
+        // What a person names is a filter that only Bun resolves, so it may hold a file that has to run alone.
+        const runs = files.length > 0 ? [files] : testRuns(integrationFiles(process.cwd(), suite as IntegrationSuite));
+        if (runs.length === 0) {
             throw new Error('No integration tests found in apps, extensions, packages or scripts.');
         }
 
         const env = { ...process.env, PATH: testPath(), RUIMTE_INTEGRATION_FIXTURE_ROOT: fixtureRoot };
 
-        // What a person names is a filter that only Bun resolves, so it may hold a file that has to run alone.
-        for (const run of files.length > 0 ? [files] : testRuns(found)) {
+        for (const run of runs) {
             const { code, stopped } = await runTests(run, env);
 
             // A later run still goes on after a failed one, so one go shows every failure.
