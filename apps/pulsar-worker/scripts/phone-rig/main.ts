@@ -1,121 +1,69 @@
-import { generateKeyPairSync } from 'node:crypto';
-import { mkdir, readFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { parseArgs } from 'node:util';
 import { LoginStartQuerySchema, PushAlertContentSchema, type PushAlertContent } from '@ruimte/pulsar';
 import { parseBrokerArgs } from '../../../pulsar-broker/src/config.ts';
 import { startBroker } from '../../../pulsar-broker/src/server.ts';
 import type { Env } from '../../src/env.ts';
 import addressBook from '../../src/index.ts';
 import { storeLoginCode } from '../../src/login.ts';
-import { createSession, type AccountRow } from '../../src/sessions.ts';
+import { createSession } from '../../src/sessions.ts';
 import { newPair } from '../../src/test/accounts.ts';
-import { d1, migratedDatabase } from '../../src/test/sqlite-d1.ts';
+import { d1 } from '../../src/test/sqlite-d1.ts';
 import { ALERT_HEADER } from './alert-header.ts';
+import { emptyLog, run } from './run.ts';
+import { boot, buildApp, BUNDLE_ID, openApp, ownSimulator } from './simulator.ts';
+import { certificate, home, openBook, project, readKeys, readyFolders, readyProject, root } from './state.ts';
 
 /*
- * An account, address book, broker and machine of its own on this Mac, so the iPhone app signs in and works in a
- * simulator without anybody's account. Nothing reaches pulsar.ruimte.app or Apple: "Sign in with GitHub" answers at
- * once with the rig's account, and a push goes into the simulator with `simctl push`.
- * Usage: bun run phone-rig <simulator udid>
+ * The iPhone app of this checkout in a simulator, signed in to an account, address book, broker and machine of its own
+ * on this Mac, so nothing touches anybody's account or the machine of `bun dev`. Nothing reaches pulsar.ruimte.app or
+ * Apple: signing in answers at once with the rig's account, and a push goes into the simulator with `simctl push`.
+ * While it runs, a second call only builds the app again and opens it.
+ * Usage: bun run dev:phone [--simulator <udid>]
  */
 
-const BUNDLE_ID = 'app.ruimte.mobile';
 const DAEMON_PORT = 4311;
 const BROKER_PORT = 4312;
 const BROKER_TLS_PORT = 4313;
 const BOOK_PORT = 4314;
 const BOOK_TLS_PORT = 4315;
+const BOOK_ORIGIN = `https://localhost:${BOOK_TLS_PORT}`;
 const START_TIMEOUT_MS = 30_000;
 
-const repository = join(import.meta.dir, '../../../..');
-const root = join(tmpdir(), 'ruimte-phone-rig', String(Date.now()));
-const simulator = process.argv[2];
+const { values } = parseArgs({ options: { simulator: { type: 'string' } } });
 
-if (simulator === undefined) {
-    console.error('Usage: bun run phone-rig <simulator udid>');
-    process.exit(2);
+const simulator = values.simulator ?? (await ownSimulator());
+const buildLog = join(root, 'build.log');
+
+function healthy(): Promise<boolean> {
+    return fetch(`http://127.0.0.1:${DAEMON_PORT}/health`).then(
+        (response) => response.ok,
+        () => false
+    );
 }
 
-async function run(command: string[], input?: string): Promise<string> {
-    const child = Bun.spawn(command, { stdin: input === undefined ? 'ignore' : new Blob([input]), stdout: 'pipe', stderr: 'pipe' });
-    const [out, error, code] = await Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text(), child.exited]);
+await Promise.all([readyFolders(), boot(simulator)]);
 
-    if (code !== 0) {
-        throw new Error(`${command.slice(0, 3).join(' ')} failed: ${error.trim() || out.trim()}`);
-    }
+const tls = await certificate(simulator);
 
-    return out;
+if (await healthy()) {
+    await openApp(simulator, await buildApp(simulator, buildLog), BOOK_ORIGIN);
+    console.log(`ready\tthe app is up to date in simulator ${simulator}, on the machine that already runs`);
+    process.exit(0);
 }
 
-/* The app takes only https and wss, so the simulator trusts a root of this run. */
-async function certificate(): Promise<{ key: string; cert: string }> {
-    const file = (name: string): string => join(root, 'tls', name);
-
-    await mkdir(join(root, 'tls'), { recursive: true });
-    await run([
-        'openssl',
-        'req',
-        '-x509',
-        '-newkey',
-        'rsa:2048',
-        '-nodes',
-        '-days',
-        '7',
-        '-subj',
-        '/CN=Ruimte phone rig',
-        '-keyout',
-        file('ca.key'),
-        '-out',
-        file('ca.pem')
-    ]);
-    await run(['openssl', 'req', '-newkey', 'rsa:2048', '-nodes', '-subj', '/CN=localhost', '-keyout', file('key.pem'), '-out', file('request.pem')]);
-    await Bun.write(file('leaf.cnf'), 'subjectAltName=DNS:localhost\nextendedKeyUsage=serverAuth\nbasicConstraints=CA:FALSE\n');
-    await run([
-        'openssl',
-        'x509',
-        '-req',
-        '-days',
-        '7',
-        '-in',
-        file('request.pem'),
-        '-CA',
-        file('ca.pem'),
-        '-CAkey',
-        file('ca.key'),
-        '-CAcreateserial',
-        '-extfile',
-        file('leaf.cnf'),
-        '-out',
-        file('cert.pem')
-    ]);
-    await run(['xcrun', 'simctl', 'keychain', simulator!, 'add-root-cert', file('ca.pem')]);
-
-    return { key: await readFile(file('key.pem'), 'utf8'), cert: await readFile(file('cert.pem'), 'utf8') };
-}
-
-function pkcs8(type: 'ed25519' | 'ec'): { publicKey: string; der: string; pem: string } {
-    const pair = type === 'ed25519' ? generateKeyPairSync('ed25519') : generateKeyPairSync('ec', { namedCurve: 'P-256' });
-
-    return {
-        publicKey: pair.publicKey.export({ format: 'jwk' }).x ?? '',
-        der: pair.privateKey.export({ format: 'der', type: 'pkcs8' }).toString('base64url'),
-        pem: pair.privateKey.export({ format: 'pem', type: 'pkcs8' }).toString()
-    };
-}
-
-const statementKey = pkcs8('ed25519');
+const keys = await readKeys();
+const { sqlite, account } = openBook();
 const unlimited = { limit: async () => ({ success: true }) };
-const account: AccountRow = { id: crypto.randomUUID(), provider: 'github', login: 'phone-rig', displayName: 'Phone Rig' };
-const sqlite = migratedDatabase();
 
 const env: Env = {
     DB: d1(sqlite),
-    PUBLIC_ORIGIN: `https://localhost:${BOOK_TLS_PORT}`,
+    PUBLIC_ORIGIN: BOOK_ORIGIN,
     GITHUB_CLIENT_ID: 'phone-rig',
     GITHUB_CLIENT_SECRET: 'phone-rig',
-    STATEMENT_PRIVATE_KEY: statementKey.der,
-    APNS_SANDBOX_KEY: pkcs8('ec').pem,
+    STATEMENT_PRIVATE_KEY: keys.statement.der,
+    APNS_SANDBOX_KEY: keys.apns,
     APNS_SANDBOX_KEY_ID: 'rig',
     APNS_TEAM_ID: 'rig',
     APNS_TOPIC: BUNDLE_ID,
@@ -127,15 +75,6 @@ const env: Env = {
     RATE_LIMIT_120: unlimited,
     RATE_LIMIT_240: unlimited
 };
-
-sqlite
-    .query('INSERT INTO account (id, provider, subject, login, created_at) VALUES (?, ?, ?, ?, ?)')
-    .run(account.id, 'github', 'phone-rig', account.login, Date.now());
-sqlite
-    .query('INSERT INTO identity (provider, subject, account_id, login, display_name, created_at) VALUES (?, ?, ?, ?, ?, ?)')
-    .run('github', 'phone-rig', account.id, account.login, account.displayName, Date.now());
-
-const person = await createSession(env.DB, account, 'Phone rig', newPair().publicKey);
 
 const alerts = new Map<string, PushAlertContent>();
 
@@ -194,7 +133,7 @@ async function deliver(request: Request): Promise<Response> {
         return new Response(null, { status: 200 });
     }
 
-    return run(['xcrun', 'simctl', 'push', simulator!, BUNDLE_ID, '-'], opened(payload)).then(
+    return run(['xcrun', 'simctl', 'push', simulator, BUNDLE_ID, '-'], opened(payload)).then(
         () => {
             console.log(`push\t${type}`);
 
@@ -249,6 +188,7 @@ async function answer(request: Request): Promise<Response> {
 
     if (url.pathname === '/v1/device/start' && response.ok) {
         const { userCode } = (await response.clone().json()) as { userCode: string };
+        const person = await createSession(env.DB, account, 'Phone rig', newPair().publicKey);
 
         await book(
             new Request(new URL('/v1/device/approve', url), {
@@ -266,7 +206,6 @@ async function answer(request: Request): Promise<Response> {
     return response;
 }
 
-const tls = await certificate();
 const broker = startBroker(parseBrokerArgs(['--port', String(BROKER_PORT), '--ip-connections-per-minute', '600']));
 
 Bun.serve({ hostname: '127.0.0.1', port: BOOK_PORT, fetch: answer });
@@ -319,25 +258,24 @@ Bun.serve<Relay>({
 
 // Whatever started the rig may be an agent of an installed Ruimte, whose variables name that machine.
 const inherited = Object.fromEntries(Object.entries(process.env).filter(([name]) => !name.startsWith('RUIMTE_')));
-const home = join(root, 'home');
 
 const daemonEnv = {
     ...inherited,
     RUIMTE_HOME: home,
     RUIMTE_PULSAR_URL: `http://127.0.0.1:${BOOK_PORT}`,
-    RUIMTE_PULSAR_TEST_STATEMENT_KEY: statementKey.publicKey,
+    RUIMTE_PULSAR_TEST_STATEMENT_KEY: keys.statement.publicKey,
     PHONE_RIG_ADDRESS_BOOK: `http://127.0.0.1:${BOOK_PORT}`
 };
 
-const server = join(repository, 'apps/server');
+const server = join(import.meta.dir, '../../../server');
 
 const daemon = Bun.spawn(
     [
-        ...['bun', '--conditions=source', '--preload', join(import.meta.dir, 'local-address-book.ts'), 'src/main.ts'],
+        ...['bun', '--conditions=source', '--watch', '--preload', join(import.meta.dir, 'local-address-book.ts'), 'src/main.ts'],
         ...['--port', String(DAEMON_PORT), '--label', 'Phone rig', '--no-hooks', '--no-stun', '--no-lan', '--no-price-fetch', '--no-model-fetch'],
         ...['--broker', `ws://127.0.0.1:${BROKER_PORT}`, '--broker-advertise', `wss://localhost:${BROKER_TLS_PORT}`]
     ],
-    { cwd: server, env: daemonEnv, stdout: Bun.file(join(root, 'daemon.log')), stderr: 'inherit' }
+    { cwd: server, env: daemonEnv, stdout: await emptyLog(join(root, 'daemon.log')), stderr: 'inherit' }
 );
 
 async function stop(code: number): Promise<void> {
@@ -354,9 +292,7 @@ async function untilHealthy(): Promise<void> {
     const deadline = Date.now() + START_TIMEOUT_MS;
 
     while (Date.now() < deadline) {
-        const response = await realFetch(`http://127.0.0.1:${DAEMON_PORT}/health`).catch(() => null);
-
-        if (response?.ok) {
+        if (await healthy()) {
             return;
         }
 
@@ -366,14 +302,27 @@ async function untilHealthy(): Promise<void> {
     throw new Error(`the machine did not start; see ${join(root, 'daemon.log')}`);
 }
 
-async function openProject(folder: string): Promise<void> {
+/* Puts the machine on the rig's account; one that is on it already stays there. */
+async function register(): Promise<void> {
+    if (sqlite.query('SELECT 1 FROM machine WHERE account_id = ?').get(account.id) !== null) {
+        return;
+    }
+
+    await run([
+        'env',
+        ...Object.entries(daemonEnv).map(([name, value]) => `${name}=${value}`),
+        ...['bun', '--conditions=source', join(server, 'src/main.ts'), 'login', '--port', String(DAEMON_PORT)]
+    ]);
+}
+
+async function openProject(): Promise<void> {
     const secret = (await readFile(join(home, 'local.key'), 'utf8')).trim();
     const options = { headers: { authorization: `Bearer ${secret}` } };
     // Bun's WebSocket takes headers, the DOM's type does not.
     const socket = new WebSocket(`ws://127.0.0.1:${DAEMON_PORT}/ws`, options as unknown as string[]);
 
     await new Promise<void>((resolve, reject) => {
-        socket.onopen = () => socket.send(JSON.stringify({ id: '1', type: 'project.open', payload: { folder, name: 'Phone rig' } }));
+        socket.onopen = () => socket.send(JSON.stringify({ id: '1', type: 'project.open', payload: { folder: project, name: 'Phone rig' } }));
         socket.onerror = () => reject(new Error('the machine closed the socket'));
 
         socket.onmessage = (event) => {
@@ -391,32 +340,24 @@ async function openProject(folder: string): Promise<void> {
     // Left open: the project closes with its last client.
 }
 
-try {
-    await run(['xcrun', 'simctl', 'spawn', simulator, 'defaults', 'write', BUNDLE_ID, 'ruimte.debug.addressBook', env.PUBLIC_ORIGIN]);
+async function startMachine(): Promise<void> {
     await untilHealthy();
-    await run([
-        'env',
-        ...Object.entries(daemonEnv).map(([name, value]) => `${name}=${value}`),
-        'bun',
-        '--conditions=source',
-        join(server, 'src/main.ts'),
-        'login',
-        '--port',
-        String(DAEMON_PORT)
-    ]);
+    await register();
+    await readyProject();
+    await openProject();
+}
 
-    const project = join(root, 'project');
+try {
+    const [app] = await Promise.all([buildApp(simulator, buildLog), startMachine()]);
 
-    await mkdir(project, { recursive: true });
-    await Bun.write(join(project, 'README.md'), '# Phone rig\n\nA throwaway project.\n');
-    await run(['git', '-C', project, 'init', '--quiet']);
-    await openProject(project);
+    await openApp(simulator, app, BOOK_ORIGIN);
 } catch (e) {
     console.error(e instanceof Error ? e.message : String(e));
     await stop(1);
 }
 
 console.log(`root\t${root}`);
-console.log(`ready\txcrun simctl launch ${simulator} ${BUNDLE_ID}`);
+console.log(`ready\tthe app is open in simulator ${simulator}`);
+console.log('again\trun this once more to build and open the app after a change');
 console.log('stop\tCtrl+C');
 await daemon.exited;

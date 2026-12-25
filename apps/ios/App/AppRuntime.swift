@@ -69,16 +69,9 @@ final class AppRuntime {
         self.lanDoors = lanDoors ?? LanDoors(defaults: defaults)
     }
 
-    /// The preference `bun run phone-rig` writes. Not a launch variable, since a tapped notification starts the app
-    /// without one.
-    static let debugAddressBook = "ruimte.debug.addressBook"
-
-    /// A debug build in a simulator takes the address book of the rig.
     private static func addressBook() -> AddressBookClient {
         #if DEBUG && targetEnvironment(simulator)
-            if let url = UserDefaults.standard.string(forKey: debugAddressBook).flatMap(URL.init(string:)) {
-                return AddressBookClient(baseURL: url)
-            }
+            if let url = PhoneRig.addressBook { return AddressBookClient(baseURL: url) }
         #endif
         return AddressBookClient()
     }
@@ -145,7 +138,7 @@ final class AppRuntime {
                         return try DeviceKey(rawRepresentation: bytes)
                     })
             }
-            let restored = try await vault?.restore()
+            let restored = try await restoreSession()
             try Task.checkCancellation()
             guard operation == sessionRevision else { return }
             account = restored?.account
@@ -173,6 +166,17 @@ final class AppRuntime {
                 initialized = false
             }
         }
+    }
+
+    private func restoreSession() async throws -> RestoredSession? {
+        if let restored = try await vault?.restore() { return restored }
+        #if DEBUG && targetEnvironment(simulator)
+            if PhoneRig.addressBook != nil, let vault {
+                try await PhoneRig.signIn(client: client, vault: vault, label: Self.deviceLabel)
+                return try await vault.restore()
+            }
+        #endif
+        return nil
     }
 
     private func cancelStartup() {

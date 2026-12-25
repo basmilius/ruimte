@@ -1,0 +1,69 @@
+import { join } from 'node:path';
+import { emptyLog, run } from './run.ts';
+
+export const BUNDLE_ID = 'app.ruimte.mobile';
+
+const SIMULATOR_NAME = 'Ruimte Dev';
+const DERIVED_DATA = '/tmp/ruimte-ios-test';
+
+interface DeviceList {
+    devices: Record<string, { udid: string; name: string }[]>;
+}
+
+interface DeviceTypeList {
+    devicetypes: { identifier: string; name: string }[];
+}
+
+/* The newest iPhone Pro this Xcode knows. */
+async function newestPhone(): Promise<string> {
+    const { devicetypes } = JSON.parse(await run(['xcrun', 'simctl', 'list', 'devicetypes', '-j'])) as DeviceTypeList;
+    const generation = (name: string): number => Number(/^iPhone (\d+) Pro$/.exec(name)?.[1] ?? 0);
+    const newest = devicetypes.toSorted((a, b) => generation(b.name) - generation(a.name))[0];
+
+    if (newest === undefined || generation(newest.name) === 0) {
+        throw new Error('Xcode offers no iPhone Pro simulator; pass one with --simulator <udid>');
+    }
+
+    return newest.identifier;
+}
+
+/* The simulator the rig keeps for itself, made the first time: it trusts the rig's certificate and stays signed in to its account. */
+export async function ownSimulator(): Promise<string> {
+    const { devices } = JSON.parse(await run(['xcrun', 'simctl', 'list', 'devices', 'available', '-j'])) as DeviceList;
+    const existing = Object.values(devices)
+        .flat()
+        .find((device) => device.name === SIMULATOR_NAME);
+
+    return existing?.udid ?? (await run(['xcrun', 'simctl', 'create', SIMULATOR_NAME, await newestPhone()])).trim();
+}
+
+/* Boots without opening the Simulator app, which would come in front of the person's work. */
+export async function boot(simulator: string): Promise<void> {
+    await run(['xcrun', 'simctl', 'bootstatus', simulator, '-b']);
+}
+
+/* Builds the app of this checkout and answers where it is. */
+export async function buildApp(simulator: string, log: string): Promise<string> {
+    const child = Bun.spawn(
+        [
+            ...['xcodebuild', '-project', 'apps/ios/Ruimte.xcodeproj', '-scheme', 'Ruimte', '-configuration', 'Debug'],
+            ...['-destination', `id=${simulator}`, '-derivedDataPath', DERIVED_DATA, 'build']
+        ],
+        { cwd: join(import.meta.dir, '../../../..'), stdout: await emptyLog(log), stderr: 'ignore' }
+    );
+
+    if ((await child.exited) !== 0) {
+        const errors = (await Bun.file(log).text()).split('\n').filter((line) => line.includes('error:'));
+
+        throw new Error(`the app did not build; see ${log}\n${[...new Set(errors)].slice(0, 20).join('\n')}`);
+    }
+
+    return join(DERIVED_DATA, 'Build/Products/Debug-iphonesimulator/Ruimte.app');
+}
+
+/* Installs the app and opens it on the rig's address book, where it signs in by itself. */
+export async function openApp(simulator: string, app: string, addressBook: string): Promise<void> {
+    await run(['xcrun', 'simctl', 'install', simulator, app]);
+    await run(['xcrun', 'simctl', 'spawn', simulator, 'defaults', 'write', BUNDLE_ID, 'ruimte.debug.addressBook', addressBook]);
+    await run(['xcrun', 'simctl', 'launch', '--terminate-running-process', simulator, BUNDLE_ID]);
+}
