@@ -190,6 +190,8 @@ export interface Settings {
     projectNavigation: 'switcher' | 'tabs';
     /* "Needs you" lists what waits in every open project, not only the one on screen. The combined sidebar always does. */
     needsYouAllProjects: boolean;
+    /* A chat view lists its sub-agents under it, at work or settled since the last message. */
+    sidebarSubagents: boolean;
     /* One of the node accents. Blue is the brand's own and the one a fresh client starts on. */
     accent: AccentId;
     /* Each workspace window wears the color of its project as the accent, with the chosen accent for a project on the default color and for the start screen. */
@@ -375,6 +377,7 @@ const DEFAULT_SETTINGS: Settings = {
     panelLayout: 'standard',
     projectNavigation: 'switcher',
     needsYouAllProjects: true,
+    sidebarSubagents: false,
     accent: 'blue',
     accentFollowsProject: false,
     palette: 'default',
@@ -510,6 +513,7 @@ export function settingsFrom(stored: Partial<Settings>): Settings {
         sidebarScope: stored.sidebarScope === 'all-open' ? 'all-open' : 'current',
         projectNavigation: stored.projectNavigation === 'tabs' ? 'tabs' : 'switcher',
         needsYouAllProjects: stored.needsYouAllProjects !== false,
+        sidebarSubagents: stored.sidebarSubagents === true,
         terminalLinkDestination: stored.terminalLinkDestination === 'ruimte' ? 'ruimte' : 'external',
         // A path is typed by hand and read back as one; anything else in the blob is no folder.
         browseStartFolder: typeof stored.browseStartFolder === 'string' ? stored.browseStartFolder : DEFAULT_SETTINGS.browseStartFolder,

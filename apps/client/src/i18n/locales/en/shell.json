@@ -34,7 +34,8 @@
         "moveDown": "Move down",
         "newView": "New view",
         "separator": "Separator",
-        "separatorLabel": "Label (optional)"
+        "separatorLabel": "Label (optional)",
+        "subagent": "Sub-agent"
     },
     "snooze": {
         "action": "Snooze",

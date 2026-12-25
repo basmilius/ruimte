@@ -1,8 +1,12 @@
+import type { SubagentStep } from '@adecore/agents-react/chat';
+
 export interface SidebarTarget {
     endpointId: string;
     projectId: string;
     viewId: string;
     nodeId?: string;
+    /* The sub-agent of the chat in `viewId` whose conversation opens. */
+    subagent?: SubagentStep;
 }
 
 interface SidebarNavigation {

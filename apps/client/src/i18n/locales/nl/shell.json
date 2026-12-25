@@ -34,7 +34,8 @@
         "moveDown": "Omlaag",
         "newView": "Nieuwe weergave",
         "separator": "Scheiding",
-        "separatorLabel": "Label (optioneel)"
+        "separatorLabel": "Label (optioneel)",
+        "subagent": "Sub-agent"
     },
     "snooze": {
         "action": "Snoozen",

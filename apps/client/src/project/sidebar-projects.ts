@@ -34,6 +34,13 @@ function readOrder(): string[] {
     return storedOrder.read() ?? [];
 }
 
+const SIDEBAR_FOLDED_CHATS_STORAGE_KEY = 'ruimte.sidebar.folded-chats';
+const storedFoldedChats = storedJson(SIDEBAR_FOLDED_CHATS_STORAGE_KEY, stringList);
+
+function readFoldedChats(): string[] {
+    return storedFoldedChats.read() ?? [];
+}
+
 export interface SidebarSeparator {
     id: string;
     /* Empty for a bare line. */
@@ -133,6 +140,9 @@ export const useSidebarProjects = create<{
     expandedViews: Record<string, string[]>;
     collapse(key: string, collapsed: boolean): void;
     expandView(key: string, viewId: string, expanded: boolean): void;
+    /* The chats whose sub-agents a person folded away, by `endpointKey`. */
+    foldedChats: string[];
+    foldChat(key: string, folded: boolean): void;
     separators: SidebarSeparator[];
     /* The separator whose label is being typed, which only the window that added or renamed it shows. */
     renamingSeparatorId: string | null;
@@ -155,6 +165,7 @@ export const useSidebarProjects = create<{
         order: readOrder(),
         collapsed: readCollapsed(),
         expandedViews: {},
+        foldedChats: readFoldedChats(),
         separators: readSeparators(),
         renamingSeparatorId: null,
         newViewFor: null,
@@ -172,6 +183,12 @@ export const useSidebarProjects = create<{
                     expandedViews: { ...state.expandedViews, [key]: expanded ? [...new Set([...before, viewId])] : before.filter((id) => id !== viewId) }
                 };
             });
+        },
+        foldChat(key, folded) {
+            const others = get().foldedChats.filter((chat) => chat !== key);
+            const next = folded ? [...others, key] : others;
+            storedFoldedChats.write(next);
+            set({ foldedChats: next });
         },
         setOrder(order) {
             storedOrder.write(order);
@@ -203,13 +220,13 @@ export const useSidebarProjects = create<{
             set({ newViewFor: key });
         },
         reload() {
-            set({ collapsed: readCollapsed(), order: readOrder(), separators: readSeparators() });
+            set({ collapsed: readCollapsed(), foldedChats: readFoldedChats(), order: readOrder(), separators: readSeparators() });
         }
     };
 });
 
 // Loaded with the sidebar, which only a workspace draws, so the start screen does not listen for it.
-for (const key of [SIDEBAR_PROJECTS_STORAGE_KEY, SIDEBAR_ORDER_STORAGE_KEY, SIDEBAR_SEPARATORS_STORAGE_KEY]) {
+for (const key of [SIDEBAR_PROJECTS_STORAGE_KEY, SIDEBAR_FOLDED_CHATS_STORAGE_KEY, SIDEBAR_ORDER_STORAGE_KEY, SIDEBAR_SEPARATORS_STORAGE_KEY]) {
     followOtherWindows(key, () => useSidebarProjects.getState().reload());
 }
 

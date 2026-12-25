@@ -39,6 +39,7 @@ import {
     ProjectHeading,
     ProjectSeparatorRow,
     SeparatorRow,
+    SubagentRow,
     SubheaderRow,
     UnknownViewRow,
     ViewRow
@@ -51,7 +52,7 @@ import { childWaitOf } from '@/state/delegation';
 import { useDocument } from '@/state/document';
 import { useEndpoints } from '@/state/endpoints';
 import { isDatabaseTab, isPromotableTab, useFiles } from '@/state/files';
-import { endpointOfNodeIn } from '@/state/keys';
+import { endpointKey, endpointOfNodeIn } from '@/state/keys';
 import { activityOf, useNodeActivity } from '@/state/node-activity';
 import { useProcessWarnings } from '@/state/processes';
 import { isScratchProject, useProject } from '@/state/project';
@@ -95,6 +96,7 @@ import { Brand } from '@/ui/Brand';
 import { NewViewItems } from '@/views/NewViewMenu';
 import { NeedsYouCard } from '../attention/NeedsYouCard';
 import { useSidebarGroups } from './sidebar-groups';
+import { subagentsUnder } from './subagents';
 
 const NO_SEPARATORS: SeparatorPlaces = { before: {}, trailing: [] };
 
@@ -143,6 +145,9 @@ export function Sidebar({ brandMenu }: { brandMenu?: ReactNode }) {
     const draws = useChatDrawers();
     const combined = useSettings((s) => s.sidebarScope === 'all-open');
     const everywhere = useSettings((s) => s.needsYouAllProjects);
+    const listsSubagents = useSettings((s) => s.sidebarSubagents);
+    const foldedChats = useSidebarProjects((s) => s.foldedChats);
+    const foldChat = useSidebarProjects((s) => s.foldChat);
     const nodeSort = useSettings((s) => s.sidebarNodeSort);
     const nodeSortThen = useSettings((s) => s.sidebarNodeSortThen);
     const currentProject = useProject((s) => s.current);
@@ -240,7 +245,8 @@ export function Sidebar({ brandMenu }: { brandMenu?: ReactNode }) {
                         : own,
                 hidden: isUnlistedView(view, draws),
                 ...(isDrawnChatView(view) && draws(view.drawnBy) ? { drawnBy: view.drawnBy } : {}),
-                ...(isExtensionView(view) ? { extension: true } : {})
+                ...(isExtensionView(view) ? { extension: true } : {}),
+                ...(listsSubagents ? subagentsUnder(view, { chats, sessions, tasks: tasks[endpointId], endpointId, foldedChats }) : {})
             };
         })
     };
@@ -659,6 +665,9 @@ export function Sidebar({ brandMenu }: { brandMenu?: ReactNode }) {
                                                               </Fragment>
                                                           ))
                                                         : section.rows.map((row) => {
+                                                              if (row.type === 'subagent') {
+                                                                  return <SubagentRow key={row.rowId} row={row} tabbable={row.rowId === roving} />;
+                                                              }
                                                               const owner = ownerOf(row);
                                                               if (owner && !owner.active) {
                                                                   return (
@@ -696,6 +705,10 @@ export function Sidebar({ brandMenu }: { brandMenu?: ReactNode }) {
                                                                           <ViewRow
                                                                               {...shared}
                                                                               onToggle={() => {
+                                                                                  if (row.view.subagents) {
+                                                                                      foldChat(endpointKey(endpointId, row.view.id), row.expanded);
+                                                                                      return;
+                                                                                  }
                                                                                   const next = new Set(expandedIds);
                                                                                   if (row.expanded) {
                                                                                       next.delete(row.view.id);

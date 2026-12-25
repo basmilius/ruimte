@@ -1,3 +1,4 @@
+import type { StatusWord } from '@adecore/agents-react/chat';
 import type {
     AgentKind,
     AgentStatus,
@@ -76,6 +77,19 @@ export interface SidebarView {
     drawnBy?: string;
     /* An extension's view, which opens though its kind is `unknown`. */
     extension?: boolean;
+    /* The sub-agents of a chat, listed under it; absent while it has none or a person keeps them out of the list. */
+    subagents?: SidebarSubagent[];
+    /* Folded by hand, since a chat lists its sub-agents from the moment it has any. */
+    subagentsFolded?: boolean;
+}
+
+export interface SidebarSubagent {
+    toolUseId: string;
+    /* Empty when its chat never named it. */
+    title: string;
+    word: StatusWord;
+    /* What it waits on, or an agent it started itself, which has no row. */
+    wait: ChildWait | null;
 }
 
 export interface SidebarViewRow {
@@ -115,7 +129,15 @@ export function viewNameOf(row: SidebarNodeRow): string | null {
     return row.ownView === true ? null : row.viewName;
 }
 
-export type SidebarRow = SidebarViewRow | SidebarNodeRow;
+export interface SidebarSubagentRow {
+    target?: SidebarTarget;
+    type: 'subagent';
+    rowId: string;
+    subagent: SidebarSubagent;
+    viewId: string;
+}
+
+export type SidebarRow = SidebarViewRow | SidebarNodeRow | SidebarSubagentRow;
 
 /* One project's share of "Needs you", under a heading with its name. */
 interface SidebarWaitingGroup {
@@ -282,8 +304,9 @@ export function buildSidebar({ project, expandedIds, order }: SidebarInput): Sid
         if (view.hidden) {
             continue;
         }
-        const expandable = view.kind === 'canvas' && view.nodes.length > 0;
-        const expanded = expandable && expandedIds.has(view.id);
+        const subagents = view.subagents ?? [];
+        const expandable = subagents.length > 0 || (view.kind === 'canvas' && view.nodes.length > 0);
+        const expanded = expandable && (view.kind === 'canvas' ? expandedIds.has(view.id) : view.subagentsFolded !== true);
         rows.push({
             type: 'view',
             rowId: `view:${view.id}`,
@@ -302,6 +325,9 @@ export function buildSidebar({ project, expandedIds, order }: SidebarInput): Sid
         }
         for (const node of order ? sortNodes(view.nodes, order.sort, order.then, order.held) : view.nodes) {
             rows.push({ type: 'node', rowId: `node:${view.id}:${node.id}`, node, viewId: view.id, viewName: null });
+        }
+        for (const subagent of subagents) {
+            rows.push({ type: 'subagent', rowId: `subagent:${view.id}:${subagent.toolUseId}`, subagent, viewId: view.id });
         }
     }
     sections.push({ id: 'views', kind: 'views', label: null, rows, viewCount: project.views.length });
@@ -365,7 +391,8 @@ function qualify(group: SidebarGroup, row: SidebarRow): SidebarRow {
             endpointId: group.endpointId,
             projectId: group.summary.projectId,
             viewId: row.type === 'view' ? row.view.id : row.viewId,
-            ...(row.type === 'node' ? { nodeId: row.node.id } : {})
+            ...(row.type === 'node' ? { nodeId: row.node.id } : {}),
+            ...(row.type === 'subagent' ? { subagent: { toolUseId: row.subagent.toolUseId, description: row.subagent.title } } : {})
         }
     };
 }
