@@ -25,3 +25,11 @@ xcrun devicectl device install app --device <udid> \
 `xcrun devicectl list devices` gives the udid. Read the build log through `grep -E "error:|BUILD (SUCCEEDED|FAILED)"`, never whole.
 
 After adding or removing a file, run `xcodegen generate --spec apps/ios/project.yml` before the build.
+
+## Without an account
+
+`bun run phone-rig <simulator udid>` runs an address book, a broker and a machine of its own on this Mac, so a Debug build in a simulator signs in, works in a throwaway project and gets pushes without anybody's account. Use a simulator you made for it: the rig adds a root certificate there. Install the app, start the rig, then tap "Sign in with GitHub".
+
+- Chats run on the CLIs of this Mac and count on the person's plan.
+- `simctl push` starts no notification extension and applies no collapse id, so the rig writes the text and buttons the extension would, and two pushes that replace each other on a phone both show. It delivers no Live Activity push; those are files in `pushes` under the root it prints.
+- While a file named `offline` stands in that root, every push fails.

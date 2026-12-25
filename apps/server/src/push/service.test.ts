@@ -95,7 +95,7 @@ afterEach(async () => {
 function approvalFrame(
     chatId: string,
     requestId: string,
-    options: { description?: string; decision?: 'pending' | 'allow' } = {}
+    options: { toolName?: string; description?: string; reason?: string; decision?: 'pending' | 'allow' } = {}
 ): Parameters<PushService['consume']>[0] {
     return {
         event: 'chat.event',
@@ -110,9 +110,10 @@ function approvalFrame(
                     kind: 'approval',
                     requestId,
                     toolUseId: null,
-                    toolName: 'Bash',
+                    toolName: options.toolName ?? 'Bash',
                     input: {},
                     description: options.description ?? 'Run test',
+                    ...(options.reason === undefined ? {} : { reason: options.reason }),
                     canAllowAlways: false,
                     decision: options.decision ?? 'pending'
                 }
@@ -317,7 +318,7 @@ describe('offline push delivery', () => {
         service.consume(approvalFrame('other', 'request'));
         await service.settled();
         expect(pushes.length).toBe(1);
-        expect(decrypt(pushes[0]!)).toMatchObject({ kind: 'approval', target: 'chat', nodeId: 'other', requestId: 'request', body: 'Run test' });
+        expect(decrypt(pushes[0]!)).toMatchObject({ kind: 'approval', target: 'chat', nodeId: 'other', requestId: 'request', body: 'Bash: Run test' });
         await auth.setPush(sessionId, { ...subscription, approvals: false });
         service.consume(approvalFrame('other', 'second'));
         await service.settled();
@@ -343,11 +344,37 @@ describe('offline push delivery', () => {
     });
 
     test('a long approval is cut between two characters, so the phone still reads its choices', async () => {
-        // The emoji takes the 500th and 501st unit.
-        const description = `${'x'.repeat(499)}😀 and more`;
+        // After "Bash: " the emoji takes the 500th and 501st unit.
+        const description = `${'x'.repeat(493)}😀 and more`;
         service.consume(approvalFrame('other', 'long', { description }));
         await service.settled();
-        expect(decrypt(pushes[0]!)).toMatchObject({ kind: 'approval', body: 'x'.repeat(499) });
+        expect(decrypt(pushes[0]!)).toMatchObject({ kind: 'approval', body: `Bash: ${'x'.repeat(493)}` });
+    });
+
+    test('an approval says why it asks, also under a long description, since a person may allow it from the lock screen', async () => {
+        const reason = 'linked/a.md leads to /elsewhere/a.md, which lies outside the working directories';
+        service.consume(approvalFrame('other', 'short', { toolName: 'Edit', description: 'linked/a.md', reason }));
+        service.consume(approvalFrame('other', 'long', { description: 'x'.repeat(600), reason }));
+        await service.settled();
+
+        const [short, long] = pushes.map((push) => (decrypt(push) as { body: string }).body);
+        expect(short).toBe(`Edit: linked/a.md\n${reason}`);
+        expect(long).toHaveLength(500);
+        expect(long).toEndWith(`x\n${reason}`);
+    });
+
+    test('the wait an approval causes never takes the place of the card, unless the phone gets no cards', async () => {
+        const alerts = (): unknown[] => pushes.filter((push) => push.pushType === 'alert').map(decrypt);
+        service.consume(approvalFrame('node', 'request'));
+        service.consume(chatInfo('needs-you'));
+        await service.settled();
+        expect(alerts()).toMatchObject([{ kind: 'approval', requestId: 'request' }]);
+
+        await auth.setPush(sessionId, { ...subscription, approvals: false });
+        service.consume(chatInfo('running'));
+        service.consume(chatInfo('needs-you'));
+        await service.settled();
+        expect(alerts()).toMatchObject([{ kind: 'approval' }, { kind: 'attention' }]);
     });
 
     test('foreground devices still receive ActivityKit phase updates while alerts stay quiet', async () => {
@@ -1958,6 +1985,30 @@ describe('a push that does not arrive', () => {
         flaky.consume(approvalFrame('answered', 'request', { decision: 'allow' }));
         await advance(5_000);
         expect(alerts()).toMatchObject([{ kind: 'approval', nodeId: 'open', requestId: 'request' }]);
+    });
+
+    test('brings a request that came while the phone was connected, once it let go', async () => {
+        await auth.removePush(otherSession, OTHER_HANDLE);
+        answer = () => 204;
+        const disconnect = flaky.connected(sessionId);
+        flaky.consume(approvalFrame('node', 'request'));
+        await advance(5_000);
+        expect(alerts()).toEqual([]);
+        disconnect();
+        await advance(15_000);
+        expect(alerts()).toMatchObject([{ kind: 'approval', requestId: 'request' }]);
+    });
+
+    test('stays quiet about a request answered on the connected phone', async () => {
+        await auth.removePush(otherSession, OTHER_HANDLE);
+        answer = () => 204;
+        const disconnect = flaky.connected(sessionId);
+        flaky.consume(approvalFrame('node', 'request'));
+        await flaky.settled();
+        flaky.consume(approvalFrame('node', 'request', { decision: 'allow' }));
+        disconnect();
+        await advance(PUSH_MAX_AGE_MS);
+        expect(alerts()).toEqual([]);
     });
 
     test('does not replace a newer alert of the node that did arrive', async () => {
