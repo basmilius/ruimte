@@ -9,6 +9,8 @@ export type IntegrationSuite = (typeof SUITES)[number];
 
 const EXTENSION_HOST_TESTS = /^extensions\/(?:poc\/)?[^/]+\/test\//;
 const DEVICE_TEST = '.device.integration.test.ts';
+// They hold the CPU and memory counters of a process against `ps` and `top`, which a busy worker beside them skews.
+const MEASURES_THE_MACHINE = /(?:^|\/)apps\/server\/src\/processes\//;
 
 // Most of a run waits on git and shells. More workers than this only make several agents' runs crowd each other out.
 const MAX_WORKERS = 4;
@@ -31,11 +33,20 @@ export function integrationFiles(root: string, suite: IntegrationSuite = 'defaul
     );
 }
 
-/* Device tests share one simulator or phone, so they keep to one process. */
-export function workerArgs(files: readonly string[], cores = availableParallelism()): string[] {
-    const workers = Math.min(MAX_WORKERS, cores, files.length);
+/**
+ * The runs that together cover `files`, one after another: most files side by side, then the ones that measure the
+ * machine. Device tests share one simulator or phone, so they keep to one process.
+ */
+export function testRuns(files: readonly string[], cores = availableParallelism()): string[][] {
+    if (files.some((file) => file.endsWith(DEVICE_TEST))) {
+        return [[...files]];
+    }
 
-    return workers < 2 || files.some((file) => file.endsWith(DEVICE_TEST)) ? [] : [`--parallel=${workers}`, '--no-isolate'];
+    const alone = files.filter((file) => MEASURES_THE_MACHINE.test(file));
+    const together = files.filter((file) => !MEASURES_THE_MACHINE.test(file));
+    const workers = Math.min(MAX_WORKERS, cores, together.length);
+
+    return [workers < 2 ? together : [`--parallel=${workers}`, '--no-isolate', ...together], alone].filter((run) => run.length > 0);
 }
 
 /*
@@ -61,6 +72,38 @@ function testPath(): string {
     return found.success ? pathWithDeveloperTools(path, found.stdout.toString().trim()) : path;
 }
 
+async function runTests(args: readonly string[], env: Record<string, string | undefined>): Promise<{ code: number; stopped: boolean }> {
+    const child = Bun.spawn([process.execPath, '--config=integration.bunfig.toml', 'test', '--conditions=source', ...args], {
+        env,
+        stdin: 'inherit',
+        stdout: 'inherit',
+        stderr: 'inherit'
+    });
+    let stopped = false;
+
+    const interrupt = () => {
+        stopped = true;
+        child.kill('SIGINT');
+    };
+
+    const terminate = () => {
+        stopped = true;
+        child.kill('SIGTERM');
+    };
+
+    process.once('SIGINT', interrupt);
+    process.once('SIGTERM', terminate);
+
+    try {
+        const code = await child.exited;
+
+        return { code, stopped };
+    } finally {
+        process.off('SIGINT', interrupt);
+        process.off('SIGTERM', terminate);
+    }
+}
+
 async function main(): Promise<void> {
     const fixtureRoot = await realpath(await mkdtemp(join(tmpdir(), 'ruimte-integration-')));
     try {
@@ -78,29 +121,19 @@ async function main(): Promise<void> {
             throw new Error('No integration tests found in apps, extensions, packages or scripts.');
         }
 
-        const child = Bun.spawn([process.execPath, '--config=integration.bunfig.toml', 'test', '--conditions=source', ...workerArgs(selected), ...selected], {
-            env: { ...process.env, PATH: testPath(), RUIMTE_INTEGRATION_FIXTURE_ROOT: fixtureRoot },
-            stdin: 'inherit',
-            stdout: 'inherit',
-            stderr: 'inherit'
-        });
-        const interrupt = () => {
-            child.kill('SIGINT');
-        };
-        const terminate = () => {
-            child.kill('SIGTERM');
-        };
-        process.once('SIGINT', interrupt);
-        process.once('SIGTERM', terminate);
-        try {
-            const code = await child.exited;
+        const env = { ...process.env, PATH: testPath(), RUIMTE_INTEGRATION_FIXTURE_ROOT: fixtureRoot };
 
+        for (const run of testRuns(selected)) {
+            const { code, stopped } = await runTests(run, env);
+
+            // A later run still goes on after a failed one, so one go shows every failure.
             if (code !== 0) {
                 process.exitCode = code;
             }
-        } finally {
-            process.off('SIGINT', interrupt);
-            process.off('SIGTERM', terminate);
+
+            if (stopped) {
+                break;
+            }
         }
     } finally {
         await rm(fixtureRoot, { recursive: true, force: true });

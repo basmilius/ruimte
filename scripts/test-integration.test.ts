@@ -2,7 +2,7 @@ import { afterAll, beforeAll, expect, test } from 'bun:test';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { integrationFiles, pathWithDeveloperTools, workerArgs } from './test-integration.ts';
+import { integrationFiles, pathWithDeveloperTools, testRuns } from './test-integration.ts';
 
 let root: string;
 beforeAll(async () => {
@@ -58,10 +58,21 @@ test('device discovery selects only tests that need a running simulator or devic
 });
 
 test('several files run side by side, and device tests or a single file in one process', () => {
-    expect(workerArgs(['./one.integration.test.ts', './two.integration.test.ts', './three.integration.test.ts'], 16)).toEqual(['--parallel=3', '--no-isolate']);
-    expect(workerArgs(integrationFiles(root), 16)).toEqual(['--parallel=4', '--no-isolate']);
-    expect(workerArgs(['./one.integration.test.ts'], 16)).toEqual([]);
-    expect(workerArgs(['./one.device.integration.test.ts', './two.device.integration.test.ts'], 16)).toEqual([]);
+    const three = ['./one.integration.test.ts', './two.integration.test.ts', './three.integration.test.ts'];
+    const devices = ['./one.device.integration.test.ts', './two.device.integration.test.ts'];
+
+    expect(testRuns(three, 16)).toEqual([['--parallel=3', '--no-isolate', ...three]]);
+    expect(testRuns([...three, ...three], 16)[0]).toContain('--parallel=4');
+    expect(testRuns(three.slice(0, 1), 16)).toEqual([three.slice(0, 1)]);
+    expect(testRuns(devices, 16)).toEqual([devices]);
+});
+
+test('a file that measures the machine waits until the others are done', () => {
+    const sampler = './apps/server/src/processes/darwin.integration.test.ts';
+    const others = ['./one.integration.test.ts', './two.integration.test.ts'];
+
+    expect(testRuns([others[0]!, sampler, others[1]!], 16)).toEqual([['--parallel=2', '--no-isolate', ...others], [sampler]]);
+    expect(testRuns([sampler], 16)).toEqual([[sampler]]);
 });
 
 test.skipIf(process.platform === 'win32')('the developer tools go right in front of their stand-ins, behind what a person put before them', () => {
