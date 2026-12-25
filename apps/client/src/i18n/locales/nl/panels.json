@@ -43,6 +43,25 @@
         }
     },
     "diff": {
+        "comment": {
+            "action": "Opmerking",
+            "onLine": "Opmerking bij regel {{line}}",
+            "label": "Opmerking bij {{label}}",
+            "placeholder": "Wat moet hier anders?",
+            "before": "{{label}} vóór de wijziging",
+            "add": "Opmerking toevoegen",
+            "waiting_one": "{{count}} opmerking nog niet verstuurd",
+            "waiting_other": "{{count}} opmerkingen nog niet verstuurd",
+            "waitingFiles": "{{count}} opmerkingen in {{files}} bestanden nog niet verstuurd",
+            "name_one": "{{count}} opmerking",
+            "name_other": "{{count}} opmerkingen",
+            "goesTo": "Gaat naar het concept in {{chat}}",
+            "chooseChat": "Kies een chat",
+            "otherChat": "Andere chat",
+            "removeAll": "Alles verwijderen",
+            "removed_one": "{{count}} opmerking verwijderd",
+            "removed_other": "{{count}} opmerkingen verwijderd"
+        },
         "commitCrashed": "Kon de commit niet tonen",
         "commitFailed": "Kon de commit niet lezen.",
         "layout": {

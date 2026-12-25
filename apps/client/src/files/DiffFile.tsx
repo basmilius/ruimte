@@ -1,4 +1,5 @@
 import type { DiffContents } from '@adecore/agents-react/chat/ui';
+import type { DiffSource } from '@adecore/editor-react';
 import { EmptyState, ErrorBoundary, LazyBoundary, Menu, ScrollArea, Separator, lazyNamed, messageOf, useNow } from '@adecore/ui';
 import { formatAge } from '@adecore/ui/format';
 import type { ActionInput } from '@ruimte/actions';
@@ -13,11 +14,17 @@ import { ExtensionDiffViewer } from '@/extensions/ExtensionDiffViewer';
 import { pickedFile } from '@/files/commit-tree';
 import { CommitFileTree } from '@/files/CommitFileTree';
 import { useDiffCaret, useDiffCarets } from '@/files/diff-caret';
+import type { DiffCommentView } from '@/files/diff-comment-view';
+import { reviewKeyOf } from '@/files/diff-comments';
+import { DiffCommentBar } from '@/files/DiffCommentBar';
+import { DiffCommentLayer, DiffCommentMenuItem } from '@/files/DiffCommentLayer';
 import { FileActionsContext, FileMenuRowsContext } from '@/files/file-actions';
 import { FileActionItems } from '@/files/FileActionItems';
 import { FileMenuItems } from '@/files/FileMenuItems';
 import { DiffLayoutToggle, FileTextMenu, FileToolbar, FileToolbarToggle } from '@/files/FileToolbar';
 import { COMMIT_TREE_MIN_WIDTH, TreeSplit } from '@/files/TreeSplit';
+import { useDiffComments } from '@/files/use-diff-comments';
+import { useEndpointId } from '@/state/current-endpoint';
 import { isCheckoutDiff, useFiles, type FileTabView } from '@/state/files';
 import { useGit } from '@/state/git';
 import { useSettings } from '@/state/settings';
@@ -37,6 +44,11 @@ function contentsOf(diff: GitDiffResult): DiffContents | undefined {
 
 function omittedLabel(omitted: GitDiffResult['omitted']): string {
     return omitted === 'binary' ? i18next.t('panels:diff.omitted.binary') : i18next.t('panels:diff.omitted.tooLarge');
+}
+
+/* One stop for two readers of a pane. */
+function joined(...stops: ReadonlyArray<() => void>): () => void {
+    return () => stops.forEach((stop) => stop());
 }
 
 function DiffMessage({ children }: { children: ReactNode }) {
@@ -79,6 +91,8 @@ function FileDiffView({ tabKey, path, name, view }: { tabKey: string; path: stri
     // The same path on another machine is another diff, so a switch reads it again.
     const transport = useTransport();
     const state: DiffState = held !== null && held.asked === asked ? held.state : { status: 'loading' };
+    const review = reviewKeyOf(useEndpointId(), view.cwd, undefined);
+    const comments = useDiffComments(review, relative, state.status === 'ready' ? state.diff : null, !whitespace);
 
     useEffect(() => {
         let alive = true;
@@ -122,6 +136,7 @@ function FileDiffView({ tabKey, path, name, view }: { tabKey: string; path: stri
                 <FileMenuRowsContext.Provider
                     value={
                         <>
+                            <DiffCommentMenuItem comments={comments} />
                             <FileMenuItems tabKey={tabKey} onRefresh={refresh} />
                             <Menu.Separator />
                             <Menu.RadioGroup value={view.scope} onValueChange={(scope: GitDiffScope) => setScope(scope)}>
@@ -142,9 +157,28 @@ function FileDiffView({ tabKey, path, name, view }: { tabKey: string; path: stri
                 >
                     <FileToolbar />
                 </FileMenuRowsContext.Provider>
-                <FileTextMenu className="flex min-h-0 grow flex-col">
-                    <DiffBody state={state} wrap={wrap} layout={layout} path={path} relative={relative} tabKey={tabKey} ignoreWhitespace={!whitespace} />
-                </FileTextMenu>
+                <DiffCommentBar review={review} cwd={view.cwd} />
+                <FileMenuRowsContext.Provider
+                    value={
+                        <>
+                            <DiffCommentMenuItem comments={comments} />
+                            <FileMenuItems tabKey={tabKey} onRefresh={refresh} />
+                        </>
+                    }
+                >
+                    <FileTextMenu className="flex min-h-0 grow flex-col">
+                        <DiffBody
+                            state={state}
+                            wrap={wrap}
+                            layout={layout}
+                            path={path}
+                            relative={relative}
+                            tabKey={tabKey}
+                            ignoreWhitespace={!whitespace}
+                            comments={comments}
+                        />
+                    </FileTextMenu>
+                </FileMenuRowsContext.Provider>
             </div>
         </FileActionsContext.Provider>
     );
@@ -157,7 +191,8 @@ function DiffBody({
     path,
     relative,
     tabKey,
-    ignoreWhitespace
+    ignoreWhitespace,
+    comments
 }: {
     state: DiffState;
     wrap: boolean;
@@ -167,9 +202,11 @@ function DiffBody({
     relative: string;
     tabKey: string;
     ignoreWhitespace: boolean;
+    comments: DiffCommentView;
 }) {
     const { t } = useTranslation('panels');
     const { surface, onSource } = useDiffCaret(path, tabKey);
+    const onPane = (source: DiffSource) => joined(onSource(source), comments.attach(source));
     if (state.status === 'loading') {
         return (
             <DiffMessage>
@@ -208,9 +245,10 @@ function DiffBody({
                     fill
                     contents={contentsOf(state.diff)}
                     ignoreWhitespace={ignoreWhitespace}
-                    onSource={onSource}
+                    onSource={onPane}
                 />
             </LazyBoundary>
+            <DiffCommentLayer comments={comments} />
         </ScrollArea>
     );
 }
@@ -261,6 +299,7 @@ function CommitDiff({ tabKey, cwd, commit, base }: { tabKey: string; cwd: string
         };
     }, [transport, asked, nonce, signal, commit, base, cwd, tabKey]);
 
+    const review = reviewKeyOf(useEndpointId(), cwd, commit);
     const ready = state.status === 'ready' ? state.diff : null;
     const meta = ready?.commit;
     const files: readonly GitDiffFile[] = ready?.files ?? [];
@@ -286,6 +325,7 @@ function CommitDiff({ tabKey, cwd, commit, base }: { tabKey: string; cwd: string
                 )}
                 <DiffLayoutToggle />
             </div>
+            <DiffCommentBar review={review} cwd={cwd} commit={commit} />
             {state.status === 'loading' && (
                 <DiffMessage>
                     <EmptyState busy>{commit === undefined ? t('diff.readingChanges') : t('diff.readingCommit')}</EmptyState>
@@ -332,6 +372,7 @@ function CommitDiff({ tabKey, cwd, commit, base }: { tabKey: string; cwd: string
                             file={shown}
                             cwd={cwd}
                             tabKey={tabKey}
+                            review={review}
                             empty={files.length === 0}
                             commit={commit !== undefined}
                             wrap={wrap}
@@ -348,6 +389,7 @@ function CommitFileDiff({
     file,
     cwd,
     tabKey,
+    review,
     empty,
     commit,
     wrap,
@@ -356,6 +398,7 @@ function CommitFileDiff({
     file: GitDiffFile | null;
     cwd: string;
     tabKey: string;
+    review: string;
     /* Whether the answer holds no file at all, which a checkout says above the tree already. */
     empty: boolean;
     commit: boolean;
@@ -366,6 +409,8 @@ function CommitFileDiff({
     // Opens the file as it is now, also from a commit, since that is the one a person edits.
     const absolute = absoluteOf(cwd, file?.path ?? '');
     const { surface, onSource } = useDiffCaret(absolute, tabKey);
+    const comments = useDiffComments(review, file?.path ?? '', file, false);
+    const onPane = (source: DiffSource) => joined(onSource(source), comments.attach(source));
 
     if (file === null) {
         return (
@@ -376,7 +421,14 @@ function CommitFileDiff({
     }
 
     return (
-        <FileMenuRowsContext.Provider value={<FileActionItems path={absolute} on="list" gone={file.kind === 'delete'} />}>
+        <FileMenuRowsContext.Provider
+            value={
+                <>
+                    <DiffCommentMenuItem comments={comments} />
+                    <FileActionItems path={absolute} on="list" gone={file.kind === 'delete'} />
+                </>
+            }
+        >
             <FileTextMenu className="flex min-h-0 min-w-0 grow flex-col">
                 {file.diff === '' ? (
                     <div className="file-diff grid min-h-0 min-w-0 grow place-items-center">
@@ -391,9 +443,10 @@ function CommitFileDiff({
                                 overflow={wrap ? 'wrap' : 'scroll'}
                                 diffStyle={layout === 'split' ? 'split' : 'unified'}
                                 fill
-                                onSource={onSource}
+                                onSource={onPane}
                             />
                         </LazyBoundary>
+                        <DiffCommentLayer comments={comments} />
                     </ScrollArea>
                 )}
             </FileTextMenu>
