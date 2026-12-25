@@ -605,6 +605,12 @@
             "revert": "A revert waits on you"
         },
         "dialog": {
+            "agents": {
+                "unnamed_one": "An agent",
+                "unnamed_other": "{{count}} agents",
+                "working_one": "{{names}} is working here. Its files will change while it works.",
+                "working_other": "{{names}} are working here. Their files will change while they work."
+            },
             "createBranch": {
                 "confirm": "Create branch",
                 "description": "Starts from the current commit and switches to the new branch.",
@@ -651,6 +657,11 @@
             "message": "Message",
             "name": "Name",
             "optional": "Optional",
+            "merge": {
+                "confirm": "Merge",
+                "fallback": "Merge branch?",
+                "title": "Merge {{branch}}?"
+            },
             "pick": {
                 "delete": "Delete branch",
                 "empty": "No other branches.",
@@ -681,6 +692,7 @@
             },
             "switch": {
                 "confirm": "Stash and switch",
+                "confirmClean": "Switch",
                 "description": "This checkout has uncommitted changes. Stash them first and restore them later with \"git stash pop\".",
                 "fallback": "Switch branch?",
                 "title": "Switch to {{branch}}?"

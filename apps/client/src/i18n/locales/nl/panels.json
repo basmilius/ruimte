@@ -605,6 +605,12 @@
             "revert": "Er wacht een revert op je"
         },
         "dialog": {
+            "agents": {
+                "unnamed_one": "Een agent",
+                "unnamed_other": "{{count}} agents",
+                "working_one": "{{names}} is hier aan het werk. De bestanden veranderen terwijl die bezig is.",
+                "working_other": "{{names}} zijn hier aan het werk. De bestanden veranderen terwijl ze bezig zijn."
+            },
             "createBranch": {
                 "confirm": "Branch aanmaken",
                 "description": "Begint bij de huidige commit en wisselt naar de nieuwe branch.",
@@ -651,6 +657,11 @@
             "message": "Bericht",
             "name": "Naam",
             "optional": "Optioneel",
+            "merge": {
+                "confirm": "Mergen",
+                "fallback": "Branch mergen?",
+                "title": "{{branch}} mergen?"
+            },
             "pick": {
                 "delete": "Branch verwijderen",
                 "empty": "Geen andere branches.",
@@ -681,6 +692,7 @@
             },
             "switch": {
                 "confirm": "Stashen en wisselen",
+                "confirmClean": "Wisselen",
                 "description": "Deze checkout heeft niet-gecommitte wijzigingen. Stash ze eerst en zet ze later terug met \"git stash pop\".",
                 "fallback": "Van branch wisselen?",
                 "title": "Naar {{branch}} wisselen?"

@@ -37,6 +37,15 @@ export function limitAwake(ms: number, run: () => void, now: () => number = Date
     return () => clearTimeout(timer);
 }
 
+/* The answer of this work, or the error `late` makes once it takes longer than `ms`. The work itself goes on. */
+export function withinLimit<T>(work: Promise<T>, ms: number, late: () => Error): Promise<T> {
+    return new Promise((answer, refuse) => {
+        const stopTimer = limitAwake(ms, () => refuse(late()));
+
+        work.then(answer, refuse).finally(stopTimer);
+    });
+}
+
 /* A timer asleep with the machine runs late by as long as it slept, so the wall clock is read again at least this often. */
 export const MAX_WAIT_MS = 60_000;
 

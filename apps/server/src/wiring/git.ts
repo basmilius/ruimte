@@ -11,7 +11,7 @@ import { forgetRepos, provideAddedFolders } from '../git/repo-cache.ts';
 import { readGit } from '../git/run.ts';
 import { GitStatusWatcher } from '../git/status-watcher.ts';
 import { readStatusAt } from '../git/status.ts';
-import { worktreeAgents } from '../git/worktree-agents.ts';
+import { agentsWorkingIn, worktreeAgents } from '../git/worktree-agents.ts';
 import { checkoutHost, type CheckoutHost } from '../git/worktree-host.ts';
 import { WorktreeMerge } from '../git/worktree-merge.ts';
 import { WorktreeSets } from '../git/worktree-sets.ts';
@@ -39,6 +39,8 @@ export interface GitBundle {
     /* The cards in which an agent below Full access asks a person to let its merge run the repository's hooks. */
     mergeProposals: MergeProposals;
     checkouts: CheckoutHost;
+    /* The nodes of the agents in a turn on the files of these checkouts. */
+    workingIn(checkouts: readonly string[]): Promise<string[]>;
     /* The bundles written for and received from other machines. */
     bundles: BundleStore;
     checkpoints: Checkpoints;
@@ -65,9 +67,9 @@ export function wireGit(
         () => seams.clock.now(),
         (root) => readStatusAt(root, (top) => machineHome.stateWithin(top))
     );
+    const everyone = { chats: () => agents.chats.list(), sessions: () => agents.sessions.list() };
     const agentsInWorktrees = worktreeAgents({
-        chats: () => agents.chats.list(),
-        sessions: () => agents.sessions.list(),
+        ...everyone,
         stopNode: (nodeId, reason) => work.endChildren.stopNode(nodeId, reason)
     });
     const worktrees = seams.git.worktrees({
@@ -112,6 +114,7 @@ export function wireGit(
         merges,
         mergeProposals,
         checkouts: checkoutHost(worktrees, sets),
+        workingIn: (checkouts) => agentsWorkingIn(everyone, checkouts),
         bundles,
         checkpoints: agents.checkpoints,
         hosts

@@ -1,6 +1,6 @@
 import { dirname, resolve } from 'node:path';
 import { CodedError } from '@adecore/agents';
-import { ANSWER_TIMEOUT_MS, type AgentKind, type GitActionKind, type GitActionPhase } from '@ruimte/contracts';
+import { ANSWER_TIMEOUT_MS, type AgentKind, type GitActionKind, type GitActionPhase, type GitWorkingAgent } from '@ruimte/contracts';
 import type { Area } from '../area.ts';
 import type { MachineHome } from '../disk/machine-home.ts';
 import { type Dispatcher, type UsageCount } from '../dispatcher.ts';
@@ -32,7 +32,7 @@ import type { Worktrees } from '../git/worktrees.ts';
 import type { OneShotPlace } from '../peer/worker/one-shot-place.ts';
 import type { ProviderRegistry } from '../providers/registry.ts';
 import type { ShortTextModels } from '../short-text/model.ts';
-import { limitAwake } from '../timers.ts';
+import { withinLimit } from '../timers.ts';
 import { sendEvent, type ClientConnection } from '../wire.ts';
 
 export interface GitDeps {
@@ -44,6 +44,8 @@ export interface GitDeps {
     machineHome: Pick<MachineHome, 'refuse' | 'refuseHolding' | 'stateWithin'>;
     bundles: BundleStore;
     checkpoints: Pick<CheckpointService, 'take' | 'head'>;
+    /* The agents in a turn on the files of these checkouts. */
+    workingAgents(checkouts: readonly string[]): Promise<GitWorkingAgent[]>;
     folderOf(projectId: string): Promise<string | null>;
     /* Whether a checkout lies in a folder made from another machine's work. */
     untrusted(path: string): boolean;
@@ -82,13 +84,11 @@ function progressTo(client: ClientConnection, cwd: string, actionId: string) {
  * The run itself goes on, and reaches whoever watches the checkout once it is done.
  */
 function inTime<T>(work: Promise<T>): Promise<T> {
-    return new Promise((answer, refuse) => {
-        const stopTimer = limitAwake(ANSWER_TIMEOUT_MS, () => {
-            refuse(new GitError('git-failed', `Git takes longer than ${ANSWER_TIMEOUT_MS / 1000} seconds to read this folder.`));
-        });
-
-        work.then(answer, refuse).finally(stopTimer);
-    });
+    return withinLimit(
+        work,
+        ANSWER_TIMEOUT_MS,
+        () => new GitError('git-failed', `Git takes longer than ${ANSWER_TIMEOUT_MS / 1000} seconds to read this folder.`)
+    );
 }
 
 export function gitArea(deps: GitDeps): Area {
@@ -180,6 +180,12 @@ function registerRequests(dispatcher: Dispatcher, deps: GitDeps): void {
         await refuse(payload.cwd);
 
         return await inTime(statuses.status(payload.cwd));
+    });
+
+    dispatcher.register('git.workingAgents', async (payload) => {
+        await refuse(...payload.paths);
+
+        return { agents: await deps.workingAgents(payload.paths) };
     });
 
     dispatcher.register('git.watch', async (payload, client) => {

@@ -53401,6 +53401,50 @@
       }
     }
   },
+  "request.git.workingAgents.payload": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "paths": {
+        "maxItems": 100,
+        "type": "array",
+        "items": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "required": [
+      "paths"
+    ]
+  },
+  "request.git.workingAgents.result": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "agents": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "nodeId": {
+              "type": "string"
+            },
+            "title": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "nodeId",
+            "title"
+          ]
+        }
+      }
+    },
+    "required": [
+      "agents"
+    ]
+  },
   "request.git.worktree-abort.payload": {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "type": "object",

@@ -1,9 +1,10 @@
 import { expect, jest, test } from 'bun:test';
+import { CodedError } from '@adecore/agents';
 import { ANSWER_TIMEOUT_MS, type ServerFrame } from '@ruimte/contracts';
 import { Dispatcher } from '../dispatcher.ts';
 import { GitError } from '../git/run.ts';
 import { gitArea } from './git.ts';
-import { gitDepsWith } from './test-helpers.ts';
+import { gitDepsWith, HOME_WITHOUT_STATE } from './test-helpers.ts';
 
 test('git.suggestMessage asks the machine text model with the request hint, so a refusal reaches the client before any CLI runs', async () => {
     const asked: (string | undefined)[] = [];
@@ -55,4 +56,35 @@ test('a status git does not finish in time is answered with why, before the clie
     } finally {
         jest.useRealTimers();
     }
+});
+
+test('git.workingAgents answers who works in the checkouts, and refuses a path in the state of the machine', async () => {
+    const asked: (readonly string[])[] = [];
+    const dispatcher = new Dispatcher();
+    gitArea(
+        gitDepsWith({
+            workingAgents: async (checkouts) => {
+                asked.push(checkouts);
+
+                return [{ nodeId: 'chat-lexer', title: 'Lexer' }];
+            },
+            machineHome: {
+                ...HOME_WITHOUT_STATE,
+                refuse: async (path) => {
+                    if (path === '/home/auth') {
+                        throw new CodedError('machine-state', 'That is the state of this machine.');
+                    }
+                }
+            }
+        })
+    ).handlers?.(dispatcher);
+    const replies: ServerFrame[] = [];
+    const client = { id: 'desktop', closed: false, send: (frame: ServerFrame) => replies.push(frame) };
+
+    await dispatcher.handle(client, JSON.stringify({ id: 'a', type: 'git.workingAgents', payload: { paths: ['/repo'] } }));
+    await dispatcher.handle(client, JSON.stringify({ id: 'b', type: 'git.workingAgents', payload: { paths: ['/repo', '/home/auth'] } }));
+
+    expect(replies[0]).toMatchObject({ ok: true, result: { agents: [{ nodeId: 'chat-lexer', title: 'Lexer' }] } });
+    expect(replies[1]).toMatchObject({ ok: false, error: { code: 'machine-state' } });
+    expect(asked).toEqual([['/repo']]);
 });

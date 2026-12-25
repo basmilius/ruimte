@@ -230,6 +230,7 @@ public enum WireRequest: String, CaseIterable, Sendable {
     case `gitSuggestMessage` = "git.suggestMessage"
     case `gitUnwatch` = "git.unwatch"
     case `gitWatch` = "git.watch"
+    case `gitWorkingAgents` = "git.workingAgents"
     case `gitWorktreeAbort` = "git.worktree-abort"
     case `gitWorktreeAdd` = "git.worktree-add"
     case `gitWorktreeList` = "git.worktree-list"

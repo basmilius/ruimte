@@ -912,6 +912,22 @@ export const GitBlobResultSchema = z.object({
 });
 export type GitBlobResult = z.infer<typeof GitBlobResultSchema>;
 
+/* `git.workingAgents`: who is in a turn in these checkouts, asked before something changes the files there. */
+export const GitWorkingAgentsPayloadSchema = z.object({
+    paths: z.array(z.string().min(1)).max(100)
+});
+
+export const GitWorkingAgentSchema = z.object({
+    nodeId: z.string(),
+    // Empty for one no project names.
+    title: z.string()
+});
+export type GitWorkingAgent = z.infer<typeof GitWorkingAgentSchema>;
+
+export const GitWorkingAgentsResultSchema = z.object({
+    agents: z.array(GitWorkingAgentSchema)
+});
+
 export const GIT_REQUEST_SCHEMAS = {
     'git.worktree-add': { payload: WorktreeAddPayloadSchema, result: WorktreeAddResultSchema },
     'git.worktree-list': { payload: WorktreeListPayloadSchema, result: WorktreeListResultSchema },
@@ -921,6 +937,7 @@ export const GIT_REQUEST_SCHEMAS = {
     'git.worktreeSets': { payload: WorktreeSetsPayloadSchema, result: WorktreeSetsResultSchema },
     'git.worktreeSetRemove': { payload: WorktreeSetRemovePayloadSchema, result: EmptySchema },
     'git.status': { payload: GitCwdPayloadSchema, result: GitStatusSchema },
+    'git.workingAgents': { payload: GitWorkingAgentsPayloadSchema, result: GitWorkingAgentsResultSchema },
     'git.watch': { payload: GitWatchPayloadSchema, result: GitWatchResultSchema },
     'git.unwatch': { payload: GitCwdPayloadSchema, result: EmptySchema },
     'git.compare': { payload: GitComparePayloadSchema, result: GitCompareResultSchema },
