@@ -112,6 +112,16 @@ final class MachineStartFolderTests: XCTestCase {
         let folder = try await MachinePath.startFolder(client: machine)
         XCTAssertEqual(folder, "/Users/bas")
     }
+
+    func testOpeningAProjectLetsTheMachineResolveItsStartAndNamesEveryFolderDown() {
+        let machine = Machine(id: "mac", name: "Mac", icon: nil, publicKey: "key", brokerUrl: nil, lastSeenAt: nil)
+        let start = OpenProjectStep(start: machine)
+        XCTAssertEqual(start.path, "~")
+        XCTAssertEqual(start.trail, ["Machines", "Mac"])
+        let deeper = start.deeper("/Users/bas/Development").deeper("/Users/bas/Development/Projects")
+        XCTAssertEqual(deeper.path, "/Users/bas/Development/Projects")
+        XCTAssertEqual(deeper.trail, ["Machines", "Mac", "Development", "Projects"])
+    }
 }
 
 @MainActor private final class StartMachine: MachineRequesting {
