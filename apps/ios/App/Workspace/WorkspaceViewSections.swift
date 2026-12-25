@@ -11,23 +11,45 @@ struct WorkspaceViewSection: Identifiable {
     var items: [ProjectItem]
 }
 
+/// A row of the list: a view, or what parts the section under it from the one above.
+enum WorkspaceViewRow: Identifiable {
+    case divider(id: String, title: String?, isFirst: Bool)
+    case view(ProjectItem)
+
+    var id: String {
+        switch self {
+        case .divider(let id, _, _): id
+        case .view(let item): item.id
+        }
+    }
+}
+
 enum WorkspaceViewSections {
     /// The rows that divide the list rather than stand in it: a line, and a heading over what follows. A phone has no
     /// room for a rule between rows, so both open a section here and the one that carries a name titles it.
     static func isDivider(_ view: ProjectItem) -> Bool { view.isDivider }
 
-    static func split(_ views: [ProjectItem], search: String = "") -> [WorkspaceViewSection] {
+    /// A section without views stays only under a name, so a view dragged out of it can be dragged back.
+    static func split(_ views: [ProjectItem]) -> [WorkspaceViewSection] {
         var sections = [WorkspaceViewSection(id: .leading, title: nil, items: [])]
         for item in views {
             if isDivider(item) {
                 let title = item.name.trimmingCharacters(in: .whitespacesAndNewlines)
                 sections.append(
                     WorkspaceViewSection(id: .divider(item.id), title: title.isEmpty ? nil : title, items: []))
-            } else if search.isEmpty || item.name.localizedCaseInsensitiveContains(search) {
+            } else {
                 sections[sections.count - 1].items.append(item)
             }
         }
-        return sections.filter { !$0.items.isEmpty }
+        return sections.filter { !$0.items.isEmpty || $0.title != nil }
+    }
+
+    static func rows(_ views: [ProjectItem]) -> [WorkspaceViewRow] {
+        split(views).enumerated().flatMap { index, section in
+            let items = section.items.map(WorkspaceViewRow.view)
+            guard case .divider(let id) = section.id, index > 0 || section.title != nil else { return items }
+            return [.divider(id: id, title: section.title, isFirst: index == 0)] + items
+        }
     }
 
     /// Whether a view stands in the list. A chat of the Chats project nobody wrote in yet stays out, as the desktop's
@@ -37,33 +59,34 @@ enum WorkspaceViewSections {
         !ProjectListLogic.isUnlisted(view, emptyChatStays: view.id == selectedID)
     }
 
-    /// Moves rows of one section as the list shows it. A view the list leaves out keeps its slot, so only the slots of
-    /// the rows on screen take the new order.
+    /// Moves rows to where they were dropped between the rows on screen, a divider like any view. They land right under
+    /// the row above them, so what the list leaves out never decides the section. Nil when the list no longer holds the
+    /// rows the person dragged between, or would show no row for what they dragged: a line at the end is one nobody
+    /// could drag back.
     static func moving(
-        _ views: [JSONValue], sectionID: WorkspaceViewSection.ID, expectedIDs: [String],
-        from offsets: IndexSet, to destination: Int, listed: (ProjectItem) -> Bool = { _ in true }
+        _ views: [JSONValue], expectedIDs: [String], from offsets: IndexSet, to destination: Int,
+        listed: (ProjectItem) -> Bool = { _ in true }
     ) -> [JSONValue]? {
-        let rows = views.compactMap(\.projectItem)
-        guard let section = split(rows.filter(listed)).first(where: { $0.id == sectionID }),
-            section.items.map(\.id) == expectedIDs,
-            destination >= 0, destination <= section.items.count,
-            !offsets.isEmpty, offsets.allSatisfy({ section.items.indices.contains($0) })
-        else { return nil }
-        let moved = offsets.map { section.items[$0] }
-        var reordered = section.items.enumerated().filter { !offsets.contains($0.offset) }.map(\.element)
-        reordered.insert(contentsOf: moved, at: destination - offsets.filter { $0 < destination }.count)
-        let ids = Set(expectedIDs)
-        guard ids.count == expectedIDs.count,
-            views.filter({ ids.contains($0.stableID) }).count == ids.count
-        else { return nil }
-        let dividers = Set(rows.filter(\.isDivider).map(\.id))
-        let byID = Dictionary(views.map { ($0.stableID, $0) }, uniquingKeysWith: { first, _ in first })
-        var index = 0
-        // Only this section's slots move; dividers and remote edits in other sections keep their positions.
-        return views.map { view in
-            guard ids.contains(view.stableID), !dividers.contains(view.stableID) else { return view }
-            defer { index += 1 }
-            return byID[reordered[index].id] ?? view
+        func rowIDs(_ views: [JSONValue]) -> [String] {
+            rows(views.compactMap(\.projectItem).filter(listed)).map(\.id)
         }
+        guard rowIDs(views) == expectedIDs, Set(expectedIDs).count == expectedIDs.count,
+            (0...expectedIDs.count).contains(destination), !offsets.isEmpty,
+            offsets.allSatisfy(expectedIDs.indices.contains)
+        else { return nil }
+        let ids = Set(offsets.map { expectedIDs[$0] })
+        let moved = offsets.compactMap { offset in views.first { $0.stableID == expectedIDs[offset] } }
+        var remaining = views.filter { !ids.contains($0.stableID) }
+        guard moved.count == ids.count, remaining.count == views.count - ids.count else { return nil }
+        let above = expectedIDs[..<destination].last { !ids.contains($0) }
+        let below = expectedIDs[destination...].first { !ids.contains($0) }
+        let index =
+            if let above {
+                remaining.firstIndex { $0.stableID == above }.map { $0 + 1 }
+            } else {
+                remaining.firstIndex { $0.stableID == below }
+            }
+        remaining.insert(contentsOf: moved, at: index ?? 0)
+        return ids.isSubset(of: rowIDs(remaining)) ? remaining : nil
     }
 }

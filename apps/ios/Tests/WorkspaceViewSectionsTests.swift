@@ -5,26 +5,25 @@ import XCTest
 @testable import Ruimte
 
 final class WorkspaceViewSectionsTests: XCTestCase {
-    func testSeparatorsBecomeSectionsWithoutBlankRowsOrEmptyHeadings() {
+    func testSeparatorsBecomeSectionsWithoutBlankRowsAndANamedOneStaysEmpty() {
         let views = [
             view("leading"), separator("named", "Work"), view("chat"),
             separator("empty", "  \n"), view("terminal"), separator("trailing", "Later"),
         ]
         let sections = WorkspaceViewSections.split(items(views))
-        XCTAssertEqual(sections.map(\.id), [.leading, .divider("named"), .divider("empty")])
-        XCTAssertEqual(sections.map(\.title), [nil, "Work", nil])
-        XCTAssertEqual(sections.map { $0.items.map(\.id) }, [["leading"], ["chat"], ["terminal"]])
+        XCTAssertEqual(sections.map(\.id), [.leading, .divider("named"), .divider("empty"), .divider("trailing")])
+        XCTAssertEqual(sections.map(\.title), [nil, "Work", nil, "Later"])
+        XCTAssertEqual(sections.map { $0.items.map(\.id) }, [["leading"], ["chat"], ["terminal"], []])
+        XCTAssertEqual(rowIDs(views), ["leading", "named", "chat", "empty", "terminal", "trailing"])
     }
 
-    func testLeadingAndConsecutiveSeparatorsDoNotCreateEmptyItems() {
-        let sections = WorkspaceViewSections.split(
-            items([
-                separator("first", "Unused"), separator("second", "Used"), view("chat"), separator("last"),
-            ]))
-        XCTAssertEqual(sections.count, 1)
-        XCTAssertEqual(sections.first?.title, "Used")
-        XCTAssertEqual(sections.first?.id, .divider("second"))
-        XCTAssertTrue(WorkspaceViewSections.split(items([separator("only")])).isEmpty)
+    func testLinesWithNothingUnderThemLeaveNoRow() {
+        XCTAssertEqual(
+            rowIDs([separator("first"), separator("second", "Used"), view("chat"), separator("last")]),
+            ["second", "chat"])
+        // A line above the first view parts nothing.
+        XCTAssertEqual(rowIDs([separator("line"), view("chat")]), ["chat"])
+        XCTAssertTrue(rowIDs([separator("only")]).isEmpty)
     }
 
     func testSubheadersOpenASectionUnderTheirOwnTextAndKeepTheirSlot() throws {
@@ -35,70 +34,63 @@ final class WorkspaceViewSectionsTests: XCTestCase {
         XCTAssertEqual(sections.map(\.id), [.leading, .divider("work"), .divider("line")])
         XCTAssertEqual(sections.map(\.title), [nil, "Work", nil])
         XCTAssertEqual(sections.map { $0.items.map(\.id) }, [["leading"], ["a", "b"], ["terminal"]])
-        // A heading divides the list rather than standing in it, so a reorder never moves into its slot.
-        let moved = try XCTUnwrap(
-            WorkspaceViewSections.moving(
-                views, sectionID: .divider("work"), expectedIDs: ["a", "b"], from: [0], to: 2))
+        let moved = try XCTUnwrap(move(views, from: [2], to: 4))
         XCTAssertEqual(moved.map(\.stableID), ["leading", "work", "b", "a", "line", "terminal"])
         XCTAssertEqual(moved[1], views[1])
     }
 
-    func testSearchPreservesSectionMembershipAndCannotExposeSeparatorsAsRows() {
-        let views = [view("first", "Alpha"), separator("work", "Work"), view("second", "Beta"), view("third", "Alpha")]
-        let sections = WorkspaceViewSections.split(items(views), search: "alpha")
-        XCTAssertEqual(sections.map(\.id), [.leading, .divider("work")])
-        XCTAssertEqual(sections.map { $0.items.map(\.id) }, [["first"], ["third"]])
-        XCTAssertTrue(WorkspaceViewSections.split(items(views), search: "Work").isEmpty)
-        XCTAssertNil(
-            WorkspaceViewSections.moving(
-                views, sectionID: .divider("work"), expectedIDs: ["third"], from: [0], to: 1))
+    func testAViewMovesIntoAnotherSectionAndBackIntoAnEmptyOne() throws {
+        let views = [view("a"), subheader("work", "Work"), view("b"), separator("line"), view("c")]
+        // Rows: a, work, b, line, c.
+        XCTAssertEqual(move(views, from: [0], to: 2)?.map(\.stableID), ["work", "a", "b", "line", "c"])
+        XCTAssertEqual(move(views, from: [4], to: 1)?.map(\.stableID), ["a", "c", "work", "b", "line"])
+        let emptied = try XCTUnwrap(move(views, from: [2], to: 0))
+        XCTAssertEqual(emptied.map(\.stableID), ["b", "a", "work", "line", "c"])
+        XCTAssertEqual(rowIDs(emptied), ["b", "a", "work", "line", "c"])
+        XCTAssertEqual(move(emptied, from: [0], to: 3)?.map(\.stableID), ["a", "work", "b", "line", "c"])
     }
 
-    func testReorderUsesSectionLocalOffsetsAndPreservesSeparatorSlots() throws {
-        let views = [
-            view("before"), separator("work", "Work"), view("a"), view("b"), view("c"), separator("after"),
-            view("last"),
-        ]
-        let moved = try XCTUnwrap(
-            WorkspaceViewSections.moving(
-                views, sectionID: .divider("work"), expectedIDs: ["a", "b", "c"], from: [0], to: 3))
-        XCTAssertEqual(moved.map(\.stableID), ["before", "work", "b", "c", "a", "after", "last"])
-        XCTAssertEqual(moved[1], views[1])
-        XCTAssertEqual(moved[5], views[5])
+    func testADropAboveAHeadingStaysInTheSectionOverALineThatShowsNoRow() {
+        let views = [view("a"), view("b"), separator("line"), subheader("work", "Work"), view("c")]
+        XCTAssertEqual(rowIDs(views), ["a", "b", "work", "c"])
+        XCTAssertEqual(move(views, from: [0], to: 2)?.map(\.stableID), ["b", "a", "line", "work", "c"])
+        // Nothing stands above the first row, so a view dropped there lands right over it.
+        XCTAssertEqual(
+            move([separator("line"), view("a"), view("b")], from: [1], to: 0)?.map(\.stableID), ["line", "b", "a"])
+    }
+
+    func testADividerMovesLikeAViewUnlessItWouldLeaveTheList() {
+        let views = [view("a"), subheader("work", "Work"), view("b"), separator("line"), view("c")]
+        XCTAssertEqual(move(views, from: [1], to: 3)?.map(\.stableID), ["a", "b", "work", "line", "c"])
+        XCTAssertEqual(move(views, from: [1], to: 5)?.map(\.stableID), ["a", "b", "line", "c", "work"])
+        XCTAssertEqual(move(views, from: [3], to: 2)?.map(\.stableID), ["a", "work", "line", "b", "c"])
+        // At the top, right above another divider or at the end, a line parts nothing.
+        XCTAssertNil(move(views, from: [3], to: 0))
+        XCTAssertNil(move(views, from: [3], to: 1))
+        XCTAssertNil(move(views, from: [3], to: 5))
     }
 
     func testMultipleRowsMoveInOriginalOrderAndDestinationUsesPreMoveIndices() throws {
         let views = [view("a"), view("b"), view("c"), view("d"), separator("tail")]
-        let moved = try XCTUnwrap(
-            WorkspaceViewSections.moving(
-                views, sectionID: .leading, expectedIDs: ["a", "b", "c", "d"], from: [0, 2], to: 4))
-        XCTAssertEqual(moved.map(\.stableID), ["b", "d", "a", "c", "tail"])
+        XCTAssertEqual(move(views, from: [0, 2], to: 4)?.map(\.stableID), ["b", "d", "a", "c", "tail"])
+        XCTAssertEqual(move(views, from: [1], to: 1)?.map(\.stableID), views.map(\.stableID))
     }
 
     func testReorderPreservesRemoteContentButRefusesChangedMembership() throws {
         let views = [view("a", "Remote title"), view("b"), separator("next"), view("remote")]
-        let moved = try XCTUnwrap(
-            WorkspaceViewSections.moving(
-                views, sectionID: .leading, expectedIDs: ["a", "b"], from: [0], to: 2))
+        let expected = rowIDs(views)
+        let moved = try XCTUnwrap(WorkspaceViewSections.moving(views, expectedIDs: expected, from: [0], to: 2))
         XCTAssertEqual(moved[1].text("name"), "Remote title")
         XCTAssertEqual(moved.last, views.last)
         XCTAssertNil(
-            WorkspaceViewSections.moving(
-                [view("inserted")] + views, sectionID: .leading, expectedIDs: ["a", "b"], from: [0], to: 2))
-        XCTAssertNil(
-            WorkspaceViewSections.moving(
-                views, sectionID: .divider("removed"), expectedIDs: ["a", "b"], from: [0], to: 2))
+            WorkspaceViewSections.moving([view("inserted")] + views, expectedIDs: expected, from: [0], to: 2))
     }
 
-    func testInvalidOffsetsOrDuplicateIDsCannotCorruptAnotherSection() {
-        let views = [view("a"), view("b")]
-        XCTAssertNil(
-            WorkspaceViewSections.moving(views, sectionID: .leading, expectedIDs: ["a", "b"], from: [2], to: 0))
-        XCTAssertNil(
-            WorkspaceViewSections.moving(views, sectionID: .leading, expectedIDs: ["a", "b"], from: [0], to: 3))
-        XCTAssertNil(
-            WorkspaceViewSections.moving(
-                views + [separator("next"), view("a")], sectionID: .leading, expectedIDs: ["a", "b"], from: [0], to: 2))
+    func testInvalidOffsetsAndDuplicateIDsMoveNothing() {
+        let views = [view("a"), separator("work", "Work"), view("b")]
+        XCTAssertNil(move(views, from: [3], to: 0))
+        XCTAssertNil(move(views, from: [0], to: 4))
+        XCTAssertNil(move(views + [view("a")], from: [0], to: 2))
     }
 
     @MainActor func testDesktopViewGlyphsAndChosenIconsHaveNativeLucideShapes() {
@@ -155,7 +147,9 @@ final class WorkspaceViewSectionsTests: XCTestCase {
     }
 
     func testARowFallsBackOnItsWholeChainUnderTheImage() {
-        let image = JSONValue.object(["light": .object(["digest": .string(String(repeating: "a", count: 64)), "ext": .string("png")])])
+        let image = JSONValue.object([
+            "light": .object(["digest": .string(String(repeating: "a", count: 64)), "ext": .string("png")])
+        ])
         let file = item(
             ProjectWire.view(.object(["id": .string("readme"), "kind": .string("file"), "path": .string("README.md")]))
                 .setting("iconImage", image))
@@ -209,7 +203,7 @@ final class WorkspaceViewSectionsTests: XCTestCase {
         XCTAssertFalse(ViewSettings.offersImage(node, machineTakesImages: true))
     }
 
-    func testAChatNobodyWroteInKeepsItsSlotWhileTheListedRowsMove() throws {
+    func testAChatNobodyWroteInStaysInTheProjectWhileTheListedRowsMove() throws {
         let empty = view("new").setting("empty", .bool(true))
         let views = [view("a"), empty, view("c"), view("d")]
         let listed = { WorkspaceViewSections.isListed($0, selectedID: nil) }
@@ -217,12 +211,12 @@ final class WorkspaceViewSectionsTests: XCTestCase {
         XCTAssertTrue(WorkspaceViewSections.isListed(item(empty), selectedID: "new"))
         let moved = try XCTUnwrap(
             WorkspaceViewSections.moving(
-                views, sectionID: .leading, expectedIDs: ["a", "c", "d"], from: [2], to: 0, listed: listed))
-        XCTAssertEqual(moved.map(\.stableID), ["d", "new", "a", "c"])
-        XCTAssertEqual(moved[1], empty)
+                views, expectedIDs: ["a", "c", "d"], from: [2], to: 0, listed: listed))
+        XCTAssertEqual(moved.map(\.stableID), ["d", "a", "new", "c"])
+        XCTAssertEqual(moved[2], empty)
     }
 
-    func testAHiddenViewIsNeverListedAndKeepsItsSlot() throws {
+    func testAHiddenViewIsNeverListedAndStaysInTheProject() throws {
         let canvas = ProjectWire.view(
             .object([
                 "id": .string("peer"), "kind": .string("canvas"), "name": .string("MacBook Pro"), "hidden": .bool(true),
@@ -234,8 +228,13 @@ final class WorkspaceViewSectionsTests: XCTestCase {
         XCTAssertFalse(WorkspaceViewSections.isListed(item(inline), selectedID: "inline"))
         let moved = try XCTUnwrap(
             WorkspaceViewSections.moving(
-                views, sectionID: .leading, expectedIDs: ["a", "b"], from: [1], to: 0, listed: listed))
-        XCTAssertEqual(moved.map(\.stableID), ["b", "peer", "a", "inline"])
+                views, expectedIDs: ["a", "b"], from: [1], to: 0, listed: listed))
+        XCTAssertEqual(moved.map(\.stableID), ["b", "a", "peer", "inline"])
+    }
+
+    private func rowIDs(_ views: [JSONValue]) -> [String] { WorkspaceViewSections.rows(items(views)).map(\.id) }
+    private func move(_ views: [JSONValue], from offsets: IndexSet, to destination: Int) -> [JSONValue]? {
+        WorkspaceViewSections.moving(views, expectedIDs: rowIDs(views), from: offsets, to: destination)
     }
 
     private func items(_ views: [JSONValue]) -> [ProjectItem] { views.map(item) }
