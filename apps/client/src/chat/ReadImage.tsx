@@ -18,6 +18,20 @@ const PLACES = {
     reply: { box: 'my-2', image: 'max-h-70 max-w-full object-contain' }
 };
 
+type ImageRead = Extract<FsReadResult, { kind: 'binary' }>;
+
+const MAX_LAST_READS = 500;
+
+// What each file was the last time, so an image that mounts again as the thread scrolls takes its place at once.
+const lastReads = new Map<string, ImageRead>();
+
+function rememberRead(key: string, read: ImageRead): void {
+    lastReads.set(key, read);
+    if (lastReads.size > MAX_LAST_READS) {
+        lastReads.delete(lastReads.keys().next().value!);
+    }
+}
+
 /*
  * The image an agent looked at with `Read`. The thread only carries the path, so the daemon is
  * asked what the file is; anything that is not an image draws nothing at all.
@@ -36,10 +50,11 @@ function MachineImage({ path, alt, place, saves = false }: { path: string; alt: 
     const chatId = useOutputChat();
     const [saving, setSaving] = useState(false);
     const platform = useServer((s) => s.platform);
-    const [read, setRead] = useState<FsReadResult | null>(null);
     const [failed, setFailed] = useState(false);
     const transport = useTransport();
     const endpointId = useEndpointId();
+    const readKey = `${endpointId}\n${path}`;
+    const [read, setRead] = useState<FsReadResult | null>(() => lastReads.get(readKey) ?? null);
     const outputProject = useOutputProject(endpointId);
     const binary = read?.kind === 'binary' && isImageMime(read.mime) ? read : null;
     const drawable = binary !== null && drawsImageMime(binary.mime);
@@ -53,9 +68,13 @@ function MachineImage({ path, alt, place, saves = false }: { path: string; alt: 
         transport
             .request('fs.read', { path })
             .then((result) => {
-                if (!cancelled) {
-                    setRead(result);
+                if (cancelled) {
+                    return;
                 }
+                if (result.kind === 'binary') {
+                    rememberRead(readKey, result);
+                }
+                setRead(result);
             })
             .catch(() => {
                 if (!cancelled) {
@@ -65,7 +84,7 @@ function MachineImage({ path, alt, place, saves = false }: { path: string; alt: 
         return () => {
             cancelled = true;
         };
-    }, [transport, path]);
+    }, [transport, path, readKey]);
 
     if (failed) {
         return (
