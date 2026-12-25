@@ -391,7 +391,7 @@ function operand(value: string | undefined, what: string): string {
 /*
  * The remote to publish a branch to under its own name, or null when a plain `git push` goes to the right place.
  * An upstream of another name, which a rename and a branch cut from `origin/main` both leave, is not that place:
- * git refuses the push, or with `push.default` on `upstream` puts the commits on that other branch.
+ * git refuses the push. Someone who set `push.default` to `upstream` did ask for the commits to go to that other branch.
  */
 async function publishRemote(top: string, branch: string, upstream: string | null): Promise<string | null> {
     const config = async (key: string): Promise<string | null> => (await git(['config', '--get', key], top))?.trim() || null;
@@ -407,7 +407,8 @@ async function publishRemote(top: string, branch: string, upstream: string | nul
     if (upstream !== null && tracked !== '.') {
         const settled =
             (await config(`branch.${branch}.merge`)) === `refs/heads/${branch}` ||
-            (await config('push.default')) === 'current' ||
+            // `tracking` is git's older name for `upstream`.
+            ['current', 'upstream', 'tracking'].includes((await config('push.default')) ?? '') ||
             (await config(`remote.${tracked}.push`)) !== null;
 
         if (settled) {

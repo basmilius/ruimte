@@ -303,7 +303,22 @@ describe('the remote', () => {
         expect(await run(['rev-parse', 'new'], remote)).toBe(await run(['rev-parse', 'HEAD']));
     });
 
-    test.each(['simple', 'upstream', 'current'])('a branch cut from the base never lands on it, with push.default %s', async (pushDefault) => {
+    test('a branch goes to an upstream of another name for a person who set push.default to upstream', async () => {
+        await act({ kind: 'publish' });
+        await run(['push', '--quiet', 'origin', 'main:refs/heads/team/feature']);
+        await run(['config', 'push.default', 'upstream']);
+        await run(['fetch', '--quiet']);
+        await run(['checkout', '--quiet', '-b', 'feature', 'origin/team/feature']);
+        await write('two.txt', 'two\n');
+        await act({ kind: 'commit', subject: 'add two', stageAll: true });
+
+        await act({ kind: 'push' });
+        expect(await run(['rev-parse', 'team/feature'], remote)).toBe(await run(['rev-parse', 'HEAD']));
+        expect(await run(['for-each-ref', '--format=%(refname:short)'], remote)).toBe('main\nteam/feature\n');
+        expect(await readStatus(repo)).toMatchObject({ upstream: 'origin/team/feature', ahead: 0 });
+    });
+
+    test.each(['simple', 'current'])('a branch cut from the base never lands on it, with push.default %s', async (pushDefault) => {
         await act({ kind: 'publish' });
         const base = await run(['rev-parse', 'main'], remote);
         await run(['config', 'push.default', pushDefault]);
