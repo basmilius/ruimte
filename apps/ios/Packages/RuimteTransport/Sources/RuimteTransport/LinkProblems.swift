@@ -1,5 +1,3 @@
-import Synchronization
-
 /// What a link to a machine went through, for a crash report. Never a payload, an address or a machine's name.
 public enum LinkProblem: Equatable, Sendable {
     /// A link that was open closed without this phone letting it go.
@@ -27,21 +25,22 @@ public enum LinkMoment: String, Sendable {
 
 /// Where the transport hands its problems. The package reports nowhere itself; the app sets the reporter once.
 public enum LinkProblems {
-    private static let reporter = Mutex<@Sendable (LinkProblem) -> Void>({ _ in })
-    private static let trail = Mutex<@Sendable (LinkMoment) -> Void>({ _ in })
+    private static let reporter = Listener<LinkProblem>()
+    private static let trail = Listener<LinkMoment>()
 
     public static func setTrail(_ note: @escaping @Sendable (LinkMoment) -> Void) {
-        trail.withLock { $0 = note }
+        trail.set(note)
     }
 
     static func note(_ moment: LinkMoment) {
-        trail.withLock { $0 }(moment)
+        trail.hear(moment)
     }
+
     /// Takes the place of the reporter within a task, so tests that run side by side each hear their own.
     @TaskLocal static var observer: (@Sendable (LinkProblem) -> Void)?
 
     public static func setReporter(_ report: @escaping @Sendable (LinkProblem) -> Void) {
-        reporter.withLock { $0 = report }
+        reporter.set(report)
     }
 
     static func report(_ problem: LinkProblem) {
@@ -49,6 +48,6 @@ public enum LinkProblems {
             observer(problem)
             return
         }
-        reporter.withLock { $0 }(problem)
+        reporter.hear(problem)
     }
 }
