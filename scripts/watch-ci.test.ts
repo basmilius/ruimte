@@ -29,6 +29,13 @@ describe('watchCi', () => {
         expect(ci.pauses).toBe(1);
     });
 
+    test('names the failed job and its run also when there is no log', async () => {
+        const ci = fakeCi([run('in_progress', null, [job('verify', 'failure')])]);
+        ci.log = () => Promise.reject(new Error('HTTP 404'));
+
+        expect(await watchCi('abc', ci)).toEqual({ ok: false, text: 'Run 7 failed (jobs still running: 0): https://ci/7\n\n== verify\nNo log: HTTP 404' });
+    });
+
     test('passes only once the whole run did, and skipped jobs are no failure', async () => {
         const ci = fakeCi([
             run('in_progress', null, [job('verify', 'success'), job('docker', 'skipped'), job('dom', null)]),
@@ -48,6 +55,9 @@ describe('watchCi', () => {
         const passing = ci.run;
 
         ci.run = async (id) => (ci.pauses < 2 ? Promise.reject(new Error('offline')) : passing(id));
+        expect((await watchCi('abc', ci)).ok).toBe(true);
+
+        ci.runOf = async () => (ci.pauses < 4 ? Promise.reject(new Error('offline')) : 7);
         expect((await watchCi('abc', ci)).ok).toBe(true);
 
         ci.run = () => Promise.reject(new Error('offline'));

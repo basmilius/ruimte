@@ -3,7 +3,9 @@ const POLL_MS = 15_000;
 const RUN_TRIES = 20;
 const LOG_LINES = 60;
 // A run is followed for many minutes, so one request that fails is no reason to stop. Several in a row are.
-const ERRORS_IN_A_ROW = 5;
+const REQUEST_TRIES = 5;
+// A log may come a moment after its job ended, and the news that the job failed should not wait long for it.
+const LOG_TRIES = 3;
 
 export interface Job {
     readonly databaseId: number;
@@ -33,12 +35,34 @@ export interface Outcome {
 
 const FAILED = new Set(['failure', 'timed_out', 'startup_failure']);
 
+async function retried<T>(ci: Ci, ask: () => Promise<T>, tries = REQUEST_TRIES): Promise<T> {
+    for (let attempt = 1; ; attempt++) {
+        try {
+            return await ask();
+        } catch (error) {
+            if (attempt >= tries) {
+                throw error;
+            }
+
+            await ci.pause();
+        }
+    }
+}
+
+async function logOf(ci: Ci, job: Job): Promise<string> {
+    try {
+        return await retried(ci, () => ci.log(job), LOG_TRIES);
+    } catch (error) {
+        return `No log: ${error instanceof Error ? error.message : String(error)}`;
+    }
+}
+
 /**
  * Follows the CI run of a commit until it passes or its first job fails, whichever comes first. The other jobs of a
  * red run go on, since each may hold a failure of its own.
  */
 export async function watchCi(commit: string, ci: Ci): Promise<Outcome> {
-    let id = await ci.runOf(commit);
+    let id = await retried(ci, () => ci.runOf(commit));
 
     for (let attempt = 1; id === null; attempt++) {
         if (attempt >= RUN_TRIES) {
@@ -46,29 +70,18 @@ export async function watchCi(commit: string, ci: Ci): Promise<Outcome> {
         }
 
         await ci.pause();
-        id = await ci.runOf(commit);
+        id = await retried(ci, () => ci.runOf(commit));
     }
 
-    for (let errors = 0; ;) {
-        let run: Run;
+    const found = id;
 
-        try {
-            run = await ci.run(id);
-            errors = 0;
-        } catch (error) {
-            if (++errors >= ERRORS_IN_A_ROW) {
-                throw error;
-            }
-
-            await ci.pause();
-            continue;
-        }
-
+    for (;;) {
+        const run = await retried(ci, () => ci.run(found));
         const failed = run.jobs.filter((job) => FAILED.has(job.conclusion ?? ''));
 
         if (failed.length > 0) {
             // `CI checks` only repeats that another job failed, so its log says nothing.
-            const logs = await Promise.all(failed.filter((job) => job.name !== 'CI checks').map(async (job) => `== ${job.name}\n${await ci.log(job)}`));
+            const logs = await Promise.all(failed.filter((job) => job.name !== 'CI checks').map(async (job) => `== ${job.name}\n${await logOf(ci, job)}`));
             const open = run.jobs.filter((job) => job.status !== 'completed').length;
 
             return { ok: false, text: [`Run ${id} failed (jobs still running: ${open}): ${run.url}`, ...logs].join('\n\n') };
