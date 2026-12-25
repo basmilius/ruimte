@@ -8,9 +8,10 @@ const SUITES = ['default', 'core', 'package', 'devices'] as const;
 export type IntegrationSuite = (typeof SUITES)[number];
 
 const EXTENSION_HOST_TESTS = /^extensions\/(?:poc\/)?[^/]+\/test\//;
-const DEVICE_TEST = '.device.integration.test.ts';
-// They hold the CPU and memory counters of a process against `ps` and `top`, which a busy worker beside them skews.
-const MEASURES_THE_MACHINE = /(?:^|\/)apps\/server\/src\/processes\//;
+const INTEGRATION_TEST = '.integration.test.ts';
+const DEVICE_TEST = `.device${INTEGRATION_TEST}`;
+// They hold the counters of a process against `ps` and `top`, or a shell against a time, which busy workers beside them skew.
+const MEASURES_THE_MACHINE = /(?:^|\/)apps\/(?:server\/src\/processes\/|desktop\/src\/login-path\.)/;
 
 // Most of a run waits on git and shells. More workers than this only make several agents' runs crowd each other out.
 const MAX_WORKERS = 4;
@@ -35,10 +36,11 @@ export function integrationFiles(root: string, suite: IntegrationSuite = 'defaul
 
 /**
  * The runs that together cover `files`, one after another: most files side by side, then the ones that measure the
- * machine. Device tests share one simulator or phone, so they keep to one process.
+ * machine. Device tests share one simulator or phone, so they keep to one process, and so does a folder or another
+ * filter that only Bun resolves, since what it holds is unknown here.
  */
 export function testRuns(files: readonly string[], cores = availableParallelism()): string[][] {
-    if (files.some((file) => file.endsWith(DEVICE_TEST))) {
+    if (files.some((file) => file.endsWith(DEVICE_TEST) || !file.endsWith(INTEGRATION_TEST))) {
         return [[...files]];
     }
 
