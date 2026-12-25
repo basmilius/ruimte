@@ -39,7 +39,14 @@ export function installUpdates(ipc: DesktopIpc, options: UpdatesOptions): Update
         packaged: app.isPackaged,
         load: () => heedUpdater((require('electron-updater') as typeof import('electron-updater')).autoUpdater),
         publish: (state) => windows.send('update:state', state),
-        onQuit: windows.quitForUpdate,
+        onQuit: (quitting) => {
+            windows.quitForUpdate(quitting);
+
+            // An installer can fail after `install` said it goes ahead; the next quit asks again.
+            if (!quitting) {
+                options.confirmQuit(false);
+            }
+        },
         silentInstall: process.platform === 'win32',
         // Refreshed with the check, so the notes of a version it finds are on disk before anyone asks.
         beforeCheck: () => void releaseNotes.list(true)

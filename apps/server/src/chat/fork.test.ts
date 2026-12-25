@@ -520,7 +520,7 @@ describe('forkChat', () => {
             );
             return asked.written[0]!.preambles[0]!;
         };
-        expect(await handedOver(null)).toContain('What follows is its last 3 turns, as text.');
+        expect(await handedOver(null)).toContain('What follows is its first request and the last 3 of its 6 turns, 1 of those shortened, as text.');
         expect(await handedOver(1_000_000)).toContain('What follows is all of it, as text.');
     });
 

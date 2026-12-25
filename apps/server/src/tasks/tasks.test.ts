@@ -384,7 +384,12 @@ describe('a task wakes the chat that gave it', () => {
         const first = await bootStarted();
         await leadIdle(first);
         const child = await delegate(first, 'Lexer', 'slow');
-        await first.until(() => first.chats.get(child.childId)?.info.agentSessionId != null);
+        // A prompt the CLI did not confirm yet would be sent again instead of resumed.
+        await first.until(() => {
+            const chat = first.chats.get(child.childId);
+            const turn = chat?.thread.get(chat.info.activeTurnId ?? '');
+            return turn?.kind === 'turn' && turn.deliveryPending !== true;
+        });
         const turnId = first.chats.get(child.childId)!.info.activeTurnId!;
         const sessionId = first.chats.get(child.childId)!.info.agentSessionId!;
         running.splice(running.indexOf(first), 1);

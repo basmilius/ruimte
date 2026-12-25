@@ -11112,6 +11112,9 @@
                   "items": {
                     "type": "string"
                   }
+                },
+                "requestId": {
+                  "type": "string"
                 }
               },
               "required": [
@@ -11388,6 +11391,9 @@
                         "string",
                         "null"
                       ]
+                    },
+                    "reason": {
+                      "type": "string"
                     },
                     "path": {
                       "type": "string"
@@ -11746,6 +11752,9 @@
                   "additionalProperties": {
                     "type": "string"
                   }
+                },
+                "requestId": {
+                  "type": "string"
                 }
               },
               "required": [
@@ -12767,6 +12776,9 @@
                     "null"
                   ]
                 },
+                "reason": {
+                  "type": "string"
+                },
                 "canAllowAlways": {
                   "type": "boolean"
                 },
@@ -13230,6 +13242,24 @@
                 "stops": {
                   "type": "string",
                   "minLength": 1
+                },
+                "signIn": {
+                  "type": "object",
+                  "properties": {
+                    "account": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  },
+                  "required": [
+                    "account"
+                  ]
+                },
+                "mcpServers": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
                 }
               },
               "required": [
@@ -13536,6 +13566,9 @@
                   "additionalProperties": {
                     "type": "string"
                   }
+                },
+                "requestId": {
+                  "type": "string"
                 }
               },
               "required": [
@@ -14557,6 +14590,9 @@
                     "null"
                   ]
                 },
+                "reason": {
+                  "type": "string"
+                },
                 "canAllowAlways": {
                   "type": "boolean"
                 },
@@ -15020,6 +15056,24 @@
                 "stops": {
                   "type": "string",
                   "minLength": 1
+                },
+                "signIn": {
+                  "type": "object",
+                  "properties": {
+                    "account": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  },
+                  "required": [
+                    "account"
+                  ]
+                },
+                "mcpServers": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
                 }
               },
               "required": [
@@ -15320,6 +15374,9 @@
                           "additionalProperties": {
                             "type": "string"
                           }
+                        },
+                        "requestId": {
+                          "type": "string"
                         }
                       },
                       "required": [
@@ -16341,6 +16398,9 @@
                             "null"
                           ]
                         },
+                        "reason": {
+                          "type": "string"
+                        },
                         "canAllowAlways": {
                           "type": "boolean"
                         },
@@ -16804,6 +16864,24 @@
                         "stops": {
                           "type": "string",
                           "minLength": 1
+                        },
+                        "signIn": {
+                          "type": "object",
+                          "properties": {
+                            "account": {
+                              "type": "string",
+                              "minLength": 1
+                            }
+                          },
+                          "required": [
+                            "account"
+                          ]
+                        },
+                        "mcpServers": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
                         }
                       },
                       "required": [
@@ -17610,6 +17688,9 @@
                             "items": {
                               "type": "string"
                             }
+                          },
+                          "requestId": {
+                            "type": "string"
                           }
                         },
                         "required": [
@@ -17886,6 +17967,9 @@
                                   "string",
                                   "null"
                                 ]
+                              },
+                              "reason": {
+                                "type": "string"
                               },
                               "path": {
                                 "type": "string"
@@ -18361,6 +18445,9 @@
                             "items": {
                               "type": "string"
                             }
+                          },
+                          "requestId": {
+                            "type": "string"
                           }
                         },
                         "required": [
@@ -18637,6 +18724,9 @@
                                   "string",
                                   "null"
                                 ]
+                              },
+                              "reason": {
+                                "type": "string"
                               },
                               "path": {
                                 "type": "string"
@@ -18995,6 +19085,9 @@
                             "additionalProperties": {
                               "type": "string"
                             }
+                          },
+                          "requestId": {
+                            "type": "string"
                           }
                         },
                         "required": [
@@ -20016,6 +20109,9 @@
                               "null"
                             ]
                           },
+                          "reason": {
+                            "type": "string"
+                          },
                           "canAllowAlways": {
                             "type": "boolean"
                           },
@@ -20479,6 +20575,24 @@
                           "stops": {
                             "type": "string",
                             "minLength": 1
+                          },
+                          "signIn": {
+                            "type": "object",
+                            "properties": {
+                              "account": {
+                                "type": "string",
+                                "minLength": 1
+                              }
+                            },
+                            "required": [
+                              "account"
+                            ]
+                          },
+                          "mcpServers": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            }
                           }
                         },
                         "required": [
@@ -21316,6 +21430,9 @@
                   "additionalProperties": {
                     "type": "string"
                   }
+                },
+                "requestId": {
+                  "type": "string"
                 }
               },
               "required": [
@@ -22337,6 +22454,9 @@
                     "null"
                   ]
                 },
+                "reason": {
+                  "type": "string"
+                },
                 "canAllowAlways": {
                   "type": "boolean"
                 },
@@ -22800,6 +22920,24 @@
                 "stops": {
                   "type": "string",
                   "minLength": 1
+                },
+                "signIn": {
+                  "type": "object",
+                  "properties": {
+                    "account": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  },
+                  "required": [
+                    "account"
+                  ]
+                },
+                "mcpServers": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
                 }
               },
               "required": [
@@ -23429,6 +23567,9 @@
               "items": {
                 "type": "string"
               }
+            },
+            "requestId": {
+              "type": "string"
             }
           },
           "required": [
@@ -23705,6 +23846,9 @@
                     "string",
                     "null"
                   ]
+                },
+                "reason": {
+                  "type": "string"
                 },
                 "path": {
                   "type": "string"
@@ -24192,6 +24336,9 @@
                       "items": {
                         "type": "string"
                       }
+                    },
+                    "requestId": {
+                      "type": "string"
                     }
                   },
                   "required": [
@@ -24468,6 +24615,9 @@
                             "string",
                             "null"
                           ]
+                        },
+                        "reason": {
+                          "type": "string"
                         },
                         "path": {
                           "type": "string"
@@ -25097,6 +25247,9 @@
               "items": {
                 "type": "string"
               }
+            },
+            "requestId": {
+              "type": "string"
             }
           },
           "required": [
@@ -25373,6 +25526,9 @@
                     "string",
                     "null"
                   ]
+                },
+                "reason": {
+                  "type": "string"
                 },
                 "path": {
                   "type": "string"
@@ -25847,6 +26003,9 @@
                 "items": {
                   "type": "string"
                 }
+              },
+              "requestId": {
+                "type": "string"
               }
             },
             "required": [
@@ -26313,6 +26472,9 @@
                   "items": {
                     "type": "string"
                   }
+                },
+                "requestId": {
+                  "type": "string"
                 }
               },
               "required": [
@@ -26589,6 +26751,9 @@
                         "string",
                         "null"
                       ]
+                    },
+                    "reason": {
+                      "type": "string"
                     },
                     "path": {
                       "type": "string"
@@ -27206,6 +27371,9 @@
                   "additionalProperties": {
                     "type": "string"
                   }
+                },
+                "requestId": {
+                  "type": "string"
                 }
               },
               "required": [
@@ -28227,6 +28395,9 @@
                     "null"
                   ]
                 },
+                "reason": {
+                  "type": "string"
+                },
                 "canAllowAlways": {
                   "type": "boolean"
                 },
@@ -28690,6 +28861,24 @@
                 "stops": {
                   "type": "string",
                   "minLength": 1
+                },
+                "signIn": {
+                  "type": "object",
+                  "properties": {
+                    "account": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  },
+                  "required": [
+                    "account"
+                  ]
+                },
+                "mcpServers": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
                 }
               },
               "required": [
@@ -29261,6 +29450,9 @@
                     "items": {
                       "type": "string"
                     }
+                  },
+                  "requestId": {
+                    "type": "string"
                   }
                 },
                 "required": [
@@ -29537,6 +29729,9 @@
                           "string",
                           "null"
                         ]
+                      },
+                      "reason": {
+                        "type": "string"
                       },
                       "path": {
                         "type": "string"
@@ -31302,6 +31497,9 @@
                   "additionalProperties": {
                     "type": "string"
                   }
+                },
+                "requestId": {
+                  "type": "string"
                 }
               },
               "required": [
@@ -32323,6 +32521,9 @@
                     "null"
                   ]
                 },
+                "reason": {
+                  "type": "string"
+                },
                 "canAllowAlways": {
                   "type": "boolean"
                 },
@@ -32786,6 +32987,24 @@
                 "stops": {
                   "type": "string",
                   "minLength": 1
+                },
+                "signIn": {
+                  "type": "object",
+                  "properties": {
+                    "account": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  },
+                  "required": [
+                    "account"
+                  ]
+                },
+                "mcpServers": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
                 }
               },
               "required": [
@@ -32964,6 +33183,9 @@
                     "string",
                     "null"
                   ]
+                },
+                "reason": {
+                  "type": "string"
                 },
                 "canAllowAlways": {
                   "type": "boolean"
@@ -33641,6 +33863,9 @@
             "items": {
               "type": "string"
             }
+          },
+          "requestId": {
+            "type": "string"
           }
         },
         "required": [
@@ -47573,6 +47798,9 @@
                   "additionalProperties": {
                     "type": "string"
                   }
+                },
+                "requestId": {
+                  "type": "string"
                 }
               },
               "required": [
@@ -48594,6 +48822,9 @@
                     "null"
                   ]
                 },
+                "reason": {
+                  "type": "string"
+                },
                 "canAllowAlways": {
                   "type": "boolean"
                 },
@@ -49057,6 +49288,24 @@
                 "stops": {
                   "type": "string",
                   "minLength": 1
+                },
+                "signIn": {
+                  "type": "object",
+                  "properties": {
+                    "account": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  },
+                  "required": [
+                    "account"
+                  ]
+                },
+                "mcpServers": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
                 }
               },
               "required": [
@@ -89576,6 +89825,9 @@
                         "additionalProperties": {
                           "type": "string"
                         }
+                      },
+                      "requestId": {
+                        "type": "string"
                       }
                     },
                     "required": [
@@ -90597,6 +90849,9 @@
                           "null"
                         ]
                       },
+                      "reason": {
+                        "type": "string"
+                      },
                       "canAllowAlways": {
                         "type": "boolean"
                       },
@@ -91060,6 +91315,24 @@
                       "stops": {
                         "type": "string",
                         "minLength": 1
+                      },
+                      "signIn": {
+                        "type": "object",
+                        "properties": {
+                          "account": {
+                            "type": "string",
+                            "minLength": 1
+                          }
+                        },
+                        "required": [
+                          "account"
+                        ]
+                      },
+                      "mcpServers": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
                       }
                     },
                     "required": [
@@ -91866,6 +92139,9 @@
                           "items": {
                             "type": "string"
                           }
+                        },
+                        "requestId": {
+                          "type": "string"
                         }
                       },
                       "required": [
@@ -92142,6 +92418,9 @@
                                 "string",
                                 "null"
                               ]
+                            },
+                            "reason": {
+                              "type": "string"
                             },
                             "path": {
                               "type": "string"
@@ -92617,6 +92896,9 @@
                           "items": {
                             "type": "string"
                           }
+                        },
+                        "requestId": {
+                          "type": "string"
                         }
                       },
                       "required": [
@@ -92893,6 +93175,9 @@
                                 "string",
                                 "null"
                               ]
+                            },
+                            "reason": {
+                              "type": "string"
                             },
                             "path": {
                               "type": "string"
@@ -93251,6 +93536,9 @@
                           "additionalProperties": {
                             "type": "string"
                           }
+                        },
+                        "requestId": {
+                          "type": "string"
                         }
                       },
                       "required": [
@@ -94272,6 +94560,9 @@
                             "null"
                           ]
                         },
+                        "reason": {
+                          "type": "string"
+                        },
                         "canAllowAlways": {
                           "type": "boolean"
                         },
@@ -94735,6 +95026,24 @@
                         "stops": {
                           "type": "string",
                           "minLength": 1
+                        },
+                        "signIn": {
+                          "type": "object",
+                          "properties": {
+                            "account": {
+                              "type": "string",
+                              "minLength": 1
+                            }
+                          },
+                          "required": [
+                            "account"
+                          ]
+                        },
+                        "mcpServers": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
                         }
                       },
                       "required": [
@@ -95276,6 +95585,9 @@
                   "items": {
                     "type": "string"
                   }
+                },
+                "requestId": {
+                  "type": "string"
                 }
               },
               "required": [
@@ -95552,6 +95864,9 @@
                         "string",
                         "null"
                       ]
+                    },
+                    "reason": {
+                      "type": "string"
                     },
                     "path": {
                       "type": "string"

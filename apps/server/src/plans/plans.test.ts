@@ -255,7 +255,11 @@ describe('plans and the chat they belong to', () => {
         await first.chats.create({ chatId: 'chat-lead', cwd: folder, provider: 'claude' });
         await first.chats.send('chat-lead', 'slow');
         const lead = first.chats.get('chat-lead')!;
-        await first.until(() => lead.info.agentSessionId !== null);
+        // A prompt the CLI did not confirm yet would be sent again instead of resumed.
+        await first.until(() => {
+            const turn = lead.thread.get(lead.info.activeTurnId ?? '');
+            return turn?.kind === 'turn' && turn.deliveryPending !== true;
+        });
         const turnId = lead.info.activeTurnId!;
         running.splice(running.indexOf(first), 1);
         await first.stop();

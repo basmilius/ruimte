@@ -47,7 +47,8 @@ import { fileTranscript } from './move-chat.ts';
 export type { InterruptedRun } from '@adecore/agents/chat';
 
 // What a resumed CLI is told: its transcript ends where the process did, and a tool call that was out is lost to it.
-export const RESUME_PROMPT = 'The machine restarted while you were working on the previous message. Continue where you left off.';
+export const RESUME_PROMPT =
+    'The machine restarted while you were working on the previous message. Continue where you left off. Your last step may already have gone through: check that before you repeat one that must not happen twice, such as a push or a migration.';
 
 // Said in front of a resume when the chat keeps a plan with steps left.
 export const PLAN_RESUME_PREAMBLE = 'You keep a plan in this chat: plan_read shows where you were.';

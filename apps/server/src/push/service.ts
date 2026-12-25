@@ -354,7 +354,7 @@ export class PushService {
                 const limit = info.limit ? { limit: info.limit, provider: info.provider, account: info.account ?? info.provider } : null;
                 this.status('chat', chatId, info.status, info.suggestedTitle ?? 'Agent', chatWaitAsk(info.requests), limit, holdsMonitor(info));
             } else if (chat.type === 'item' && chat.item.kind === 'turn' && chat.item.state === 'running') {
-                // Only a wake opens its turn with `deliveryPending`, and the CLI acknowledging the prompt clears it.
+                // Every turn opens with `deliveryPending` until the CLI acknowledges its prompt; of the agent's own, only a wake does.
                 if (chat.item.deliveryPending === true) {
                     this.wakeTurns.set(chatId, chat.item.id);
                 }
