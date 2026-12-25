@@ -1,6 +1,15 @@
 import { afterAll, afterEach, beforeEach, describe, expect, setSystemTime, test } from 'bun:test';
-import { REQUEST_SCHEMAS, type GitCapabilitiesResult, type GitStatus, type GitWorkingAgent, type ProjectCanvasView, type RequestType } from '@ruimte/contracts';
+import {
+    REQUEST_SCHEMAS,
+    type GitCapabilitiesResult,
+    type GitStatus,
+    type GitWorkingAgent,
+    type ProjectCanvasView,
+    type RequestType,
+    type Worktree
+} from '@ruimte/contracts';
 import { act } from 'react';
+import { COUNTS_QUIET_MS } from '@/controllers/worktrees';
 import { focusedCanvas } from '@/state/canvas';
 import { useServers } from '@/state/server';
 import { useUi } from '@/state/ui';
@@ -192,6 +201,41 @@ describe('the git panel over a folder of two repositories', () => {
         await until(() => chip('2 repos') !== null);
         expect(worktreeRow()).toBeNull();
     });
+
+    for (const outcome of ['answered', 'failed'] as const) {
+        test(`inspecting a worktree counts only that one, and the whole list again once it ${outcome}`, async () => {
+            const parser = { path: '/work/worktrees/atlas/parser', branch: 'parser' };
+            const lexer = { path: WORKTREE, branch: 'lexer', work: { changed: 0, untracked: 0, ahead: 0 } };
+            const inspected = Promise.withResolvers<{ worktrees: Worktree[] }>();
+            machine.answer('git.worktree-list', ({ paths }) => (paths === undefined ? { worktrees: [lexer, parser] } : inspected.promise));
+            await clickOn(chip('2 repos'));
+            await until(() => menuItem('lexer') !== null);
+            await clickOn(menuItem('lexer')!.parentElement!.querySelector('[aria-label="Worktree actions"]'));
+            await until(() => menuItem('Inspect') !== null);
+            // Past the quiet window of the count the picker asked for.
+            setSystemTime(new Date(Date.now() + COUNTS_QUIET_MS));
+            const before = machine.requests('git.worktree-list').length;
+            await clickOn(menuItem('Inspect'));
+            await until(() => machine.requests('git.worktree-list').length > before);
+
+            expect(machine.requests('git.worktree-list').slice(before)).toEqual([{ repo: FOLDER, inspect: true, paths: [WORKTREE] }]);
+
+            if (outcome === 'answered') {
+                inspected.resolve({ worktrees: [lexer] });
+            } else {
+                inspected.reject(new TransportError('git-failed', 'The index is broken'));
+            }
+
+            const verdict = outcome === 'answered' ? 'Nothing to lose. It can be removed.' : 'The index is broken';
+            await until(() => document.body.textContent?.includes(verdict) === true);
+            await until(() => machine.requests('git.worktree-list').length === before + 2);
+            expect(machine.requests('git.worktree-list').at(-1)).toEqual({ repo: FOLDER, inspect: true });
+
+            await clickOn(buttonWithText('Close'));
+            await clickOn(chip('2 repos'));
+            await until(() => menuItem('lexer') !== null && menuItem('parser') !== null);
+        });
+    }
 
     test('a selection in a worktree is followed until the picker leaves it', async () => {
         await act(async () => focusedCanvas().getState().select([TEAM.id]));

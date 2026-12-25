@@ -109,3 +109,27 @@ test('a node that works in a worktree asks even when it opened nothing, and offe
     expect(useEndingAgents.getState().pending).toMatchObject({ agents: 0, worktrees: { folder: '/project', worktrees: [{ branch: 'lexer' }] } });
     expect(store.getState().nodes.lexer).toBeDefined();
 });
+
+test('only the worktrees left behind are counted', async () => {
+    const store = canvasWith({ ...node('lexer', 'chat', 0), cwd: '/wt/lexer' }, { ...node('parser', 'terminal', 300), cwd: '/wt/parser' });
+    store.getState().select(['lexer']);
+    const asked: unknown[] = [];
+    const work = { changed: 0, untracked: 2, ahead: 0 };
+    const transport = {
+        request: async (type: string, payload: { paths?: string[] }) => {
+            if (type === 'agent.children') {
+                return { nodeIds: [] };
+            }
+
+            asked.push(payload);
+            const paths = payload.paths ?? ['/wt/lexer', '/wt/parser', '/wt/other'];
+
+            return { worktrees: paths.map((path) => ({ path, branch: path.slice(4), ...(payload.paths === undefined ? {} : { work }) })) };
+        }
+    } as never;
+
+    await deleteSelectionAsking(store, transport, '/project');
+
+    expect(asked).toEqual([{ repo: '/project' }, { repo: '/project', inspect: true, paths: ['/wt/lexer'] }]);
+    expect(useEndingAgents.getState().pending?.worktrees?.worktrees).toEqual([{ path: '/wt/lexer', branch: 'lexer', work }]);
+});

@@ -271,11 +271,16 @@ export class Worktrees {
         return new WorktreeRegister(join(this.root, folderKey(main)));
     }
 
-    async list(repo: string, options: { inspect?: boolean } = {}): Promise<Worktree[]> {
+    /* Every worktree of the repository, or only those at `paths`, each written as this list answered it before. */
+    async list(repo: string, options: { inspect?: boolean; paths?: readonly string[] } = {}): Promise<Worktree[]> {
         const { main, entries } = await this.read(repo);
         const records = await this.registerOf(main).read();
+        const asked = options.paths === undefined ? null : new Set(options.paths);
+        const wanted = (path: string): boolean => asked === null || asked.has(path);
+        // Only the rows are narrowed: `inspect` needs every entry, or a submodule commit another worktree holds too counts as work.
+        const rows = entries.filter((entry) => wanted(entry.path));
         const listed = await Promise.all(
-            entries.map(async (entry): Promise<Worktree> => {
+            rows.map(async (entry): Promise<Worktree> => {
                 const record = records.get(entry.path);
                 const missing = entry.prunable || !(await fileExists(entry.path));
                 return {
@@ -291,7 +296,7 @@ export class Worktrees {
         // A register entry whose worktree git no longer knows still has a branch with work on it, until that branch goes too.
         const known = new Set(entries.map((entry) => entry.path));
         for (const [path, record] of records) {
-            if (known.has(path) || !(await this.branchExists(main, record.branch))) {
+            if (!wanted(path) || known.has(path) || !(await this.branchExists(main, record.branch))) {
                 continue;
             }
             listed.push({

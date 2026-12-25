@@ -135,7 +135,13 @@ function registerRequests(dispatcher: Dispatcher, deps: GitDeps): void {
 
     dispatcher.register('git.worktree-list', async (payload) => {
         await refuse(payload.repo);
-        return { worktrees: await worktrees.list(payload.repo, { inspect: payload.inspect === true }) };
+
+        return {
+            worktrees: await worktrees.list(payload.repo, {
+                inspect: payload.inspect === true,
+                ...(payload.paths === undefined ? {} : { paths: payload.paths })
+            })
+        };
     });
 
     dispatcher.register('git.worktree-remove', async (payload) => {
