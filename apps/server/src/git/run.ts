@@ -3,6 +3,7 @@ import { CodedError } from '@adecore/agents';
 import { isBelow } from '@adecore/utils/path';
 import { realOrNull } from '../disk/real-path.ts';
 import { limitAwake, realTimers } from '../timers.ts';
+import { GIT, hasWorktreeOfItsOwn, refusedAsBare } from './bare-repository.ts';
 import { nativePath } from './native-path.ts';
 
 export interface GitResult<Output = string> {
@@ -86,10 +87,21 @@ const KILL_GRACE_MS = 2000;
 /* `runGit` with stdout as the bytes git wrote, for content that is not known to be text. A git that
    cannot start reads as code 128, the same code git itself uses for "this is not a repository". */
 export async function runGitBytes(args: string[], cwd: string, options: GitOptions = {}): Promise<GitResult<Uint8Array>> {
+    const result = await spawnGit([...GIT, ...args], cwd, options);
+
+    // The main path of a worktree list is the repository itself when that is bare, and the daemon works from there.
+    if (refusedAsBare(result.code, result.stderr) && (await hasWorktreeOfItsOwn(cwd))) {
+        return await spawnGit(['git', ...args], cwd, options);
+    }
+
+    return result;
+}
+
+async function spawnGit(command: string[], cwd: string, options: GitOptions): Promise<GitResult<Uint8Array>> {
     const { timeoutMs } = options;
 
     try {
-        const proc = Bun.spawn(['git', ...args], {
+        const proc = Bun.spawn(command, {
             cwd,
             env: options.env ? { ...process.env, ...options.env } : undefined,
             stdin: options.stdin === undefined ? 'ignore' : new TextEncoder().encode(options.stdin),
@@ -304,7 +316,7 @@ export async function streamCommand(command: string, args: string[], cwd: string
     const onLine = options.onLine ?? ((): void => undefined);
     let proc;
     try {
-        proc = Bun.spawn([command, ...args], {
+        proc = Bun.spawn([...(command === 'git' ? GIT : [command]), ...args], {
             cwd,
             env: { ...process.env, GIT_TERMINAL_PROMPT: '0', LC_ALL: 'C', ...options.env },
             stdin: options.stdin === undefined ? 'ignore' : new TextEncoder().encode(options.stdin),
