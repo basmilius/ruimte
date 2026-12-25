@@ -8,7 +8,7 @@ import { machinePageAllowedFor } from '../machine-ports/policy';
 import { PROXY_REALM, PROXY_USER } from '../machine-ports/proxy-connection';
 import { startProxyListener, type ProxyListener } from '../machine-ports/proxy-listener';
 import { markMachineSession } from '../machine-ports/sessions';
-import { allowGuestPermission, MACHINE_PARTITION_PREFIX } from '../web-guards';
+import { allowGuestPermission, browserUserAgent, MACHINE_PARTITION_PREFIX } from '../web-guards';
 import type { DesktopIpc } from './ipc';
 
 const { app, session } = electron;
@@ -118,6 +118,7 @@ export function installMachinePorts(ipc: DesktopIpc, guestPreload: string): Mach
         bySession.set(ses, machine);
         sessions.set(id, machine);
 
+        ses.setUserAgent(browserUserAgent(ses.getUserAgent()));
         ses.registerPreloadScript({ type: 'frame', id: 'ruimte-guest', filePath: guestPreload });
         ses.setPermissionRequestHandler((_contents, permission, callback) => callback(allowGuestPermission(permission)));
         ses.setPermissionCheckHandler((_contents, permission) => allowGuestPermission(permission));

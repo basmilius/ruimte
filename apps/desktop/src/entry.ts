@@ -19,6 +19,7 @@ import { installCaptureHolds } from './main/capture-holds';
 import { serveDevExtensionFiles } from './main/dev-extension-files';
 import { installComputerUseReveal, installDialogs } from './main/dialogs';
 import { ClientExtensions, installExtensions } from './main/extensions';
+import { createGuestQuestions } from './main/guest-questions';
 import { installGuests, isBrowserGuest, isPreviewGuest, routePreviewLinks, sealPreviewSession } from './main/guests';
 import { desktopIpc } from './main/ipc';
 import { installLanguage } from './main/language';
@@ -396,6 +397,10 @@ function sealAppSession(): void {
 }
 
 const guests = installGuests(ipc, { windowOf: (contents) => windows.fromContents(contents), windowOfPage: (contents) => windows.fromPage(contents) });
+const guestQuestions = createGuestQuestions({
+    language: () => interfaceLanguage.current() ?? app.getPreferredSystemLanguages()[0],
+    windowOf: (contents) => windows.fromContents(contents)
+});
 const captureControls = installCaptureControls(ipc, { here, language: () => interfaceLanguage.current() ?? undefined });
 installDialogs(ipc, () => interfaceLanguage.current() ?? undefined);
 installExtensions(ipc, clientExtensions);
@@ -495,6 +500,7 @@ if (!app.requestSingleInstanceLock()) {
             return;
         }
         if (isBrowserGuest(contents)) {
+            guestQuestions.watch(contents);
             contents.on('context-menu', (_e, params) => guests.contextMenu(contents, params, 'browser'));
         }
     });
@@ -529,7 +535,7 @@ if (!app.requestSingleInstanceLock()) {
         sealAppSession();
         sealPreviewSession();
         render.sealSession();
-        browserRoutes = installBrowserRoutes(fromAppWindow, join(here, 'guest.cjs'), installMachinePorts(ipc, join(here, 'guest.cjs')).owns);
+        browserRoutes = installBrowserRoutes(fromAppWindow, join(here, 'guest.cjs'), installMachinePorts(ipc, join(here, 'guest.cjs')).owns, guestQuestions);
         power.followPowerSource();
         followDisplays();
         await startApp({
