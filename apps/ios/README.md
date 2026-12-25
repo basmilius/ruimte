@@ -254,9 +254,9 @@ The privacy manifest covers local preferences, the shared notification store and
 
 A shipping build (Release on a device) always reports crashes, errors and the metrics below, and nothing else (`App/Telemetry`). Debug, the simulator, tests and previews send nothing. A report goes out for:
 
-- a native crash, a main-thread hang of two seconds or more, or a watchdog termination
+- a native crash, a main-thread hang of two seconds or more while the app is not in the background, or a watchdog termination
 - a link that drops while open and is not back within 30 seconds
-- a read without an answer in time
+- a read without an answer in time, once the app was active for that long, since a suspended app reads no answer
 - a machine refused at the protocol check
 - a chat in sight that shows it waits on a person for five seconds without the card to answer it, once per chat a run, with counts and yes or no only; the same once more for a chat it opened whose row says it waits on the person, with whether that chat is followed, how its attach went, its status word and its pending count
 
