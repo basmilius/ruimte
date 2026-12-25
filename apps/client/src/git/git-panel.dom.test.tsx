@@ -309,18 +309,25 @@ describe('an agent in a turn in the checkout', () => {
         machine.answer('git.workingAgents', () => ({ agents: [LEXER] }));
     });
 
-    test('a pull names it, cancel pulls nothing and Pull goes on', async () => {
+    /* Picks the branch to merge or to rebase onto, up to the question that follows. */
+    async function pickRelease(action: string): Promise<void> {
+        await pickIn('Branch', action);
+        await until(() => buttonWithText('release') !== null);
+        await clickOn(buttonWithText('release'));
+    }
+
+    test('a merge names it, cancel merges nothing and Merge goes on', async () => {
         for (const approve of [false, true]) {
-            await pickIn('Pull');
-            await until(() => document.body.textContent?.includes(NOTE) === true || machine.requests('git.action').length > 0);
-            expect(document.body.textContent).toContain('Pull now?');
+            await pickRelease('Merge branch…');
+            await until(() => document.body.textContent?.includes('Merge release?') === true);
+            expect(document.body.textContent).toContain(NOTE);
             expect(machine.requests('git.action')).toEqual([]);
-            await clickOn(buttonWithText(approve ? 'Pull' : 'Cancel'));
-            await until(() => !document.body.textContent?.includes('Pull now?'));
+            await clickOn(buttonWithText(approve ? 'Merge' : 'Cancel'));
+            await until(() => !document.body.textContent?.includes('Merge release?'));
         }
         await until(() => machine.requests('git.action').length === 1);
         expect(machine.requests('git.workingAgents')).toEqual([{ paths: [API] }, { paths: [API] }]);
-        expect(machine.requests('git.action')).toEqual([expect.objectContaining({ cwd: API, kind: 'pull' })]);
+        expect(machine.requests('git.action')).toEqual([expect.objectContaining({ cwd: API, kind: 'merge', ref: 'release' })]);
     });
 
     test('agents without a title are counted', async () => {
@@ -330,27 +337,16 @@ describe('an agent in a turn in the checkout', () => {
                 { nodeId: 'term-2', title: '' }
             ]
         }));
-        await pickIn('Pull');
-        await until(() => document.body.textContent?.includes('Pull now?') === true);
+        await pickIn('release');
+        await until(() => document.body.textContent?.includes('Switch to release?') === true);
         expect(document.body.textContent).toContain('2 agents are working here.');
     });
 
-    test('a sync from the banner and a pull of every repository ask as well', async () => {
-        await showStatus([]);
-        await clickOn(buttonWithText('Sync'));
-        await until(() => document.body.textContent?.includes('Sync now?') === true);
-        await clickOn(buttonWithText('Cancel'));
-        await until(() => !document.body.textContent?.includes('Sync now?'));
-
-        await clickOn(document.body.querySelector<HTMLElement>('button[aria-label="More git actions"]'));
-        await until(() => menuItem('Pull all') !== null);
-        await clickOn(menuItem('Pull all'));
-        await until(() => document.body.textContent?.includes(NOTE) === true);
-        expect(machine.requests('git.workingAgents').at(-1)).toEqual({ paths: [API, WEB] });
-        expect(machine.requests('git.action')).toEqual([]);
-        await clickOn(buttonWithText('Pull'));
-        await until(() => machine.requests('git.action').length === 2);
-        expect(machine.requests('git.action').map((run) => run.cwd)).toEqual([API, WEB]);
+    test('a pull goes ahead without a question', async () => {
+        await pickIn('Pull');
+        await until(() => machine.requests('git.action').length === 1);
+        expect(machine.requests('git.action')).toEqual([expect.objectContaining({ cwd: API, kind: 'pull' })]);
+        expect(document.body.textContent).not.toContain(NOTE);
     });
 
     test('a switch in a clean checkout asks and stashes nothing', async () => {
@@ -374,18 +370,8 @@ describe('an agent in a turn in the checkout', () => {
         expect(machine.requests('git.action')).toEqual([expect.objectContaining({ cwd: API, kind: 'checkout', ref: 'release', stash: true })]);
     });
 
-    test('a merge asks after the branch is picked, and a rebase names it in its own question', async () => {
-        await pickIn('Branch', 'Merge branch…');
-        await until(() => buttonWithText('release') !== null);
-        await clickOn(buttonWithText('release'));
-        await until(() => document.body.textContent?.includes('Merge release?') === true);
-        expect(document.body.textContent).toContain(NOTE);
-        await clickOn(buttonWithText('Cancel'));
-        await until(() => !document.body.textContent?.includes('Merge release?'));
-
-        await pickIn('Branch', 'Rebase onto…');
-        await until(() => buttonWithText('release') !== null);
-        await clickOn(buttonWithText('release'));
+    test('a rebase names it in its own question', async () => {
+        await pickRelease('Rebase onto…');
         await until(() => document.body.textContent?.includes('Rebase onto release?') === true);
         expect(document.body.textContent).toContain(NOTE);
         expect(machine.requests('git.action')).toEqual([]);
@@ -396,28 +382,26 @@ describe('an agent in a turn in the checkout', () => {
             throw new TransportError('diverged', 'main and the remote have both moved on.');
         });
         await pickIn('Pull');
-        await until(() => document.body.textContent?.includes('Pull now?') === true);
-        await clickOn(buttonWithText('Pull'));
         await until(() => document.body.textContent?.includes('How do you want to update main?') === true);
         expect(document.body.textContent).toContain(NOTE);
     });
 
-    test('nobody in a turn, a question the machine fails and a machine that cannot say pull at once', async () => {
+    test('nobody in a turn, a question the machine fails and a machine that cannot say merge at once', async () => {
         machine.answer('git.workingAgents', () => ({ agents: [] }));
-        await pickIn('Pull');
+        await pickRelease('Merge branch…');
         await until(() => machine.requests('git.action').length === 1);
 
         machine.answer('git.workingAgents', () => {
             throw new TransportError('git-failed', 'No answer.');
         });
-        await pickIn('Pull');
+        await pickRelease('Merge branch…');
         await until(() => machine.requests('git.action').length === 2);
 
         const asked = machine.requests('git.workingAgents').length;
         machine.answersOnly((Object.keys(REQUEST_SCHEMAS) as RequestType[]).filter((type) => type !== 'git.workingAgents'));
-        await pickIn('Pull');
+        await pickRelease('Merge branch…');
         await until(() => machine.requests('git.action').length === 3);
         expect(machine.requests('git.workingAgents')).toHaveLength(asked);
-        expect(document.body.textContent).not.toContain('Pull now?');
+        expect(document.body.textContent).not.toContain('Merge release?');
     });
 });

@@ -58,9 +58,6 @@ import { WorktreeBar, WorktreeInspectDialog, type WorktreeActions, type Worktree
 const MIN_LOG_HEIGHT = 80;
 const MIN_LIST_HEIGHT = 160;
 
-/* What asks first only because of an agent; a switch and a rebase have a question of their own that names it. */
-type AskedKind = 'merge' | 'pull' | 'sync';
-
 /* Every dialog names the repository it acts on: with more than one on screen, "the checkout" is not
    a thing a person can point at any more. A discard or a delete over a selection names one each. */
 type Dialog =
@@ -73,8 +70,7 @@ type Dialog =
     | { kind: 'stash'; cwd: string }
     | { kind: 'pick-stash'; cwd: string }
     | { kind: 'switch'; cwd: string; ref: GitRef; dirty: boolean; agents: readonly GitWorkingAgent[] }
-    /* Without `cwd` it is about every repository of the panel. */
-    | { kind: 'agents'; cwd: string | null; action: AskedKind; ref?: string; agents: readonly GitWorkingAgent[] }
+    | { kind: 'confirm-merge'; cwd: string; ref: string; agents: readonly GitWorkingAgent[] }
     | { kind: 'discard'; work: GitWork[] }
     | { kind: 'delete-file'; work: GitWork[] }
     | { kind: 'diverged'; cwd: string; action: GitActionKind; branch: string; agents: readonly GitWorkingAgent[] };
@@ -275,23 +271,23 @@ export function GitPanel() {
     };
 
     /*
-     * The agents in a turn on the files of these checkouts, read at the click. A machine that cannot say
+     * The agents in a turn on the files of a checkout, read at the click. A machine that cannot say
      * counts as nobody, so the action goes on without a question about them.
      */
-    const workingIn = async (paths: readonly string[]): Promise<readonly GitWorkingAgent[]> => {
+    const workingIn = async (path: string): Promise<readonly GitWorkingAgent[]> => {
         setDialog(null);
         if (!machineAnswers(transport.connection, 'git.workingAgents')) {
             return [];
         }
         setBusy(true);
-        const answer = await orNull('git.workingAgents', transport.request('git.workingAgents', { paths: [...paths] }));
+        const answer = await orNull('git.workingAgents', transport.request('git.workingAgents', { paths: [path] }));
         setBusy(false);
         return answer?.agents ?? [];
     };
 
     /* A branch that moved on both sides: how it comes together is a person's pick. */
     const askDiverged = async (path: string, action: GitActionKind): Promise<void> => {
-        const agents = await workingIn([path]);
+        const agents = await workingIn(path);
         setDialog({ kind: 'diverged', cwd: path, action, branch: branchOf(path) ?? '', agents });
     };
 
@@ -310,14 +306,15 @@ export function GitPanel() {
         return false;
     };
 
-    /* What changes the files of a checkout asks first while an agent is in a turn there. */
-    const actOrAsk = async (path: string, action: AskedKind, extra: { ref?: string } = {}): Promise<void> => {
-        const agents = await workingIn([path]);
+    /* A merge asks only while an agent is in a turn there. A pull and a sync never do: they only fast-forward,
+       and a question at every one of them would be clicked away unread. */
+    const mergeOrAsk = async (path: string, ref: string): Promise<void> => {
+        const agents = await workingIn(path);
         if (agents.length > 0) {
-            setDialog({ kind: 'agents', cwd: path, action, ...extra, agents });
+            setDialog({ kind: 'confirm-merge', cwd: path, ref, agents });
             return;
         }
-        await act(path, action, extra);
+        await act(path, 'merge', { ref });
     };
 
     /* Every repository at once, in order under one toast. Fetch, pull and push are the actions a
@@ -334,15 +331,6 @@ export function GitPanel() {
             .runMany(jobs, { choose })
             .then(() => refresh())
             .finally(() => setBusy(false));
-    };
-
-    const actAllOrAsk = async (action: 'pull' | 'sync'): Promise<void> => {
-        const agents = await workingIn(checkouts.map((checkout) => checkout.path));
-        if (agents.length > 0) {
-            setDialog({ kind: 'agents', cwd: null, action, agents });
-            return;
-        }
-        actAll(action);
     };
 
     const stage = (path: string, paths: string[], staged: boolean): void => {
@@ -464,7 +452,7 @@ export function GitPanel() {
     const checkout = async (path: string, ref: GitRef): Promise<void> => {
         const entry = checkouts.find((candidate) => candidate.path === path);
         const dirty = (entry?.status?.files.length ?? 0) > 0;
-        const agents = await workingIn([path]);
+        const agents = await workingIn(path);
         if (dirty || agents.length > 0) {
             setDialog({ kind: 'switch', cwd: path, ref, dirty, agents });
             return;
@@ -473,7 +461,7 @@ export function GitPanel() {
     };
 
     const askRebase = async (path: string, onto: string): Promise<void> => {
-        const agents = await workingIn([path]);
+        const agents = await workingIn(path);
         setDialog({ kind: 'confirm-rebase', cwd: path, onto, agents });
     };
 
@@ -588,7 +576,7 @@ export function GitPanel() {
             busy={busy}
             stashes={refsByCwd[checkoutKey(path)]?.stashes ?? []}
             branch={branchOf(path) ?? ''}
-            onAction={(kind, extra) => void (kind === 'pull' || kind === 'sync' ? actOrAsk(path, kind) : act(path, kind, extra))}
+            onAction={(kind, extra) => void act(path, kind, extra)}
             onDialog={setDialog}
         />
     );
@@ -668,7 +656,7 @@ export function GitPanel() {
                         busy={busy}
                         foldable={changes > 0}
                         onOpen={() => cwd !== null && loadRefs(cwd)}
-                        onAll={(kind) => (kind === 'pull' || kind === 'sync' ? void actAllOrAsk(kind) : actAll(kind))}
+                        onAll={actAll}
                         onRefresh={refreshAll}
                         onExpandAll={() => useGit.getState().setCollapsedDirs([])}
                         onCollapseAll={() =>
@@ -766,7 +754,7 @@ export function GitPanel() {
                                         : t('git.behind.one', { upstream, count })
                                 }
                             >
-                                <Button size="xs" variant="secondary" disabled={busy} onClick={() => void actOrAsk(checkout.path, 'sync')}>
+                                <Button size="xs" variant="secondary" disabled={busy} onClick={() => void act(checkout.path, 'sync')}>
                                     {t('git.actions.sync')}
                                 </Button>
                             </Banner>
@@ -898,23 +886,15 @@ export function GitPanel() {
                 onOpenChange={() => setDialog(null)}
             />
             <PromptDialog
-                open={dialog?.kind === 'agents'}
-                title={
-                    dialog?.kind === 'agents' ? t(`git.dialog.agents.${dialog.action}.title`, { branch: dialog.ref ?? '' }) : t('git.dialog.agents.fallback')
-                }
-                description={<WorkingAgentsNote agents={dialog?.kind === 'agents' ? dialog.agents : []} />}
-                confirmLabel={t(`git.dialog.agents.${dialog?.kind === 'agents' ? dialog.action : 'pull'}.confirm`)}
+                open={dialog?.kind === 'confirm-merge'}
+                title={dialog?.kind === 'confirm-merge' ? t('git.dialog.merge.title', { branch: dialog.ref }) : t('git.dialog.merge.fallback')}
+                description={<WorkingAgentsNote agents={dialog?.kind === 'confirm-merge' ? dialog.agents : []} />}
+                confirmLabel={t('git.dialog.merge.confirm')}
                 busy={busy}
                 onConfirm={() => {
-                    if (dialog?.kind !== 'agents') {
-                        return;
+                    if (dialog?.kind === 'confirm-merge') {
+                        void act(dialog.cwd, 'merge', { ref: dialog.ref });
                     }
-                    if (dialog.cwd !== null) {
-                        void act(dialog.cwd, dialog.action, dialog.ref === undefined ? {} : { ref: dialog.ref });
-                        return;
-                    }
-                    setDialog(null);
-                    actAll(dialog.action);
                 }}
                 onOpenChange={() => setDialog(null)}
             />
@@ -1000,7 +980,7 @@ export function GitPanel() {
                         void askRebase(dialog.cwd, name);
                         return;
                     }
-                    void actOrAsk(dialog.cwd, dialog.action, { ref: name });
+                    void mergeOrAsk(dialog.cwd, name);
                 }}
                 onClose={() => setDialog(null)}
             />

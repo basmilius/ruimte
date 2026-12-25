@@ -587,19 +587,6 @@
         },
         "dialog": {
             "agents": {
-                "fallback": "Go on while an agent works?",
-                "merge": {
-                    "confirm": "Merge",
-                    "title": "Merge {{branch}}?"
-                },
-                "pull": {
-                    "confirm": "Pull",
-                    "title": "Pull now?"
-                },
-                "sync": {
-                    "confirm": "Sync",
-                    "title": "Sync now?"
-                },
                 "unnamed_one": "An agent",
                 "unnamed_other": "{{count}} agents",
                 "working_one": "{{names}} is working here. Its files will change while it works.",
@@ -651,6 +638,11 @@
             "message": "Message",
             "name": "Name",
             "optional": "Optional",
+            "merge": {
+                "confirm": "Merge",
+                "fallback": "Merge branch?",
+                "title": "Merge {{branch}}?"
+            },
             "pick": {
                 "delete": "Delete branch",
                 "empty": "No other branches.",

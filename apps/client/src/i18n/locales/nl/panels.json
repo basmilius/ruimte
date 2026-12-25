@@ -587,19 +587,6 @@
         },
         "dialog": {
             "agents": {
-                "fallback": "Doorgaan terwijl een agent werkt?",
-                "merge": {
-                    "confirm": "Mergen",
-                    "title": "{{branch}} mergen?"
-                },
-                "pull": {
-                    "confirm": "Pullen",
-                    "title": "Nu pullen?"
-                },
-                "sync": {
-                    "confirm": "Syncen",
-                    "title": "Nu syncen?"
-                },
                 "unnamed_one": "Een agent",
                 "unnamed_other": "{{count}} agents",
                 "working_one": "{{names}} is hier aan het werk. De bestanden veranderen terwijl die bezig is.",
@@ -651,6 +638,11 @@
             "message": "Bericht",
             "name": "Naam",
             "optional": "Optioneel",
+            "merge": {
+                "confirm": "Mergen",
+                "fallback": "Branch mergen?",
+                "title": "{{branch}} mergen?"
+            },
             "pick": {
                 "delete": "Branch verwijderen",
                 "empty": "Geen andere branches.",
