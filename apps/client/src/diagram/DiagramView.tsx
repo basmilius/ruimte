@@ -101,6 +101,9 @@ function RenameField({ id, onDone }: { id: string; onDone: () => void }) {
             }}
             onFocus={(e) => e.currentTarget.select()}
             onKeyDown={(e) => {
+                if (e.nativeEvent.isComposing) {
+                    return;
+                }
                 if (e.key === 'Enter') {
                     e.preventDefault();
                     finish(e.currentTarget.value);

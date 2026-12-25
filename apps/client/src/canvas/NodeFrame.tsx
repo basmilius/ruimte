@@ -193,16 +193,21 @@ function Title({ id, title, editing, muted, onDone }: { id: string; title: strin
             onFocus={(e) => e.currentTarget.select()}
             onBlur={(e) => {
                 const next = e.currentTarget.value.trim();
-                // An empty field is not a name: it hands the node back to whatever named it before.
-                if (next) {
-                    renameNodeAction(canvasStore.getState().viewId, id, next);
-                } else {
-                    resetTitle(id);
+                // Sending the old name would pin it against automatic titles. An empty field is not a name: it hands the node back to whatever named it before.
+                if (next !== title.trim()) {
+                    if (next) {
+                        renameNodeAction(canvasStore.getState().viewId, id, next);
+                    } else {
+                        resetTitle(id);
+                    }
                 }
                 onDone();
             }}
             onKeyDown={(e) => {
                 e.stopPropagation();
+                if (e.nativeEvent.isComposing) {
+                    return;
+                }
                 if (e.key === 'Enter') {
                     e.currentTarget.blur();
                 }

@@ -117,7 +117,7 @@ function MaybeTooltip({ label, children }: { label: string | null | undefined; c
  * by then, and Base UI hands the focus to whatever had it before some earlier popup (`finalFocus` on
  * each menu with a Rename).
  */
-function RenameField({ value, placeholder, onDone }: { value: string; placeholder?: string; onDone(next: string | null): void }) {
+function RenameField({ value, placeholder, onDone }: { value: string; placeholder?: string; onDone(next: string | null | undefined): void }) {
     return (
         <Input
             autoFocus
@@ -127,9 +127,16 @@ function RenameField({ value, placeholder, onDone }: { value: string; placeholde
             size="sm"
             className="min-w-0 grow text-sm"
             onFocus={(e) => e.currentTarget.select()}
-            onBlur={(e) => onDone(e.currentTarget.value.trim() || null)}
+            onBlur={(e) => {
+                const next = e.currentTarget.value.trim();
+                // Undefined is no rename: sending the old name would pin it against automatic titles.
+                onDone(next === value.trim() ? undefined : next || null);
+            }}
             onKeyDown={(e) => {
                 e.stopPropagation();
+                if (e.nativeEvent.isComposing) {
+                    return;
+                }
                 if (e.key === 'Enter') {
                     e.currentTarget.blur();
                 }
@@ -217,7 +224,7 @@ export function NodeRow({ row, tabbable, snoozable }: RowProps & { row: SidebarN
                     onDone={(next) => {
                         if (next) {
                             renameNodeAction(row.viewId, node.id, next);
-                        } else {
+                        } else if (next === null) {
                             resetTitle(node.id, row.viewId);
                         }
                         setRenaming(false);
@@ -531,7 +538,7 @@ export function ViewRow({ row, tabbable, onToggle, onDrag }: ViewRowProps) {
                     onDone={(next) => {
                         if (next) {
                             renameViewAction(view.id, next);
-                        } else {
+                        } else if (next === null) {
                             resetTitle(view.id);
                         }
                         setRenaming(false);
@@ -766,7 +773,9 @@ export function ProjectSeparatorRow({
                     value={separator.label}
                     placeholder={t('sidebar.separatorLabel')}
                     onDone={(next) => {
-                        useSidebarProjects.getState().renameSeparator(separator.id, next ?? '');
+                        if (next !== undefined) {
+                            useSidebarProjects.getState().renameSeparator(separator.id, next ?? '');
+                        }
                         rename(false);
                     }}
                 />
