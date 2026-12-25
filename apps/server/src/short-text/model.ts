@@ -114,8 +114,8 @@ export class ShortTextModels {
 
         return {
             provider,
-            run: async (cwd, prompt, timeoutMs, onSpawn) => {
-                const run = oneShotRun(provider, prompt, model);
+            run: async (cwd, prompt, timeoutMs, onSpawn, needs) => {
+                const run = oneShotRun(provider, prompt, model, needs);
 
                 if (run === null) {
                     throw new GitError('git-failed', `${provider.name} cannot write short texts.`);
