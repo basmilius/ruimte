@@ -14,6 +14,7 @@ import {
     type GitDiffScope
 } from '@ruimte/contracts';
 import { bestEffort } from '../best-effort.ts';
+import { addAll } from './add-all.ts';
 import { GIT } from './bare-repository.ts';
 import { readCommit } from './log.ts';
 import { nativePath } from './native-path.ts';
@@ -37,7 +38,8 @@ const PANEL_CAPS: DiffCaps = { files: GIT_STATUS_MAX_FILES, fileLines: 50_000, f
 const MAX_SIDE_BYTES = 512 * 1024;
 
 const PATCH_ARGS = ['--no-color', '--no-ext-diff'];
-const TREE_ARGS = ['--no-renames', '--no-ext-diff', '--no-textconv', '--submodule=short'];
+// The person's config may hide submodules from a diff; what a tree holds is shown whatever that says.
+const TREE_ARGS = ['--no-renames', '--no-ext-diff', '--no-textconv', '--submodule=short', '--ignore-submodules=none'];
 // Leave room for the environment and git's other arguments on platforms with small argv limits. A Windows command line stops at 32 KB.
 const PATCH_ARG_BYTES = (process.platform === 'win32' ? 24 : 64) * 1024;
 
@@ -580,7 +582,7 @@ export async function diffCheckout(cwd: string, from: string | null, leftOut: Le
             await bestEffort('copyFile', copyFile(isAbsolute(own) ? nativePath(own) : join(top, own), index));
         }
         const env = { GIT_INDEX_FILE: index };
-        if ((await git(['add', '-A', ...leavingOut(paths)], top, env)) === null) {
+        if (!(await addAll(top, env, paths))) {
             throw new GitError('git-failed', `Could not read the working tree of ${top}.`);
         }
         const tree = (await git(['write-tree'], top, env))?.trim();
