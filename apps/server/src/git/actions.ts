@@ -393,6 +393,9 @@ function operand(value: string | undefined, what: string): string {
  * An upstream of another name, which a rename and a branch cut from `origin/main` both leave, is not that place:
  * git refuses the push. That refusal is only a slip under `simple`, git's own default. Any other `push.default` is a
  * choice of the person, such as `upstream` for that other branch or `nothing` for no push without a named branch.
+ *
+ * A branch that tracks another local one has `.` for a remote. Git would push it into this repository, which a person
+ * only means with `upstream`; the values that push under the branch's own name publish it.
  */
 async function publishRemote(top: string, branch: string, upstream: string | null): Promise<string | null> {
     const config = async (key: string): Promise<string | null> => (await git(['config', '--get', key], top))?.trim() || null;
@@ -404,12 +407,14 @@ async function publishRemote(top: string, branch: string, upstream: string | nul
         return null;
     }
 
-    // A branch that tracks another local one has `.` for a remote.
-    if (upstream !== null && tracked !== '.') {
+    if (upstream !== null) {
+        const pushDefault = (await config('push.default')) ?? 'simple';
         const settled =
-            (await config(`branch.${branch}.merge`)) === `refs/heads/${branch}` ||
-            !['', 'simple'].includes((await config('push.default')) ?? '') ||
-            (await config(`remote.${tracked}.push`)) !== null;
+            tracked === '.'
+                ? ['nothing', 'upstream', 'tracking'].includes(pushDefault)
+                : (await config(`branch.${branch}.merge`)) === `refs/heads/${branch}` ||
+                  pushDefault !== 'simple' ||
+                  (await config(`remote.${tracked}.push`)) !== null;
 
         if (settled) {
             return null;

@@ -331,6 +331,18 @@ describe('the remote', () => {
         expect(await run(['rev-parse', 'feature'], remote)).toBe(await run(['rev-parse', 'HEAD']));
     });
 
+    test.each(['nothing', 'upstream', 'tracking'])('a branch that tracks a local one is not published with push.default %s', async (pushDefault) => {
+        await act({ kind: 'publish' });
+        await run(['checkout', '--quiet', '-b', 'feature', '--track', 'main']);
+        await run(['config', 'push.default', pushDefault]);
+        await write('two.txt', 'two\n');
+        await act({ kind: 'commit', subject: 'add two', stageAll: true });
+
+        await act({ kind: 'push' }).catch(() => null);
+        expect(await run(['for-each-ref', '--format=%(refname:short)'], remote)).toBe('main\n');
+        expect(await readStatus(repo)).toMatchObject({ upstream: 'main' });
+    });
+
     test('nothing is pushed for a person who set push.default to nothing', async () => {
         await act({ kind: 'publish' });
         await run(['config', 'push.default', 'nothing']);
