@@ -11168,6 +11168,50 @@
           "delegating": {
             "type": "boolean"
           },
+          "subagents": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "toolUseId": {
+                  "type": "string"
+                },
+                "title": {
+                  "type": "string"
+                },
+                "status": {
+                  "type": "string",
+                  "enum": [
+                    "running",
+                    "done",
+                    "failed"
+                  ]
+                },
+                "origin": {
+                  "type": "string",
+                  "enum": [
+                    "native",
+                    "ruimte"
+                  ]
+                },
+                "childId": {
+                  "type": "string"
+                },
+                "parentToolUseId": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id",
+                "toolUseId",
+                "title",
+                "status"
+              ]
+            }
+          },
           "usage": {
             "type": "object",
             "properties": {
@@ -17622,6 +17666,50 @@
                     "delegating": {
                       "type": "boolean"
                     },
+                    "subagents": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "toolUseId": {
+                            "type": "string"
+                          },
+                          "title": {
+                            "type": "string"
+                          },
+                          "status": {
+                            "type": "string",
+                            "enum": [
+                              "running",
+                              "done",
+                              "failed"
+                            ]
+                          },
+                          "origin": {
+                            "type": "string",
+                            "enum": [
+                              "native",
+                              "ruimte"
+                            ]
+                          },
+                          "childId": {
+                            "type": "string"
+                          },
+                          "parentToolUseId": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "toolUseId",
+                          "title",
+                          "status"
+                        ]
+                      }
+                    },
                     "usage": {
                       "type": "object",
                       "properties": {
@@ -18328,6 +18416,50 @@
                     },
                     "delegating": {
                       "type": "boolean"
+                    },
+                    "subagents": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "toolUseId": {
+                            "type": "string"
+                          },
+                          "title": {
+                            "type": "string"
+                          },
+                          "status": {
+                            "type": "string",
+                            "enum": [
+                              "running",
+                              "done",
+                              "failed"
+                            ]
+                          },
+                          "origin": {
+                            "type": "string",
+                            "enum": [
+                              "native",
+                              "ruimte"
+                            ]
+                          },
+                          "childId": {
+                            "type": "string"
+                          },
+                          "parentToolUseId": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "toolUseId",
+                          "title",
+                          "status"
+                        ]
+                      }
                     },
                     "usage": {
                       "type": "object",
@@ -23353,6 +23485,50 @@
       "delegating": {
         "type": "boolean"
       },
+      "subagents": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "toolUseId": {
+              "type": "string"
+            },
+            "title": {
+              "type": "string"
+            },
+            "status": {
+              "type": "string",
+              "enum": [
+                "running",
+                "done",
+                "failed"
+              ]
+            },
+            "origin": {
+              "type": "string",
+              "enum": [
+                "native",
+                "ruimte"
+              ]
+            },
+            "childId": {
+              "type": "string"
+            },
+            "parentToolUseId": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "id",
+            "toolUseId",
+            "title",
+            "status"
+          ]
+        }
+      },
       "usage": {
         "type": "object",
         "properties": {
@@ -24071,6 +24247,50 @@
               },
               "delegating": {
                 "type": "boolean"
+              },
+              "subagents": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "toolUseId": {
+                      "type": "string"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "running",
+                        "done",
+                        "failed"
+                      ]
+                    },
+                    "origin": {
+                      "type": "string",
+                      "enum": [
+                        "native",
+                        "ruimte"
+                      ]
+                    },
+                    "childId": {
+                      "type": "string"
+                    },
+                    "parentToolUseId": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "toolUseId",
+                    "title",
+                    "status"
+                  ]
+                }
               },
               "usage": {
                 "type": "object",
@@ -24932,6 +25152,50 @@
       },
       "delegating": {
         "type": "boolean"
+      },
+      "subagents": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "toolUseId": {
+              "type": "string"
+            },
+            "title": {
+              "type": "string"
+            },
+            "status": {
+              "type": "string",
+              "enum": [
+                "running",
+                "done",
+                "failed"
+              ]
+            },
+            "origin": {
+              "type": "string",
+              "enum": [
+                "native",
+                "ruimte"
+              ]
+            },
+            "childId": {
+              "type": "string"
+            },
+            "parentToolUseId": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "id",
+            "toolUseId",
+            "title",
+            "status"
+          ]
+        }
       },
       "usage": {
         "type": "object",
@@ -26104,6 +26368,50 @@
           },
           "delegating": {
             "type": "boolean"
+          },
+          "subagents": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "toolUseId": {
+                  "type": "string"
+                },
+                "title": {
+                  "type": "string"
+                },
+                "status": {
+                  "type": "string",
+                  "enum": [
+                    "running",
+                    "done",
+                    "failed"
+                  ]
+                },
+                "origin": {
+                  "type": "string",
+                  "enum": [
+                    "native",
+                    "ruimte"
+                  ]
+                },
+                "childId": {
+                  "type": "string"
+                },
+                "parentToolUseId": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id",
+                "toolUseId",
+                "title",
+                "status"
+              ]
+            }
           },
           "usage": {
             "type": "object",
@@ -29008,6 +29316,50 @@
             },
             "delegating": {
               "type": "boolean"
+            },
+            "subagents": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "toolUseId": {
+                    "type": "string"
+                  },
+                  "title": {
+                    "type": "string"
+                  },
+                  "status": {
+                    "type": "string",
+                    "enum": [
+                      "running",
+                      "done",
+                      "failed"
+                    ]
+                  },
+                  "origin": {
+                    "type": "string",
+                    "enum": [
+                      "native",
+                      "ruimte"
+                    ]
+                  },
+                  "childId": {
+                    "type": "string"
+                  },
+                  "parentToolUseId": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "id",
+                  "toolUseId",
+                  "title",
+                  "status"
+                ]
+              }
             },
             "usage": {
               "type": "object",
@@ -91442,6 +91794,50 @@
                   "delegating": {
                     "type": "boolean"
                   },
+                  "subagents": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string"
+                        },
+                        "toolUseId": {
+                          "type": "string"
+                        },
+                        "title": {
+                          "type": "string"
+                        },
+                        "status": {
+                          "type": "string",
+                          "enum": [
+                            "running",
+                            "done",
+                            "failed"
+                          ]
+                        },
+                        "origin": {
+                          "type": "string",
+                          "enum": [
+                            "native",
+                            "ruimte"
+                          ]
+                        },
+                        "childId": {
+                          "type": "string"
+                        },
+                        "parentToolUseId": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "toolUseId",
+                        "title",
+                        "status"
+                      ]
+                    }
+                  },
                   "usage": {
                     "type": "object",
                     "properties": {
@@ -92148,6 +92544,50 @@
                   },
                   "delegating": {
                     "type": "boolean"
+                  },
+                  "subagents": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string"
+                        },
+                        "toolUseId": {
+                          "type": "string"
+                        },
+                        "title": {
+                          "type": "string"
+                        },
+                        "status": {
+                          "type": "string",
+                          "enum": [
+                            "running",
+                            "done",
+                            "failed"
+                          ]
+                        },
+                        "origin": {
+                          "type": "string",
+                          "enum": [
+                            "native",
+                            "ruimte"
+                          ]
+                        },
+                        "childId": {
+                          "type": "string"
+                        },
+                        "parentToolUseId": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "toolUseId",
+                        "title",
+                        "status"
+                      ]
+                    }
                   },
                   "usage": {
                     "type": "object",
@@ -94763,6 +95203,50 @@
           },
           "delegating": {
             "type": "boolean"
+          },
+          "subagents": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "toolUseId": {
+                  "type": "string"
+                },
+                "title": {
+                  "type": "string"
+                },
+                "status": {
+                  "type": "string",
+                  "enum": [
+                    "running",
+                    "done",
+                    "failed"
+                  ]
+                },
+                "origin": {
+                  "type": "string",
+                  "enum": [
+                    "native",
+                    "ruimte"
+                  ]
+                },
+                "childId": {
+                  "type": "string"
+                },
+                "parentToolUseId": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id",
+                "toolUseId",
+                "title",
+                "status"
+              ]
+            }
           },
           "usage": {
             "type": "object",

@@ -6414,6 +6414,7 @@ public struct ChatInfo: Codable, Sendable, Equatable {
     public let `queueHeld`: ChatInfoQueueHeld?
     public let `background`: [ChatInfoBackgroundItem]?
     public let `delegating`: Bool?
+    public let `subagents`: [ChatInfoSubagentsItem]?
     public let `usage`: ChatInfoUsage
     public let `suggestedTitle`: String?
     public let `hidden`: Bool?
@@ -6426,7 +6427,7 @@ public struct ChatInfo: Codable, Sendable, Equatable {
     public let `thinking`: ChatInfoThinking?
     public let `createdAt`: Double
 
-    public init(`chatId`: String, `provider`: String, `account`: String? = nil, `cwd`: String, `workdir`: String? = nil, `agentSessionId`: String?, `model`: String?, `selection`: ChatInfoSelection, `runtimeMode`: String, `effectiveRuntimeMode`: String? = nil, `permissionMode`: String? = nil, `status`: String, `running`: Bool, `activeTurnId`: String?, `slashCommands`: [String], `skills`: [String]? = nil, `queue`: [ChatInfoQueueItem]? = nil, `queuePaused`: Bool? = nil, `queueHeld`: ChatInfoQueueHeld? = nil, `background`: [ChatInfoBackgroundItem]? = nil, `delegating`: Bool? = nil, `usage`: ChatInfoUsage, `suggestedTitle`: String? = nil, `hidden`: Bool? = nil, `forkOf`: ChatInfoForkOf? = nil, `resumeAtReset`: Bool? = nil, `limit`: ChatInfoLimit? = nil, `resumeAt`: Double? = nil, `requests`: [ChatInfoRequestsItem]? = nil, `goal`: ChatInfoGoal? = nil, `thinking`: ChatInfoThinking? = nil, `createdAt`: Double) {
+    public init(`chatId`: String, `provider`: String, `account`: String? = nil, `cwd`: String, `workdir`: String? = nil, `agentSessionId`: String?, `model`: String?, `selection`: ChatInfoSelection, `runtimeMode`: String, `effectiveRuntimeMode`: String? = nil, `permissionMode`: String? = nil, `status`: String, `running`: Bool, `activeTurnId`: String?, `slashCommands`: [String], `skills`: [String]? = nil, `queue`: [ChatInfoQueueItem]? = nil, `queuePaused`: Bool? = nil, `queueHeld`: ChatInfoQueueHeld? = nil, `background`: [ChatInfoBackgroundItem]? = nil, `delegating`: Bool? = nil, `subagents`: [ChatInfoSubagentsItem]? = nil, `usage`: ChatInfoUsage, `suggestedTitle`: String? = nil, `hidden`: Bool? = nil, `forkOf`: ChatInfoForkOf? = nil, `resumeAtReset`: Bool? = nil, `limit`: ChatInfoLimit? = nil, `resumeAt`: Double? = nil, `requests`: [ChatInfoRequestsItem]? = nil, `goal`: ChatInfoGoal? = nil, `thinking`: ChatInfoThinking? = nil, `createdAt`: Double) {
         self.`chatId` = `chatId`
         self.`provider` = `provider`
         self.`account` = `account`
@@ -6448,6 +6449,7 @@ public struct ChatInfo: Codable, Sendable, Equatable {
         self.`queueHeld` = `queueHeld`
         self.`background` = `background`
         self.`delegating` = `delegating`
+        self.`subagents` = `subagents`
         self.`usage` = `usage`
         self.`suggestedTitle` = `suggestedTitle`
         self.`hidden` = `hidden`
@@ -6484,6 +6486,7 @@ public struct ChatInfo: Codable, Sendable, Equatable {
         `queueHeld` = try container.decodeIfPresent(ChatInfoQueueHeld.self, forKey: .`queueHeld`)
         `background` = try container.decodeIfPresent([ChatInfoBackgroundItem].self, forKey: .`background`)
         `delegating` = try container.decodeIfPresent(Bool.self, forKey: .`delegating`)
+        `subagents` = try container.decodeIfPresent([ChatInfoSubagentsItem].self, forKey: .`subagents`)
         `usage` = try container.decode(ChatInfoUsage.self, forKey: .`usage`)
         `suggestedTitle` = try container.decodeIfPresent(String.self, forKey: .`suggestedTitle`)
         `hidden` = try container.decodeIfPresent(Bool.self, forKey: .`hidden`)
@@ -6520,6 +6523,7 @@ public struct ChatInfo: Codable, Sendable, Equatable {
         try container.encodeIfPresent(`queueHeld`, forKey: .`queueHeld`)
         try container.encodeIfPresent(`background`, forKey: .`background`)
         try container.encodeIfPresent(`delegating`, forKey: .`delegating`)
+        try container.encodeIfPresent(`subagents`, forKey: .`subagents`)
         try container.encode(`usage`, forKey: .`usage`)
         try container.encodeIfPresent(`suggestedTitle`, forKey: .`suggestedTitle`)
         try container.encodeIfPresent(`hidden`, forKey: .`hidden`)
@@ -6555,6 +6559,7 @@ public struct ChatInfo: Codable, Sendable, Equatable {
         case `queueHeld` = "queueHeld"
         case `background` = "background"
         case `delegating` = "delegating"
+        case `subagents` = "subagents"
         case `usage` = "usage"
         case `suggestedTitle` = "suggestedTitle"
         case `hidden` = "hidden"
@@ -6898,6 +6903,63 @@ public enum ChatInfoBackgroundItemKind: RawRepresentable, Codable, Sendable, Equ
         var container = encoder.singleValueContainer()
         try container.encode(rawValue)
     }
+}
+
+public struct ChatInfoSubagentsItem: Codable, Sendable, Equatable {
+    public let `id`: String
+    public let `toolUseId`: String
+    public let `title`: String
+    public let `status`: ChatSubagentStatus
+    public let `origin`: ChatInfoSubagentsItemOrigin?
+    public let `childId`: String?
+    public let `parentToolUseId`: String?
+
+    public init(`id`: String, `toolUseId`: String, `title`: String, `status`: ChatSubagentStatus, `origin`: ChatInfoSubagentsItemOrigin? = nil, `childId`: String? = nil, `parentToolUseId`: String? = nil) {
+        self.`id` = `id`
+        self.`toolUseId` = `toolUseId`
+        self.`title` = `title`
+        self.`status` = `status`
+        self.`origin` = `origin`
+        self.`childId` = `childId`
+        self.`parentToolUseId` = `parentToolUseId`
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        `id` = try container.decode(String.self, forKey: .`id`)
+        `toolUseId` = try container.decode(String.self, forKey: .`toolUseId`)
+        `title` = try container.decode(String.self, forKey: .`title`)
+        `status` = try container.decode(ChatSubagentStatus.self, forKey: .`status`)
+        `origin` = try container.decodeIfPresent(ChatInfoSubagentsItemOrigin.self, forKey: .`origin`)
+        `childId` = try container.decodeIfPresent(String.self, forKey: .`childId`)
+        `parentToolUseId` = try container.decodeIfPresent(String.self, forKey: .`parentToolUseId`)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(`id`, forKey: .`id`)
+        try container.encode(`toolUseId`, forKey: .`toolUseId`)
+        try container.encode(`title`, forKey: .`title`)
+        try container.encode(`status`, forKey: .`status`)
+        try container.encodeIfPresent(`origin`, forKey: .`origin`)
+        try container.encodeIfPresent(`childId`, forKey: .`childId`)
+        try container.encodeIfPresent(`parentToolUseId`, forKey: .`parentToolUseId`)
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case `id` = "id"
+        case `toolUseId` = "toolUseId"
+        case `title` = "title"
+        case `status` = "status"
+        case `origin` = "origin"
+        case `childId` = "childId"
+        case `parentToolUseId` = "parentToolUseId"
+    }
+}
+
+public enum ChatInfoSubagentsItemOrigin: String, CaseIterable, Codable, Sendable, Equatable {
+    case `native` = "native"
+    case `ruimte` = "ruimte"
 }
 
 public struct ChatInfoUsage: Codable, Sendable, Equatable {
