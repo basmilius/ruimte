@@ -2,6 +2,8 @@ const POLL_MS = 15_000;
 // A push has its run within seconds; a commit that never gets one ends the wait instead of holding it.
 const RUN_TRIES = 20;
 const LOG_LINES = 60;
+// A run is followed for many minutes, so one request that fails is no reason to stop. Several in a row are.
+const ERRORS_IN_A_ROW = 5;
 
 export interface Job {
     readonly databaseId: number;
@@ -47,8 +49,21 @@ export async function watchCi(commit: string, ci: Ci): Promise<Outcome> {
         id = await ci.runOf(commit);
     }
 
-    for (;;) {
-        const run = await ci.run(id);
+    for (let errors = 0; ;) {
+        let run: Run;
+
+        try {
+            run = await ci.run(id);
+            errors = 0;
+        } catch (error) {
+            if (++errors >= ERRORS_IN_A_ROW) {
+                throw error;
+            }
+
+            await ci.pause();
+            continue;
+        }
+
         const failed = run.jobs.filter((job) => FAILED.has(job.conclusion ?? ''));
 
         if (failed.length > 0) {

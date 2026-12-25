@@ -43,6 +43,17 @@ describe('watchCi', () => {
         expect((await watchCi('abc', fakeCi([run('completed', 'cancelled', [job('verify', 'cancelled')])]))).ok).toBe(false);
     });
 
+    test('one request that fails does not end the watch, and a connection that stays down does', async () => {
+        const ci = fakeCi([run('completed', 'success', [])]);
+        const passing = ci.run;
+
+        ci.run = async (id) => (ci.pauses < 2 ? Promise.reject(new Error('offline')) : passing(id));
+        expect((await watchCi('abc', ci)).ok).toBe(true);
+
+        ci.run = () => Promise.reject(new Error('offline'));
+        await expect(watchCi('abc', ci)).rejects.toThrow('offline');
+    });
+
     test('gives up on a commit that never gets a run', async () => {
         expect(await watchCi('abc', fakeCi([], null))).toEqual({ ok: false, text: 'abc has no ci.yml run.' });
     });
