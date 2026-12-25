@@ -600,7 +600,8 @@
                     "confirm": "Syncen",
                     "title": "Nu syncen?"
                 },
-                "unnamed": "Een agent",
+                "unnamed_one": "Een agent",
+                "unnamed_other": "{{count}} agents",
                 "working_one": "{{names}} is hier aan het werk. De bestanden veranderen terwijl die bezig is.",
                 "working_other": "{{names}} zijn hier aan het werk. De bestanden veranderen terwijl ze bezig zijn."
             },

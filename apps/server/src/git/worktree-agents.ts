@@ -1,5 +1,6 @@
 import { isWithin } from '@adecore/utils/path';
 import type { ChatInfo, GitRepo, SessionInfo } from '@ruimte/contracts';
+import { withinLimit } from '../timers.ts';
 import { cachedRepos } from './repo-cache.ts';
 import type { WorktreeAgent, WorktreeAgents } from './worktree-merge.ts';
 
@@ -12,9 +13,14 @@ interface WorktreeAgentSources {
 
 interface FoundAgent extends WorktreeAgent {
     cwd: string;
+    /* In a turn that waits for the person's answer. A finished turn reads as idle, so this one goes on where it was. */
+    waiting: boolean;
 }
 
 const STOP_REASON = 'the worktree this agent worked in was merged or removed';
+
+// A person waits for this between a click and what it does, so a folder on a stuck volume does not hold it up for long.
+const LOOKUP_LIMIT_MS = 3_000;
 
 /* Every chat and terminal. A chat is in a turn while it has one, a terminal while the hooks of its live agent say it runs. */
 function everyAgent({ chats, sessions }: Pick<WorktreeAgentSources, 'chats' | 'sessions'>): FoundAgent[] {
@@ -23,12 +29,14 @@ function everyAgent({ chats, sessions }: Pick<WorktreeAgentSources, 'chats' | 's
             nodeId: chat.chatId,
             cwd: chat.cwd,
             working: chat.activeTurnId !== null,
+            waiting: false,
             live: chat.running
         })),
         ...sessions().map(({ sessionId, cwd, agent, exited }) => ({
             nodeId: sessionId,
             cwd,
             working: agent?.live === true && agent.status === 'running',
+            waiting: agent?.live === true && agent.status === 'needs-you',
             live: !exited
         }))
     ];
@@ -50,9 +58,9 @@ export function worktreeAgents(sources: WorktreeAgentSources): WorktreeAgents {
 }
 
 /*
- * The nodes of the agents in a turn on the files of these checkouts. An agent works in every repository of
- * its folder, so one in a folder of several counts for each. One in a worktree or a repository nested in a
- * checkout does not count for the checkout around it.
+ * The nodes of the agents in a turn on the files of these checkouts, one that waits for an approval included.
+ * An agent works in every repository of its folder, so one in a folder of several counts for each. One in a
+ * worktree or a repository nested in a checkout does not count for the checkout around it.
  */
 export async function agentsWorkingIn(
     sources: Pick<WorktreeAgentSources, 'chats' | 'sessions'>,
@@ -60,9 +68,11 @@ export async function agentsWorkingIn(
     reposOf: (folder: string) => Promise<{ repos: readonly Pick<GitRepo, 'path'>[] }> = cachedRepos
 ): Promise<string[]> {
     const asked = new Set(checkouts);
-    const working = everyAgent(sources).filter((agent) => agent.working);
-    // An agent whose folder cannot be read is in none of these.
-    const lists = await Promise.allSettled(working.map((agent) => reposOf(agent.cwd)));
+    const working = everyAgent(sources).filter((agent) => agent.working || agent.waiting);
+    // An agent whose folder cannot be read, or not in time, is in none of these.
+    const lists = await Promise.allSettled(
+        working.map((agent) => withinLimit(reposOf(agent.cwd), LOOKUP_LIMIT_MS, () => new Error(`Reading ${agent.cwd} takes too long.`)))
+    );
 
     return working
         .filter((_, index) => {

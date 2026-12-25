@@ -600,7 +600,8 @@
                     "confirm": "Sync",
                     "title": "Sync now?"
                 },
-                "unnamed": "An agent",
+                "unnamed_one": "An agent",
+                "unnamed_other": "{{count}} agents",
                 "working_one": "{{names}} is working here. Its files will change while it works.",
                 "working_other": "{{names}} are working here. Their files will change while they work."
             },

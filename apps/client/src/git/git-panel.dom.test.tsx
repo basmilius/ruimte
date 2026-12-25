@@ -323,6 +323,18 @@ describe('an agent in a turn in the checkout', () => {
         expect(machine.requests('git.action')).toEqual([expect.objectContaining({ cwd: API, kind: 'pull' })]);
     });
 
+    test('agents without a title are counted', async () => {
+        machine.answer('git.workingAgents', () => ({
+            agents: [
+                { nodeId: 'term-1', title: '' },
+                { nodeId: 'term-2', title: '' }
+            ]
+        }));
+        await pickIn('Pull');
+        await until(() => document.body.textContent?.includes('Pull now?') === true);
+        expect(document.body.textContent).toContain('2 agents are working here.');
+    });
+
     test('a sync from the banner and a pull of every repository ask as well', async () => {
         await showStatus([]);
         await clickOn(buttonWithText('Sync'));

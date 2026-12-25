@@ -1,4 +1,4 @@
-import { describe, expect, test } from 'bun:test';
+import { describe, expect, jest, test } from 'bun:test';
 import type { ChatInfo, SessionInfo } from '@ruimte/contracts';
 import { agentsWorkingIn, worktreeAgents } from './worktree-agents.ts';
 
@@ -77,6 +77,32 @@ describe('agentsWorkingIn', () => {
                 ]
             )
         ).toEqual(['chat-deep', 'term-agent']);
+    });
+
+    test('names a terminal agent that waits for an approval, which still counts as waiting where a worktree is merged or removed', async () => {
+        const asking = session('term-asking', '/project/api', { agent: { live: true, status: 'needs-you' } as SessionInfo['agent'] });
+        const finished = session('term-finished', '/project/api', { agent: { live: true, status: 'idle' } as SessionInfo['agent'] });
+        const agents = worktreeAgents({ chats: () => [], sessions: () => [asking], stopNode: async () => undefined });
+
+        expect(await workingIn(['/project/api'], [], [asking, finished])).toEqual(['term-asking']);
+        expect(agents.in('/project/api', 'term-asking')).toEqual([{ nodeId: 'term-asking', working: false, live: true }]);
+    });
+
+    test('a folder that takes too long to read leaves out its own agent only', async () => {
+        jest.useFakeTimers();
+
+        try {
+            const chats = [chat('chat-stuck', '/stuck', turn), chat('chat-api', '/project/api', turn)];
+            const reposOf = (folder: string) => (folder === '/stuck' ? new Promise<never>(() => {}) : Promise.resolve({ repos: [{ path: folder }] }));
+            const answer = agentsWorkingIn({ chats: () => chats, sessions: () => [] }, ['/project/api', '/stuck'], reposOf);
+
+            // The folder that can be read answers first.
+            await Promise.resolve();
+            jest.advanceTimersByTime(3_000);
+            expect(await answer).toEqual(['chat-api']);
+        } finally {
+            jest.useRealTimers();
+        }
     });
 
     test('an agent in a folder of several repositories works in each of them', async () => {

@@ -4,7 +4,6 @@ import clsx from 'clsx';
 import { Search } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import { nodeNames } from '@/worktree-rules/worktree-rows';
 
 export interface Choice {
     value: string;
@@ -97,7 +96,9 @@ export function WorkingAgentsNote({ agents }: { agents: readonly GitWorkingAgent
         return null;
     }
 
-    const names = nodeNames(agents.map((agent) => ({ title: agent.title, kind: t('git.dialog.agents.unnamed') })));
+    const titles = agents.map((agent) => agent.title).filter((title) => title !== '');
+    const unnamed = agents.length - titles.length;
+    const names = [...(unnamed === 0 ? [] : [t('git.dialog.agents.unnamed', { count: unnamed })]), ...titles].join(', ');
 
     return <span className="mt-2 block text-sm text-status-needs-you">{t('git.dialog.agents.working', { count: agents.length, names })}</span>;
 }
