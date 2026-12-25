@@ -28,6 +28,9 @@ export interface SidebarMachineSnapshot {
      * an agent is running here, and a chat that stopped on a usage limit reads idle.
      */
     turns: Record<string, AgentTurn>;
+
+    /* The turns a chat has done, or when the agent in a terminal last moved. */
+    turnMarks: Record<string, number>;
     state: 'loading' | 'ready' | 'offline' | 'error';
 }
 
@@ -124,7 +127,7 @@ function sameProjects(left: SidebarMachineSnapshot['projects'], right: SidebarMa
 }
 
 export class SidebarWatch {
-    private snapshot: SidebarMachineSnapshot = { projects: [], statuses: {}, waitingSince: {}, turns: {}, state: 'loading' };
+    private snapshot: SidebarMachineSnapshot = { projects: [], statuses: {}, waitingSince: {}, turns: {}, turnMarks: {}, state: 'loading' };
     private readonly listeners = new Set<() => void>();
     private readonly off: (() => void)[];
     private interval: ReturnType<typeof setInterval> | null = null;
@@ -167,10 +170,17 @@ export class SidebarWatch {
             transport.on('project.listChanged', () => this.queue(['projects'])),
             transport.on('session.list-changed', () => this.queue(['sessions'])),
             transport.on('session.status', ({ sessionId, agent }) =>
-                this.status(`terminal:${sessionId}`, agent?.status ?? 'running', terminalTurn(agent), agent?.requests, agent?.updatedAt)
+                this.status(
+                    `terminal:${sessionId}`,
+                    agent?.status ?? 'running',
+                    terminalTurn(agent),
+                    agent?.updatedAt ?? null,
+                    agent?.requests,
+                    agent?.updatedAt
+                )
             ),
-            transport.on('session.exit', ({ sessionId }) => this.status(`terminal:${sessionId}`, 'exited', null)),
-            transport.on('chat.status', ({ chatId, info }) => this.status(`chat:${chatId}`, info.status, chatTurn(info), info.requests))
+            transport.on('session.exit', ({ sessionId }) => this.status(`terminal:${sessionId}`, 'exited', null, null)),
+            transport.on('chat.status', ({ chatId, info }) => this.status(`chat:${chatId}`, info.status, chatTurn(info), info.usage.turns, info.requests))
         ];
         this.syncWatch();
         this.refresh();
@@ -249,7 +259,14 @@ export class SidebarWatch {
         }
     }
 
-    private status(key: string, word: FromMachine<AgentStatus>, turn: AgentTurn | null, requests?: readonly { createdAt: number }[], fallback?: number): void {
+    private status(
+        key: string,
+        word: FromMachine<AgentStatus>,
+        turn: AgentTurn | null,
+        mark: number | null,
+        requests?: readonly { createdAt: number }[],
+        fallback?: number
+    ): void {
         this.touched.add(key);
         const status = knownWord(AgentStatusSchema.options, word);
         const at = status === null ? null : waitingAt(status, requests, this.snapshot.waitingSince[key], fallback);
@@ -257,7 +274,8 @@ export class SidebarWatch {
         if (
             this.snapshot.statuses[key] === (status ?? undefined) &&
             this.snapshot.waitingSince[key] === (at ?? undefined) &&
-            this.snapshot.turns[key] === (turn ?? undefined)
+            this.snapshot.turns[key] === (turn ?? undefined) &&
+            this.snapshot.turnMarks[key] === (mark ?? undefined)
         ) {
             return;
         }
@@ -267,7 +285,8 @@ export class SidebarWatch {
             // A status of a newer machine draws as none, rather than as the last one this client could read.
             statuses: withEntry(this.snapshot.statuses, key, status),
             waitingSince: withEntry(this.snapshot.waitingSince, key, at),
-            turns: withEntry(this.snapshot.turns, key, turn)
+            turns: withEntry(this.snapshot.turns, key, turn),
+            turnMarks: withEntry(this.snapshot.turnMarks, key, mark)
         });
     }
 
@@ -311,6 +330,7 @@ export class SidebarWatch {
                 sameValues(snapshot.statuses, this.snapshot.statuses) &&
                 sameValues(snapshot.waitingSince, this.snapshot.waitingSince) &&
                 sameValues(snapshot.turns, this.snapshot.turns) &&
+                sameValues(snapshot.turnMarks, this.snapshot.turnMarks) &&
                 sameProjects(snapshot.projects, this.snapshot.projects))
         ) {
             return;
@@ -360,11 +380,13 @@ export class SidebarWatch {
                 const fetched: Record<string, AgentStatus> = {};
                 const waitingSince: Record<string, number> = {};
                 const turns: Record<string, AgentTurn> = {};
+                const turnMarks: Record<string, number> = {};
 
                 const remember = (
                     key: string,
                     word: FromMachine<AgentStatus>,
                     turn: AgentTurn | null,
+                    mark: number | null,
                     requests?: readonly { createdAt: number }[],
                     fallback?: number
                 ): void => {
@@ -384,6 +406,10 @@ export class SidebarWatch {
                     if (turn !== null) {
                         turns[key] = turn;
                     }
+
+                    if (mark !== null) {
+                        turnMarks[key] = mark;
+                    }
                 };
 
                 for (const session of sessions?.sessions ?? []) {
@@ -391,12 +417,13 @@ export class SidebarWatch {
                         `terminal:${session.sessionId}`,
                         session.agent?.live || session.agent?.status === 'exited' ? session.agent.status : session.exited ? 'error' : 'running',
                         terminalTurn(session.agent),
+                        session.agent?.updatedAt ?? null,
                         session.agent?.requests,
                         session.agent?.updatedAt
                     );
                 }
                 for (const chat of chats?.chats ?? []) {
-                    remember(`chat:${chat.chatId}`, chat.status, chatTurn(chat), chat.requests);
+                    remember(`chat:${chat.chatId}`, chat.status, chatTurn(chat), chat.usage.turns, chat.requests);
                 }
                 const replaced = parts.map(statusKeyOf).filter((prefix): prefix is string => prefix !== null);
                 // A list replaces every status of its kind, except one an event set while the list was out.
@@ -413,6 +440,7 @@ export class SidebarWatch {
                     statuses: { ...fetched, ...keptOf(this.snapshot.statuses) },
                     waitingSince: { ...waitingSince, ...keptOf(this.snapshot.waitingSince) },
                     turns: { ...turns, ...keptOf(this.snapshot.turns) },
+                    turnMarks: { ...turnMarks, ...keptOf(this.snapshot.turnMarks) },
                     state: 'ready'
                 });
             })

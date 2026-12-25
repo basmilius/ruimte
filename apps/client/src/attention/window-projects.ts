@@ -3,54 +3,58 @@ import { endpointKey } from '@/state/keys';
 import { useProject } from '@/state/project';
 import type { ProjectPlace } from './announced-nodes';
 
-function lockName(key: string): string {
+function tabLock(key: string): string {
     return `ruimte-window-project-${key}`;
+}
+
+function shownLock(key: string): string {
+    return `ruimte-shown-project-${key}`;
 }
 
 function lockManager(): LockManager | null {
     return typeof navigator === 'undefined' ? null : ((navigator.locks as LockManager | undefined) ?? null);
 }
 
-/* The project on screen and the ones this window keeps as tabs. */
-function windowProjects(): Set<string> {
+/* One for each project this window keeps as a tab, and one of its own for the project on screen. */
+function windowLocks(): Set<string> {
     const { current, currentEndpointId } = useProject.getState();
-    const { keys } = useWindowTabs.getState().tabs;
+    const tabs = useWindowTabs.getState().tabs.keys.map(tabLock);
 
-    return new Set(current === null || currentEndpointId === null ? keys : [...keys, endpointKey(currentEndpointId, current.projectId)]);
+    return new Set(current === null || currentEndpointId === null ? tabs : [...tabs, shownLock(endpointKey(currentEndpointId, current.projectId))]);
 }
 
-function hold(key: string): () => void {
+function hold(name: string): () => void {
     const { promise, resolve } = Promise.withResolvers<void>();
     // Shared, since an auxiliary window has the project of its main window too.
     void lockManager()
-        ?.request(lockName(key), { mode: 'shared' }, () => promise)
+        ?.request(name, { mode: 'shared' }, () => promise)
         .catch((e: unknown) => console.warn('A project of this window was not held', e));
 
     return resolve;
 }
 
-/* Tells every other window which projects this one has, by a lock on each that goes with the window. */
+/* Tells every other window which projects this one has and shows, by locks that go with the window. */
 export function holdWindowProjects(): () => void {
     const held = new Map<string, () => void>();
 
-    const follow = (projects: ReadonlySet<string>): void => {
-        for (const [key, release] of held) {
-            if (!projects.has(key)) {
+    const follow = (names: ReadonlySet<string>): void => {
+        for (const [name, release] of held) {
+            if (!names.has(name)) {
                 release();
-                held.delete(key);
+                held.delete(name);
             }
         }
 
-        for (const key of projects) {
-            if (!held.has(key)) {
-                held.set(key, hold(key));
+        for (const name of names) {
+            if (!held.has(name)) {
+                held.set(name, hold(name));
             }
         }
     };
 
-    follow(windowProjects());
-    const offProject = useProject.subscribe(() => follow(windowProjects()));
-    const offTabs = useWindowTabs.subscribe(() => follow(windowProjects()));
+    follow(windowLocks());
+    const offProject = useProject.subscribe(() => follow(windowLocks()));
+    const offTabs = useWindowTabs.subscribe(() => follow(windowLocks()));
 
     return () => {
         offProject();
@@ -59,15 +63,11 @@ export function holdWindowProjects(): () => void {
     };
 }
 
-export async function isInAnotherWindow({ endpointId, projectId }: ProjectPlace): Promise<boolean> {
+/* Whether another window speaks for a project that is not on screen here: the one that shows it, else any that has it as a tab. */
+export async function isLeftToAnotherWindow({ endpointId, projectId }: ProjectPlace): Promise<boolean> {
     const key = endpointKey(endpointId, projectId);
-    const locks = lockManager();
+    const { held = [] } = (await lockManager()?.query()) ?? {};
+    const isTabHere = windowLocks().has(tabLock(key));
 
-    if (locks === null || windowProjects().has(key)) {
-        return false;
-    }
-
-    const { held = [] } = await locks.query();
-
-    return held.some((lock) => lock.name === lockName(key));
+    return held.some(({ name }) => name === shownLock(key) || (name === tabLock(key) && !isTabHere));
 }

@@ -64,7 +64,7 @@ beforeEach(async () => {
     machine.answer('push.attention', () => ({ entries: [], marksFrom: 0, turns: true }));
     workspace = await openFakeWorkspace(machine, { views: [MAIN] }, { activeViewId: MAIN.id, views: {} });
     machine.answer('project.sidebar', () => ({ projects: [{ summary: CHATS, views: projectSidebarViews([LOOSE], []) }] }));
-    machine.answer('chat.list', () => ({ chats: [{ chatId: LOOSE.id, status: 'needs-you' }] }) as never);
+    machine.answer('chat.list', () => ({ chats: [chatInfoOf(LOOSE.id, { status: 'needs-you' })] }));
     machine.emit('project.summary', { summary: CHATS } as never);
     stopAttention = startAttentionWatch();
     page = mount();
@@ -99,7 +99,7 @@ describe('Chats in the sidebar while another project is open', () => {
 
     test('shows the check of a chat that finished, until a person reads it on another device', async () => {
         useSettings.setState({ sidebarScope: 'all-open' });
-        machine.answer('chat.list', () => ({ chats: [{ chatId: LOOSE.id, status: 'idle' }] }) as never);
+        machine.answer('chat.list', () => ({ chats: [chatInfoOf(LOOSE.id, { status: 'idle' })] }));
         await page.renderApp();
         const check = (): Element | null => page.host.querySelector(`[data-sidebar-row$="${LOOSE.id}"] .lucide-circle-check`);
         await until(() => headings().length === 2);

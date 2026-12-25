@@ -23,7 +23,7 @@ import { announcedNodes, type AnnouncedNode } from './announced-nodes';
 import { claimAnnouncement, playEventSound, playSound } from './sounds';
 import { mayNotify, raiseNotification } from './system-notification';
 import { waitAskLine } from './wait-ask';
-import { holdWindowProjects, isInAnotherWindow } from './window-projects';
+import { holdWindowProjects, isLeftToAnotherWindow } from './window-projects';
 
 /*
  * Clicking any of these brings the window up and goes to the node, in whichever view and project it lives. Every
@@ -113,7 +113,7 @@ const MAX_TIMER_MS = 2_000_000_000;
  * one timer on their end announces what still waits. Counts, the queue and the marks stay as they are.
  *
  * Each of these is raised only while its event is on in the settings, and sounds only in a pack that
- * has a sound for it. Of several windows one raises it, and that is the one that has the project if any does.
+ * has a sound for it. Of several windows one raises it: one that shows the project, else one that has it as a tab.
  */
 export function startAgentNotifications(now: () => number = Date.now): () => void {
     const shown = new Map<string, Notification>();
@@ -170,8 +170,8 @@ export function startAgentNotifications(now: () => number = Date.now): () => voi
     };
 
     const raiseOnce = async (node: AnnouncedNode, tag: string, stands: () => boolean, raise: () => void, holdMs?: number): Promise<void> => {
-        // Only the window that has the project knows whether a person is looking at the node.
-        if (!node.here && node.project !== null && (await isInAnotherWindow(node.project))) {
+        // Only a window that shows the project knows whether a person is looking at the node.
+        if (!node.here && node.project !== null && (await isLeftToAnotherWindow(node.project))) {
             return;
         }
 
@@ -222,7 +222,8 @@ export function startAgentNotifications(now: () => number = Date.now): () => voi
 
                 announce(
                     node,
-                    `${event}-${key}`,
+                    // The turn is in it, so a quick next one is not taken for the same news in another window.
+                    `${event}-${key}-${node.turn}`,
                     () => previous.get(key) === status,
                     () => {
                         stopped.set(key, notifyOfNode(node, i18next.t(`shell:notifications.${event}`)));

@@ -38,6 +38,9 @@ export interface AnnouncedNode {
 
     /* When it started to wait, on the machine's clock, so every window has the same date. */
     waitingSince: number;
+
+    /* Tells the end of one turn from the next, by the machine's count or clock, so every window has the same number. */
+    turn: number | undefined;
 }
 
 function shownNodes(): AnnouncedNode[] {
@@ -66,7 +69,8 @@ function shownNodes(): AnnouncedNode[] {
             usageLimited: chats[key]?.info.limit?.kind === 'usage',
             ask: nodeWaitAsk(node, sessions, chats, endpointId),
             asksWithStatus: known,
-            waitingSince: waitDetailsOf(node, sessions, chats, since, endpointId).since
+            waitingSince: waitDetailsOf(node, sessions, chats, since, endpointId).since,
+            turn: node.kind === 'terminal' ? sessions[key]?.agent?.updatedAt : chats[key]?.info.usage.turns
         };
     });
 }
@@ -107,7 +111,8 @@ function backgroundNodes(): AnnouncedNode[] {
                 usageLimited: snapshot.turns[row] === 'limited',
                 ask: nodeWaitAsk({ id, kind }, sessions, chats, endpointId),
                 asksWithStatus: false,
-                waitingSince: snapshot.waitingSince[row] ?? Infinity
+                waitingSince: snapshot.waitingSince[row] ?? Infinity,
+                turn: snapshot.turnMarks[row]
             };
         });
     });

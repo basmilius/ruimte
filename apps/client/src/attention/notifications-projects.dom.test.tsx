@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, jest, test } from 'bun:test';
 import { projectSidebarViews, type AgentInfo, type ChatInfo, type ProjectView } from '@ruimte/contracts';
+import { useWindowTabs } from '@/project/window-tabs';
 import { endpointKey } from '@/state/keys';
 import { useProject } from '@/state/project';
 import { useProjectList } from '@/state/project-list';
@@ -21,6 +22,7 @@ const MAIN = emptyCanvas();
 const REVIEW: ProjectView = { kind: 'chat', id: 'review', name: 'Review', node: {} };
 const BUILD: ProjectView = { kind: 'terminal', id: 'build', name: 'Build', node: {} };
 const THERE_LOCK = `ruimte-window-project-${endpointKey(ENDPOINT, THERE.projectId)}`;
+const THERE_SHOWN_LOCK = `ruimte-shown-project-${endpointKey(ENDPOINT, THERE.projectId)}`;
 
 let machine: FakeMachine;
 let workspace: FakeWorkspace;
@@ -270,7 +272,44 @@ describe('several windows', () => {
         await waits();
 
         expect(shown).toEqual([]);
-        expect(locks.held.map((lock) => lock.name)).toContain(`ruimte-window-project-${endpointKey(ENDPOINT, HERE.projectId)}`);
+        expect(locks.held.map((lock) => lock.name)).toContain(`ruimte-shown-project-${endpointKey(ENDPOINT, HERE.projectId)}`);
+    });
+
+    test('a project this window has as a tab is left to the window that shows it, and to no other', async () => {
+        const { tabs } = useWindowTabs.getState();
+        const keys = [HERE, THERE].map(({ projectId }) => endpointKey(ENDPOINT, projectId));
+        useWindowTabs.setState({ tabs: { ...tabs, keys, active: keys[0]! } });
+        stops.push(() => useWindowTabs.setState({ tabs }));
+
+        const shownThere = { name: THERE_SHOWN_LOCK, mode: 'shared' };
+        locks.held.push({ name: THERE_LOCK, mode: 'shared' }, shownThere);
+        await start();
+        await status({ status: 'running' });
+        await status({ status: 'idle' });
+        await waits();
+        expect(shown).toEqual([]);
+
+        locks.held.splice(locks.held.indexOf(shownThere), 1);
+        await status({ status: 'running' });
+        await status({ status: 'idle' });
+        expect(bodies()).toEqual(['Finished']);
+    });
+
+    test('a turn that ends within a second of the one before is news of its own', async () => {
+        const usage = { ...chatInfoOf('review').usage };
+        await start();
+        await start();
+        await status({ status: 'running', usage });
+        await status({ status: 'idle', usage: { ...usage, turns: 1 } });
+        await status({ status: 'running', usage: { ...usage, turns: 1 } });
+        await status({ status: 'idle', usage: { ...usage, turns: 2 } });
+        expect(bodies()).toEqual(['Finished', 'Finished']);
+
+        await terminal({ status: 'running', updatedAt: 1 });
+        await terminal({ status: 'idle', updatedAt: 2 });
+        await terminal({ status: 'running', updatedAt: 3 });
+        await terminal({ status: 'idle', updatedAt: 4 });
+        expect(shown).toHaveLength(4);
     });
 
     test('of two windows that both hear of it one raises the notification, for a wait of either project', async () => {
