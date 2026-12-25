@@ -15,6 +15,7 @@ import {
 } from '@ruimte/contracts';
 import { bestEffort } from '../best-effort.ts';
 import { addAll } from './add-all.ts';
+import { GIT } from './bare-repository.ts';
 import { readCommit } from './log.ts';
 import { nativePath } from './native-path.ts';
 import { git, leavingOut, runGit, runGitBytes, toplevel, verifyRev, GitError, LEAVE_NOTHING_OUT, type LeftOut } from './run.ts';
@@ -198,7 +199,7 @@ async function readTreePatches(
     try {
         const child = Bun.spawn(
             [
-                'git',
+                ...GIT,
                 'diff',
                 ...PATCH_ARGS,
                 ...TREE_ARGS,

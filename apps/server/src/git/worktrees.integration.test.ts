@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, spyOn, test } from 'bun:test';
-import { mkdir, readFile, realpath, rm, stat, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, readFile, realpath, rm, stat, writeFile } from 'node:fs/promises';
+import { availableParallelism } from 'node:os';
 import { join } from 'node:path';
 import { fileExists } from '@adecore/utils/fs';
 import type { Worktree } from '@ruimte/contracts';
@@ -23,7 +24,7 @@ function git(args: string[]): Promise<string> {
 }
 
 async function branchList(): Promise<string[]> {
-    return (await git(['branch', '--list', '--format=%(refname:short)'])).split('\n').filter(Boolean).sort();
+    return (await git(['for-each-ref', '--format=%(refname:short)', 'refs/heads'])).split('\n').filter(Boolean).sort();
 }
 
 /* Writes a file into the worktree just before git is asked to remove it, the gap between the count and the removal. */
@@ -38,6 +39,11 @@ function writeBeforeRemoval(path: string): { spy: ReturnType<typeof spyOn>; reac
         return runGit(args, cwd, options);
     });
     return { spy, reached: () => reached };
+}
+
+/* A post-checkout hook, which git runs once the worktree stands. */
+async function onCheckout(...lines: string[]): Promise<void> {
+    await writeFile(join(repo, '.git', 'hooks', 'post-checkout'), ['#!/bin/sh', ...lines, ''].join('\n'), { mode: 0o755 });
 }
 
 /* The worktree most tests are about, as `worktrees.add(repo, 'lexer')` made it once for the file. */
@@ -403,6 +409,152 @@ describe('Worktrees', () => {
             { event: 'git.worktrees', payload: { repo } },
             { event: 'git.worktrees', payload: { repo } }
         ]);
+    });
+
+    test('commits stay counted after the remote renamed its default branch and the branch the worktree came from is gone', async () => {
+        const remote = join(root, 'remote');
+        await initRepo(remote, { 'README.md': 'hi' });
+        await gitIn(remote, ['branch', '-m', 'main', 'master']);
+        await gitIn(root, ['clone', '--quiet', remote, 'clone']);
+        repo = join(root, 'clone');
+
+        try {
+            await git(['checkout', '--quiet', '-b', 'start']);
+            const { worktree } = await worktrees.add(repo, 'work');
+            await gitIn(worktree.path, ['commit', '--quiet', '--allow-empty', '--message', 'work']);
+            await git(['checkout', '--quiet', '--detach']);
+            await git(['branch', '-D', 'start', 'master']);
+            await gitIn(remote, ['branch', '-m', 'master', 'main']);
+            await git(['-c', 'remote.origin.followRemoteHEAD=never', 'fetch', '--quiet', '--prune']);
+            forgetBase();
+
+            expect((await worktrees.list(repo, { inspect: true }))[0]?.work?.ahead).toBe(1);
+            await expect(worktrees.remove(repo, worktree.path)).rejects.toMatchObject({
+                code: 'worktree-has-work',
+                message: expect.stringContaining('origin/main')
+            });
+            expect(await branchList()).toEqual(['work']);
+        } finally {
+            repo = join(root, 'repo');
+        }
+    });
+
+    test('a base that disappears while it is remembered never reads as no commits', async () => {
+        await git(['checkout', '--quiet', '-b', 'start']);
+        const { worktree } = await worktrees.add(repo, 'work');
+        await gitIn(worktree.path, ['commit', '--quiet', '--allow-empty', '--message', 'work']);
+        await git(['checkout', '--quiet', '--detach']);
+        await git(['branch', '-D', 'start']);
+        expect((await worktrees.list(repo, { inspect: true }))[0]?.work?.ahead).toBe(1);
+
+        await git(['branch', '-D', 'main']);
+        await expect(worktrees.remove(repo, worktree.path)).rejects.toMatchObject({ code: 'worktree-has-work' });
+        expect(await branchList()).toEqual(['work']);
+    });
+
+    test('a hook that fails after the checkout leaves no worktree and no branch, and says what it wrote', async () => {
+        await onCheckout('echo "no git-lfs here" >&2', 'exit 2');
+
+        await expect(worktrees.addFresh(repo, 'job', { madeBy: 'verb' })).rejects.toMatchObject({
+            code: 'git-failed',
+            message: expect.stringContaining('no git-lfs here')
+        });
+        await expect(worktrees.addFresh(repo, 'job', { madeBy: 'verb' })).rejects.toMatchObject({ code: 'git-failed' });
+        expect(await worktrees.list(repo)).toEqual([]);
+        expect(await branchList()).toEqual(['main']);
+
+        await git(['branch', 'old']);
+        await expect(worktrees.add(repo, 'old')).rejects.toMatchObject({ code: 'git-failed' });
+        expect(await worktrees.list(repo)).toEqual([]);
+        expect(await branchList()).toEqual(['main', 'old']);
+    });
+
+    test('a git that refuses the checkout takes the branch it made with it', async () => {
+        const path = join(root, 'elsewhere', 'taken');
+        await mkdir(path, { recursive: true });
+        await writeFile(join(path, 'mine.md'), 'mine');
+
+        await expect(worktrees.add(repo, 'taken', { madeBy: 'verb' }, { path })).rejects.toMatchObject({ code: 'git-failed' });
+        expect(await branchList()).toEqual(['main']);
+        expect(await readFile(join(path, 'mine.md'), 'utf8')).toBe('mine');
+    });
+
+    test('two branches whose names make one folder name get a folder each', async () => {
+        const flat = (await worktrees.add(repo, 'fix-lexer')).worktree;
+        const nested = (await worktrees.add(repo, 'fix/lexer')).worktree;
+
+        expect(nested.path).toBe(`${flat.path}-2`);
+        expect((await worktrees.list(repo)).map((entry) => entry.branch).sort()).toEqual(['fix-lexer', 'fix/lexer']);
+    });
+
+    // A folder without write permission stands for the files of another user a container leaves; root deletes both.
+    test.skipIf(process.platform === 'win32' || process.getuid?.() === 0)(
+        'a folder git could not delete stays known until it is gone, and only then the branch goes',
+        async () => {
+            const { path } = await lexer();
+            const stuck = join(path, 'build', 'stuck');
+            await mkdir(stuck, { recursive: true });
+            await writeFile(join(stuck, 'out.js'), 'out');
+            await chmod(stuck, 0o500);
+
+            try {
+                for (const force of [false, false, true]) {
+                    await expect(worktrees.remove(repo, path, { force })).rejects.toMatchObject({
+                        code: 'worktree-refused',
+                        message: expect.stringContaining(path)
+                    });
+                    expect((await worktrees.list(repo)).map((entry) => entry.path)).toEqual([path]);
+                    expect(await branchList()).toEqual(['lexer', 'main']);
+                }
+            } finally {
+                await chmod(stuck, 0o700);
+            }
+
+            await rm(path, { recursive: true });
+            expect(await worktrees.remove(repo, path)).toMatchObject({ branchDeleted: true });
+            expect(await worktrees.list(repo)).toEqual([]);
+        }
+    );
+
+    test('a folder git no longer knows is never deleted, also when only its commits were counted', async () => {
+        const { path } = await lexer();
+        await gitIn(path, ['commit', '--quiet', '--allow-empty', '--message', 'work']);
+        await writeFile(join(path, 'draft.md'), 'never committed');
+        await rm(join(path, '.git'));
+        await git(['worktree', 'prune']);
+
+        for (const force of [false, true]) {
+            await expect(worktrees.remove(repo, path, { force })).rejects.toMatchObject({
+                code: 'worktree-refused',
+                message: expect.stringContaining(path)
+            });
+        }
+
+        expect(await readFile(join(path, 'draft.md'), 'utf8')).toBe('never committed');
+        expect(await branchList()).toEqual(['lexer', 'main']);
+
+        await rm(path, { recursive: true });
+        expect(await worktrees.remove(repo, path, { force: true })).toMatchObject({ branchDeleted: true });
+    });
+
+    test('a branch that differs from another only in capitals gets no worktree', async () => {
+        await worktrees.add(repo, 'Fix');
+
+        await expect(worktrees.add(repo, 'fix')).rejects.toMatchObject({ code: 'branch-exists', message: expect.stringContaining('Fix') });
+        expect((await worktrees.list(repo)).map((entry) => entry.branch)).toEqual(['Fix']);
+        expect((await worktrees.add(repo, 'Fix')).created).toBe(false);
+    });
+
+    test('a new worktree is checked out by several workers, unless the person set their own number', async () => {
+        const seen = join(root, 'workers');
+        await onCheckout(`git config checkout.workers > "${seen}"`);
+
+        await worktrees.add(repo, 'several');
+        expect((await readFile(seen, 'utf8')).trim()).toBe(String(Math.min(6, availableParallelism())));
+
+        await git(['config', 'checkout.workers', '3']);
+        await worktrees.add(repo, 'own');
+        expect((await readFile(seen, 'utf8')).trim()).toBe('3');
     });
 
     test('two removals of the same worktree run one after the other, and whichever comes second finds it gone', async () => {
