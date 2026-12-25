@@ -37,7 +37,7 @@ import { useGit } from '@/state/git';
 import { useProject } from '@/state/project';
 import { nodesOfView } from '@/state/view-nodes';
 import { windowWorkspace } from '@/workspace/window';
-import { commitTargets, nextActionId } from '@/worktree-rules/git-actions';
+import { commitTargets, followsOwnBranch, nextActionId } from '@/worktree-rules/git-actions';
 import { nodesInWorktree, worktreeSessionsOf } from '@/worktree-rules/worktree-rows';
 
 /* What the git actions reach outside the document; a test hands in a fake of each. */
@@ -101,7 +101,7 @@ function branchOf(status: GitStatus): string {
 }
 
 function remoteOf(status: GitStatus): string {
-    return status.upstream ?? `origin as a new upstream for ${branchOf(status)}`;
+    return status.upstream !== null && followsOwnBranch(status) ? status.upstream : `the remote as a new upstream for ${branchOf(status)}`;
 }
 
 function changedFiles(status: GitStatus, staged: boolean): string[] {
@@ -462,7 +462,7 @@ export function developerActions(document: StoreApi<DocumentState>, overrides: P
                 return {
                     confirmation: {
                         title: `Publish ${branchOf(status)} of ${checkout.label}?`,
-                        consequences: [`Pushes ${branchOf(status)} to origin and sets it as its upstream.`]
+                        consequences: [`Pushes ${branchOf(status)} to the remote and sets it as its upstream.`]
                     }
                 };
             }

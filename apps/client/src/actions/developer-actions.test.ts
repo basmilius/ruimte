@@ -236,6 +236,13 @@ describe('git actions for Voice', () => {
         });
     });
 
+    test('a push of a renamed branch asks about the name it goes out under, not the old upstream', async () => {
+        const { registry } = fake({ 'git.status': () => status({ branch: 'new', upstream: 'origin/old', ahead: 1 }) });
+        const asked = await registry.execute('git.push', { repository: 'atlas', run: null }, VOICE_ACTION_CALL);
+
+        expect(questionOf(asked)).toContain('atlas: 1 commit of new to the remote as a new upstream for new.');
+    });
+
     test('nothing to push anywhere is refused before anything is asked', async () => {
         const { registry } = fake({});
         expect(await registry.execute('git.push', { repository: null, run: null }, VOICE_ACTION_CALL)).toMatchObject({

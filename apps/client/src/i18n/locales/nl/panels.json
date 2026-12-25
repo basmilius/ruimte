@@ -652,7 +652,7 @@
             },
             "renameBranch": {
                 "confirm": "Branch hernoemen",
-                "description": "De remote branch houdt de oude naam tot de volgende push.",
+                "description": "De volgende push maakt een remote branch met de nieuwe naam. De oude blijft staan.",
                 "title": "Branch hernoemen"
             },
             "stash": {
@@ -761,7 +761,7 @@
             "nothing": "Niets te pushen",
             "one": "Push één repository",
             "publish": "Branch publiceren",
-            "publishReason": "{{branch}} naar origin pushen en volgen",
+            "publishReason": "{{branch}} naar de remote pushen en volgen",
             "reason_one": "{{count}} commit naar {{upstream}} pushen",
             "reason_other": "{{count}} commits naar {{upstream}} pushen"
         },

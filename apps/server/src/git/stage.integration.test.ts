@@ -1,6 +1,7 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from 'bun:test';
 import { readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { fileExists } from '@adecore/utils/fs';
 import { discardPaths, stagePaths, unstagePaths } from './stage.ts';
 import { forgetBase, readStatus } from './status.ts';
 import { gitIn, initRepo, repoTemplate, type RepoTemplate } from './test-repo.ts';
@@ -56,6 +57,14 @@ describe('staging', () => {
         await stagePaths(repo, ['tracked.txt']);
         expect((await readStatus(repo)).files).toMatchObject([{ path: 'tracked.txt', state: 'staged', status: 'D' }]);
     });
+
+    test('a renamed file comes out of the index under both of its names', async () => {
+        await git(['mv', 'tracked.txt', 'moved.txt']);
+        await unstagePaths(repo, ['moved.txt']);
+
+        expect(await statesOf()).toEqual(['tracked.txt unstaged', 'moved.txt untracked']);
+        expect(await git(['diff', '--cached', '--name-only'])).toBe('');
+    });
 });
 
 describe('discarding', () => {
@@ -80,6 +89,20 @@ describe('discarding', () => {
 
         await git(['stash', 'pop']);
         expect(await readFile(join(repo, 'fresh.txt'), 'utf-8')).toBe('new\n');
+    });
+
+    test('a renamed file is back under its old name, and the stash holds the rename', async () => {
+        await git(['mv', 'tracked.txt', 'moved.txt']);
+        await write('moved.txt', 'one\ntwo\n');
+
+        const result = await discardPaths(repo, ['moved.txt']);
+        expect(result.stash).not.toBeNull();
+        expect(await statesOf()).toEqual([]);
+        expect(await readFile(join(repo, 'tracked.txt'), 'utf-8')).toBe('one\n');
+
+        await git(['stash', 'pop']);
+        expect(await readFile(join(repo, 'moved.txt'), 'utf-8')).toBe('one\ntwo\n');
+        expect(await fileExists(join(repo, 'tracked.txt'))).toBe(false);
     });
 
     test('a path with nothing to discard leaves no stash behind', async () => {

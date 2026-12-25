@@ -99,6 +99,24 @@ describe('Worktrees', () => {
         expect(await fileExists(join(onMain.worktree.path, 'later.txt'))).toBe(true);
     });
 
+    test('a base that is both a branch and a tag means the branch', async () => {
+        await git(['tag', 'v2']);
+        await git(['checkout', '--quiet', '-b', 'v2']);
+        await writeFile(join(repo, 'later.txt'), 'later');
+        await git(['add', '.']);
+        await git(['commit', '-q', '-m', 'later']);
+        const tip = (await git(['rev-parse', 'HEAD'])).trim();
+        await git(['checkout', '--quiet', 'main']);
+
+        // `heads/v2` is what the branch list calls it, since the tag took the short name.
+        for (const base of ['v2', 'heads/v2', 'refs/heads/v2']) {
+            const { worktree } = await worktrees.add(repo, `from-${base}`, { madeBy: 'client' }, { base });
+
+            expect(worktree.from).toEqual({ branch: 'v2', commit: tip });
+            expect((await gitIn(worktree.path, ['rev-parse', 'HEAD'])).trim()).toBe(tip);
+        }
+    });
+
     test('a base that is no ref makes nothing, and neither does a base for a branch that exists', async () => {
         await expect(worktrees.add(repo, 'nope', { madeBy: 'client' }, { base: 'no-such-ref' })).rejects.toMatchObject({ code: 'ref-not-found' });
         expect(await fileExists(join(home, 'worktrees'))).toBe(false);

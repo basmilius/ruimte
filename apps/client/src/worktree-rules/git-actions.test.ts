@@ -110,6 +110,15 @@ describe('the push button', () => {
         expect(pushButton(status({ ahead: 3 })).disabled).toBe(false);
     });
 
+    test('an upstream of another name is not where the commits go, so the reason names the branch', () => {
+        expect(pushButton(status({ branch: 'feature/new', upstream: 'origin/feature/old', ahead: 1 }))).toMatchObject({
+            kind: 'push',
+            disabled: false,
+            reason: 'Push feature/new to the remote and track it'
+        });
+        expect(pushButton(status({ branch: 'feature/new', upstream: 'origin/feature/new', ahead: 1 })).reason).toBe('Push 1 commit to origin/feature/new');
+    });
+
     test('a detached head and a folder without a repository have nothing to push', () => {
         expect(pushButton(status({ detached: true, branch: null, ahead: 2 })).disabled).toBe(true);
         expect(pushButton(status({ repo: false })).disabled).toBe(true);
