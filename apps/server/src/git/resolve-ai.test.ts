@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import type { ChatProvider } from '@adecore/agents/providers';
 import { splitBlocks, splitLines } from '@adecore/merge';
+import { ProviderRegistry } from '../providers/registry.ts';
 import { oneShotRun } from './one-shot.ts';
 import { buildResolvePrompt, parseResolution } from './resolve-ai.ts';
 
@@ -64,6 +65,12 @@ describe('oneShotRun', () => {
         const codex = { name: 'Codex', kind: 'codex', oneShotStdinArgs: ['exec', '-'] } as unknown as ChatProvider;
 
         expect(oneShotRun(codex, 'the prompt', 'small')).toEqual({ args: ['exec', '--model', 'small', '-'], stdin: 'the prompt' });
+    });
+
+    test.each(['codex', 'grok', 'copilot', 'antigravity'] as const)('starts %s the same for a run that needs no tools', (kind) => {
+        const other = new ProviderRegistry().get(kind);
+
+        expect(oneShotRun(other, 'the prompt', 'small', { noTools: true })).toEqual(oneShotRun(other, 'the prompt', 'small'));
     });
 });
 

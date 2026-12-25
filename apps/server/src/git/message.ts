@@ -66,7 +66,7 @@ export async function suggestMessage(cwd: string, registry: ProviderRegistry, op
         throw new GitError('git-failed', 'There are no staged changes to describe.');
     }
     const provider = await oneShotProvider(registry, options, 'write a commit message');
-    const result = await runOneShot(provider, top, buildMessagePrompt(input.nameStatus, input.patch), TIMEOUT_MS, options);
+    const result = await runOneShot(provider, top, buildMessagePrompt(input.nameStatus, input.patch), TIMEOUT_MS, { ...options, noTools: true });
     const suggestion = result.code === 0 ? parseSuggestion(result.stdout) : null;
     if (suggestion === null || suggestion.subject === '') {
         throw new GitError('git-failed', `${provider.name} wrote no message: ${result.stderr.trim() || 'no output'}`);

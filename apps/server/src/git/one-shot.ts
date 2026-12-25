@@ -3,11 +3,17 @@ import type { AgentKind } from '@ruimte/contracts';
 import type { ProviderRegistry } from '../providers/registry.ts';
 import { GitError, streamWithTimeout, type GitResult } from './run.ts';
 
+/* What a run asks of its CLI beyond an answer to the prompt. */
+export interface OneShotNeeds {
+    /* The prompt holds everything, so Claude Code starts without its tools and MCP servers, whose definitions cost more than the prompt. */
+    noTools?: boolean;
+}
+
 /*
  * A git task answered by the agent CLI the machine already has, in its own one-shot print mode: no
  * chat, no session, no SDK, one process that reads a prompt and prints an answer.
  */
-export interface OneShotOptions {
+export interface OneShotOptions extends OneShotNeeds {
     provider?: AgentKind;
     /* The CLI, model and account the machine chose for short texts; it decides who answers and how it runs. */
     writer?: TextWriter;
@@ -20,7 +26,7 @@ export interface OneShotOptions {
 /* A prepared pick of the machine's text model: one CLI run under the chosen model and account. */
 export interface TextWriter {
     readonly provider: ChatProvider;
-    run(cwd: string, prompt: string, timeoutMs: number, onSpawn?: (kill: () => void) => void): Promise<GitResult>;
+    run(cwd: string, prompt: string, timeoutMs: number, onSpawn?: (kill: () => void) => void, needs?: OneShotNeeds): Promise<GitResult>;
 }
 
 /* The CLI that answers, or a refusal that says no CLI here can `task`. */
@@ -43,21 +49,24 @@ export async function oneShotProvider(registry: ProviderRegistry, options: OneSh
 export function oneShotRun(
     provider: ChatProvider,
     prompt: string,
-    model: string | null = null
+    model: string | null = null,
+    needs: OneShotNeeds = {}
 ): { args: string[]; stdin?: string; env?: Record<string, string> } | null {
-    const modelArgs = model === null ? [] : ['--model', model];
+    // `--tools` takes every value up to the next flag, so a flag always follows its empty one.
+    const toolArgs = needs.noTools === true && provider.claudeCode !== undefined ? ['--tools', '', '--strict-mcp-config'] : [];
+    const flags = [...toolArgs, ...(model === null ? [] : ['--model', model])];
     const env = provider.oneShotEnv === undefined ? {} : { env: { ...provider.oneShotEnv } };
 
     if (provider.oneShotStdinArgs) {
         const args = [...provider.oneShotStdinArgs];
         // Codex's stdin marker is positional, so flags must precede it.
         const at = provider.kind === 'codex' && args.at(-1) === '-' ? args.length - 1 : args.length;
-        args.splice(at, 0, ...modelArgs);
+        args.splice(at, 0, ...flags);
 
         return { args, stdin: prompt, ...env };
     }
     const args = provider.oneShotArgs?.(prompt) ?? null;
-    return args === null ? null : { args: [...args, ...modelArgs], ...env };
+    return args === null ? null : { args: [...args, ...flags], ...env };
 }
 
 /* What a CLI's default account sets over the daemon's environment, such as its own folder where its accounts run apart. */
@@ -76,9 +85,9 @@ function defaultAccountOf(provider: ChatProvider): Record<string, string> {
 
 export async function runOneShot(provider: ChatProvider, top: string, prompt: string, timeoutMs: number, options: OneShotOptions): Promise<GitResult> {
     if (options.writer !== undefined) {
-        return await options.writer.run(top, prompt, timeoutMs, options.onSpawn);
+        return await options.writer.run(top, prompt, timeoutMs, options.onSpawn, { noTools: options.noTools });
     }
-    const run = oneShotRun(provider, prompt);
+    const run = oneShotRun(provider, prompt, null, options);
     if (run === null) {
         throw new GitError('git-failed', `${provider.name} cannot answer a single prompt.`);
     }
