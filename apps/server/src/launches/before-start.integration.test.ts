@@ -1,5 +1,5 @@
 import { afterAll, afterEach, beforeAll, beforeEach, expect, test } from 'bun:test';
-import { rm } from 'node:fs/promises';
+import { rm, symlink } from 'node:fs/promises';
 import { join } from 'node:path';
 import { ManualClock } from '@adecore/agents/testing';
 import { turnsOf } from '../chat/chat-test-helpers.ts';
@@ -29,9 +29,8 @@ afterAll(async () => {
     await template.dispose();
 });
 
-beforeEach(async () => {
-    root = await template.copy();
-    folder = join(root, 'repo');
+async function boot(projectFolder: string): Promise<void> {
+    folder = projectFolder;
 
     const home = join(root, 'home');
     store = new ProjectStore(home, projectLinks(), projectOverlays(home));
@@ -41,6 +40,10 @@ beforeEach(async () => {
     await store.save(projectId, opened.document.rev, leadProject());
     worktrees = new Worktrees(home, NO_WORKTREE_AGENTS);
     daemon = await bootTestDaemon({ home, store, clock: new ManualClock(), worktrees });
+}
+
+beforeEach(async () => {
+    root = await template.copy();
 });
 
 afterEach(async () => {
@@ -50,6 +53,8 @@ afterEach(async () => {
 });
 
 test('a chat in a new worktree runs its first turn once the chosen task failed, and hears how it ended', async () => {
+    await boot(join(root, 'repo'));
+
     const launch = { id: 'install', name: 'Install', kind: 'task', command: 'bun install', shared: false };
 
     expect(await daemon.request('launches.save', { projectId, baseRev: 0, launches: [launch] })).toMatchObject({ ok: true });
@@ -75,4 +80,22 @@ test('a chat in a new worktree runs its first turn once the chosen task failed, 
 
     expect(notes).toContainEqual(expect.stringContaining('Install ended with exit code 1.'));
     expect(daemon.outbox.owes('run-before-start', CHAT)).toBe(false);
+});
+
+test('the chosen task runs in the worktree of a project that was opened through a symlink', async () => {
+    const link = join(root, 'link');
+    await symlink(join(root, 'repo'), link, 'junction');
+    await boot(link);
+
+    const launch = { id: 'install', name: 'Install', kind: 'task', command: 'bun install', shared: false };
+
+    expect(await daemon.request('launches.save', { projectId, baseRev: 0, launches: [launch] })).toMatchObject({ ok: true });
+    expect(await daemon.request('launch.beforeStart', { projectId, launchId: launch.id })).toMatchObject({ ok: true });
+
+    const { worktree } = await worktrees.add(folder, 'lexer', { madeBy: 'client', projectId });
+    await daemon.chats.create({ chatId: CHAT, provider: 'claude', cwd: worktree.path });
+    await daemon.chats.send(CHAT, 'Run the tests');
+    await daemon.until(() => daemon.adapter.spawned.length === 1);
+
+    expect(daemon.adapter.spawned[0]!.options.cwd).toBe(worktree.path);
 });
