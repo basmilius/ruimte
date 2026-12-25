@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { copyFile, mkdir, mkdtemp, rm } from 'node:fs/promises';
+import { copyFile, mkdir, mkdtemp, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { KeyedSerializer } from '@adecore/utils/async';
@@ -34,6 +34,8 @@ export function checkpointIndexFile(top: string): string {
 type IndexEntries = readonly string[];
 
 const LIST_ENTRIES = ['ls-files', '--cached', '--stage', '-z'];
+// Only without a conflict (stage 0), since git writes no tree of an index that holds one.
+const SUBMODULE_ENTRY = /^160000 [0-9a-f]+ 0\t(.+)$/s;
 
 /* The files the checkout tracks although they are ignored (`git add -f`), or null when git fails. */
 async function trackedIgnored(top: string, leftOut: readonly string[]): Promise<IndexEntries | null> {
@@ -42,21 +44,37 @@ async function trackedIgnored(top: string, leftOut: readonly string[]): Promise<
     return listed?.split('\0').filter((entry) => entry !== '') ?? null;
 }
 
-/* The files a sparse checkout tracks and keeps off the disk, or null when git fails. */
+/* What the checkout tracks and keeps off the disk, by a sparse checkout or a submodule nobody initialized; null when git fails. */
 async function trackedOffDisk(top: string): Promise<IndexEntries | null> {
-    if (!(await isSparse(top))) {
-        return [];
+    // `-t` puts a tag and a space in front, and `S` is a file git does not expect on disk.
+    const [sparse, listed] = await Promise.all([isSparse(top), git([...LIST_ENTRIES, '-t'], top)]);
+
+    if (listed === null) {
+        return null;
     }
 
-    // `-t` puts a tag and a space in front, and `S` is a file git does not expect on disk.
-    const listed = await git([...LIST_ENTRIES, '-t'], top);
+    const entries: string[] = [];
 
-    return (
-        listed
-            ?.split('\0')
-            .filter((entry) => entry.startsWith('S '))
-            .map((entry) => entry.slice(2)) ?? null
+    for (const tagged of listed.split('\0')) {
+        const entry = tagged.slice(2);
+        const submodule = SUBMODULE_ENTRY.exec(entry)?.[1];
+
+        if ((sparse && tagged.startsWith('S ')) || (submodule !== undefined && (await isUninitialized(join(top, submodule))))) {
+            entries.push(entry);
+        }
+    }
+
+    return entries;
+}
+
+/* Git leaves an empty folder for a submodule it did not initialize; without that folder the submodule is deleted. */
+async function isUninitialized(path: string): Promise<boolean> {
+    const isFolder = await stat(path).then(
+        (found) => found.isDirectory(),
+        () => false
     );
+
+    return isFolder && !(await fileExists(join(path, '.git')));
 }
 
 async function isSparse(top: string): Promise<boolean> {
@@ -102,7 +120,8 @@ async function writeTree(top: string, index: string, leftOut: readonly string[])
             return null;
         }
 
-        return await git(['write-tree'], top, env);
+        // A partial clone lacks the files a sparse checkout keeps off the disk, and git would download each of them to check.
+        return await git(['write-tree', '--missing-ok'], top, env);
     } finally {
         await rm(scratch, { recursive: true, force: true });
     }

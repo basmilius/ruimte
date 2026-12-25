@@ -1,6 +1,7 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, setDefaultTimeout, test } from 'bun:test';
 import { mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { fileExists } from '@adecore/utils/fs';
 import { MachineHome } from '../disk/machine-home.ts';
 import { BundleStore, makeBundle } from './bundles.ts';
@@ -114,6 +115,18 @@ describe('a sparse checkout', () => {
         expect((await gitIn(repo, ['diff', '--name-only', 'HEAD', commit])).trim()).toBe('inside/near.txt');
     });
 
+    test('downloads nothing in a partial clone, and works without its remote', async () => {
+        const clone = join(root, 'partial');
+        await gitIn(repo, ['config', 'uploadpack.allowFilter', 'true']);
+        await gitIn(root, ['clone', '--quiet', '--filter=blob:none', '--sparse', pathToFileURL(repo).href, clone]);
+        await gitIn(clone, ['remote', 'set-url', 'origin', pathToFileURL(join(root, 'gone')).href]);
+        await writeFile(join(clone, 'kept.txt'), 'changed\n');
+
+        const tree = await checkpoints.take(clone);
+        expect((await gitIn(clone, ['diff', '--name-only', 'HEAD', tree!])).trim()).toBe('kept.txt');
+        expect(await gitIn(clone, ['rev-list', '--objects', '--missing=print', 'HEAD'])).toContain('\n?');
+    });
+
     test('gives a fork the file an agent made outside its folders', async () => {
         await mkdir(join(repo, 'outside'));
         await writeFile(join(repo, 'outside', 'made.txt'), 'made\n');
@@ -140,6 +153,29 @@ describe('a repository inside the checkout', () => {
 
         expect((await checkpoints.diff(repo, before))?.files.map((file) => file.path)).toEqual(['inside/near.txt']);
         expect((await diffCheckout(repo, null)).files?.map((file) => file.path)).toEqual(['inside/near.txt']);
+    });
+
+    test('without a commit, started in a folder with tracked files, takes none of them out of the tree', async () => {
+        await gitIn(join(repo, 'inside'), ['init', '--quiet', '--template=']);
+        await writeFile(join(repo, 'inside', 'near.txt'), 'changed\n');
+        await writeFile(join(repo, 'inside', 'new.txt'), 'new\n');
+        await mkdir(join(repo, 'started'));
+        await gitIn(join(repo, 'started'), ['init', '--quiet', '--template=']);
+        await writeFile(join(repo, 'started', 'first.txt'), 'first\n');
+
+        const { commit } = await makeBundle(new BundleStore(home), checkpoints, { path: repo, from: 'files', haves: [], name: 'work' });
+        expect((await gitIn(repo, ['diff', '--name-status', 'HEAD', commit])).trim()).toBe('M\tinside/near.txt\nA\tinside/new.txt');
+    });
+
+    test('that is a submodule nobody initialized stays in the tree until its folder is deleted', async () => {
+        await initRepo(join(root, 'module'), { 'm.txt': 'm\n' });
+        await gitIn(repo, ['-c', 'protocol.file.allow=always', 'submodule', 'add', '--quiet', join(root, 'module'), 'module']);
+        await gitIn(repo, ['commit', '--quiet', '--message', 'module']);
+        await gitIn(repo, ['submodule', 'deinit', '--quiet', '--force', 'module']);
+
+        expect(await take()).toBe(await headTree());
+        await rm(join(repo, 'module'), { recursive: true });
+        expect(await pathsIn(await take())).not.toContain('module');
     });
 
     test('shows the commit it moved to when the configuration hides submodules', async () => {
