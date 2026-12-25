@@ -110,6 +110,16 @@ describe('zoom to node', () => {
         expect(frameOf(LARGE.id).querySelector('header input')).not.toBeNull();
     });
 
+    test('a title that arrives while its field in the header is open survives leaving the field', async () => {
+        const node = () => liveCanvas('main')!.nodes[LARGE.id]!;
+        await act(async () => liveCanvas('main')!.activateNode(LARGE.id));
+        await doubleClickAsChromium(titleOf(LARGE.id));
+        await act(async () => liveCanvas('main')!.renameNode(LARGE.id, 'Automatic title', null));
+        await act(async () => frameOf(LARGE.id).querySelector<HTMLInputElement>('header input')!.blur());
+        expect(node().title).toBe('Automatic title');
+        expect(node().titleSource).toBeUndefined();
+    });
+
     test('a double-click on the title of a drawing without the keyboard zooms', async () => {
         await doubleClickAsChromium(titleOf(SKETCH.id));
         expect(zoom()).toBeGreaterThan(0.3);

@@ -118,10 +118,13 @@ function MaybeTooltip({ label, children }: { label: string | null | undefined; c
  * each menu with a Rename).
  */
 function RenameField({ value, placeholder, onDone }: { value: string; placeholder?: string; onDone(next: string | null | undefined): void }) {
+    // An automatic title may arrive while the field is open, and the field goes on showing this one.
+    const [opened] = useState(value);
+
     return (
         <Input
             autoFocus
-            defaultValue={value}
+            defaultValue={opened}
             placeholder={placeholder}
             maxLength={MAX_TITLE_LENGTH}
             size="sm"
@@ -130,7 +133,7 @@ function RenameField({ value, placeholder, onDone }: { value: string; placeholde
             onBlur={(e) => {
                 const next = e.currentTarget.value.trim();
                 // Undefined is no rename: sending the old name would pin it against automatic titles.
-                onDone(next === value.trim() ? undefined : next || null);
+                onDone(next === opened.trim() ? undefined : next || null);
             }}
             onKeyDown={(e) => {
                 e.stopPropagation();
@@ -141,7 +144,7 @@ function RenameField({ value, placeholder, onDone }: { value: string; placeholde
                     e.currentTarget.blur();
                 }
                 if (e.key === 'Escape') {
-                    e.currentTarget.value = value;
+                    e.currentTarget.value = opened;
                     e.currentTarget.blur();
                 }
             }}

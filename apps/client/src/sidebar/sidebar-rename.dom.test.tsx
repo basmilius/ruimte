@@ -213,6 +213,15 @@ describe('leaving a rename field', () => {
         expect(node().titleSource).toBeUndefined();
     });
 
+    test.each(['a click away', 'Escape'])('a title that arrives while the field is open survives %s', async (way) => {
+        await renameNode();
+        await act(async () => focusedCanvas().getState().renameNode(PLAN.id, 'Automatic title', null));
+        await (way === 'Escape' ? pressKey(field()!, 'Escape') : act(async () => field()!.blur()));
+        await until(() => field() === null);
+        expect(node().title).toBe('Automatic title');
+        expect(node().titleSource).toBeUndefined();
+    });
+
     test('Enter and Escape that belong to an input method leave the field open', async () => {
         await renameNode();
         await pressKey(field()!, 'Enter', { isComposing: true });
