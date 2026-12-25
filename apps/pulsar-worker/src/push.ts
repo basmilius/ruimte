@@ -20,6 +20,9 @@ import { clientIp, failure, json, noContent, readBody, signInAgain } from './htt
 import { LIMITS, overLimit } from './rate-limit.ts';
 import { authenticate } from './sessions.ts';
 
+/* A start that brought no update token may still have shown an activity, and every start alerts. */
+const ACTIVITY_RESTART_MS = 15 * 60_000;
+
 export async function registerPushDevice(request: Request, env: Env): Promise<Response> {
     const session = await authenticate(request, env.DB);
     if (!session) {
@@ -177,9 +180,9 @@ export async function changePushDevice(
             const claim = await env.DB.prepare(
                 `INSERT INTO push_activity_start (handle, machine_id, collapse_id, expires_at, started_at) VALUES (?1, ?2, ?3, ?4, ?6)
                 ON CONFLICT(handle, machine_id, collapse_id) DO UPDATE SET expires_at = excluded.expires_at, pending_push = NULL, started_at = excluded.started_at
-                WHERE push_activity_start.expires_at <= ?5 OR push_activity_start.expires_at > excluded.expires_at + 300000`
+                WHERE push_activity_start.expires_at <= ?5 OR push_activity_start.expires_at > ?7 + 300000`
             )
-                .bind(handle, body.value.machineId, body.value.collapseId, now + PUSH_MAX_AGE_MS, now, body.value.startedAt ?? null)
+                .bind(handle, body.value.machineId, body.value.collapseId, now + PUSH_MAX_AGE_MS, now, body.value.startedAt ?? null, now + ACTIVITY_RESTART_MS)
                 .run();
             return json({ reserved: claim.meta.changes > 0 });
         }
@@ -255,15 +258,17 @@ export async function changePushDevice(
 }
 
 async function claimActivityStart(env: Env, push: Extract<PushEnvelope, { pushType: 'liveactivity' }>, now: number, automatic: boolean): Promise<boolean> {
-    // Unconfirmed starts expire with the APNs message. Reclaim legacy eight-hour leases too.
+    // The first start of a round expires with its APNs message, a repeat holds longer. Reclaim legacy eight-hour leases too.
     const claim = await env.DB.prepare(
         `INSERT INTO push_activity_start (handle, collapse_id, expires_at, machine_id, started_at) VALUES (?1, ?2, ?3, ?5, ?6)
-        ON CONFLICT(handle, machine_id, collapse_id) DO UPDATE SET expires_at = excluded.expires_at, pending_push = NULL, started_at = excluded.started_at
+        ON CONFLICT(handle, machine_id, collapse_id) DO UPDATE SET
+            expires_at = CASE WHEN push_activity_start.started_at = excluded.started_at THEN ?7 ELSE excluded.expires_at END,
+            pending_push = NULL, started_at = excluded.started_at
         WHERE (push_activity_start.started_at IS NULL AND excluded.started_at IS NOT NULL) OR push_activity_start.started_at < excluded.started_at
             OR (push_activity_start.started_at IS excluded.started_at AND
-                (push_activity_start.expires_at <= ?4 OR push_activity_start.expires_at > excluded.expires_at + 300000))`
+                (push_activity_start.expires_at <= ?4 OR push_activity_start.expires_at > ?7 + 300000))`
     )
-        .bind(push.handle, push.collapseId, now + PUSH_MAX_AGE_MS, now, push.machineId, automatic ? push.activity.startedAt : null)
+        .bind(push.handle, push.collapseId, now + PUSH_MAX_AGE_MS, now, push.machineId, automatic ? push.activity.startedAt : null, now + ACTIVITY_RESTART_MS)
         .run();
     return claim.meta.changes > 0;
 }

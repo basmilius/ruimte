@@ -542,6 +542,113 @@ test('an undelivered start can retry after its APNs delivery window', async () =
     expect(delivered.length).toBe(2);
 });
 
+describe('an automatic activity whose update token does not come', () => {
+    const collapseId = createHash('sha256').update(pushCollapseIdMessage('machine', MACHINE_ACTIVITY_NODE)).digest('base64url');
+    const MINUTE = 60_000;
+    let starts: number[];
+    let updates: PushEnvelope[];
+    let updateResult: { ok: boolean; status: number };
+
+    const at = (now: number): PushDeliverySeams => ({
+        now: () => now,
+        send: async (_env, target, push) => {
+            if (target.startsActivity) {
+                starts.push((now - NOW) / MINUTE);
+
+                return { ok: true, status: 200 };
+            }
+
+            updates.push(push);
+
+            return updateResult;
+        }
+    });
+
+    const change = async (minute: number, activity: { startedAt?: number; phase?: 'running' | 'done'; runningCount?: number } = {}): Promise<void> => {
+        const now = NOW + minute * MINUTE;
+        const push = signed({
+            pushType: 'liveactivity',
+            collapseId,
+            issuedAt: now,
+            expiresAt: now + 110_000,
+            activity: { title: 'Computer', phase: 'running', startedAt: NOW, ...activity }
+        });
+
+        // The fake limiter never forgets, and these pushes are minutes apart.
+        expect((await sendPush(request(push), { ...env, ...fakeRateLimits() }, at(now))).status).toBe(204);
+    };
+
+    const register = async (minute: number): Promise<void> => {
+        const body = { machineId: 'machine', collapseId, token: 'ef'.repeat(32), startedAt: NOW };
+
+        expect((await changePushDevice(request(body, 'PUT'), env, handle, 'update', at(NOW + minute * MINUTE))).status).toBe(204);
+    };
+
+    beforeEach(() => {
+        starts = [];
+        updates = [];
+        updateResult = { ok: true, status: 200 };
+        sqlite.query("UPDATE push_device SET activity_scope = 'machines', start_token = ?").run('cd'.repeat(32));
+    });
+
+    test('is started again after 2 minutes and then every 15, with a change every 30 seconds for 2 hours', async () => {
+        for (let minute = 0; minute < 120; minute += 0.5) {
+            await change(minute, { runningCount: 1 + ((minute * 2) % 2) });
+        }
+
+        expect(starts).toEqual([0, 2, 17, 32, 47, 62, 77, 92, 107]);
+    });
+
+    test('starts a new round at once, which may be tried again after 2 minutes', async () => {
+        await change(0);
+        await change(2);
+        await change(3, { startedAt: NOW + 3 * MINUTE });
+        await change(4, { startedAt: NOW + 3 * MINUTE });
+        await change(5, { startedAt: NOW + 3 * MINUTE });
+        expect(starts).toEqual([0, 2, 3, 5]);
+    });
+
+    test('starts a replacement at once when a token that did come is refused', async () => {
+        await change(0);
+        await change(2);
+        await register(3);
+        updateResult = { ok: false, status: 410 };
+        await change(4);
+        expect(starts).toEqual([0, 2, 4]);
+    });
+
+    test.each(['running', 'done'] as const)('sends the latest held push once the token comes late, also when it is %s', async (phase) => {
+        await change(0);
+        await change(2);
+        await change(5, { runningCount: 2 });
+        await change(10, { phase, runningCount: 3 });
+        await register(16);
+        expect(starts).toEqual([0, 2]);
+        expect(updates).toMatchObject([{ activity: { phase, runningCount: 3 } }]);
+    });
+
+    test('takes over an old eight-hour lease of the same round', async () => {
+        sqlite
+            .query('INSERT INTO push_activity_start (handle, machine_id, collapse_id, expires_at, started_at) VALUES (?, ?, ?, ?, ?)')
+            .run(handle, 'machine', collapseId, NOW + 8 * 60 * MINUTE, NOW);
+        await change(0);
+        expect(starts).toEqual([0]);
+    });
+
+    test('is not reserved by the app while a repeated start is out', async () => {
+        await change(0);
+        await change(2);
+        const reserve = async (minute: number): Promise<unknown> => {
+            const body = { machineId: 'machine', collapseId, token: null, reserve: true, startedAt: NOW };
+
+            return (await changePushDevice(request(body, 'PUT'), env, handle, 'update', at(NOW + minute * MINUTE))).json();
+        };
+
+        expect(await reserve(3)).toEqual({ reserved: false });
+        expect(await reserve(17)).toEqual({ reserved: true });
+    });
+});
+
 test('a verified pending activity can end after its original delivery window', async () => {
     const key = generateKeyPairSync('ec', { namedCurve: 'prime256v1' }).privateKey.export({ type: 'pkcs8', format: 'pem' }).toString();
     const later = NOW + 600_000;
