@@ -1,4 +1,5 @@
 import { normalizeUrl, PAGE_TEXT_EXPRESSION } from '@ruimte/contracts';
+import type { BrowserSignInAnswer, BrowserSignInRequest } from '@ruimte/desktop-bridge';
 import { create } from 'zustand';
 import {
     feedWheel,
@@ -44,6 +45,8 @@ export interface BrowserState {
     /* A server-rendered page can fail before Chromium has a Chromium error code. */
     streamError: string | null;
     streamId: string | null;
+    /* The name and password the page's server waits for. */
+    signIn: BrowserSignInRequest | null;
 }
 
 interface BrowserStore {
@@ -108,7 +111,8 @@ const EMPTY: BrowserState = {
     favicon: null,
     error: null,
     streamError: null,
-    streamId: null
+    streamId: null,
+    signIn: null
 };
 
 // Electron's <webview> as far as the registry uses it; the tag has no DOM typings of its own.
@@ -235,6 +239,7 @@ class BrowserRegistry {
     private watchingChanges = false;
     private readonly pendingRoutes = new Map<string, { url: string; started: boolean; cancel: () => void }>();
     private watchingRouteBlocks = false;
+    private watchingSignIns = false;
 
     has(key: string): boolean {
         return this.elements.has(key);
@@ -292,6 +297,7 @@ class BrowserRegistry {
             this.bindRouteOnReady(key, element, url, boundOwner, shell);
         }
         this.watchRouteBlocks();
+        this.watchSignIns();
         this.watchChanges();
         this.listen(key, element);
         this.elements.set(key, element);
@@ -368,7 +374,7 @@ class BrowserRegistry {
             this.moveSession(key, url);
             return;
         }
-        useBrowser.getState().patch(key, { url, error: null });
+        useBrowser.getState().patch(key, { url, error: null, signIn: null });
         const pending = this.pendingRoutes.get(key);
         if (pending) {
             pending.url = url;
@@ -436,11 +442,35 @@ class BrowserRegistry {
         if (!element) {
             return;
         }
-        useBrowser.getState().patch(key, { error: null });
+        useBrowser.getState().patch(key, { error: null, signIn: null });
         if (ignoreCache) {
             element.reloadIgnoringCache();
         } else {
             element.reload();
+        }
+    }
+
+    /* What the person filled in for the question on screen, or null to go without. Never an action, so no agent reaches it. */
+    answerSignIn(key: string, credentials: BrowserSignInAnswer['credentials']): void {
+        const element = this.elements.get(key);
+        const webContentsId = element === undefined ? null : webContentsIdOf(element);
+        const request = useBrowser.getState().byKey[key]?.signIn;
+        if (webContentsId !== null && request) {
+            desktop()?.answerBrowserSignIn?.({ webContentsId, id: request.id, credentials });
+        }
+    }
+
+    /* Loads the page again once the person accepted its certificate in the shell's dialog. */
+    async acceptCertificate(key: string): Promise<void> {
+        const element = this.elements.get(key);
+        const webContentsId = element === undefined ? null : webContentsIdOf(element);
+        const failure = useBrowser.getState().byKey[key]?.error;
+        if (webContentsId === null || !(await desktop()?.acceptBrowserCertificate?.(webContentsId))) {
+            return;
+        }
+        // The page may have gone elsewhere while the dialog was open.
+        if (this.elements.get(key) === element && useBrowser.getState().byKey[key]?.error === failure) {
+            this.reload(key, true);
         }
     }
 
@@ -520,6 +550,23 @@ class BrowserRegistry {
                 return;
             }
             useBrowser.getState().patch(key, { loading: false, error: routeFailure(url) });
+        });
+    }
+
+    private watchSignIns(): void {
+        if (this.watchingSignIns) {
+            return;
+        }
+        const subscribe = desktop()?.onBrowserSignIn;
+        if (!subscribe) {
+            return;
+        }
+        this.watchingSignIns = true;
+        subscribe(({ webContentsId, request }) => {
+            const key = this.keyOfContents(webContentsId);
+            if (key) {
+                useBrowser.getState().patch(key, { signIn: request });
+            }
         });
     }
 

@@ -26,6 +26,7 @@ import { installLogin } from './main/login';
 import { installMachineMode } from './main/machine-mode';
 import { installMachinePorts } from './main/machine-ports';
 import { installMenu } from './main/menu';
+import { installPageAccess } from './main/page-access';
 import { installPower } from './main/power';
 import { installQuickLook } from './main/quick-look';
 import { installRender } from './main/render';
@@ -408,6 +409,10 @@ const secrets = installSecrets(
     localMachine ? { hand: (key) => handVoiceKey(machine.daemonPort, key), clear: () => clearVoiceKey(machine.daemonPort) } : null
 );
 installSpeech(ipc, { ruimteHome, repoRoot, send: (channel, payload) => windows.send(channel, payload), windows: () => windows.all() });
+installPageAccess(ipc, {
+    language: () => interfaceLanguage.current() ?? app.getPreferredSystemLanguages()[0],
+    windowOf: (contents) => windows.fromContents(contents)
+});
 const login = installLogin(ipc);
 const usage = installUsage(ipc, { mode: machineMode, ruimteHome, signedIn: login.signedIn });
 if (localMachine && process.platform === 'darwin') {

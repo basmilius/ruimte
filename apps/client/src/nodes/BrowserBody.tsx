@@ -1,15 +1,16 @@
 import { Button, ButtonGroup, EmptyState, Icon, IconButton, Input, Select, formatShortcut, KEY_SHORTCUTS, isApplePlatform } from '@adecore/ui';
-import { normalizeUrl } from '@ruimte/contracts';
+import { isLocalNetworkUrl, normalizeUrl } from '@ruimte/contracts';
 import clsx from 'clsx';
 import { ArrowLeft, ArrowRight, Code, ExternalLink, Globe, Lock, RotateCw, Unplug, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import { BrowserPlate } from '@/browser/BrowserPlate';
+import { BrowserSignInPlate } from '@/browser/BrowserSignInPlate';
 import { BrowserSplash } from '@/browser/BrowserSplash';
 import { BrowserStream } from '@/browser/BrowserStream';
 import { ERROR_ICON } from '@/browser/error-icons';
-import { classifyLoadError } from '@/browser/load-error';
+import { classifyLoadError, isCertificateError } from '@/browser/load-error';
 import { drivePage, openPage } from '@/browser/open-page';
 import { usePageFar } from '@/browser/page-snapshots';
 import { prettyUrl } from '@/browser/pretty-url';
@@ -28,6 +29,7 @@ import { LOCAL_ENDPOINT_ID, useEndpoints } from '@/state/endpoints';
 import { endpointKey } from '@/state/keys';
 import { useServers } from '@/state/server';
 import { useNodeHost } from '@/surface/nodes/node-host';
+import { fireAndForget } from '@/transport-api/transport';
 import { useMachineAnswers } from '@/transport/features';
 
 export function BrowserToolbar({ id, focused }: { id: string; focused: boolean }) {
@@ -165,6 +167,7 @@ export function BrowserToolbar({ id, focused }: { id: string; focused: boolean }
             {/* The bar is the one piece a browser node and a browser view both mount, and the plate
                 it draws lands in the parked host either way, never in the bar itself. */}
             <BrowserErrorPlate id={id} />
+            <BrowserSignInPlate id={id} focused={focused} />
             <SwipeArrow id={id} />
         </>
     );
@@ -203,6 +206,15 @@ function BrowserErrorPlate({ id }: { id: string }) {
                             {error.retryable && (
                                 <Button variant="secondary" size="sm" onClick={() => drivePage(id, 'reload', true)}>
                                     {t('common:action.retry')}
+                                </Button>
+                            )}
+                            {isCertificateError(failure.code) && isLocalNetworkUrl(failure.url) && desktop()?.acceptBrowserCertificate && (
+                                <Button
+                                    variant="secondary"
+                                    size="sm"
+                                    onClick={() => void fireAndForget('browser.acceptCertificate', browserRegistry.acceptCertificate(key))}
+                                >
+                                    {t('browser.error.acceptCertificate')}
                                 </Button>
                             )}
                             {!machinePageRouteAvailable(endpointId, failure.url, owner) && (

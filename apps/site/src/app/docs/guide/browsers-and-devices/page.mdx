@@ -36,9 +36,15 @@ For a browser outside Ruimte, the tunnel button under a running server opens Tun
 
 In the web app the machine draws the page itself, so a `localhost` page of the project opens there without a hostname.
 
+### Open a page behind a password or with its own certificate
+
+In the desktop app, a page that asks for a user name and password shows a form over the node. The browser remembers what you filled in until you quit Ruimte, and nothing saves it to disk.
+
+A server on your computer or local network may use an `https` certificate your computer does not trust. The page then does not load. Choose **Open anyway…**, check the address and the fingerprint, and choose **Open**. Ruimte accepts that certificate for that address until you quit. A public site has no such button.
+
 ### What an agent may do in a browser
 
-With a line from an agent to a browser, the agent can send the page to an address, go back and forward, and take a picture of the page. It cannot click, type or scroll.
+With a line from an agent to a browser, the agent can send the page to an address, go back and forward, and take a picture of the page. It cannot click, type or scroll. It cannot fill in a password or accept a certificate either. Once you did, it sees the page as you do.
 
 ## Open a device
 

@@ -107,6 +107,7 @@ export * from '@adecore/agent-contracts/envelope';
 export * from './fs.ts';
 export * from './git.ts';
 export * from './host.ts';
+export * from './local-network.ts';
 export { applyUnifiedDiff, hydrateGitDiff, textCheck } from './unified-diff.ts';
 export * from '@adecore/agent-contracts/ids';
 export * from './language.ts';
