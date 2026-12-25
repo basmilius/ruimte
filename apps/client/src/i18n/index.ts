@@ -1,5 +1,4 @@
 import { AGENTS_LOCALES, AGENTS_NAMESPACES } from '@adecore/agents-react/locales';
-import { CHARTS_NAMESPACE, CHARTS_RESOURCES } from '@adecore/charts';
 import { UI_NAMESPACE } from '@adecore/ui';
 import i18next from 'i18next';
 import { initReactI18next } from 'react-i18next';
@@ -26,8 +25,7 @@ const loaded = new Map<AppLanguage, Promise<void>>();
 async function load(language: AppLanguage): Promise<void> {
     const [editor, resources, agents] = await Promise.all([editorBundles[language](), bundles[language](), AGENTS_LOCALES[language]?.()]);
     i18next.addResourceBundle(language, 'editor', editor.default, true, true);
-    const charts = CHARTS_RESOURCES[language];
-    for (const [namespace, resource] of Object.entries({ ...resources.default, ...agents, ...(charts ? { [CHARTS_NAMESPACE]: charts } : {}) })) {
+    for (const [namespace, resource] of Object.entries({ ...resources.default, ...agents })) {
         i18next.addResourceBundle(language, namespace, resource, true, true);
     }
 }
@@ -73,7 +71,8 @@ export async function initI18n(): Promise<void> {
         fallbackLng: FALLBACK_LANGUAGE,
         supportedLngs: [...APP_LANGUAGES],
         defaultNS: 'common',
-        ns: [...NAMESPACES, UI_NAMESPACE, CHARTS_NAMESPACE, ...AGENTS_NAMESPACES],
+        // `charts` by name: importing its constant puts the charts and d3 in the first load.
+        ns: [...NAMESPACES, UI_NAMESPACE, 'charts', ...AGENTS_NAMESPACES],
         // React escapes what it draws, so escaping here would show `&#39;` where an apostrophe was.
         interpolation: { escapeValue: false },
         resources: {}
