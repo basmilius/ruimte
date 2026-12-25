@@ -20,7 +20,9 @@ import { activeEndpoint, endpointById, endpointIdOfMachine, useEndpoints, type E
 import { isOfEndpoint } from '@/state/keys';
 import { isRealMachine } from '@/state/local-machine';
 import { sessionSinkFor, useSessions } from '@/state/sessions';
+import { textDrafts } from '@/state/text-drafts';
 import { nodesOfView, subscribeViewNodes } from '@/state/view-nodes';
+import { auxWindowId } from '@/state/window-target';
 import { defaultWorkspaceStores } from '@/state/workspace';
 import { workspaceOpening } from '@/telemetry/workspace-load';
 import type { Transport } from '@/transport-api/transport';
@@ -277,10 +279,20 @@ function connect(endpoint: Endpoint, onLoad: (connection: Connection, summary: P
         },
         forgetSessions: forgetProjectSessions,
         afterResume: async (): Promise<void> => {
+            // Not waited for: a save the machine refuses waits for this resume itself.
+            textDrafts.retry(connection.endpointId);
             await Promise.all([drawings.resume(), diagrams.resume()]);
         },
         onLoad: (summary) => {
             onLoad(connection, summary);
+
+            // An auxiliary window would hold on to an answer the window with the project already gave.
+            if (auxWindowId() === null) {
+                textDrafts.restore(connection.endpointId, summary.projectId);
+            } else {
+                textDrafts.retry(connection.endpointId);
+            }
+
             // The clients ask a fresh socket themselves. Only rows a closed workspace took along while the socket stayed open are asked for here.
             if (clearedRows.delete(connection.endpointId)) {
                 void connection.sessions.loadStatuses();

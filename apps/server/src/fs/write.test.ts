@@ -246,6 +246,41 @@ describe('fs.write', () => {
         }
     });
 
+    test('a disk that fills up halfway leaves the file and its mtime as they were, so the next save goes through', async () => {
+        const original = 'the first text\n'.repeat(40);
+        const { path, mtime } = await put(join(project, 'full.txt'), original);
+        const realOpen = filesystem.open;
+        const opens = spyOn(filesystem, 'open').mockImplementation(async (...args: Parameters<typeof realOpen>) => {
+            const handle = await realOpen(...args);
+            const realWrite = handle.write.bind(handle) as (bytes: Uint8Array, offset: number, length: number, position: number) => Promise<unknown>;
+            let writes = 0;
+
+            // The disk takes the first half of the new text, refuses the rest and has room again for the old text.
+            handle.write = (async (bytes: Uint8Array, offset: number, length: number, position: number) => {
+                writes += 1;
+
+                if (writes === 2) {
+                    throw Object.assign(new Error('ENOSPC: no space left on device, write'), { code: 'ENOSPC' });
+                }
+
+                return await realWrite(bytes, offset, writes === 1 ? Math.floor(length / 2) : length, position);
+            }) as typeof handle.write;
+
+            return handle;
+        });
+
+        try {
+            expect(await codeOf(writeTextFile(path, 'x'.repeat(5000), mtime, boundary()))).toBe('ENOSPC');
+        } finally {
+            opens.mockRestore();
+        }
+
+        expect(await readFile(path, 'utf8')).toBe(original);
+        expect(Math.round((await stat(path)).mtimeMs)).toBe(mtime);
+        await writeTextFile(path, 'second try\n', mtime, boundary());
+        expect(await readFile(path, 'utf8')).toBe('second try\n');
+    });
+
     test('answers the read codes for what is not there, not a file or not absolute', async () => {
         expect(await codeOf(writeTextFile(join(project, 'missing.txt'), 'x\n', 0, boundary()))).toBe('not-found');
         expect(await codeOf(writeTextFile(join(project, 'src'), 'x\n', 0, boundary()))).toBe('not-a-file');
