@@ -616,6 +616,8 @@ struct ChatInlineImage: View {
     var square = false
     @Environment(\.chatContent) private var context
     @Environment(\.chatImageGroup) private var group
+    @Environment(\.chatPictureWillDraw) private var pictureWillDraw
+    @State private var top: CGFloat = 0
     @State private var ownSources = ChatLightboxSources()
     @State private var image: UIImage?
 
@@ -662,6 +664,11 @@ struct ChatInlineImage: View {
                 MobileLoadingRow(String(localized: "Loading image")).frame(width: 120, height: 80)
             }
         }
+        .onGeometryChange(for: CGFloat.self) {
+            $0.frame(in: .named("chat.row")).minY
+        } action: {
+            top = $0
+        }
         .task(id: resource) {
             if let cached = ChatInlineThumbnails.image(for: resource) {
                 image = cached
@@ -679,6 +686,7 @@ struct ChatInlineImage: View {
                     ChatThumbnail.image(bytes.data, maxPixel: 640)
                 }.value
                 try Task.checkCancellation()
+                if !square { pictureWillDraw(top: top) }
                 image = thumbnail.map { UIImage(cgImage: $0) }
                 if let image { ChatInlineThumbnails.remember(image, for: resource) }
                 failure = image == nil

@@ -134,6 +134,39 @@ final class ChatScrollTests: XCTestCase {
         XCTAssertEqual(fixture.configurations, 2, "Content changes must resize existing cells without rebuilding them")
     }
 
+    @MainActor func testAPictureThatLoadsAboveTheReaderGrowsUpwards() async throws {
+        let fixture = ChatHostingFixture(followers: 30)
+        defer { fixture.close() }
+        await fixture.renderFrames()
+        for scrolling in [true, false] {
+            fixture.state.height = 80
+            await fixture.renderFrames()
+            fixture.list.beginUserScroll()
+            fixture.list.contentOffset.y = 40
+            if !scrolling { fixture.list.finishUserScroll() }
+            await fixture.renderFrames()
+            let before = try fixture.followerTop()
+            try fixture.firstCell().pictureWillDraw(top: 10)
+            fixture.state.height = 200
+            await fixture.renderFrames()
+            XCTAssertEqual(try fixture.followerTop(), before, accuracy: 1, "scrolling: \(scrolling)")
+        }
+    }
+
+    @MainActor func testAPictureThatLoadsInViewGrowsDownwards() async throws {
+        let fixture = ChatHostingFixture(followers: 30)
+        defer { fixture.close() }
+        await fixture.renderFrames()
+        fixture.list.beginUserScroll()
+        fixture.list.contentOffset.y = 40
+        await fixture.renderFrames()
+        let before = try fixture.followerTop()
+        try fixture.firstCell().pictureWillDraw(top: 60)
+        fixture.state.height = 200
+        await fixture.renderFrames()
+        XCTAssertEqual(try fixture.followerTop(), before + 120, accuracy: 1)
+    }
+
     func testLatestFollowsDelayedMeasurementAndKeyboardInsets() {
         let state = ChatViewportState()
         XCTAssertEqual(state.offset(geometry: .init(contentHeight: 1000, height: 600), readingAnchor: nil), 400)
@@ -288,8 +321,10 @@ private final class ChatHostingFixture: NSObject, UICollectionViewDataSource {
     let window: UIWindow
     let list: ChatTimelineCollection
     private(set) var configurations = 0
+    private let followers: Int
 
-    override init() {
+    init(followers: Int = 1) {
+        self.followers = followers
         var configuration = UICollectionLayoutListConfiguration(appearance: .plain)
         configuration.showsSeparators = false
         let layout = UICollectionViewCompositionalLayout.list(using: configuration)
@@ -311,7 +346,19 @@ private final class ChatHostingFixture: NSObject, UICollectionViewDataSource {
 
     func renderFrames() async { await displayFrames(8) }
 
-    func collectionView(_ collectionView: UICollectionView, numberOfItemsInSection section: Int) -> Int { 2 }
+    func firstCell() throws -> ChatHostingCell {
+        try XCTUnwrap(list.cellForItem(at: IndexPath(item: 0, section: 0)) as? ChatHostingCell)
+    }
+
+    /// Where the row under the first one stands on screen.
+    func followerTop() throws -> CGFloat {
+        let row = try XCTUnwrap(list.layoutAttributesForItem(at: IndexPath(item: 1, section: 0)))
+        return row.frame.minY - list.contentOffset.y
+    }
+
+    func collectionView(_ collectionView: UICollectionView, numberOfItemsInSection section: Int) -> Int {
+        1 + followers
+    }
 
     func collectionView(_ collectionView: UICollectionView, cellForItemAt indexPath: IndexPath) -> UICollectionViewCell
     {

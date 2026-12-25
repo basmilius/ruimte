@@ -315,6 +315,19 @@ final class ChatTimelineCollection: UICollectionView {
         adjustingOffset = false
     }
 
+    /// A picture that loads above the reader grows its row upwards, so what they read under it stays where it is.
+    func holdEnd(of cell: UICollectionViewCell, while resize: () -> Void) {
+        guard !viewport.followsLatest, !scrollingToTarget, let index = indexPath(for: cell) else { return resize() }
+        let end = cell.frame.maxY - contentOffset.y
+        resize()
+        layoutIfNeeded()
+        guard let frame = layoutAttributesForItem(at: index)?.frame else { return }
+        adjustingOffset = true
+        contentOffset = CGPoint(x: contentOffset.x, y: frame.maxY - end)
+        adjustingOffset = false
+        if !userIsScrolling { readingAnchor = captureReadingAnchor?() }
+    }
+
     func targetOffset(_ proposed: CGPoint) -> CGPoint {
         guard !userIsScrolling, !scrollingToTarget, !viewport.followsLatest, let itemTop,
             let offset = readingAnchor?.offset(inset: adjustedContentInset.top, itemTop: itemTop)
@@ -481,6 +494,9 @@ final class ChatTimelineController: UIViewController, UICollectionViewDelegate, 
                     workspace: self.workspace
                 )
                 .environment(\.chatUiModels, self.uiModels)
+                .environment(
+                    \.chatPictureWillDraw, ChatPictureWillDrawAction { [weak cell] in cell?.pictureWillDraw(top: $0) }
+                )
                 .id(id)
                 .environment(
                     \.chatWillExpand,
@@ -1088,6 +1104,7 @@ private final class ChatComposerFade: UIView {
 final class ChatHostingCell: UICollectionViewListCell {
     private let hosting = UIHostingController(rootView: AnyView(EmptyView()))
     private var resizePending = false
+    private var growsUpwards = false
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -1107,6 +1124,12 @@ final class ChatHostingCell: UICollectionViewListCell {
 
     required init?(coder: NSCoder) { fatalError("init(coder:) is unavailable") }
 
+    /// Called right before a picture takes the place of its smaller stand-in, `top` points under the top of the row.
+    func pictureWillDraw(top: CGFloat) {
+        guard let list = superview as? ChatTimelineCollection else { return }
+        growsUpwards = frame.minY + top < list.contentOffset.y + list.adjustedContentInset.top
+    }
+
     func host<Content: View>(in parent: UIViewController, @ViewBuilder content: () -> Content) {
         if hosting.parent !== parent {
             hosting.willMove(toParent: nil)
@@ -1114,6 +1137,7 @@ final class ChatHostingCell: UICollectionViewListCell {
             parent.addChild(hosting)
             hosting.didMove(toParent: parent)
         }
+        growsUpwards = false
         hosting.rootView = AnyView(
             content()
                 .fixedSize(horizontal: false, vertical: true)
@@ -1145,9 +1169,14 @@ final class ChatHostingCell: UICollectionViewListCell {
         DispatchQueue.main.async { [weak self] in
             guard let self else { return }
             self.resizePending = false
-            UIView.performWithoutAnimation {
+            let resize = {
                 self.contentView.invalidateIntrinsicContentSize()
                 self.invalidateIntrinsicContentSize()
+            }
+            let list = self.growsUpwards ? self.superview as? ChatTimelineCollection : nil
+            self.growsUpwards = false
+            UIView.performWithoutAnimation {
+                if let list { list.holdEnd(of: self, while: resize) } else { resize() }
             }
         }
     }
@@ -1155,6 +1184,18 @@ final class ChatHostingCell: UICollectionViewListCell {
 
 extension EnvironmentValues {
     @Entry var chatWillExpand = ChatWillExpandAction()
+    @Entry var chatPictureWillDraw = ChatPictureWillDrawAction()
+}
+
+struct ChatPictureWillDrawAction: Equatable {
+    private let action: (CGFloat) -> Void
+
+    init(action: @escaping (CGFloat) -> Void = { _ in }) { self.action = action }
+
+    func callAsFunction(top: CGFloat) { action(top) }
+
+    /// Every action does the same for the row it stands in, so a new one draws no picture again.
+    static func == (lhs: Self, rhs: Self) -> Bool { true }
 }
 
 struct ChatWillExpandAction: Equatable {
