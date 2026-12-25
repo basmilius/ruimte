@@ -271,7 +271,7 @@ Disposable files expire on the rule of their writer: `screenshots/` after a day,
 
 File names are the id through `encodeURIComponent`, so an id never names a path outside its directory.
 
-One home belongs to one daemon. Before it reads anything there, a daemon locks `daemon.lock` (`src/disk/home-lock.ts`), and a second one on another port prints the port and process of the first and exits with 1. The operating system drops the lock when the process ends, also after a crash. When the process that has the lock does not answer on its port, a start waits up to five seconds, so a restart gets past a daemon that is still exiting. On a disk without file locks the daemon warns and starts anyway.
+One home belongs to one daemon. Before it reads anything there, a daemon locks `daemon.lock` (`src/disk/home-lock.ts`), and a second one on another port prints the port and process of the first and exits with 1. The operating system drops the lock when the process ends, also after a crash. When the process that has the lock does not answer on its port, a start waits up to five seconds, so a restart gets past a daemon that is still exiting. Where the home cannot be locked, as on a disk without file locks, the daemon warns and starts anyway. The desktop app starts nothing while a machine of its home runs on another port. It names that port and process, and quits.
 
 ## Projects
 

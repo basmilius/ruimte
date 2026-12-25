@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import type { HomeHolder } from '../disk/home-lock.ts';
+import type { HomeHolder } from '@ruimte/service/home';
 import type { RunningMachine } from './fatal.ts';
 import { startMachine, type StartDeps } from './start.ts';
 

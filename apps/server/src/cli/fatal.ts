@@ -1,6 +1,6 @@
 import type { MachineHealth } from '@ruimte/service/health';
+import type { HomeHolder } from '@ruimte/service/home';
 import { portFlag } from '../config.ts';
-import type { HomeHolder } from '../disk/home-lock.ts';
 
 export function isAddressInUse(error: unknown): boolean {
     return typeof error === 'object' && error !== null && (error as { code?: unknown }).code === 'EADDRINUSE';

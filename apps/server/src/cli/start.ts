@@ -1,5 +1,5 @@
 import { createServer } from 'node:net';
-import type { HomeHolder } from '../disk/home-lock.ts';
+import type { HomeHolder } from '@ruimte/service/home';
 import { homeInUseMessage, isAddressInUse, portInUseMessage, type RunningMachine } from './fatal.ts';
 
 export interface StartDeps {

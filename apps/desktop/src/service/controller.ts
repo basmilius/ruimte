@@ -2,6 +2,7 @@ import { definitionRunsProgram, type ServiceManager } from '@adecore/service';
 import { isIdle, type BuildIdentity, type MachineWork } from '@ruimte/contracts';
 import type { DaemonCrash, DaemonOwner, PendingRestart, ServiceSupport, ShellServiceState } from '@ruimte/desktop-bridge';
 import type { MachineHealth } from '@ruimte/service/health';
+import type { HomeHolder } from '@ruimte/service/home';
 import type { ShellProblem } from '../telemetry';
 import { serviceOwnership } from './ownership';
 import type { KeepRunningSetting } from './settings';
@@ -40,6 +41,8 @@ export interface ServiceControllerDeps {
     work(): Promise<MachineWork | null>;
     /* Whether what answers the port proves it holds the local secret, which an earlier build cannot. */
     verify(): Promise<boolean>;
+    /* The machine of this home that runs on another port, which keeps a new one from starting; null when there is none. */
+    elsewhere(): Promise<HomeHolder | null>;
     /* Asks the person before an earlier build that cannot prove itself is restarted; false means quit instead. */
     askRestart(): Promise<boolean>;
     waitForHealth(accept: (health: BuildIdentity) => boolean): Promise<void>;
@@ -93,6 +96,15 @@ const UNPROVEN =
     'Something else answers where this machine should be, and it could not prove that it belongs to you, so Ruimte does not connect to it. If it is an earlier Ruimte started from a terminal, stop or update it and open Ruimte again.';
 
 const STILL_STARTING = 'This machine is still starting. Open Ruimte again in a moment.';
+
+/* No failure of the app: the person started a machine on this home themselves, and only they can stop it. */
+export class HomeInUseError extends Error {
+    constructor(holder: HomeHolder) {
+        super(
+            `Another Ruimte machine already uses the data of this one. It runs on port ${holder.port}${holder.pid === null ? '' : ` (process ${holder.pid})`}. Stop it and open Ruimte again.`
+        );
+    }
+}
 
 /* A daemon that ends this often in a row, each time within a minute of its start, is not started again. */
 const RESPAWNS = 5;
@@ -426,7 +438,15 @@ export function createServiceController(deps: ServiceControllerDeps): ServiceCon
             const definitionChanged = installDefinition(service);
             // From here every way out, a throw included, takes the definition away again while background use is off.
             try {
-                const decision = decideStart(await deps.settle(), deps.expected, failure === null ? service : null);
+                const port = await deps.settle();
+                // Asked first, since a daemon refused by the lock only ends, and the app would wait out its time for an answer.
+                const holder = port.kind === 'free' ? await deps.elsewhere() : null;
+
+                if (holder !== null) {
+                    throw new HomeInUseError(holder);
+                }
+
+                const decision = decideStart(port, deps.expected, failure === null ? service : null);
 
                 if (!(await carryOut(decision, definitionChanged)) || quitting) {
                     return false;

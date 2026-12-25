@@ -1,7 +1,7 @@
 import { dlopen, FFIType, read, type Pointer } from 'bun:ffi';
-import { closeSync, mkdirSync, openSync, readFileSync, writeFileSync } from 'node:fs';
+import { closeSync, mkdirSync, openSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { z } from 'zod';
+import { homeHolderPath, readHomeHolder, type HomeHolder } from '@ruimte/service/home';
 
 /*
  * One daemon per `$RUIMTE_HOME`: each keeps its stores in memory and writes them whole, so a second one
@@ -9,17 +9,8 @@ import { z } from 'zod';
  * ends, however it ends, so no lock is ever left behind and no pid has to be judged alive.
  */
 
+// The holder is written to a file of its own, since nobody else can open a locked file on Windows.
 const LOCK_FILE = 'daemon.lock';
-// A file of its own, since nobody else can open a locked file on Windows.
-const HOLDER_FILE = 'daemon.json';
-
-const HomeHolderSchema = z.object({
-    pid: z.number().int().nullable(),
-
-    /* Null for a daemon that asked for any free port. */
-    port: z.number().int().nullable()
-});
-export type HomeHolder = z.infer<typeof HomeHolderSchema>;
 
 export type HomeHold = { release(): void } | { holder: HomeHolder };
 
@@ -71,36 +62,43 @@ function windowsLock(path: string): Lock {
     return { release: () => void symbols.CloseHandle(handle) };
 }
 
-function readHolder(path: string): HomeHolder {
+function systemLock(path: string): Lock {
+    return process.platform === 'win32' ? windowsLock(path) : posixLock(path);
+}
+
+function lockOrGoWithout(path: string, takeLock: (path: string) => Lock): Lock {
     try {
-        return HomeHolderSchema.parse(JSON.parse(readFileSync(path, 'utf8')));
+        return takeLock(path);
     } catch {
-        // The holder has the lock a moment before it wrote down who it is.
-        return { pid: null, port: null };
+        return 'unsupported';
     }
 }
 
 /**
  * Takes the home for this process, until `release` or the end of the process, or answers who has it.
- * A disk without locks (some network and container mounts) gets a warning and no lock, since a machine
- * that ran there has to keep starting.
+ * Where no lock can be had, as on some network and container mounts, it warns and goes on without one,
+ * since a machine that ran there has to keep starting.
  */
-export function holdHome(home: string, port: number): HomeHold {
+export function holdHome(home: string, port: number, takeLock: (path: string) => Lock = systemLock): HomeHold {
     mkdirSync(home, { recursive: true, mode: 0o700 });
-    const lockPath = join(home, LOCK_FILE);
-    const holderPath = join(home, HOLDER_FILE);
-    const lock = process.platform === 'win32' ? windowsLock(lockPath) : posixLock(lockPath);
+    const lock = lockOrGoWithout(join(home, LOCK_FILE), takeLock);
 
     if (lock === 'taken') {
-        return { holder: readHolder(holderPath) };
+        return { holder: readHomeHolder(home) };
     }
 
     if (lock === 'unsupported') {
-        console.warn(`${home} is on a disk without file locks, so nothing stops a second machine from using it. Never start two on it.`);
+        console.warn(`Ruimte could not lock ${home}, so nothing stops a second machine from using it. Never start two on it.`);
     }
 
     const self: HomeHolder = { pid: process.pid, port: port === 0 ? null : port };
-    writeFileSync(holderPath, `${JSON.stringify(self)}\n`, { mode: 0o600 });
+
+    try {
+        writeFileSync(homeHolderPath(home), `${JSON.stringify(self)}\n`, { mode: 0o600 });
+    } catch (e) {
+        // It only serves the message of whoever finds the home taken.
+        console.warn('The process that uses this home could not be written down', e);
+    }
 
     return lock === 'unsupported' ? { release: () => undefined } : lock;
 }
