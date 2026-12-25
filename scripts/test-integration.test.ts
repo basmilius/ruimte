@@ -73,7 +73,6 @@ test('a file that measures the machine waits until the others are done', () => {
 
     expect(testRuns([others[0]!, sampler, others[1]!], 16)).toEqual([['--parallel=2', '--no-isolate', ...others], [sampler]]);
     expect(testRuns([sampler], 16)).toEqual([[sampler]]);
-    expect(testRuns(['apps/server/src/processes', others[0]!], 16)).toEqual([['apps/server/src/processes', others[0]!]]);
 });
 
 test.skipIf(process.platform === 'win32')('the developer tools go right in front of their stand-ins, behind what a person put before them', () => {

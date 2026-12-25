@@ -8,8 +8,7 @@ const SUITES = ['default', 'core', 'package', 'devices'] as const;
 export type IntegrationSuite = (typeof SUITES)[number];
 
 const EXTENSION_HOST_TESTS = /^extensions\/(?:poc\/)?[^/]+\/test\//;
-const INTEGRATION_TEST = '.integration.test.ts';
-const DEVICE_TEST = `.device${INTEGRATION_TEST}`;
+const DEVICE_TEST = '.device.integration.test.ts';
 // They hold the counters of a process against `ps` and `top`, or a shell against a time, which busy workers beside them skew.
 const MEASURES_THE_MACHINE = /(?:^|\/)apps\/(?:server\/src\/processes\/|desktop\/src\/login-path\.)/;
 
@@ -36,11 +35,10 @@ export function integrationFiles(root: string, suite: IntegrationSuite = 'defaul
 
 /**
  * The runs that together cover `files`, one after another: most files side by side, then the ones that measure the
- * machine. Device tests share one simulator or phone, so they keep to one process, and so does a folder or another
- * filter that only Bun resolves, since what it holds is unknown here.
+ * machine. Device tests share one simulator or phone, so they keep to one process.
  */
 export function testRuns(files: readonly string[], cores = availableParallelism()): string[][] {
-    if (files.some((file) => file.endsWith(DEVICE_TEST) || !file.endsWith(INTEGRATION_TEST))) {
+    if (files.some((file) => file.endsWith(DEVICE_TEST))) {
         return [[...files]];
     }
 
@@ -118,14 +116,15 @@ async function main(): Promise<void> {
         if (!(SUITES as readonly string[]).includes(suite)) {
             throw new Error(`Unknown integration suite: ${suite}`);
         }
-        const selected = files.length > 0 ? files : integrationFiles(process.cwd(), suite as IntegrationSuite);
-        if (selected.length === 0) {
+        const found = integrationFiles(process.cwd(), suite as IntegrationSuite);
+        if (files.length === 0 && found.length === 0) {
             throw new Error('No integration tests found in apps, extensions, packages or scripts.');
         }
 
         const env = { ...process.env, PATH: testPath(), RUIMTE_INTEGRATION_FIXTURE_ROOT: fixtureRoot };
 
-        for (const run of testRuns(selected)) {
+        // What a person names is a filter that only Bun resolves, so it may hold a file that has to run alone.
+        for (const run of files.length > 0 ? [files] : testRuns(found)) {
             const { code, stopped } = await runTests(run, env);
 
             // A later run still goes on after a failed one, so one go shows every failure.
