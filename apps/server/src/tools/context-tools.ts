@@ -9,6 +9,10 @@ import { defineTool, defineToolkit, PROJECT_INPUT, VIEW_INPUT, type ToolCall } f
 const UNREAD: ReadonlySet<string> = new Set(['unknown-source', 'not-linked', 'unreadable', 'view-required', 'not-on-view', 'not-a-chat-view', 'not-a-canvas']);
 
 const TAIL_MESSAGE = 'tail is a positive whole number of lines';
+const FROM_MESSAGE = 'from is the position an earlier answer named';
+
+/* The most of a source one answer carries, so a long conversation cannot fill the reader's context. */
+const MAX_READ_BYTES = 30_000;
 
 interface ListedSource {
     id: string;
@@ -37,6 +41,99 @@ async function listed(call: ToolCall): Promise<ListedSource[]> {
     return result.output.sources;
 }
 
+/* Where the part that starts at `from` ends: at a line break where one is near, never inside a character. */
+function partEnd(text: string, from: number): number {
+    let end = Math.min(text.length, from + MAX_READ_BYTES);
+    let excess = Buffer.byteLength(text.slice(from, end)) - MAX_READ_BYTES;
+
+    while (excess > 0) {
+        // A UTF-16 unit is at most three bytes, so this never drops more than it has to.
+        end -= Math.ceil(excess / 3);
+        excess = Buffer.byteLength(text.slice(from, end)) - MAX_READ_BYTES;
+    }
+
+    if (end === text.length) {
+        return end;
+    }
+
+    const lineEnd = text.lastIndexOf('\n', end - 1) + 1;
+
+    if (lineEnd > from + (end - from) / 2) {
+        return lineEnd;
+    }
+
+    const last = text.charCodeAt(end - 1);
+
+    return last >= 0xd800 && last <= 0xdbff ? end - 1 : end;
+}
+
+/* Where the last part of a text starts, by the same rules. */
+function lastPartStart(text: string): number {
+    let start = Math.max(0, text.length - MAX_READ_BYTES);
+    let excess = Buffer.byteLength(text.slice(start)) - MAX_READ_BYTES;
+
+    while (excess > 0) {
+        start += Math.ceil(excess / 3);
+        excess = Buffer.byteLength(text.slice(start)) - MAX_READ_BYTES;
+    }
+
+    if (start === 0) {
+        return start;
+    }
+
+    const lineStart = text.indexOf('\n', start - 1) + 1;
+
+    if (lineStart > 0 && lineStart < start + (text.length - start) / 2) {
+        return lineStart;
+    }
+
+    const first = text.charCodeAt(start);
+
+    return first >= 0xdc00 && first <= 0xdfff ? start + 1 : start;
+}
+
+interface PartInput {
+    from?: number;
+    tail?: number;
+    subagent?: string;
+    form?: string;
+}
+
+/*
+ * The part of a read that starts at `from`, with a line about what it leaves out; a short read is itself. A tail
+ * without `from` gives its last part, since the end is what it was asked for.
+ */
+function readPart(text: string, input: PartInput): string[] {
+    const { from = input.tail === undefined ? 0 : lastPartStart(text) } = input;
+
+    if (from > 0 && from >= text.length) {
+        throw new ToolRefusal('bad-arguments', `from ${from} is past the end; this source has ${text.length} characters`);
+    }
+
+    const end = partEnd(text, from);
+
+    if (from === 0 && end === text.length) {
+        return [text];
+    }
+
+    // Positions count in the text of this very read, so the next call has to ask for the same one.
+    const same = [
+        input.tail === undefined ? '' : ` and tail ${input.tail}`,
+        input.subagent ? ` and subagent ${input.subagent}` : '',
+        input.form === undefined ? '' : ` and form ${input.form}`
+    ].join('');
+    const revision = input.form === 'elements' ? /"revision": (\d+)/.exec(text)?.[1] : undefined;
+    const rest = [
+        ...(revision === undefined ? [] : [`revision ${revision}`]),
+        ...(input.from === undefined && from > 0 ? [`context_read with from 0${same} reads what comes before`] : []),
+        end === text.length
+            ? 'the end'
+            : `${text.length - end} more follow, context_read with from ${end}${same} reads on${input.tail === undefined ? ' and tail reads the end' : ''}`
+    ];
+
+    return [text.slice(from, end), `note\tCharacters ${from} to ${end} of ${text.length}; ${rest.join('; ')}`];
+}
+
 const contextList = defineTool('context', {
     name: 'context_list',
     description: 'Lists what a person linked to this session.',
@@ -56,16 +153,17 @@ const contextList = defineTool('context', {
 
 const contextRead = defineTool('context', {
     name: 'context_read',
-    description: 'Prints one linked source, whole or its last lines.',
+    description: 'Prints a linked source, in parts when long.',
     annotations: { readOnly: true },
     counter: 'read',
     input: z.object({
         id: z
             .string({ error: 'context_read needs id, a source from context_list' })
             .min(1, 'context_read needs id, a source from context_list')
-            .describe('From context_list, an agent you opened, or a # reference'),
+            .describe('From context_list, an opened agent or a # reference'),
         tail: z.number({ error: TAIL_MESSAGE }).int(TAIL_MESSAGE).min(1, TAIL_MESSAGE).optional(),
-        view: VIEW_INPUT.describe('In a chat view, the canvas the source is on'),
+        from: z.number({ error: FROM_MESSAGE }).int(FROM_MESSAGE).min(0, FROM_MESSAGE).optional(),
+        view: VIEW_INPUT.describe('In a chat view, its canvas'),
         project: PROJECT_INPUT,
         subagent: z.string({ error: 'subagent needs the id in its > Subagent line' }).optional().describe('The id in its > Subagent line'),
         form: z.enum(['elements', 'image'], { error: 'form is elements or image' }).optional().describe("elements gives a drawing's JSON, image a png")
@@ -95,7 +193,7 @@ const contextRead = defineTool('context', {
                 call.image(result.output.image);
             }
 
-            return [result.output.text];
+            return readPart(result.output.text, input);
         }
 
         const refusal = refused(result);

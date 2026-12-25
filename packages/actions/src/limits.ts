@@ -7,6 +7,9 @@ export const MAX_TITLE_LENGTH = 120;
  */
 export const MAX_PROMPT_LENGTH = 2000;
 
+// A chat is sent its prompt over the CLI's own protocol, where no line cuts it off.
+export const MAX_CHAT_PROMPT_LENGTH = 32_000;
+
 /*
  * Agent nodes one caller may have open at once, counting nodes that still exist. Per caller rather than
  * per project, so a person opening agents of their own never runs out because of a loop elsewhere.

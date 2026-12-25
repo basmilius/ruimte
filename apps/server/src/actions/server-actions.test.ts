@@ -402,7 +402,7 @@ describe('the daemon actions', () => {
     test('operation.get reads a start off what runs in its node, and only for the one who started it', async () => {
         const states: Record<string, AgentState> = { 'term-2': 'needs-you' };
         const call = (caller: string) =>
-            withAgents(caller, { stateOf: async (id) => states[id] ?? 'none', startedBy: (id) => made.get(id) ?? null, cancelTurn: () => false });
+            withAgents(caller, { stateOf: async (id) => states[id] ?? 'none', startedBy: (id) => made.get(id) ?? null, cancelTurn: async () => 'none' });
         made.set('term-2', 'term-1');
 
         expect(await serverActions.execute('operation.get', { operationId: 'agent.start:term-2' }, call('term-1'))).toMatchObject({
@@ -438,12 +438,12 @@ describe('the daemon actions', () => {
             withAgents(caller, {
                 stateOf: async (id) => states[id] ?? 'none',
                 startedBy: (id) => made.get(id) ?? null,
-                cancelTurn: (id) => {
+                cancelTurn: async (id) => {
                     if (id !== 'chat-2' || states[id] !== 'running') {
-                        return false;
+                        return 'none';
                     }
                     stopped.push(id);
-                    return true;
+                    return 'turn';
                 }
             });
         made.set('chat-2', 'term-1');

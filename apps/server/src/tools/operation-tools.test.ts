@@ -147,3 +147,24 @@ test('a node that is no agent the caller started names no operation, even one th
     expect((await operation('term-other', `agent.start:${agent}`))[0]).toStartWith('refused\tnot-yours\t');
     expect((await operation('chat-lead', `agent.start:${agent}`))[0]).toBe(`operation\tagent.start:${agent}\tagent.start\tqueued`);
 });
+
+test('the parent that stops a child cancels its task, so nothing wakes it', async () => {
+    const [line] = await invokeTool(daemon, 'chat-lead', 'agent_start', { cli: 'claude', task: 'Lexer', prompt: 'slow' });
+    const [child, , , , , taskId] = line!.split('\t');
+    const id = `agent.start:${child}`;
+
+    await daemon.worker.settled();
+    await daemon.until(() => daemon.chats.get(child!)?.info.status === 'running');
+
+    // The id of the node is all that agent_start answered with, so it names the operation too.
+    const [cancelled] = await cancel('chat-lead', child!);
+    expect(cancelled).toStartWith(`operation\t${id}\tcancelled\t${child}: its turn is told to stop`);
+    await daemon.until(() => daemon.chats.get(child!)?.info.status === 'idle');
+    await daemon.worker.settled();
+
+    expect(await operation('chat-lead', child!)).toEqual([
+        `operation\t${id}\tagent.start\tcancelled`,
+        `agent\t${child}\tcancelled\t${taskId}\tits task was cancelled`
+    ]);
+    expect(daemon.enqueued.filter((work) => work.kind === 'wake-parent')).toEqual([]);
+});

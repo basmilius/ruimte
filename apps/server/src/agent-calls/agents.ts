@@ -1,6 +1,6 @@
 import { ToolRefusal } from '@adecore/agents/context';
 import { narrowerMode } from '@adecore/agents/providers';
-import { MAX_PROMPT_LENGTH } from '@ruimte/actions';
+import { MAX_CHAT_PROMPT_LENGTH, MAX_PROMPT_LENGTH } from '@ruimte/actions';
 import { AgentKindSchema, type AgentKind, type RuntimeMode } from '@ruimte/contracts';
 import { z } from 'zod';
 import { DEFAULT_RUNTIME_MODE } from '../providers/launch.ts';
@@ -169,8 +169,11 @@ export function requireInstalled(starts: Pick<AgentStartHost, 'provider'>, insta
     );
 }
 
-/* The first prompt, from whichever field carried it, checked against the one length a line into a shell survives. */
-export async function startPrompt(prompt: string | null, promptFile: string | null, host: AgentHost, folder: string): Promise<string | null> {
+/*
+ * The first prompt, from whichever field carried it. `onLine` is a prompt that has to fit the line a CLI
+ * is started with, or the wire to another machine, which takes no more.
+ */
+export async function startPrompt(prompt: string | null, promptFile: string | null, host: AgentHost, folder: string, onLine: boolean): Promise<string | null> {
     if (prompt !== null && promptFile !== null) {
         throw new ToolRefusal('prompt-twice', 'prompt and promptFile both say what to start on; give one of them');
     }
@@ -185,10 +188,11 @@ export async function startPrompt(prompt: string | null, promptFile: string | nu
     if (text === '') {
         throw new ToolRefusal('empty-prompt', 'The prompt is empty; leave prompt out to open an agent that waits for its person');
     }
-    if (text.length > MAX_PROMPT_LENGTH) {
+    const limit = onLine ? MAX_PROMPT_LENGTH : MAX_CHAT_PROMPT_LENGTH;
+    if (text.length > limit) {
         throw new ToolRefusal(
             'prompt-too-long',
-            `The prompt is ${text.length} characters and at most ${MAX_PROMPT_LENGTH} fit on the line a CLI is started with; put the rest in a file and tell the agent to read it`
+            `The prompt is ${text.length} characters and at most ${limit} fit${onLine ? ' for a terminal or another machine' : ''}; put the rest in a file and tell the agent to read it`
         );
     }
     return text;

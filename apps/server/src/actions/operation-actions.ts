@@ -22,13 +22,17 @@ const OPERATION_FORMS: readonly string[] = [
     'operation\tteam.start:<id>,<id>\tthe start of a team, under the ids of its roles in the order they were made'
 ];
 
-/* The action and the nodes an operation id names, refused for anything agent or team did not answer with. */
-function parseOperationId(operationId: string | null): { id: string; action: OperationAction; nodeIds: string[] } {
+/*
+ * The action and the nodes an operation id names. The id of one node alone stands for its start, since
+ * that is what agent_start answers with.
+ */
+function parseOperationId(given: string | null): { id: string; action: OperationAction; nodeIds: string[] } {
+    const operationId = given === null || given.includes(':') || given.includes(',') ? given : operationIdOf('agent.start', [given]);
     const colon = operationId?.indexOf(':') ?? -1;
     const action = OPERATION_ACTIONS.find((candidate) => candidate === operationId?.slice(0, colon));
     const nodeIds = operationId?.slice(colon + 1).split(',') ?? [];
     if (operationId === null || colon === -1 || action === undefined || nodeIds.some((id) => id === '')) {
-        throw new ToolRefusal('unknown-operation', `${operationId ?? 'nothing'} is not an operation id; agent_start and agent_team answer with one`, [
+        throw new ToolRefusal('unknown-operation', `${operationId ?? 'nothing'} is not an operation id; give one of these or the id of one node`, [
             ...OPERATION_FORMS
         ]);
     }
@@ -127,13 +131,15 @@ function overall(statuses: readonly OperationStatus[]): OperationStatus {
 type CancelLine = ActionOutput<'operation.cancel'>['operations'][number];
 
 /* What a cancel does to one node a start made: only a chat's turn stops, and a terminal is left to a person. */
-async function cancelNode(agents: AgentStateHost, operationId: string, nodeId: string): Promise<CancelLine> {
+async function cancelNode(agents: AgentStateHost, caller: string, operationId: string, nodeId: string): Promise<CancelLine> {
     const state = await agents.stateOf(nodeId);
-    if (agents.cancelTurn(nodeId)) {
+    const stopped = await agents.cancelTurn(nodeId, caller);
+    if (stopped !== 'none') {
+        const task = stopped === 'turn-and-task' ? '; its task is cancelled and does not wake you' : '';
         return {
             operationId,
             status: 'cancelled',
-            detail: `${nodeId}: its turn is told to stop, and operation_get reads cancelled once it has; the chat, its thread and its task stay`
+            detail: `${nodeId}: its turn is told to stop, and operation_get reads cancelled once it has; the chat and its thread stay${task}`
         };
     }
     if (state === 'owed') {
@@ -146,9 +152,10 @@ async function cancelNode(agents: AgentStateHost, operationId: string, nodeId: s
 }
 
 export const operationActions: ActionHandlers<ServerActionContext> = {
-    'operation.get': async ({ operationId }, { actor, context }) => {
+    'operation.get': async (input, { actor, context }) => {
         const { host } = context;
-        const parsed = parseOperationId(operationId);
+        const parsed = parseOperationId(input.operationId);
+        const operationId = parsed.id;
         const agents = agentsOf(context);
         const rows: Array<AgentOperation | null> = [];
         for (const nodeId of parsed.nodeIds) {
@@ -182,7 +189,9 @@ export const operationActions: ActionHandlers<ServerActionContext> = {
             const own = isOwnStart(host, agents, actor.id, nodeId, id, 'cancel');
             yours += own ? 1 : 0;
             const placed = host.projects.locate(nodeId) !== null;
-            lines.push(own && placed ? await cancelNode(agents, id, nodeId) : { operationId: id, status: 'over', detail: `${nodeId}: the node is gone` });
+            lines.push(
+                own && placed ? await cancelNode(agents, actor.id, id, nodeId) : { operationId: id, status: 'over', detail: `${nodeId}: the node is gone` }
+            );
         }
         if (yours === 0) {
             throw noneOfYours(id);
