@@ -1,5 +1,6 @@
 import {
     isLocalProof,
+    MACHINE_HAND_OVER_PATH,
     MACHINE_HEALTH_PATH,
     MACHINE_PROOF_PATH,
     MACHINE_SHUTDOWN_PATH,
@@ -90,6 +91,11 @@ export async function stopDaemonGently(daemon: DaemonPort, wait: () => Promise<v
         await wait();
     }
     return false;
+}
+
+/* Tells the daemon that the stop which follows makes way for another one, so it lets its terminals go on. A daemon from before that ends them, as it always did. */
+export async function announceHandOver(daemon: DaemonPort): Promise<void> {
+    await askWithSecret(daemon, MACHINE_HAND_OVER_PATH, { method: 'POST' }, async (response) => response.ok);
 }
 
 /* False when the daemon proved nothing or refused the key; the key then stays the shell's alone. */

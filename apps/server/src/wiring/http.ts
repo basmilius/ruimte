@@ -2,6 +2,7 @@ import type { Server, WebSocketHandler } from 'bun';
 import {
     EXTENSION_LINK_PATH,
     EXTENSION_UNLINK_PATH,
+    MACHINE_HAND_OVER_PATH,
     MACHINE_HEALTH_PATH,
     MACHINE_LEAVE_ACCOUNT_PATH,
     MACHINE_LINK_PATH,
@@ -153,6 +154,17 @@ function daemonRoutes(input: HttpInput): Route<SocketData>[] {
             }
         },
         { exact: [MACHINE_NOTIFY_PATH], handle: ({ request, remote }) => handleMachineNotify(request, remote, access, agentHost.messages) },
+        {
+            exact: [MACHINE_HAND_OVER_PATH],
+            handle: async ({ request, remote }) => {
+                const refused = await refuseUnlessOwner(request, remote, 'POST');
+                if (refused) {
+                    return refused;
+                }
+                sessions.handOver();
+                return new Response(null, { status: 204 });
+            }
+        },
         {
             exact: [MACHINE_SHUTDOWN_PATH],
             handle: async ({ request, remote }) => {

@@ -1,11 +1,11 @@
 import { trackTerminalCwd, terminalCwdScreenSize, type TerminalCwd, type AgentInfo, type AgentLaunch, type RuntimeMode } from '@ruimte/contracts';
 import { Unicode11Addon } from '@xterm/addon-unicode11';
 import { Terminal } from '@xterm/headless';
-import { shellName, type PtyAdapter, type PtyProcess } from '../pty/pty.ts';
+import type { PtyProcess } from '../pty/pty.ts';
 import { fitScreen } from './fit-screen.ts';
+import { ParsedOffset, parserAtRest } from './parsed-offset.ts';
 import { ScreenSerializer } from './screen-serializer.ts';
-import { openShellEditor } from './shell-editor.ts';
-import { ShellPrompt } from './shell-prompt.ts';
+import type { ShellPrompt } from './shell-prompt.ts';
 
 const SCROLLBACK_LINES = 10_000;
 
@@ -19,13 +19,8 @@ const KILL_ESCALATION_MS = 2000;
 // this: a busy screen still reaches the disk every third pass of 10 seconds, so a crash loses at most 30.
 const SNAPSHOT_BUSY_PASSES = 2;
 
-/*
- * A line typed before the shell reads input sits in the tty's canonical queue, which macOS caps at
- * `MAX_CANON` (1024 bytes) and silently cuts, newline included. A longer line goes through the
- * shell's environment instead, so what is typed stays short whatever the note or first prompt holds.
- */
-const MAX_TYPED_LINE = 1000;
-export const START_LINE_ENV = 'RUIMTE_START_LINE';
+// How much output may come in before the process hears how far the screen got; a message per read would cost more than the read.
+const READ_REPORT_BYTES = 256 * 1024;
 
 export const RESTORED_TEXT = '[session restored, previous shell ended]';
 const RESTORED_MARKER = `\r\n\x1b[2m${RESTORED_TEXT}\x1b[0m\r\n`;
@@ -40,21 +35,22 @@ function dimmed(text: string): string {
 
 interface SessionOptions {
     id: string;
+    // The name of the shell's program, not its path.
     shell: string;
-    args: string[];
+    plainShell: boolean;
     cwd: string;
     cols: number;
     rows: number;
-    env: Record<string, string>;
-    adapter: PtyAdapter;
+    pty: PtyProcess;
+    shellPrompt: ShellPrompt;
     // Screen text of a previous life of this id; shown above the fresh shell with the restored marker.
     restoredScreen?: string;
     // The agent a previous life of this id ran; offered for resume, never started on its own.
     restoredAgent?: AgentInfo;
+    // For a shell an earlier daemon started: what the output it repeats goes on from.
+    takenOver?: TakenOver;
     // The CLI this session was opened for, kept so a resume that cannot work can still launch it.
     launch?: AgentLaunch;
-    // First line typed into the shell, so a node can open straight into a program.
-    command?: string;
     // Shown dimmed above the first prompt, for what the shell cannot tell on its own (the linked context).
     motd?: string;
     hookToken: string;
@@ -62,6 +58,20 @@ interface SessionOptions {
     /* A screen was taken for this client, so whatever it still holds back of this session's output is in it. */
     screenTaken?(clientId: string): void;
     onExit(exitCode: number): void;
+}
+
+interface TakenOver {
+    createdAt: number;
+    /* The last snapshot, which holds the output of this shell up to `from`. */
+    screen: string | null;
+    from: number;
+    agent: AgentInfo | null;
+}
+
+/* A screen for the snapshot file, and how much of the shell's output it holds. */
+export interface ScreenSnapshot {
+    screen: string;
+    offset: number;
 }
 
 interface ClientStream {
@@ -83,7 +93,7 @@ interface PendingSnapshot {
 }
 
 export class Session {
-    readonly shellPrompt = new ShellPrompt();
+    readonly shellPrompt: ShellPrompt;
     readonly shell: string;
     readonly plainShell: boolean;
     readonly id: string;
@@ -129,25 +139,33 @@ export class Session {
     private flushTimer: ReturnType<typeof setTimeout> | null = null;
     private lastOutputAt: number | null = null;
     private killTimer: ReturnType<typeof setTimeout> | null = null;
+    private readonly parsed: ParsedOffset;
+    private reportedAt: number;
     // Bytes of one UTF-8 character can straddle two PTY reads; the streaming decoder keeps the tail.
     private readonly decoder = new TextDecoder('utf-8', { fatal: false });
 
     constructor(options: SessionOptions) {
-        this.shell = shellName(options.shell);
-        this.plainShell = ['sh', 'bash', 'zsh'].includes(this.shell) && options.args.every((arg) => ['-l', '-i'].includes(arg)) && !options.command;
+        this.shell = options.shell;
+        this.plainShell = options.plainShell;
+        this.shellPrompt = options.shellPrompt;
+        this.pty = options.pty;
+        this.pid = options.pty.pid;
         this.id = options.id;
         this.cwd = options.cwd;
         this.cols = options.cols;
         this.rows = options.rows;
-        this.createdAt = Date.now();
+        this.createdAt = options.takenOver?.createdAt ?? Date.now();
         this.deliver = options.deliver;
         this.screenTaken = options.screenTaken ?? (() => undefined);
         this.onExit = options.onExit;
         this.hookToken = options.hookToken;
         this.launch = options.launch ?? null;
-        this.agent = options.restoredAgent ? { ...options.restoredAgent, live: false } : null;
+        this.agent = options.takenOver?.agent ?? (options.restoredAgent ? { ...options.restoredAgent, live: false } : null);
+        this.parsed = new ParsedOffset(options.takenOver?.from ?? 0);
+        this.reportedAt = this.parsed.total;
 
-        const restoredSize = options.restoredScreen === undefined ? null : terminalCwdScreenSize(options.restoredScreen);
+        const earlier = options.takenOver?.screen ?? options.restoredScreen;
+        const restoredSize = earlier === undefined ? null : terminalCwdScreenSize(earlier);
         this.restoring = restoredSize !== null;
         this.terminal = new Terminal({
             cols: restoredSize?.cols ?? options.cols,
@@ -160,8 +178,9 @@ export class Session {
         this.terminal.unicode.activeVersion = '11';
         this.serializer = new ScreenSerializer(this.terminal);
         this.outputCwd = trackTerminalCwd(this.terminal, process.platform);
-        if (options.restoredScreen !== undefined) {
-            this.terminal.write(options.restoredScreen + '\r\n\x1b]7;unknown\x07' + RESTORED_MARKER, () => {
+        if (earlier !== undefined) {
+            // A shell that went on needs no marker: what follows continues the same screen.
+            this.terminal.write(earlier === options.takenOver?.screen ? earlier : `${earlier}\r\n\x1b]7;unknown\x07${RESTORED_MARKER}`, () => {
                 this.restoring = false;
                 this.terminal.resize(this.cols, this.rows);
                 this.reshaped();
@@ -172,30 +191,18 @@ export class Session {
             this.terminal.write(dimmed(options.motd));
         }
 
-        const command = options.command;
-        const long = command !== undefined && Buffer.byteLength(command) > MAX_TYPED_LINE;
-        const editor = options.env.RUIMTE_ZLE_INTEGRATION === '1' ? openShellEditor(options.env, this.shellPrompt) : null;
-        try {
-            this.pty = options.adapter.spawn({
-                shell: options.shell,
-                args: options.args,
-                cwd: options.cwd,
-                cols: options.cols,
-                rows: options.rows,
-                env: long ? { ...options.env, [START_LINE_ENV]: command } : options.env
-            });
-        } catch (error) {
-            this.shellPrompt.dispose();
-            throw error;
-        }
-        this.pid = this.pty.pid;
-        editor?.bind(this.pid);
         this.pty.onData((bytes) => this.receive(bytes));
         this.pty.onExit((exitCode) => this.handleExit(exitCode));
-        if (command) {
-            // The line waits in the tty until the shell reads input, however long its profile takes.
-            this.pty.write(long ? `eval "$${START_LINE_ENV}"\n` : `${command}\n`);
-        }
+    }
+
+    /* Whether the shell goes on when this daemon is replaced. */
+    get outlives(): boolean {
+        return this.pty.outlives;
+    }
+
+    /* What the next daemon needs to take this shell over. */
+    remember(note: string): void {
+        this.pty.remember(note);
     }
 
     get exited(): boolean {
@@ -225,7 +232,7 @@ export class Session {
      * screen still changing since the previous pass waits for a quiet one, up to `SNAPSHOT_BUSY_PASSES`;
      * the final pass takes every change.
      */
-    changedScreen(final = false): Promise<string> | null {
+    changedScreen(final = false): Promise<ScreenSnapshot> | null {
         if (this.changes === this.savedChanges) {
             return null;
         }
@@ -237,7 +244,15 @@ export class Session {
         this.savedChanges = this.changes;
         this.seenChanges = this.changes;
         this.busyPasses = 0;
-        return this.serializeScreen();
+        const asked = this.askScreen();
+        const offset = this.parsed.mark();
+
+        return new Promise((resolve) => this.whenParsed(() => resolve({ screen: asked.take(), offset: offset(parserAtRest(this.terminal)) })));
+    }
+
+    /* A snapshot reached the disk, so what it holds never has to be repeated. */
+    saved(offset: number): void {
+        this.pty.saved(offset);
     }
 
     /* A screen that was taken but never reached the disk, so the next pass takes it again. */
@@ -535,9 +550,15 @@ export class Session {
     }
 
     private receive(bytes: Uint8Array): void {
+        this.parsed.feed(bytes);
         const text = this.decoder.decode(bytes, { stream: true });
         if (text !== '') {
             this.append(text);
+        }
+        const { total } = this.parsed;
+        if (total - this.reportedAt >= READ_REPORT_BYTES) {
+            this.reportedAt = total;
+            this.whenParsed(() => this.pty.read(total));
         }
     }
 

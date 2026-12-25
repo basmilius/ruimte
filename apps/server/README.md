@@ -14,37 +14,37 @@ bun run --cwd apps/server dev              # ws://127.0.0.1:4211/ws, home ~/.rui
 
 The `dev` script runs on port `4211` with `RUIMTE_HOME` from `RUIMTE_DEV_HOME` (default `~/.ruimte-dev`), so a checkout runs beside an installed Ruimte (`4210`, `~/.ruimte`) without sharing its id, projects or sessions. Its door on the local network listens on `4221`. `bun src/main.ts status --port 4211` says how clients reach it.
 
-| Flag | Default | Meaning |
-| --- | --- | --- |
-| `--host` | `127.0.0.1` | Interface the API listens on. Leave loopback only for a container that publishes the port; only the local secret or a ticket from a direct channel gets in. |
-| `--port` | `4210` | Port for `/ws`, `/health`, `/hooks` and the other HTTP routes. |
-| `--no-hooks` | off | Write nothing into the CLIs' settings and remove nothing: no status hooks, and the `ruimte-context` rules of an earlier release stay where they are. The app cannot change this. |
-| `--label <name>` | hostname | What the machine calls itself until someone names it from a client (`RUIMTE_LABEL` works too). |
-| `--no-price-fetch` | off | Never fetch the LiteLLM price table or the exchange rate; the bundled snapshot prices everything. |
-| `--no-model-fetch` | off | Never ask the address book for newer model catalogs. |
-| `--stun <url>` | `stun:turn.ruimte.app:3478` | A STUN server for direct connections. Repeatable; given once, it replaces the default. |
-| `--no-stun` | off | Use no STUN server, so a direct connection announces the interfaces only. |
-| `--direct-ports <first-last>` | any | The UDP ports a direct connection binds (`43100-43109`, or one port). |
-| `--direct-host-address <ip>` | none | An extra address to announce as a candidate, such as the one a container is published on. Repeatable. |
-| `--broker <url>` | the machine's setting | Announce the machine to this Pulsar broker (`RUIMTE_BROKER_URL`; `off` turns it off). `wss://`, or `ws://` for a broker on this machine or the local network. Without it, the broker set under Settings, Machines, default `wss://broker.ruimte.app`. |
-| `--no-broker` | off | Announce the machine to no broker, whatever else says otherwise. |
-| `--external-port <port>` | the port plus 20 | The loopback port of the listener for external MCP clients (see "External MCP"). It listens only while a person turned the MCP on; `0` lets the system pick one. |
-| `--broker-advertise <url>` | the broker | The broker URL clients are told in `endpoint.info`, when they reach it under another name (`RUIMTE_BROKER_ADVERTISE_URL`). |
-| `--lan-port <port>` | `--port` plus 10 | The port of the door on the local network; `0` lets the system pick one. |
-| `--no-lan` | off | Keep the door on the local network closed, whatever the machine's setting says. |
+| Flag                          | Default                     | Meaning                                                                                                                                                                                                                                               |
+| ----------------------------- | --------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `--host`                      | `127.0.0.1`                 | Interface the API listens on. Leave loopback only for a container that publishes the port; only the local secret or a ticket from a direct channel gets in.                                                                                           |
+| `--port`                      | `4210`                      | Port for `/ws`, `/health`, `/hooks` and the other HTTP routes.                                                                                                                                                                                        |
+| `--no-hooks`                  | off                         | Write nothing into the CLIs' settings and remove nothing: no status hooks, and the `ruimte-context` rules of an earlier release stay where they are. The app cannot change this.                                                                      |
+| `--label <name>`              | hostname                    | What the machine calls itself until someone names it from a client (`RUIMTE_LABEL` works too).                                                                                                                                                        |
+| `--no-price-fetch`            | off                         | Never fetch the LiteLLM price table or the exchange rate; the bundled snapshot prices everything.                                                                                                                                                     |
+| `--no-model-fetch`            | off                         | Never ask the address book for newer model catalogs.                                                                                                                                                                                                  |
+| `--stun <url>`                | `stun:turn.ruimte.app:3478` | A STUN server for direct connections. Repeatable; given once, it replaces the default.                                                                                                                                                                |
+| `--no-stun`                   | off                         | Use no STUN server, so a direct connection announces the interfaces only.                                                                                                                                                                             |
+| `--direct-ports <first-last>` | any                         | The UDP ports a direct connection binds (`43100-43109`, or one port).                                                                                                                                                                                 |
+| `--direct-host-address <ip>`  | none                        | An extra address to announce as a candidate, such as the one a container is published on. Repeatable.                                                                                                                                                 |
+| `--broker <url>`              | the machine's setting       | Announce the machine to this Pulsar broker (`RUIMTE_BROKER_URL`; `off` turns it off). `wss://`, or `ws://` for a broker on this machine or the local network. Without it, the broker set under Settings, Machines, default `wss://broker.ruimte.app`. |
+| `--no-broker`                 | off                         | Announce the machine to no broker, whatever else says otherwise.                                                                                                                                                                                      |
+| `--external-port <port>`      | the port plus 20            | The loopback port of the listener for external MCP clients (see "External MCP"). It listens only while a person turned the MCP on; `0` lets the system pick one.                                                                                      |
+| `--broker-advertise <url>`    | the broker                  | The broker URL clients are told in `endpoint.info`, when they reach it under another name (`RUIMTE_BROKER_ADVERTISE_URL`).                                                                                                                            |
+| `--lan-port <port>`           | `--port` plus 10            | The port of the door on the local network; `0` lets the system pick one.                                                                                                                                                                              |
+| `--no-lan`                    | off                         | Keep the door on the local network closed, whatever the machine's setting says.                                                                                                                                                                       |
 
 `GET /health` answers `{ ok: true, version, build, service }`, where `service` says whether the daemon runs as the background service. `POST /hooks/<claude|codex|grok|copilot|antigravity>` takes a hook payload from an agent CLI; other kinds answer 404. Everything else goes over `/ws` in the frames of `packages/contracts`.
 
 Other environment variables:
 
-| Variable | Meaning |
-| --- | --- |
-| `RUIMTE_HOME` | Where the daemon keeps its state (below). |
-| `RUIMTE_DEBUG=1` | Print the whole stack of an error instead of its message. |
-| `RUIMTE_PULSAR_URL` | Another address book for `ruimte login`. |
-| `RUIMTE_DATABASE_HELPER` | The database helper binary (see "Databases"). |
+| Variable                                                                 | Meaning                                                          |
+| ------------------------------------------------------------------------ | ---------------------------------------------------------------- |
+| `RUIMTE_HOME`                                                            | Where the daemon keeps its state (below).                        |
+| `RUIMTE_DEBUG=1`                                                         | Print the whole stack of an error instead of its message.        |
+| `RUIMTE_PULSAR_URL`                                                      | Another address book for `ruimte login`.                         |
+| `RUIMTE_DATABASE_HELPER`                                                 | The database helper binary (see "Databases").                    |
 | `RUIMTE_PHP_LANGUAGE_SERVER_SOURCE`, `RUIMTE_SQL_LANGUAGE_SERVER_SOURCE` | A checkout of a native language server for a development daemon. |
-| `BUN_CHROME_PATH` | The Chrome a render child of a visual runs. |
+| `BUN_CHROME_PATH`                                                        | The Chrome a render child of a visual runs.                      |
 
 ## Compile
 
@@ -122,24 +122,24 @@ A bare `ruimte` at a terminal prints its address and the commands; under the ser
 
 `endpoint.json` holds the machine's settings beside its id and key pair. Clients read them through `endpoint.info` and `endpoint.changed`, and any client the machine let in changes them with `endpoint.setIdentity`, unless noted.
 
-| Setting | What it does |
-| --- | --- |
-| `name`, `icon` | The machine's name and Lucide icon. A null name falls back to `--label`, `RUIMTE_LABEL`, else the hostname. |
-| `agentsDeleteAnyView` | Lets an agent's `view_delete`, `node_delete` and `link_delete` remove what it did not make. Off by default. |
-| `reachOpenProjects` | Lets an agent's `project` field read the other projects open on this machine, message their terminals and chats, and start agents there. Off by default. |
-| `resumeAtReset` | Resumes a chat that stopped on a limit, on a clock. Off by default; a chat's own switch can say no. |
-| `visualReplies` | Lets an agent in a chat show a page above its reply. On by default; written only as `false`. |
-| `textModel` | The CLI, model and account that write short texts: new chat titles, commit messages and conflict proposals. Picked and checked like the editor model (`editor-assist/selection.ts`); a null model is that CLI's cheapest. An explicit pick never falls back to another CLI. Absent is Automatic. |
-| `streamingAllowed` | Browser pages and device screens stream to clients. On by default. |
-| `devicesOpenLocalServers` | The person's own devices open any loopback port of this machine but Ruimte's own (see "Local servers for the person's devices"). On by default; written only as `false`. Local secret only. |
-| `keepAwake`, `keepAwakeOnBattery`, `keepAwakeDisplay` | Block sleep `off`, `working` (while an agent works) or `always`; on the adapter only unless battery is allowed; the display only under `always`. |
-| `keepAwakeLidClosed` | Also hold with the lid closed (below). |
-| `broker` | The broker this machine announces itself to, or off. |
-| `lanDoor` | Whether the door on the local network is open. |
-| `worktreeRoot` | The folder new worktrees go in; absent is `worktrees` in the data folder. Local secret only. |
-| `startFolder` | The folder browsing starts in on this machine, for every client of it. Absent is the home folder; written only when set. Set with `endpoint.setStartFolder` by any client the machine let in, and checked against nothing on disk; no tool sets it. |
-| `usageStats` | Sends the daily usage counts of a release build. On by default; written only as `false`. Local secret only. |
-| `nodeSizes` | The size a new node starts at, by kind, for people and agents alike. Missing kinds take `NODE_SIZE` in `packages/contracts`. Set one kind at a time with `endpoint.setNodeSize`; no tool changes it. |
+| Setting                                               | What it does                                                                                                                                                                                                                                                                                     |
+| ----------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `name`, `icon`                                        | The machine's name and Lucide icon. A null name falls back to `--label`, `RUIMTE_LABEL`, else the hostname.                                                                                                                                                                                      |
+| `agentsDeleteAnyView`                                 | Lets an agent's `view_delete`, `node_delete` and `link_delete` remove what it did not make. Off by default.                                                                                                                                                                                      |
+| `reachOpenProjects`                                   | Lets an agent's `project` field read the other projects open on this machine, message their terminals and chats, and start agents there. Off by default.                                                                                                                                         |
+| `resumeAtReset`                                       | Resumes a chat that stopped on a limit, on a clock. Off by default; a chat's own switch can say no.                                                                                                                                                                                              |
+| `visualReplies`                                       | Lets an agent in a chat show a page above its reply. On by default; written only as `false`.                                                                                                                                                                                                     |
+| `textModel`                                           | The CLI, model and account that write short texts: new chat titles, commit messages and conflict proposals. Picked and checked like the editor model (`editor-assist/selection.ts`); a null model is that CLI's cheapest. An explicit pick never falls back to another CLI. Absent is Automatic. |
+| `streamingAllowed`                                    | Browser pages and device screens stream to clients. On by default.                                                                                                                                                                                                                               |
+| `devicesOpenLocalServers`                             | The person's own devices open any loopback port of this machine but Ruimte's own (see "Local servers for the person's devices"). On by default; written only as `false`. Local secret only.                                                                                                      |
+| `keepAwake`, `keepAwakeOnBattery`, `keepAwakeDisplay` | Block sleep `off`, `working` (while an agent works) or `always`; on the adapter only unless battery is allowed; the display only under `always`.                                                                                                                                                 |
+| `keepAwakeLidClosed`                                  | Also hold with the lid closed (below).                                                                                                                                                                                                                                                           |
+| `broker`                                              | The broker this machine announces itself to, or off.                                                                                                                                                                                                                                             |
+| `lanDoor`                                             | Whether the door on the local network is open.                                                                                                                                                                                                                                                   |
+| `worktreeRoot`                                        | The folder new worktrees go in; absent is `worktrees` in the data folder. Local secret only.                                                                                                                                                                                                     |
+| `startFolder`                                         | The folder browsing starts in on this machine, for every client of it. Absent is the home folder; written only when set. Set with `endpoint.setStartFolder` by any client the machine let in, and checked against nothing on disk; no tool sets it.                                              |
+| `usageStats`                                          | Sends the daily usage counts of a release build. On by default; written only as `false`. Local secret only.                                                                                                                                                                                      |
+| `nodeSizes`                                           | The size a new node starts at, by kind, for people and agents alike. Missing kinds take `NODE_SIZE` in `packages/contracts`. Set one kind at a time with `endpoint.setNodeSize`; no tool changes it.                                                                                             |
 
 Keep awake is the daemon's own (`src/power/keep-awake.ts`), so it holds with no window open. On macOS it is a `caffeinate -w <daemon pid>` child, so a dead daemon never leaves the Mac awake. On Windows the daemon's own thread holds `SetThreadExecutionState`, which ends with it (`src/power/windows-keep-awake.ts`). Elsewhere `keepAwakeAvailable` is false.
 
@@ -193,6 +193,9 @@ $RUIMTE_HOME/
   sessions/                        0700
     <sessionId>.txt                serialized screen plus scrollback of one session
     <sessionId>.agent.json         the agent CLI last seen in that session, for a cold resume
+  process-hosts/                   0700
+    <id>.sock                      the socket of a process that holds terminals; gone with that process
+    host.log                       what those processes had to say
   shell-integration/zsh/.zshenv    the shim a zsh session loads first; it keeps a person's own startup files
   prompts/<nodeId>.json            0700, the first prompt of an agent node until its session or chat exists
   outbox/<id>.json                 0700, work the daemon still owes (src/outbox/CLAUDE.md)
@@ -328,7 +331,15 @@ The value is never in a project file, chat log, event, agent reply or log line, 
 
 ## Snapshots
 
-A pass every 10 seconds writes each quiet session's screen to `sessions/<sessionId>.txt` (temp file, then rename), and a busy one every 3rd pass, so a crash loses at most 30 seconds. `SIGINT` and `SIGTERM` write every changed screen. After a restart the first attach shows the snapshot, the restored marker and a fresh shell. `session.kill` deletes the snapshot. On shutdown chats are written first and synchronously (`ChatManager.persistAllSync`), since a `bun --watch` reload restarts the module at the first await.
+A pass every 10 seconds writes each quiet session's screen to `sessions/<sessionId>.txt` (temp file, then rename), and a busy one every 3rd pass, so a crash loses at most 30 seconds. `SIGINT` and `SIGTERM` write every changed screen. A daemon that takes over from the last one goes on with the same shell (below). After any other restart the first attach shows the snapshot, the restored marker and a fresh shell. `session.kill` deletes the snapshot. On shutdown chats are written first and synchronously (`ChatManager.persistAllSync`), since a `bun --watch` reload restarts the module at the first await.
+
+## Terminals across a restart
+
+On macOS and Linux the terminals run in a process host (`src/process-host`), a second process of the same binary behind a Unix socket in `process-hosts/`. When the daemon is replaced they go on: the next daemon reads each session's note from the host, loads its last snapshot and gets the output since. The gap is the time the daemon takes to start.
+
+A daemon hands its terminals over when it updates itself, and when a stop follows `POST /machine/hand-over` (local secret) within a minute, which the desktop app sends before it restarts the service or installs an update. Any other stop ends them. After a crash the host waits ten minutes for a daemon. A login, and every terminal on Windows, still ends with the daemon.
+
+`GET /machine/work` counts what runs, and `kept` the part of it that a replacement leaves alone. The self update waits only for the rest, which is the AI chats.
 
 ## Agent status via hooks
 
@@ -336,13 +347,13 @@ Claude Code, Codex, Grok and GitHub Copilot report terminal status through hooks
 
 The daemon writes into a CLI's global settings only for a provider a person allowed, per provider, in `$RUIMTE_HOME/agent-integrations.json` through `endpoint.setAgentIntegration` (local secret only, `forbidden` otherwise). `src/agents/CLAUDE.md` has the rules. What it writes, at startup and into every other account's config folder at launch:
 
-| CLI | Files |
-| --- | --- |
-| Claude Code | one command hook per event in `~/.claude/settings.json` (`CLAUDE_CONFIG_DIR`) |
-| Codex | the same in `~/.codex/hooks.json` (`CODEX_HOME`); Codex asks once to trust new hooks (`/hooks`) |
-| Grok | `hooks/ruimte.json` in `GROK_HOME` (default `~/.grok`), in Claude Code's shape |
-| Copilot | `hooks/ruimte.json` in `COPILOT_HOME` (default `~/.copilot`), one `bash` entry per PascalCase event under `version: 1` |
-| Antigravity | a `ruimte` hook on `Stop` in `config/hooks.json` under `GEMINI_HOME` |
+| CLI         | Files                                                                                                                  |
+| ----------- | ---------------------------------------------------------------------------------------------------------------------- |
+| Claude Code | one command hook per event in `~/.claude/settings.json` (`CLAUDE_CONFIG_DIR`)                                          |
+| Codex       | the same in `~/.codex/hooks.json` (`CODEX_HOME`); Codex asks once to trust new hooks (`/hooks`)                        |
+| Grok        | `hooks/ruimte.json` in `GROK_HOME` (default `~/.grok`), in Claude Code's shape                                         |
+| Copilot     | `hooks/ruimte.json` in `COPILOT_HOME` (default `~/.copilot`), one `bash` entry per PascalCase event under `version: 1` |
+| Antigravity | a `ruimte` hook on `Stop` in `config/hooks.json` under `GEMINI_HOME`                                                   |
 
 The merge is idempotent, leaves other tools' entries alone and skips a file whose shape it does not expect. An earlier release also wrote rules for `ruimte-context`: `~/.codex/rules/ruimte.rules`, and `command(ruimte-context)` and `unsandboxed(ruimte-context)` in `permissions.allow` of `~/.gemini/antigravity-cli/settings.json`. Every install takes those out again, only where the ledger below says Ruimte wrote them, and the Codex file only while it still reads as Ruimte wrote it. Turning a provider off removes only Ruimte's unchanged entries, and a file Ruimte created once it is empty, and answers per file (`removed`, `deleted`, `kept-edited`, `missing`, `refused`, `failed`). The written paths are kept as a ledger in the same file. Two daemons with different homes share these global files with no lock, so turning a provider off in one removes what the other relies on until its next start. Under `--no-hooks` the choice cannot change (`integrations-fixed`).
 
@@ -364,28 +375,28 @@ The helper is `Contents/Helpers/Ruimte Computer Use.app` in Ruimte.app and `apps
 
 A device node shows a simulator, emulator or phone on this machine (`src/devices`). `DeviceManager` keeps one capture session per device, shared by every client and agent. A person starts, stops, restarts and (after confirming) erases a simulator or emulator, and drives it with pointer, keyboard, buttons, fold menu and tools panel. An agent names a device by the id `device_list` gives it, or by a device node, with no line, and drives it through `DeviceDriver` (`src/devices/agent-driver.ts`, the `device_*` tools). It may start a simulator or emulator with `device_start`, the same `boot` a person's start runs. One agent holds a device at a time (`src/devices/device-claims.ts`, in memory): its first call claims it, another agent gets `device-in-use`, and the claim ends with the agent's terminal or chat. An agent reads an Android clipboard, never a simulator's pasteboard, which follows the Mac's. What agents may do is in `src/devices/CLAUDE.md`.
 
-| | iOS simulator | Android emulator |
-| --- | --- | --- |
-| Needs | macOS with Xcode (`xcrun simctl`) | the Android SDK on macOS or Linux: `adb` from `ANDROID_HOME`, `ANDROID_SDK_ROOT`, PATH or the default folder, the `emulator` package to start one, AVDs in `ANDROID_AVD_HOME` or `~/.android/avd` |
-| Start and stop | `simctl boot` and `shutdown` | `emulator -avd <name> -no-window` on a free console port, logging to `$TMPDIR/ruimte-emulator-<avd>.log`; `adb emu kill` |
-| Screen and touch | the native helper `device-helper`, JPEG or HEVC | the pinned scrcpy server (`src/devices/scrcpy-server.ts`), H.264, pushed to `/data/local/tmp` per session |
-| Shot | `simctl io screenshot` | `adb exec-out screencap -p` |
-| Capture | the shot, written to `device-captures/` | the same |
-| Clipboard | `simctl pbpaste` and `pbcopy` | scrcpy `GET_CLIPBOARD` and `SET_CLIPBOARD`, only while the device is open |
-| Status bar | `simctl status_bar override` (9:41, full bars, charged); `clear` | SystemUI demo mode (`sysui_demo_allowed`, `com.android.systemui.demo`); `exit` |
-| Battery | `status_bar override --batteryLevel --batteryState`, status bar only | `adb emu power capacity` and `power ac` on an emulator, `dumpsys battery set` and `reset` on a phone |
-| Biometrics | `notifyutil`: `com.apple.BiometricKit.enrollmentChanged`, `BiometricKit_Sim.pearl` (Face ID) and `fingerTouch` (Touch ID) `.match` or `.nomatch` | `adb emu finger touch 1` (match) or `99` (no match), emulator only |
-| Shake, memory warning | `notifyutil -p com.apple.UIKit.SimulatorShake`; memory warning through the native helper, only while open | none |
-| Install | `simctl install` of a simulator `.app`; an iPhone takes `.app` or `.ipa` through `devicectl device install app` | `adb install -r` of an `.apk` |
-| Media | `simctl addmedia` of png, jpg, jpeg, heic, gif, mp4 or mov | `adb push` to `/sdcard/Pictures` or `/sdcard/Movies`, then a media scan |
-| Fold | iPhone Duo with Xcode 27.1 and the iOS 27.1 runtime: five poses and a free angle through `serve-sim-duo-hid` (`src/devices/fold-panel.ts`) | an AVD with `hw.sensor.hinge = yes`: `adb emu fold` and `emu unfold`, hinge read from `cmd device_state state` |
-| Camera | per named app: `serve-sim-camera-helper` feeds a pattern, picture or video, the app relaunched with `libSimCameraInjector.dylib` (`src/devices/simulator-camera.ts`); never the Mac's camera | none |
-| Erase | `simctl erase` on a shut-down simulator | restart with `-wipe-data`; a phone is never erased |
-| Record | `simctl io recordVideo --codec=h264`, ended with SIGINT, stops itself after 10 minutes | `screenrecord --time-limit 180`, ended with `pkill -INT screenrecord`, then pulled and removed |
-| Elements | the device bridge (`apps/ios-device-bridge`) | `uiautomator dump` |
-| Typing | pasted through the simulator pasteboard and Cmd+V | pasted through the device clipboard over scrcpy |
-| Keyboard | HID usages through the native helper | Android key codes with meta state over scrcpy |
-| Settings | `simctl ui` and the accessibility helper of `serve-sim` | `settings`, `cmd uimode`, `setprop` and `pm` |
+|                       | iOS simulator                                                                                                                                                                                | Android emulator                                                                                                                                                                                  |
+| --------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Needs                 | macOS with Xcode (`xcrun simctl`)                                                                                                                                                            | the Android SDK on macOS or Linux: `adb` from `ANDROID_HOME`, `ANDROID_SDK_ROOT`, PATH or the default folder, the `emulator` package to start one, AVDs in `ANDROID_AVD_HOME` or `~/.android/avd` |
+| Start and stop        | `simctl boot` and `shutdown`                                                                                                                                                                 | `emulator -avd <name> -no-window` on a free console port, logging to `$TMPDIR/ruimte-emulator-<avd>.log`; `adb emu kill`                                                                          |
+| Screen and touch      | the native helper `device-helper`, JPEG or HEVC                                                                                                                                              | the pinned scrcpy server (`src/devices/scrcpy-server.ts`), H.264, pushed to `/data/local/tmp` per session                                                                                         |
+| Shot                  | `simctl io screenshot`                                                                                                                                                                       | `adb exec-out screencap -p`                                                                                                                                                                       |
+| Capture               | the shot, written to `device-captures/`                                                                                                                                                      | the same                                                                                                                                                                                          |
+| Clipboard             | `simctl pbpaste` and `pbcopy`                                                                                                                                                                | scrcpy `GET_CLIPBOARD` and `SET_CLIPBOARD`, only while the device is open                                                                                                                         |
+| Status bar            | `simctl status_bar override` (9:41, full bars, charged); `clear`                                                                                                                             | SystemUI demo mode (`sysui_demo_allowed`, `com.android.systemui.demo`); `exit`                                                                                                                    |
+| Battery               | `status_bar override --batteryLevel --batteryState`, status bar only                                                                                                                         | `adb emu power capacity` and `power ac` on an emulator, `dumpsys battery set` and `reset` on a phone                                                                                              |
+| Biometrics            | `notifyutil`: `com.apple.BiometricKit.enrollmentChanged`, `BiometricKit_Sim.pearl` (Face ID) and `fingerTouch` (Touch ID) `.match` or `.nomatch`                                             | `adb emu finger touch 1` (match) or `99` (no match), emulator only                                                                                                                                |
+| Shake, memory warning | `notifyutil -p com.apple.UIKit.SimulatorShake`; memory warning through the native helper, only while open                                                                                    | none                                                                                                                                                                                              |
+| Install               | `simctl install` of a simulator `.app`; an iPhone takes `.app` or `.ipa` through `devicectl device install app`                                                                              | `adb install -r` of an `.apk`                                                                                                                                                                     |
+| Media                 | `simctl addmedia` of png, jpg, jpeg, heic, gif, mp4 or mov                                                                                                                                   | `adb push` to `/sdcard/Pictures` or `/sdcard/Movies`, then a media scan                                                                                                                           |
+| Fold                  | iPhone Duo with Xcode 27.1 and the iOS 27.1 runtime: five poses and a free angle through `serve-sim-duo-hid` (`src/devices/fold-panel.ts`)                                                   | an AVD with `hw.sensor.hinge = yes`: `adb emu fold` and `emu unfold`, hinge read from `cmd device_state state`                                                                                    |
+| Camera                | per named app: `serve-sim-camera-helper` feeds a pattern, picture or video, the app relaunched with `libSimCameraInjector.dylib` (`src/devices/simulator-camera.ts`); never the Mac's camera | none                                                                                                                                                                                              |
+| Erase                 | `simctl erase` on a shut-down simulator                                                                                                                                                      | restart with `-wipe-data`; a phone is never erased                                                                                                                                                |
+| Record                | `simctl io recordVideo --codec=h264`, ended with SIGINT, stops itself after 10 minutes                                                                                                       | `screenrecord --time-limit 180`, ended with `pkill -INT screenrecord`, then pulled and removed                                                                                                    |
+| Elements              | the device bridge (`apps/ios-device-bridge`)                                                                                                                                                 | `uiautomator dump`                                                                                                                                                                                |
+| Typing                | pasted through the simulator pasteboard and Cmd+V                                                                                                                                            | pasted through the device clipboard over scrcpy                                                                                                                                                   |
+| Keyboard              | HID usages through the native helper                                                                                                                                                         | Android key codes with meta state over scrcpy                                                                                                                                                     |
+| Settings              | `simctl ui` and the accessibility helper of `serve-sim`                                                                                                                                      | `settings`, `cmd uimode`, `setprop` and `pm`                                                                                                                                                      |
 
 The clipboard tools use the clipboard of the client a person sits at, not the machine's. Typing replaces the device's clipboard; newline is Return and tab is Tab. Nothing is installed on an Android device.
 
@@ -488,26 +499,26 @@ The daemon looks up no addresses, holds no map ticket and never contacts the map
 
 `src/language` runs the editor's language servers as their one LSP client (`@adecore/lsp`), owning every document's text so all clients share what a server sees. The wire is `packages/contracts/src/language.ts`; `src/language/CLAUDE.md` has the merging, save, message, show-document, workspace-problem and trace rules.
 
-| Kind | Package | Serves |
-| --- | --- | --- |
-| `typescript` | `typescript` 7 (native server), with a TypeScript 6 sidecar for code actions | TypeScript, JavaScript, JSX and TSX |
-| `vue` | `@vue/language-server` with a TypeScript 6 tsserver that loads `@vue/typescript-plugin` | Vue, and the scripts of a project that uses it |
-| `php-native` | the native server from `basmilius/language-server-php`, shown as PHP | PHP, `.phtml`, Blade, Twig |
-| `css`, `html`, `json` | `vscode-langservers-extracted`, one install each | CSS, SCSS and Less; HTML; JSON and JSONC |
-| `yaml` | yaml-language-server | YAML |
-| `python` | pyright | Python |
-| `bash` | bash-language-server | shell scripts (with shellcheck when it is on PATH) |
-| `docker` | dockerfile-language-server-nodejs | Dockerfile |
-| `eslint` | `vscode-langservers-extracted` | JavaScript, TypeScript and Vue, in a project with an ESLint config |
-| `tailwind` | `@tailwindcss/language-server` | HTML, CSS, scripts, Vue and PHP, in a project that uses Tailwind |
-| `sql-native` | the native server from `basmilius/language-server-sql`, shown as SQL | `.sql` files, against the project's schema snapshots |
-| `rust` | rust-analyzer from the Rust toolchain, never installed by Ruimte | Rust, in a project with a `Cargo.toml` in its folder or up to three folders down |
-| `go` | gopls from Go, never installed by Ruimte | Go, `go.mod` and `go.work`, in any project |
-| `swift` | sourcekit-lsp from the Swift toolchain, never installed by Ruimte | Swift, in any project |
-| `zig` | zls from the Zig installation, never installed by Ruimte | Zig and `.zon` files, in any project |
-| `lua` | lua-language-server, a pinned release (`lua-native-release.json`) | Lua, in any project; it runs the plugins a `.luarc.json` names, so not on work from another machine |
-| `toml` | taplo, a pinned release (`toml-native-release.json`) | TOML, in any project, with no schema catalog |
-| `markdown` | marksman, a pinned release (`markdown-native-release.json`) | Markdown, in any project: links, headings and references across files |
+| Kind                  | Package                                                                                 | Serves                                                                                              |
+| --------------------- | --------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
+| `typescript`          | `typescript` 7 (native server), with a TypeScript 6 sidecar for code actions            | TypeScript, JavaScript, JSX and TSX                                                                 |
+| `vue`                 | `@vue/language-server` with a TypeScript 6 tsserver that loads `@vue/typescript-plugin` | Vue, and the scripts of a project that uses it                                                      |
+| `php-native`          | the native server from `basmilius/language-server-php`, shown as PHP                    | PHP, `.phtml`, Blade, Twig                                                                          |
+| `css`, `html`, `json` | `vscode-langservers-extracted`, one install each                                        | CSS, SCSS and Less; HTML; JSON and JSONC                                                            |
+| `yaml`                | yaml-language-server                                                                    | YAML                                                                                                |
+| `python`              | pyright                                                                                 | Python                                                                                              |
+| `bash`                | bash-language-server                                                                    | shell scripts (with shellcheck when it is on PATH)                                                  |
+| `docker`              | dockerfile-language-server-nodejs                                                       | Dockerfile                                                                                          |
+| `eslint`              | `vscode-langservers-extracted`                                                          | JavaScript, TypeScript and Vue, in a project with an ESLint config                                  |
+| `tailwind`            | `@tailwindcss/language-server`                                                          | HTML, CSS, scripts, Vue and PHP, in a project that uses Tailwind                                    |
+| `sql-native`          | the native server from `basmilius/language-server-sql`, shown as SQL                    | `.sql` files, against the project's schema snapshots                                                |
+| `rust`                | rust-analyzer from the Rust toolchain, never installed by Ruimte                        | Rust, in a project with a `Cargo.toml` in its folder or up to three folders down                    |
+| `go`                  | gopls from Go, never installed by Ruimte                                                | Go, `go.mod` and `go.work`, in any project                                                          |
+| `swift`               | sourcekit-lsp from the Swift toolchain, never installed by Ruimte                       | Swift, in any project                                                                               |
+| `zig`                 | zls from the Zig installation, never installed by Ruimte                                | Zig and `.zon` files, in any project                                                                |
+| `lua`                 | lua-language-server, a pinned release (`lua-native-release.json`)                       | Lua, in any project; it runs the plugins a `.luarc.json` names, so not on work from another machine |
+| `toml`                | taplo, a pinned release (`toml-native-release.json`)                                    | TOML, in any project, with no schema catalog                                                        |
+| `markdown`            | marksman, a pinned release (`markdown-native-release.json`)                             | Markdown, in any project: links, headings and references across files                               |
 
 Intelephense (kind `php`) was removed, and nothing removes a `language-servers/php` install left on disk.
 

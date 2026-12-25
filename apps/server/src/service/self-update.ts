@@ -5,7 +5,7 @@ import { BUILD_FILE } from '@ruimte/service/runtime';
 
 /*
  * A daemon under the background service that finds a newer binary on disk ends itself once nothing
- * is running, and launchd's KeepAlive (or systemd's Restart=always) starts the new one. Without it an
+ * is running that would end with it, and launchd's KeepAlive (or systemd's Restart=always) starts the new one. Without it an
  * update leaves the old daemon running until someone opens the app, which may be never.
  */
 
@@ -86,8 +86,8 @@ const realTimers: SelfUpdateTimers = {
 
 const LOG_LINES: Record<Exclude<SelfUpdateVerdict, 'off' | 'current'>, string> = {
     unreadable: 'A build id beside the binary cannot be read; waiting before updating',
-    busy: 'A newer build is on disk; updating once no terminal or agent is running',
-    update: 'A newer build is on disk and nothing is running; exiting so the service starts it'
+    busy: 'A newer build is on disk; updating once nothing runs that would end with this one',
+    update: 'A newer build is on disk and nothing would end with this one; exiting so the service starts it'
 };
 
 export class SelfUpdater {

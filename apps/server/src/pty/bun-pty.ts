@@ -1,11 +1,12 @@
 import { createPtyKill, type PtyKill } from './pty-kill.ts';
-import { signalExitCode, type PtyAdapter, type PtyProcess, type PtySpawnOptions } from './pty.ts';
+import { signalExitCode, type KeptPty, type PtyAdapter, type PtyProcess, type PtySpawnOptions } from './pty.ts';
 
 // A backgrounded grandchild may keep the PTY open forever, so only wait briefly for trailing output.
 const PTY_DRAIN_GRACE_MS = 250;
 
 class BunPtyProcess implements PtyProcess {
     readonly pid: number;
+    readonly outlives = false;
     private readonly process: ReturnType<typeof Bun.spawn>;
     private dataCallback: ((data: Uint8Array) => void) | null = null;
     private exitCallback: ((exitCode: number) => void) | null = null;
@@ -69,6 +70,13 @@ class BunPtyProcess implements PtyProcess {
         this.exitCallback = callback;
     }
 
+    // Nothing takes this process over, and its output is read no faster than the screen takes it.
+    remember(): void {}
+
+    read(): void {}
+
+    saved(): void {}
+
     private reportExitIfDone(): void {
         if (this.exitReported || this.processExitCode === null) {
             return;
@@ -96,7 +104,13 @@ class BunPtyProcess implements PtyProcess {
 }
 
 export class BunPtyAdapter implements PtyAdapter {
-    spawn(options: PtySpawnOptions): PtyProcess {
+    async spawn(options: PtySpawnOptions): Promise<PtyProcess> {
         return new BunPtyProcess(options);
     }
+
+    async kept(): Promise<KeptPty[]> {
+        return [];
+    }
+
+    async release(): Promise<void> {}
 }

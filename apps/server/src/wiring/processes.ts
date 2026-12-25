@@ -1,4 +1,4 @@
-import { isIdle, type MachineWork } from '@ruimte/contracts';
+import { endsOnRestart, isIdle, type MachineWork } from '@ruimte/contracts';
 import { HOOK_EVENTS } from '../agents/hooks.ts';
 import type { Area } from '../area.ts';
 import type { ServerConfig } from '../config.ts';
@@ -78,15 +78,20 @@ export async function wireProcesses({ config, machineId, agents, launches, proje
         } catch {
             children = null;
         }
-        const list = sessions.list().map((session) => ({ ...session, launch: launches.runner.labelOf(session.sessionId) !== null }));
+        const list = sessions
+            .list()
+            .map((session) => ({ ...session, launch: launches.runner.labelOf(session.sessionId) !== null, outlives: sessions.outlives(session.sessionId) }));
         return workOf({ sessions: list, chats: chats.list(), children });
     };
     const selfUpdate = new SelfUpdater({
         underService: config.underService,
         running: BUILD,
         readOnDisk: () => readBuildFile(buildFileOf(process.execPath)),
-        idle: () => isIdle(machineWork()),
-        exit: () => void shutdown('a newer build on disk'),
+        idle: () => isIdle(endsOnRestart(machineWork())),
+        exit: () => {
+            sessions.handOver();
+            void shutdown('a newer build on disk');
+        },
         log: (line) => console.log(line)
     });
     sessions.onProcessChange = (sessionId, phase) => {

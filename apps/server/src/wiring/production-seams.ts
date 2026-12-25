@@ -1,7 +1,10 @@
+import { randomBytes } from 'node:crypto';
+import { join } from 'node:path';
 import { SYSTEM_WATCH } from '@adecore/agents';
 import { nodeSessionFs, spawnChatProcess, suggestChatTitle } from '@adecore/agents/chat';
 import { systemClock } from '@adecore/agents/coordination';
 import { ProviderAccountsService } from '@adecore/agents/providers';
+import { homeFolder } from '@ruimte/service/home';
 import { errorText } from '../error-text.ts';
 import { Checkpoints } from '../git/checkpoints.ts';
 import { runGh } from '../git/github.ts';
@@ -10,19 +13,53 @@ import { runCommand } from '../language/runtime.ts';
 import { toolchainCandidates } from '../language/toolchain.ts';
 import { readMachineModel } from '../machine-model.ts';
 import { macClosedLidSystem } from '../power/closed-lid-system.ts';
+import { HostedPtyAdapter } from '../process-host/hosted-adapter.ts';
+import { hostCommand, outlivesDaemon, startHost } from '../process-host/start-host.ts';
 import { ProjectStore } from '../projects/project-store.ts';
 import { PROJECT_WRITE_IO } from '../projects/project-write.ts';
 import { repositoryOf } from '../provenance/file-versions.ts';
 import { RUIMTE_ACCOUNTS_HOST } from '../providers/accounts-host.ts';
 import { refreshAgentModels } from '../providers/model-refresh.ts';
 import { BunPtyAdapter } from '../pty/bun-pty.ts';
+import type { PtyAdapter } from '../pty/pty.ts';
 import { nodeSkillDisk } from '../skills/skill-disk.ts';
 import { rememberSecret, watchProjects } from '../telemetry/reporter.ts';
+import { BUILD } from '../version.ts';
 import { childLauncher, renderCommand } from '../visuals/renderer.ts';
 import { openAiLive } from '../voice/openai-live.ts';
 import { blockHolder } from './power.ts';
 import type { DaemonRuntime } from './runtime.ts';
 import type { DaemonSeams } from './seams.ts';
+
+/*
+ * On Windows a terminal stays a child of the daemon: an update cannot replace an executable that
+ * runs, and the process that holds the terminals would be running it.
+ */
+function terminals({ config, compiled, sourceDir }: DaemonRuntime): PtyAdapter {
+    const inDaemon = new BunPtyAdapter();
+
+    if (process.platform === 'win32') {
+        return inDaemon;
+    }
+
+    const folder = homeFolder(config.home, 'processHosts');
+    const inUnit = config.underService && process.platform === 'linux';
+
+    return new HostedPtyAdapter({
+        folder,
+        build: BUILD,
+        start: (socketPath) =>
+            startHost(socketPath, {
+                command: hostCommand(compiled, process.execPath, process.execArgv, sourceDir),
+                cwd: config.home,
+                logPath: join(folder, 'host.log'),
+                inUnit
+            }),
+        outlives: (pid) => outlivesDaemon(pid, inUnit),
+        fallback: inDaemon,
+        newId: () => randomBytes(4).toString('hex')
+    });
+}
 
 export function productionSeams(runtime: DaemonRuntime): DaemonSeams {
     const failed = (what: string, error: unknown): void => console.error(`${what}:`, errorText(error));
@@ -31,7 +68,7 @@ export function productionSeams(runtime: DaemonRuntime): DaemonSeams {
         clock: systemClock,
         random: Math.random,
         env: process.env,
-        pty: new BunPtyAdapter(),
+        pty: terminals(runtime),
         chatSpawn: spawnChatProcess,
         providers: { detect: null, added: [], codexHelp: null, refreshModels: refreshAgentModels },
         accounts: ({ home, providers, install, ownsSettings }) =>

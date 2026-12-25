@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import {
     localProofOf,
+    MACHINE_HAND_OVER_PATH,
     MACHINE_HEALTH_PATH,
     MACHINE_SHUTDOWN_PATH,
     MACHINE_PROOF_PATH,
@@ -8,7 +9,7 @@ import {
     MACHINE_VOICE_KEY_PATH,
     MACHINE_WORK_PATH
 } from '@ruimte/contracts';
-import { askDaemonWork, handVoiceKey, proveDaemon, stopDaemonGently, type DaemonPort } from './daemon-proof';
+import { announceHandOver, askDaemonWork, handVoiceKey, proveDaemon, stopDaemonGently, type DaemonPort } from './daemon-proof';
 
 const SECRET = 'the-local-secret';
 
@@ -114,6 +115,26 @@ describe('stopDaemonGently', () => {
         expect(await stopDaemonGently(daemon, async () => undefined)).toBe(false);
         expect(asked.filter((line) => line === `GET ${MACHINE_HEALTH_PATH}`)).toHaveLength(5);
     });
+});
+
+test('a hand over is announced on the secret, and a daemon that does not know it is left to end its terminals', async () => {
+    const asked: { path: string; authorization: string | null }[] = [];
+    const daemon: DaemonPort = {
+        port: 4210,
+        readSecret: async () => SECRET,
+        nonce: () => 'a-fresh-nonce-for-every-ask',
+        fetch: async (url, init) => {
+            const path = new URL(url).pathname;
+            if (path === MACHINE_PROOF_PATH) {
+                const { nonce } = MachineProofRequestSchema.parse(JSON.parse(String(init.body)));
+                return Response.json({ proof: await localProofOf(SECRET, 4210, nonce) });
+            }
+            asked.push({ path, authorization: new Headers(init.headers).get('authorization') });
+            return new Response('Not found', { status: 404 });
+        }
+    };
+    await announceHandOver(daemon);
+    expect(asked).toEqual([{ path: MACHINE_HAND_OVER_PATH, authorization: `Bearer ${SECRET}` }]);
 });
 
 describe('askDaemonWork', () => {

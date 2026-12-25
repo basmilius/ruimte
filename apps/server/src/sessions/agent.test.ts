@@ -6,7 +6,7 @@ import { toolsNote } from '../context/context-note.ts';
 import { terminalCommand } from '../providers/launch.ts';
 import { ProviderRegistry } from '../providers/registry.ts';
 import { SessionError, type SessionManagerOptions } from './manager.ts';
-import { START_LINE_ENV } from './session.ts';
+import { START_LINE_ENV } from './start-shell.ts';
 import { Recorder, makeHarness, type Harness } from './test-helpers.ts';
 
 const ALLOW = `'--allowedTools=mcp__ruimte'`;

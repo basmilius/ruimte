@@ -2,6 +2,7 @@ import { existsSync } from 'node:fs';
 import { Socket } from 'node:net';
 import { join, resolve } from 'node:path';
 import { createAppIpc, createPageKeys, createTheme, createWindows, type WindowOrigin, createWindowState, fileStorage, isExternalLink } from '@adecore/shell';
+import { endsOnRestart } from '@ruimte/contracts';
 import { splitAuxWindowKey } from '@ruimte/desktop-bridge';
 import { DEFAULT_PORT, DEV_PORT, devRuimteHome, ruimteHome as installedRuimteHome } from '@ruimte/service/runtime';
 import { answerAppRequest, answerRenderRequest, createDesktopAppScheme } from './app-scheme';
@@ -194,14 +195,16 @@ if (launcherPipe !== undefined) {
 }
 
 // The machine is asked what runs on it only when the quit ends it; the last window may be gone already.
-async function askBeforeQuit(stopsMachine = machine.stopsOnQuit()): Promise<boolean> {
+async function askBeforeQuit(stopsMachine = machine.stopsOnQuit(), replaced = false): Promise<boolean> {
     const survives = machine.controller.survivesQuit(stopsMachine);
+    const work = survives ? null : await askDaemonWork(machine.daemonPort);
     const question = quitQuestion({
         language: interfaceLanguage.current() ?? app.getPreferredSystemLanguages()[0],
         survives,
         elsewhere: !localMachine,
-        windows: agentActivity.total(),
-        machine: survives ? null : await askDaemonWork(machine.daemonPort)
+        // The windows cannot tell which agents go on under the next version; the machine can, when it answers.
+        windows: replaced && work !== null ? { working: 0, attention: 0 } : agentActivity.total(),
+        machine: replaced && work !== null ? endsOnRestart(work) : work
     });
     if (question === null) {
         return true;
@@ -420,7 +423,7 @@ const windowChannels = installWindows(ipc, { windows, theme });
 const updates = installUpdates(ipc, {
     windows,
     machine,
-    askBeforeQuit,
+    askBeforeInstall: (stopsMachine) => askBeforeQuit(stopsMachine, true),
     settleCaptures: () => captureHolds.settle(),
     confirmQuit: (confirmed) => {
         quitConfirmed = confirmed;

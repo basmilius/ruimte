@@ -18,14 +18,14 @@ function print(sessionId: string, text: string): void {
     harness.manager.get(sessionId)!.flush();
 }
 
-describe('SessionManager.killAllSettled', () => {
+describe('SessionManager.leave', () => {
     test('waits for a kill that still runs, as a taskkill on Windows does', async () => {
         await harness.create('s1');
         const pty = harness.adapter.forSession('s1');
         const taskkill = Promise.withResolvers<void>();
         pty.pendingKill = taskkill.promise;
         let done = false;
-        const ending = harness.manager.killAllSettled().then(() => {
+        const ending = harness.manager.leave().then(() => {
             done = true;
         });
         await pty.exited;
@@ -42,7 +42,7 @@ describe('SessionManager.killAllSettled', () => {
             await harness.create('s1');
             harness.adapter.forSession('s1').pendingKill = new Promise<void>(() => undefined);
             let done = false;
-            const ending = harness.manager.killAllSettled(3_000).then(() => {
+            const ending = harness.manager.leave(3_000).then(() => {
                 done = true;
             });
             jest.advanceTimersByTime(2_999);

@@ -371,6 +371,11 @@ export async function wireDaemon({ runtime, launcher, seams, shutdown }: WireInp
 
             // Before the socket answers, so no client attaches to or writes in a chat that is half moved; the outbox starts after.
             await mover.repair().catch((e) => console.error('Finishing interrupted chat moves failed:', errorText(e)));
+            // Before the socket answers too: a client that asks for one of these sessions would start a second shell beside it.
+            await agents.sessions
+                .takeOver()
+                .then((runs) => launches.runner.takeOver(runs))
+                .catch((e) => console.error('Taking over the terminals of the last daemon failed:', errorText(e)));
             // Once per start, before the outbox runs and never on a clock.
             await pruneHiddenChats({
                 hiddenAgents: projects.store.hiddenAgents,

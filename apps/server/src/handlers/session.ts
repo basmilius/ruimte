@@ -32,7 +32,7 @@ export function sessionArea(deps: SessionDeps): Area {
         holders: [manager],
         handlers: (dispatcher) => registerRequests(dispatcher, deps),
         connect: ({ client, gate }) => [manager.observeScreens(client.id, (sessionId) => gate.screenTaken(sessionId))],
-        stop: [{ phase: 'drain', label: 'Ending terminals', run: () => manager.killAllSettled() }]
+        stop: [{ phase: 'drain', label: 'Ending terminals', run: () => manager.leave() }]
     };
 }
 

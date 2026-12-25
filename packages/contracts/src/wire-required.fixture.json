@@ -2026,6 +2026,7 @@
     "reply endpoint.info #/properties/update": ["app","status"],
     "reply endpoint.installUpdate #": ["ending","started"],
     "reply endpoint.installUpdate #/properties/ending": ["agents","terminals"],
+    "reply endpoint.installUpdate #/properties/ending/properties/kept": ["agents","terminals"],
     "reply endpoint.leaveAccount #": ["revoked"],
     "reply endpoint.reach #": ["reach"],
     "reply endpoint.reach #/properties/reach/anyOf/0": ["cause","checkedAt","facts","severity"],

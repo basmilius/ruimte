@@ -20,11 +20,13 @@ export async function realShell(rc: (home: string) => string = () => "PS1='edito
     const manager = new SessionManager({
         ...OPEN_BOUNDS,
         adapter: {
-            spawn(options) {
+            async spawn(options) {
                 editorAddress = options.env.RUIMTE_EDITOR_SOCKET!;
-                pty = adapter.spawn(options);
+                pty = await adapter.spawn(options);
                 return pty;
-            }
+            },
+            kept: () => adapter.kept(),
+            release: () => adapter.release()
         },
         shellEnvironment: await prepareShellIntegration(join(home, 'ruimte')),
         // The global zshrc of macOS reads TERM_PROGRAM and Ubuntu's reads skip_global_compinit, even when the person's zshenv enabled nounset.
