@@ -1256,6 +1256,7 @@ describe('a chat stopped on a usage limit', () => {
     let timers: { at: number; run: () => void }[];
     let resumes: boolean;
     let snoozed: Set<string>;
+    let answer: number;
     let limited: PushService;
 
     const advance = async (ms: number): Promise<void> => {
@@ -1332,14 +1333,18 @@ describe('a chat stopped on a usage limit', () => {
         timers = [];
         resumes = false;
         snoozed = new Set();
+        answer = 204;
         await auth.setPush(sessionId, { ...subscription, followAll: true, notify: ['needs-you', 'turn'] });
         limited = new PushService({
             auth,
             identity: { id: 'machine', sign: (text) => signMessage(machine.privateKey, text) },
             now: () => now,
             send: async (push) => {
-                pushes.push(push);
-                return 204;
+                if (answer < 300) {
+                    pushes.push(push);
+                }
+
+                return answer;
             },
             schedule: (delayMs, run) => {
                 const timer = { at: now + delayMs, run };
@@ -1426,6 +1431,29 @@ describe('a chat stopped on a usage limit', () => {
         limited.reportPresence('desktop', true);
         await advance(1_000);
         expect(alerts()).toMatchObject([{ kind: 'attention', nodeId: 'chat' }]);
+    });
+
+    test('an alert that fails at first still counts for every chat on the limit once it arrives', async () => {
+        answer = 502;
+        stop('first', { kind: 'usage', resetsAt: RESET });
+        stop('second', { kind: 'usage', resetsAt: RESET });
+        await limited.settled();
+        answer = 204;
+        await advance(5_000);
+        stop('third', { kind: 'usage', resetsAt: RESET });
+        await advance(PUSH_MAX_AGE_MS);
+        expect(alerts()).toMatchObject([{ nodeId: 'first' }]);
+    });
+
+    test('an alert that is read before it arrives leaves the limit to the next chat', async () => {
+        answer = 502;
+        stop('first', { kind: 'usage', resetsAt: RESET });
+        stop('second', { kind: 'usage', resetsAt: RESET });
+        await limited.settled();
+        answer = 204;
+        limited.read('first', limited.attention.snapshot().find((entry) => entry.nodeId === 'first')!.issuedAt);
+        await advance(5_000);
+        expect(alerts()).toMatchObject([{ nodeId: 'second' }]);
     });
 
     describe('while a chat waits on the alert of its limit', () => {
@@ -1753,5 +1781,305 @@ describe('a device in quiet hours', () => {
         expect(activities()).toEqual([]);
         await untilMorning();
         expect(activities()).toHaveLength(1);
+    });
+});
+
+describe('a push that does not arrive', () => {
+    const OTHER_HANDLE = 'o'.repeat(43);
+    let clock: ManualClock;
+    let otherSession: string;
+    let flaky: PushService;
+    let errors: unknown[];
+    let tried: PushEnvelope[];
+    /* What the address book answers, `null` for a machine without a network. */
+    let answer: (push: PushEnvelope) => number | null;
+
+    const advance = async (ms: number): Promise<void> => {
+        clock.advance(ms);
+        await flaky.settled();
+    };
+
+    const alerts = (handle = subscription.handle): Array<Record<string, unknown>> =>
+        pushes.filter((push) => push.pushType === 'alert' && push.handle === handle).map((push) => decrypt(push) as Record<string, unknown>);
+
+    const wait = async (requests?: AgentRequest[]): Promise<void> => {
+        status('running', 'node', flaky);
+        status('needs-you', 'node', flaky, requests);
+        await flaky.settled();
+    };
+
+    beforeEach(async () => {
+        clock = new ManualClock();
+        clock.advance(NOW - clock.now());
+        errors = [];
+        tried = [];
+        answer = () => null;
+        otherSession = await admitClient(auth, generateKeyPair().publicKey, 'Tablet');
+        await auth.setPush(otherSession, { ...subscription, handle: OTHER_HANDLE });
+        flaky = new PushService({
+            auth,
+            identity: { id: 'machine', sign: (text) => signMessage(machine.privateKey, text) },
+            now: () => clock.now(),
+            clock,
+            schedule: (delayMs, run) => {
+                const timer = clock.setTimeout(run, delayMs);
+
+                return () => clock.clearTimeout(timer);
+            },
+            send: async (push) => {
+                tried.push(push);
+                const code = answer(push);
+
+                if (code === null) {
+                    throw new Error('offline');
+                }
+
+                if (code < 300) {
+                    pushes.push(push);
+                }
+
+                return code;
+            },
+            onError: (error) => errors.push(error)
+        });
+    });
+
+    test('keeps no other device from its own', async () => {
+        answer = (push) => (push.handle === OTHER_HANDLE ? 204 : null);
+        await wait();
+        expect(alerts()).toEqual([]);
+        expect(alerts(OTHER_HANDLE)).toHaveLength(1);
+        expect(errors).toHaveLength(1);
+    });
+
+    test('goes out once the network is back, and only to the device that missed it', async () => {
+        answer = (push) => (push.handle === OTHER_HANDLE ? 204 : null);
+        await wait();
+        answer = () => 204;
+        await advance(5_000);
+        expect(alerts()).toMatchObject([{ kind: 'attention', nodeId: 'node' }]);
+        await advance(PUSH_MAX_AGE_MS);
+        expect(alerts()).toHaveLength(1);
+        expect(alerts(OTHER_HANDLE)).toHaveLength(1);
+    });
+
+    for (const code of [429, 500, 502]) {
+        test(`is tried again after a ${code} of the address book, in an envelope of its own`, async () => {
+            await auth.removePush(otherSession, OTHER_HANDLE);
+            answer = () => code;
+            await wait();
+            answer = () => 204;
+            await advance(5_000);
+            expect(alerts()).toHaveLength(1);
+            expect(new Set(tried.map((push) => push.id)).size).toBe(2);
+        });
+    }
+
+    test('is not tried again once the address book refused it', async () => {
+        answer = () => 400;
+        await wait();
+        await advance(PUSH_MAX_AGE_MS);
+        expect(tried).toHaveLength(2);
+    });
+
+    test('is given up after four tries, all while the alert is valid', async () => {
+        await auth.removePush(otherSession, OTHER_HANDLE);
+        await wait();
+
+        for (let second = 0; second < 600; second += 5) {
+            await advance(5_000);
+        }
+
+        expect(tried.map((push) => push.issuedAt)).toEqual([NOW, NOW, NOW, NOW]);
+    });
+
+    test('expires with the alert, so a machine that slept through the pauses sends nothing old', async () => {
+        await wait();
+        answer = () => 204;
+        await advance(PUSH_MAX_AGE_MS);
+        expect(alerts()).toEqual([]);
+    });
+
+    test('says what the node asks by then', async () => {
+        await wait();
+        answer = () => 204;
+        status('needs-you', 'node', flaky, [shellRequest('bun test')]);
+        await advance(5_000);
+        expect(alerts()).toMatchObject([{ body: 'Wants to run a command' }]);
+    });
+
+    test('is dropped once the alert was read', async () => {
+        await wait();
+        answer = () => 204;
+        flaky.read('node', flaky.attention.snapshot().find((entry) => entry.nodeId === 'node')!.issuedAt);
+        await advance(5_000);
+        expect(alerts()).toEqual([]);
+    });
+
+    test('is dropped once the node no longer waits', async () => {
+        await wait();
+        answer = () => 204;
+        flaky.consume({ event: 'session.exit', payload: { sessionId: 'node', exitCode: 0 } });
+        await advance(5_000);
+        expect(alerts()).toEqual([]);
+    });
+
+    test('brings an open approval, and not one that was answered', async () => {
+        flaky.consume(approvalFrame('open', 'request'));
+        flaky.consume(approvalFrame('answered', 'request'));
+        await flaky.settled();
+        answer = () => 204;
+        flaky.consume(approvalFrame('answered', 'request', { decision: 'allow' }));
+        await advance(5_000);
+        expect(alerts()).toMatchObject([{ kind: 'approval', nodeId: 'open', requestId: 'request' }]);
+    });
+
+    test('does not replace a newer alert of the node that did arrive', async () => {
+        await wait();
+        answer = () => 204;
+        flaky.consume(approvalFrame('node', 'request'));
+        await flaky.settled();
+        await advance(PUSH_MAX_AGE_MS / 2);
+        expect(alerts().map((alert) => alert.kind)).toEqual(['approval']);
+    });
+
+    test('waits for a person who came to a desktop meanwhile, as any alert does', async () => {
+        await wait();
+        answer = () => 204;
+        flaky.reportPresence('desktop', true);
+        await advance(5_000);
+        expect(alerts()).toEqual([]);
+        await advance(54_000);
+        flaky.reportPresence('desktop', true);
+        expect(alerts()).toEqual([]);
+        await advance(1_000);
+        expect(alerts()).toHaveLength(1);
+    });
+
+    test('still goes out at a desktop when someone asked for it', async () => {
+        flaky.reportPresence('desktop', true);
+        flaky.notify('chat', 'node', 'Agent', 'Look at this', { projectId: 'project', viewId: 'view' });
+        await flaky.settled();
+        answer = () => 204;
+        await advance(5_000);
+        expect(alerts()).toMatchObject([{ body: 'Look at this' }]);
+    });
+
+    test('is not tried again for a finished turn', async () => {
+        await auth.setPush(sessionId, { ...subscription, notify: ['turn'] });
+        status('running', 'node', flaky);
+        status('idle', 'node', flaky);
+        await flaky.settled();
+        answer = () => 204;
+        await advance(PUSH_MAX_AGE_MS);
+        expect(tried).toHaveLength(1);
+    });
+});
+
+describe('a Live Activity during quiet work', () => {
+    const MINUTE = 60_000;
+    // The address book has an activity go stale this long after its last update.
+    const STALE_MS = 15 * MINUTE;
+    let clock: ManualClock;
+    let calm: PushService;
+    let answer: number;
+    let sent: { at: number; phase: string }[];
+
+    const pass = async (minutes: number): Promise<void> => {
+        for (let minute = 0; minute < minutes; minute++) {
+            clock.advance(MINUTE);
+            await calm.settled();
+        }
+    };
+
+    const gaps = (): number[] => sent.map((push, index) => (sent[index + 1]?.at ?? clock.now()) - push.at);
+
+    beforeEach(async () => {
+        clock = new ManualClock();
+        clock.advance(NOW - clock.now());
+        answer = 204;
+        sent = [];
+        await auth.setPush(sessionId, { ...subscription, follow: [], activities: true, activityScope: 'machine' });
+        calm = new PushService({
+            auth,
+            identity: { id: 'machine', sign: (text) => signMessage(machine.privateKey, text) },
+            now: () => clock.now(),
+            clock,
+            schedule: (delayMs, run) => {
+                const timer = clock.setTimeout(run, delayMs);
+
+                return () => clock.clearTimeout(timer);
+            },
+            send: async (push) => {
+                if (push.pushType === 'liveactivity' && answer < 300) {
+                    pushes.push(push);
+                    sent.push({ at: clock.now(), phase: push.activity.phase });
+                }
+
+                return answer;
+            }
+        });
+    });
+
+    for (const value of ['running', 'needs-you'] as const) {
+        test(`is refreshed before it goes stale while an agent is ${value}, a few times an hour`, async () => {
+            status(value, 'node', calm);
+            await calm.settled();
+            await pass(60);
+            expect(Math.max(...gaps())).toBeLessThan(STALE_MS);
+            expect(sent.map((push) => push.phase)).toEqual(Array.from({ length: 7 }, () => value));
+        });
+    }
+
+    test('keeps the round it started in, so a refresh never starts a second activity', async () => {
+        status('running', 'node', calm);
+        await calm.settled();
+        await pass(30);
+        const starts = pushes.map((push) => (push.pushType === 'liveactivity' ? push.activity.startedAt : null));
+        expect(starts.length).toBeGreaterThan(1);
+        expect(new Set(starts)).toEqual(new Set([NOW]));
+    });
+
+    test('counts from the last update, so work that changes often costs no refresh', async () => {
+        for (let round = 0; round < 6; round++) {
+            status(round % 2 === 0 ? 'running' : 'needs-you', 'node', calm);
+            await pass(5);
+        }
+
+        expect(sent).toHaveLength(6);
+    });
+
+    test('gets no update once the work is done', async () => {
+        status('running', 'node', calm);
+        status('idle', 'node', calm);
+        await calm.settled();
+        await pass(60);
+        expect(sent.map((push) => push.phase)).toEqual(['running', 'done']);
+    });
+
+    test('gets another refresh in time when one fails', async () => {
+        status('running', 'node', calm);
+        await calm.settled();
+        await pass(9);
+        answer = 502;
+        await pass(2);
+        answer = 204;
+        await pass(3);
+        expect(sent).toHaveLength(2);
+        expect(Math.max(...gaps())).toBeLessThan(STALE_MS);
+    });
+
+    test('is left alone in quiet hours and after the device turned it off', async () => {
+        status('running', 'node', calm);
+        await calm.settled();
+        await auth.setPush(sessionId, { ...subscription, follow: [], activities: false });
+        calm.subscriptionsChanged();
+        await pass(30);
+        expect(sent).toHaveLength(1);
+        const quietHours = { days: [1, 2, 3, 4, 5, 6, 7], start: '00:00', end: '00:00', timeZone: 'UTC' };
+        await auth.setPush(sessionId, { ...subscription, follow: [], activities: true, activityScope: 'machine', quietHours });
+        calm.subscriptionsChanged();
+        await pass(30);
+        expect(sent).toHaveLength(1);
     });
 });
