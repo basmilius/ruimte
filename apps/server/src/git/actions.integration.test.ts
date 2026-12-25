@@ -331,6 +331,17 @@ describe('the remote', () => {
         expect(await run(['rev-parse', 'feature'], remote)).toBe(await run(['rev-parse', 'HEAD']));
     });
 
+    test('nothing is pushed for a person who set push.default to nothing', async () => {
+        await act({ kind: 'publish' });
+        await run(['config', 'push.default', 'nothing']);
+        await run(['checkout', '--quiet', '-b', 'feature', 'origin/main']);
+        await write('two.txt', 'two\n');
+        await act({ kind: 'commit', subject: 'add two', stageAll: true });
+
+        await expect(act({ kind: 'push' })).rejects.toThrow('push.default');
+        expect(await run(['for-each-ref', '--format=%(refname:short)'], remote)).toBe('main\n');
+    });
+
     test('a branch pushed to a fork keeps following the base it was cut from', async () => {
         await act({ kind: 'publish' });
         await run(['init', '--quiet', '--bare', join(root, 'fork.git')]);
