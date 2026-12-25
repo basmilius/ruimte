@@ -6,7 +6,7 @@ import type { GitIdentity } from '@ruimte/contracts';
 import { killQuietly, processAlive } from '../process-test-helpers.ts';
 import { IdentityReader } from './identity.ts';
 import { expectProcessTerminated } from './process-test-helpers.ts';
-import { runGit } from './run.ts';
+import { readGit, runGit } from './run.ts';
 import { gitIn, initRepo } from './test-repo.ts';
 
 let root: string;
@@ -109,6 +109,40 @@ test('the root commits are kept while HEAD moves on, and the heads are not', asy
     const [after] = (await reader.read([repo])).identities as GitIdentity[];
     expect(after!.rootCommits).toEqual(before!.rootCommits);
     expect(after!.heads).not.toEqual(before!.heads);
+});
+
+test.skipIf(process.platform === 'win32')('a read of a git that hangs fails instead of answering that there is nothing', async () => {
+    const bin = join(root, 'hanging-bin');
+    const pidFile = join(root, 'hanging.pid');
+    await mkdir(bin);
+    // Out of the group git is ended with, and holding its pipes, so only the limit itself can end the wait.
+    await writeFile(join(bin, 'git'), `#!/bin/sh\nset -m\nsleep 30 &\necho $! > '${pidFile}'\nwait\n`, { mode: 0o755 });
+    const path = process.env.PATH;
+    jest.useFakeTimers();
+    let pid = NaN;
+
+    try {
+        process.env.PATH = `${bin}:${path}`;
+        const reading = readGit(['status'], root, 100);
+        const failure = reading.catch((e: unknown) => e);
+
+        while (!Number.isSafeInteger(pid)) {
+            pid = Number.parseInt(await readFile(pidFile, 'utf8').catch(() => ''), 10);
+        }
+
+        jest.advanceTimersByTime(100);
+        jest.advanceTimersByTime(2000);
+
+        expect(await failure).toMatchObject({ code: 'git-failed', message: `git status did not finish in ${root}` });
+        expect(processAlive(pid)).toBe(true);
+    } finally {
+        process.env.PATH = path;
+        jest.useRealTimers();
+
+        if (Number.isSafeInteger(pid)) {
+            killQuietly(pid);
+        }
+    }
 });
 
 test.skipIf(process.platform === 'win32')('a git that left a child holding its pipes is ended with the child, and says so', async () => {

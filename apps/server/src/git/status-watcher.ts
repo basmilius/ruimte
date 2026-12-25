@@ -11,7 +11,7 @@ import { ignoredPaths } from './ignore.ts';
 import { saveIndexRefresh } from './index-refresh.ts';
 import { nativePath } from './native-path.ts';
 import { RepositoryRoots } from './repository-roots.ts';
-import { git, rootAsAsked } from './run.ts';
+import { readGit, rootAsAsked } from './run.ts';
 import { noRepository, readStatusAt, trackedFiles } from './status.ts';
 
 // A save, a formatter and a checkout all touch the repository in a burst; one status per burst is enough.
@@ -211,7 +211,7 @@ export class GitStatusWatcher {
         }
         // A linked worktree keeps its refs in the repository it came from, where a commit on its base or
         // upstream makes its ahead and behind move. Which paths there are its own is `movesStatus`.
-        const printed = (await git(['rev-parse', '--path-format=absolute', '--git-dir', '--git-common-dir'], root))?.trim().split('\n');
+        const printed = (await readGit(['rev-parse', '--path-format=absolute', '--git-dir', '--git-common-dir'], root))?.trim().split('\n');
         const [gitDir, commonDir] = (printed ?? []).map((line) => nativePath(line.trim()));
 
         return gitDir && commonDir ? { gitDir, commonDir } : null;
@@ -225,7 +225,8 @@ export class GitStatusWatcher {
             refs: null,
             watchers: new Map(),
             touched: new Set(),
-            settle: settled(this.seams, SETTLE_MS, () => this.flush(watch)),
+            // Nobody waits for a burst, and a status that failed is read again at the next one or when a person asks.
+            settle: settled(this.seams, SETTLE_MS, () => bestEffort('Reading a changed checkout', this.flush(watch))),
             fingerprint: null,
             clients: new Map(),
             spelled: new Map()

@@ -1,5 +1,5 @@
-import { expect, test } from 'bun:test';
-import type { ServerFrame } from '@ruimte/contracts';
+import { expect, jest, test } from 'bun:test';
+import { ANSWER_TIMEOUT_MS, type ServerFrame } from '@ruimte/contracts';
 import { Dispatcher } from '../dispatcher.ts';
 import { GitError } from '../git/run.ts';
 import { gitArea } from './git.ts';
@@ -24,4 +24,35 @@ test('git.suggestMessage asks the machine text model with the request hint, so a
 
     expect(asked).toEqual(['claude']);
     expect(replies[0]).toMatchObject({ ok: false, error: { code: 'git-failed', message: expect.stringContaining('Codex') } });
+});
+
+test('a status git does not finish in time is answered with why, before the client gives up on the request', async () => {
+    jest.useFakeTimers();
+
+    try {
+        const statuses = { watch: async () => undefined, status: () => new Promise<never>(() => undefined) };
+        const dispatcher = new Dispatcher();
+        gitArea(gitDepsWith({ statuses: statuses as never })).handlers?.(dispatcher);
+        const replies: ServerFrame[] = [];
+        const client = { id: 'phone', closed: false, send: (frame: ServerFrame) => replies.push(frame) };
+
+        const status = dispatcher.handle(client, JSON.stringify({ id: 'status', type: 'git.status', payload: { cwd: '/repo' } }));
+        const watch = dispatcher.handle(client, JSON.stringify({ id: 'watch', type: 'git.watch', payload: { cwd: '/repo', status: true } }));
+
+        // The limit starts once the folder is judged, a few turns of the event loop in.
+        for (let i = 0; i < 20; i++) {
+            await Promise.resolve();
+        }
+
+        jest.advanceTimersByTime(ANSWER_TIMEOUT_MS);
+        await Promise.all([status, watch]);
+
+        expect(replies.map((reply) => ('id' in reply ? reply.id : null)).sort()).toEqual(['status', 'watch']);
+
+        for (const reply of replies) {
+            expect(reply).toMatchObject({ ok: false, error: { code: 'git-failed', message: 'Git takes longer than 50 seconds to read this folder.' } });
+        }
+    } finally {
+        jest.useRealTimers();
+    }
 });
