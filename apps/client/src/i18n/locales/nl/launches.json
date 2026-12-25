@@ -139,8 +139,17 @@
         "start": "Starten: {{name}}",
         "restart": "Herstarten: {{name}}",
         "stop": "Stoppen: {{name}}",
+        "beforeStart": "Voordat een worktree-chat start: {{name}} uitvoeren",
+        "beforeStartApprove": "Voordat een worktree-chat start: {{name}} opnieuw goedkeuren",
         "afterSettle": "Als een worktree-chat klaar is: {{name}} uitvoeren",
         "afterSettleApprove": "Als een worktree-chat klaar is: {{name}} opnieuw goedkeuren"
+    },
+    "beforeStart": {
+        "title": "Voordat een worktree-chat start",
+        "none": "Niets uitvoeren",
+        "description": "Draait in een nieuwe worktree voordat de eerste chat daarin start, en de chat wacht tot de task klaar is. Een task kiezen keurt het commando en de omgeving goed voor de worktrees van dit project.",
+        "approve": "{{name}} opnieuw goedkeuren voor worktrees",
+        "failed": "Kon niet kiezen wat er draait voordat een worktree-chat start"
     },
     "afterSettle": {
         "title": "Als een worktree-chat klaar is",

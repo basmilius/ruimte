@@ -5,14 +5,16 @@ import { GitBranch, Pencil, Play, Plus, Search, ShieldCheck, SquareTerminal } fr
 import { useTranslation } from 'react-i18next';
 import { useProjectRepos } from '@/controllers/git-repos';
 import type { Translate } from '@/i18n/translate';
-import { afterSettleCandidates, chooseAfterSettle, chooseLaunch, launchActions, showLaunchOutput, startLaunch } from '@/launches/actions';
+import { chooseAfterSettle, chooseBeforeStart, chooseLaunch, launchActions, showLaunchOutput, startLaunch, worktreeTaskCandidates } from '@/launches/actions';
 import { foundText, newSuggestions } from '@/launches/editing';
 import { LaunchApprovalDialog } from '@/launches/LaunchApprovalDialog';
 import { LaunchDot, LaunchStatusIcon } from '@/launches/LaunchControls';
 import { headlineOf, launchSections, type LaunchView } from '@/launches/model';
 import { useLaunches, useLaunchMenuOpen, useLaunchSuggestions, useProjectLaunches } from '@/launches/state';
+import { useEndpointId } from '@/state/current-endpoint';
 import { useUi } from '@/state/ui';
 import { HeldCommands } from '@/surface/HeldCommand';
+import { useMachineAnswers } from '@/transport/features';
 
 /* Launches belong to the project, so the button lives in the rail, and its menu opens beside it. */
 export function LaunchChip() {
@@ -115,7 +117,7 @@ export function LaunchMenu({ repos, showOutput = true }: { repos: readonly GitRe
                 </Menu.Group>
             ))}
             {sections.length > 0 && <Menu.Separator />}
-            {document !== null && <AfterSettleMenu document={document} />}
+            {document !== null && <WorktreeTasks document={document} />}
             {sections.length > 0 && showOutput && (
                 <Menu.Item onClick={() => showLaunchOutput()}>
                     <Icon icon={SquareTerminal} size={14} /> {t('showOutput')}
@@ -130,50 +132,60 @@ export function LaunchMenu({ repos, showOutput = true }: { repos: readonly GitRe
 
 const NO_TASK = '';
 
-/*
- * The task that runs in a worktree chat's worktree once its turn settles. Picking one approves it for
- * the project's worktrees; after its command or environment changed, the approve row picks it again.
- */
-function AfterSettleMenu({ document }: { document: LaunchesDocument }) {
-    const { t } = useTranslation('launches');
-    const candidates = afterSettleCandidates(document);
-    const chosen = document.afterSettle;
-    const chosenName = candidates.find((launch) => launch.id === chosen?.launchId)?.name ?? null;
+const CHOOSE = { beforeStart: chooseBeforeStart, afterSettle: chooseAfterSettle };
 
-    if (candidates.length === 0) {
+/* The tasks that run in the worktrees of chats on their own: one before a chat starts in a new worktree, one after it settles. */
+function WorktreeTasks({ document }: { document: LaunchesDocument }) {
+    const preparesWorktrees = useMachineAnswers(useEndpointId(), 'launch.beforeStart');
+
+    if (worktreeTaskCandidates(document).length === 0) {
         return null;
     }
+
+    return (
+        <>
+            {preparesWorktrees && <WorktreeTaskMenu document={document} moment="beforeStart" />}
+            <WorktreeTaskMenu document={document} moment="afterSettle" />
+            <Menu.Separator />
+        </>
+    );
+}
+
+/* Picking a task approves it for the project's worktrees; after its command or environment changed, the approve row picks it again. */
+function WorktreeTaskMenu({ document, moment }: { document: LaunchesDocument; moment: keyof typeof CHOOSE }) {
+    const { t } = useTranslation('launches');
+    const candidates = worktreeTaskCandidates(document);
+    const choose = CHOOSE[moment];
+    const chosen = document[moment];
+    const chosenName = candidates.find((launch) => launch.id === chosen?.launchId)?.name ?? null;
+
     return (
         <>
             <Menu.SubmenuRoot>
                 <Menu.SubmenuTrigger>
                     <span className="flex min-w-0 grow items-center gap-2">
                         <Icon icon={GitBranch} size={14} />
-                        <span className="truncate">{t('afterSettle.title')}</span>
+                        <span className="truncate">{t(`${moment}.title`)}</span>
                     </span>
                     {chosenName !== null && <Menu.Hint className="max-w-32 truncate">{chosen?.approved === false ? t('phase.held') : chosenName}</Menu.Hint>}
                 </Menu.SubmenuTrigger>
                 <Menu.Popup className="min-w-56">
-                    <Menu.RadioGroup
-                        value={chosen?.launchId ?? NO_TASK}
-                        onValueChange={(next: string) => void chooseAfterSettle(next === NO_TASK ? null : next)}
-                    >
-                        <Menu.RadioItem value={NO_TASK}>{t('afterSettle.none')}</Menu.RadioItem>
+                    <Menu.RadioGroup value={chosen?.launchId ?? NO_TASK} onValueChange={(next: string) => void choose(next === NO_TASK ? null : next)}>
+                        <Menu.RadioItem value={NO_TASK}>{t(`${moment}.none`)}</Menu.RadioItem>
                         {candidates.map((launch) => (
                             <Menu.RadioItem key={launch.id} value={launch.id}>
                                 {launch.name}
                             </Menu.RadioItem>
                         ))}
                     </Menu.RadioGroup>
-                    <p className="max-w-72 px-2.5 pt-1 pb-1.5 text-xs text-text-muted">{t('afterSettle.description')}</p>
+                    <p className="max-w-72 px-2.5 pt-1 pb-1.5 text-xs text-text-muted">{t(`${moment}.description`)}</p>
                 </Menu.Popup>
             </Menu.SubmenuRoot>
             {chosen?.approved === false && chosenName !== null && (
-                <Menu.Item onClick={() => void chooseAfterSettle(chosen.launchId)}>
-                    <Icon icon={ShieldCheck} size={14} /> {t('afterSettle.approve', { name: chosenName })}
+                <Menu.Item onClick={() => void choose(chosen.launchId)}>
+                    <Icon icon={ShieldCheck} size={14} /> {t(`${moment}.approve`, { name: chosenName })}
                 </Menu.Item>
             )}
-            <Menu.Separator />
         </>
     );
 }

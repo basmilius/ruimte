@@ -8,7 +8,7 @@ import { errorText } from '../error-text.ts';
 import { JsonFileStore } from '../json-file-store.ts';
 import type { OutboxWork, RunAfterSettleEntry } from '../outbox/outbox.ts';
 import type { LaunchRunner, WorktreeRun } from './runner.ts';
-import type { AfterSettleChoices, LaunchStore, ResolvedLaunch } from './store.ts';
+import type { LaunchStore, ResolvedLaunch, WorktreeTaskChoices } from './store.ts';
 
 const FileSchema = z.object({
     // The task each project runs after a worktree chat settles, and when a person chose it.
@@ -23,7 +23,7 @@ type AfterSettleFile = z.infer<typeof FileSchema>;
  * and never in a project file: an agent with a shell can rewrite `project.json`, and only a person's
  * choice here makes the daemon start anything.
  */
-export class AfterSettleStore implements AfterSettleChoices {
+export class AfterSettleStore implements WorktreeTaskChoices {
     private readonly store: JsonFileStore<AfterSettleFile>;
     private readonly now: () => number;
     private readonly file: AfterSettleFile;
@@ -97,7 +97,8 @@ function endedPreamble(name: string, launchId: string, status: LaunchStatus): st
     return `${endedText(name, status)} It ran in your worktree after your last turn; launch_read ${launchId} shows its output.`;
 }
 
-function endedText(name: string, status: LaunchStatus): string {
+/* How a run in a worktree ended, as the chat in it reads it. */
+export function endedText(name: string, status: LaunchStatus): string {
     if (status.stopped) {
         return `${name} was stopped.`;
     }

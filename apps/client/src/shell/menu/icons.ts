@@ -54,6 +54,7 @@ const MENU_ICONS: Partial<Record<string, LucideIcon>> = {
     'delete-layout': Trash,
     folding: FoldVertical,
     'chat-move': FolderInput,
+    'launches-before-start': GitBranch,
     'launches-after-settle': GitBranch
 };
 

@@ -5,7 +5,8 @@ import { AfterSettleLaunches } from '../launches/after-settle.ts';
 import type { LaunchHost } from '../launches/agent-host.ts';
 import { agentLaunches } from '../launches/agent-host.ts';
 import { LaunchApprovalRequests } from '../launches/approval-requests.ts';
-import { LaunchRunner } from '../launches/runner.ts';
+import { BeforeStartLaunches } from '../launches/before-start.ts';
+import { LaunchRunner, realClock } from '../launches/runner.ts';
 import { managerSessions } from '../launches/sessions.ts';
 import { LaunchStore } from '../launches/store.ts';
 import { foregroundGroup } from '../processes/foreground.ts';
@@ -27,6 +28,8 @@ export interface LaunchesBundle {
     agentHost: LaunchHost;
     /* The one launch a person chose to run after a worktree chat settles. */
     afterSettle: AfterSettleLaunches;
+    /* The one launch a person chose to prepare a new worktree before the first chat in it starts. */
+    beforeStart: BeforeStartLaunches;
 }
 
 interface LaunchesInput {
@@ -45,7 +48,8 @@ export function wireLaunches({ home, stores, agents, work, projects, later }: La
         projects: { folderOf: (projectId) => projects.index.folderOf(projectId), worktreePaths: (folder) => later.git().checkouts.paths(folder) },
         approvals: stores.commandApprovals,
         secrets: secretStore,
-        afterSettle: work.afterSettleStore
+        afterSettle: work.afterSettleStore,
+        beforeStart: work.beforeStartStore
     });
     const approvals = new LaunchApprovalRequests({
         launches: store,
@@ -75,6 +79,12 @@ export function wireLaunches({ home, stores, agents, work, projects, later }: La
     const agentHost = agentLaunches(store, runner, (sessionId) => sessions.get(sessionId)?.plainText() ?? Promise.resolve(null), approvals);
     // A chat closed for good (`chats.kill`) leaves no exit to observe, and a card it stood under must not wait on it.
     stores.lifecycle.on('closed', (nodeId) => approvals.forget(nodeId));
+    const worktreesOf = (folder: string) =>
+        later
+            .git()
+            .worktrees.list(folder)
+            .then((list) => list.filter((worktree) => worktree.missing !== true))
+            .catch(() => []);
     const afterSettle = new AfterSettleLaunches({
         store: work.afterSettleStore,
         chats,
@@ -83,16 +93,29 @@ export function wireLaunches({ home, stores, agents, work, projects, later }: La
         projectOf: (chatId) => projects.index.locate(chatId)?.projectId ?? null,
         isPeerChat: (chatId) => agents.untrusted.node(chatId),
         folderOf: (projectId) => projects.index.folderOf(projectId),
-        worktreesOf: (folder) =>
-            later
-                .git()
-                .worktrees.list(folder)
-                .then((list) => list.filter((worktree) => worktree.missing !== true).map((worktree) => worktree.path))
-                .catch(() => []),
+        worktreesOf: async (folder) => (await worktreesOf(folder)).map((worktree) => worktree.path),
         repoRootOf: (folder) => toplevel(folder),
         ofKind: (kind) => stores.outbox.ofKind(kind),
         enqueue: (projectId, chatId, entryWork) => agents.outboxLink.enqueue(projectId, chatId, entryWork)
     });
     agents.outboxLink.worker.handle('run-after-settle', (entry) => afterSettle.handle(entry));
-    return { store, runner, approvals, secretStore, agentHost, afterSettle };
+    const beforeStart = new BeforeStartLaunches({
+        store: work.beforeStartStore,
+        chats,
+        launches: store,
+        runner,
+        clock: realClock,
+        outputOf: (projectId, launchId) => agentHost.text(projectId, launchId),
+        projectOf: (chatId) => projects.index.locate(chatId)?.projectId ?? null,
+        isPeerChat: (chatId) => agents.untrusted.node(chatId),
+        folderOf: (projectId) => projects.index.folderOf(projectId),
+        worktreesOf,
+        repoRootOf: (folder) => toplevel(folder),
+        owes: (chatId) => stores.outbox.owes('run-before-start', chatId),
+        enqueue: (projectId, chatId, entryWork) => agents.outboxLink.enqueue(projectId, chatId, entryWork)
+    });
+    agents.outboxLink.worker.handle('run-before-start', (entry) => beforeStart.handle(entry));
+    stores.lifecycle.on('closed', (nodeId) => beforeStart.ended(nodeId));
+
+    return { store, runner, approvals, secretStore, agentHost, afterSettle, beforeStart };
 }

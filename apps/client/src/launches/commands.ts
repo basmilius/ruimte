@@ -3,15 +3,17 @@ import i18next from 'i18next';
 import { defineBehaviors, takeKey, type Command } from '@/commands/behavior';
 import type { CommandMoment } from '@/commands/moment';
 import {
-    afterSettleCandidates,
     chooseAfterSettle,
+    chooseBeforeStart,
     chosenLaunchId,
+    offersBeforeStart,
     runChosenLaunch,
     showLaunchOutput,
     startLaunch,
     stopAllLaunches,
     stopChosenLaunch,
-    stopLaunch
+    stopLaunch,
+    worktreeTaskCandidates
 } from '@/launches/actions';
 import { launchViews } from '@/launches/model';
 import { useLaunches } from '@/launches/state';
@@ -57,6 +59,10 @@ export const LAUNCH_BEHAVIORS = defineBehaviors({
         run: () => useLaunches.getState().setDialog({ kind: 'edit', launchId: chosenLaunchId() }),
         offered: hasLaunches
     },
+    'launches-before-start-off': {
+        run: () => void chooseBeforeStart(null),
+        offered: (moment) => hasLaunches(moment) && offersBeforeStart() && launchesOfProject()?.document.beforeStart !== undefined
+    },
     'launches-after-settle-off': {
         run: () => void chooseAfterSettle(null),
         offered: (moment) => hasLaunches(moment) && launchesOfProject()?.document.afterSettle !== undefined
@@ -100,6 +106,31 @@ export function launchPaletteRows(moment: CommandMoment): Command[] {
     );
 }
 
+/* The tasks that may prepare a new worktree; the chosen one comes back only while it waits on approval again. */
+export function beforeStartPaletteRows(moment: CommandMoment): Command[] {
+    const document = paletteLaunches(moment)?.document;
+
+    if (document === undefined || !offersBeforeStart()) {
+        return [];
+    }
+
+    const chosen = document.beforeStart;
+
+    return worktreeTaskCandidates(document).flatMap((launch): Command[] =>
+        chosen?.launchId === launch.id && chosen.approved
+            ? []
+            : [
+                  {
+                      id: `launch-before-start-${launch.id}`,
+                      label: i18next.t(chosen?.launchId === launch.id ? 'launches:palette.beforeStartApprove' : 'launches:palette.beforeStart', {
+                          name: launch.name
+                      }),
+                      run: () => void chooseBeforeStart(launch.id)
+                  }
+              ]
+    );
+}
+
 /* The tasks that may run after a worktree chat settles; the chosen one comes back only while it waits on approval again. */
 export function afterSettlePaletteRows(moment: CommandMoment): Command[] {
     const document = paletteLaunches(moment)?.document;
@@ -108,7 +139,7 @@ export function afterSettlePaletteRows(moment: CommandMoment): Command[] {
     }
     const chosen = document.afterSettle;
 
-    return afterSettleCandidates(document).flatMap((launch): Command[] =>
+    return worktreeTaskCandidates(document).flatMap((launch): Command[] =>
         chosen?.launchId === launch.id && chosen.approved
             ? []
             : [

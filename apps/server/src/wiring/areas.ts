@@ -164,7 +164,7 @@ export function daemonAreas(input: AreaInput, later: AreaLater): Area[] {
         projectFoldersArea({ folders: input.git.addedFolders, folderOf: (projectId) => store.index.folderOf(projectId), changed: () => forgetRepos() }),
         drawingArea({ store: projects.drawings }),
         diagramArea({ store: projects.diagrams }),
-        launchesArea({ store: launches.store, runner: launches.runner, approvals: launches.approvals }),
+        launchesArea({ store: launches.store, runner: launches.runner, approvals: launches.approvals, beforeStart: launches.beforeStart }),
         databaseConnectionsLifecycle(databases.connections),
         templateArea({ store: templates.store }),
         databaseArea({ service: databases.service, connections: databases.connections, agents: databases.agents, sql: databases.sqlAnalysis }),

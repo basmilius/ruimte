@@ -309,7 +309,7 @@ describe('launch_new and launch_edit', () => {
     test('a chat or a terminal in Full access approves what it saves, the chosen task for worktrees too, and says so', async () => {
         expect(await call('launch_edit', { launch: 'tests', command: 'bun test --bail' }, 'chat-full')).toEqual([
             'saved\ttests\tTests\ttask\tprivate',
-            'approved\tYou run in Full access, so your save approved it on this machine as you saved it, and for the worktrees it runs in after a chat settles; launch_control starts it, and a change from outside Ruimte waits on a person again'
+            'approved\tYou run in Full access, so your save approved it on this machine as you saved it, and for the worktrees it runs in on its own; launch_control starts it, and a change from outside Ruimte waits on a person again'
         ]);
         expect((await call('launch_new', { name: 'Lint', kind: 'task', command: 'bun lint' }, 'term-1'))[1]).toStartWith(
             'approved\tYou run in Full access, so your save approved it on this machine as you saved it; launch_control starts it'

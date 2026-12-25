@@ -268,6 +268,7 @@ public enum WireRequest: String, CaseIterable, Sendable {
     case `languageWorktreeBuild` = "language.worktreeBuild"
     case `launchApprovals` = "launch.approvals"
     case `launchApprove` = "launch.approve"
+    case `launchBeforeStart` = "launch.beforeStart"
     case `launchDecline` = "launch.decline"
     case `launchList` = "launch.list"
     case `launchRestart` = "launch.restart"

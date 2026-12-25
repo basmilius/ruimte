@@ -82,6 +82,8 @@ export interface ChatFacts {
     messageNotes(chatId: string): PromptNotes | null;
     // The same messages, as the lines a person reads in the thread; asked once, when the chat is loaded.
     unshownMessages(chatId: string): Promise<{ text: string; message: ChatNoteMessage }[]>;
+    // Holds the first turn of a chat that opens in a new worktree until the task that prepares that worktree ended.
+    holdForWorktree(session: ChatSession): Promise<void>;
     // The prompt an agent node was made with, taken once; it becomes the thread's first message, and its brief is heard beside it.
     firstPrompt(chatId: string): Promise<FirstPrompt | null>;
     // When stopping the agent that opened a chat ended it too; a turn from before that is never resumed.
@@ -576,6 +578,11 @@ export class ChatManager {
             // The messages wait in the queue either way, and a chat must open regardless.
             console.error(`Showing the messages left for chat ${chatId} failed:`, errorText(e));
         }
+        // An inline edit is one quick answer in a file, which no setup of the folder should hold up.
+        if (!this.facts.inlineChat(chatId)) {
+            await this.facts.holdForWorktree(session);
+        }
+
         // Send before returning info so attach includes the initial prompt as the thread's first message.
         const first = await this.facts.firstPrompt(chatId);
         if (first !== null) {

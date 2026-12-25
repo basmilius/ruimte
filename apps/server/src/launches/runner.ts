@@ -28,12 +28,12 @@ export interface LaunchSessions {
     observeExit(listener: (sessionId: string, exitCode: number) => void): () => void;
 }
 
-interface LaunchClock {
+export interface LaunchClock {
     now(): number;
     set(run: () => void, ms: number): () => void;
 }
 
-const realClock: LaunchClock = { now: () => Date.now(), ...realTimers };
+export const realClock: LaunchClock = { now: () => Date.now(), ...realTimers };
 
 type LaunchProbe = (host: string, port: number) => Promise<boolean>;
 
@@ -191,8 +191,8 @@ export class LaunchRunner {
     }
 
     /*
-     * Runs a task in a worktree for the daemon itself, after a chat there settled; the caller checked its
-     * approval for worktrees. A launch that runs already, wherever it runs, is left alone.
+     * Runs a task in a worktree for the daemon itself, before a chat there starts or after one settled; the
+     * caller checked its approval for worktrees. A launch that runs already, wherever it runs, is left alone.
      */
     startIn(resolved: ResolvedLaunch, worktree: string): Promise<WorktreeRun> {
         return this.queueStart(resolved.projectId, async () => {

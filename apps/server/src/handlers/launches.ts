@@ -1,6 +1,7 @@
 import type { Area } from '../area.ts';
 import type { Dispatcher } from '../dispatcher.ts';
 import type { LaunchApprovalRequests } from '../launches/approval-requests.ts';
+import type { BeforeStartLaunches } from '../launches/before-start.ts';
 import type { LaunchRunner } from '../launches/runner.ts';
 import type { LaunchStore } from '../launches/store.ts';
 
@@ -8,6 +9,7 @@ interface LaunchesDeps {
     store: LaunchStore;
     runner: LaunchRunner;
     approvals: Pick<LaunchApprovalRequests, 'listFor' | 'approve' | 'decline' | 'subscribe'>;
+    beforeStart: Pick<BeforeStartLaunches, 'close'>;
 }
 
 /*
@@ -15,13 +17,14 @@ interface LaunchesDeps {
  * client the machine let in may answer a card.
  */
 export function launchesArea(deps: LaunchesDeps): Area {
-    const { store, runner, approvals } = deps;
+    const { store, runner, approvals, beforeStart } = deps;
 
     return {
         name: 'launches',
         sources: [store, runner, approvals],
         handlers: (dispatcher) => registerRequests(dispatcher, deps),
         stop: [
+            { phase: 'halt', label: 'Stopping the worktree preparation', run: () => beforeStart.close() },
             { phase: 'end', label: 'Closing launches', run: () => runner.close() },
             { phase: 'end', label: 'Closing launch files', run: () => store.closeAll() }
         ]
@@ -39,6 +42,12 @@ function registerRequests(dispatcher: Dispatcher, { store, runner, approvals }: 
 
     dispatcher.register('launches.afterSettle', async (payload) => {
         await store.chooseAfterSettle(payload.projectId, payload.launchId);
+        return {};
+    });
+
+    dispatcher.register('launch.beforeStart', async (payload) => {
+        await store.chooseBeforeStart(payload.projectId, payload.launchId);
+
         return {};
     });
 

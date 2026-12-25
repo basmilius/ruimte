@@ -444,6 +444,7 @@ export async function wireAgents({ runtime, identity, stores, providers, compute
             messageNotes: (chatId) => new NoticeNotes(notices, chatId, MESSAGE_WORDS),
             // The other reader: what a chat has to show a person in its thread, which is never taken from the model.
             unshownMessages: (chatId) => unshownNotes(notices, chatId, MESSAGE_WORDS),
+            holdForWorktree: (session) => later.launches().beforeStart.opening(session),
             firstPrompt: (chatId) => prompts.take(chatId),
             taskRows: (chatId) => tasks.ofParent(chatId),
             dropWakes: (chatId) => tasks.dropWake(chatId),
