@@ -9808,6 +9808,10 @@
             "title": {
               "type": "string",
               "maxLength": 200
+            },
+            "host": {
+              "type": "string",
+              "const": "::1"
             }
           },
           "required": [

@@ -4,6 +4,7 @@ import {
     allowAppPermission,
     allowGuestPermission,
     appSubframeNavigation,
+    browserUserAgent,
     hardenGuestPreferences,
     isSystemSettingsPane,
     RENDER_PARTITION,
@@ -135,6 +136,19 @@ describe('allowGuestPermission', () => {
         ]) {
             expect(allowGuestPermission(permission)).toBe(false);
         }
+    });
+});
+
+describe('browserUserAgent', () => {
+    const system = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko)';
+    const plain = `${system} Chrome/156.0.8078.159 Safari/537.36`;
+
+    test.each(['Ruimte/0.36.0', 'Ruimte Dev/0.36.0', '@ruimte/desktop/0.36.0'])('drops the app %p and Electron, and nothing else', (name) => {
+        expect(browserUserAgent(`${system} ${name} Chrome/156.0.8078.159 Electron/45.8.2 Safari/537.36`)).toBe(plain);
+    });
+
+    test('leaves one without those tokens as it is', () => {
+        expect(browserUserAgent(plain)).toBe(plain);
     });
 });
 

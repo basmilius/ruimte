@@ -51,6 +51,9 @@
             "title": "Ruimte kan dat adres niet openen",
             "hint": "Controleer het schema en de spelling."
         },
+        "crashed": {
+            "title": "De pagina is gecrasht"
+        },
         "other": {
             "title": "De pagina is niet geladen"
         }

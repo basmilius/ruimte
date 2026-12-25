@@ -21,13 +21,15 @@ import { machinePages, useMachinePartitions } from './machine-pages';
 import { localBrowserRouteAvailable, machinePageRouteAvailable } from './owner-route';
 import { prepareGuestPaint, webContentsIdOf } from './preview-guests';
 
-/* A main-frame load that did not arrive, in Chromium's own terms. What to say about it is
+/* A main-frame load that did not arrive or a page that crashed, in Chromium's own terms. What to say about it is
    `classifyLoadError`; the registry only reports what happened. */
 interface LoadFailure {
     url: string;
     code: number;
     description: string;
     ownerRoute?: boolean;
+    /* The page's process went, so `code` is its exit code. */
+    crashed?: boolean;
 }
 
 export interface BrowserState {
@@ -419,6 +421,16 @@ class BrowserRegistry {
         this.elements.get(key)?.goForward();
     }
 
+    /* Tells the shell that the person, and not the page or an agent, drives this page next, which lets the page ask them before it leaves. */
+    personDrives(key: string): void {
+        const element = this.elements.get(key);
+        const webContentsId = element === undefined ? null : webContentsIdOf(element);
+
+        if (webContentsId !== null) {
+            desktop()?.browserDriven?.(webContentsId);
+        }
+    }
+
     /* Ends a navigation that is still running. The guest answers with `did-stop-loading`, so the
        bar and the button come back on their own. */
     stop(key: string): void {
@@ -583,6 +595,12 @@ class BrowserRegistry {
             }
             patch({ loading: false, error: { url: detail.validatedURL, code: detail.errorCode, description: detail.errorDescription } });
         });
+        // Chromium leaves a dead page blank. A reload starts a new process for it, and that load clears this.
+        element.addEventListener('render-process-gone', (event) => {
+            const { details } = event as unknown as { details: { exitCode: number } };
+            const url = useBrowser.getState().byKey[key]?.url ?? '';
+            patch({ loading: false, error: { url, code: details.exitCode, description: 'The page crashed', crashed: true } });
+        });
         // Every new document runs the preload again, and it starts out not listening to the wheel.
         element.addEventListener('dom-ready', () => this.tellGuest(element));
         element.addEventListener('ipc-message', (event) => {
@@ -687,6 +705,7 @@ class BrowserRegistry {
             // Fades out from full, so the arrow says it went through.
             overlay.show(key, outcome.side, 1);
             overlay.hide(key);
+            this.personDrives(key);
             if (outcome.side === 'back') {
                 this.back(key);
             } else {

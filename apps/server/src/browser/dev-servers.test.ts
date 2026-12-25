@@ -45,10 +45,33 @@ describe('probeDevServers', () => {
         expect(servers).toEqual([{ port: 8000 }]);
     });
 
+    it('finds a server that listens on ::1 alone, and says so', async () => {
+        const servers = await probeDevServers([5173, 3000], async (input) => {
+            if (input === 'http://[::1]:5173/') {
+                return page('<title>Vite App</title>');
+            }
+
+            throw new Error('connection refused');
+        });
+        expect(servers).toEqual([{ port: 5173, title: 'Vite App', host: '::1' }]);
+    });
+
+    it('leaves ::1 alone once 127.0.0.1 answered', async () => {
+        const asked: string[] = [];
+        const servers = await probeDevServers([5173], async (input) => {
+            asked.push(input);
+
+            return page('<title>ruimte</title>');
+        });
+        expect(asked).toEqual(['http://127.0.0.1:5173/']);
+        expect(servers).toEqual([{ port: 5173, title: 'ruimte' }]);
+    });
+
     it.each([
-        [undefined, 'http://127.0.0.1:4321/'],
-        ['::1' as const, 'http://[::1]:4321/']
-    ])('asks the literal loopback address %p names, never localhost', async (host, url) => {
+        [undefined, ['http://127.0.0.1:4321/', 'http://[::1]:4321/']],
+        ['127.0.0.1' as const, ['http://127.0.0.1:4321/']],
+        ['::1' as const, ['http://[::1]:4321/']]
+    ])('asks the literal loopback addresses for %p, never localhost', async (host, urls) => {
         const asked: string[] = [];
         await probeDevServers(
             [4321],
@@ -58,6 +81,6 @@ describe('probeDevServers', () => {
             },
             host
         );
-        expect(asked).toEqual([url]);
+        expect(asked).toEqual(urls);
     });
 });

@@ -2,14 +2,14 @@ import i18next from 'i18next';
 
 /* The failure classes worth their own sentence. Anything Chromium reports outside them is `other`,
    which says what happened without inventing a reason for it. */
-export type LoadErrorKind = 'offline' | 'dns' | 'refused' | 'certificate' | 'timeout' | 'blocked' | 'address' | 'other';
+export type LoadErrorKind = 'offline' | 'dns' | 'refused' | 'certificate' | 'timeout' | 'blocked' | 'address' | 'crashed' | 'other';
 
 interface LoadError {
     kind: LoadErrorKind;
     title: string;
     hint: string | null;
-    /* Chromium's own name for the failure, kept because it is the part worth searching for. */
-    symbol: string;
+    /* Chromium's own name for the failure, kept because it is the part worth searching for. Null for a crash, which has none. */
+    symbol: string | null;
     /* False where running this exact navigation again cannot end any differently. */
     retryable: boolean;
 }
@@ -35,6 +35,7 @@ const SHAPE: Record<LoadErrorKind, Shape> = {
     timeout: { hint: true, retryable: true },
     blocked: { hint: true, retryable: true },
     address: { hint: true, retryable: false },
+    crashed: { hint: false, retryable: true },
     other: { hint: false, retryable: true }
 };
 
@@ -91,7 +92,11 @@ function kindOf(code: number, symbol: string): LoadErrorKind {
  * one place and the node and the browser view read the same; an unknown code falls back to the
  * generic sentence plus Chromium's symbol instead of a guess.
  */
-export function classifyLoadError(code: number, description: string): LoadError {
+export function classifyLoadError(code: number, description: string, crashed = false): LoadError {
+    if (crashed) {
+        return { kind: 'crashed', symbol: null, ...copyOf('crashed') };
+    }
+
     const symbol = symbolOf(code, description);
     const kind = kindOf(code, symbol);
     return { kind, symbol, ...copyOf(kind) };

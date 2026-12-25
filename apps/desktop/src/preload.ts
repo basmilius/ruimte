@@ -67,6 +67,7 @@ const bridge = {
     platform: process.platform,
     bindBrowserRoute: (binding) => invoke('browser:bind-route', binding),
     onBrowserRouteBlocked: on('browser:route-blocked'),
+    browserDriven: (webContentsId) => send('browser:driven', webContentsId),
     openMachinePorts: (request) => invoke('machine-ports:open', request),
     closeMachinePorts: (id) => send('machine-ports:close', id),
     machinePortsSend: (message) => send('machine-ports:send', message),

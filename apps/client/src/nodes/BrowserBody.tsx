@@ -171,7 +171,7 @@ export function BrowserToolbar({ id, focused }: { id: string; focused: boolean }
 }
 
 /*
- * What a page that did not load says, over Chromium's own error page, which has no way back to this
+ * What a page that did not load or crashed says, over Chromium's own error page, which has no way back to this
  * app. It goes in the parked host, which the layer puts over a node and a browser view's column alike.
  */
 function BrowserErrorPlate({ id }: { id: string }) {
@@ -186,7 +186,7 @@ function BrowserErrorPlate({ id }: { id: string }) {
         return null;
     }
     const address = <span className="block break-all text-text-muted">{prettyUrl(failure.url)}</span>;
-    const error = failure.ownerRoute ? null : classifyLoadError(failure.code, failure.description);
+    const error = failure.ownerRoute ? null : classifyLoadError(failure.code, failure.description, failure.crashed);
     return createPortal(
         <div className="absolute inset-0 z-10 flex items-center justify-center bg-bg" role="alert">
             {error === null ? (
@@ -216,7 +216,7 @@ function BrowserErrorPlate({ id }: { id: string }) {
                     {address}
                     {error.hint && <span className="mt-2 block">{error.hint}</span>}
                     {/* Chromium's own name for it: the one part of this that is worth searching for. */}
-                    <span className="mt-2 block font-mono text-text-faint">{error.symbol}</span>
+                    {error.symbol && <span className="mt-2 block font-mono text-text-faint">{error.symbol}</span>}
                 </EmptyState>
             )}
         </div>,
