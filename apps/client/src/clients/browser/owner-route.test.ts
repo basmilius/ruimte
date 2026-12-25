@@ -170,6 +170,24 @@ test('a page whose process crashed says so until it loads again', async () => {
     expect(useBrowser.getState().byKey[id]?.error).toBeNull();
 });
 
+test('the shell hears that the person drives a page before the page moves, and nothing when an agent does', async () => {
+    const seen: string[] = [];
+    Object.assign((globalThis.window as unknown as { ruimteDesktop: object }).ruimteDesktop, { browserDriven: (id: number) => seen.push(`driven ${id}`) });
+    const id = key('local');
+    browserRegistry.ensure(id, 'https://example.org/');
+    const element = elements[0]!;
+    await element.attach();
+    element.reload = () => void seen.push('reload');
+
+    browserRegistry.reload(id, false);
+    expect(seen).toEqual(['reload']);
+
+    const view = { kind: 'browser' as const, id: 'browser', name: 'Page', url: 'https://example.org/' };
+    useDocument.getState().load({ version: 3, rev: 1, name: 'Pages', color: '#000', views: [view] }, null);
+    await createClientActionRegistry(useDocument).execute('browser.reload', { nodeId: 'browser', hard: false }, PERSON_ACTION_CALL);
+    expect(seen).toEqual(['reload', 'driven 100', 'reload']);
+});
+
 test('a browser with no paint report waits for its first loaded frame', async () => {
     const frames = captureFrames();
     const id = key('local');

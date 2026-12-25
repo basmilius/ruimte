@@ -28,7 +28,7 @@ class FakeGuest {
     }
 }
 
-function setup(answer: { leave?: boolean; leaveTakesMs?: number; open?: () => Promise<boolean> } = {}) {
+function setup(answer: { leave?: boolean | null; leaveTakesMs?: number; open?: () => Promise<boolean> } = {}) {
     const guest = new FakeGuest();
     const clock = { now: 1_000 };
     const asked: string[] = [];
@@ -39,7 +39,7 @@ function setup(answer: { leave?: boolean; leaveTakesMs?: number; open?: () => Pr
                 asked.push('leave');
                 clock.now += answer.leaveTakesMs ?? 0;
 
-                return answer.leave ?? false;
+                return answer.leave === undefined ? false : answer.leave;
             },
             askOpenApp: async (_guest, link) => {
                 asked.push(link.url);
@@ -61,6 +61,42 @@ describe('a page that asks to stay', () => {
         expect(staying.asked).toEqual(['leave']);
 
         expect(setup({ leave: true }).guest.leaves()).toBe(true);
+    });
+
+    test('asks once per press, and what the person said holds until the next', () => {
+        for (const leave of [false, true]) {
+            const { guest, asked } = setup({ leave });
+            guest.send('mouseDown');
+            const left = [guest.leaves(), guest.leaves(), guest.leaves()];
+            guest.send('mouseUp');
+            guest.send('mouseMove');
+            left.push(guest.leaves());
+
+            expect(left).toEqual([leave, leave, leave, leave]);
+            expect(asked).toEqual(['leave']);
+
+            guest.send('rawKeyDown');
+            guest.leaves();
+            expect(asked).toEqual(['leave', 'leave']);
+        }
+    });
+
+    test('asks again when the person drives the page from outside it', () => {
+        const { guest, asked, questions } = setup({ leave: false });
+        guest.leaves();
+        questions.driven(guest);
+        guest.leaves();
+        guest.leaves();
+
+        expect(asked).toEqual(['leave', 'leave']);
+    });
+
+    test('stays with nobody there, and still asks once somebody is', () => {
+        const { guest, asked } = setup({ leave: null });
+
+        expect(guest.leaves()).toBe(false);
+        expect(guest.leaves()).toBe(false);
+        expect(asked).toEqual(['leave', 'leave']);
     });
 });
 
@@ -151,6 +187,13 @@ describe('the questions', () => {
         const question = openAppQuestion('nl', '', { url: 'probe:hello', from: '' });
         expect(question.message).toBe('Deze link openen in een andere app?');
         expect(question.detail).toBe('Deze pagina wil dit openen:\nprobe:hello');
+    });
+
+    test('mark an address that is cut', () => {
+        const address = (length: number) => openAppQuestion('en', 'Mail', { ...MAIL, url: 'probe:'.padEnd(length, 'a') }).detail.split('\n')[1]!;
+
+        expect(address(300)).toBe('probe:'.padEnd(300, 'a'));
+        expect(address(301)).toBe(`${'probe:'.padEnd(300, 'a')}…`);
     });
 
     test('keep the page when the person presses Enter or Escape', () => {

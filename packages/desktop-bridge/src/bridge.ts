@@ -224,6 +224,10 @@ export interface DesktopBridge {
     // Remote projects and persisted owners require a host that guards guest-initiated navigation.
     bindBrowserRoute?(binding: BrowserRouteBinding): Promise<boolean>;
     onBrowserRouteBlocked?(listener: (event: BrowserRouteBlocked) => void): () => void;
+
+    /* The person is about to send this page somewhere from outside it, so the page may ask them again before it leaves. Goes ahead of the call itself. */
+    browserDriven?(webContentsId: number): void;
+
     /* The local servers of another machine as pages of this window: a session and a proxy of the shell, and the bytes through `machinePortsSend`. Null when the shell refuses. */
     openMachinePorts?(request: MachinePortsRequest): Promise<MachinePortsOpened | null>;
     closeMachinePorts?(id: string): void;

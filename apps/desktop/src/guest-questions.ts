@@ -15,8 +15,8 @@ interface AppLink {
 }
 
 interface GuestQuestionsOptions<Guest> {
-    /* Whether the person lets the page go. Electron takes the answer only while its event runs, so this cannot wait. */
-    askLeave(guest: Guest): boolean;
+    /* Whether the person lets the page go, or null with nobody there to ask. Electron takes the answer only while its event runs, so this cannot wait. */
+    askLeave(guest: Guest): boolean | null;
 
     askOpenApp(guest: Guest, link: AppLink): Promise<boolean>;
 }
@@ -44,6 +44,9 @@ const REFUSED_SCHEMES: ReadonlySet<string> = new Set([
     'vnd.ms.radio'
 ]);
 
+/* A mouse button's release is left out: the press before it already counts, and it can come in after the answer. */
+const PRESSES: ReadonlySet<string> = new Set(['mouseDown', 'rawKeyDown', 'keyDown', 'gestureTap']);
+
 /* Whether an address belongs to another app: a scheme that is no web page and is not refused. */
 export function isAppLink(url: string): boolean {
     const scheme = URL.parse(url)?.protocol.slice(0, -1);
@@ -55,6 +58,10 @@ export function isAppLink(url: string): boolean {
 export class GuestQuestions<Guest extends QuestionedGuest> {
     private readonly gates = new WeakMap<Guest, GestureGate>();
     private readonly asking = new WeakSet<Guest>();
+
+    /* What the person last said about leaving, which holds until they press something again. */
+    private readonly leaving = new WeakMap<Guest, boolean>();
+
     private readonly options: GuestQuestionsOptions<Guest>;
     private readonly now: () => number;
 
@@ -66,13 +73,20 @@ export class GuestQuestions<Guest extends QuestionedGuest> {
     watch(guest: Guest): void {
         const gate = createGestureGate(this.now);
         this.gates.set(guest, gate);
-        guest.on('input-event', (_event, input) => gate.saw(input.type));
+
+        guest.on('input-event', (_event, input) => {
+            gate.saw(input.type);
+
+            if (PRESSES.has(input.type)) {
+                this.leaving.delete(guest);
+            }
+        });
 
         // Unanswered, Electron keeps the page and drops the reload or the navigation without a word.
         guest.on('will-prevent-unload', (event) => {
             const pressed = gate.consume();
 
-            if (!this.options.askLeave(guest)) {
+            if (!this.mayLeave(guest)) {
                 return;
             }
 
@@ -83,6 +97,28 @@ export class GuestQuestions<Guest extends QuestionedGuest> {
 
             event.preventDefault();
         });
+    }
+
+    /* The person sends the page somewhere from outside it, with the toolbar, a key or a swipe, which no input of the page tells. */
+    driven(guest: Guest): void {
+        this.leaving.delete(guest);
+    }
+
+    /* A page can try to leave without end and each question holds up the whole shell, so it gets one per press. */
+    private mayLeave(guest: Guest): boolean {
+        const said = this.leaving.get(guest);
+
+        if (said !== undefined) {
+            return said;
+        }
+
+        const answer = this.options.askLeave(guest);
+
+        if (answer !== null) {
+            this.leaving.set(guest, answer);
+        }
+
+        return answer === true;
     }
 
     /* One press lets a page ask once, so a script cannot open an app or stack up questions by itself. */
@@ -124,6 +160,12 @@ export function leaveQuestion(language: string | undefined): GuestQuestion {
     };
 }
 
+const SHOWN_ADDRESS_CHARS = 300;
+
+function shownAddress(url: string): string {
+    return url.length > SHOWN_ADDRESS_CHARS ? `${clipText(url, SHOWN_ADDRESS_CHARS)}…` : url;
+}
+
 /* `app` is the app that opens the address as the system names it (`Mail.app` on macOS), or empty when it names none. */
 export function openAppQuestion(language: string | undefined, app: string, link: AppLink): GuestQuestion {
     const dutch = language?.split('-')[0] === 'nl';
@@ -136,6 +178,6 @@ export function openAppQuestion(language: string | undefined, app: string, link:
         defaultId: 1,
         cancelId: 1,
         message: dutch ? `Deze link openen in ${name}?` : `Open this link in ${name}?`,
-        detail: `${dutch ? `${site} wil dit openen:` : `${site} wants to open this:`}\n${clipText(link.url, 300)}`
+        detail: `${dutch ? `${site} wil dit openen:` : `${site} wants to open this:`}\n${shownAddress(link.url)}`
     };
 }

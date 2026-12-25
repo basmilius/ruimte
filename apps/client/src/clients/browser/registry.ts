@@ -421,6 +421,16 @@ class BrowserRegistry {
         this.elements.get(key)?.goForward();
     }
 
+    /* Tells the shell that the person, and not the page or an agent, drives this page next, which lets the page ask them before it leaves. */
+    personDrives(key: string): void {
+        const element = this.elements.get(key);
+        const webContentsId = element === undefined ? null : webContentsIdOf(element);
+
+        if (webContentsId !== null) {
+            desktop()?.browserDriven?.(webContentsId);
+        }
+    }
+
     /* Ends a navigation that is still running. The guest answers with `did-stop-loading`, so the
        bar and the button come back on their own. */
     stop(key: string): void {
@@ -695,6 +705,7 @@ class BrowserRegistry {
             // Fades out from full, so the arrow says it went through.
             overlay.show(key, outcome.side, 1);
             overlay.hide(key);
+            this.personDrives(key);
             if (outcome.side === 'back') {
                 this.back(key);
             } else {

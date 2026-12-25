@@ -19,7 +19,7 @@ import { installCaptureHolds } from './main/capture-holds';
 import { serveDevExtensionFiles } from './main/dev-extension-files';
 import { installComputerUseReveal, installDialogs } from './main/dialogs';
 import { ClientExtensions, installExtensions } from './main/extensions';
-import { createGuestQuestions } from './main/guest-questions';
+import { installGuestQuestions } from './main/guest-questions';
 import { installGuests, isBrowserGuest, isPreviewGuest, routePreviewLinks, sealPreviewSession } from './main/guests';
 import { desktopIpc } from './main/ipc';
 import { installLanguage } from './main/language';
@@ -397,7 +397,7 @@ function sealAppSession(): void {
 }
 
 const guests = installGuests(ipc, { windowOf: (contents) => windows.fromContents(contents), windowOfPage: (contents) => windows.fromPage(contents) });
-const guestQuestions = createGuestQuestions({
+const guestQuestions = installGuestQuestions(ipc, {
     language: () => interfaceLanguage.current() ?? app.getPreferredSystemLanguages()[0],
     windowOf: (contents) => windows.fromContents(contents)
 });

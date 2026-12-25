@@ -157,6 +157,7 @@ export const IPC_SEND = {
     'usage:count': send<[name: string]>(),
     'service:stop-machine': send(),
     'quick-look:close': send(),
+    'browser:driven': send<[webContentsId: number]>(),
     'devtools:guest': send<[webContentsId: number]>(),
     'browser:context-action': send<[action: BrowserContextAction]>(),
     'capture:end': send<[grantId: number]>(),
