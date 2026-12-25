@@ -381,13 +381,13 @@ export async function wireAgents({ runtime, identity, stores, providers, compute
         },
         claudeTitles,
         // One one-shot call per chat of a CLI that names nothing itself (Codex, Grok, ...), on that CLI first.
-        // The machine's text model, when a person picked one, names every new chat; else that CLI first. A chat that was given a title asks neither.
+        // The machine's text model, when a person picked one, names every new chat; else that CLI first. A hidden agent that was given a title asks neither.
         titlePolicy: () => textModels.titlePolicy(),
         nameChat: async (provider, base) => {
             // The core names no chat here, but the environment of its CLI carries the token that does.
             const chatId = chatManager.chatIdForToken(base.env?.[CHAT_TOKEN_VARIABLE] ?? '');
             // Cleaned here, since Codex gets the title as this returns it.
-            const given = chatId === null ? null : cleanTitle(index().givenChatTitle(chatId));
+            const given = chatId === null ? null : cleanTitle(index().givenHiddenTitle(chatId));
 
             if (given !== null) {
                 return given;

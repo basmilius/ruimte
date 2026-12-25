@@ -59,8 +59,8 @@ afterEach(async () => {
     await rm(root, { recursive: true, force: true });
 });
 
-async function hide(id: string, title: string): Promise<void> {
-    await store.hiddenAgents.put({ projectId, openedBy: 'named', node: chatNode(id, title, 'user') });
+async function hide(id: string, title: string, titleSource?: NodeTitleSource): Promise<void> {
+    await store.hiddenAgents.put({ projectId, openedBy: 'named', node: chatNode(id, title, titleSource) });
 }
 
 /* The title the chat has once its first turn ended. */
@@ -81,20 +81,16 @@ async function threadName(chatId: string): Promise<string | undefined> {
         .at(-1)?.text;
 }
 
-test.each([
-    { where: 'a hidden agent', chatId: 'hidden', title: 'Primes' },
-    { where: 'a node on a canvas', chatId: 'named', title: 'Reviewer' },
-    { where: 'a view of its own', chatId: 'view', title: 'Release notes' }
-])('$where goes by the title it was given, for Codex too, and asks no model for one', async ({ chatId, title }) => {
-    await hide('hidden', 'Primes');
+test('a hidden agent goes by the title it was given, for Codex too, and asks no model for one', async () => {
+    await hide('hidden', 'Primes', 'user');
 
-    expect(await titleAfterTurn(chatId)).toBe(title);
-    expect(await threadName(chatId)).toBe(title);
+    expect(await titleAfterTurn('hidden')).toBe('Primes');
+    expect(await threadName('hidden')).toBe('Primes');
     expect(asked).toEqual([]);
 });
 
 test('a given title too long for a suggested one is clipped the same for the chat and for Codex', async () => {
-    await hide('hidden', `Count\n${'x'.repeat(200)}`);
+    await hide('hidden', `Count\n${'x'.repeat(200)}`, 'user');
 
     const clipped = `Count ${'x'.repeat(73)}…`;
     expect(await titleAfterTurn('hidden')).toBe(clipped);
@@ -102,16 +98,24 @@ test('a given title too long for a suggested one is clipped the same for the cha
     expect(asked).toEqual([]);
 });
 
-test.each(['derived', 'untitled', 'in-no-project'])('a chat nobody titled still gets a generated title: %s', async (chatId) => {
+test.each(['named', 'view'])('a chat a person sees and titled still gets a generated title, for when they clear theirs: %s', async (chatId) => {
     expect(await titleAfterTurn(chatId)).toBe(GENERATED);
     expect(asked).toEqual(['codex']);
 });
 
+test.each(['auto', undefined] as const)('a hidden agent with a title of source %s gets a generated one', async (titleSource) => {
+    await hide('hidden', 'Nightly run', titleSource);
+
+    expect(await titleAfterTurn('hidden')).toBe(GENERATED);
+    expect(asked).toEqual(['codex']);
+});
+
 test('a token that names no chat still gets a generated title', async () => {
+    await hide('hidden', 'Primes', 'user');
     const lookup = spyOn(daemon.chatManager, 'chatIdForToken').mockReturnValue(null);
 
     try {
-        expect(await titleAfterTurn('named')).toBe(GENERATED);
+        expect(await titleAfterTurn('hidden')).toBe(GENERATED);
         expect(asked).toEqual(['codex']);
     } finally {
         lookup.mockRestore();
@@ -120,11 +124,11 @@ test('a token that names no chat still gets a generated title', async () => {
 
 test('of 31 Codex agents and one Grok agent with a title and three Codex chats without, only those three ask a model', async () => {
     for (let i = 0; i < 31; i++) {
-        await hide(`codex-${i}`, `Task ${i}`);
+        await hide(`codex-${i}`, `Task ${i}`, 'user');
         await titleAfterTurn(`codex-${i}`);
     }
 
-    await hide('grok', 'Survey');
+    await hide('grok', 'Survey', 'user');
     await titleAfterTurn('grok', 'grok');
 
     for (const chatId of ['derived', 'untitled', 'in-no-project']) {
