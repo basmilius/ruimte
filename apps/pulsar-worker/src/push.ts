@@ -113,6 +113,27 @@ async function holdForToken(env: Env, push: LiveActivityPush): Promise<void> {
         .run();
 }
 
+/* False for a held end, whose round is over. */
+async function holdsOverdueChange(env: Env, push: LiveActivityPush, now: number): Promise<boolean> {
+    const held = await env.DB.prepare(
+        `SELECT 1 FROM push_activity_start WHERE handle = ?1 AND collapse_id = ?2 AND machine_id = ?3 AND started_at = ?4
+            AND expires_at <= ?5 AND json_extract(pending_push, '$.activity.phase') <> 'done'`
+    )
+        .bind(push.handle, push.collapseId, push.machineId, push.activity.startedAt, now)
+        .first();
+
+    return held !== null;
+}
+
+/* The machine repeats a failed refresh as a refresh, which starts nothing unless a change is held. */
+async function holdForRefresh(env: Env, push: LiveActivityPush, now: number): Promise<void> {
+    await env.DB.prepare(
+        'UPDATE push_activity_start SET pending_push = COALESCE(pending_push, ?5), expires_at = ?6 WHERE handle = ?1 AND collapse_id = ?2 AND machine_id = ?3 AND started_at = ?4'
+    )
+        .bind(push.handle, push.collapseId, push.machineId, push.activity.startedAt, JSON.stringify(push), now)
+        .run();
+}
+
 export async function changePushDevice(
     request: Request,
     env: Env,
@@ -348,8 +369,13 @@ export async function sendPush(request: Request, env: Env, seams: PushDeliverySe
             activity = null;
         }
         if (push.updateOnly && !activity) {
-            return noContent();
+            const startsHeldChange = device.start_token !== null && push.activity.phase !== 'done' && (await holdsOverdueChange(env, push, now));
+
+            if (!startsHeldChange) {
+                return noContent();
+            }
         }
+
         token = activity?.token ?? device.start_token ?? '';
         startsActivity = !activity;
         endsUnregisteredActivity = startsActivity && push.activity.phase === 'done';
@@ -367,7 +393,11 @@ export async function sendPush(request: Request, env: Env, seams: PushDeliverySe
     if (push.pushType === 'liveactivity') {
         const waitsForToken = endsUnregisteredActivity || (startsActivity && !(await claimActivityStart(env, push, now, device.activity_scope === 'machines')));
         if (waitsForToken) {
-            await holdForToken(env, push);
+            // A refresh brings no change, and held it would start the activity once more.
+            if (!push.updateOnly) {
+                await holdForToken(env, push);
+            }
+
             return noContent();
         }
     }
@@ -386,7 +416,7 @@ export async function sendPush(request: Request, env: Env, seams: PushDeliverySe
         }
     }
     if (startsActivity && !result.ok && push.pushType === 'liveactivity') {
-        await releaseStart(env, push);
+        await (push.updateOnly ? holdForRefresh(env, push, now) : releaseStart(env, push));
     }
     if (result.ok && push.pushType === 'liveactivity' && push.activity.phase === 'done') {
         await forgetActivityToken(env, push, token);
