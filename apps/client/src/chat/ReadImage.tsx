@@ -116,7 +116,7 @@ function MachineImage({ path, alt, place, saves = false }: { path: string; alt: 
     };
     return (
         <span className={`${PLACES[place].box} flex items-start gap-2`}>
-            <ImageThumb source={source} alt={alt} className={PLACES[place].image} />
+            <ImageThumb source={{ ...source, key: readKey }} alt={alt} className={PLACES[place].image} />
             {projectId !== null && (
                 <Button size="xs" disabled={saving} onClick={save}>
                     <Icon icon={PackagePlus} size={12} /> {t('output:chat.save')}
