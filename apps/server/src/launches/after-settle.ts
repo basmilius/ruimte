@@ -1,4 +1,4 @@
-import { join, relative } from 'node:path';
+import { join } from 'node:path';
 import { type ChatCore, runningInBackground } from '@adecore/agents/chat';
 import type { AgentEvent } from '@adecore/agents/host';
 import { isWithin } from '@adecore/utils/path';
@@ -8,7 +8,7 @@ import { errorText } from '../error-text.ts';
 import { JsonFileStore } from '../json-file-store.ts';
 import type { OutboxWork, RunAfterSettleEntry } from '../outbox/outbox.ts';
 import type { LaunchRunner, WorktreeRun } from './runner.ts';
-import type { AfterSettleChoices, LaunchStore, ResolvedLaunch } from './store.ts';
+import type { LaunchStore, ResolvedLaunch, WorktreeTaskChoices } from './store.ts';
 
 const FileSchema = z.object({
     // The task each project runs after a worktree chat settles, and when a person chose it.
@@ -23,7 +23,7 @@ type AfterSettleFile = z.infer<typeof FileSchema>;
  * and never in a project file: an agent with a shell can rewrite `project.json`, and only a person's
  * choice here makes the daemon start anything.
  */
-export class AfterSettleStore implements AfterSettleChoices {
+export class AfterSettleStore implements WorktreeTaskChoices {
     private readonly store: JsonFileStore<AfterSettleFile>;
     private readonly now: () => number;
     private readonly file: AfterSettleFile;
@@ -83,7 +83,8 @@ export interface AfterSettleDeps {
     folderOf(projectId: string): string | null;
     /* The worktrees of the repository the folder is in, without the main checkout and without one that is gone. */
     worktreesOf(folder: string): Promise<string[]>;
-    repoRootOf(folder: string): Promise<string>;
+    /* The project folder within its repository, which is the same in each of its worktrees. */
+    pathInRepo(folder: string): Promise<string>;
     ofKind(kind: 'run-after-settle'): readonly RunAfterSettleEntry[];
     enqueue(projectId: string, target: string, work: OutboxWork): Promise<void>;
 }
@@ -97,7 +98,8 @@ function endedPreamble(name: string, launchId: string, status: LaunchStatus): st
     return `${endedText(name, status)} It ran in your worktree after your last turn; launch_read ${launchId} shows its output.`;
 }
 
-function endedText(name: string, status: LaunchStatus): string {
+/* How a run in a worktree ended, as the chat in it reads it. */
+export function endedText(name: string, status: LaunchStatus): string {
     if (status.stopped) {
         return `${name} was stopped.`;
     }
@@ -156,8 +158,7 @@ export class AfterSettleLaunches {
         let resolved: ResolvedLaunch;
         let run: WorktreeRun;
         try {
-            const projectFolder = join(worktree, relative(await this.deps.repoRootOf(folder), folder));
-            resolved = await this.deps.launches.inWorktree(entry.projectId, launchId, projectFolder);
+            resolved = await this.deps.launches.inWorktree(entry.projectId, launchId, join(worktree, await this.deps.pathInRepo(folder)));
             if (!resolved.approved) {
                 await note(
                     'held',

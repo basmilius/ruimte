@@ -82,6 +82,8 @@ export interface ChatFacts {
     messageNotes(chatId: string): PromptNotes | null;
     // The same messages, as the lines a person reads in the thread; asked once, when the chat is loaded.
     unshownMessages(chatId: string): Promise<{ text: string; message: ChatNoteMessage }[]>;
+    // Holds the first turn of a chat that opens in a new worktree until the task that prepares that worktree ended.
+    holdForWorktree(session: ChatSession): Promise<void>;
     // The prompt an agent node was made with, taken once; it becomes the thread's first message, and its brief is heard beside it.
     firstPrompt(chatId: string): Promise<FirstPrompt | null>;
     // When stopping the agent that opened a chat ended it too; a turn from before that is never resumed.
@@ -576,15 +578,37 @@ export class ChatManager {
             // The messages wait in the queue either way, and a chat must open regardless.
             console.error(`Showing the messages left for chat ${chatId} failed:`, errorText(e));
         }
-        // Send before returning info so attach includes the initial prompt as the thread's first message.
-        const first = await this.facts.firstPrompt(chatId);
-        if (first !== null) {
-            try {
-                session.send(first.prompt, { ...first.picked, ...(first.brief === undefined ? {} : { brief: first.brief }) });
-            } catch (e) {
-                // A CLI that will not start must not take chat.create down with it: the node is there either way.
-                console.error(`The first prompt of chat ${chatId} failed:`, errorText(e));
+        // An inline edit is one quick answer in a file, which no setup of the folder should hold up.
+        if (!this.facts.inlineChat(chatId)) {
+            await this.facts.holdForWorktree(session);
+        }
+
+        // A held chat takes it once the hold ends.
+        if (!session.isRelocating) {
+            // Send before returning info so attach includes the initial prompt as the thread's first message.
+            await this.sendFirstPrompt(chatId);
+        }
+    }
+
+    /* Sends the prompt an agent node was made with, once. In a chat that is held it goes ahead of what was sent since, since a task ends on the first turn. */
+    async sendFirstPrompt(chatId: string): Promise<void> {
+        const session = this.core.get(chatId);
+        const first = session === undefined ? null : await this.facts.firstPrompt(chatId);
+
+        if (session === undefined || first === null) {
+            return;
+        }
+
+        try {
+            const { turnId } = session.send(first.prompt, { ...first.picked, ...(first.brief === undefined ? {} : { brief: first.brief }) });
+            const queued = session.isRelocating ? session.info.queue?.find((message) => message.turnId === turnId) : undefined;
+
+            if (queued !== undefined) {
+                session.sendNow(queued.id);
             }
+        } catch (e) {
+            // A CLI that will not start must not take chat.create down with it: the node is there either way.
+            console.error(`The first prompt of chat ${chatId} failed:`, errorText(e));
         }
     }
 

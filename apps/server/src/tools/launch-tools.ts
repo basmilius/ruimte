@@ -71,7 +71,7 @@ function savedLaunchLines(saved: SavedLaunch): string[] {
     const line = `saved\t${field(saved.launchId)}\t${field(saved.name)}\t${saved.kind}\t${saved.shared ? 'shared' : 'private'}`;
 
     if (saved.approval === 'saved') {
-        const worktrees = saved.worktrees ? ', and for the worktrees it runs in after a chat settles' : '';
+        const worktrees = saved.worktrees ? ', and for the worktrees it runs in on its own' : '';
 
         return [
             line,

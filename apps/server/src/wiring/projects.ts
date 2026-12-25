@@ -58,7 +58,19 @@ interface ProjectsInput {
 
 export async function wireProjects({ home, machineId, machineHome, stores, agents, seams, later }: ProjectsInput): Promise<ProjectsBundle> {
     const { sessions, chats } = agents;
-    const endChat = (nodeId: string, closing: boolean): Promise<void> => (closing ? chats.stop(nodeId, PROJECT_CLOSED_REASON) : chats.kill(nodeId));
+    const endChat = async (nodeId: string, closing: boolean): Promise<void> => {
+        if (!closing) {
+            return chats.kill(nodeId);
+        }
+
+        const unsent = chats.get(nodeId)?.info.queue ?? [];
+        await chats.stop(nodeId, PROJECT_CLOSED_REASON);
+
+        // Ending a chat empties its queue, and these words stand nowhere else.
+        for (const { text } of unsent) {
+            await chats.addNote(nodeId, 'warning', `The project was closed before this message was sent:\n\n${text}`);
+        }
+    };
 
     const endSession = async (kind: 'terminal' | 'chat', nodeId: string, closing = false): Promise<void> => {
         await stores.lifecycle.emit('closed', nodeId);

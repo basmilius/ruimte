@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import type { OutboxKind, OutboxParkedNote } from '../kind.ts';
-import { runAfterSettleKind } from './launches.ts';
+import { runAfterSettleKind, runBeforeStartKind } from './launches.ts';
 import {
     deliverAnswerKind,
     deliverLostWorkKind,
@@ -36,6 +36,7 @@ export const OUTBOX_KINDS = [
     deliverAnswerKind,
     deliverLostWorkKind,
     runAfterSettleKind,
+    runBeforeStartKind,
     connectPeerKind,
     deliverRemoteResultKind,
     startRemoteAgentKind,

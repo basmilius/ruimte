@@ -47,4 +47,11 @@ describe('agentStates', () => {
         expect(await host.stateOf('finished')).toBe('idle');
         expect(await host.stateOf('busy')).toBe('running');
     });
+
+    test('a chat that waits for the task that prepares its worktree still owes its start', async () => {
+        const quiet = sources({ waiting: 'idle' }, []);
+        const host = agentStates({ ...quiet, outbox: { owes: (kind) => kind === 'run-before-start' } });
+
+        expect(await host.stateOf('waiting')).toBe('owed');
+    });
 });

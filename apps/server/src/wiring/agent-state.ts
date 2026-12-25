@@ -22,7 +22,8 @@ export interface AgentStateSources {
 export function agentStates(sources: AgentStateSources): AgentStateHost {
     return {
         stateOf: async (nodeId) => {
-            if (sources.outbox.owes('start-agent', nodeId)) {
+            // A chat that waits for the task that prepares its worktree has its first prompt still ahead.
+            if (sources.outbox.owes('start-agent', nodeId) || sources.outbox.owes('run-before-start', nodeId)) {
                 return 'owed';
             }
             if (sources.lineage.endedAt(nodeId) !== null) {

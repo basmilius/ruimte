@@ -2,15 +2,20 @@ import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { FakeWatch } from '@adecore/agents/testing';
 import type { CommandApprovals } from '../sessions/command-approvals.ts';
-import { type AfterSettleChoices, LaunchStore } from './store.ts';
+import { LaunchStore, type WorktreeTaskChoices } from './store.ts';
 
 /** The store over project `p1` in `folder`, with its watch faked. */
-export function launchStoreFor(folder: string, approvals: CommandApprovals, fake: FakeWatch, afterSettle?: AfterSettleChoices): LaunchStore {
+export function launchStoreFor(
+    folder: string,
+    approvals: CommandApprovals,
+    fake: FakeWatch,
+    chosen: { afterSettle?: WorktreeTaskChoices; beforeStart?: WorktreeTaskChoices } = {}
+): LaunchStore {
     return new LaunchStore({
         projects: { folderOf: (projectId) => (projectId === 'p1' ? folder : null), worktreePaths: () => Promise.resolve([]) },
         approvals,
         seams: fake,
-        afterSettle
+        ...chosen
     });
 }
 

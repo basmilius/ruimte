@@ -57219,6 +57219,36 @@
       "accepted"
     ]
   },
+  "request.launch.beforeStart.payload": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "projectId": {
+        "type": "string",
+        "minLength": 1
+      },
+      "launchId": {
+        "anyOf": [
+          {
+            "type": "string",
+            "minLength": 1
+          },
+          {
+            "type": "null"
+          }
+        ]
+      }
+    },
+    "required": [
+      "projectId",
+      "launchId"
+    ]
+  },
+  "request.launch.beforeStart.result": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {}
+  },
   "request.launch.decline.payload": {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "type": "object",
@@ -57877,6 +57907,22 @@
         }
       },
       "afterSettle": {
+        "type": "object",
+        "properties": {
+          "launchId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "approved": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "launchId",
+          "approved"
+        ]
+      },
+      "beforeStart": {
         "type": "object",
         "properties": {
           "launchId": {
@@ -99617,6 +99663,22 @@
             }
           },
           "afterSettle": {
+            "type": "object",
+            "properties": {
+              "launchId": {
+                "type": "string",
+                "minLength": 1
+              },
+              "approved": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "launchId",
+              "approved"
+            ]
+          },
+          "beforeStart": {
             "type": "object",
             "properties": {
               "launchId": {

@@ -9907,12 +9907,14 @@ public struct LaunchesDocument: Codable, Sendable, Equatable {
     public let `launches`: [LaunchConfigEntry]
     public let `approved`: [String]
     public let `afterSettle`: LaunchesDocumentAfterSettle?
+    public let `beforeStart`: LaunchesDocumentBeforeStart?
 
-    public init(`rev`: Int64, `launches`: [LaunchConfigEntry], `approved`: [String], `afterSettle`: LaunchesDocumentAfterSettle? = nil) {
+    public init(`rev`: Int64, `launches`: [LaunchConfigEntry], `approved`: [String], `afterSettle`: LaunchesDocumentAfterSettle? = nil, `beforeStart`: LaunchesDocumentBeforeStart? = nil) {
         self.`rev` = `rev`
         self.`launches` = `launches`
         self.`approved` = `approved`
         self.`afterSettle` = `afterSettle`
+        self.`beforeStart` = `beforeStart`
     }
 
     public init(from decoder: Decoder) throws {
@@ -9921,6 +9923,7 @@ public struct LaunchesDocument: Codable, Sendable, Equatable {
         `launches` = try container.decode([LaunchConfigEntry].self, forKey: .`launches`)
         `approved` = try container.decode([String].self, forKey: .`approved`)
         `afterSettle` = try container.decodeIfPresent(LaunchesDocumentAfterSettle.self, forKey: .`afterSettle`)
+        `beforeStart` = try container.decodeIfPresent(LaunchesDocumentBeforeStart.self, forKey: .`beforeStart`)
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -9929,6 +9932,7 @@ public struct LaunchesDocument: Codable, Sendable, Equatable {
         try container.encode(`launches`, forKey: .`launches`)
         try container.encode(`approved`, forKey: .`approved`)
         try container.encodeIfPresent(`afterSettle`, forKey: .`afterSettle`)
+        try container.encodeIfPresent(`beforeStart`, forKey: .`beforeStart`)
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -9936,6 +9940,7 @@ public struct LaunchesDocument: Codable, Sendable, Equatable {
         case `launches` = "launches"
         case `approved` = "approved"
         case `afterSettle` = "afterSettle"
+        case `beforeStart` = "beforeStart"
     }
 }
 
@@ -10082,6 +10087,33 @@ public struct LaunchConfigOverlay: Codable, Sendable, Equatable {
 }
 
 public struct LaunchesDocumentAfterSettle: Codable, Sendable, Equatable {
+    public let `launchId`: String
+    public let `approved`: Bool
+
+    public init(`launchId`: String, `approved`: Bool) {
+        self.`launchId` = `launchId`
+        self.`approved` = `approved`
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        `launchId` = try container.decode(String.self, forKey: .`launchId`)
+        `approved` = try container.decode(Bool.self, forKey: .`approved`)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(`launchId`, forKey: .`launchId`)
+        try container.encode(`approved`, forKey: .`approved`)
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case `launchId` = "launchId"
+        case `approved` = "approved"
+    }
+}
+
+public struct LaunchesDocumentBeforeStart: Codable, Sendable, Equatable {
     public let `launchId`: String
     public let `approved`: Bool
 

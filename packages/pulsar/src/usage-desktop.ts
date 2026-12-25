@@ -108,6 +108,7 @@ export const USAGE_DESKTOP_COMMANDS = [
     'launchesStopAll',
     'launchesOutput',
     'launchesEdit',
+    'launchesBeforeStartOff',
     'launchesAfterSettleOff',
     'panelProcesses',
     'panelProblems',
@@ -271,6 +272,7 @@ export const USAGE_DESKTOP_GENERATED_COMMANDS = [
     'launchRestart',
     'launchStopListed',
     'launchChoose',
+    'launchBeforeStart',
     'launchAfterSettle',
     'layoutApply',
     'layoutDelete'

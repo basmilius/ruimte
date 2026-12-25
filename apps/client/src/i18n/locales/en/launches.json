@@ -139,8 +139,17 @@
         "start": "Launch: {{name}}",
         "restart": "Restart: {{name}}",
         "stop": "Stop: {{name}}",
+        "beforeStart": "Before a worktree chat starts: run {{name}}",
+        "beforeStartApprove": "Before a worktree chat starts: approve {{name}} again",
         "afterSettle": "After a worktree chat finishes: run {{name}}",
         "afterSettleApprove": "After a worktree chat finishes: approve {{name}} again"
+    },
+    "beforeStart": {
+        "title": "Before a worktree chat starts",
+        "none": "Run nothing",
+        "description": "Runs in a new worktree before the first chat in it starts, and the chat waits until it ends. Choosing a task approves its command and environment for this project's worktrees.",
+        "approve": "Approve {{name}} for worktrees again",
+        "failed": "Could not choose what runs before a worktree chat starts"
     },
     "afterSettle": {
         "title": "After a worktree chat finishes",

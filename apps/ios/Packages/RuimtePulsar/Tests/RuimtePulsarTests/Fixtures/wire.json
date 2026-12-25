@@ -360,6 +360,7 @@
     "language.worktreeBuild",
     "launch.approvals",
     "launch.approve",
+    "launch.beforeStart",
     "launch.decline",
     "launch.list",
     "launch.restart",

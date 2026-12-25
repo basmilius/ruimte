@@ -10,7 +10,7 @@ import type { EndChildrenEntry, OutboxEntry, OutboxStore, OutboxWork } from './o
 export const ENDED_REASON = 'the agent that opened this chat was stopped';
 
 /* Ruimte's work that would start or wake an agent again, beside what tasks owe. */
-const REVIVING: readonly OutboxEntry['kind'][] = ['start-agent', 'resume-run', 'deliver-message'];
+const REVIVING: readonly OutboxEntry['kind'][] = ['start-agent', 'run-before-start', 'resume-run', 'deliver-message'];
 
 interface EndChildrenWiringDeps {
     lineage: AgentLineageStore;
