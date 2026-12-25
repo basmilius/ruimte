@@ -1,4 +1,12 @@
-import { trackTerminalCwd, terminalCwdScreenSize, type TerminalCwd, type AgentInfo, type AgentLaunch, type RuntimeMode } from '@ruimte/contracts';
+import {
+    keepTerminalRows,
+    trackTerminalCwd,
+    terminalCwdScreenSize,
+    type TerminalCwd,
+    type AgentInfo,
+    type AgentLaunch,
+    type RuntimeMode
+} from '@ruimte/contracts';
 import { Unicode11Addon } from '@xterm/addon-unicode11';
 import { Terminal } from '@xterm/headless';
 import { shellName, type PtyAdapter, type PtyProcess } from '../pty/pty.ts';
@@ -158,6 +166,7 @@ export class Session {
         // The clients measure with Unicode 11 too (`matchDaemonWidths`), so a screen lands on the cells of the live stream.
         this.terminal.loadAddon(new Unicode11Addon());
         this.terminal.unicode.activeVersion = '11';
+        keepTerminalRows(this.terminal);
         this.serializer = new ScreenSerializer(this.terminal);
         this.outputCwd = trackTerminalCwd(this.terminal, process.platform);
         if (options.restoredScreen !== undefined) {

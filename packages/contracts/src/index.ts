@@ -203,6 +203,7 @@ export {
     type CwdTerminal,
     type TerminalCwd
 } from './terminal-cwd.ts';
+export { keepTerminalRows, type GridTerminal } from './terminal-grid.ts';
 
 // Every request the wire knows, with the schema of what goes in and what comes back.
 // Both apps derive their types from this table, so a shape can only change here.
