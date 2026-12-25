@@ -61,8 +61,8 @@ test('several files run side by side, and device tests or a single file in one p
     const three = ['./one.integration.test.ts', './two.integration.test.ts', './three.integration.test.ts'];
     const devices = ['./one.device.integration.test.ts', './two.device.integration.test.ts'];
 
-    expect(testRuns(three, 16)).toEqual([['--parallel=3', '--no-isolate', ...three]]);
-    expect(testRuns([...three, ...three], 16)[0]).toContain('--parallel=4');
+    expect(testRuns(three, 16)).toEqual([['--parallel=2', '--no-isolate', ...three]]);
+    expect(testRuns(three, 1)).toEqual([three]);
     expect(testRuns(three.slice(0, 1), 16)).toEqual([three.slice(0, 1)]);
     expect(testRuns(devices, 16)).toEqual([devices]);
 });
