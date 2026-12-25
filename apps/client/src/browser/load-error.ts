@@ -73,6 +73,11 @@ const KIND_BY_CODE = new Map<number, LoadErrorKind>([
 const CERT_BEGIN = -299;
 const CERT_END = -200;
 
+/* Whether the server showed a certificate and it did not check out, which is the only failure a person may accept. */
+export function isCertificateError(code: number): boolean {
+    return code >= CERT_BEGIN && code <= CERT_END;
+}
+
 /* Chromium's symbol for the code, which is what its description already is on a webview. Anything
    else (an empty description, a sentence from another layer) degrades to the number. */
 function symbolOf(code: number, description: string): string {
@@ -81,7 +86,7 @@ function symbolOf(code: number, description: string): string {
 }
 
 function kindOf(code: number, symbol: string): LoadErrorKind {
-    if ((code >= CERT_BEGIN && code <= CERT_END) || symbol.startsWith('ERR_CERT')) {
+    if (isCertificateError(code) || symbol.startsWith('ERR_CERT')) {
         return 'certificate';
     }
     return KIND_BY_CODE.get(code) ?? 'other';

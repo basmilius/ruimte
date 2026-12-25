@@ -276,7 +276,16 @@
         "openExternal": "Open in system browser",
         "inspect": "Inspect",
         "error": {
-            "openExternal": "Open in system browser"
+            "openExternal": "Open in system browser",
+            "acceptCertificate": "Open anyway…"
+        },
+        "signIn": {
+            "title": "Sign in to {{address}}",
+            "again": "The user name or password is incorrect.",
+            "insecure": "The connection is not encrypted. Others on the network can read your password.",
+            "username": "User name",
+            "password": "Password",
+            "submit": "Sign in"
         },
         "plate": {
             "picture": "Last picture of the page, not live",

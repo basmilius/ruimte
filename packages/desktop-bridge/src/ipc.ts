@@ -17,7 +17,7 @@ import type {
     OpenAiLiveSession,
     WindowPoint
 } from './bridge.ts';
-import type { BrowserRouteBinding, BrowserRouteBlocked } from './browser.ts';
+import type { BrowserRouteBinding, BrowserRouteBlocked, BrowserSignIn, BrowserSignInAnswer } from './browser.ts';
 import type { OpenPathRequest, SavePathRequest } from './database.ts';
 import type { InstalledClientExtension } from './extensions.ts';
 import type { MachinePortsOpened, MachinePortsRequest, MachinePortsToPage, MachinePortsToShell } from './machine-ports.ts';
@@ -85,6 +85,7 @@ export const IPC_INVOKE = {
     'browser:bind-route': invoke<[binding: BrowserRouteBinding], boolean>(),
     'machine-ports:open': invoke<[request: MachinePortsRequest], MachinePortsOpened | null>(),
     'browser:capture': invoke<[webContentsId: number], Uint8Array | null>(),
+    'browser:accept-certificate': invoke<[webContentsId: number], boolean>(),
     'capture:arm': invoke<[target: CaptureTarget], CaptureGrant | null>(),
     'capture:window': invoke<[rect?: CaptureRect], Uint8Array | null>(),
     'capture:folder': invoke<[], CaptureFolder>(),
@@ -160,6 +161,7 @@ export const IPC_SEND = {
     'browser:driven': send<[webContentsId: number]>(),
     'devtools:guest': send<[webContentsId: number]>(),
     'browser:context-action': send<[action: BrowserContextAction]>(),
+    'browser:sign-in-answer': send<[answer: BrowserSignInAnswer]>(),
     'capture:end': send<[grantId: number]>(),
     'capture:hold': send<[hold: CaptureHold | null]>(),
     'capture-controls:show': send<[state: CaptureControlsState | null]>(),
@@ -187,6 +189,7 @@ export const IPC_EVENT = {
     'browser:route-blocked': push<[event: BrowserRouteBlocked]>(),
     'machine-ports:message': push<[message: MachinePortsToPage]>(),
     'browser:context-menu': push<[params: BrowserContextParams]>(),
+    'browser:sign-in': push<[event: BrowserSignIn]>(),
     'capture:pointer': push<[sample: CapturePointerSample]>(),
     'capture-controls:stop': push(),
     'capture:hold-answer': push<[answer: CaptureHoldAnswer]>(),
