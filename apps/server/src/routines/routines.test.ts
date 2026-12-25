@@ -435,6 +435,71 @@ describe('the clock', () => {
         expect(started).toHaveLength(1);
     });
 
+    test('a once that came due while the machine was off runs once after the restart', async () => {
+        const first = await build();
+        await first.routines.save(PROJECT, 0, { ...morning, schedule: { kind: 'once', date: '2026-10-19', time: '09:00' } }, false);
+        now = zonedTime(2026, 10, 19, 12, 0, ZONE);
+        const { routines, runs } = await build();
+        await routines.start();
+        await fire(routines, owed()[0]!);
+        expect(runs.of(PROJECT, 'morning')).toMatchObject([{ kind: 'caught-up' }]);
+        expect(started).toHaveLength(1);
+        expect(owed()).toEqual([]);
+    });
+
+    test('after a flight west, a routine of the small hours waits for its own night here and runs once', async () => {
+        const { routines } = await build();
+        await routines.save(PROJECT, 0, { ...morning, schedule: { kind: 'weekly', days: [1, 2, 3, 4, 5, 6, 7], time: '02:00' } }, false);
+        zone = 'America/New_York';
+        // 02:00 on Tuesday in Amsterdam, which is 20:00 on Monday here.
+        now = zonedTime(2026, 10, 20, 2, 0, ZONE);
+        await fire(routines, owed()[0]!);
+        expect(started).toEqual([]);
+        expect(owed().map((entry) => entry.payload.due)).toEqual([zonedTime(2026, 10, 20, 2, 0, zone)]);
+    });
+
+    test('a machine that slept through a flight west does not run a time that is still to come here', async () => {
+        const first = await build();
+        await first.routines.save(PROJECT, 0, morning, false);
+        zone = 'America/New_York';
+        now = zonedTime(2026, 10, 19, 5, 0, zone);
+        await fire(first.routines, owed()[0]!);
+        expect(started).toEqual([]);
+        expect(owed().map((entry) => entry.payload.due)).toEqual([zonedTime(2026, 10, 19, 9, 0, zone)]);
+    });
+
+    test('after a flight east, a time that passed here stays owed through another save and a restart', async () => {
+        const schedules: Routine['schedule'][] = [{ kind: 'once', date: '2026-10-19', time: '09:00' }, morning.schedule];
+
+        for (const schedule of schedules) {
+            zone = ZONE;
+            now = zonedTime(2026, 10, 19, 8, 0, ZONE);
+            started = [];
+            const first = await build();
+            const id = schedule.kind;
+            const { rev } = await first.routines.save(PROJECT, (await first.routines.list(PROJECT)).revs[PROJECT]!, { ...morning, id, schedule }, false);
+            zone = 'Asia/Tokyo';
+            await first.routines.save(PROJECT, rev, { ...morning, id: `beside-${id}`, outputKey: `beside-${id}` }, false);
+            const { routines } = await build();
+            await routines.start();
+            const due = zonedTime(2026, 10, 19, 9, 0, ZONE);
+            const entry = owed().find((candidate) => candidate.payload.routineId === id);
+            expect(entry?.payload.due).toBe(due);
+            expect((await routines.get(PROJECT, id)).routine.next).toBe(due);
+            now = due;
+            await fire(routines, entry!);
+            expect(started).toHaveLength(1);
+        }
+    });
+
+    test('a time owed before a flight goes when the schedule no longer has it', async () => {
+        const { routines } = await build();
+        const { rev } = await routines.save(PROJECT, 0, morning, false);
+        zone = 'Asia/Tokyo';
+        await routines.save(PROJECT, rev, { ...morning, schedule: { ...morning.schedule, time: '10:00' } as Routine['schedule'] }, false);
+        expect(owed().map((entry) => entry.payload.due)).toEqual([zonedTime(2026, 10, 20, 10, 0, zone)]);
+    });
+
     test('a command delivers its output to Output under the run, and its exit code decides the state', async () => {
         const { routines, runs } = await build();
         await routines.save(

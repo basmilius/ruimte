@@ -10,6 +10,7 @@ import {
     nextDue,
     ROUTINE_LIMITS,
     wallTimeOf,
+    zonedTime,
     type AgentRoutine,
     type ArtifactProvenance,
     type ChatInfo,
@@ -24,7 +25,6 @@ import {
     type RoutineRunKind,
     type RoutineRunNowResult,
     type RoutineRunState,
-    type RoutineSchedule,
     type RoutineSkip,
     type RuntimeMode
 } from '@ruimte/contracts';
@@ -41,9 +41,6 @@ const CATCH_UP_AFTER_MS = 5 * 60_000;
 const LISTED_RUNS_MS = 15 * 24 * 60 * 60_000;
 
 const OUTPUT_CAP_BYTES = 4 * 1024 * 1024;
-
-// Wider than any hour a clock skips, which can push a time past the day it was written for.
-const SKIPPED_HOUR_MS = 3 * 60 * 60_000;
 
 /* What starts the chat of an agent run; the daemon puts it in the project as a hidden agent of the routine and owes its start through the outbox. */
 export interface AgentRunStart {
@@ -188,22 +185,15 @@ function formatDue(at: number, timeZone: string): string {
     }).format(at);
 }
 
-/*
- * Whether a time owed in another time zone, before this machine moved, is still to come here. A time whose
- * turn has already passed here runs now rather than being lost.
- */
-function stillToComeHere(schedule: RoutineSchedule, due: number, timeZone: string): boolean {
-    if (dueTimesBetween(schedule, due - SKIPPED_HOUR_MS, due, timeZone).includes(due)) {
-        return false;
+/* When the day and time an entry was owed for come in `timeZone`, which differs from `due` once the machine moved. */
+function dueHere({ due, timeZone: owedIn }: RoutineRunEntry['payload'], timeZone: string): number {
+    if (owedIn === undefined || owedIn === timeZone) {
+        return due;
     }
 
-    const next = nextDue(schedule, due, timeZone);
+    const { year, month, day, hour, minute } = wallTimeOf(due, owedIn);
 
-    if (next === null || schedule.kind === 'once') {
-        return next !== null;
-    }
-
-    return wallTimeOf(next, timeZone).day === wallTimeOf(due, timeZone).day;
+    return zonedTime(year, month, day, hour, minute, timeZone);
 }
 
 /* What a run of an agent routine says: the person's prompt as the message, and Ruimte's brief heard beside it. */
@@ -446,14 +436,15 @@ export class Routines {
         }
         const now = this.deps.now();
         const late = now - due > CATCH_UP_AFTER_MS;
+        const here = dueHere(entry.payload, this.deps.timeZone());
 
-        if (!late && stillToComeHere(stored.routine.schedule, due, this.deps.timeZone())) {
+        if (here > now) {
             await this.owe(entry.projectId, document.folder, stored, entry.id);
             this.deps.onChanged(entry.projectId);
             return;
         }
 
-        const missed = late ? [due, ...dueTimesBetween(stored.routine.schedule, due, now, this.deps.timeZone(), 20)] : [];
+        const missed = late ? [due, ...dueTimesBetween(stored.routine.schedule, Math.max(due, here), now, this.deps.timeZone(), 20)] : [];
         const kind: RoutineRunKind = late ? 'caught-up' : 'scheduled';
         const skip: RoutineSkip | null = !this.approved(document.folder, stored) ? 'held' : this.busy(entry.projectId, routineId) ? 'overlap' : null;
         if (skip !== null) {
@@ -549,27 +540,56 @@ export class Routines {
     private async owe(projectId: string, folder: string, stored: StoredRoutine, handled?: string): Promise<void> {
         const target = routineTarget(projectId, stored.routine.id);
         const now = this.deps.now();
-        const owed = this.deps.outbox.ofKind('routine-run').filter((entry) => entry.target === target && entry.id !== handled);
+        const owed = this.owedOf(target).filter((entry) => entry.id !== handled);
         const next = this.nextOf(folder, stored, now);
-        // A time that passed while the machine was off or asleep is still owed, so it runs once now.
-        const pending = owed.find((entry) => entry.payload.due <= now);
-        if (pending !== undefined && next !== null) {
-            for (const entry of owed) {
-                if (entry !== pending) {
-                    await this.deps.outbox.remove(entry.id);
-                }
-            }
-            return;
-        }
-        if (owed.length === 1 && owed[0]!.payload.due === next) {
-            return;
-        }
+        const kept = this.standing(folder, stored, owed, now) ?? owed.find((entry) => entry.payload.due === next);
+
         for (const entry of owed) {
-            await this.deps.outbox.remove(entry.id);
+            if (entry !== kept) {
+                await this.deps.outbox.remove(entry.id);
+            }
         }
-        if (next !== null) {
-            await this.deps.outbox.enqueue(projectId, target, { kind: 'routine-run', payload: { routineId: stored.routine.id, due: next } }, next);
+
+        if (kept === undefined && next !== null) {
+            const payload = { routineId: stored.routine.id, due: next, timeZone: this.deps.timeZone() };
+            await this.deps.outbox.enqueue(projectId, target, { kind: 'routine-run', payload }, next);
         }
+    }
+
+    private owedOf(target: string): RoutineRunEntry[] {
+        return this.deps.outbox.ofKind('routine-run').filter((entry) => entry.target === target);
+    }
+
+    /*
+     * The entry that runs although the schedule no longer names its time as the next: one that came due while the
+     * machine was off or asleep, or one owed in another time zone whose time has already passed in this one.
+     */
+    private standing(folder: string, stored: StoredRoutine, owed: readonly RoutineRunEntry[], now: number): RoutineRunEntry | undefined {
+        if (!this.runsHere(folder, stored)) {
+            return undefined;
+        }
+
+        const { schedule } = stored.routine;
+        const timeZone = this.deps.timeZone();
+        const next = nextDue(schedule, now, timeZone);
+
+        return owed.find(({ payload }) => {
+            if (dueHere(payload, timeZone) > now) {
+                return false;
+            }
+
+            const { due, timeZone: owedIn = timeZone } = payload;
+
+            // The schedule may have changed since; a time it no longer has goes.
+            return due <= now || ((next === null || due < next) && nextDue(schedule, due - 1, owedIn) === due);
+        });
+    }
+
+    /* The next time a person is shown: the one owed from before a move, else the next one of the schedule. */
+    private nextShown(projectId: string, folder: string, stored: StoredRoutine, now: number): number | null {
+        const standing = this.standing(folder, stored, this.owedOf(routineTarget(projectId, stored.routine.id)), now);
+
+        return standing !== undefined && standing.payload.due > now ? standing.payload.due : this.nextOf(folder, stored, now);
     }
 
     private nextOf(folder: string, stored: StoredRoutine, now: number): number | null {
@@ -752,7 +772,7 @@ export class Routines {
             approved,
             ...(approved || isDeclined({ local, digest }) ? {} : { held: madeBy === undefined ? ('outside' as const) : ('agent' as const) }),
             ...(madeBy === undefined ? {} : { madeBy }),
-            next: this.nextOf(folder, stored, this.deps.now()),
+            next: this.nextShown(projectId, folder, stored, this.deps.now()),
             runs,
             ...(latest === null ? {} : { artifactId: latest.artifactId })
         };
