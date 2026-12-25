@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import type { ProcessGroup, ProcessRow, ProjectCanvasView, ProjectNode } from '@ruimte/contracts';
 import { act } from 'react';
+import { startProcessWarnings } from '@/processes/watch';
+import { useProcessWarnings } from '@/state/processes';
 import { useUi } from '@/state/ui';
 import { openCanvasPage, type CanvasPage } from '../../testing/canvas-page';
 import { clickOn, until } from '../../testing/dom';
@@ -32,6 +34,7 @@ function group(id: string, kind: ProcessGroup['kind'], nodeId: string | null, pr
 let canvas: CanvasPage;
 let machine: FakeMachine;
 let before: Pick<ReturnType<typeof useUi.getState>, 'panel'>;
+let stopWarnings: (() => void) | null = null;
 
 function rows(): HTMLElement[] {
     return [...canvas.page.host.querySelectorAll<HTMLElement>('[data-surface="panel"] button[aria-expanded]')];
@@ -76,8 +79,11 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
+    stopWarnings?.();
+    stopWarnings = null;
     await canvas.close();
     useUi.setState(before);
+    useProcessWarnings.setState({ byEndpoint: {}, volumesByEndpoint: {} });
 });
 
 describe('the processes panel', () => {
@@ -97,5 +103,18 @@ describe('the processes panel', () => {
 
         expect(row('Work')).toBeNull();
         expect(row('Atlas')?.getAttribute('aria-expanded')).toBe('false');
+    });
+
+    test('shows a disk that is nearly full above the list until a person puts it away', async () => {
+        machine.answer('processes.listAlerts', () => ({
+            alerts: [],
+            volumes: [{ id: 'volume:1', folder: '/work/atlas', free: 1024 ** 3, total: 100 * 1024 ** 3, since: 1 }]
+        }));
+        stopWarnings = startProcessWarnings();
+        await until(() => canvas.page.host.textContent?.includes('free on the disk with /work/atlas') === true);
+
+        await clickOn(canvas.page.host.querySelector('[data-surface="panel"] [aria-label="Dismiss"]'));
+
+        expect(machine.requests('processes.dismiss')).toEqual([{ id: 'volume:1' }]);
     });
 });

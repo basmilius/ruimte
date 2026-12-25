@@ -691,7 +691,7 @@ export const MACHINE_ACTIONS = {
         domain: 'machine',
         actors: PERSON_AND_VOICE,
         input: z.object({ alertId: z.string().min(1).describe('The warning, by the alertId process.alerts gives') }),
-        output: z.object({ alertId: z.string(), kind: ProcessAlertKindSchema })
+        output: z.object({ alertId: z.string(), kind: z.enum([...ProcessAlertKindSchema.options, 'disk']) })
     },
     'process.signal': {
         title: 'Signal process',

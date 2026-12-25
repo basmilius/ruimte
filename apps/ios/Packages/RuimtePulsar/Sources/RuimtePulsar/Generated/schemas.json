@@ -60618,6 +60618,38 @@
             "value"
           ]
         }
+      },
+      "volumes": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "folder": {
+              "type": "string"
+            },
+            "free": {
+              "type": "number",
+              "minimum": 0
+            },
+            "total": {
+              "type": "number",
+              "minimum": 0
+            },
+            "since": {
+              "type": "number"
+            }
+          },
+          "required": [
+            "id",
+            "folder",
+            "free",
+            "total",
+            "since"
+          ]
+        }
       }
     },
     "required": [
@@ -100159,6 +100191,38 @@
             "name",
             "since",
             "value"
+          ]
+        }
+      },
+      "volumes": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "folder": {
+              "type": "string"
+            },
+            "free": {
+              "type": "number",
+              "minimum": 0
+            },
+            "total": {
+              "type": "number",
+              "minimum": 0
+            },
+            "since": {
+              "type": "number"
+            }
+          },
+          "required": [
+            "id",
+            "folder",
+            "free",
+            "total",
+            "since"
           ]
         }
       }

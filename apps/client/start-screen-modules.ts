@@ -246,6 +246,7 @@ export const START_SCREEN_MODULES: readonly string[] = [
     'plan/plan-panel-watch.ts',
     'plan/plans.ts',
     'processes/command-table.ts',
+    'processes/volume-warnings.ts',
     'processes/watch.ts',
     'project/ProjectActions.tsx',
     'project/ProjectGlyph.tsx',

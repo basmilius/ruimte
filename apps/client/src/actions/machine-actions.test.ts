@@ -114,6 +114,7 @@ function fake(overrides: Partial<MachineReach> = {}) {
             transport: () => transport,
             sample: () => sample,
             alerts: () => [alert],
+            volumes: () => [{ id: 'volume:1', folder: '/work/atlas', free: 1, total: 100, since: 50 }],
             limits: () => null,
             titles: () => new Map([['chat-1', 'Research']]),
             now: () => new Date(NOON),
@@ -140,11 +141,15 @@ describe('machine actions', () => {
             output: { alerts: [{ alertId: 'alert-1', kind: 'busy-after-turn', node: 'Research', process: 'node', value: 80 }] }
         });
         expect(await registry.execute('process.dismissAlert', { alertId: 'alert-1' }, VOICE_ACTION_CALL)).toMatchObject({ status: 'completed' });
+        expect(await registry.execute('process.dismissAlert', { alertId: 'volume:1' }, PERSON_ACTION_CALL)).toMatchObject({ output: { kind: 'disk' } });
         expect(await registry.execute('process.dismissAlert', { alertId: 'gone' }, VOICE_ACTION_CALL)).toMatchObject({ error: { code: 'unknown-alert' } });
         expect(await registry.execute('process.signal', { pid: 2, startTime: 2, name: 'node', signal: 'SIGTERM' }, VOICE_ACTION_CALL)).toMatchObject({
             error: { code: 'forbidden-action' }
         });
-        expect(requests).toEqual([{ type: 'processes.dismiss', payload: { id: 'alert-1' } }]);
+        expect(requests).toEqual([
+            { type: 'processes.dismiss', payload: { id: 'alert-1' } },
+            { type: 'processes.dismiss', payload: { id: 'volume:1' } }
+        ]);
     });
 
     test('a person terminates at once, and a force quit waits for the answer to its question', async () => {
