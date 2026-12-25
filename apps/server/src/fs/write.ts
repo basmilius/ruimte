@@ -5,6 +5,7 @@ import { CodedError } from '@adecore/agents';
 import { KeyedSerializer } from '@adecore/utils/async';
 import { isWithin } from '@adecore/utils/path';
 import { FS_READ_MAX_TEXT_BYTES, isRuimteState, type FsWriteResult } from '@ruimte/contracts';
+import { bestEffort } from '../best-effort.ts';
 import { realOrNull } from '../disk/real-path.ts';
 import { ReadError, UTF8_BOM, inspect } from './read.ts';
 
@@ -164,15 +165,34 @@ export async function openForSave(path: string): Promise<FileHandle> {
         if ((await lstat(path)).isSymbolicLink()) {
             throw Object.assign(new Error(`ELOOP: ${path} is a symbolic link`), { code: 'ELOOP' });
         }
-        return await open(path, constants.O_WRONLY);
+        return await open(path, constants.O_RDWR);
     }
-    return await open(path, constants.O_WRONLY | noFollow);
+    return await open(path, constants.O_RDWR | noFollow);
+}
+
+/* Makes `bytes` the whole file. By position, since `FileHandle.writeFile` goes on from wherever the handle was last read or written. */
+async function overwrite(handle: FileHandle, bytes: Uint8Array): Promise<void> {
+    let offset = 0;
+
+    while (offset < bytes.length) {
+        offset += (await handle.write(bytes, offset, bytes.length - offset, offset)).bytesWritten;
+    }
+
+    await handle.truncate(bytes.length);
+}
+
+/* Takes back a save that failed halfway, with the mtime the client read, so its next try is not refused as stale. */
+async function putBack(handle: FileHandle, bytes: Uint8Array, atime: Date, mtime: number): Promise<void> {
+    // On a full disk, what the failed save added has to go before anything fits again.
+    await handle.truncate(bytes.length);
+    await overwrite(handle, bytes);
+    await handle.utimes(atime, new Date(mtime));
 }
 
 /*
  * Saves text over a file `fs.read` answered as text, and only over that: the file has to be there,
  * still be text by the same sniff, and still carry the mtime the read handed out. Written in place,
- * so the inode, its mode and its hard links stay what they were.
+ * so the inode, its mode and its hard links stay what they were, and put back when the disk refuses part of it.
  */
 export async function writeTextFile(
     path: string,
@@ -213,8 +233,16 @@ export async function writeTextFile(
             if (opened.dev !== file.dev || opened.ino !== file.ino || Math.round(opened.mtimeMs) !== expectedMtime) {
                 throw new WriteError('stale', 'That file changed on disk since it was read');
             }
-            await handle.writeFile(bytes);
-            await handle.truncate(bytes.length);
+            const before = await handle.readFile();
+
+            try {
+                await overwrite(handle, bytes);
+            } catch (e) {
+                await bestEffort('putBack', putBack(handle, before, opened.atime, expectedMtime));
+
+                throw e;
+            }
+
             let written = await handle.stat();
             // A save inside the millisecond of the read would keep the mtime, and a second save against it would pass as fresh.
             if (Math.round(written.mtimeMs) <= expectedMtime) {
