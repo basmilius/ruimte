@@ -1,6 +1,6 @@
 import { dirname, resolve } from 'node:path';
 import { CodedError } from '@adecore/agents';
-import { ANSWER_TIMEOUT_MS, type AgentKind, type GitActionKind, type GitActionPhase } from '@ruimte/contracts';
+import { ANSWER_TIMEOUT_MS, type AgentKind, type GitActionKind, type GitActionPhase, type GitWorkingAgent } from '@ruimte/contracts';
 import type { Area } from '../area.ts';
 import type { MachineHome } from '../disk/machine-home.ts';
 import { type Dispatcher, type UsageCount } from '../dispatcher.ts';
@@ -44,6 +44,8 @@ export interface GitDeps {
     machineHome: Pick<MachineHome, 'refuse' | 'refuseHolding' | 'stateWithin'>;
     bundles: BundleStore;
     checkpoints: Pick<CheckpointService, 'take' | 'head'>;
+    /* The agents in a turn on the files of these checkouts. */
+    workingAgents(checkouts: readonly string[]): Promise<GitWorkingAgent[]>;
     folderOf(projectId: string): Promise<string | null>;
     /* Whether a checkout lies in a folder made from another machine's work. */
     untrusted(path: string): boolean;
@@ -180,6 +182,12 @@ function registerRequests(dispatcher: Dispatcher, deps: GitDeps): void {
         await refuse(payload.cwd);
 
         return await inTime(statuses.status(payload.cwd));
+    });
+
+    dispatcher.register('git.workingAgents', async (payload) => {
+        await refuse(...payload.paths);
+
+        return { agents: await deps.workingAgents(payload.paths) };
     });
 
     dispatcher.register('git.watch', async (payload, client) => {

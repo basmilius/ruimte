@@ -1,8 +1,10 @@
 import { Button, FormError, Icon, Input, Menu, Dialog, ScrollArea } from '@adecore/ui';
+import type { GitWorkingAgent } from '@ruimte/contracts';
 import clsx from 'clsx';
 import { Search } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
+import { nodeNames } from '@/worktree-rules/worktree-rows';
 
 export interface Choice {
     value: string;
@@ -87,9 +89,23 @@ export function GitChoice({ open, title, description, choices, filterFrom = 10, 
     );
 }
 
+/* The line a question gets while agents are in a turn on the files it is about; nothing without any. */
+export function WorkingAgentsNote({ agents }: { agents: readonly GitWorkingAgent[] }) {
+    const { t } = useTranslation('panels');
+
+    if (agents.length === 0) {
+        return null;
+    }
+
+    const names = nodeNames(agents.map((agent) => ({ title: agent.title, kind: t('git.dialog.agents.unnamed') })));
+
+    return <span className="mt-2 block text-sm text-status-needs-you">{t('git.dialog.agents.working', { count: agents.length, names })}</span>;
+}
+
 interface DivergedProps {
     open: boolean;
     branch: string;
+    agents: readonly GitWorkingAgent[];
     busy: boolean;
     onPick(strategy: 'merge' | 'rebase'): void;
     onClose(): void;
@@ -100,13 +116,16 @@ interface DivergedProps {
  * commit or as the local commits replayed on top. Git picks neither on its own, and neither does the
  * panel, since the answer is about what the history should read like afterwards.
  */
-export function GitDiverged({ open, branch, busy, onPick, onClose }: DivergedProps) {
+export function GitDiverged({ open, branch, agents, busy, onPick, onClose }: DivergedProps) {
     const { t } = useTranslation('panels');
     return (
         <Dialog.Root open={open} onOpenChange={(next) => !next && onClose()}>
             <Dialog.Popup size="sm">
                 <Dialog.Title>{t('git.dialog.diverged.title', { branch })}</Dialog.Title>
-                <Dialog.Text className="mt-1">{t('git.dialog.diverged.description')}</Dialog.Text>
+                <Dialog.Text className="mt-1">
+                    {t('git.dialog.diverged.description')}
+                    <WorkingAgentsNote agents={agents} />
+                </Dialog.Text>
                 <div className="mt-4 flex flex-col gap-2">
                     {(['merge', 'rebase'] as const).map((strategy) => (
                         <button

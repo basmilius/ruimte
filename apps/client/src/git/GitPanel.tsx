@@ -5,6 +5,7 @@ import {
     type GitFile,
     type GitRef,
     type GitStash,
+    type GitWorkingAgent,
     type Worktree,
     type WorktreeSet,
     absoluteOf
@@ -25,7 +26,7 @@ import { stageFiles } from '@/files/stage-files';
 import { CommitBox } from '@/git/CommitBox';
 import { CommitLog, type LogSource } from '@/git/CommitLog';
 import { startDiffDrag, type DraggedDiff } from '@/git/diff-drag';
-import { GitChoice, GitDiverged, type Choice } from '@/git/GitDialogs';
+import { GitChoice, GitDiverged, WorkingAgentsNote, type Choice } from '@/git/GitDialogs';
 import { GitFileList, type GitWork } from '@/git/GitFileList';
 import { PushMenu } from '@/git/PushMenu';
 import { useGitActions, type ActionOutcome, type ManyJob } from '@/git/use-git-actions';
@@ -43,6 +44,8 @@ import { useServers } from '@/state/server';
 import { useSettings } from '@/state/settings';
 import { useToasts } from '@/state/toasts';
 import { PanelHeaderActions, PanelHeaderLeadingSlot, PanelHeaderSlot, PanelHeaderTitleHidden } from '@/surface/PanelHeaderSlot';
+import { orNull } from '@/transport-api/transport';
+import { machineAnswers } from '@/transport/features';
 import { useTransport } from '@/workspace/context';
 import { popStashStep, pushButton, pushable, pushEntries, type CommitCandidate } from '@/worktree-rules/git-actions';
 import { nodeNames, nodesInWorktree, worktreeBase, worktreeDiffTab } from '@/worktree-rules/worktree-rows';
@@ -55,6 +58,9 @@ import { WorktreeBar, WorktreeInspectDialog, type WorktreeActions, type Worktree
 const MIN_LOG_HEIGHT = 80;
 const MIN_LIST_HEIGHT = 160;
 
+/* What asks first only because of an agent; a switch and a rebase have a question of their own that names it. */
+type AskedKind = 'merge' | 'pull' | 'sync';
+
 /* Every dialog names the repository it acts on: with more than one on screen, "the checkout" is not
    a thing a person can point at any more. A discard or a delete over a selection names one each. */
 type Dialog =
@@ -63,13 +69,15 @@ type Dialog =
     | { kind: 'pick-branch'; cwd: string; action: 'merge' | 'rebase' | 'delete-branch' }
     | { kind: 'confirm-delete'; cwd: string; ref: string; force: boolean }
     | { kind: 'force-push'; cwd: string }
-    | { kind: 'confirm-rebase'; cwd: string; onto: string }
+    | { kind: 'confirm-rebase'; cwd: string; onto: string; agents: readonly GitWorkingAgent[] }
     | { kind: 'stash'; cwd: string }
     | { kind: 'pick-stash'; cwd: string }
-    | { kind: 'switch'; cwd: string; ref: GitRef }
+    | { kind: 'switch'; cwd: string; ref: GitRef; dirty: boolean; agents: readonly GitWorkingAgent[] }
+    /* Without `cwd` it is about every repository of the panel. */
+    | { kind: 'agents'; cwd: string | null; action: AskedKind; ref?: string; agents: readonly GitWorkingAgent[] }
     | { kind: 'discard'; work: GitWork[] }
     | { kind: 'delete-file'; work: GitWork[] }
-    | { kind: 'diverged'; cwd: string; action: GitActionKind; branch: string };
+    | { kind: 'diverged'; cwd: string; action: GitActionKind; branch: string; agents: readonly GitWorkingAgent[] };
 
 /* The bound groups back from the flat list a shallow compare can hold still: a path, then its title. */
 function groupsOfKeys(keys: readonly string[]): BoundGroup[] {
@@ -266,6 +274,27 @@ export function GitPanel() {
         }
     };
 
+    /*
+     * The agents in a turn on the files of these checkouts, read at the click. A machine that cannot say
+     * counts as nobody, so the action goes on without a question about them.
+     */
+    const workingIn = async (paths: readonly string[]): Promise<readonly GitWorkingAgent[]> => {
+        setDialog(null);
+        if (!machineAnswers(transport.connection, 'git.workingAgents')) {
+            return [];
+        }
+        setBusy(true);
+        const answer = await orNull('git.workingAgents', transport.request('git.workingAgents', { paths: [...paths] }));
+        setBusy(false);
+        return answer?.agents ?? [];
+    };
+
+    /* A branch that moved on both sides: how it comes together is a person's pick. */
+    const askDiverged = async (path: string, action: GitActionKind): Promise<void> => {
+        const agents = await workingIn([path]);
+        setDialog({ kind: 'diverged', cwd: path, action, branch: branchOf(path) ?? '', agents });
+    };
+
     /* An action on one repository, with the second question a failure can raise. */
     const act = async (path: string, kind: GitActionKind, extra: Record<string, unknown> = {}, done?: Parameters<typeof run.run>[1]): Promise<boolean> => {
         const outcome = await actOn(path, kind, extra, done);
@@ -276,9 +305,19 @@ export function GitPanel() {
             setDialog({ kind: 'confirm-delete', cwd: path, ref: extra.ref, force: true });
         }
         if (outcome.code === 'diverged') {
-            setDialog({ kind: 'diverged', cwd: path, action: kind, branch: branchOf(path) ?? '' });
+            await askDiverged(path, kind);
         }
         return false;
+    };
+
+    /* What changes the files of a checkout asks first while an agent is in a turn there. */
+    const actOrAsk = async (path: string, action: AskedKind, extra: { ref?: string } = {}): Promise<void> => {
+        const agents = await workingIn([path]);
+        if (agents.length > 0) {
+            setDialog({ kind: 'agents', cwd: path, action, ...extra, agents });
+            return;
+        }
+        await act(path, action, extra);
     };
 
     /* Every repository at once, in order under one toast. Fetch, pull and push are the actions a
@@ -289,12 +328,21 @@ export function GitPanel() {
             return;
         }
         // A branch that moved on both sides is asked about from the summary, the way one repository asks at once.
-        const choose = (job: ManyJob): void => setDialog({ kind: 'diverged', cwd: job.cwd, action: job.kind, branch: branchOf(job.cwd) ?? '' });
+        const choose = (job: ManyJob): void => void askDiverged(job.cwd, job.kind);
         setBusy(true);
         void run
             .runMany(jobs, { choose })
             .then(() => refresh())
             .finally(() => setBusy(false));
+    };
+
+    const actAllOrAsk = async (action: 'pull' | 'sync'): Promise<void> => {
+        const agents = await workingIn(checkouts.map((checkout) => checkout.path));
+        if (agents.length > 0) {
+            setDialog({ kind: 'agents', cwd: null, action, agents });
+            return;
+        }
+        actAll(action);
     };
 
     const stage = (path: string, paths: string[], staged: boolean): void => {
@@ -412,14 +460,21 @@ export function GitPanel() {
         useFiles.getState().open(tab.path, tabLimit, tab.view);
     };
 
-    /* A switch that would lose the working tree asks first; a clean tree switches straight away. */
-    const checkout = (path: string, ref: GitRef): void => {
+    /* A switch that would lose the working tree or move it under an agent asks first; any other switches straight away. */
+    const checkout = async (path: string, ref: GitRef): Promise<void> => {
         const entry = checkouts.find((candidate) => candidate.path === path);
-        if ((entry?.status?.files.length ?? 0) > 0) {
-            setDialog({ kind: 'switch', cwd: path, ref });
+        const dirty = (entry?.status?.files.length ?? 0) > 0;
+        const agents = await workingIn([path]);
+        if (dirty || agents.length > 0) {
+            setDialog({ kind: 'switch', cwd: path, ref, dirty, agents });
             return;
         }
-        void actOn(path, 'checkout', { ref: ref.name });
+        await actOn(path, 'checkout', { ref: ref.name });
+    };
+
+    const askRebase = async (path: string, onto: string): Promise<void> => {
+        const agents = await workingIn([path]);
+        setDialog({ kind: 'confirm-rebase', cwd: path, onto, agents });
     };
 
     const commit = (
@@ -533,7 +588,7 @@ export function GitPanel() {
             busy={busy}
             stashes={refsByCwd[checkoutKey(path)]?.stashes ?? []}
             branch={branchOf(path) ?? ''}
-            onAction={(kind, extra) => void act(path, kind, extra)}
+            onAction={(kind, extra) => void (kind === 'pull' || kind === 'sync' ? actOrAsk(path, kind) : act(path, kind, extra))}
             onDialog={setDialog}
         />
     );
@@ -578,7 +633,7 @@ export function GitPanel() {
                         refsOf,
                         renderActions: repoActions,
                         onOpen: loadRefs,
-                        onCheckout: checkout,
+                        onCheckout: (path, ref) => void checkout(path, ref),
                         onCompare: (path, ref) => showBranchCompare({ cwd: path, ...(ref === undefined ? {} : { to: fullRefName(ref) }) }),
                         onCreate: (path) => setDialog({ kind: 'create-branch', cwd: path })
                     }}
@@ -613,7 +668,7 @@ export function GitPanel() {
                         busy={busy}
                         foldable={changes > 0}
                         onOpen={() => cwd !== null && loadRefs(cwd)}
-                        onAll={actAll}
+                        onAll={(kind) => (kind === 'pull' || kind === 'sync' ? void actAllOrAsk(kind) : actAll(kind))}
                         onRefresh={refreshAll}
                         onExpandAll={() => useGit.getState().setCollapsedDirs([])}
                         onCollapseAll={() =>
@@ -711,7 +766,7 @@ export function GitPanel() {
                                         : t('git.behind.one', { upstream, count })
                                 }
                             >
-                                <Button size="xs" variant="secondary" disabled={busy} onClick={() => void act(checkout.path, 'sync')}>
+                                <Button size="xs" variant="secondary" disabled={busy} onClick={() => void actOrAsk(checkout.path, 'sync')}>
                                     {t('git.actions.sync')}
                                 </Button>
                             </Banner>
@@ -809,7 +864,12 @@ export function GitPanel() {
             <PromptDialog
                 open={dialog?.kind === 'confirm-rebase'}
                 title={dialog?.kind === 'confirm-rebase' ? t('git.dialog.rebase.title', { onto: dialog.onto }) : t('git.dialog.rebase.fallback')}
-                description={t('git.dialog.rebase.description')}
+                description={
+                    <>
+                        {t('git.dialog.rebase.description')}
+                        <WorkingAgentsNote agents={dialog?.kind === 'confirm-rebase' ? dialog.agents : []} />
+                    </>
+                }
                 confirmLabel={t('git.dialog.rebase.confirm')}
                 busy={busy}
                 onConfirm={() => {
@@ -822,13 +882,39 @@ export function GitPanel() {
             <PromptDialog
                 open={dialog?.kind === 'switch'}
                 title={dialog?.kind === 'switch' ? t('git.dialog.switch.title', { branch: dialog.ref.name }) : t('git.dialog.switch.fallback')}
-                description={t('git.dialog.switch.description')}
-                confirmLabel={t('git.dialog.switch.confirm')}
+                description={
+                    <>
+                        {(dialog?.kind !== 'switch' || dialog.dirty) && t('git.dialog.switch.description')}
+                        <WorkingAgentsNote agents={dialog?.kind === 'switch' ? dialog.agents : []} />
+                    </>
+                }
+                confirmLabel={dialog?.kind === 'switch' && !dialog.dirty ? t('git.dialog.switch.confirmClean') : t('git.dialog.switch.confirm')}
                 busy={busy}
                 onConfirm={() => {
                     if (dialog?.kind === 'switch') {
-                        void actOn(dialog.cwd, 'checkout', { ref: dialog.ref.name, stash: true });
+                        void actOn(dialog.cwd, 'checkout', { ref: dialog.ref.name, ...(dialog.dirty ? { stash: true } : {}) });
                     }
+                }}
+                onOpenChange={() => setDialog(null)}
+            />
+            <PromptDialog
+                open={dialog?.kind === 'agents'}
+                title={
+                    dialog?.kind === 'agents' ? t(`git.dialog.agents.${dialog.action}.title`, { branch: dialog.ref ?? '' }) : t('git.dialog.agents.fallback')
+                }
+                description={<WorkingAgentsNote agents={dialog?.kind === 'agents' ? dialog.agents : []} />}
+                confirmLabel={t(`git.dialog.agents.${dialog?.kind === 'agents' ? dialog.action : 'pull'}.confirm`)}
+                busy={busy}
+                onConfirm={() => {
+                    if (dialog?.kind !== 'agents') {
+                        return;
+                    }
+                    if (dialog.cwd !== null) {
+                        void act(dialog.cwd, dialog.action, dialog.ref === undefined ? {} : { ref: dialog.ref });
+                        return;
+                    }
+                    setDialog(null);
+                    actAll(dialog.action);
                 }}
                 onOpenChange={() => setDialog(null)}
             />
@@ -877,6 +963,7 @@ export function GitPanel() {
             <GitDiverged
                 open={dialog?.kind === 'diverged'}
                 branch={dialog?.kind === 'diverged' ? dialog.branch : ''}
+                agents={dialog?.kind === 'diverged' ? dialog.agents : []}
                 busy={busy}
                 onPick={(strategy) => {
                     if (dialog?.kind === 'diverged') {
@@ -910,10 +997,10 @@ export function GitPanel() {
                         return;
                     }
                     if (dialog.action === 'rebase') {
-                        setDialog({ kind: 'confirm-rebase', cwd: dialog.cwd, onto: name });
+                        void askRebase(dialog.cwd, name);
                         return;
                     }
-                    void act(dialog.cwd, dialog.action, { ref: name });
+                    void actOrAsk(dialog.cwd, dialog.action, { ref: name });
                 }}
                 onClose={() => setDialog(null)}
             />

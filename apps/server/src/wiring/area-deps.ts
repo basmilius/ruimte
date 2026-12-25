@@ -335,6 +335,7 @@ export function gitDeps({ machine, providers, projects, git, agents }: AreaInput
         machineHome: machine.machineHome,
         bundles: git.bundles,
         checkpoints: git.checkpoints,
+        workingAgents: async (checkouts) => (await git.workingIn(checkouts)).map((nodeId) => ({ nodeId, title: store.index.titleFor(nodeId) ?? '' })),
         folderOf: async (projectId) => (await store.known()).find((project) => project.projectId === projectId)?.folder ?? null,
         untrusted: (path) => agents.untrusted.inFolder(path),
         untrustFolder: (path, branch) => store.peers.untrustFolder(path, branch),

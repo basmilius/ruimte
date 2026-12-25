@@ -322,6 +322,7 @@
     "git.suggestMessage",
     "git.unwatch",
     "git.watch",
+    "git.workingAgents",
     "git.worktree-abort",
     "git.worktree-add",
     "git.worktree-list",
