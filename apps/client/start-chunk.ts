@@ -7,14 +7,15 @@ const CLIENT_SOURCE = '/apps/client/src/';
 /*
  * What only a workspace draws with outside the client's own sources: the editor, the drawing painters
  * and shiki's grammars. The start screen is the first load, so none of it may be in what `index.html`
- * preloads. The editor's key table and view state stay allowed: the application menu shows its keys
- * from the start, and moving a file moves what its editor remembers. So does the language id table, a
- * few lines without imports that the wire contracts name editor assist rules from.
+ * preloads. The editor's key table, with the keyboard layout marks it reads, and its view state stay
+ * allowed: the application menu shows its keys from the start, and moving a file moves what its editor
+ * remembers. So does the language id table, a few lines without imports that the wire contracts name
+ * editor assist rules from.
  */
 export const WORKSPACE_MODULES: readonly RegExp[] = [
     new RegExp(`${ADECORE}/(?:editor-core|merge|database)/`),
     new RegExp(`${ADECORE}/lsp/src/(?!language-ids\\.ts$)`),
-    new RegExp(`${ADECORE}/editor/src/(?!keymap-table\\.ts$)`),
+    new RegExp(`${ADECORE}/editor/src/(?!(?:keymap-table|layout-marks)\\.ts$)`),
     new RegExp(`${ADECORE}/editor-react/src/(?!view-state\\.ts$)`),
     new RegExp(`${ADECORE}/(?:drawing|diagram)/src/svg\\.ts$`),
     /\/node_modules\/(?:roughjs|perfect-freehand|@shikijs\/(?:langs|themes|engine-oniguruma))\//,
