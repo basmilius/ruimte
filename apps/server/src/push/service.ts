@@ -581,7 +581,7 @@ export class PushService {
                 expiresAt: issuedAt + (content.kind === 'approval' ? PUSH_APPROVAL_MAX_AGE_MS : PUSH_MAX_AGE_MS)
             };
 
-            this.queueAlert(() => this.deliverAlert(fresh, issuedAt, alert.preference, alert.ledger, { sessions: [sessionId] }));
+            this.queueAlert(() => this.deliverAlert(fresh, issuedAt, alert.preference, alert.ledger, { sessions: [sessionId], wait: alert.wait }));
         }
 
         if (activities) {
@@ -1037,6 +1037,13 @@ export class PushService {
         let sent = false;
         let withheld = false;
         let retrying = false;
+
+        for (const [key, newest] of this.newestAlerts) {
+            // An alert older than this has expired, so no retry is left to compare with.
+            if (newest < this.now() - PUSH_MAX_AGE_MS) {
+                this.newestAlerts.delete(key);
+            }
+        }
 
         try {
             const projectId = this.options.projectOf?.(content.nodeId) ?? null;

@@ -1507,6 +1507,7 @@ describe('a device in quiet hours', () => {
     let clock: ManualClock;
     let otherSession: string;
     let quiet: PushService;
+    let answer: number;
     /* The timers the service has set and not yet seen fire or cleared. */
     const armed = new Set<unknown>();
     const watched: Clock = {
@@ -1533,9 +1534,17 @@ describe('a device in quiet hours', () => {
             identity: { id: 'machine', sign: (text) => signMessage(machine.privateKey, text) },
             now: () => clock.now(),
             clock: watched,
+            schedule: (delayMs, run) => {
+                const timer = clock.setTimeout(run, delayMs);
+
+                return () => clock.clearTimeout(timer);
+            },
             send: async (push) => {
-                pushes.push(push);
-                return 204;
+                if (answer < 300) {
+                    pushes.push(push);
+                }
+
+                return answer;
             },
             ...(snoozes ? { snoozes } : {})
         });
@@ -1556,6 +1565,7 @@ describe('a device in quiet hours', () => {
     beforeEach(async () => {
         clock = new ManualClock();
         clock.advance(NIGHT - clock.now());
+        answer = 204;
         armed.clear();
         await auth.setPush(sessionId, { ...subscription, quietHours: hours });
         otherSession = await admitClient(auth, generateKeyPair().publicKey, 'Tablet');
@@ -1602,6 +1612,22 @@ describe('a device in quiet hours', () => {
         status(next, 'node', quiet);
         await untilMorning();
         expect(alerts()).toEqual([]);
+    });
+
+    test.each([
+        ['idle', []],
+        ['needs-you', [{ body: 'Wants to run a command' }]]
+    ] as const)('tries a failed announcement again for a node that is %s by then', async (next, expected) => {
+        status('running', 'node', quiet);
+        status('needs-you', 'node', quiet);
+        await quiet.settled();
+        answer = 502;
+        await untilMorning();
+        answer = 204;
+        status(next, 'node', quiet, next === 'needs-you' ? [shellRequest('bun test')] : undefined);
+        clock.advance(5_000);
+        await quiet.settled();
+        expect(alerts()).toMatchObject([...expected]);
     });
 
     test('says nothing for a wait whose node is gone', async () => {
