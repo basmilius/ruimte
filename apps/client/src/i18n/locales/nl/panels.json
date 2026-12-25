@@ -43,6 +43,25 @@
         }
     },
     "diff": {
+        "comment": {
+            "action": "Opmerking",
+            "onLine": "Opmerking bij regel {{line}}",
+            "label": "Opmerking bij {{label}}",
+            "placeholder": "Wat moet hier anders?",
+            "before": "{{label}} vóór de wijziging",
+            "add": "Opmerking toevoegen",
+            "waiting_one": "{{count}} opmerking nog niet verstuurd",
+            "waiting_other": "{{count}} opmerkingen nog niet verstuurd",
+            "waitingFiles": "{{count}} opmerkingen in {{files}} bestanden nog niet verstuurd",
+            "name_one": "{{count}} opmerking",
+            "name_other": "{{count}} opmerkingen",
+            "goesTo": "Gaat naar het concept in {{chat}}",
+            "chooseChat": "Kies een chat",
+            "otherChat": "Andere chat",
+            "removeAll": "Alles verwijderen",
+            "removed_one": "{{count}} opmerking verwijderd",
+            "removed_other": "{{count}} opmerkingen verwijderd"
+        },
         "commitCrashed": "Kon de commit niet tonen",
         "commitFailed": "Kon de commit niet lezen.",
         "layout": {
@@ -586,6 +605,12 @@
             "revert": "Er wacht een revert op je"
         },
         "dialog": {
+            "agents": {
+                "unnamed_one": "Een agent",
+                "unnamed_other": "{{count}} agents",
+                "working_one": "{{names}} is hier aan het werk. De bestanden veranderen terwijl die bezig is.",
+                "working_other": "{{names}} zijn hier aan het werk. De bestanden veranderen terwijl ze bezig zijn."
+            },
             "createBranch": {
                 "confirm": "Branch aanmaken",
                 "description": "Begint bij de huidige commit en wisselt naar de nieuwe branch.",
@@ -632,6 +657,11 @@
             "message": "Bericht",
             "name": "Naam",
             "optional": "Optioneel",
+            "merge": {
+                "confirm": "Mergen",
+                "fallback": "Branch mergen?",
+                "title": "{{branch}} mergen?"
+            },
             "pick": {
                 "delete": "Branch verwijderen",
                 "empty": "Geen andere branches.",
@@ -652,7 +682,7 @@
             },
             "renameBranch": {
                 "confirm": "Branch hernoemen",
-                "description": "De remote branch houdt de oude naam tot de volgende push.",
+                "description": "De volgende push maakt een remote branch met de nieuwe naam. De oude blijft staan.",
                 "title": "Branch hernoemen"
             },
             "stash": {
@@ -662,6 +692,7 @@
             },
             "switch": {
                 "confirm": "Stashen en wisselen",
+                "confirmClean": "Wisselen",
                 "description": "Deze checkout heeft niet-gecommitte wijzigingen. Stash ze eerst en zet ze later terug met \"git stash pop\".",
                 "fallback": "Van branch wisselen?",
                 "title": "Naar {{branch}} wisselen?"
@@ -755,13 +786,14 @@
             "allLabel": "Push alles",
             "allReason_one": "Push {{count}} repository",
             "allReason_other": "Push {{count}} repositories",
+            "branchReason": "{{branch}} naar de remote pushen",
             "detached": "Geen branch om te pushen op een detached HEAD",
             "label": "Push",
             "noRepo": "Geen repository",
             "nothing": "Niets te pushen",
             "one": "Push één repository",
             "publish": "Branch publiceren",
-            "publishReason": "{{branch}} naar origin pushen en volgen",
+            "publishReason": "{{branch}} naar de remote pushen en volgen",
             "reason_one": "{{count}} commit naar {{upstream}} pushen",
             "reason_other": "{{count}} commits naar {{upstream}} pushen"
         },

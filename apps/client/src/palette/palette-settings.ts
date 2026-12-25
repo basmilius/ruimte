@@ -7,7 +7,8 @@ import { useUi } from '@/state/ui';
 /* Enough to find a setting by a loose word without burying the commands under the rows of one pane. */
 const SETTINGS_RESULTS = 6;
 
-const PREFIX = 5;
+/* What `matchScore` gives a label that starts with the query, also when the query leaves its accents out. */
+const PREFIX = 4.5;
 
 /* Rows go ahead of panes: Enter on a word that names a row should land on that row, not on the pane around it.
    A row hints at its pane, since two panes can hold a row of the same name; a pane has only its own description. */
@@ -22,7 +23,7 @@ export function settingsEntries(results: readonly SearchResult[]): Command[] {
 }
 
 export function namesSetting(query: string, settings: readonly Command[]): boolean {
-    return settings.some((setting) => matchScore(setting.label, query) === PREFIX);
+    return settings.some((setting) => (matchScore(setting.label, query) ?? 0) >= PREFIX);
 }
 
 /* Projects come first. A setting the query names only outranks the files, which match the letters loosely; otherwise settings stay last. */

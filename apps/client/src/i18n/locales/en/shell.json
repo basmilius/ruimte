@@ -34,7 +34,8 @@
         "moveDown": "Move down",
         "newView": "New view",
         "separator": "Separator",
-        "separatorLabel": "Label (optional)"
+        "separatorLabel": "Label (optional)",
+        "subagent": "Sub-agent"
     },
     "snooze": {
         "action": "Snooze",
@@ -965,6 +966,7 @@
             "measureCopy": "Measure: copy results as JSON",
             "settings": "Settings",
             "launchesEdit": "Edit launches…",
+            "launchesBeforeStartOff": "Run nothing before a worktree chat starts",
             "launchesAfterSettleOff": "Run nothing after a worktree chat finishes",
             "attentionQueue": "Open attention queue",
             "chatTextLarger": "Larger Chat Text",
@@ -1195,6 +1197,8 @@
         "launchesStopAll": "Stop All Launches",
         "launchesOutput": "Show Launch Output",
         "launchesEdit": "Edit Launches…",
+        "launchesBeforeStart": "Before a Worktree Chat Starts",
+        "launchesBeforeStartOff": "Run Nothing",
         "launchesAfterSettle": "After a Worktree Chat Finishes",
         "launchesAfterSettleOff": "Run Nothing",
         "newWindow": "New Window",

@@ -1,7 +1,7 @@
 import { GIT_STATUS_MAX_FILES, type GitFile, type GitStatus } from '@ruimte/contracts';
 import { operationOf } from './conflict.ts';
 import { parseNumstat, type Numstat } from './diff.ts';
-import { LEAVE_NOTHING_OUT, git, leavingOut, readGit, repositoryRoot, verifyRev, type LeftOut } from './run.ts';
+import { LEAVE_NOTHING_OUT, leavingOut, readGit, repositoryRoot, verifyRev, type LeftOut } from './run.ts';
 import { untrackedNumstat } from './untracked-lines.ts';
 
 // A cold text count reads the whole file, so only the first untracked files get real counts.
@@ -162,7 +162,7 @@ async function isLinkedWorktree(root: string): Promise<boolean> {
     if (cached !== undefined) {
         return cached;
     }
-    const printed = await git(['rev-parse', '--path-format=absolute', '--git-dir', '--git-common-dir'], root);
+    const printed = await readGit(['rev-parse', '--path-format=absolute', '--git-dir', '--git-common-dir'], root);
     const [own, common] = (printed ?? '').trim().split('\n');
     const linked = own !== undefined && common !== undefined && own !== '' && own !== common;
     if (printed !== null) {
@@ -177,7 +177,9 @@ export async function resolveBase(root: string, now: number = Date.now()): Promi
     if (cached && now - cached.at < BASE_TTL_MS) {
         return cached.base;
     }
-    let base: string | null = (await git(['symbolic-ref', '--short', 'refs/remotes/origin/HEAD'], root))?.trim() || null;
+    // A remote that renamed its default branch leaves origin/HEAD on a branch the next prune takes away.
+    const remoteHead = (await verifyRev('refs/remotes/origin/HEAD', root)) !== null;
+    let base = remoteHead ? (await readGit(['symbolic-ref', '--short', 'refs/remotes/origin/HEAD'], root))?.trim() || null : null;
     if (base === null) {
         for (const candidate of BASE_CANDIDATES) {
             if ((await verifyRev(candidate.ref, root)) !== null) {
@@ -191,7 +193,7 @@ export async function resolveBase(root: string, now: number = Date.now()): Promi
 }
 
 async function mergeBaseAgainst(cwd: string, base: string | null): Promise<string | null> {
-    return base === null ? null : (await git(['merge-base', base, 'HEAD'], cwd))?.trim() || null;
+    return base === null ? null : (await readGit(['merge-base', base, 'HEAD'], cwd))?.trim() || null;
 }
 
 /* Where this branch left the base branch, which is what the base scope of a diff starts from. */
@@ -205,7 +207,7 @@ export async function mergeBaseOf(cwd: string): Promise<string | null> {
  */
 export async function mergeBaseWith(cwd: string, ref: string | undefined): Promise<string | null> {
     if (ref !== undefined) {
-        const named = (await git(['merge-base', ref, 'HEAD'], cwd))?.trim();
+        const named = (await readGit(['merge-base', ref, 'HEAD'], cwd))?.trim();
         if (named) {
             return named;
         }
@@ -316,7 +318,7 @@ export async function trackedFiles(root: string, now: number = Date.now()): Prom
     if (cached && now - cached.at < TRACKED_TTL_MS) {
         return cached.tracked;
     }
-    const listed = await git(['ls-files', '-z'], root);
+    const listed = await readGit(['ls-files', '-z'], root);
     const tracked = listed === null ? 0 : listed.split('\0').filter((path) => path !== '').length;
     trackedCache.set(root, { tracked, at: now });
     return tracked;

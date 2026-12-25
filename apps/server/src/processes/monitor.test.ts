@@ -1,9 +1,10 @@
 import { describe, expect, test } from 'bun:test';
-import { FINE_POINTS } from '@ruimte/contracts';
+import { FINE_POINTS, type ProcessesAlerts } from '@ruimte/contracts';
 import type { SessionEvent } from '../wire.ts';
 import { COARSE_INTERVAL_MS, ProcessMonitor } from './monitor.ts';
 import { type ProcessSampler, type RawProcess, type RawSample } from './sampler.ts';
 import { STUCK_THRESHOLDS } from './stuck.ts';
+import type { VolumeReading } from './volumes.ts';
 
 const MACHINE: RawSample['machine'] = { cores: 4, cpuBusy: 0, cpuTotal: 0, memoryUsed: 1000, memoryTotal: 4000, diskFree: null, diskTotal: null };
 
@@ -68,6 +69,7 @@ function monitorWith(sampler: ProcessSampler | null, signals: [number, string][]
         contextUrl: () => null,
         projectOf: (nodeId) => (nodeId === 'term-1' ? 'project-1' : null),
         reportsEnd: () => true,
+        folders: async () => [],
         daemonPid: 100,
         uid: 501,
         signal: (pid, signal) => signals.push([pid, signal]),
@@ -178,5 +180,30 @@ describe('warnings', () => {
         stop();
         monitor.dismiss(monitor.alerts()[0]!.id);
         expect(heard.length).toBe(1);
+    });
+
+    test('a volume that is nearly full reaches every client beside the process warnings, and a dismissed one leaves', async () => {
+        const { promise: read, resolve: answer } = Promise.withResolvers<VolumeReading>();
+        const { promise: told, resolve: tell } = Promise.withResolvers<void>();
+        const monitor = monitorWith(new FakeSampler(), [], { folders: async () => ['/home/.ruimte'], readVolume: () => read });
+        const heard: ProcessesAlerts[] = [];
+        monitor.subscribe('a', (event) => {
+            if (event.event === 'processes.alerts') {
+                heard.push(event.payload);
+                tell();
+            }
+        });
+
+        monitor.sampleNow(true);
+        expect(heard).toEqual([]);
+
+        answer({ device: '1', free: 1, total: 1000 });
+        await told;
+        const warning = { id: 'volume:1', folder: '/home/.ruimte', free: 1, total: 1000, since: 1_800_000_000_000 };
+        expect(heard).toEqual([{ alerts: [], volumes: [warning] }]);
+        expect(monitor.volumeAlerts()).toEqual([warning]);
+
+        monitor.dismiss('volume:1');
+        expect(heard.at(-1)).toEqual({ alerts: [], volumes: [] });
     });
 });

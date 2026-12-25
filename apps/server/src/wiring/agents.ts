@@ -1,4 +1,5 @@
 import { resolve } from 'node:path';
+import { cleanTitle } from '@adecore/agents';
 import { AttachmentStore, BookmarkStore, ChatCore, ChatStore, ClaudeTitleReader, VisualStore } from '@adecore/agents/chat';
 import { AgentLineageStore, NoticeNotes, NoticeStore, TaskStore, restartBackgroundLimits, unshownNotes, type Clock } from '@adecore/agents/coordination';
 import { homeFolder } from '@ruimte/service/home';
@@ -39,6 +40,7 @@ import { referenced } from '../projects/references.ts';
 import { UntrustedFolders } from '../projects/untrusted.ts';
 import { personShell } from '../pty/pty.ts';
 import { routineReport } from '../routines/routine-report.ts';
+import { CHAT_TOKEN_VARIABLE } from '../ruimte-mcp.ts';
 import { CommandApprovals } from '../sessions/command-approvals.ts';
 import { SessionManager } from '../sessions/manager.ts';
 import { ModeApprovals, personModeOf } from '../sessions/mode-approvals.ts';
@@ -388,12 +390,22 @@ export async function wireAgents({ runtime, identity, stores, providers, compute
         },
         claudeTitles,
         // One one-shot call per chat of a CLI that names nothing itself (Codex, Grok, ...), on that CLI first.
-        // The machine's text model, when a person picked one, names every new chat; else that CLI first.
+        // The machine's text model, when a person picked one, names every new chat; else that CLI first. A hidden agent that was given a title asks neither.
         titlePolicy: () => textModels.titlePolicy(),
-        nameChat: (provider, base) => {
+        nameChat: async (provider, base) => {
+            // The core names no chat here, but the environment of its CLI carries the token that does.
+            const chatId = chatManager.chatIdForToken(base.env?.[CHAT_TOKEN_VARIABLE] ?? '');
+            // Cleaned here, since Codex gets the title as this returns it.
+            const given = chatId === null ? null : cleanTitle(index().givenHiddenTitle(chatId));
+
+            if (given !== null) {
+                return given;
+            }
+
             // A skill Ruimte ships reads as its title, so a chat started with `$ruimte-design` is not named after Ruimte.
             const input = { ...base, prompt: withSkillTitlesRead(base.prompt, RUIMTE_SKILLS), answer: withSkillTitlesRead(base.answer, RUIMTE_SKILLS) };
-            return textModels.title(input, async () => seams.nameChat(providers.providers, provider, { ...input, cwd: await oneShot.cwdFor(input.cwd) }));
+
+            return await textModels.title(input, async () => seams.nameChat(providers.providers, provider, { ...input, cwd: await oneShot.cwdFor(input.cwd) }));
         },
         onInterruptedRun: outboxLink.onInterruptedRun,
         lostWork: (chatId, lost) => outboxLink.oweLostWork(chatId, lost, tasks.openFor(chatId) !== undefined),
@@ -453,6 +465,7 @@ export async function wireAgents({ runtime, identity, stores, providers, compute
             messageNotes: (chatId) => new NoticeNotes(notices, chatId, MESSAGE_WORDS),
             // The other reader: what a chat has to show a person in its thread, which is never taken from the model.
             unshownMessages: (chatId) => unshownNotes(notices, chatId, MESSAGE_WORDS),
+            holdForWorktree: (session) => later.launches().beforeStart.opening(session),
             firstPrompt: (chatId) => prompts.take(chatId),
             taskRows: (chatId) => tasks.ofParent(chatId),
             dropWakes: (chatId) => tasks.dropWake(chatId),

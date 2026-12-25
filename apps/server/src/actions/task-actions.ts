@@ -1,9 +1,9 @@
 import { ToolRefusal } from '@adecore/agents/context';
-import type { ActionHandlers } from '@ruimte/actions';
+import { MAX_CHAT_PROMPT_LENGTH, type ActionHandlers } from '@ruimte/actions';
 import { deriveNodeTitle, isAgentKind, isCanvasView, isDesignView, type ProjectContent, type ProjectNode, type Task } from '@ruimte/contracts';
 import { field, orNote } from '../agent-calls/host.ts';
 import { readPromptFile, readResultFile } from '../agent-calls/project-paths.ts';
-import { MAX_RESULT_LENGTH, MAX_TASK_PROMPT_LENGTH, requireChatParent, taskLine } from '../agent-calls/tasks.ts';
+import { MAX_RESULT_LENGTH, requireChatParent, taskLine } from '../agent-calls/tasks.ts';
 import { ownViewOf, refuseOwnView } from '../views/own-view.ts';
 import type { ServerActionContext } from './context.ts';
 
@@ -144,10 +144,10 @@ export const taskActions: ActionHandlers<ServerActionContext> = {
         if (text === '') {
             throw new ToolRefusal('empty-prompt', 'The prompt is empty; a task is what it asks, so say what that agent is to do');
         }
-        if (text.length > MAX_TASK_PROMPT_LENGTH) {
+        if (text.length > MAX_CHAT_PROMPT_LENGTH) {
             throw new ToolRefusal(
                 'prompt-too-long',
-                `The prompt is ${text.length} characters and a task takes at most ${MAX_TASK_PROMPT_LENGTH}, since the agent is also told how to report back; put the rest in a file and tell it to read that`
+                `The prompt is ${text.length} characters and a task takes at most ${MAX_CHAT_PROMPT_LENGTH}; put the rest in a file and tell the agent to read that`
             );
         }
         const task = await host.tasks.give({

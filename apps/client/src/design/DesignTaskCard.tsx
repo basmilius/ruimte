@@ -69,7 +69,7 @@ export function DesignTaskCard({ row, agentId, folder }: { row: HostTaskRow; age
             <div className="px-3">
                 <div className="relative aspect-video w-full overflow-hidden rounded-lg border border-border bg-surface-sunken bg-clip-padding">
                     {shown === null ? (
-                        <PagePlaceholder />
+                        <PagePlaceholder working={row.state === 'running'} />
                     ) : (
                         <ErrorBoundary label={t('design.failed')} resetKeys={[shown]}>
                             <PagePreview endpointId={endpointId} agentId={agentId} folder={folder} file={shown} writtenAt={writtenAt[shown] ?? 0} />
@@ -118,14 +118,14 @@ export function DesignTaskCard({ row, agentId, folder }: { row: HostTaskRow; age
 }
 
 /*
- * A page that is not there yet: a bar, a heading beside an image, a row of three, under a slow light. It looks
- * like no design on purpose, so nothing in it is mistaken for what the agent makes.
+ * A page that is not there yet: a bar, a heading beside an image, a row of three, under a slow light while the
+ * agent works. It looks like no design on purpose, so nothing in it is mistaken for what the agent makes.
  */
-function PagePlaceholder() {
+function PagePlaceholder({ working }: { working: boolean }) {
     const block = 'block rounded-md bg-surface-active';
 
     return (
-        <div className="design-shine absolute inset-0 flex flex-col" style={{ padding: '4% 5%', gap: '6%' }} aria-hidden>
+        <div className="absolute inset-0 flex flex-col" style={{ padding: '4% 5%', gap: '6%' }} aria-hidden>
             <div className="flex items-center gap-3">
                 <span className={block} style={{ width: '11%', height: 8 }} />
                 <span className="grow" />
@@ -148,6 +148,7 @@ function PagePlaceholder() {
                 <span className={`${block} grow rounded-lg`} />
                 <span className={`${block} grow rounded-lg`} />
             </div>
+            {working && <span className="design-shine" />}
         </div>
     );
 }

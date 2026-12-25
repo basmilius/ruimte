@@ -1,9 +1,10 @@
 import { afterAll, afterEach, beforeEach, describe, expect, setSystemTime, test } from 'bun:test';
-import type { GitCapabilitiesResult, GitStatus, ProjectCanvasView } from '@ruimte/contracts';
+import { REQUEST_SCHEMAS, type GitCapabilitiesResult, type GitStatus, type GitWorkingAgent, type ProjectCanvasView, type RequestType } from '@ruimte/contracts';
 import { act } from 'react';
 import { focusedCanvas } from '@/state/canvas';
 import { useServers } from '@/state/server';
 import { useUi } from '@/state/ui';
+import { TransportError } from '@/transport-api/transport';
 import { clickOn, mount, openSubmenu, until, type Mounted } from '../../testing/dom';
 import { buttonWithText, menuItem } from '../../testing/dom-helpers';
 import { FakeMachine } from '../../testing/fake-machine';
@@ -270,5 +271,139 @@ describe('the git panel over a folder of two repositories', () => {
         await until(() => menuItem('All repos', 'menuitemradio') !== null);
         await clickOn(menuItem('All repos', 'menuitemradio'));
         await until(() => document.body.textContent?.includes('feat: web work') === true);
+    });
+});
+
+describe('an agent in a turn in the checkout', () => {
+    const LEXER: GitWorkingAgent = { nodeId: 'chat-lexer', title: 'Lexer' };
+    const NOTE = 'Lexer is working here. Its files will change while it works.';
+
+    async function showStatus(files: GitStatus['files']): Promise<void> {
+        machine.answer('git.status', ({ cwd }) => ({ ...status('main', cwd === API ? 3 : 0), files }));
+        await refreshPanel();
+        await until(() => buttonWithText('Sync') !== null);
+    }
+
+    /* Clicks an action or a branch of the api repository in the branch menu. */
+    async function pickIn(...labels: string[]): Promise<void> {
+        await clickOn(chip('2 repos'));
+        await openSubmenu('api');
+        for (const label of labels.slice(0, -1)) {
+            await openSubmenu(label);
+        }
+        const last = labels.at(-1)!;
+        const item = () => menuItem(last) ?? menuItem(last, 'menuitemradio');
+        await until(() => item() !== null);
+        await clickOn(item());
+    }
+
+    beforeEach(() => {
+        machine.answer('git.refs', () => ({
+            refs: [
+                { name: 'main', kind: 'local' as const, current: true, isDefault: true, at: 0 },
+                { name: 'release', kind: 'local' as const, current: false, isDefault: false, at: 0 }
+            ],
+            current: 'main',
+            stashes: []
+        }));
+        machine.answer('git.workingAgents', () => ({ agents: [LEXER] }));
+    });
+
+    /* Picks the branch to merge or to rebase onto, up to the question that follows. */
+    async function pickRelease(action: string): Promise<void> {
+        await pickIn('Branch', action);
+        await until(() => buttonWithText('release') !== null);
+        await clickOn(buttonWithText('release'));
+    }
+
+    test('a merge names it, cancel merges nothing and Merge goes on', async () => {
+        for (const approve of [false, true]) {
+            await pickRelease('Merge branch…');
+            await until(() => document.body.textContent?.includes('Merge release?') === true);
+            expect(document.body.textContent).toContain(NOTE);
+            expect(machine.requests('git.action')).toEqual([]);
+            await clickOn(buttonWithText(approve ? 'Merge' : 'Cancel'));
+            await until(() => !document.body.textContent?.includes('Merge release?'));
+        }
+        await until(() => machine.requests('git.action').length === 1);
+        expect(machine.requests('git.workingAgents')).toEqual([{ paths: [API] }, { paths: [API] }]);
+        expect(machine.requests('git.action')).toEqual([expect.objectContaining({ cwd: API, kind: 'merge', ref: 'release' })]);
+    });
+
+    test('agents without a title are counted', async () => {
+        machine.answer('git.workingAgents', () => ({
+            agents: [
+                { nodeId: 'term-1', title: '' },
+                { nodeId: 'term-2', title: '' }
+            ]
+        }));
+        await pickIn('release');
+        await until(() => document.body.textContent?.includes('Switch to release?') === true);
+        expect(document.body.textContent).toContain('2 agents are working here.');
+    });
+
+    test('a pull goes ahead without a question', async () => {
+        await pickIn('Pull');
+        await until(() => machine.requests('git.action').length === 1);
+        expect(machine.requests('git.action')).toEqual([expect.objectContaining({ cwd: API, kind: 'pull' })]);
+        expect(document.body.textContent).not.toContain(NOTE);
+    });
+
+    test('a switch in a clean checkout asks and stashes nothing', async () => {
+        await showStatus([]);
+        await pickIn('release');
+        await until(() => document.body.textContent?.includes('Switch to release?') === true);
+        expect(document.body.textContent).toContain(NOTE);
+        expect(document.body.textContent).not.toContain('uncommitted changes');
+        // An open list of branches would stand on top of the question. A closed one stays in the page here, marked as such.
+        await until(() => document.querySelector('[role="menu"][data-open]') === null);
+        await clickOn(buttonWithText('Switch'));
+        await until(() => machine.requests('git.action').length === 1);
+        expect(machine.requests('git.action')).toEqual([{ cwd: API, actionId: expect.any(String), kind: 'checkout', ref: 'release' }]);
+    });
+
+    test('a switch with uncommitted changes names it in the question it already asked', async () => {
+        await pickIn('release');
+        await until(() => document.body.textContent?.includes('Switch to release?') === true);
+        expect(document.body.textContent).toContain('uncommitted changes');
+        expect(document.body.textContent).toContain(NOTE);
+        await clickOn(buttonWithText('Stash and switch'));
+        await until(() => machine.requests('git.action').length === 1);
+        expect(machine.requests('git.action')).toEqual([expect.objectContaining({ cwd: API, kind: 'checkout', ref: 'release', stash: true })]);
+    });
+
+    test('a rebase names it in its own question', async () => {
+        await pickRelease('Rebase onto…');
+        await until(() => document.body.textContent?.includes('Rebase onto release?') === true);
+        expect(document.body.textContent).toContain(NOTE);
+        expect(machine.requests('git.action')).toEqual([]);
+    });
+
+    test('a pull that finds both sides moved names it beside the choice', async () => {
+        machine.answer('git.action', () => {
+            throw new TransportError('diverged', 'main and the remote have both moved on.');
+        });
+        await pickIn('Pull');
+        await until(() => document.body.textContent?.includes('How do you want to update main?') === true);
+        expect(document.body.textContent).toContain(NOTE);
+    });
+
+    test('nobody in a turn, a question the machine fails and a machine that cannot say merge at once', async () => {
+        machine.answer('git.workingAgents', () => ({ agents: [] }));
+        await pickRelease('Merge branch…');
+        await until(() => machine.requests('git.action').length === 1);
+
+        machine.answer('git.workingAgents', () => {
+            throw new TransportError('git-failed', 'No answer.');
+        });
+        await pickRelease('Merge branch…');
+        await until(() => machine.requests('git.action').length === 2);
+
+        const asked = machine.requests('git.workingAgents').length;
+        machine.answersOnly((Object.keys(REQUEST_SCHEMAS) as RequestType[]).filter((type) => type !== 'git.workingAgents'));
+        await pickRelease('Merge branch…');
+        await until(() => machine.requests('git.action').length === 3);
+        expect(machine.requests('git.workingAgents')).toHaveLength(asked);
+        expect(document.body.textContent).not.toContain('Merge release?');
     });
 });

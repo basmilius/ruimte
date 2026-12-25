@@ -32,6 +32,7 @@ const row: BrowserState = {
     favicon: null,
     error: null,
     streamError: null,
+    signIn: null,
     streamId: null
 };
 

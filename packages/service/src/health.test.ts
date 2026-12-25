@@ -87,8 +87,28 @@ describe('waitForHealth', () => {
                 throw new TypeError('Unable to connect');
             }
         });
-        await expect(failed).rejects.toThrow('The background service did not come up');
+        await expect(failed).rejects.toThrow('The background service did not come up: nothing answered');
         expect(asked).toBeGreaterThan(1);
+    });
+
+    test('waits longer for a daemon that says it is starting, and still gives up on one that never finishes', async () => {
+        const slow = clock();
+        await waitForHealth(4210, () => true, {
+            ...slow,
+            fetch: async () => Response.json({ ok: true, version: '1', starting: slow.now() < 45_000 })
+        });
+        expect(slow.now()).toBeGreaterThanOrEqual(45_000);
+
+        const stuck = clock();
+        const failed = waitForHealth(4210, () => true, { ...stuck, fetch: answering({ ok: true, version: '1', starting: true }) });
+        await expect(failed).rejects.toThrow('it was still starting');
+        expect(stuck.now()).toBeLessThan(61_000);
+    });
+
+    test('says when the daemon that answers is not the one it waits for', async () => {
+        const failed = waitForHealth(4210, () => false, { ...clock(), within: 100, fetch: answering({ ok: true, version: '1' }) });
+
+        await expect(failed).rejects.toThrow('another version answered');
     });
 
     test('does not take a daemon that still starts, whatever `accept` says', async () => {

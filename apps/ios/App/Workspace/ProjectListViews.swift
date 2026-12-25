@@ -19,55 +19,28 @@ struct PhoneProjectList: View {
     var page = false
 
     var body: some View {
-        let sections = WorkspaceViewSections.split(views)
+        let rows = WorkspaceViewSections.rows(views)
         let sources = markSources
         List {
             if let header { header }
-            ForEach(sections) { section in
-                Section {
-                    if page {
-                        if section.id != sections.first?.id || section.title != nil {
-                            VStack(spacing: 0) {
-                                // Sections part across the full width; the views in one stand without lines.
-                                if section.id != sections.first?.id {
-                                    MobileStyle.separator.frame(height: 1).padding(.top, MobileSpacing.small)
-                                }
-                                PageSection(
-                                    title: section.title ?? "", topSpace: section.id == sections.first?.id ? 18 : 14
-                                ) { EmptyView() }
-                            }
-                            .pageListRows()
+            Section {
+                ForEach(rows) { row in
+                    switch row {
+                    case .divider(_, let title, let isFirst):
+                        ProjectListDivider(title: title, isFirst: isFirst, page: page)
                             .listRowSeparator(.hidden)
-                            .moveDisabled(true)
                             .allowsHitTesting(false)
-                            .accessibilityHidden(section.title == nil)
-                        }
-                    } else if section.id != sections.first?.id || section.title != nil {
-                        VStack(alignment: .leading, spacing: 8) {
-                            if section.id != sections.first?.id {
-                                MobileStyle.border.frame(height: 1).padding(.vertical, 8)
-                            }
-                            if let title = section.title {
-                                Text(title).font(.caption.weight(.semibold)).foregroundStyle(MobileStyle.muted)
-                                    .textCase(nil).padding(.bottom, 2)
-                            }
-                        }
-                        .listRowInsets(EdgeInsets(top: 0, leading: 28, bottom: 0, trailing: 28))
-                        .listRowSeparator(.hidden)
-                        .moveDisabled(true)
-                        .allowsHitTesting(false)
-                        .accessibilityHidden(section.title == nil)
-                    }
-                    ForEach(section.items) { item in
+                            .accessibilityHidden(title == nil)
+                    case .view(let item):
                         ProjectListCell(
                             workspace: workspace, item: item, state: state, sources: sources,
                             highlightedID: highlightedID, page: page, open: open, act: act)
                     }
-                    .onMove { indices, destination in move(section: section, from: indices, to: destination) }
                 }
-                .listSectionSeparator(.hidden)
-                .listRowBackground(Color.clear)
+                .onMove { indices, destination in move(rows.map(\.id), from: indices, to: destination) }
             }
+            .listSectionSeparator(.hidden)
+            .listRowBackground(Color.clear)
         }
         .modifier(ProjectListSurface(page: page))
         .environment(\.viewArtworkSource, workspace.artworkSource)
@@ -93,19 +66,48 @@ struct PhoneProjectList: View {
             runningShells: attention.runningShells, providers: attention.agents.mapValues(\.provider))
     }
 
-    private func move(section: WorkspaceViewSection, from indices: IndexSet, to destination: Int) {
-        let expectedIDs = section.items.map(\.id)
+    private func move(_ expectedIDs: [String], from indices: IndexSet, to destination: Int) {
         let selectedID = selectedID
         Task {
             await workspace.edit { document in
                 guard
                     let reordered = WorkspaceViewSections.moving(
-                        document.list("views"), sectionID: section.id, expectedIDs: expectedIDs,
-                        from: indices, to: destination,
+                        document.list("views"), expectedIDs: expectedIDs, from: indices, to: destination,
                         listed: { WorkspaceViewSections.isListed($0, selectedID: selectedID) })
                 else { return document }
                 return document.setting("views", .array(reordered))
             }
+        }
+    }
+}
+
+/// What parts two sections of the list: a line, unless nothing stands above it, and the name of the section if it has one.
+private struct ProjectListDivider: View {
+    let title: String?
+    let isFirst: Bool
+    let page: Bool
+
+    var body: some View {
+        if page {
+            VStack(spacing: 0) {
+                // Sections part across the full width; the views in one stand without lines.
+                if !isFirst {
+                    MobileStyle.separator.frame(height: 1).padding(.top, MobileSpacing.small)
+                }
+                PageSection(title: title ?? "", topSpace: isFirst ? 18 : 14) { EmptyView() }
+            }
+            .pageListRows()
+        } else {
+            VStack(alignment: .leading, spacing: 8) {
+                if !isFirst {
+                    MobileStyle.border.frame(height: 1).padding(.vertical, 8)
+                }
+                if let title {
+                    Text(title).font(.caption.weight(.semibold)).foregroundStyle(MobileStyle.muted)
+                        .textCase(nil).padding(.bottom, 2)
+                }
+            }
+            .listRowInsets(EdgeInsets(top: 0, leading: 28, bottom: 0, trailing: 28))
         }
     }
 }

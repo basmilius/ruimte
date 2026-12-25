@@ -132,6 +132,18 @@ describe('signed bytes', () => {
         );
     });
 
+    test('an update-only activity signs other bytes, so an address book that drops the field refuses it', () => {
+        const activity: PushEnvelope = {
+            ...routing,
+            pushType: 'liveactivity',
+            signature: 's'.repeat(86),
+            activity: { title: 'Mac', phase: 'running', startedAt: 1, runningCount: 1, attentionCount: 0 }
+        };
+        const signed = ['machine-1', key, otherKey, 0, 120_000, key, 'liveactivity', 'Mac', 'running', 1, 1, 0];
+        expect(pushMessage(activity)).toBe(`pulsar-push-v1\n${JSON.stringify(signed)}`);
+        expect(pushMessage({ ...activity, updateOnly: true })).toBe(`pulsar-push-v1\n${JSON.stringify([...signed, 'update-only'])}`);
+    });
+
     test('an offer signs a v2 statement as it signs a v1 one, so a daemon from before v2 still verifies it', () => {
         const statement = { machineId: 'machine-1', clientPublicKey: key, nonce, issuedAt: 0, expiresAt: 120_000, signature: 's'.repeat(86) };
         const v2 = { ...statement, machinePublicKey: otherKey, accountId: 'account-1', accountSignature: 't'.repeat(86) };

@@ -5,6 +5,7 @@ import type { SignalRoute } from '../transport-api/transport';
 import type { LinkEvents, LinkOpener } from './link-transport';
 import { LAN_HEAD_START_MS, LanSkips, lanDoorUrls, raceSignaling, routedLink, type RaceClock } from './route-race';
 import type { Signal, SignalingEvents, SignalingOpener } from './signaling';
+import { webRtcLink } from './webrtc-link';
 
 /* One route an attempt may take: it records what the race asked of it and lets the test answer for it. */
 function fakeRoute() {
@@ -25,7 +26,7 @@ function fakeRoute() {
             };
         }) as SignalingOpener,
         ready: (servers?: IceServer[]) => route.events!.ready(servers),
-        fail: (reason: string) => route.events!.fail(reason),
+        fail: (reason: string, absent?: boolean) => route.events!.fail(reason, absent),
         signal: (signal: Signal) => route.events!.signal(signal)
     };
     return route;
@@ -250,6 +251,32 @@ describe('routedLink', () => {
         door.ready();
         closed.events!.close(null);
         expect(skips.skips('studio')).toBe(false);
+    });
+
+    test('a machine the broker knows is away reaches the transport as absent, whichever way the door failed', () => {
+        const [door, broker] = [fakeRoute(), fakeRoute()];
+        const closed: unknown[][] = [];
+        const link = (signaling: SignalingOpener): LinkOpener =>
+            webRtcLink({
+                iceServers: [],
+                signaling: () => signaling,
+                prove: async () => {
+                    throw new Error('Nothing to prove without a channel');
+                }
+            });
+        routedLink({ machineId: 'studio', lan: [door.opener], broker: broker.opener, skips: new LanSkips(() => 0), link, clock: fakeClock().clock })(
+            'wss://b',
+            {
+                open: () => undefined,
+                message: () => undefined,
+                close: (...how) => closed.push(how)
+            }
+        );
+
+        door.fail('The door could not be reached');
+        broker.fail('The machine is not connected', true);
+
+        expect(closed).toEqual([['The machine is not connected', undefined, true]]);
     });
 
     test('without a broker the doors are tried whatever happened last time', () => {

@@ -562,6 +562,7 @@ const typedRoots: [name: string, source: string, path: (string | number)[], keep
     ['ProcessesAlerts', 'event.processes.alerts', []],
     ['ProcessAlert', 'event.processes.alerts', ['properties', 'alerts', 'items']],
     ['ProcessAlertKind', 'event.processes.alerts', ['properties', 'alerts', 'items', 'properties', 'kind']],
+    ['VolumeAlert', 'event.processes.alerts', ['properties', 'volumes', 'items']],
     ['LaunchesDocument', 'request.launches.read.result', []],
     ['LaunchConfigEntry', 'request.launches.read.result', ['properties', 'launches', 'items']],
     ['LaunchConfigKind', 'request.launches.read.result', ['properties', 'launches', 'items', 'properties', 'kind']],

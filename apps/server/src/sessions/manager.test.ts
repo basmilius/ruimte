@@ -316,6 +316,58 @@ describe('SessionManager', () => {
         expect(() => harness.manager.detach('nope', 'c1')).toThrow(expect.objectContaining({ code: 'session-not-found' }));
     });
 
+    test.each(['detach', 'detachAll'] as const)('the client that sized the terminal leaves by %s: the one that stays gets its grid back', async (leave) => {
+        const desk = new Recorder();
+        harness.manager.subscribe('desk', desk.sink());
+        await harness.create('s11');
+        const pty = harness.adapter.forSession('s11');
+        await harness.manager.attach('s11', 'desk', 160, 50);
+        await harness.manager.attach('s11', 'laptop', 100, 30);
+
+        if (leave === 'detach') {
+            harness.manager.detach('s11', 'laptop');
+        } else {
+            harness.manager.detachAll('laptop');
+        }
+
+        expect(pty.resizes.at(-1)).toEqual({ cols: 160, rows: 50 });
+        expect(desk.events.filter((event) => event.event === 'session.size').at(-1)?.payload).toEqual({ sessionId: 's11', cols: 160, rows: 50 });
+    });
+
+    test('a detach gives the grid to the client that was last at work, and only when the one leaving had it', async () => {
+        await harness.create('s12');
+        const pty = harness.adapter.forSession('s12');
+        await harness.manager.attach('s12', 'desk', 160, 50);
+        await harness.manager.attach('s12', 'tablet', 120, 40);
+        await harness.manager.attach('s12', 'laptop', 100, 30);
+        harness.manager.write('s12', 'l', 'desk');
+        harness.manager.write('s12', 'l', 'laptop');
+
+        // The tablet does not have the grid, so it takes nothing along.
+        harness.manager.detach('s12', 'tablet');
+        expect(pty.resizes.at(-1)).toEqual({ cols: 100, rows: 30 });
+
+        await harness.manager.attach('s12', 'tablet', 120, 40);
+        harness.manager.write('s12', 'l', 'desk');
+        harness.manager.write('s12', 'l', 'laptop');
+        harness.manager.detach('s12', 'laptop');
+        expect(pty.resizes.at(-1)).toEqual({ cols: 160, rows: 50 });
+    });
+
+    test('a client that fits after it left does not get the grid', async () => {
+        await harness.create('s13');
+        const pty = harness.adapter.forSession('s13');
+        await harness.manager.attach('s13', 'desk', 160, 50);
+        await harness.manager.attach('s13', 'laptop', 100, 30);
+        harness.manager.detach('s13', 'desk');
+        harness.manager.resize('s13', 90, 20, 'desk');
+        harness.manager.resize('s13', 100, 30, 'laptop');
+        harness.manager.write('s13', 'l', 'laptop');
+        harness.manager.detach('s13', 'laptop');
+
+        expect(pty.resizes.at(-1)).toEqual({ cols: 100, rows: 30 });
+    });
+
     test('detachAll drops every attachment of one client and nothing of another', async () => {
         const first = new Recorder();
         const second = new Recorder();

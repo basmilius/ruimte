@@ -51,6 +51,7 @@ function observation(at: number, durationMs: number | null, groups: ObservedGrou
     return {
         at,
         durationMs,
+        awakeMs: at,
         groups,
         daemonPid: 100,
         daemon: [],
@@ -209,6 +210,20 @@ describe('a probe that hangs', () => {
         const alerts = new StuckJudge().observe(observation(T0, null, [], { daemon: [proc(100, { ppid: 50 }), git, probe] }));
         expect(alerts).toMatchObject([{ kind: 'probe-hung', pid: 400 }]);
         expect(STUCK_THRESHOLDS.hungGitMs).toBeLessThan(5 * MINUTE);
+    });
+
+    test('a git the machine slept on is no hang, until it was awake that long itself', () => {
+        const judge = new StuckJudge();
+        const git = proc(400, { name: 'git', startTime: (T0 + 1000) * 1000 });
+        judge.observe(observation(T0, null, []));
+
+        // Asleep for twenty minutes right after git started, and the history starts over as the monitor has it.
+        const woke = T0 + 20 * MINUTE;
+        judge.reset();
+        expect(judge.observe(observation(woke, null, [], { daemon: [git], awakeMs: T0 + 2000 }))).toEqual([]);
+
+        const later = observation(woke + 5 * MINUTE, 5 * MINUTE, [], { daemon: [git], awakeMs: T0 + 2000 + 5 * MINUTE });
+        expect(judge.observe(later)).toMatchObject([{ kind: 'probe-hung', pid: 400, value: 2000 + 5 * MINUTE }]);
     });
 });
 

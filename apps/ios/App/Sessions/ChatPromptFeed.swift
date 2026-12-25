@@ -102,17 +102,17 @@ struct ChatPromptFeedTracking: ViewModifier {
     func body(content: Content) -> some View {
         content
             .onChange(of: model.pending, initial: true) { _, requests in
-                prompts.update(requests, others: feed.subjects)
+                prompts.update(requests, others: feed.subjects, loaded: model.isAttached)
             }
             .onChange(of: feed.subjects) { _, others in
-                prompts.update(model.pending, others: others)
+                prompts.update(model.pending, others: others, loaded: model.isAttached)
             }
             // A screen that comes back or takes over a shared model may meet requests equal to what it last saw, which
             // no value change reports.
             .onChange(of: ObjectIdentifier(model)) { _, _ in
-                prompts.update(model.pending, others: feed.subjects)
+                prompts.update(model.pending, others: feed.subjects, loaded: model.isAttached)
             }
-            .onAppear { prompts.update(model.pending, others: feed.subjects) }
+            .onAppear { prompts.update(model.pending, others: feed.subjects, loaded: model.isAttached) }
             .onChange(of: feed.wanted(under: model, attention: attention)) { _, wanted in
                 if visible { feed.follow(wanted, client: model.client, machineID: model.machineID) }
             }

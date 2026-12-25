@@ -116,6 +116,10 @@ async function boot(): Promise<Daemon> {
     return daemon;
 }
 
+function isConfirmed(turn: ChatItem | undefined): boolean {
+    return turn?.kind === 'turn' && turn.deliveryPending !== true;
+}
+
 /* The first daemon. The child is in the middle of a turn when it goes down. */
 async function interruptChild(chatId = 'chat-child'): Promise<{ turnId: string; agentSessionId: string }> {
     const daemon = await boot();
@@ -123,7 +127,8 @@ async function interruptChild(chatId = 'chat-child'): Promise<{ turnId: string; 
     await daemon.chats.core.create({ chatId, cwd: folder, provider: 'claude' });
     await daemon.chats.core.send(chatId, 'slow');
     const session = daemon.chats.core.get(chatId)!;
-    await daemon.until(() => session.info.agentSessionId !== null);
+    // A prompt the CLI did not confirm yet would be sent again instead of resumed.
+    await daemon.until(() => session.info.activeTurnId !== null && isConfirmed(session.thread.get(session.info.activeTurnId)));
     const turnId = session.info.activeTurnId!;
     const agentSessionId = session.info.agentSessionId!;
     running.splice(running.indexOf(daemon), 1);

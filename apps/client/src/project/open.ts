@@ -15,6 +15,7 @@ import { hasLocalMachine, isRealMachine } from '@/state/local-machine';
 import { useProject } from '@/state/project';
 import { useProjectList } from '@/state/project-list';
 import { browserStorage } from '@/state/stored-json';
+import { textDrafts } from '@/state/text-drafts';
 import { pageWindowTarget, type WindowTarget } from '@/state/window-target';
 import { transportFor } from '@/transport';
 import { fireAndForget, orNull } from '@/transport-api/transport';
@@ -233,6 +234,7 @@ export async function deleteProject(endpointId: string, projectId: string, remov
     await machine.transport.request('project.delete', { projectId, removeFiles });
     // After the close, which wrote this client's copy on its way out.
     dropClientLocal(browserStorage(), endpointId, projectId);
+    textDrafts.forgetProject(endpointId, projectId);
     await fireAndForget('listProjects', listProjects(endpointId));
 }
 

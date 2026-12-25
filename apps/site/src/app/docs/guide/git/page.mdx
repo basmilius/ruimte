@@ -24,18 +24,32 @@ Click the branch icon in the rail, or run **Toggle git panel**. It covers the pr
 | Action | What it does |
 | --- | --- |
 | Pull | Fetches and fast-forwards |
-| Push | Pushes the current branch |
+| Push | Pushes the current branch to a remote branch of the same name |
 | Sync | Pulls, then pushes |
 | Fetch | Fetches without changing your branch |
 | Merge branch… | Merges another branch into this one |
 | Rebase onto… | Rebases this branch |
 | Stash changes…, Pop stash | Puts changes aside and back |
 
-With several repositories, **Pull all**, **Sync all** and **Fetch all** act on all of them. The branch menu switches, creates, renames and deletes branches. **Delete branch** leaves the remote branch alone.
+With several repositories, **Pull all**, **Sync all** and **Fetch all** act on all of them. The branch menu switches, creates, renames and deletes branches. After a rename, the next push creates a remote branch with the new name and the old one stays. **Delete branch** leaves the remote branch alone.
 
 <Note>A pull only fast-forwards. When your branch and the remote both moved, Ruimte asks how to combine them before it changes anything.</Note>
 
+When a chat or a terminal agent is in a turn in a checkout, switching branches, merging and rebasing there ask first. The question names the agent, and you decide whether to go on. A pull and a sync go ahead.
+
 Changes are grouped as code, tests, mocks and generated files. Click a file to see its diff.
+
+## Comment on a diff
+
+In the diff of a file, a commit or a worktree you can write comments on the lines and hand them to an agent as one message.
+
+1. Point at a line or click it, then click **Comment** after it. Select several lines first to comment on all of them.
+2. Say what should change and click **Add comment**. The comment stays under its lines, where you can edit or remove it.
+3. Click **Add to draft**. The comments go to the prompt of the chat that works in the worktree, each with its file, line numbers and code. **Another chat** picks a different one. For the project folder, or a worktree that several chats share, click **Choose a chat** instead.
+
+The chat gets nothing until you press Enter there. Until then your comments wait, also when you close the diff or open another file. They belong to the window, so reloading removes them.
+
+When the file changes in the meantime, a comment moves along with its lines as long as the lines around them still tell where they are. The message keeps the line numbers from when you wrote the comment and says so. The quoted code shows the agent which lines you meant.
 
 ## Compare two branches
 
@@ -96,7 +110,7 @@ An agent can merge the worktree of an agent it started. A merge runs the reposit
 
 New worktrees go in Ruimte's data folder, or in a folder you choose under Settings, Files and Git, Worktree folder.
 
-To run a task, such as the tests, each time a chat in a worktree finishes, see [Launches](/docs/guide/launches#run-a-task-after-a-worktree-chat).
+To install dependencies in a new worktree before the first chat in it starts, see [Launches](/docs/guide/launches#run-a-task-before-a-worktree-chat). To run a task, such as the tests, each time a chat in a worktree finishes, see [Launches](/docs/guide/launches#run-a-task-after-a-worktree-chat).
 
 ## Issues and pull requests
 

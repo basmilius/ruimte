@@ -160,7 +160,8 @@ public enum MachineClientError: Error, LocalizedError, Sendable, Equatable {
         .providerList, .projectSidebar, .projectList, .projectOpen, .drawingPaths, .drawingOpen,
         .diagramLayout, .diagramOpen, .fsBrowse, .fsSearch, .fsGrep, .fsList, .fsRead, .bytesRead, .gitWorktreeList,
         .gitStatus, .gitDiff, .gitRefs, .gitRepos, .gitLog, .gitConflicts, .gitConflict, .gitCapabilities,
-        .usageSummary, .usageLimits, .processesListAlerts, .endpointInfo, .authSessions, .clientList, .taskList, .agentChildren,
+        .usageSummary, .usageLimits, .processesListAlerts, .endpointInfo, .authSessions, .clientList, .taskList,
+        .agentChildren,
         .planList, .artifactList, .artifactGet, .designPage,
     ]
 
@@ -181,6 +182,8 @@ public enum MachineClientError: Error, LocalizedError, Sendable, Equatable {
     /// `heard` counts pieces of any frame, so a terminal streaming output would renew an unanswered read forever.
     /// Past this many renewals a read times out whatever else is arriving.
     static let maxTimeoutRenewals = 8
+    /// How long a read waits in silence before it times out.
+    public nonisolated static let requestTimeoutMs: Double = 15_000
     private struct Subscription {
         var owners: Set<UUID>
         let start: WireRequest
@@ -216,7 +219,7 @@ public enum MachineClientError: Error, LocalizedError, Sendable, Equatable {
 
     public init(
         send: @escaping (String) throws -> Void, scheduler: any TransportScheduling = TaskTransportScheduler(),
-        timeoutMilliseconds: Double = 15_000, connected: Bool = false,
+        timeoutMilliseconds: Double = MachineClient.requestTimeoutMs, connected: Bool = false,
         now: @escaping @MainActor () -> Double = { ProcessInfo.processInfo.systemUptime * 1_000 }
     ) {
         self.send = send

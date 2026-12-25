@@ -394,6 +394,25 @@ final class ChatPresentationTests: XCTestCase {
         XCTAssertEqual(entries(refusal("allow")).map(\.id), ["u5", "fold-t1", "a5"])
     }
 
+    func testATurnThatFailedWithoutAWordKeepsItsLastErrorInSight() {
+        let failed = item("t1", "turn").setting("state", .string("error"))
+        let error = { (id: String) in self.item(id, "note").setting("level", .string("error")) }
+        XCTAssertEqual(
+            entries([failed, item("u1", "user"), error("e1"), tool("r1"), error("e2"), tool("r2")]).map(\.id),
+            ["u1", "fold-t1", "e2"])
+        XCTAssertEqual(
+            entries([failed, item("u1", "user"), error("e1"), tool("r1"), reply("a1")]).map(\.id),
+            ["u1", "fold-t1", "a1"])
+    }
+
+    func testANoteAboutMissingToolServersStaysOutOfTheFold() {
+        let missing = item("n1", "note").setting("level", .string("warning"))
+            .setting("mcpServers", .array([.string("docs")]))
+        XCTAssertEqual(
+            entries([settled, item("u1", "user"), missing, tool("r1"), reply("a1")]).map(\.id),
+            ["u1", "fold-t1", "n1", "a1"])
+    }
+
     func testAnImageThatSettlesAfterTheClosingAnswerKeepsBothVisible() {
         let rows = entries([settled, item("u1", "user"), tool("r1"), reply("a1"), tool("image", "ImageGeneration")])
         XCTAssertEqual(rows.map(\.id), ["u1", "fold-t1", "a1", "image"])
@@ -702,13 +721,15 @@ final class ChatToolPresentationTests: XCTestCase {
     }
 
     func testThePatchANotebookReadAPlanAndAWorkflowSayWhatTheDesktopsCatalogDoes() {
-        XCTAssertEqual(summary("ApplyPatch", ["summary": .string("a.ts, b.ts"), "patch": .string("***")]), "a.ts, b.ts")
+        XCTAssertEqual(
+            summary("ApplyPatch", ["summary": .string("a.ts, b.ts"), "patch": .string("***")]), "a.ts, b.ts")
         XCTAssertEqual(summary("NotebookRead", ["notebook_path": .string("a.ipynb")]), "a.ipynb")
         XCTAssertEqual(summary("Workflow", ["script": .string("run()")]), "")
         XCTAssertEqual(summary("TodoWrite", ["title": .string("Plan")]), "")
         XCTAssertTrue(
             ChatToolPresentation.summaryIsPath(name: "NotebookRead", input: .object(["notebook_path": .string("a")])))
-        XCTAssertFalse(ChatToolPresentation.summaryIsPath(name: "ApplyPatch", input: .object(["summary": .string("a")])))
+        XCTAssertFalse(
+            ChatToolPresentation.summaryIsPath(name: "ApplyPatch", input: .object(["summary": .string("a")])))
     }
 
     func testAnApprovalSaysWhatItsCallIsAbout() {
@@ -727,7 +748,8 @@ final class ChatToolPresentationTests: XCTestCase {
             return XCTFail("Expected a note")
         }
         XCTAssertEqual(decoded.said, true)
-        XCTAssertEqual(ChatRuimteSaid.words(decoded.text), "First line\nstill first.\n\nSecond.\n\nThird, Ruimte: kept.")
+        XCTAssertEqual(
+            ChatRuimteSaid.words(decoded.text), "First line\nstill first.\n\nSecond.\n\nThird, Ruimte: kept.")
         XCTAssertEqual(ChatRuimteSaid.words("Ruimte:no space"), "Ruimte:no space")
     }
 

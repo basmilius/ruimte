@@ -1,4 +1,4 @@
-import { AgentTimeoutError, ChatError, type BackendEvent, type BackendLaunch, type ChatErrorCode } from '@adecore/agents/chat';
+import { AgentTimeoutError, ChatError, ResumeFailedError, type BackendEvent, type BackendLaunch, type ChatErrorCode } from '@adecore/agents/chat';
 import type { AgentKind } from '@ruimte/contracts';
 
 /*
@@ -29,6 +29,7 @@ export const CHAT_METHODS = [
     'respondQuestion',
     'goal',
     'stopTask',
+    'stopSubagents',
     'backgroundOutput',
     'reconfigure',
     'declineRequest',
@@ -46,6 +47,8 @@ export interface SentError {
     name: string;
     message: string;
     code?: string;
+    /* What the CLI said, for a session it did not take up. */
+    cause?: SentError;
 }
 
 /* A backend an earlier daemon left. */
@@ -92,13 +95,22 @@ export function sentError(error: unknown): SentError {
 
     const code = 'code' in error && typeof error.code === 'string' ? error.code : undefined;
 
-    return { name: error.name, message: error.message, ...(code === undefined ? {} : { code }) };
+    return {
+        name: error.name,
+        message: error.message,
+        ...(code === undefined ? {} : { code }),
+        ...(error instanceof ResumeFailedError ? { cause: sentError(error.cause) } : {})
+    };
 }
 
-/* A chat acts on two kinds of error, so those come back as what they were. */
-export function receivedError({ name, message, code }: SentError): Error {
+/* A chat acts on these kinds of error, so they come back as what they were. */
+export function receivedError({ name, message, code, cause }: SentError): Error {
     if (name === 'AgentTimeoutError') {
         return new AgentTimeoutError(message);
+    }
+
+    if (name === 'ResumeFailedError' && cause !== undefined) {
+        return new ResumeFailedError(receivedError(cause));
     }
 
     return name === 'ChatError' && code !== undefined ? new ChatError(code as ChatErrorCode, message) : new Error(message);

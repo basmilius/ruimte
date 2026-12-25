@@ -1,7 +1,7 @@
 import { join } from 'node:path';
 import { createUpdater, type Windows } from '@adecore/shell';
 import { electron } from '../electron';
-import { heedBodyless } from '../net-response';
+import { heedBodyless, heedUpdater } from '../net-response';
 import { createReleaseNotes } from '../release-notes';
 import type { DesktopIpc } from './ipc';
 import type { Machine } from './service';
@@ -37,9 +37,16 @@ export function installUpdates(ipc: DesktopIpc, options: UpdatesOptions): Update
     const updater = createUpdater({
         currentVersion: app.getVersion(),
         packaged: app.isPackaged,
-        load: () => (require('electron-updater') as typeof import('electron-updater')).autoUpdater,
+        load: () => heedUpdater((require('electron-updater') as typeof import('electron-updater')).autoUpdater),
         publish: (state) => windows.send('update:state', state),
-        onQuit: windows.quitForUpdate,
+        onQuit: (quitting) => {
+            windows.quitForUpdate(quitting);
+
+            // An installer can fail after `install` said it goes ahead; the next quit asks again.
+            if (!quitting) {
+                options.confirmQuit(false);
+            }
+        },
         silentInstall: process.platform === 'win32',
         // Refreshed with the check, so the notes of a version it finds are on disk before anyone asks.
         beforeCheck: () => void releaseNotes.list(true)

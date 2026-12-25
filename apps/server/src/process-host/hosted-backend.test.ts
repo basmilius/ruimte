@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, test } from 'bun:test';
 import {
     AgentTimeoutError,
     ChatError,
+    ResumeFailedError,
     type BackendCalls,
     type BackendEvent,
     type BackendHost,
@@ -64,6 +65,7 @@ function backendOf(cli: Cli): ChatBackend {
             return true;
         },
         respondQuestion: () => true,
+        stopSubagents: (threadIds) => threadIds ?? ['thread'],
         stop: told('stop'),
         dispose: async () => {
             cli.running = false;
@@ -186,6 +188,8 @@ describe('a backend in the process host', () => {
         ]);
         expect(machine.clis[0]!.installed()).toBe('2.0.0');
 
+        expect(await backend.stopSubagents!()).toEqual(['thread']);
+
         machine.clis[0]!.host.onEvent(APPROVAL);
         await arrived();
         expect(heard).toEqual([APPROVAL]);
@@ -197,12 +201,19 @@ describe('a backend in the process host', () => {
 
     test('a start that fails says why in the error a chat acts on', async () => {
         machine.failure = new AgentTimeoutError('too slow');
-        expect(make(machine.daemon()).start()).rejects.toBeInstanceOf(AgentTimeoutError);
+        await expect(make(machine.daemon()).start()).rejects.toBeInstanceOf(AgentTimeoutError);
         await arrived();
         expect(machine.clis[0]!.ended).toBe(true);
 
         machine.failure = new ChatError('chat-unsupported', 'no');
-        expect(make(machine.daemon()).start()).rejects.toMatchObject({ code: 'chat-unsupported', message: 'no' });
+        await expect(make(machine.daemon()).start()).rejects.toMatchObject({ code: 'chat-unsupported', message: 'no' });
+
+        machine.failure = new ResumeFailedError(new AgentTimeoutError('silent'));
+        const refused: unknown = await make(machine.daemon())
+            .start()
+            .catch((e: unknown) => e);
+        expect(refused).toBeInstanceOf(ResumeFailedError);
+        expect((refused as ResumeFailedError).cause).toBeInstanceOf(AgentTimeoutError);
     });
 
     test('the CLI asks the daemon what only it knows', async () => {

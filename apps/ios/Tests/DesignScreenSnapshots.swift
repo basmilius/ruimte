@@ -86,9 +86,9 @@ import UIKit
         try save(window, name: "P9")
         // Open a project, at the machines and in a folder of the MacBook.
         let macBook = try #require(design.machines.first { $0.name == "MacBook Pro" })
-        let steps = ["/Users/bas", "/Users/bas/Development", DesignSample.projectsFolder].map {
-            OpenProjectStep(machineID: macBook.id, path: $0)
-        }
+        let start = OpenProjectStep(start: macBook)
+        let development = start.deeper("/Users/bas/Development")
+        let steps = [start, development, development.deeper(DesignSample.projectsFolder)]
         for (name, path) in [("P2", [OpenProjectStep]()), ("P8", steps)] {
             let sheet = UIHostingController(
                 rootView: OpenProjectSheet(runtime: design.runtime, projects: projects, open: { _ in }, path: path)

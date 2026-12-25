@@ -12,6 +12,7 @@ function row(patch: Partial<BrowserState> = {}): BrowserState {
         favicon: 'data:image/png;base64,AA==',
         error: null,
         streamError: null,
+        signIn: null,
         streamId: null,
         ...patch
     };
@@ -37,5 +38,10 @@ describe('pageStateOf', () => {
 
     test('a page rendered on the machine fails without a code, and that sentence travels too', () => {
         expect(pageStateOf('page-1', row({ streamError: 'The machine stopped drawing this page' })).error).toBe('The machine stopped drawing this page');
+    });
+
+    test('a page that waits for a password says that only the person can give it', () => {
+        const waiting = pageStateOf('page-1', row({ loading: true, signIn: { id: 1, origin: 'https://example.com', again: false } }));
+        expect(waiting.error).toContain('only the person can fill those in');
     });
 });

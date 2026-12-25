@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { z } from 'zod';
-import { create, createStore, useStore, type StoreApi } from 'zustand';
+import { create, createStore, useStore } from 'zustand';
 import { useEndpoints, type Endpoint } from '@/state/endpoints';
 import { endpointKey } from '@/state/keys';
 import { listedEndpoints } from '@/state/local-machine';
@@ -32,6 +32,13 @@ const storedOrder = storedJson(SIDEBAR_ORDER_STORAGE_KEY, stringList);
 
 function readOrder(): string[] {
     return storedOrder.read() ?? [];
+}
+
+const SIDEBAR_FOLDED_CHATS_STORAGE_KEY = 'ruimte.sidebar.folded-chats';
+const storedFoldedChats = storedJson(SIDEBAR_FOLDED_CHATS_STORAGE_KEY, stringList);
+
+function readFoldedChats(): string[] {
+    return storedFoldedChats.read() ?? [];
 }
 
 export interface SidebarSeparator {
@@ -133,6 +140,9 @@ export const useSidebarProjects = create<{
     expandedViews: Record<string, string[]>;
     collapse(key: string, collapsed: boolean): void;
     expandView(key: string, viewId: string, expanded: boolean): void;
+    /* The chats whose sub-agents a person folded away, by `endpointKey`. */
+    foldedChats: string[];
+    foldChat(key: string, folded: boolean): void;
     separators: SidebarSeparator[];
     /* The separator whose label is being typed, which only the window that added or renamed it shows. */
     renamingSeparatorId: string | null;
@@ -155,6 +165,7 @@ export const useSidebarProjects = create<{
         order: readOrder(),
         collapsed: readCollapsed(),
         expandedViews: {},
+        foldedChats: readFoldedChats(),
         separators: readSeparators(),
         renamingSeparatorId: null,
         newViewFor: null,
@@ -172,6 +183,12 @@ export const useSidebarProjects = create<{
                     expandedViews: { ...state.expandedViews, [key]: expanded ? [...new Set([...before, viewId])] : before.filter((id) => id !== viewId) }
                 };
             });
+        },
+        foldChat(key, folded) {
+            const others = get().foldedChats.filter((chat) => chat !== key);
+            const next = folded ? [...others, key] : others;
+            storedFoldedChats.write(next);
+            set({ foldedChats: next });
         },
         setOrder(order) {
             storedOrder.write(order);
@@ -203,13 +220,13 @@ export const useSidebarProjects = create<{
             set({ newViewFor: key });
         },
         reload() {
-            set({ collapsed: readCollapsed(), order: readOrder(), separators: readSeparators() });
+            set({ collapsed: readCollapsed(), foldedChats: readFoldedChats(), order: readOrder(), separators: readSeparators() });
         }
     };
 });
 
 // Loaded with the sidebar, which only a workspace draws, so the start screen does not listen for it.
-for (const key of [SIDEBAR_PROJECTS_STORAGE_KEY, SIDEBAR_ORDER_STORAGE_KEY, SIDEBAR_SEPARATORS_STORAGE_KEY]) {
+for (const key of [SIDEBAR_PROJECTS_STORAGE_KEY, SIDEBAR_FOLDED_CHATS_STORAGE_KEY, SIDEBAR_ORDER_STORAGE_KEY, SIDEBAR_SEPARATORS_STORAGE_KEY]) {
     followOtherWindows(key, () => useSidebarProjects.getState().reload());
 }
 
@@ -243,7 +260,10 @@ export function useSidebarMachines(enabled: boolean, endpointIds: readonly strin
         }
         for (const endpoint of listedEndpoints(useEndpoints.getState().endpoints)) {
             if (wanted.has(endpoint.id) && !watched.has(endpoint.id)) {
-                watched.set(endpoint.id, watchMachine(endpoint, store, holdsLink));
+                const show = (snapshot: SidebarMachineSnapshot): void =>
+                    store.setState((before) => ({ snapshots: { ...before.snapshots, [endpoint.id]: snapshot } }));
+
+                watched.set(endpoint.id, watchSidebarMachine(endpoint, show, holdsLink));
             }
         }
     }, [enabled, ids, holdsLink, store, watched]);
@@ -252,13 +272,13 @@ export function useSidebarMachines(enabled: boolean, endpointIds: readonly strin
 
 const machineWatches = new Map<string, { watcher: SidebarWatch; release: (() => void) | null; readers: number; holders: number }>();
 
-/* Reading what the tabs already observe starts neither a watcher nor a machine link. */
+/* Reading what is already observed starts neither a watcher nor a machine link. */
 export function sidebarMachineSnapshot(endpointId: string): SidebarMachineSnapshot | null {
     return machineWatches.get(endpointId)?.watcher.getSnapshot() ?? null;
 }
 
-/* Tab badges only observe an existing link; the all-project sidebar keeps its existing hold. Both read one watcher. */
-function watchMachine(endpoint: Endpoint, store: StoreApi<{ snapshots: Record<string, SidebarMachineSnapshot> }>, holdsLink: boolean): () => void {
+/* Tab badges and notifications only observe an existing link; the all-project sidebar keeps its existing hold. All read one watcher. */
+export function watchSidebarMachine(endpoint: Endpoint, listener: (snapshot: SidebarMachineSnapshot) => void, holdsLink: boolean): () => void {
     let shared = machineWatches.get(endpoint.id);
 
     if (shared === undefined) {
@@ -282,7 +302,7 @@ function watchMachine(endpoint: Endpoint, store: StoreApi<{ snapshots: Record<st
                 .map(([key, at]) => [endpointKey(endpoint.id, key.slice('terminal:'.length)), at])
         );
         publishBackgroundWaitingSince(endpoint.id, dates);
-        store.setState((before) => ({ snapshots: { ...before.snapshots, [endpoint.id]: snapshot } }));
+        listener(snapshot);
     };
     const off = watcher.subscribe(show);
     show();

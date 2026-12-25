@@ -75,14 +75,16 @@ const DevServerPortSchema = z.number().int().min(1).max(65535);
 /* The ports a splash asks about at once, which is the table in `apps/client/src/browser/dev-servers.ts`. */
 export const BrowserDevServersPayloadSchema = z.object({
     ports: z.array(DevServerPortSchema).min(1).max(32),
-    /* Asks on `::1` instead, for a server that listens on IPv6 alone; discovery itself stays on IPv4. */
+    /* Asks on this address alone. Without it a port is asked on `127.0.0.1` and then on `::1`. */
     host: z.enum(['127.0.0.1', '::1']).optional()
 });
 
 export const DevServerSchema = z.object({
     port: DevServerPortSchema,
     /* What the page at the root of that port calls itself, where it answered with a name. */
-    title: z.string().max(200).optional()
+    title: z.string().max(200).optional(),
+    /* Set when nothing answered on `127.0.0.1` and the server is on `::1` alone. */
+    host: z.literal('::1').optional()
 });
 
 export const BrowserDevServersResultSchema = z.object({ servers: z.array(DevServerSchema).max(32) });

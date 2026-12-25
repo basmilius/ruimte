@@ -196,8 +196,28 @@ export async function chooseAfterSettle(launchId: string | null): Promise<void> 
     }
 }
 
-/* The tasks that may run after a worktree chat settles: a task with a command, never a service or a group. */
-export function afterSettleCandidates(document: LaunchesDocument): LaunchConfigEntry[] {
+/* The same choice for the task that prepares a new worktree before the first chat in it starts. */
+export async function chooseBeforeStart(launchId: string | null): Promise<void> {
+    const at = linkedTarget();
+
+    if (at === null) {
+        return;
+    }
+
+    try {
+        await at.link.request('launch.beforeStart', { projectId: at.projectId, launchId });
+    } catch (e) {
+        failed(i18next.t('launches:beforeStart.failed'), e);
+    }
+}
+
+/* Whether the machine of the project on screen prepares new worktrees, which an older one does not. */
+export function offersBeforeStart(): boolean {
+    return machineAnswers(linkedTarget()?.link.connection, 'launch.beforeStart');
+}
+
+/* The tasks that may run in a worktree before a chat starts or after it settles: a task with a command, never a service or a group. */
+export function worktreeTaskCandidates(document: LaunchesDocument): LaunchConfigEntry[] {
     return document.launches.filter((launch) => launch.kind === 'task' && (launch.command ?? '').trim() !== '');
 }
 

@@ -67,12 +67,30 @@ async function probePort(port: number, request: Fetch, host: LoopbackHost): Prom
     }
 }
 
+async function probeLoopback(port: number, request: Fetch, host: LoopbackHost | undefined): Promise<DevServer | null> {
+    if (host !== undefined) {
+        return probePort(port, request, host);
+    }
+
+    const onIpv4 = await probePort(port, request, '127.0.0.1');
+
+    if (onIpv4 !== null) {
+        return onIpv4;
+    }
+
+    const onIpv6 = await probePort(port, request, '::1');
+
+    return onIpv6 === null ? null : { ...onIpv6, host: '::1' };
+}
+
 /*
  * Which of the given ports have a web server on them, asked over HTTP rather than as a bare
  * connection: a page with a name is worth more on the splash than an open socket, and a port that
- * answers something other than HTTP is not one a browser node can open anyway.
+ * answers something other than HTTP is not one a browser node can open anyway. Without a host a port is
+ * asked on both loopback addresses, since a server told to listen on `localhost` may be on `::1` alone.
  */
-export async function probeDevServers(ports: readonly number[], request: Fetch = fetch, host: LoopbackHost = '127.0.0.1'): Promise<DevServer[]> {
-    const answers = await Promise.all(ports.map((port) => probePort(port, request, host)));
+export async function probeDevServers(ports: readonly number[], request: Fetch = fetch, host?: LoopbackHost): Promise<DevServer[]> {
+    const answers = await Promise.all(ports.map((port) => probeLoopback(port, request, host)));
+
     return answers.filter((server): server is DevServer => server !== null).sort((one, other) => one.port - other.port);
 }

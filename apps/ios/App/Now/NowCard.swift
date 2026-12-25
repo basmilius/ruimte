@@ -90,6 +90,10 @@ struct NowCard: View {
             // The end of a path is its file name, so it is never cut.
             MobileRequestHeadline(text: lead, maxLines: approval.diff == nil ? 4 : nil)
         }
+        if let reason = approval.reason {
+            Text(verbatim: reason).font(.caption).foregroundStyle(MobileStyle.muted)
+                .fixedSize(horizontal: false, vertical: true)
+        }
         if let diff = approval.diff {
             MobileRequestCode(text: diff, diff: true, missing: approval.missing, open: open)
         } else if let command = approval.command {

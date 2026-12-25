@@ -18,6 +18,9 @@ const DEFAULT_TIMEOUT_MS = 1000;
 /* Long enough for a daemon that is snapshotting its sessions on the way out of a restart. */
 const DEFAULT_WAIT_MS = 20_000;
 
+/* A first start on a slow disk, or under a virus scanner that reads the whole binary, takes longer than that. */
+const STARTING_WAIT_MS = 60_000;
+
 const POLL_MS = 25;
 
 /*
@@ -49,18 +52,35 @@ export interface HealthWaitOptions extends HealthProbeOptions {
     sleep?: (ms: number) => Promise<void>;
 }
 
-/* Resolves once the port answers with a health `accept` takes, one that finished starting; rejects when it does not within the time. */
+/*
+ * Resolves once the port answers with a health `accept` takes, one that finished starting; rejects when it does not
+ * within the time. A daemon that says it is starting gets longer, since it holds the port and is on its way.
+ */
 export async function waitForHealth(port: number, accept: (health: MachineHealth) => boolean, options: HealthWaitOptions = {}): Promise<void> {
     const { now, sleep } = clockOf(options);
-    const deadline = now() + (options.within ?? DEFAULT_WAIT_MS);
-    while (now() < deadline) {
-        const health = await probeHealth(port, options);
-        if (health !== null && !health.starting && accept(health)) {
+    const within = options.within ?? DEFAULT_WAIT_MS;
+    const startedAt = now();
+    let last: MachineHealth | null = null;
+
+    while (now() - startedAt < (last?.starting === true ? Math.max(within, STARTING_WAIT_MS) : within)) {
+        last = await probeHealth(port, options);
+
+        if (last !== null && !last.starting && accept(last)) {
             return;
         }
+
         await sleep(POLL_MS);
     }
-    throw new Error('The background service did not come up');
+
+    throw new Error(`The background service did not come up: ${lastSeen(last)}`);
+}
+
+function lastSeen(health: MachineHealth | null): string {
+    if (health === null) {
+        return 'nothing answered';
+    }
+
+    return health.starting ? 'it was still starting' : 'another version answered';
 }
 
 /* Asks the port, and while a Ruimte daemon on it is still starting asks again until it is done or the time is up; then the last answer. */

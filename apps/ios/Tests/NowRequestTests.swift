@@ -94,6 +94,15 @@ import XCTest
         XCTAssertEqual(fetch.lead, "Read the docs")
     }
 
+    func testAnEditOutsideTheFoldersKeepsWhereItLeads() throws {
+        let reason = "linked/a.md leads to /elsewhere/a.md, which lies outside this chat's folders."
+        let edit = try XCTUnwrap(
+            NowRequest(
+                approval(["path": .string("linked/a.md"), "diff": .string("+new"), "reason": .string(reason)])))
+        XCTAssertEqual(edit.approval?.reason, reason)
+        XCTAssertNil(try XCTUnwrap(NowRequest(approval(["reason": .string("")]))).approval?.reason)
+    }
+
     func testAKindThisAppDoesNotKnowOrAnEmptyQuestionMakesNoCard() {
         XCTAssertNil(NowRequest(.object(["requestId": .string("r"), "kind": .string("plan")])))
         XCTAssertNil(NowRequest(question(multiSelect: false, choices: [], count: 0)))

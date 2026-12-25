@@ -1,4 +1,4 @@
-import { renderTranscript } from '@adecore/agents/context';
+import { boundedTranscript } from '@adecore/agents/context';
 import type { ChatItem } from '@ruimte/contracts';
 
 /*
@@ -21,8 +21,6 @@ export function handoffBudget(contextWindow: number | null | undefined): number 
     return Math.min(HANDOFF_CEILING_BYTES, Math.max(HANDOFF_FLOOR_BYTES, share));
 }
 
-const encoder = new TextEncoder();
-
 export interface HandoffMeta {
     fromName: string;
     originalId: string;
@@ -43,59 +41,28 @@ function moment(at: number): string {
     return `${new Date(at).toISOString().slice(0, 16).replace('T', ' ')} UTC`;
 }
 
-/* The copied items per turn, oldest first; what belongs to no turn is left out, since the daemon wrote it. */
-function turnsOf(items: readonly ChatItem[]): ChatItem[][] {
-    const byTurn = new Map<string, ChatItem[]>();
-    for (const item of items) {
-        if (item.turnId === null) {
-            continue;
-        }
-        const group = byTurn.get(item.turnId);
-        if (group) {
-            group.push(item);
-        } else {
-            byTurn.set(item.turnId, [item]);
-        }
-    }
-    return [...byTurn.values()];
-}
-
 /*
  * What a CLI that takes over a conversation hears first: where it came from, how to read all of it,
- * and its last whole turns as text, added from the newest back until the budget is spent. The last
- * turn always goes along, however long it is, since a handoff without it has nothing to go on from.
+ * and its first request and last turns as text, a turn that does not fit shortened.
  */
 export function handoffText(items: readonly ChatItem[], meta: HandoffMeta, budget = HANDOFF_FLOOR_BYTES): { text: string; turns: number; all: boolean } {
-    const rendered = turnsOf(items)
-        .map((turn) => renderTranscript(turn))
-        .filter((text) => text !== '');
-    const kept: string[] = [];
-    let bytes = 0;
-    for (const text of rendered.toReversed()) {
-        const size = encoder.encode(text).length + 2;
-        if (kept.length > 0 && bytes + size > budget) {
-            break;
-        }
-        kept.unshift(text);
-        bytes += size;
-    }
+    const { text: transcript, turns, all, extent } = boundedTranscript(items, budget);
     const where = meta.where;
     const folder =
         meta.worktree === null
             ? `${meta.cwd}, the same folder the original works in, so its files may be newer than that turn.`
             : `${meta.cwd} (a git worktree on branch ${meta.worktree.branch}, ${meta.worktree.afterTurn ? 'with the files as they were after that turn' : 'from the current HEAD'}).`;
-    const part = kept.length === rendered.length ? 'all of it' : `its last ${kept.length === 1 ? 'turn' : `${kept.length} turns`}`;
     const lines = meta.remote
         ? [
               `Ruimte: you take over a conversation that ran with ${meta.fromName} on another machine (${meta.remote.machine}), in ${where} "${meta.originalTitle}", forked after its turn ${meta.turnNumber} of ${meta.totalTurns} on ${moment(meta.at)}.`,
               `Folder: ${meta.cwd}, a checkout of the same project on this machine. Its files may differ from the ones the original worked on.`,
-              `The original cannot be read from this machine; only its turns up to turn ${meta.turnNumber} happened. What follows is ${part}, as text. The tool lines are what ${meta.fromName} ran, not you, so check the files before you assume.`
+              `The original cannot be read from this machine; only its turns up to turn ${meta.turnNumber} happened. What follows is ${extent}, as text. The tool lines are what ${meta.fromName} ran, not you, so check the files before you assume.`
           ]
         : [
               `Ruimte: you take over a conversation that ran with ${meta.fromName} in ${where} ${meta.originalId} ("${meta.originalTitle}") on this machine, forked after its turn ${meta.turnNumber} of ${meta.totalTurns} on ${moment(meta.at)}.`,
               `Folder: ${folder}`,
-              `The original is readable with context_read on ${meta.originalId} (tail 200 for the last part); only its turns up to turn ${meta.turnNumber} happened here. What follows is ${part}, as text. The tool lines are what ${meta.fromName} ran, not you, so check the files before you assume.`
+              `The original is readable with context_read on ${meta.originalId} (tail 200 for the last part); only its turns up to turn ${meta.turnNumber} happened here. What follows is ${extent}, as text. The tool lines are what ${meta.fromName} ran, not you, so check the files before you assume.`
           ];
-    const text = [...lines, '---', kept.join('\n\n'), '---', "Continue from here. The person's next message follows."].join('\n');
-    return { text, turns: kept.length, all: kept.length === rendered.length };
+    const text = [...lines, '---', transcript, '---', "Continue from here. The person's next message follows."].join('\n');
+    return { text, turns, all };
 }

@@ -8,15 +8,15 @@ import { serviceDefinition as definitionFor, type ServiceManager } from '@adecor
 import type { BuildIdentity } from '@ruimte/contracts';
 import type { BackgroundServiceState, MachineMode, MachineStopPreview, ServiceSupport } from '@ruimte/desktop-bridge';
 import { probeHealth, settledHealth, waitForHealth } from '@ruimte/service/health';
-import { localKeyPath } from '@ruimte/service/home';
+import { localKeyPath, readHomeHolder } from '@ruimte/service/home';
 import { commandLineServiceProgram, daemonServiceSpec, platformServiceManager, serviceLogFile } from '@ruimte/service/host';
 import { BUILD_FILE } from '@ruimte/service/runtime';
 import { openDaemonLog, type DaemonLog } from '../daemon-log';
-import { announceHandOver, askDaemonWork, proveDaemon, stopDaemonGently, type DaemonPort } from '../daemon-proof';
+import { announceHandOver, askDaemonWork, homeHolderElsewhere, proveDaemon, stopDaemonGently, type DaemonPort } from '../daemon-proof';
 import { electron } from '../electron';
 import { askLoginShellPath, fileLoginPathCache, loadLoginPath } from '../login-path';
 import { removeOwnDefinition, secretFor, tildeHome } from '../machine-mode';
-import { createServiceController, probedPortOf, type ProbedPort, type ServiceController } from '../service/controller';
+import { createServiceController, HomeInUseError, probedPortOf, type ProbedPort, type ServiceController } from '../service/controller';
 import { keepRunningSetting, serviceSupport } from '../service/settings';
 import { createSecretGate } from '../startup';
 import type { DaemonStartupDiagnostics } from '../telemetry';
@@ -232,6 +232,7 @@ export function createMachine(options: MachineOptions): Machine {
         settle: settleDaemon,
         work: () => askDaemonWork(daemonPort),
         verify: () => proveDaemon(daemonPort),
+        elsewhere: () => homeHolderElsewhere(daemonPort, readHomeHolder(ruimteHome)),
         askRestart: askRestartUnproven,
         waitForHealth: waitForDaemon,
         spawnDaemon,
@@ -309,11 +310,14 @@ export function createMachine(options: MachineOptions): Machine {
                 }
                 return await controller.start();
             } catch (e) {
-                reportShellProblem({
-                    kind: 'daemon-start-failed',
-                    reason: e instanceof Error ? e.message : 'The background service did not start',
-                    daemon: startupDiagnostics()
-                });
+                if (!(e instanceof HomeInUseError)) {
+                    reportShellProblem({
+                        kind: 'daemon-start-failed',
+                        reason: e instanceof Error ? e.message : 'The background service did not start',
+                        daemon: startupDiagnostics()
+                    });
+                }
+
                 throw e;
             } finally {
                 starting = false;

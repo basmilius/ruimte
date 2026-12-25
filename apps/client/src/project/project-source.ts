@@ -13,6 +13,7 @@ const ROW_FIELDS = [
     'title',
     'titleSource',
     'provider',
+    'cwd',
     'status',
     'machine',
     'chats',

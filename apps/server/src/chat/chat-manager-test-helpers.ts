@@ -17,6 +17,7 @@ export function quietFacts(overrides: Partial<ChatFacts> = {}): ChatFacts {
         reference: () => null,
         messageNotes: () => null,
         unshownMessages: () => Promise.resolve([]),
+        holdForWorktree: () => Promise.resolve(),
         firstPrompt: () => Promise.resolve(null),
         endedAt: () => null,
         inlineChat: () => false,

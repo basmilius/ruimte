@@ -161,6 +161,7 @@ describe("a design agent's card in its parent's thread", () => {
         expect(card()!.textContent).toContain('Design the sign in pages');
         expect(card()!.textContent).toContain('The design shows here once its first page is written.');
         expect(card()!.querySelector('[role="img"][aria-label^="Preview of"]')).toBeNull();
+        expect(card()!.querySelector('.design-shine')).not.toBeNull();
         expect(button('Open design')).toBeNull();
     });
 
@@ -212,9 +213,11 @@ describe("a design agent's card in its parent's thread", () => {
         await until(() => button('Page: Checkout') !== null);
     });
 
-    test('says plainly that an agent stopped before it wrote a page', async () => {
+    test('says plainly that an agent stopped before it wrote a page, with no light over the frame any more', async () => {
         await open([taskRow('designer', 'failed')]);
         await until(() => card()?.textContent?.includes('The agent stopped before it wrote a page.') === true);
+
+        expect(card()!.querySelector('.design-shine')).toBeNull();
     });
 
     test('leaves the row of any other task as it is', async () => {

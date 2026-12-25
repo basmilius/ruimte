@@ -50,6 +50,12 @@ export const LAUNCH_COMMANDS = {
         menu: { menu: 'run', group: 'setup', order: 20, when: hasLaunches, enabled: (context) => chosenLaunchOf(context) !== null }
     },
     'launches-edit': { key: 'launchesEdit', icon: Pencil, palette: true, menu: { menu: 'run', group: 'setup', order: 30 } },
+    'launches-before-start-off': {
+        key: 'launchesBeforeStartOff',
+        icon: CircleOff,
+        palette: true,
+        menu: { menu: 'launches-before-start', group: 'off', order: 10, checked: (context) => context.beforeStart.chosen === null, radio: true }
+    },
     'launches-after-settle-off': {
         key: 'launchesAfterSettleOff',
         icon: CircleOff,

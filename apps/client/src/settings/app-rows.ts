@@ -14,6 +14,7 @@ export const APP_SETTINGS_ROWS: readonly SettingsSearchRow[] = [
     row('general.projects'),
     row('general.sidebar'),
     row('general.needsYou'),
+    row('general.subagents'),
     row('general.dock'),
     row('appearance.theme'),
     row('appearance.palette'),

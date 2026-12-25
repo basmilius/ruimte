@@ -10,6 +10,8 @@ export interface AgentStateSources {
     lineage: Pick<AgentLineageStore, 'endedAt' | 'startedBy'>;
     chats: Pick<ChatCore, 'get' | 'hasStored' | 'cancel' | 'lastTurn'>;
     sessions: Pick<SessionManager, 'get'>;
+    tasks: Pick<TaskStore, 'openFor' | 'settle'>;
+    now(): number;
 }
 
 /*
@@ -20,7 +22,8 @@ export interface AgentStateSources {
 export function agentStates(sources: AgentStateSources): AgentStateHost {
     return {
         stateOf: async (nodeId) => {
-            if (sources.outbox.owes('start-agent', nodeId)) {
+            // A chat that waits for the task that prepares its worktree has its first prompt still ahead.
+            if (sources.outbox.owes('start-agent', nodeId) || sources.outbox.owes('run-before-start', nodeId)) {
                 return 'owed';
             }
             if (sources.lineage.endedAt(nodeId) !== null) {
@@ -41,13 +44,20 @@ export function agentStates(sources: AgentStateSources): AgentStateHost {
             return status;
         },
         startedBy: (nodeId) => sources.lineage.startedBy(nodeId),
-        cancelTurn: (nodeId) => {
+        cancelTurn: async (nodeId, callerId) => {
             const status = sources.chats.get(nodeId)?.info.status;
             if (status !== 'running' && status !== 'needs-you') {
-                return false;
+                return 'none';
             }
+            const task = sources.tasks.openFor(nodeId);
+            const now = sources.now();
+            // Settled before the stop, so the aborted turn finds no open task to fail and wake the caller with.
+            const settled =
+                task?.parentId === callerId
+                    ? sources.tasks.settle(task.id, 'cancelled', { text: 'Stopped by the agent that gave it.', source: 'exit', at: now }, now)
+                    : null;
             sources.chats.cancel(nodeId);
-            return true;
+            return (await settled) ? 'turn-and-task' : 'turn';
         }
     };
 }

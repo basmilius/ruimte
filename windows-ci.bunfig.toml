@@ -22,6 +22,7 @@ pathIgnorePatterns = [
     "apps/server/src/chat/move-repair.test.ts",
     "apps/server/src/chat/peer-config.test.ts",
     "apps/server/src/chat/visuals.test.ts",
+    "apps/server/src/chat/wire-budget.test.ts",
     "apps/server/src/context/deliver-message.test.ts",
     "apps/server/src/extensions/extension-chat.test.ts",
     "apps/server/src/handlers/skill.test.ts",
@@ -43,5 +44,7 @@ pathIgnorePatterns = [
     "apps/server/src/tasks/tasks.test.ts",
     "apps/server/src/voice/voice-daemon.test.ts",
     "apps/server/src/wiring/chat-move.test.ts",
+    "apps/server/src/wiring/chat-title.test.ts",
+    "apps/server/src/wiring/routine-resume.test.ts",
 ]
 preload = ["./apps/client/node_modules/@adecore/ui/src/testing/dedupe.ts", "./apps/client/testing/built-in-preload.ts", "./apps/client/test-preload.ts", "./scripts/no-process-preload.ts"]

@@ -1,5 +1,6 @@
 import { TerminalView, type TerminalViewProps, type TerminalLinkBounds, type TerminalViewHandle } from '@adecore/terminal';
 import { Tooltip, isApplePlatform } from '@adecore/ui';
+import { keepTerminalRows } from '@ruimte/contracts';
 import { useEffect, useImperativeHandle, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { isDesktop } from '@/desktop/bridge';
@@ -60,6 +61,7 @@ export function MachineTerminal({ endpointId, sourceId, onFileLinkHover, classNa
             return;
         }
         matchDaemonWidths(term);
+        const rows = keepTerminalRows(term);
         const cwd = trackOutputCwd(term, platform);
         const unbind = bindTerminalFileLinks(term, cwd.at, endpointId, {
             open: (link, event) => {
@@ -103,6 +105,7 @@ export function MachineTerminal({ endpointId, sourceId, onFileLinkHover, classNa
             term.element?.removeEventListener('wheel', clear);
             unbind();
             cwd.dispose();
+            rows.dispose();
         };
     }, [endpointId, sourceId, platform]);
     const link = hovered?.endpointId === endpointId && hovered.sourceId === sourceId ? hovered : null;

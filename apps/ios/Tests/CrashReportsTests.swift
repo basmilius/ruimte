@@ -92,13 +92,25 @@ final class CrashReportsTests: XCTestCase {
         XCTAssertTrue(CrashReports.suspendedHang(type: hang, value: "App hanging between 2475.1 and 2475.9 seconds."))
         XCTAssertFalse(CrashReports.suspendedHang(type: hang, value: "App hanging between 5.0 and 5.8 seconds."))
         XCTAssertFalse(
-            CrashReports.suspendedHang(type: "App Hang Non Fully Blocked", value: "App hanging between 2.0 and 2.4 seconds."))
+            CrashReports.suspendedHang(
+                type: "App Hang Non Fully Blocked", value: "App hanging between 2.0 and 2.4 seconds."))
         // The watchdog's own report is never a suspension, whatever number it names.
         XCTAssertFalse(
             CrashReports.suspendedHang(
                 type: "Fatal App Hang Fully Blocked",
-                value: "The user or the OS watchdog terminated your app while it blocked the main thread for at least 2000 ms."))
+                value:
+                    "The user or the OS watchdog terminated your app while it blocked the main thread for at least 2000 ms."
+            ))
         XCTAssertFalse(CrashReports.suspendedHang(type: "NSInvalidArgumentException", value: "took 900 seconds."))
+    }
+
+    func testATimeoutCountsOnlyWhenTheAppWasActiveForAllOfIt() {
+        let timeout = LinkProblem.timeout(request: "usage.summary")
+        XCTAssertFalse(CrashReports.reportable(timeout, activeFor: nil))
+        XCTAssertFalse(CrashReports.reportable(timeout, activeFor: 500))
+        XCTAssertTrue(CrashReports.reportable(timeout, activeFor: 15_000))
+        XCTAssertTrue(CrashReports.reportable(.dropped, activeFor: nil))
+        XCTAssertTrue(CrashReports.reportable(.refused(mismatch: .daemonOlder), activeFor: nil))
     }
 
     func testTheSameErrorGoesOutOnceADay() {

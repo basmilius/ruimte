@@ -57,6 +57,8 @@ Agent changes have Off, Gutter and Review modes. The daemon records provenance f
 
 When disk changes overlap an unsaved draft, the editor compares original, draft and incoming text. Non-overlapping changes merge as one undo step. Overlapping ones offer Keep yours, Keep theirs and Keep both, and autosave waits until each is answered.
 
+Text that is not on disk yet is kept in `localStorage` (`state/kept-drafts.ts`) when a save fails, while it waits for an answer and when the page goes. The next open of the project restores it in the window that has the project, not in an auxiliary window, and tries the save again. A save that failed is also tried again when the machine is back.
+
 Explain, rename suggestions and ghost text use the model chosen under Settings > Editor > AI. Automatic picks the cheapest available model, trying Claude, Codex, Grok, then Antigravity. Inline edits also default to the cheapest model. The selected provider receives the code. Ghost text runs on request: Tab accepts, Option+] accepts a word, Escape dismisses. Settings show the resolved model or why it is unavailable. See the [daemon's editor model documentation](../server/README.md#editor-model).
 
 Further servers and the remaining limits are RP-144 in `basmilius/ruimte-plans`.
@@ -71,8 +73,8 @@ A release build of the desktop app and the station always reports the page's err
 
 - an error or rejection nothing caught
 - an error an `ErrorBoundary` caught (React's `onCaughtError`), except the fallbacks inside a chat
-- a machine link that drops while open, with its close code, local or remote, socket or direct
-- a request without an answer within 60 seconds, by type
+- a machine link that drops while open and is not back within 30 seconds, with its close code, local or remote, socket or direct; not when the broker says the machine itself is away
+- a request without an answer within 60 seconds, by type. Either wait starts over once when the computer slept through it.
 - a machine refused at the protocol check, with how the versions differ
 
 A chunk of the build that failed to load is reported with its file name, without the hash. The desktop app adds the updater's status (`src/telemetry/chunks.ts`).

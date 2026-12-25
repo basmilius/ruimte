@@ -173,7 +173,7 @@ final class ChatModel {
     @ObservationIgnored private(set) var lastSeq: Int?
     /// Whether the machine answered the last attach on this link. Until then the thread here may miss events, and one
     /// applied over that gap would move `lastSeq` past it for good.
-    @ObservationIgnored private var isAttached = false
+    @ObservationIgnored private(set) var isAttached = false
     @ObservationIgnored private var generation = 0
     /// One reattach per connection is enough, since the snapshot brings the thread up to date. A machine that keeps
     /// sending unreadable events would otherwise cause a reattach on every one.
@@ -644,30 +644,20 @@ final class ChatModel {
         sending = true
         sendProblem = nil
         defer { sending = false }
-        let snapshot = composition.record
-        let uploads = attachments
+        // Taken out before the first wait, so what a person types meanwhile is a message of its own.
+        let (message, uploads) = composition.takeOut()
         do {
-            let values = try await outgoing(snapshot, uploads: uploads)
+            let values = try await outgoing(message, uploads: uploads)
             // An interrupted or killed client cannot know whether the machine accepted this request.
             sendUncertain = true
             await composition.flush()
             _ = try await client.request(.chatSend, payload: target(values))
             AppUsage.count(.messageSent)
             sendUncertain = false
-            if draft == snapshot.text && mentions == snapshot.mentions && skills == snapshot.skills
-                && composition.chats == snapshot.chats && composition.references == (snapshot.references ?? [])
-            {
-                draft = ""
-                mentions = []
-                skills = []
-                composition.chats = []
-                composition.references = []
-                composition.selection = NSRange(location: 0, length: 0)
-            }
-            attachments.removeAll { upload in uploads.contains { $0.id == upload.id } }
-            composition.dismissRemoval()
+            composition.sent()
             await composition.flush()
         } catch {
+            composition.putBack()
             if Self.mayHaveArrived(error) {
                 sendUncertain = true
                 sendProblem = Self.uncertainSendMessage

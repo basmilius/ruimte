@@ -61,7 +61,8 @@ type LaunchErrorCode =
     | 'launch-stuck'
     | 'launch-not-a-task'
     | 'launch-changed'
-    | 'no-after-settle';
+    | 'no-after-settle'
+    | 'no-before-start';
 
 export class LaunchError extends CodedError<LaunchErrorCode> {}
 
@@ -84,8 +85,11 @@ interface LaunchSecrets {
     retain(projectId: string, referenced: readonly { launchId: string; variable: string }[]): Promise<void>;
 }
 
-/* The task a person chose to run after a worktree chat settles, per project, under `$RUIMTE_HOME` (`after-settle.ts`). */
-export interface AfterSettleChoices {
+/*
+ * A task a person chose to run in the worktrees of a project, under `$RUIMTE_HOME`: after a worktree chat settles
+ * (`after-settle.ts`), or before one starts in a new worktree (`before-start.ts`).
+ */
+export interface WorktreeTaskChoices {
     choiceOf(projectId: string): { launchId: string } | null;
     choose(projectId: string, launchId: string | null): Promise<void>;
 }
@@ -212,7 +216,7 @@ function sortedEnv(env: Record<string, string>): [string, string][] {
 /* The digest of a launch that may run in a worktree at all, refused for any other. */
 function worktreesDigestIn(resolved: ResolvedLaunch): string {
     if (resolved.launch.kind !== 'task' || resolved.command.trim() === '') {
-        throw new LaunchError('launch-not-a-task', `${resolved.launch.name} is no task with a command, and only a task runs after a chat settles`);
+        throw new LaunchError('launch-not-a-task', `${resolved.launch.name} is no task with a command, and only a task runs in a worktree on its own`);
     }
     const digest = worktreesDigestOf(resolved);
     if (digest === null) {
@@ -262,7 +266,8 @@ export class LaunchStore {
     private readonly projects: LaunchProjects;
     private readonly approvals: LaunchApprovals;
     private readonly secrets: LaunchSecrets | null;
-    private readonly afterSettle: AfterSettleChoices | null;
+    private readonly afterSettle: WorktreeTaskChoices | null;
+    private readonly beforeStart: WorktreeTaskChoices | null;
     private readonly seams: WatchSeams;
     private readonly sinks = new ClientSinks();
     private readonly loaded = new Map<string, LoadedLaunches>();
@@ -272,13 +277,15 @@ export class LaunchStore {
         projects: LaunchProjects;
         approvals: LaunchApprovals;
         secrets?: LaunchSecrets;
-        afterSettle?: AfterSettleChoices;
+        afterSettle?: WorktreeTaskChoices;
+        beforeStart?: WorktreeTaskChoices;
         seams?: WatchSeams;
     }) {
         this.projects = options.projects;
         this.approvals = options.approvals;
         this.secrets = options.secrets ?? null;
         this.afterSettle = options.afterSettle ?? null;
+        this.beforeStart = options.beforeStart ?? null;
         this.seams = options.seams ?? SYSTEM_WATCH;
     }
 
@@ -329,8 +336,7 @@ export class LaunchStore {
      *
      * A launch that no longer stands as `expected` is refused rather than saved over or approved along. With `approve`
      * the save approves only what it decided, under the same lock: a new launch, or its change of one that was approved. A
-     * launch that waited on a person before keeps waiting. The task chosen to run after a worktree chat settles follows
-     * the same rule for worktrees.
+     * launch that waited on a person before keeps waiting. A task chosen to run in worktrees follows the same rule there.
      */
     saveByAgent(projectId: string, launch: LaunchConfig, shared: boolean, options: AgentSaveOptions = {}): Promise<AgentSave> {
         return this.writes.run(async () => {
@@ -386,11 +392,13 @@ export class LaunchStore {
     }
 
     /*
-     * The task chosen to run after a worktree chat settles, approved for worktrees again when it was approved there as it
-     * stood and this save changed what it runs in a worktree; true when it was.
+     * A task chosen to run in worktrees, approved there again when it was approved there as it stood and this save
+     * changed what it runs in a worktree; true when it was.
      */
     private async approveChosenForWorktrees(projectId: string, before: ResolvedLaunch, after: ResolvedLaunch): Promise<boolean> {
-        if (after.launch.kind !== 'task' || this.afterSettle?.choiceOf(projectId)?.launchId !== after.launch.id) {
+        const chosen = [this.afterSettle, this.beforeStart].some((choices) => choices?.choiceOf(projectId)?.launchId === after.launch.id);
+
+        if (after.launch.kind !== 'task' || !chosen) {
             return false;
         }
 
@@ -547,16 +555,32 @@ export class LaunchStore {
      * none. Choosing one approves its command and environment for the project's worktrees as they
      * stand now, the way a save approves what it changes.
      */
-    chooseAfterSettle(projectId: string, launchId: string | null): Promise<void> {
+    async chooseAfterSettle(projectId: string, launchId: string | null): Promise<void> {
+        if (this.afterSettle === null) {
+            throw new LaunchError('no-after-settle', 'This machine runs no launch after a chat settles');
+        }
+
+        await this.chooseForWorktrees(this.afterSettle, projectId, launchId);
+    }
+
+    /* The same choice for the task that runs in a new worktree before the first chat in it starts. */
+    async chooseBeforeStart(projectId: string, launchId: string | null): Promise<void> {
+        if (this.beforeStart === null) {
+            throw new LaunchError('no-before-start', 'This machine runs no launch before a chat starts');
+        }
+
+        await this.chooseForWorktrees(this.beforeStart, projectId, launchId);
+    }
+
+    private chooseForWorktrees(choices: WorktreeTaskChoices, projectId: string, launchId: string | null): Promise<void> {
         return this.writes.run(async () => {
-            if (this.afterSettle === null) {
-                throw new LaunchError('no-after-settle', 'This machine runs no launch after a chat settles');
-            }
             const state = await this.load(projectId);
+
             if (launchId !== null) {
                 await this.approvals.approve(state.folder, worktreesKeyOf(launchId), worktreesDigestIn(this.resolvedOne(projectId, state, launchId)));
             }
-            await this.afterSettle.choose(projectId, launchId);
+
+            await choices.choose(projectId, launchId);
             this.emitChanged(projectId, state);
         });
     }
@@ -640,6 +664,9 @@ export class LaunchStore {
                 approvedIds.add(entry.launch.id);
             }
         }
+        const afterSettle = this.worktreeTaskOf(this.afterSettle, projectId, state.folder, resolved);
+        const beforeStart = this.worktreeTaskOf(this.beforeStart, projectId, state.folder, resolved);
+
         return {
             rev: state.rev,
             launches: resolved.map(({ launch, shared }) => {
@@ -647,19 +674,29 @@ export class LaunchStore {
                 return { ...launch, shared, ...(overlay ? { overlay } : {}) };
             }),
             approved: resolved.filter((entry) => approvedIds.has(entry.launch.id)).map((entry) => entry.launch.id),
-            ...this.afterSettleOf(projectId, state.folder, resolved)
+            ...(afterSettle === null ? {} : { afterSettle }),
+            ...(beforeStart === null ? {} : { beforeStart })
         };
     }
 
-    private afterSettleOf(projectId: string, folder: string, resolved: readonly ResolvedLaunch[]): Pick<LaunchesDocument, 'afterSettle'> {
-        const launchId = this.afterSettle?.choiceOf(projectId)?.launchId;
+    /* The task chosen for worktrees that the project still has, and whether it is approved there as it stands. */
+    private worktreeTaskOf(
+        choices: WorktreeTaskChoices | null,
+        projectId: string,
+        folder: string,
+        resolved: readonly ResolvedLaunch[]
+    ): { launchId: string; approved: boolean } | null {
+        const launchId = choices?.choiceOf(projectId)?.launchId;
         const chosen = resolved.find((entry) => entry.launch.id === launchId);
+
         if (!chosen) {
-            return {};
+            return null;
         }
+
         const digest = worktreesDigestOf(chosen);
         const approved = chosen.launch.kind === 'task' && digest !== null && this.approvals.has(folder, worktreesKeyOf(chosen.launch.id), digest);
-        return { afterSettle: { launchId: chosen.launch.id, approved } };
+
+        return { launchId: chosen.launch.id, approved };
     }
 
     private emitChanged(projectId: string, state: LoadedLaunches): void {

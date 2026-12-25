@@ -4,6 +4,9 @@ import type { MenuExtra } from '@/commands/menu-extras';
 /* The Run menu's row per launch, which puts that launch on the chip. */
 export const LAUNCH_CHOOSE_PREFIX = 'launch-choose-';
 
+/* The Run menu's row per task that may prepare a new worktree before a chat starts there. */
+export const BEFORE_START_PREFIX = 'launch-before-start-';
+
 /* The Run menu's row per task that may run after a worktree chat settles. */
 export const AFTER_SETTLE_PREFIX = 'launch-after-settle-';
 
@@ -15,6 +18,22 @@ export const LAUNCH_MENU_EXTRAS: readonly MenuExtra[] = [
         build: (context, command) =>
             context.launches.map((launch) =>
                 command(`${LAUNCH_CHOOSE_PREFIX}${launch.id}`, launch.name, { checked: launch.id === context.chosenLaunch, radio: true })
+            )
+    },
+    {
+        menu: 'run',
+        group: 'setup',
+        order: 5,
+        build: (context, _command, itemsOf) =>
+            only(context.beforeStart.tasks.length > 0, submenu('launches-before-start', t('launchesBeforeStart'), itemsOf('launches-before-start')))
+    },
+    {
+        menu: 'launches-before-start',
+        group: 'tasks',
+        order: 10,
+        build: (context, command) =>
+            context.beforeStart.tasks.map((task) =>
+                command(`${BEFORE_START_PREFIX}${task.id}`, task.name, { checked: task.id === context.beforeStart.chosen, radio: true })
             )
     },
     {

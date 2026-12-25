@@ -807,14 +807,14 @@ export class SessionManager {
         if (!session.isAttached(clientId)) {
             return;
         }
-        session.detach(clientId);
+        this.release(session, clientId);
     }
 
     /* A client that leaves; the sessions opened for it alone go with it, since no node will ever end them. */
     detachAll(clientId: string): void {
         for (const session of this.sessions.values()) {
             if (session.isAttached(clientId)) {
-                session.detach(clientId);
+                this.release(session, clientId);
             }
         }
         for (const [sessionId, owner] of [...this.clientSessions]) {
@@ -822,6 +822,12 @@ export class SessionManager {
                 void this.kill(sessionId).catch((e: unknown) => console.warn(`Ending ${sessionId} of a client that left failed:`, errorText(e)));
             }
         }
+    }
+
+    private release(session: Session, clientId: string): void {
+        const before = sizeOf(session);
+        session.detach(clientId);
+        this.sized(session, before);
     }
 
     /* What Processes calls a session no node stands for, or null for a node's own. */

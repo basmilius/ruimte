@@ -83,6 +83,15 @@ export const LaunchAfterSettleSchema = z.object({
     approved: z.boolean()
 });
 
+/*
+ * The task a person on this machine chose to run in a new worktree before the first chat in it starts,
+ * approved the way `LaunchAfterSettleSchema` is.
+ */
+export const LaunchBeforeStartSchema = z.object({
+    launchId: z.string().min(1),
+    approved: z.boolean()
+});
+
 export const LaunchesDocumentSchema = z.object({
     rev: z.number().int().nonnegative(),
     // In the order of the menu.
@@ -90,7 +99,9 @@ export const LaunchesDocumentSchema = z.object({
     // The launches a person on this machine approved as they stand now; a group is approved when all it starts is.
     approved: z.array(z.string()),
     // Absent while nothing is chosen, and from a daemon before it.
-    afterSettle: LaunchAfterSettleSchema.optional()
+    afterSettle: LaunchAfterSettleSchema.optional(),
+    // The same.
+    beforeStart: LaunchBeforeStartSchema.optional()
 });
 export type LaunchesDocument = z.infer<typeof LaunchesDocumentSchema>;
 
@@ -137,6 +148,12 @@ export const LaunchesDetectResultSchema = z.object({
 
 /* A person's choice of the task to run after a worktree chat settles; null runs nothing. */
 export const LaunchesAfterSettlePayloadSchema = z.object({
+    projectId: ProjectIdSchema,
+    launchId: z.string().min(1).nullable()
+});
+
+/* A person's choice of the task to run in a new worktree before a chat starts there; null runs nothing. */
+export const LaunchBeforeStartPayloadSchema = z.object({
     projectId: ProjectIdSchema,
     launchId: z.string().min(1).nullable()
 });
@@ -249,7 +266,7 @@ export const LaunchStatusSchema = z.object({
     url: z.string().nullable(),
     // Stopped by a person or an agent rather than on its own.
     stopped: z.boolean(),
-    // Absolute: the worktree it runs in, when the daemon ran it there after a chat in it settled.
+    // Absolute: the worktree it runs in, when the daemon ran it there before a chat in it started or after one settled.
     worktree: z.string().optional()
 });
 export type LaunchStatus = z.infer<typeof LaunchStatusSchema>;
@@ -307,6 +324,7 @@ export const LAUNCHES_REQUEST_SCHEMAS = {
     'launches.detect': { payload: LaunchesDetectPayloadSchema, result: LaunchesDetectResultSchema },
     // A person's choice, which approves the task for the project's worktrees as it stands now.
     'launches.afterSettle': { payload: LaunchesAfterSettlePayloadSchema, result: EmptySchema },
+    'launch.beforeStart': { payload: LaunchBeforeStartPayloadSchema, result: EmptySchema },
     'launch.start': { payload: LaunchStartPayloadSchema, result: LaunchStartResultSchema },
     'launch.restart': { payload: LaunchStartPayloadSchema, result: LaunchStartResultSchema },
     'launch.stop': { payload: LaunchStopPayloadSchema, result: EmptySchema },

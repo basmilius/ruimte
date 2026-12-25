@@ -230,6 +230,7 @@ const LAYOUT: Record<MenuContainer, readonly MenuGroup[]> = {
         { id: 'front', extras: [{ order: 10, build: (context) => only(isDesktop(context) && context.apple, role('front', t('front'))) }] }
     ],
     run: [{ id: 'launch' }, { id: 'choose' }, { id: 'setup' }],
+    'launches-before-start': [{ id: 'off' }, { id: 'tasks' }],
     'launches-after-settle': [{ id: 'off' }, { id: 'tasks' }],
     help: [{ id: 'help' }, { id: 'about' }]
 };

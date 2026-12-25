@@ -6,7 +6,7 @@ import './globals.css';
 
 const geist = Geist({ subsets: ['latin'], variable: '--font-geist', display: 'swap' });
 const jetbrains = JetBrains_Mono({ subsets: ['latin'], variable: '--font-jetbrains', display: 'swap' });
-const kalam = Kalam({ subsets: ['latin'], weight: ['400', '700'], variable: '--font-kalam', display: 'swap' });
+const kalam = Kalam({ subsets: ['latin'], weight: '400', variable: '--font-kalam', display: 'swap', preload: false });
 
 export const metadata: Metadata = {
     metadataBase: new URL('https://ruimte.app'),

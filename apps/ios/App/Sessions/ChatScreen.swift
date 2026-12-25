@@ -18,7 +18,7 @@ struct ChatScreen: View {
     @State private var endingAgents: EndingAgents?
     @State private var activityFailure: ChatActivityFailure?
     @State private var backgroundOutput: ChatBackgroundRoute?
-    @State private var prompts = ChatPromptState()
+    @State private var prompts: ChatPromptState
     @State private var promptFeed: ChatPromptFeed
     @State private var viewportHeight: CGFloat = 700
     @State private var composerFocused = false
@@ -56,9 +56,9 @@ struct ChatScreen: View {
         client: any MachineRequesting, chatID: String, title: String, isPrepared: Bool = true,
         workspace: MobileWorkspace? = nil, session: SharedMachineSession? = nil, subtitle: String? = nil
     ) {
-        _model = State(
-            initialValue: ChatModel(
-                client: client, chatID: chatID, machineID: (session ?? workspace?.session)?.machine.id ?? "local"))
+        let machineID = (session ?? workspace?.session)?.machine.id ?? "local"
+        _model = State(initialValue: ChatModel(client: client, chatID: chatID, machineID: machineID))
+        _prompts = State(initialValue: ChatPromptState(machineID: machineID, chatID: chatID, drafts: .shared))
         self.title = title
         self.isPrepared = isPrepared
         self.workspace = workspace

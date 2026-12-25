@@ -592,11 +592,15 @@ final class ChatPresentation {
                 cutShort ? workRows.lastIndex { $0.kind == .message && $0.items.first?.item.assistantItem != nil } : nil
             let replies = Self.closingReplies(workRows)
             let kept = replies.isEmpty ? (lastSaid.map { [$0] } ?? []) : replies
+            // A turn that failed before it said anything has only its error to show, so that one is not folded away.
+            let failure =
+                turnItem.state == .error && replies.isEmpty
+                ? workRows.last { $0.kind == .message && $0.items.first?.item.noteItem?.level == .error }?.id : nil
             let closing = kept.first ?? workRows.count
             let trailing = kept.last.map { Self.trailingRows(workRows[($0 + 1)...]) } ?? []
             let keptIDs = Set(kept.map { workRows[$0].id })
             let visible = { (row: ChatTimelineEntry) in
-                keptIDs.contains(row.id) || trailing.contains(row.id) || Self.stands(row)
+                keptIDs.contains(row.id) || trailing.contains(row.id) || row.id == failure || Self.stands(row)
             }
             let hidden = workRows.filter { !visible($0) }
             // With the tool lines left out, a turn that only ran tools has nothing behind its fold to open.
@@ -749,7 +753,8 @@ final class ChatPresentation {
     }
 
     /// Images and sub-agents stay a turn's visible result, and a workflow may still run after its turn ended. A
-    /// compaction is never folded away, so a turn that only compacted shows its divider and no fold.
+    /// compaction is never folded away, so a turn that only compacted shows its divider and no fold. Nor is a note that
+    /// names tool servers the turn went without, since the answer above it may be wrong for that reason.
     private static func stands(_ row: ChatTimelineEntry) -> Bool {
         switch row.items.first?.item {
         case .compaction? where row.kind == .message: true
@@ -757,6 +762,7 @@ final class ChatPresentation {
             UiGeneratedImage.isGeneration(tool) || tool.workflow != nil && tool.state == .running
         case .compaction? where row.kind == .message: true
         case .subagent? where row.kind == .subagent: true
+        case .note(let note)? where row.kind == .message: note.mcpServers?.isEmpty == false
         default: false
         }
     }

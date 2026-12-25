@@ -51,6 +51,9 @@
             "title": "Ruimte cannot open that address",
             "hint": "Check the scheme and the spelling."
         },
+        "crashed": {
+            "title": "The page crashed"
+        },
         "other": {
             "title": "The page did not load"
         }

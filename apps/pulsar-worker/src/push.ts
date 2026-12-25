@@ -20,6 +20,9 @@ import { clientIp, failure, json, noContent, readBody, signInAgain } from './htt
 import { LIMITS, overLimit } from './rate-limit.ts';
 import { authenticate } from './sessions.ts';
 
+/* A start that brought no update token may still have shown an activity, and every start alerts. */
+const ACTIVITY_RESTART_MS = 15 * 60_000;
+
 export async function registerPushDevice(request: Request, env: Env): Promise<Response> {
     const session = await authenticate(request, env.DB);
     if (!session) {
@@ -110,6 +113,29 @@ async function holdForToken(env: Env, push: LiveActivityPush): Promise<void> {
         .run();
 }
 
+/* A refresh starts only a change that is still held. A held end belongs to a round that is over. */
+async function claimHeldChange(env: Env, push: LiveActivityPush, now: number): Promise<boolean> {
+    const claim = await env.DB.prepare(
+        `UPDATE push_activity_start SET expires_at = ?6, pending_push = NULL
+        WHERE handle = ?1 AND collapse_id = ?2 AND machine_id = ?3 AND started_at = ?4
+            AND expires_at <= ?5 AND json_extract(pending_push, '$.activity.phase') <> 'done'
+            AND NOT EXISTS (SELECT 1 FROM push_activity WHERE handle = ?1 AND collapse_id = ?2 AND machine_id = ?3 AND started_at = ?4)`
+    )
+        .bind(push.handle, push.collapseId, push.machineId, push.activity.startedAt, now, now + ACTIVITY_RESTART_MS)
+        .run();
+
+    return claim.meta.changes > 0;
+}
+
+/* The machine repeats a failed refresh as a refresh, which starts nothing unless a change is held. */
+async function holdForRefresh(env: Env, push: LiveActivityPush, now: number): Promise<void> {
+    await env.DB.prepare(
+        'UPDATE push_activity_start SET pending_push = COALESCE(pending_push, ?5), expires_at = ?6 WHERE handle = ?1 AND collapse_id = ?2 AND machine_id = ?3 AND started_at = ?4'
+    )
+        .bind(push.handle, push.collapseId, push.machineId, push.activity.startedAt, JSON.stringify(push), now)
+        .run();
+}
+
 export async function changePushDevice(
     request: Request,
     env: Env,
@@ -177,21 +203,23 @@ export async function changePushDevice(
             const claim = await env.DB.prepare(
                 `INSERT INTO push_activity_start (handle, machine_id, collapse_id, expires_at, started_at) VALUES (?1, ?2, ?3, ?4, ?6)
                 ON CONFLICT(handle, machine_id, collapse_id) DO UPDATE SET expires_at = excluded.expires_at, pending_push = NULL, started_at = excluded.started_at
-                WHERE push_activity_start.expires_at <= ?5 OR push_activity_start.expires_at > excluded.expires_at + 300000`
+                WHERE push_activity_start.expires_at <= ?5 OR push_activity_start.expires_at > ?7 + 300000`
             )
-                .bind(handle, body.value.machineId, body.value.collapseId, now + PUSH_MAX_AGE_MS, now, body.value.startedAt ?? null)
+                .bind(handle, body.value.machineId, body.value.collapseId, now + PUSH_MAX_AGE_MS, now, body.value.startedAt ?? null, now + ACTIVITY_RESTART_MS)
                 .run();
             return json({ reserved: claim.meta.changes > 0 });
         }
         if (body.value.token === null) {
-            await env.DB.prepare('DELETE FROM push_activity WHERE handle = ?1 AND collapse_id = ?2 AND machine_id = ?3 AND started_at IS ?4')
-                .bind(handle, body.value.collapseId, body.value.machineId, body.value.startedAt ?? null)
-                .run();
-            if (body.value.release) {
-                await env.DB.prepare('DELETE FROM push_activity_start WHERE handle = ?1 AND collapse_id = ?2 AND machine_id = ?3 AND started_at IS ?4')
-                    .bind(handle, body.value.collapseId, body.value.machineId, body.value.startedAt ?? null)
-                    .run();
-            }
+            // Without `release` a person dismissed the activity: the claim stays, and a refresh must not bring it back.
+            const changeStart = body.value.release
+                ? 'DELETE FROM push_activity_start WHERE handle = ?1 AND collapse_id = ?2 AND machine_id = ?3 AND started_at IS ?4'
+                : 'UPDATE push_activity_start SET pending_push = NULL WHERE handle = ?1 AND collapse_id = ?2 AND machine_id = ?3 AND started_at IS ?4';
+            const round = [handle, body.value.collapseId, body.value.machineId, body.value.startedAt ?? null];
+
+            await env.DB.batch([
+                env.DB.prepare('DELETE FROM push_activity WHERE handle = ?1 AND collapse_id = ?2 AND machine_id = ?3 AND started_at IS ?4').bind(...round),
+                env.DB.prepare(changeStart).bind(...round)
+            ]);
         } else {
             // A delayed callback from an ended activity must not replace the current round's token.
             const registered = await env.DB.prepare(
@@ -255,15 +283,17 @@ export async function changePushDevice(
 }
 
 async function claimActivityStart(env: Env, push: Extract<PushEnvelope, { pushType: 'liveactivity' }>, now: number, automatic: boolean): Promise<boolean> {
-    // Unconfirmed starts expire with the APNs message. Reclaim legacy eight-hour leases too.
+    // The first start of a round expires with its APNs message, a repeat holds longer. Reclaim legacy eight-hour leases too.
     const claim = await env.DB.prepare(
         `INSERT INTO push_activity_start (handle, collapse_id, expires_at, machine_id, started_at) VALUES (?1, ?2, ?3, ?5, ?6)
-        ON CONFLICT(handle, machine_id, collapse_id) DO UPDATE SET expires_at = excluded.expires_at, pending_push = NULL, started_at = excluded.started_at
+        ON CONFLICT(handle, machine_id, collapse_id) DO UPDATE SET
+            expires_at = CASE WHEN push_activity_start.started_at = excluded.started_at THEN ?7 ELSE excluded.expires_at END,
+            pending_push = NULL, started_at = excluded.started_at
         WHERE (push_activity_start.started_at IS NULL AND excluded.started_at IS NOT NULL) OR push_activity_start.started_at < excluded.started_at
             OR (push_activity_start.started_at IS excluded.started_at AND
-                (push_activity_start.expires_at <= ?4 OR push_activity_start.expires_at > excluded.expires_at + 300000))`
+                (push_activity_start.expires_at <= ?4 OR push_activity_start.expires_at > ?7 + 300000))`
     )
-        .bind(push.handle, push.collapseId, now + PUSH_MAX_AGE_MS, now, push.machineId, automatic ? push.activity.startedAt : null)
+        .bind(push.handle, push.collapseId, now + PUSH_MAX_AGE_MS, now, push.machineId, automatic ? push.activity.startedAt : null, now + ACTIVITY_RESTART_MS)
         .run();
     return claim.meta.changes > 0;
 }
@@ -342,6 +372,9 @@ export async function sendPush(request: Request, env: Env, seams: PushDeliverySe
                 .run();
             activity = null;
         }
+        if (push.updateOnly && !activity && !device.start_token) {
+            return noContent();
+        }
         token = activity?.token ?? device.start_token ?? '';
         startsActivity = !activity;
         endsUnregisteredActivity = startsActivity && push.activity.phase === 'done';
@@ -357,9 +390,15 @@ export async function sendPush(request: Request, env: Env, seams: PushDeliverySe
         return failure('bad-request', 'This notification was already submitted');
     }
     if (push.pushType === 'liveactivity') {
-        const waitsForToken = endsUnregisteredActivity || (startsActivity && !(await claimActivityStart(env, push, now, device.activity_scope === 'machines')));
+        const claimStart = () => (push.updateOnly ? claimHeldChange(env, push, now) : claimActivityStart(env, push, now, device.activity_scope === 'machines'));
+        const waitsForToken = endsUnregisteredActivity || (startsActivity && !(await claimStart()));
+
         if (waitsForToken) {
-            await holdForToken(env, push);
+            // A refresh brings no change, and held it would start the activity once more.
+            if (!push.updateOnly) {
+                await holdForToken(env, push);
+            }
+
             return noContent();
         }
     }
@@ -367,7 +406,7 @@ export async function sendPush(request: Request, env: Env, seams: PushDeliverySe
     if (!startsActivity && push.pushType === 'liveactivity' && invalidApnsToken(result)) {
         if (await forgetActivityToken(env, push, token)) {
             await releaseStart(env, push);
-            if (push.activity.phase === 'done') {
+            if (push.activity.phase === 'done' || push.updateOnly) {
                 return noContent();
             }
             if (device.start_token && (await claimActivityStart(env, push, now, device.activity_scope === 'machines'))) {
@@ -378,7 +417,7 @@ export async function sendPush(request: Request, env: Env, seams: PushDeliverySe
         }
     }
     if (startsActivity && !result.ok && push.pushType === 'liveactivity') {
-        await releaseStart(env, push);
+        await (push.updateOnly ? holdForRefresh(env, push, now) : releaseStart(env, push));
     }
     if (result.ok && push.pushType === 'liveactivity' && push.activity.phase === 'done') {
         await forgetActivityToken(env, push, token);

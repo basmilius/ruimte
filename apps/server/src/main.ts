@@ -5,6 +5,7 @@ import './zod-without-codegen.ts';
 import { settledHealth } from '@ruimte/service/health';
 import { portTaken, startMachine } from './cli/start.ts';
 import { forgetInheritedSession, parseServerArgs } from './config.ts';
+import { holdHome } from './disk/home-lock.ts';
 import { errorText } from './error-text.ts';
 import { HOST_COMMAND } from './process-host/protocol.ts';
 import { stampConsole } from './telemetry/log-time.ts';
@@ -156,6 +157,12 @@ try {
         portTaken,
         // A machine that is still wiring itself holds the port too; it is waited for, so it is never called another program.
         askRunningMachine: (port) => settledHealth(port),
+        holdHome: () => {
+            const hold = holdHome(config.home, config.port);
+
+            return 'holder' in hold ? hold.holder : null;
+        },
+        wait: (ms) => Bun.sleep(ms),
         start: async () => {
             // A terminal shows the greeting as it is; a log file needs the time of every line.
             if (!process.stdout.isTTY) {

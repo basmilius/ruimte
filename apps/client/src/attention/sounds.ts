@@ -10,14 +10,14 @@ export interface SoundPorts {
     play(url: string): Promise<void>;
     now(): number;
 
-    /* Whether this window is the one that announces `tag`; an alert every window hears is claimed by one. */
-    claim(tag: string): Promise<boolean>;
+    /* Whether this window is the one that announces `tag`, which no window can claim again for `holdMs`; an alert every window hears is claimed by one. */
+    claim(tag: string, holdMs?: number): Promise<boolean>;
 }
 
 const REAL_PORTS: SoundPorts = {
     play: (url) => new Audio(url).play(),
     now: () => Date.now(),
-    claim: (tag) => {
+    claim: (tag, holdMs = REPEAT_MS) => {
         if (typeof navigator === 'undefined' || navigator.locks === undefined) {
             return Promise.resolve(true);
         }
@@ -27,7 +27,7 @@ const REAL_PORTS: SoundPorts = {
                 resolve(lock !== null);
 
                 // Held for as long as another window may still get the same alert.
-                return lock === null ? undefined : new Promise<void>((release) => setTimeout(release, REPEAT_MS));
+                return lock === null ? undefined : new Promise<void>((release) => setTimeout(release, holdMs));
             });
         });
     }
@@ -48,8 +48,8 @@ export function setSoundPorts(next: Partial<SoundPorts>): () => void {
 }
 
 /* Claims what every window hears for this one, which then raises its notification and plays its sound. */
-export function claimAnnouncement(tag: string): Promise<boolean> {
-    return ports.claim(tag);
+export function claimAnnouncement(tag: string, holdMs?: number): Promise<boolean> {
+    return ports.claim(tag, holdMs);
 }
 
 async function start(choice: SoundChoice): Promise<void> {

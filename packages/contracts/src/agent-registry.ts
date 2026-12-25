@@ -54,6 +54,8 @@ export type CliInstallMethod = z.infer<typeof CliInstallMethodSchema>;
 export const CliVersionSchema = z.object({
     provider: AgentKindSchema,
     method: CliInstallMethodSchema,
+    // The maker's own script installed it. Its `method` stays `unknown`, since an older client refuses a method it does not know.
+    script: z.boolean().optional(),
     // The formula, cask or package the route knows it by; null where the route names none.
     package: z.string().nullable(),
     // Where the executable is once its links are followed; null while it is not installed.

@@ -424,7 +424,7 @@ export const launchSaved = z.object({
     // `saved`: this save approved it, which only an agent in Full access gets for what it decided. `kept`: it was approved
     // and the save did not change what it runs. `held`: it waits on a person.
     approval: z.enum(['saved', 'kept', 'held']),
-    // The save approved it for the worktrees after a chat settles too, as the task chosen to run there.
+    // The save approved it for worktrees too, as a task chosen to run there before a chat starts or after one settles.
     worktrees: z.boolean(),
     // Why it waits on a person; null once approved.
     heldBecause: z.string().nullable()

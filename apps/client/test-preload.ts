@@ -19,6 +19,7 @@ import { FALLBACK_LANGUAGE } from './src/state/languages';
 import { useRoutineFailures } from './src/state/routine-failures';
 import { useToasts } from './src/state/toasts';
 import { useUi } from './src/state/ui';
+import { usePromptFront } from './src/surface/canvas/prompt-stack';
 import { installClientHooks } from './src/wiring/client-hooks';
 
 /*
@@ -70,6 +71,7 @@ const focusedCanvasStore = focusedCanvas();
 const sharedStores: { getState(): object; setState(state: object, replace: true): void }[] = [
     useDocument,
     useEndpoints,
+    usePromptFront,
     useRoutineFailures,
     useToasts,
     useUi,

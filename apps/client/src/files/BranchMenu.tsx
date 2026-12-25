@@ -116,6 +116,7 @@ export function BranchMenu({
     onMergeWorktrees
 }: BranchMenuProps) {
     const { t } = useTranslation('panels');
+    const [open, setOpen] = useState(false);
 
     const worktrees = withoutSetMembers(listed, sets);
     const label = detached ? t('git.branchMenu.detached') : (branch ?? target.label);
@@ -127,6 +128,12 @@ export function BranchMenu({
     const mergeable = worktrees.filter((entry) => entry.missing !== true);
     const showRepos = several && hidden > 0 && onShowRepos !== undefined;
     const mergeWorktrees = !several && mergeable.length > 0 && onMergeWorktrees !== undefined;
+
+    /* A row of the list cannot close the menu by itself, since it belongs to its own context menu, and an open menu stands on top of the question a switch may ask. */
+    const checkout = (cwd: string, ref: GitRef): void => {
+        setOpen(false);
+        branches?.onCheckout(cwd, ref);
+    };
 
     /* Only a branch has a name to take along; a detached HEAD and a chip over several repositories name none. */
     const copyable = !nested && !detached && branch !== null ? branch : null;
@@ -141,7 +148,16 @@ export function BranchMenu({
                     }
                 }}
             >
-                <Menu.Root onOpenChange={(open) => open && onOpenMenu()}>
+                <Menu.Root
+                    open={open}
+                    onOpenChange={(next) => {
+                        setOpen(next);
+
+                        if (next) {
+                            onOpenMenu();
+                        }
+                    }}
+                >
                     <Tooltip
                         label={
                             nested
@@ -222,7 +238,7 @@ export function BranchMenu({
                                             refs={entry.cwd === null ? { refs: [], loading: false, branch: null } : branches.refsOf(entry.cwd)}
                                             renderActions={branches.renderActions}
                                             onOpen={branches.onOpen}
-                                            onCheckout={branches.onCheckout}
+                                            onCheckout={checkout}
                                             onCreate={branches.onCreate}
                                             onCompare={branches.onCompare}
                                         />
@@ -237,7 +253,7 @@ export function BranchMenu({
                                 refs={branches.refsOf(target.cwd)}
                                 branch={branch}
                                 onOpen={branches.onOpen}
-                                onCheckout={branches.onCheckout}
+                                onCheckout={checkout}
                                 onCreate={branches.onCreate}
                                 onCompare={branches.onCompare}
                             />
@@ -403,27 +419,32 @@ function BranchList({ cwd, state, branch, onCheckout, onCreate, onCompare }: Bra
                     }
                 }}
             >
-                {shown.map((ref) => (
-                    <ContextMenu.Root key={`${ref.kind}:${ref.name}`}>
-                        <ContextMenu.Trigger className="contents">
-                            <Menu.RadioItem value={ref.name} disabled={ref.worktree !== undefined}>
-                                <span className="truncate font-mono text-xs">{ref.name}</span>
-                                {ref.isDefault && <Menu.Hint>{t('git.branchMenu.default')}</Menu.Hint>}
-                                {ref.worktree !== undefined && <Menu.Hint className="truncate">{t('git.branchMenu.inWorktree')}</Menu.Hint>}
-                            </Menu.RadioItem>
-                        </ContextMenu.Trigger>
-                        <ContextMenu.Popup>
-                            <ContextMenu.Item onClick={() => copyText(ref.name)}>
-                                <Icon icon={Copy} size={14} /> {t('git.branchMenu.copyName')}
-                            </ContextMenu.Item>
-                            {onCompare !== undefined && (
-                                <ContextMenu.Item onClick={() => onCompare(cwd, ref)}>
-                                    <Icon icon={GitCompare} size={14} /> {t('git.compare.withBranch')}
+                {shown.map((ref) => {
+                    // Git lists the checkout itself among the worktrees too.
+                    const elsewhere = ref.worktree !== undefined && !ref.current;
+
+                    return (
+                        <ContextMenu.Root key={`${ref.kind}:${ref.name}`}>
+                            <ContextMenu.Trigger className="contents">
+                                <Menu.RadioItem value={ref.name} disabled={elsewhere}>
+                                    <span className="truncate font-mono text-xs">{ref.name}</span>
+                                    {ref.isDefault && <Menu.Hint>{t('git.branchMenu.default')}</Menu.Hint>}
+                                    {elsewhere && <Menu.Hint className="truncate">{t('git.branchMenu.inWorktree')}</Menu.Hint>}
+                                </Menu.RadioItem>
+                            </ContextMenu.Trigger>
+                            <ContextMenu.Popup>
+                                <ContextMenu.Item onClick={() => copyText(ref.name)}>
+                                    <Icon icon={Copy} size={14} /> {t('git.branchMenu.copyName')}
                                 </ContextMenu.Item>
-                            )}
-                        </ContextMenu.Popup>
-                    </ContextMenu.Root>
-                ))}
+                                {onCompare !== undefined && (
+                                    <ContextMenu.Item onClick={() => onCompare(cwd, ref)}>
+                                        <Icon icon={GitCompare} size={14} /> {t('git.compare.withBranch')}
+                                    </ContextMenu.Item>
+                                )}
+                            </ContextMenu.Popup>
+                        </ContextMenu.Root>
+                    );
+                })}
             </Menu.RadioGroup>
         </>
     );

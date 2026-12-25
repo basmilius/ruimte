@@ -1,8 +1,9 @@
 import type { BrowserRouteBinding, BrowserRouteBlocked } from '@ruimte/desktop-bridge';
 import { browserDestinationAllowed, parseBrowserRoute } from './browser-route-policy';
 import { electron } from './electron';
+import type { GuestQuestions } from './guest-questions';
 import type { MachinePorts } from './main/machine-ports';
-import { allowGuestPermission, BROWSER_PARTITION, hardenGuestPreferences } from './web-guards';
+import { allowGuestPermission, BROWSER_PARTITION, browserUserAgent, hardenGuestPreferences } from './web-guards';
 
 const { app, ipcMain, session, webContents } = electron;
 
@@ -11,15 +12,27 @@ const { app, ipcMain, session, webContents } = electron;
 export function installBrowserRoutes(
     isAppSender: (event: Electron.IpcMainInvokeEvent) => boolean,
     guestPreload: string,
-    ownsMachinePartition: MachinePorts['owns']
+    ownsMachinePartition: MachinePorts['owns'],
+    questions: GuestQuestions<Electron.WebContents>
 ): {
     attachApp(contents: Electron.WebContents): void;
 } {
     const browser = session.fromPartition(BROWSER_PARTITION);
     const routes = new Map<Electron.WebContents, BrowserRouteBinding>();
     const bootstraps = new WeakSet<Electron.WebContents>();
+    browser.setUserAgent(browserUserAgent(browser.getUserAgent()));
     browser.registerPreloadScript({ type: 'frame', id: 'ruimte-guest', filePath: guestPreload });
-    browser.setPermissionRequestHandler((_contents, permission, callback) => callback(allowGuestPermission(permission)));
+    browser.setPermissionRequestHandler((contents, permission, callback, details) => {
+        // Chromium asks this for an address it has no page for, such as `mailto:`, and opens the app on a yes.
+        if (permission === 'openExternal') {
+            const url = 'externalURL' in details ? (details.externalURL ?? '') : '';
+            void questions.mayOpenApp(contents, { url, from: details.requestingUrl }).then(callback, () => callback(false));
+
+            return;
+        }
+
+        callback(allowGuestPermission(permission));
+    });
     browser.setPermissionCheckHandler((_contents, permission) => allowGuestPermission(permission));
     browser.setDevicePermissionHandler(() => false);
 

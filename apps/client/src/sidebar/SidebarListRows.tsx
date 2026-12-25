@@ -1,3 +1,4 @@
+import { statusLookOf, useSubagentView } from '@adecore/agents-react/chat';
 import { AgentIcon } from '@adecore/agents-react/providers';
 import { cameThroughPortal, Tooltip, Icon, Input, Kbd, KEY_SHORTCUTS, ListRow, ContextMenu, Menu, SectionLabel, isApplePlatform } from '@adecore/ui';
 import { MAX_TITLE_LENGTH } from '@ruimte/actions';
@@ -23,13 +24,15 @@ import { renamingView } from '@/project/dialogs';
 import { FlagMark } from '@/project/FlagMark';
 import { newChatOn } from '@/project/new-chat';
 import { ProjectGlyph } from '@/project/ProjectGlyph';
-import { openSidebarTarget, showSidebarProject } from '@/project/sidebar-navigation';
+import { openSidebarTarget, showInChat, showSidebarProject } from '@/project/sidebar-navigation';
 import { separatorKey, useSidebarProjects, type SidebarSeparator } from '@/project/sidebar-projects';
 import { ViewGlyph } from '@/project/ViewGlyph';
 import { askViewSettings, revealNode, showView } from '@/project/views';
 import type { AgentWork } from '@/state/agent-work';
 import { useCanvas } from '@/state/canvas';
 import { useEndpointId } from '@/state/current-endpoint';
+import { useDocument } from '@/state/document';
+import { endpointKey } from '@/state/keys';
 import { useProject } from '@/state/project';
 import { useServers } from '@/state/server';
 import { CellViewContext } from '@/state/workspace-stores';
@@ -37,7 +40,15 @@ import { NODE_KIND_ICONS } from '@/surface/canvas/node-icons';
 import { Favicon } from '@/surface/Favicon';
 import { resetTitle } from '@/surface/nodes/node-host';
 import { useUnsavedStoredPath } from '@/surface/panels/use-unsaved';
-import { heaviestWork, snoozeTargetOf, viewNameOf, type SidebarGroup, type SidebarNodeRow, type SidebarRow, type SidebarViewRow } from '@/surface/sidebar-rows';
+import {
+    heaviestWork,
+    snoozeTargetOf,
+    viewNameOf,
+    type SidebarGroup,
+    type SidebarNodeRow,
+    type SidebarSubagentRow,
+    type SidebarViewRow
+} from '@/surface/sidebar-rows';
 import { SnoozeButton, SnoozedMark, SnoozeMenuItems } from '@/surface/Snooze';
 import { StatusDot } from '@/surface/StatusDot';
 import { showsTaskMark } from '@/tasks/task-mark';
@@ -106,24 +117,34 @@ function MaybeTooltip({ label, children }: { label: string | null | undefined; c
  * by then, and Base UI hands the focus to whatever had it before some earlier popup (`finalFocus` on
  * each menu with a Rename).
  */
-function RenameField({ value, placeholder, onDone }: { value: string; placeholder?: string; onDone(next: string | null): void }) {
+function RenameField({ value, placeholder, onDone }: { value: string; placeholder?: string; onDone(next: string | null | undefined): void }) {
+    // An automatic title may arrive while the field is open, and the field goes on showing this one.
+    const [opened] = useState(value);
+
     return (
         <Input
             autoFocus
-            defaultValue={value}
+            defaultValue={opened}
             placeholder={placeholder}
             maxLength={MAX_TITLE_LENGTH}
             size="sm"
             className="min-w-0 grow text-sm"
             onFocus={(e) => e.currentTarget.select()}
-            onBlur={(e) => onDone(e.currentTarget.value.trim() || null)}
+            onBlur={(e) => {
+                const next = e.currentTarget.value.trim();
+                // Undefined is no rename: sending the old name would pin it against automatic titles.
+                onDone(next === opened.trim() ? undefined : next || null);
+            }}
             onKeyDown={(e) => {
                 e.stopPropagation();
+                if (e.nativeEvent.isComposing) {
+                    return;
+                }
                 if (e.key === 'Enter') {
                     e.currentTarget.blur();
                 }
                 if (e.key === 'Escape') {
-                    e.currentTarget.value = value;
+                    e.currentTarget.value = opened;
                     e.currentTarget.blur();
                 }
             }}
@@ -206,7 +227,7 @@ export function NodeRow({ row, tabbable, snoozable }: RowProps & { row: SidebarN
                     onDone={(next) => {
                         if (next) {
                             renameNodeAction(row.viewId, node.id, next);
-                        } else {
+                        } else if (next === null) {
                             resetTitle(node.id, row.viewId);
                         }
                         setRenaming(false);
@@ -296,6 +317,49 @@ export function NodeRow({ row, tabbable, snoozable }: RowProps & { row: SidebarN
         </SnoozableRow>
     ) : (
         menu
+    );
+}
+
+/* A sub-agent under its chat, with its state where another row has its mark. A click shows its conversation in the chat's place. */
+export function SubagentRow({ row, tabbable }: RowProps & { row: SidebarSubagentRow }) {
+    const { t } = useTranslation(['shell', 'common']);
+    const { subagent, target, viewId } = row;
+    const currentEndpointId = useEndpointId();
+    const endpointId = target?.endpointId ?? currentEndpointId;
+    const inset = useInset(true);
+    const inFront = useSubagentView((s) => s.trails[endpointKey(endpointId, viewId)]?.[0]?.toolUseId === subagent.toolUseId);
+    const onScreen = useDocument((s) => s.activeViewId === viewId);
+    const selected = inFront && onScreen;
+    const look = statusLookOf(subagent.word);
+
+    const open = (): void => {
+        if (target) {
+            void openSidebarTarget(target);
+            return;
+        }
+
+        showView(viewId);
+        showInChat(endpointId, viewId, { toolUseId: subagent.toolUseId, description: subagent.title });
+    };
+
+    return (
+        <ListRow
+            variant="inset"
+            selected={selected}
+            render={<button type="button" />}
+            data-sidebar-row={row.rowId}
+            tabIndex={tabbable ? 0 : -1}
+            className={clsx(ROW, inset, selected ? 'text-text' : ROW_IDLE)}
+            onClick={open}
+        >
+            <span className={ICON_SLOT}>
+                <Icon icon={look.icon} size={14} className={clsx(look.tone, look.spins && 'animate-spin')} />
+            </span>
+            <span className="min-w-0 truncate">{subagent.title || t('sidebar.subagent')}</span>
+            <span className="sr-only"> {t(`common:status.${subagent.word}`)}</span>
+            <span className="grow" />
+            {subagent.wait && <ChildWaitLabel wait={subagent.wait} />}
+        </ListRow>
     );
 }
 
@@ -452,8 +516,8 @@ export function ViewRow({ row, tabbable, onToggle, onDrag }: ViewRowProps) {
     );
     const { active } = row;
     const [renaming, setRenaming] = useState(false);
-    // An open canvas lists its nodes under it, each with its own; a folded one speaks for them.
-    const childWait = view.self ? view.self.childWait : row.expanded === true ? null : view.nodes.find((node) => node.childWait)?.childWait;
+    // An open row lists its nodes or sub-agents under it, each with its own; a folded one speaks for them.
+    const childWait = row.expanded ? null : view.self ? view.self.childWait : view.nodes.find((node) => node.childWait)?.childWait;
     const inset = useInset(false);
 
     if (renaming) {
@@ -477,7 +541,7 @@ export function ViewRow({ row, tabbable, onToggle, onDrag }: ViewRowProps) {
                     onDone={(next) => {
                         if (next) {
                             renameViewAction(view.id, next);
-                        } else {
+                        } else if (next === null) {
                             resetTitle(view.id);
                         }
                         setRenaming(false);
@@ -500,7 +564,18 @@ export function ViewRow({ row, tabbable, onToggle, onDrag }: ViewRowProps) {
                 // Standing in a cell beside the focused one, the name is at full strength without the background,
                 // so it reads as open without claiming to be the row the keyboard is on.
                 className={clsx(ROW, inset, 'group', NODE_DROP_LOOK, active && 'font-medium', active || row.beside ? 'text-text' : ROW_IDLE)}
-                onClick={(event) => (row.target ? void openSidebarTarget(row.target) : showView(view.id, { newTab: wantsNewTab(event, isApplePlatform()) }))}
+                onClick={(event) => {
+                    // The rows under it open a sub-agent in the chat's place, so its own row is the way back.
+                    if (view.subagents) {
+                        showInChat(row.target?.endpointId ?? endpointId, view.id, null);
+                    }
+
+                    if (row.target) {
+                        void openSidebarTarget(row.target);
+                    } else {
+                        showView(view.id, { newTab: wantsNewTab(event, isApplePlatform()) });
+                    }
+                }}
                 onDoubleClick={() => setRenaming(true)}
                 onDragStart={(event) => onDrag(view.id, event.dataTransfer)}
                 onDragEnd={() => onDrag(null)}
@@ -701,7 +776,9 @@ export function ProjectSeparatorRow({
                     value={separator.label}
                     placeholder={t('sidebar.separatorLabel')}
                     onDone={(next) => {
-                        useSidebarProjects.getState().renameSeparator(separator.id, next ?? '');
+                        if (next !== undefined) {
+                            useSidebarProjects.getState().renameSeparator(separator.id, next ?? '');
+                        }
                         rename(false);
                     }}
                 />
@@ -836,7 +913,7 @@ export function BackgroundRow({
     tabbable,
     snoozable
 }: RowProps & {
-    row: SidebarRow;
+    row: SidebarViewRow | SidebarNodeRow;
     group: SidebarGroup;
     snoozable: boolean;
 }) {
@@ -884,8 +961,16 @@ export function BackgroundRow({
         );
     }
     const inert = viewKind === 'subheader' || viewKind === 'unknown' || !group.summary.available;
+    // A chat keeps its own mark at rest, since it only folds while it has sub-agents.
+    const foldsAsChat = expandable && viewKind === 'chat';
     const toggle = () => {
-        if (viewId !== undefined) {
+        if (viewId === undefined) {
+            return;
+        }
+
+        if (foldsAsChat) {
+            useSidebarProjects.getState().foldChat(endpointKey(endpointId, viewId), expanded);
+        } else {
             useSidebarProjects.getState().expandView(groupKey, viewId, !expanded);
         }
     };
@@ -906,7 +991,7 @@ export function BackgroundRow({
     const opens = !inert && row.target !== undefined && row.target !== null;
     // The node a person is asked about: the row's own, or the one a standalone view is.
     const asked = item ?? view?.self ?? null;
-    const childWait = asked ? asked.childWait : expanded ? null : view?.nodes.find((node) => node.childWait)?.childWait;
+    const childWait = expanded ? null : asked ? asked.childWait : view?.nodes.find((node) => node.childWait)?.childWait;
     const askedNeedsYou = asked?.status === 'needs-you' || asked?.childWait?.kind === 'needs-you';
     const snoozes = asked !== null && (askedNeedsYou || Boolean(asked.snoozedUntil));
     const button = (
@@ -929,7 +1014,7 @@ export function BackgroundRow({
                 }}
                 className={clsx(
                     ROW,
-                    'focus-visible:outline-2 focus-visible:outline-accent-on-surface',
+                    'group focus-visible:outline-2 focus-visible:outline-accent-on-surface',
                     inert ? 'cursor-default text-text-faint' : ROW_PLAIN,
                     unindented ? nestedInset : flatInset
                 )}
@@ -943,7 +1028,14 @@ export function BackgroundRow({
                         }
                     }}
                 >
-                    {expandable ? (
+                    {foldsAsChat && (
+                        <Icon
+                            icon={ChevronRight}
+                            size={14}
+                            className={clsx('col-start-1 row-start-1 hidden group-hover:block group-focus-visible:block', expanded && 'rotate-90')}
+                        />
+                    )}
+                    {expandable && !foldsAsChat ? (
                         <Icon icon={ChevronRight} size={14} className={clsx(expanded && 'rotate-90')} />
                     ) : viewId !== undefined && viewKind !== undefined ? (
                         viewKind === 'browser' && !icon && !image ? (
@@ -958,6 +1050,7 @@ export function BackgroundRow({
                                 endpointId={targetEndpoint ?? endpointId}
                                 provider={provider}
                                 path={path}
+                                className={clsx('col-start-1 row-start-1', foldsAsChat && 'group-hover:hidden group-focus-visible:hidden')}
                             />
                         )
                     ) : itemKind === 'browser' ? (

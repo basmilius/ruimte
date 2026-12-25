@@ -229,6 +229,24 @@ describe('Routines', () => {
         expect(machine.requests('routine.approve')[0]).toEqual({ projectId: 'project-atlas', routineId: 'changelog', digest: 'digest-changelog' });
     });
 
+    test('a one-time routine whose time has passed says so where it is approved, and points at Run now after', async () => {
+        const once: RoutineEntry = { ...HELD, routine: { ...HELD.routine, schedule: { kind: 'once', date: '2026-10-24', time: '09:00' } } };
+        routines = [MORNING, once];
+        await openStage();
+        await act(async () => machine.emit('routine.changed', { projectId: 'project-atlas' }));
+        await until(() => document.body.querySelector('article[aria-label="Weekly changelog draft"]') !== null);
+        expect(document.body.querySelector('article[aria-label="Weekly changelog draft"]')?.textContent).toContain('approving does not start it');
+
+        await act(async () => showRoutine({ projectId: 'project-atlas', routineId: 'changelog' }));
+        await until(() => document.querySelector('section[aria-label="What this routine does"]') !== null);
+        expect(text()).toContain('approving does not start it');
+
+        routines = [MORNING, { ...once, approved: true, held: undefined }];
+        await act(async () => machine.emit('routine.changed', { projectId: 'project-atlas' }));
+        await until(() => text().includes('Click Run now to run it.'));
+        expect(text()).not.toContain('approving does not start it');
+    });
+
     test("what waits in another project shows beside this project's week, so the clock's dot is never unexplained", async () => {
         routines = [MORNING, { ...HELD, projectId: 'project-other', projectName: 'Other' }];
         await openStage();

@@ -107,6 +107,7 @@ export * from '@adecore/agent-contracts/envelope';
 export * from './fs.ts';
 export * from './git.ts';
 export * from './host.ts';
+export * from './local-network.ts';
 export { applyUnifiedDiff, hydrateGitDiff, textCheck } from './unified-diff.ts';
 export * from '@adecore/agent-contracts/ids';
 export * from './language.ts';
@@ -203,6 +204,7 @@ export {
     type CwdTerminal,
     type TerminalCwd
 } from './terminal-cwd.ts';
+export { keepTerminalRows, type GridTerminal } from './terminal-grid.ts';
 
 // Every request the wire knows, with the schema of what goes in and what comes back.
 // Both apps derive their types from this table, so a shape can only change here.

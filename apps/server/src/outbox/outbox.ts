@@ -11,6 +11,7 @@ export type DeliverSummaryEntry = OutboxEntryOfKind<'deliver-summary'>;
 export type DeliverAnswerEntry = OutboxEntryOfKind<'deliver-answer'>;
 export type DeliverLostWorkEntry = OutboxEntryOfKind<'deliver-lost-work'>;
 export type RunAfterSettleEntry = OutboxEntryOfKind<'run-after-settle'>;
+export type RunBeforeStartEntry = OutboxEntryOfKind<'run-before-start'>;
 export type ConnectPeerEntry = OutboxEntryOfKind<'connect-peer'>;
 export type StartRemoteAgentEntry = OutboxEntryOfKind<'start-remote-agent'>;
 export type StopRemoteAgentEntry = OutboxEntryOfKind<'stop-remote-agent'>;

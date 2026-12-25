@@ -4,7 +4,7 @@ import clsx from 'clsx';
 import { Cable, Globe, Link2 } from 'lucide-react';
 import { useEffect, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import { DEV_SERVER_PROBE_PORTS, devServerTiles, type DevServerTile } from '@/browser/dev-servers';
+import { DEV_SERVER_PORTS, DEV_SERVER_PROBE_PORTS, devServerTiles, type DevServerTile } from '@/browser/dev-servers';
 import { useDevTunnelRows, publicAddressOf } from '@/browser/dev-tunnel-rows';
 import { openPage } from '@/browser/open-page';
 import { useEndpointId } from '@/state/current-endpoint';
@@ -54,7 +54,7 @@ export function BrowserSplash({ id, className }: { id: string; className?: strin
         };
     }, [transport]);
 
-    const tiles = devServerTiles(running);
+    const tiles = devServerTiles(running, DEV_SERVER_PORTS, !isOwnMachine);
     const live = tiles.filter((tile) => tile.running);
     const rest = tiles.filter((tile) => !tile.running);
 

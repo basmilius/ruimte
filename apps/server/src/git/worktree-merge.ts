@@ -6,7 +6,7 @@ import { abortOperation, conflictedFiles, dropSquashMessage, existingGitPaths, h
 import { mergeHookEvents, readMergeHooks, type MergeHooks } from './merge-hooks.ts';
 import { GitError, git, readGit, runGit, streamGit, verifyRev } from './run.ts';
 import { resolveBase } from './status.ts';
-import { carrySubmoduleCommits, commitSubmodules } from './worktree-submodules.ts';
+import { carrySubmoduleCommits, commitSubmodules, stagePointers } from './worktree-submodules.ts';
 import type { WorktreeState, Worktrees } from './worktrees.ts';
 
 export interface WorktreeAgent {
@@ -278,6 +278,7 @@ export class WorktreeMerge {
             // The other members of a worktree set inside this one would go in as submodule pointers.
             const nested = await this.worktrees.sets.nestedIn(entry.path);
             await must('stage', ['add', '--all', '--', '.', ...nested.map((path) => `:(exclude)${path}`)], entry.path);
+            await stagePointers(entry.path);
             await must('commit', ['commit', '--message', subject, ...messageBody(payload.body)], entry.path);
         }
 

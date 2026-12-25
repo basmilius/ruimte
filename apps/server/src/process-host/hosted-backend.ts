@@ -51,6 +51,7 @@ export class HostedBackend implements ChatBackend {
     steerTurn?: ChatBackend['steerTurn'];
     goal?: ChatBackend['goal'];
     stopTask?: ChatBackend['stopTask'];
+    stopSubagents?: ChatBackend['stopSubagents'];
     backgroundOutput?: ChatBackend['backgroundOutput'];
     reconfigure?: ChatBackend['reconfigure'];
     outdated?: ChatBackend['outdated'];
@@ -346,6 +347,7 @@ export class HostedBackend implements ChatBackend {
             steerTurn: (input) => this.ask('steerTurn', input) as Promise<boolean>,
             goal: async (action) => void (await this.ask('goal', action)),
             stopTask: (taskId) => this.tell('stopTask', taskId),
+            stopSubagents: (threadIds) => this.ask('stopSubagents', threadIds) as Promise<readonly string[]>,
             backgroundOutput: (taskId) => this.ask('backgroundOutput', taskId) as ReturnType<NonNullable<ChatBackend['backgroundOutput']>>,
             reconfigure: (change: BackendChange) => this.ask('reconfigure', change) as Promise<boolean>,
             declineRequest: (requestId, message) => this.settle('declineRequest', requestId, message),
@@ -364,6 +366,7 @@ function methodsOf(backend: ChatBackend): string[] {
         'steerTurn',
         'goal',
         'stopTask',
+        'stopSubagents',
         'backgroundOutput',
         'reconfigure',
         'declineRequest',

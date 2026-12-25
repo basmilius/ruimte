@@ -134,6 +134,18 @@ describe('a new chat for a selection', () => {
         expect(canvas.edges).toEqual([expect.objectContaining({ from: file!.id, to: chat })]);
     });
 
+    test('starts a chat for a folder in that folder, without a line, and says the block arrived', async () => {
+        useDocument.getState().load(documentWith([], []), { activeViewId: 'main', views: {} });
+        let sent = 0;
+        const chat = await startLinkedChat({ ...offer, source: { folder: '/trees/cart' }, onSent: () => sent++ }, 'claude');
+        const canvas = focusedCanvas().getState();
+
+        expect(canvas.nodes[chat!]).toMatchObject({ kind: 'chat', provider: 'claude', cwd: '/trees/cart' });
+        expect(canvas.edges).toEqual([]);
+        expect(readDraft(chat!).text).toBe(`${offer.block}\n\n`);
+        expect(sent).toBe(1);
+    });
+
     test('gives up when there is no canvas to put it on', async () => {
         useDocument.getState().load(null, null);
         expect(await startLinkedChat({ ...offer, source: { path: 'src/other.ts' } }, null)).toBeNull();

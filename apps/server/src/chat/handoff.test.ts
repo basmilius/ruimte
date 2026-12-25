@@ -38,17 +38,22 @@ describe('handoffText', () => {
         expect(text).toEndWith("Continue from here. The person's next message follows.");
     });
 
-    test('a long one keeps only its last whole turns within the budget, and always the last', () => {
+    test('a long one keeps its first request and its last turns within the budget, and always the last', () => {
         const long = handoffText(sixTurns(4000), meta);
         expect(long.turns).toBe(3);
         expect(long.all).toBe(false);
-        expect(long.text).toContain('What follows is its last 3 turns, as text.');
+        expect(long.text).toContain('What follows is its first request and the last 3 of its 6 turns, as text.');
+        expect(long.text).toContain('question 1');
         expect(long.text).not.toContain('question 3');
         expect(long.text).toContain('question 4');
-        const tiny = handoffText(sixTurns(4000), meta, 1);
-        expect(tiny.turns).toBe(1);
-        expect(tiny.text).toContain('question 6');
-        expect(tiny.text).toContain('its last turn, as text');
+    });
+
+    test('a last turn longer than the budget goes along shortened instead of whole', () => {
+        const { text, turns } = handoffText(sixTurns(40_000), meta);
+        expect(turns).toBeGreaterThan(0);
+        expect(text).toContain('question 6');
+        expect(text).toContain('shortened, as text');
+        expect(Buffer.byteLength(text)).toBeLessThan(HANDOFF_FLOOR_BYTES + 2048);
     });
 
     test('a worktree is named with where its files start, and the text has no long dashes', () => {

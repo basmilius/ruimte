@@ -1,4 +1,5 @@
 import { normalizeUrl, PAGE_TEXT_EXPRESSION } from '@ruimte/contracts';
+import type { BrowserSignInAnswer, BrowserSignInRequest } from '@ruimte/desktop-bridge';
 import { create } from 'zustand';
 import {
     feedWheel,
@@ -21,13 +22,15 @@ import { machinePages, useMachinePartitions } from './machine-pages';
 import { localBrowserRouteAvailable, machinePageRouteAvailable } from './owner-route';
 import { prepareGuestPaint, webContentsIdOf } from './preview-guests';
 
-/* A main-frame load that did not arrive, in Chromium's own terms. What to say about it is
+/* A main-frame load that did not arrive or a page that crashed, in Chromium's own terms. What to say about it is
    `classifyLoadError`; the registry only reports what happened. */
 interface LoadFailure {
     url: string;
     code: number;
     description: string;
     ownerRoute?: boolean;
+    /* The page's process went, so `code` is its exit code. */
+    crashed?: boolean;
 }
 
 export interface BrowserState {
@@ -44,6 +47,8 @@ export interface BrowserState {
     /* A server-rendered page can fail before Chromium has a Chromium error code. */
     streamError: string | null;
     streamId: string | null;
+    /* The name and password the page's server waits for. */
+    signIn: BrowserSignInRequest | null;
 }
 
 interface BrowserStore {
@@ -108,7 +113,8 @@ const EMPTY: BrowserState = {
     favicon: null,
     error: null,
     streamError: null,
-    streamId: null
+    streamId: null,
+    signIn: null
 };
 
 // Electron's <webview> as far as the registry uses it; the tag has no DOM typings of its own.
@@ -235,6 +241,7 @@ class BrowserRegistry {
     private watchingChanges = false;
     private readonly pendingRoutes = new Map<string, { url: string; started: boolean; cancel: () => void }>();
     private watchingRouteBlocks = false;
+    private watchingSignIns = false;
 
     has(key: string): boolean {
         return this.elements.has(key);
@@ -292,6 +299,7 @@ class BrowserRegistry {
             this.bindRouteOnReady(key, element, url, boundOwner, shell);
         }
         this.watchRouteBlocks();
+        this.watchSignIns();
         this.watchChanges();
         this.listen(key, element);
         this.elements.set(key, element);
@@ -368,7 +376,7 @@ class BrowserRegistry {
             this.moveSession(key, url);
             return;
         }
-        useBrowser.getState().patch(key, { url, error: null });
+        useBrowser.getState().patch(key, { url, error: null, signIn: null });
         const pending = this.pendingRoutes.get(key);
         if (pending) {
             pending.url = url;
@@ -419,6 +427,16 @@ class BrowserRegistry {
         this.elements.get(key)?.goForward();
     }
 
+    /* Tells the shell that the person, and not the page or an agent, drives this page next, which lets the page ask them before it leaves. */
+    personDrives(key: string): void {
+        const element = this.elements.get(key);
+        const webContentsId = element === undefined ? null : webContentsIdOf(element);
+
+        if (webContentsId !== null) {
+            desktop()?.browserDriven?.(webContentsId);
+        }
+    }
+
     /* Ends a navigation that is still running. The guest answers with `did-stop-loading`, so the
        bar and the button come back on their own. */
     stop(key: string): void {
@@ -436,11 +454,35 @@ class BrowserRegistry {
         if (!element) {
             return;
         }
-        useBrowser.getState().patch(key, { error: null });
+        useBrowser.getState().patch(key, { error: null, signIn: null });
         if (ignoreCache) {
             element.reloadIgnoringCache();
         } else {
             element.reload();
+        }
+    }
+
+    /* What the person filled in for the question on screen, or null to go without. Never an action, so no agent reaches it. */
+    answerSignIn(key: string, credentials: BrowserSignInAnswer['credentials']): void {
+        const element = this.elements.get(key);
+        const webContentsId = element === undefined ? null : webContentsIdOf(element);
+        const request = useBrowser.getState().byKey[key]?.signIn;
+        if (webContentsId !== null && request) {
+            desktop()?.answerBrowserSignIn?.({ webContentsId, id: request.id, credentials });
+        }
+    }
+
+    /* Loads the page again once the person accepted its certificate in the shell's dialog. */
+    async acceptCertificate(key: string): Promise<void> {
+        const element = this.elements.get(key);
+        const webContentsId = element === undefined ? null : webContentsIdOf(element);
+        const failure = useBrowser.getState().byKey[key]?.error;
+        if (webContentsId === null || !(await desktop()?.acceptBrowserCertificate?.(webContentsId))) {
+            return;
+        }
+        // The page may have gone elsewhere while the dialog was open.
+        if (this.elements.get(key) === element && useBrowser.getState().byKey[key]?.error === failure) {
+            this.reload(key, true);
         }
     }
 
@@ -523,6 +565,23 @@ class BrowserRegistry {
         });
     }
 
+    private watchSignIns(): void {
+        if (this.watchingSignIns) {
+            return;
+        }
+        const subscribe = desktop()?.onBrowserSignIn;
+        if (!subscribe) {
+            return;
+        }
+        this.watchingSignIns = true;
+        subscribe(({ webContentsId, request }) => {
+            const key = this.keyOfContents(webContentsId);
+            if (key) {
+                useBrowser.getState().patch(key, { signIn: request });
+            }
+        });
+    }
+
     private listen(key: string, element: WebviewElement): void {
         const reveal = prepareGuestPaint(element);
         let bindingPage = this.pendingRoutes.has(key);
@@ -582,6 +641,12 @@ class BrowserRegistry {
                 return;
             }
             patch({ loading: false, error: { url: detail.validatedURL, code: detail.errorCode, description: detail.errorDescription } });
+        });
+        // Chromium leaves a dead page blank. A reload starts a new process for it, and that load clears this.
+        element.addEventListener('render-process-gone', (event) => {
+            const { details } = event as unknown as { details: { exitCode: number } };
+            const url = useBrowser.getState().byKey[key]?.url ?? '';
+            patch({ loading: false, error: { url, code: details.exitCode, description: 'The page crashed', crashed: true } });
         });
         // Every new document runs the preload again, and it starts out not listening to the wheel.
         element.addEventListener('dom-ready', () => this.tellGuest(element));
@@ -687,6 +752,7 @@ class BrowserRegistry {
             // Fades out from full, so the arrow says it went through.
             overlay.show(key, outcome.side, 1);
             overlay.hide(key);
+            this.personDrives(key);
             if (outcome.side === 'back') {
                 this.back(key);
             } else {

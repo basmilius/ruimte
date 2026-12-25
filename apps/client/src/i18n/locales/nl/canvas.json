@@ -276,7 +276,16 @@
         "openExternal": "In systeembrowser openen",
         "inspect": "Inspecteren",
         "error": {
-            "openExternal": "In systeembrowser openen"
+            "openExternal": "In systeembrowser openen",
+            "acceptCertificate": "Toch openen…"
+        },
+        "signIn": {
+            "title": "Inloggen bij {{address}}",
+            "again": "De gebruikersnaam of het wachtwoord klopt niet.",
+            "insecure": "De verbinding is niet versleuteld. Anderen op het netwerk kunnen je wachtwoord lezen.",
+            "username": "Gebruikersnaam",
+            "password": "Wachtwoord",
+            "submit": "Inloggen"
         },
         "plate": {
             "picture": "Laatste beeld van de pagina, niet live",

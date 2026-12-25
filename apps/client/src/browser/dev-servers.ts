@@ -34,21 +34,29 @@ export interface DevServerTile {
     running: boolean;
 }
 
-/* A page is opened by the name a person types, not by the address a probe used. */
-function urlOf(port: number): string {
-    return `http://localhost:${port}`;
+/* A page is opened by the name a person types, not by the address a probe used, unless that name does not reach it. */
+function urlOf(port: number, host = 'localhost'): string {
+    return `http://${host}:${port}`;
 }
 
 /*
  * What the splash offers: the servers that answered, by port, and then the ports nobody is on yet,
  * in the order of the table. The dead ones stay on screen because a person often starts the server
  * after opening the node, and the tile is where they come back to.
+ *
+ * `localhostIsIpv4` is for a project on another machine: `localhost` reaches only `127.0.0.1` there, so a
+ * server on `::1` alone is opened by that address.
  */
-export function devServerTiles(running: readonly DevServer[], known: readonly KnownPort[] = DEV_SERVER_PORTS): DevServerTile[] {
+export function devServerTiles(running: readonly DevServer[], known: readonly KnownPort[] = DEV_SERVER_PORTS, localhostIsIpv4 = false): DevServerTile[] {
     const tools = new Map(known.map((entry) => [entry.port, entry.tools.join(', ')]));
     const live = [...running]
         .sort((one, other) => one.port - other.port)
-        .map((server): DevServerTile => ({ port: server.port, url: urlOf(server.port), detail: server.title ?? tools.get(server.port), running: true }));
+        .map((server): DevServerTile => ({
+            port: server.port,
+            url: urlOf(server.port, localhostIsIpv4 && server.host === '::1' ? '[::1]' : undefined),
+            detail: server.title ?? tools.get(server.port),
+            running: true
+        }));
     const up = new Set(running.map((server) => server.port));
     const rest = known
         .filter((entry) => !up.has(entry.port))

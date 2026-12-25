@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, jest, test } from 'bun:test';
 import { FakeEditorEngine } from '@adecore/editor/fake';
-import type { FsReadResult, FsWriteResult } from '@ruimte/contracts';
+import type { FsReadResult, FsWriteResult, ProjectSummary } from '@ruimte/contracts';
 import { bindDraftEditor, mountDraftEditor } from '@/files/draft-editor';
+import { useProject } from '@/state/project';
 import { AUTOSAVE_DELAY_MS, type DraftLink, TextDrafts, useTextDrafts } from '@/state/text-drafts';
 import { TransportError } from '@/transport-api/transport';
 
@@ -303,6 +304,234 @@ describe('a save the machine refuses', () => {
         await flush();
         await link.land(2);
         expect(draft()).toMatchObject({ disk: 'mine!', problem: null });
+    });
+});
+
+describe('text that did not reach the disk', () => {
+    const PROJECT = 'p1';
+    const realStorage = globalThis.localStorage;
+    let items: Map<string, string>;
+
+    /* The page that comes after a reload or a quit: nothing in memory, and what storage still holds. */
+    function nextPage(projectId = PROJECT): void {
+        jest.clearAllTimers();
+        useTextDrafts.setState({ rows: {} });
+        link = new FakeLink();
+        drafts = new TextDrafts(() => link);
+        drafts.restore(MACHINE, projectId);
+    }
+
+    beforeEach(() => {
+        items = new Map();
+        globalThis.localStorage = {
+            get length() {
+                return items.size;
+            },
+            key: (index: number) => [...items.keys()][index] ?? null,
+            getItem: (key: string) => items.get(key) ?? null,
+            setItem: (key: string, value: string) => void items.set(key, value),
+            removeItem: (key: string) => void items.delete(key)
+        } as unknown as Storage;
+        useProject.getState().setCurrent({ projectId: PROJECT } as ProjectSummary, 1, MACHINE);
+    });
+
+    afterEach(() => {
+        globalThis.localStorage = realStorage;
+        useProject.getState().setCurrent(null, 0, null);
+    });
+
+    test('is saved once the machine is back, without another key', async () => {
+        drafts.edit(MACHINE, PATH, 'mine');
+        jest.advanceTimersByTime(AUTOSAVE_DELAY_MS);
+        await flush();
+        await link.refuse('not-connected');
+        expect(draft()?.problem?.kind).toBe('error');
+
+        drafts.retry('another-machine');
+        await flush();
+        expect(link.writes).toHaveLength(1);
+
+        drafts.retry(MACHINE);
+        await flush();
+        expect(link.writes).toHaveLength(2);
+        await link.land(2);
+        expect(draft()).toMatchObject({ disk: 'mine', problem: null });
+        expect(items.size).toBe(0);
+    });
+
+    test('leaves text that waits for a person alone when the machine is back', async () => {
+        drafts.edit(MACHINE, PATH, 'mine');
+        drafts.received(MACHINE, PATH, { text: 'theirs', mtime: 7 });
+
+        drafts.retry(MACHINE);
+        await flush();
+        expect(link.writes).toHaveLength(0);
+        expect(draft()).toMatchObject({ text: 'mine', problem: { kind: 'changed' } });
+    });
+
+    test('typed a moment before the page goes is written by the next one', async () => {
+        drafts.edit(MACHINE, PATH, 'mine');
+        drafts.keepUnsaved();
+
+        nextPage();
+        expect(draft()).toMatchObject({ disk: 'one', text: 'mine', mtime: 1 });
+        await flush();
+        expect(link.writes.map(({ text, expectedMtime }) => ({ text, expectedMtime }))).toEqual([{ text: 'mine', expectedMtime: 1 }]);
+        await link.land(2);
+        expect(items.size).toBe(0);
+        expect(draft()).toBeUndefined();
+    });
+
+    test('older text comes back unsaved when the newer text no longer fits in storage', async () => {
+        drafts.edit(MACHINE, PATH, 'first');
+        jest.advanceTimersByTime(AUTOSAVE_DELAY_MS);
+        await flush();
+        await link.refuse('not-connected');
+
+        const { setItem } = globalThis.localStorage;
+
+        globalThis.localStorage.setItem = (name, value) => {
+            if (value.includes('first and second')) {
+                throw new DOMException('Full', 'QuotaExceededError');
+            }
+
+            setItem.call(globalThis.localStorage, name, value);
+        };
+
+        drafts.edit(MACHINE, PATH, 'first and second');
+        drafts.keepUnsaved();
+        nextPage();
+        await flush();
+
+        expect(draft()?.text).toBe('first');
+        expect(link.writes).toEqual([]);
+    });
+
+    test('older text stays when the storage takes nothing at all any more', async () => {
+        drafts.edit(MACHINE, PATH, 'first');
+        jest.advanceTimersByTime(AUTOSAVE_DELAY_MS);
+        await flush();
+        await link.refuse('not-connected');
+
+        globalThis.localStorage.setItem = () => {
+            throw new DOMException('Full', 'QuotaExceededError');
+        };
+
+        drafts.edit(MACHINE, PATH, 'first and second');
+        drafts.keepUnsaved();
+        nextPage();
+        await flush();
+
+        expect(draft()?.text).toBe('first');
+    });
+
+    test('is kept when its save fails, so a page that crashes later loses nothing', async () => {
+        drafts.edit(MACHINE, PATH, 'mine');
+        jest.advanceTimersByTime(AUTOSAVE_DELAY_MS);
+        await flush();
+        await link.refuse('not-connected');
+
+        nextPage();
+        expect(draft()?.text).toBe('mine');
+    });
+
+    test('comes back beside what an agent wrote meanwhile, and so does what was typed after that', async () => {
+        drafts.edit(MACHINE, PATH, 'mine');
+        drafts.received(MACHINE, PATH, { text: 'theirs', mtime: 7 });
+        drafts.edit(MACHINE, PATH, 'mine too');
+        jest.advanceTimersByTime(AUTOSAVE_DELAY_MS);
+
+        nextPage();
+        link.disk = { text: 'theirs', mtime: 7 };
+        await flush();
+        await link.refuse('stale');
+        expect(draft()).toMatchObject({ disk: 'one', text: 'mine too', problem: { kind: 'stale' }, incoming: { text: 'theirs', mtime: 7 } });
+    });
+
+    test('is let go when the save had landed after all', async () => {
+        drafts.edit(MACHINE, PATH, 'mine');
+        void drafts.save(MACHINE, PATH);
+        await flush();
+        drafts.keepUnsaved();
+
+        nextPage();
+        link.disk = { text: 'mine', mtime: 2 };
+        await flush();
+        await link.refuse('stale');
+        expect(draft()).toBeUndefined();
+        expect(items.size).toBe(0);
+    });
+
+    test('waits for the project it was typed in, and an edit nobody typed waits for a person there', async () => {
+        drafts.stage(MACHINE, PATH, { text: 'one', mtime: 1 }, 'renamed');
+        drafts.keepUnsaved();
+
+        nextPage('p2');
+        expect(draft()).toBeUndefined();
+
+        nextPage();
+        jest.advanceTimersByTime(AUTOSAVE_DELAY_MS);
+        await flush();
+        expect(draft()?.text).toBe('renamed');
+        expect(link.writes).toHaveLength(0);
+    });
+
+    test('goes with its project, and what another project kept stays', async () => {
+        const OTHER = '/other/b.ts';
+        drafts.edit(MACHINE, PATH, 'mine');
+        useProject.getState().setCurrent({ projectId: 'p2' } as ProjectSummary, 1, MACHINE);
+        drafts.open(MACHINE, OTHER, { text: 'two', mtime: 1 });
+        drafts.edit(MACHINE, OTHER, 'theirs');
+        drafts.keepUnsaved();
+        expect(items.size).toBe(2);
+
+        drafts.forgetProject(MACHINE, PROJECT);
+        drafts.keepUnsaved();
+        expect([...items.keys()]).toEqual([expect.stringContaining(OTHER)]);
+    });
+
+    test('of an edit nobody typed is not saved by a machine that is back, also after an earlier save failed', async () => {
+        drafts.edit(MACHINE, PATH, 'mine');
+        jest.advanceTimersByTime(AUTOSAVE_DELAY_MS);
+        await flush();
+        await link.refuse('not-connected');
+        drafts.stage(MACHINE, PATH, { text: 'one', mtime: 1 }, 'mine, renamed');
+
+        drafts.retry(MACHINE);
+        await flush();
+        expect(link.writes).toHaveLength(1);
+
+        drafts.keepUnsaved();
+        nextPage();
+        await flush();
+        expect(draft()?.text).toBe('mine, renamed');
+        expect(link.writes).toHaveLength(0);
+    });
+
+    test('goes with an answer of a person and with the machine', async () => {
+        drafts.edit(MACHINE, PATH, 'mine');
+        drafts.keepUnsaved();
+        drafts.discard(MACHINE, PATH);
+        expect(items.size).toBe(0);
+
+        drafts.edit(MACHINE, PATH, 'mine again');
+        drafts.keepUnsaved();
+        drafts.forget(MACHINE);
+        drafts.keepUnsaved();
+        expect(items.size).toBe(0);
+        expect(draft()).toBeUndefined();
+    });
+
+    test('of another window on the same file stays when this one saved its own', async () => {
+        drafts.edit(MACHINE, PATH, 'mine');
+        drafts.keepUnsaved();
+        const [name, value] = [...items][0]!;
+        items.set(name, value.replace('mine', 'theirs'));
+
+        void drafts.save(MACHINE, PATH);
+        await flush();
+        await link.land(2);
+        expect(items.get(name)).toContain('theirs');
     });
 });
 

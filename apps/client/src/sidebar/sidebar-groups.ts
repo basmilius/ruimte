@@ -10,6 +10,7 @@ import { activityOf, useNodeActivity } from '@/state/node-activity';
 import { useProject } from '@/state/project';
 import { useProjectList } from '@/state/project-list';
 import { useSessions } from '@/state/sessions';
+import { useSettings } from '@/state/settings';
 import { snoozeOf, useSnoozes } from '@/state/snooze';
 import { useTasks } from '@/state/tasks';
 import { useWaitingSince, waitDetailsOf } from '@/state/waiting';
@@ -17,6 +18,7 @@ import { machineTransport } from '@/transport/index';
 import { placeSeparators, sidebarProjectKey, useSidebarMachines, useSidebarProjects, type SeparatorPlaces } from '../project/sidebar-projects';
 import { withChats, type SidebarGroup, type SidebarNode, type SidebarProject } from '../surface/sidebar-rows';
 import { sidebarSelection } from './sidebar-selection';
+import { subagentsUnder } from './subagents';
 
 type ListedNode = ProjectSidebarView['nodes'][number];
 
@@ -33,6 +35,8 @@ export function useSidebarGroups(enabled: boolean, active: SidebarProject, expan
     const machines = useSidebarMachines(enabled, [...new Set(selected.map((row) => row.endpointId))]);
     const collapsed = useSidebarProjects((state) => state.collapsed);
     const expandedViews = useSidebarProjects((state) => state.expandedViews);
+    const listsSubagents = useSettings((state) => state.sidebarSubagents);
+    const foldedChats = useSidebarProjects((state) => state.foldedChats);
     const order = useSidebarProjects((state) => state.order);
     const separators = useSidebarProjects((state) => state.separators);
     const snoozes = useSnoozes((state) => state.byKey);
@@ -138,7 +142,8 @@ export function useSidebarGroups(enabled: boolean, active: SidebarProject, expan
                               views: active.views.map((view) => ({
                                   ...view,
                                   nodes: view.nodes.map(activeNode),
-                                  self: view.self ? activeNode(view.self) : null
+                                  self: view.self ? activeNode(view.self) : null,
+                                  ...(state === 'ready' ? {} : { subagents: undefined })
                               }))
                           }
                         : {
@@ -149,7 +154,10 @@ export function useSidebarGroups(enabled: boolean, active: SidebarProject, expan
                                   // The wire's kinds are a closed list, so a design arrives as an unknown row that says what it is.
                                   kind: design === true ? 'design' : view.kind,
                                   nodes: view.nodes.map(node),
-                                  self: view.self ? node(view.self) : null
+                                  self: view.self ? node(view.self) : null,
+                                  ...(listsSubagents && state === 'ready'
+                                      ? subagentsUnder(view, { chats, sessions, tasks: tasks[endpoint.id], endpointId: endpoint.id, foldedChats })
+                                      : {})
                               })),
                               drawn: drawn.map((view) => ({ ...view, nodes: [], self: view.self ? node(view.self) : null, hidden: true }))
                           }
@@ -182,6 +190,8 @@ export function useSidebarGroups(enabled: boolean, active: SidebarProject, expan
         selected,
         collapsed,
         expandedViews,
+        listsSubagents,
+        foldedChats,
         expandedIds,
         active,
         activeWaiting,

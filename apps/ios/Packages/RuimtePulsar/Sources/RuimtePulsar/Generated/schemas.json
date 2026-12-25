@@ -6063,6 +6063,9 @@
               "startedAt"
             ]
           },
+          "updateOnly": {
+            "type": "boolean"
+          },
           "signature": {
             "type": "string",
             "pattern": "^[A-Za-z0-9_-]{86}$"
@@ -9805,6 +9808,10 @@
             "title": {
               "type": "string",
               "maxLength": 200
+            },
+            "host": {
+              "type": "string",
+              "const": "::1"
             }
           },
           "required": [
@@ -11105,6 +11112,9 @@
                   "items": {
                     "type": "string"
                   }
+                },
+                "requestId": {
+                  "type": "string"
                 }
               },
               "required": [
@@ -11167,6 +11177,50 @@
           },
           "delegating": {
             "type": "boolean"
+          },
+          "subagents": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "toolUseId": {
+                  "type": "string"
+                },
+                "title": {
+                  "type": "string"
+                },
+                "status": {
+                  "type": "string",
+                  "enum": [
+                    "running",
+                    "done",
+                    "failed"
+                  ]
+                },
+                "origin": {
+                  "type": "string",
+                  "enum": [
+                    "native",
+                    "ruimte"
+                  ]
+                },
+                "childId": {
+                  "type": "string"
+                },
+                "parentToolUseId": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id",
+                "toolUseId",
+                "title",
+                "status"
+              ]
+            }
           },
           "usage": {
             "type": "object",
@@ -11337,6 +11391,9 @@
                         "string",
                         "null"
                       ]
+                    },
+                    "reason": {
+                      "type": "string"
                     },
                     "path": {
                       "type": "string"
@@ -11695,6 +11752,9 @@
                   "additionalProperties": {
                     "type": "string"
                   }
+                },
+                "requestId": {
+                  "type": "string"
                 }
               },
               "required": [
@@ -12716,6 +12776,9 @@
                     "null"
                   ]
                 },
+                "reason": {
+                  "type": "string"
+                },
                 "canAllowAlways": {
                   "type": "boolean"
                 },
@@ -13179,6 +13242,24 @@
                 "stops": {
                   "type": "string",
                   "minLength": 1
+                },
+                "signIn": {
+                  "type": "object",
+                  "properties": {
+                    "account": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  },
+                  "required": [
+                    "account"
+                  ]
+                },
+                "mcpServers": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
                 }
               },
               "required": [
@@ -13485,6 +13566,9 @@
                   "additionalProperties": {
                     "type": "string"
                   }
+                },
+                "requestId": {
+                  "type": "string"
                 }
               },
               "required": [
@@ -14506,6 +14590,9 @@
                     "null"
                   ]
                 },
+                "reason": {
+                  "type": "string"
+                },
                 "canAllowAlways": {
                   "type": "boolean"
                 },
@@ -14969,6 +15056,24 @@
                 "stops": {
                   "type": "string",
                   "minLength": 1
+                },
+                "signIn": {
+                  "type": "object",
+                  "properties": {
+                    "account": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  },
+                  "required": [
+                    "account"
+                  ]
+                },
+                "mcpServers": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
                 }
               },
               "required": [
@@ -15269,6 +15374,9 @@
                           "additionalProperties": {
                             "type": "string"
                           }
+                        },
+                        "requestId": {
+                          "type": "string"
                         }
                       },
                       "required": [
@@ -16290,6 +16398,9 @@
                             "null"
                           ]
                         },
+                        "reason": {
+                          "type": "string"
+                        },
                         "canAllowAlways": {
                           "type": "boolean"
                         },
@@ -16753,6 +16864,24 @@
                         "stops": {
                           "type": "string",
                           "minLength": 1
+                        },
+                        "signIn": {
+                          "type": "object",
+                          "properties": {
+                            "account": {
+                              "type": "string",
+                              "minLength": 1
+                            }
+                          },
+                          "required": [
+                            "account"
+                          ]
+                        },
+                        "mcpServers": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
                         }
                       },
                       "required": [
@@ -17559,6 +17688,9 @@
                             "items": {
                               "type": "string"
                             }
+                          },
+                          "requestId": {
+                            "type": "string"
                           }
                         },
                         "required": [
@@ -17621,6 +17753,50 @@
                     },
                     "delegating": {
                       "type": "boolean"
+                    },
+                    "subagents": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "toolUseId": {
+                            "type": "string"
+                          },
+                          "title": {
+                            "type": "string"
+                          },
+                          "status": {
+                            "type": "string",
+                            "enum": [
+                              "running",
+                              "done",
+                              "failed"
+                            ]
+                          },
+                          "origin": {
+                            "type": "string",
+                            "enum": [
+                              "native",
+                              "ruimte"
+                            ]
+                          },
+                          "childId": {
+                            "type": "string"
+                          },
+                          "parentToolUseId": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "toolUseId",
+                          "title",
+                          "status"
+                        ]
+                      }
                     },
                     "usage": {
                       "type": "object",
@@ -17791,6 +17967,9 @@
                                   "string",
                                   "null"
                                 ]
+                              },
+                              "reason": {
+                                "type": "string"
                               },
                               "path": {
                                 "type": "string"
@@ -18266,6 +18445,9 @@
                             "items": {
                               "type": "string"
                             }
+                          },
+                          "requestId": {
+                            "type": "string"
                           }
                         },
                         "required": [
@@ -18328,6 +18510,50 @@
                     },
                     "delegating": {
                       "type": "boolean"
+                    },
+                    "subagents": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "toolUseId": {
+                            "type": "string"
+                          },
+                          "title": {
+                            "type": "string"
+                          },
+                          "status": {
+                            "type": "string",
+                            "enum": [
+                              "running",
+                              "done",
+                              "failed"
+                            ]
+                          },
+                          "origin": {
+                            "type": "string",
+                            "enum": [
+                              "native",
+                              "ruimte"
+                            ]
+                          },
+                          "childId": {
+                            "type": "string"
+                          },
+                          "parentToolUseId": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "toolUseId",
+                          "title",
+                          "status"
+                        ]
+                      }
                     },
                     "usage": {
                       "type": "object",
@@ -18498,6 +18724,9 @@
                                   "string",
                                   "null"
                                 ]
+                              },
+                              "reason": {
+                                "type": "string"
                               },
                               "path": {
                                 "type": "string"
@@ -18856,6 +19085,9 @@
                             "additionalProperties": {
                               "type": "string"
                             }
+                          },
+                          "requestId": {
+                            "type": "string"
                           }
                         },
                         "required": [
@@ -19877,6 +20109,9 @@
                               "null"
                             ]
                           },
+                          "reason": {
+                            "type": "string"
+                          },
                           "canAllowAlways": {
                             "type": "boolean"
                           },
@@ -20340,6 +20575,24 @@
                           "stops": {
                             "type": "string",
                             "minLength": 1
+                          },
+                          "signIn": {
+                            "type": "object",
+                            "properties": {
+                              "account": {
+                                "type": "string",
+                                "minLength": 1
+                              }
+                            },
+                            "required": [
+                              "account"
+                            ]
+                          },
+                          "mcpServers": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            }
                           }
                         },
                         "required": [
@@ -21177,6 +21430,9 @@
                   "additionalProperties": {
                     "type": "string"
                   }
+                },
+                "requestId": {
+                  "type": "string"
                 }
               },
               "required": [
@@ -22198,6 +22454,9 @@
                     "null"
                   ]
                 },
+                "reason": {
+                  "type": "string"
+                },
                 "canAllowAlways": {
                   "type": "boolean"
                 },
@@ -22661,6 +22920,24 @@
                 "stops": {
                   "type": "string",
                   "minLength": 1
+                },
+                "signIn": {
+                  "type": "object",
+                  "properties": {
+                    "account": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  },
+                  "required": [
+                    "account"
+                  ]
+                },
+                "mcpServers": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
                 }
               },
               "required": [
@@ -23290,6 +23567,9 @@
               "items": {
                 "type": "string"
               }
+            },
+            "requestId": {
+              "type": "string"
             }
           },
           "required": [
@@ -23352,6 +23632,50 @@
       },
       "delegating": {
         "type": "boolean"
+      },
+      "subagents": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "toolUseId": {
+              "type": "string"
+            },
+            "title": {
+              "type": "string"
+            },
+            "status": {
+              "type": "string",
+              "enum": [
+                "running",
+                "done",
+                "failed"
+              ]
+            },
+            "origin": {
+              "type": "string",
+              "enum": [
+                "native",
+                "ruimte"
+              ]
+            },
+            "childId": {
+              "type": "string"
+            },
+            "parentToolUseId": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "id",
+            "toolUseId",
+            "title",
+            "status"
+          ]
+        }
       },
       "usage": {
         "type": "object",
@@ -23522,6 +23846,9 @@
                     "string",
                     "null"
                   ]
+                },
+                "reason": {
+                  "type": "string"
                 },
                 "path": {
                   "type": "string"
@@ -24009,6 +24336,9 @@
                       "items": {
                         "type": "string"
                       }
+                    },
+                    "requestId": {
+                      "type": "string"
                     }
                   },
                   "required": [
@@ -24071,6 +24401,50 @@
               },
               "delegating": {
                 "type": "boolean"
+              },
+              "subagents": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "toolUseId": {
+                      "type": "string"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "running",
+                        "done",
+                        "failed"
+                      ]
+                    },
+                    "origin": {
+                      "type": "string",
+                      "enum": [
+                        "native",
+                        "ruimte"
+                      ]
+                    },
+                    "childId": {
+                      "type": "string"
+                    },
+                    "parentToolUseId": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "toolUseId",
+                    "title",
+                    "status"
+                  ]
+                }
               },
               "usage": {
                 "type": "object",
@@ -24241,6 +24615,9 @@
                             "string",
                             "null"
                           ]
+                        },
+                        "reason": {
+                          "type": "string"
                         },
                         "path": {
                           "type": "string"
@@ -24870,6 +25247,9 @@
               "items": {
                 "type": "string"
               }
+            },
+            "requestId": {
+              "type": "string"
             }
           },
           "required": [
@@ -24932,6 +25312,50 @@
       },
       "delegating": {
         "type": "boolean"
+      },
+      "subagents": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "toolUseId": {
+              "type": "string"
+            },
+            "title": {
+              "type": "string"
+            },
+            "status": {
+              "type": "string",
+              "enum": [
+                "running",
+                "done",
+                "failed"
+              ]
+            },
+            "origin": {
+              "type": "string",
+              "enum": [
+                "native",
+                "ruimte"
+              ]
+            },
+            "childId": {
+              "type": "string"
+            },
+            "parentToolUseId": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "id",
+            "toolUseId",
+            "title",
+            "status"
+          ]
+        }
       },
       "usage": {
         "type": "object",
@@ -25102,6 +25526,9 @@
                     "string",
                     "null"
                   ]
+                },
+                "reason": {
+                  "type": "string"
                 },
                 "path": {
                   "type": "string"
@@ -25576,6 +26003,9 @@
                 "items": {
                   "type": "string"
                 }
+              },
+              "requestId": {
+                "type": "string"
               }
             },
             "required": [
@@ -26042,6 +26472,9 @@
                   "items": {
                     "type": "string"
                   }
+                },
+                "requestId": {
+                  "type": "string"
                 }
               },
               "required": [
@@ -26104,6 +26537,50 @@
           },
           "delegating": {
             "type": "boolean"
+          },
+          "subagents": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "toolUseId": {
+                  "type": "string"
+                },
+                "title": {
+                  "type": "string"
+                },
+                "status": {
+                  "type": "string",
+                  "enum": [
+                    "running",
+                    "done",
+                    "failed"
+                  ]
+                },
+                "origin": {
+                  "type": "string",
+                  "enum": [
+                    "native",
+                    "ruimte"
+                  ]
+                },
+                "childId": {
+                  "type": "string"
+                },
+                "parentToolUseId": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id",
+                "toolUseId",
+                "title",
+                "status"
+              ]
+            }
           },
           "usage": {
             "type": "object",
@@ -26274,6 +26751,9 @@
                         "string",
                         "null"
                       ]
+                    },
+                    "reason": {
+                      "type": "string"
                     },
                     "path": {
                       "type": "string"
@@ -26891,6 +27371,9 @@
                   "additionalProperties": {
                     "type": "string"
                   }
+                },
+                "requestId": {
+                  "type": "string"
                 }
               },
               "required": [
@@ -27912,6 +28395,9 @@
                     "null"
                   ]
                 },
+                "reason": {
+                  "type": "string"
+                },
                 "canAllowAlways": {
                   "type": "boolean"
                 },
@@ -28375,6 +28861,24 @@
                 "stops": {
                   "type": "string",
                   "minLength": 1
+                },
+                "signIn": {
+                  "type": "object",
+                  "properties": {
+                    "account": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  },
+                  "required": [
+                    "account"
+                  ]
+                },
+                "mcpServers": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
                 }
               },
               "required": [
@@ -28946,6 +29450,9 @@
                     "items": {
                       "type": "string"
                     }
+                  },
+                  "requestId": {
+                    "type": "string"
                   }
                 },
                 "required": [
@@ -29008,6 +29515,50 @@
             },
             "delegating": {
               "type": "boolean"
+            },
+            "subagents": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "toolUseId": {
+                    "type": "string"
+                  },
+                  "title": {
+                    "type": "string"
+                  },
+                  "status": {
+                    "type": "string",
+                    "enum": [
+                      "running",
+                      "done",
+                      "failed"
+                    ]
+                  },
+                  "origin": {
+                    "type": "string",
+                    "enum": [
+                      "native",
+                      "ruimte"
+                    ]
+                  },
+                  "childId": {
+                    "type": "string"
+                  },
+                  "parentToolUseId": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "id",
+                  "toolUseId",
+                  "title",
+                  "status"
+                ]
+              }
             },
             "usage": {
               "type": "object",
@@ -29178,6 +29729,9 @@
                           "string",
                           "null"
                         ]
+                      },
+                      "reason": {
+                        "type": "string"
                       },
                       "path": {
                         "type": "string"
@@ -30943,6 +31497,9 @@
                   "additionalProperties": {
                     "type": "string"
                   }
+                },
+                "requestId": {
+                  "type": "string"
                 }
               },
               "required": [
@@ -31964,6 +32521,9 @@
                     "null"
                   ]
                 },
+                "reason": {
+                  "type": "string"
+                },
                 "canAllowAlways": {
                   "type": "boolean"
                 },
@@ -32427,6 +32987,24 @@
                 "stops": {
                   "type": "string",
                   "minLength": 1
+                },
+                "signIn": {
+                  "type": "object",
+                  "properties": {
+                    "account": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  },
+                  "required": [
+                    "account"
+                  ]
+                },
+                "mcpServers": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
                 }
               },
               "required": [
@@ -32605,6 +33183,9 @@
                     "string",
                     "null"
                   ]
+                },
+                "reason": {
+                  "type": "string"
                 },
                 "canAllowAlways": {
                   "type": "boolean"
@@ -33282,6 +33863,9 @@
             "items": {
               "type": "string"
             }
+          },
+          "requestId": {
+            "type": "string"
           }
         },
         "required": [
@@ -47233,6 +47817,9 @@
                   "additionalProperties": {
                     "type": "string"
                   }
+                },
+                "requestId": {
+                  "type": "string"
                 }
               },
               "required": [
@@ -48254,6 +48841,9 @@
                     "null"
                   ]
                 },
+                "reason": {
+                  "type": "string"
+                },
                 "canAllowAlways": {
                   "type": "boolean"
                 },
@@ -48717,6 +49307,24 @@
                 "stops": {
                   "type": "string",
                   "minLength": 1
+                },
+                "signIn": {
+                  "type": "object",
+                  "properties": {
+                    "account": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  },
+                  "required": [
+                    "account"
+                  ]
+                },
+                "mcpServers": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
                 }
               },
               "required": [
@@ -53061,6 +53669,50 @@
       }
     }
   },
+  "request.git.workingAgents.payload": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "paths": {
+        "maxItems": 100,
+        "type": "array",
+        "items": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "required": [
+      "paths"
+    ]
+  },
+  "request.git.workingAgents.result": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "agents": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "nodeId": {
+              "type": "string"
+            },
+            "title": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "nodeId",
+            "title"
+          ]
+        }
+      }
+    },
+    "required": [
+      "agents"
+    ]
+  },
   "request.git.worktree-abort.payload": {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "type": "object",
@@ -56879,6 +57531,36 @@
       "accepted"
     ]
   },
+  "request.launch.beforeStart.payload": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "projectId": {
+        "type": "string",
+        "minLength": 1
+      },
+      "launchId": {
+        "anyOf": [
+          {
+            "type": "string",
+            "minLength": 1
+          },
+          {
+            "type": "null"
+          }
+        ]
+      }
+    },
+    "required": [
+      "projectId",
+      "launchId"
+    ]
+  },
+  "request.launch.beforeStart.result": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {}
+  },
   "request.launch.decline.payload": {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "type": "object",
@@ -57537,6 +58219,22 @@
         }
       },
       "afterSettle": {
+        "type": "object",
+        "properties": {
+          "launchId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "approved": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "launchId",
+          "approved"
+        ]
+      },
+      "beforeStart": {
         "type": "object",
         "properties": {
           "launchId": {
@@ -60230,6 +60928,38 @@
             "name",
             "since",
             "value"
+          ]
+        }
+      },
+      "volumes": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "folder": {
+              "type": "string"
+            },
+            "free": {
+              "type": "number",
+              "minimum": 0
+            },
+            "total": {
+              "type": "number",
+              "minimum": 0
+            },
+            "since": {
+              "type": "number"
+            }
+          },
+          "required": [
+            "id",
+            "folder",
+            "free",
+            "total",
+            "since"
           ]
         }
       }
@@ -76280,6 +77010,9 @@
               "unknown"
             ]
           },
+          "script": {
+            "type": "boolean"
+          },
           "package": {
             "type": [
               "string",
@@ -76393,6 +77126,9 @@
                 "ruimte",
                 "unknown"
               ]
+            },
+            "script": {
+              "type": "boolean"
             },
             "package": {
               "type": [
@@ -89108,6 +89844,9 @@
                         "additionalProperties": {
                           "type": "string"
                         }
+                      },
+                      "requestId": {
+                        "type": "string"
                       }
                     },
                     "required": [
@@ -90129,6 +90868,9 @@
                           "null"
                         ]
                       },
+                      "reason": {
+                        "type": "string"
+                      },
                       "canAllowAlways": {
                         "type": "boolean"
                       },
@@ -90592,6 +91334,24 @@
                       "stops": {
                         "type": "string",
                         "minLength": 1
+                      },
+                      "signIn": {
+                        "type": "object",
+                        "properties": {
+                          "account": {
+                            "type": "string",
+                            "minLength": 1
+                          }
+                        },
+                        "required": [
+                          "account"
+                        ]
+                      },
+                      "mcpServers": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
                       }
                     },
                     "required": [
@@ -91398,6 +92158,9 @@
                           "items": {
                             "type": "string"
                           }
+                        },
+                        "requestId": {
+                          "type": "string"
                         }
                       },
                       "required": [
@@ -91460,6 +92223,50 @@
                   },
                   "delegating": {
                     "type": "boolean"
+                  },
+                  "subagents": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string"
+                        },
+                        "toolUseId": {
+                          "type": "string"
+                        },
+                        "title": {
+                          "type": "string"
+                        },
+                        "status": {
+                          "type": "string",
+                          "enum": [
+                            "running",
+                            "done",
+                            "failed"
+                          ]
+                        },
+                        "origin": {
+                          "type": "string",
+                          "enum": [
+                            "native",
+                            "ruimte"
+                          ]
+                        },
+                        "childId": {
+                          "type": "string"
+                        },
+                        "parentToolUseId": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "toolUseId",
+                        "title",
+                        "status"
+                      ]
+                    }
                   },
                   "usage": {
                     "type": "object",
@@ -91630,6 +92437,9 @@
                                 "string",
                                 "null"
                               ]
+                            },
+                            "reason": {
+                              "type": "string"
                             },
                             "path": {
                               "type": "string"
@@ -92105,6 +92915,9 @@
                           "items": {
                             "type": "string"
                           }
+                        },
+                        "requestId": {
+                          "type": "string"
                         }
                       },
                       "required": [
@@ -92167,6 +92980,50 @@
                   },
                   "delegating": {
                     "type": "boolean"
+                  },
+                  "subagents": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string"
+                        },
+                        "toolUseId": {
+                          "type": "string"
+                        },
+                        "title": {
+                          "type": "string"
+                        },
+                        "status": {
+                          "type": "string",
+                          "enum": [
+                            "running",
+                            "done",
+                            "failed"
+                          ]
+                        },
+                        "origin": {
+                          "type": "string",
+                          "enum": [
+                            "native",
+                            "ruimte"
+                          ]
+                        },
+                        "childId": {
+                          "type": "string"
+                        },
+                        "parentToolUseId": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "toolUseId",
+                        "title",
+                        "status"
+                      ]
+                    }
                   },
                   "usage": {
                     "type": "object",
@@ -92337,6 +93194,9 @@
                                 "string",
                                 "null"
                               ]
+                            },
+                            "reason": {
+                              "type": "string"
                             },
                             "path": {
                               "type": "string"
@@ -92695,6 +93555,9 @@
                           "additionalProperties": {
                             "type": "string"
                           }
+                        },
+                        "requestId": {
+                          "type": "string"
                         }
                       },
                       "required": [
@@ -93716,6 +94579,9 @@
                             "null"
                           ]
                         },
+                        "reason": {
+                          "type": "string"
+                        },
                         "canAllowAlways": {
                           "type": "boolean"
                         },
@@ -94179,6 +95045,24 @@
                         "stops": {
                           "type": "string",
                           "minLength": 1
+                        },
+                        "signIn": {
+                          "type": "object",
+                          "properties": {
+                            "account": {
+                              "type": "string",
+                              "minLength": 1
+                            }
+                          },
+                          "required": [
+                            "account"
+                          ]
+                        },
+                        "mcpServers": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
                         }
                       },
                       "required": [
@@ -94720,6 +95604,9 @@
                   "items": {
                     "type": "string"
                   }
+                },
+                "requestId": {
+                  "type": "string"
                 }
               },
               "required": [
@@ -94782,6 +95669,50 @@
           },
           "delegating": {
             "type": "boolean"
+          },
+          "subagents": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "toolUseId": {
+                  "type": "string"
+                },
+                "title": {
+                  "type": "string"
+                },
+                "status": {
+                  "type": "string",
+                  "enum": [
+                    "running",
+                    "done",
+                    "failed"
+                  ]
+                },
+                "origin": {
+                  "type": "string",
+                  "enum": [
+                    "native",
+                    "ruimte"
+                  ]
+                },
+                "childId": {
+                  "type": "string"
+                },
+                "parentToolUseId": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id",
+                "toolUseId",
+                "title",
+                "status"
+              ]
+            }
           },
           "usage": {
             "type": "object",
@@ -94952,6 +95883,9 @@
                         "string",
                         "null"
                       ]
+                    },
+                    "reason": {
+                      "type": "string"
                     },
                     "path": {
                       "type": "string"
@@ -99159,6 +100093,22 @@
               "launchId",
               "approved"
             ]
+          },
+          "beforeStart": {
+            "type": "object",
+            "properties": {
+              "launchId": {
+                "type": "string",
+                "minLength": 1
+              },
+              "approved": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "launchId",
+              "approved"
+            ]
           }
         },
         "required": [
@@ -99625,6 +100575,38 @@
             "name",
             "since",
             "value"
+          ]
+        }
+      },
+      "volumes": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "folder": {
+              "type": "string"
+            },
+            "free": {
+              "type": "number",
+              "minimum": 0
+            },
+            "total": {
+              "type": "number",
+              "minimum": 0
+            },
+            "since": {
+              "type": "number"
+            }
+          },
+          "required": [
+            "id",
+            "folder",
+            "free",
+            "total",
+            "since"
           ]
         }
       }

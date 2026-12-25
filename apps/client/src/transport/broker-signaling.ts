@@ -294,14 +294,14 @@ export function brokerSignaling(options: BrokerSignalingOptions): SignalingOpene
         let signer: ClientKey | null = null;
         let closed = false;
 
-        const fail = (reason: string): void => {
+        const fail = (reason: string, absent = false): void => {
             if (closed) {
                 return;
             }
             closed = true;
             membership?.leave();
             membership = null;
-            events.fail(reason);
+            events.fail(reason, absent);
         };
 
         const accept = async (frame: BrokerRelayed, clientKey: string): Promise<void> => {
@@ -343,11 +343,11 @@ export function brokerSignaling(options: BrokerSignalingOptions): SignalingOpene
                             fail(i18next.t('machines:broker.limited', { host, seconds: secondsOf(frame.retryAfterMs) }));
                             return;
                         }
-                        fail(
-                            frame.code === 'not-connected'
-                                ? i18next.t('machines:broker.machineAbsent', { host })
-                                : i18next.t('machines:broker.refusedSignal', { host, reason: frame.message })
-                        );
+                        if (frame.code === 'not-connected') {
+                            fail(i18next.t('machines:broker.machineAbsent', { host }), true);
+                            return;
+                        }
+                        fail(i18next.t('machines:broker.refusedSignal', { host, reason: frame.message }));
                     },
                     lost: (reason) => fail(reason)
                 });

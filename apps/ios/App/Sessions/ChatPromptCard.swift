@@ -146,6 +146,9 @@ struct ChatPromptCard: View {
             if let description = approval?.shownDescription {
                 Text(description).font(.subheadline).foregroundStyle(MobileStyle.muted)
             }
+            if let reason = approval?.reason, !reason.isEmpty {
+                Text(verbatim: reason).font(.subheadline).foregroundStyle(MobileStyle.text)
+            }
             if !changes.isEmpty {
                 VStack(alignment: .leading, spacing: 8) {
                     let first = changes[0]
@@ -179,7 +182,7 @@ struct ChatPromptCard: View {
                 if prompts.draft.showingReason {
                     TextField("Reason, optional", text: $prompts.draft.denialReason, axis: .vertical)
                         .lineLimit(2...6).focused($reasonFocused)
-                        .onAppear { reasonFocused = true }
+                        .onAppear { reasonFocused = prompts.draft.denialReason.isEmpty }
                         .font(.subheadline).padding(12).background(
                             MobileStyle.inset, in: RoundedRectangle(cornerRadius: 12))
                 } else {

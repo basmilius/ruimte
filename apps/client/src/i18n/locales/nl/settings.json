@@ -112,6 +112,10 @@
             "label": "Wacht op jou uit al je projecten",
             "description": "Toont ook wat in je andere open projecten wacht, per project."
         },
+        "subagents": {
+            "label": "Sub-agents in de zijbalk",
+            "description": "Toont de sub-agents van een chat onder die chat."
+        },
         "dock": {
             "label": "Dock tonen",
             "description": "De balk onder een canvas of tekening.",
@@ -2282,6 +2286,7 @@
                 "pnpm": "Geïnstalleerd met pnpm ({{package}})",
                 "bun": "Geïnstalleerd met Bun ({{package}})",
                 "ruimte": "Geïnstalleerd door Ruimte",
+                "script": "Geïnstalleerd met de installer van de maker",
                 "unknown": "Op een andere manier geïnstalleerd"
             },
             "current": "Versie {{version}}.",

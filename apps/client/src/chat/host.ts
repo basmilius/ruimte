@@ -44,7 +44,7 @@ import { machineTransport, transportFor, type Transport } from '@/transport';
 import { readPiece } from '@/transport-api/piece';
 import { readResource } from '@/transport/byte-transfer';
 import { machineAnswers, useMachineAnswers } from '@/transport/features';
-import { useMachineUrl } from '@/transport/machine-url';
+import { machineResourceKey, useMachineUrl } from '@/transport/machine-url';
 import { RuimteMark } from '@/ui/RuimteMark';
 
 /* Every action goes through the registry as the person who clicked, the same door Voice uses. */
@@ -119,7 +119,10 @@ export function configureChat(): void {
 }
 
 function useAttachmentUrl(endpointId: string, chatId: string, attachmentId: string) {
-    return useMachineUrl({ kind: 'attachment', chatId, attachmentId }, endpointId);
+    const resource = { kind: 'attachment', chatId, attachmentId } as const;
+
+    // Over a direct connection every mount gets another blob URL, so the picture is known by its key.
+    return { ...useMachineUrl(resource, endpointId), key: machineResourceKey(endpointId, resource) };
 }
 
 function useCodeThemes(): { light: string; dark: string } {

@@ -7,7 +7,7 @@ import { fileExists } from '@adecore/utils/fs';
 import type { LaunchConfig, LaunchConfigEntry } from '@ruimte/contracts';
 import { CommandApprovals } from '../sessions/command-approvals.ts';
 import type { SessionEvent } from '../wire.ts';
-import { launchDigest, type LaunchStore } from './store.ts';
+import { launchDigest, type LaunchStore, type WorktreeTaskChoices } from './store.ts';
 import { editLaunchOnDisk, launchStoreFor } from './test-helpers.ts';
 
 let root: string;
@@ -382,22 +382,26 @@ describe('a save by an agent in Full access', () => {
     });
 });
 
+function choicesIn(chosen: Record<string, string>): WorktreeTaskChoices {
+    return {
+        choiceOf: (projectId) => (chosen[projectId] === undefined ? null : { launchId: chosen[projectId] }),
+        choose: async (projectId, launchId) => {
+            if (launchId === null) {
+                delete chosen[projectId];
+            } else {
+                chosen[projectId] = launchId;
+            }
+        }
+    };
+}
+
 describe('after a worktree chat settles', () => {
     let chosen: Record<string, string>;
     let choosing: LaunchStore;
 
     beforeEach(() => {
         chosen = {};
-        choosing = launchStoreFor(folder, approvals, fake, {
-            choiceOf: (projectId) => (chosen[projectId] === undefined ? null : { launchId: chosen[projectId] }),
-            choose: async (projectId, launchId) => {
-                if (launchId === null) {
-                    delete chosen[projectId];
-                } else {
-                    chosen[projectId] = launchId;
-                }
-            }
-        });
+        choosing = launchStoreFor(folder, approvals, fake, { afterSettle: choicesIn(chosen), beforeStart: choicesIn({}) });
     });
 
     afterEach(() => {
@@ -461,5 +465,24 @@ describe('after a worktree chat settles', () => {
 
         expect(await choosing.saveByAgent('p1', { ...task, env: { CI: '2' } }, false, { approve: true })).toMatchObject({ approval: 'held', worktrees: false });
         expect((await choosing.read('p1')).afterSettle).toEqual({ launchId: 'run-tests', approved: false });
+    });
+
+    test('the task that prepares a new worktree is a choice of its own, under the same approval', async () => {
+        await choosing.save('p1', 0, [server, tests]);
+        await expect(choosing.chooseBeforeStart('p1', 'run-server')).rejects.toMatchObject({ code: 'launch-not-a-task' });
+        await choosing.chooseBeforeStart('p1', 'run-tests');
+
+        const document = await choosing.read('p1');
+
+        expect(document.beforeStart).toEqual({ launchId: 'run-tests', approved: true });
+        expect(document.afterSettle).toBeUndefined();
+
+        const { shared: _shared, ...task } = tests;
+        await choosing.saveByAgent('p1', { ...task, env: { CI: '1' } }, false);
+        expect((await choosing.read('p1')).beforeStart).toEqual({ launchId: 'run-tests', approved: false });
+
+        await choosing.chooseBeforeStart('p1', 'run-tests');
+        expect(await choosing.saveByAgent('p1', { ...task, env: { CI: '2' } }, false, { approve: true })).toMatchObject({ worktrees: true });
+        expect((await choosing.read('p1')).beforeStart).toEqual({ launchId: 'run-tests', approved: true });
     });
 });

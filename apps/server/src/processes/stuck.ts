@@ -72,6 +72,8 @@ export interface Observation {
     at: number;
     /* The awake time since the observation before; null for the first one. */
     durationMs: number | null;
+    /* How long the machine has been awake in all, a clock that stands still while it sleeps. */
+    awakeMs: number;
     groups: ObservedGroup[];
     daemonPid: number;
     /* The daemon and what it started that is not a node. */
@@ -132,6 +134,9 @@ export class StuckJudge {
     /* What was inside a node that ended, with the moment it was last seen there. */
     private readonly leftBehind = new Map<string, { process: ObservedProcess; nodeId: string; since: number | null }>();
     private readonly memorySince = new Map<string, number>();
+    /* The awake clock at the last observation without a process the daemon started, so it was awake for no longer than since then. */
+    private readonly bornAfter = new Map<string, number>();
+    private lastAwakeMs: number | null = null;
     /* A dismissed warning stays quiet until the hook status of its node moves on. */
     private readonly dismissed = new Map<string, number | null>();
     private readonly stamps = new Map<string, number | null>();
@@ -165,6 +170,7 @@ export class StuckJudge {
             this.record(observation, group);
             this.judgeGroup(observation, group, raise);
         }
+        this.trackBirths(observation);
         for (const process of observation.daemon) {
             this.recordProcess(observation, process);
             this.judgeMemory(observation, process, null, raise);
@@ -189,6 +195,25 @@ export class StuckJudge {
             }
         }
         return visible.sort((a, b) => a.id.localeCompare(b.id));
+    }
+
+    private trackBirths(observation: Observation): void {
+        const present = new Set(observation.daemon.map((process) => process.identity));
+
+        for (const identity of this.bornAfter.keys()) {
+            if (!present.has(identity)) {
+                this.bornAfter.delete(identity);
+            }
+        }
+
+        // What runs at the first observation started at an unknown point, and keeps its age by the clock.
+        for (const identity of present) {
+            if (!this.bornAfter.has(identity)) {
+                this.bornAfter.set(identity, this.lastAwakeMs ?? Number.NEGATIVE_INFINITY);
+            }
+        }
+
+        this.lastAwakeMs = observation.awakeMs;
     }
 
     private collectLeftBehind(observation: Observation): void {
@@ -357,7 +382,9 @@ export class StuckJudge {
         }
         const limits = this.thresholds;
         const limit = process.name === 'git' ? limits.hungGitMs : process.ownFamily !== null && AGENT_KINDS.has(process.ownFamily) ? limits.hungAgentMs : null;
-        const age = observation.at - process.startTime / 1000;
+        // A process that slept along with the machine did not hang, so only the time it was awake counts.
+        const awakeMs = observation.awakeMs - (this.bornAfter.get(process.identity) ?? Number.NEGATIVE_INFINITY);
+        const age = Math.min(observation.at - process.startTime / 1000, awakeMs);
         if (limit !== null && age > limit) {
             raise(
                 {

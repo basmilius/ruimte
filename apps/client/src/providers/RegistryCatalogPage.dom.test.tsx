@@ -161,6 +161,28 @@ describe('the version of a CLI in Settings, Providers', () => {
         expect(document.querySelectorAll('button')).toHaveLength(0);
     });
 
+    test("a CLI installed with its maker's script updates on a press", async () => {
+        const scripted: CliVersion = { ...VERSIONS[1]!, script: true, latest: '2.1.310', updatable: true, checkedAt: 1 };
+        machine.answer('provider.versions', () => ({ versions: [scripted] }));
+        machine.answer('provider.update', () => ({ version: { ...scripted, version: '2.1.310', updatable: false } }));
+        await page.render(<Version provider={CLAUDE} />);
+        await until(() => buttonWithText('Update to 2.1.310') !== null);
+        expect(everything()).toContain("Installed with the maker's installer");
+        await clickOn(buttonWithText('Update to 2.1.310'));
+        await until(() => everything().includes('Version 2.1.310. Up to date.'));
+        expect(machine.requests('provider.update')).toEqual([{ provider: 'claude' }]);
+        expect(document.querySelector('button[aria-label="Check for updates"]')).not.toBeNull();
+    });
+
+    test("Antigravity installed with its maker's script shows its version and no button", async () => {
+        const antigravity = { kind: 'antigravity', name: 'Antigravity', installed: true, version: '1.5.15' } as unknown as ProviderInfo;
+        machine.answer('provider.versions', () => ({ versions: [{ ...VERSIONS[1]!, provider: 'antigravity', script: true, version: '1.5.15' }] }));
+        await page.render(<Version provider={antigravity} />);
+        await until(() => everything().includes("Installed with the maker's installer"));
+        expect(everything()).toContain('Version 1.5.15. Its own installer keeps it up to date.');
+        expect(document.querySelectorAll('button')).toHaveLength(0);
+    });
+
     test('an agent Ruimte installed can be removed again', async () => {
         await page.render(<Version provider={GOOSE_PROVIDER} />);
         await until(() => buttonWithText('Remove') !== null);

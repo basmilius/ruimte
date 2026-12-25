@@ -1,6 +1,6 @@
 import type { WindowControlsState } from '@adecore/shell/bridge';
 import type { SessionLoginCode } from '@ruimte/pulsar';
-import type { BrowserRouteBinding, BrowserRouteBlocked } from './browser.ts';
+import type { BrowserRouteBinding, BrowserRouteBlocked, BrowserSignIn, BrowserSignInAnswer } from './browser.ts';
 import type { DatabaseSecretsBridge, OpenPathRequest, SavePathRequest } from './database.ts';
 import type { ExtensionsBridge } from './extensions.ts';
 import type { MachinePortsOpened, MachinePortsRequest, MachinePortsToPage, MachinePortsToShell } from './machine-ports.ts';
@@ -224,6 +224,10 @@ export interface DesktopBridge {
     // Remote projects and persisted owners require a host that guards guest-initiated navigation.
     bindBrowserRoute?(binding: BrowserRouteBinding): Promise<boolean>;
     onBrowserRouteBlocked?(listener: (event: BrowserRouteBlocked) => void): () => void;
+
+    /* The person is about to send this page somewhere from outside it, so the page may ask them again before it leaves. Goes ahead of the call itself. */
+    browserDriven?(webContentsId: number): void;
+
     /* The local servers of another machine as pages of this window: a session and a proxy of the shell, and the bytes through `machinePortsSend`. Null when the shell refuses. */
     openMachinePorts?(request: MachinePortsRequest): Promise<MachinePortsOpened | null>;
     closeMachinePorts?(id: string): void;
@@ -279,6 +283,15 @@ export interface DesktopBridge {
     /* A right-click inside a page. The shell says what the click landed on, the client draws the menu. */
     onBrowserContextMenu?(listener: (params: BrowserContextParams) => void): () => void;
     browserContextAction?(action: BrowserContextAction): void;
+
+    /* A page of this window waits for a name and password, or no longer does. Only a person answers; no action does. */
+    onBrowserSignIn?(listener: (event: BrowserSignIn) => void): () => void;
+    answerBrowserSignIn?(answer: BrowserSignInAnswer): void;
+
+    /* Asks the person, in a dialog of the shell, to accept the certificate that kept this page from loading.
+       Only for a server on this computer or its network, and until the app quits. */
+    acceptBrowserCertificate?(webContentsId: number): Promise<boolean>;
+
     /* A right-click on a text field of the client's own page, which the client draws a menu for. A password field never gets here. */
     onEditMenu?(listener: (params: EditMenuParams) => void): () => void;
     editAction?(action: EditMenuAction): void;

@@ -11,6 +11,7 @@ import { codeLineHeight, codeThemesOf, iceServersFrom, SETTINGS_STORAGE_KEY, set
 test.each([
     ['accentFollowsProject', false],
     ['agentsShowViews', false],
+    ['sidebarSubagents', false],
     ['chatMapTiles', true],
     ['voiceConfirmDestructiveActions', true],
     ['keepAwakeOnBattery', false],

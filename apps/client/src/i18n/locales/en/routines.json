@@ -117,7 +117,8 @@
         "deny": "Deny",
         "approve": "Approve",
         "failed": "Could not send your answer to the machine.",
-        "fromOutsidePrivate": "Changed outside Ruimte"
+        "fromOutsidePrivate": "Changed outside Ruimte",
+        "timePassed": "Its time has passed, so approving does not start it. After you approve it, use Run now."
     },
     "repeat": {
         "once": "Once, {{date}} at {{time}}",
@@ -266,6 +267,7 @@
         "noRunsYet": "It has not run yet.",
         "noRuns": "Nothing is planned for this routine.",
         "firstRun": "First run {{time}}.",
+        "timePassed": "Its time has passed, so it does not run by itself. Click Run now to run it.",
         "version": "v{{number}}",
         "versionOf": "{{title}} v{{number}}",
         "runAt": "Run of {{time}}",

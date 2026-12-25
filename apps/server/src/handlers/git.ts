@@ -1,6 +1,6 @@
 import { dirname, resolve } from 'node:path';
 import { CodedError } from '@adecore/agents';
-import type { AgentKind, GitActionKind, GitActionPhase } from '@ruimte/contracts';
+import { ANSWER_TIMEOUT_MS, type AgentKind, type GitActionKind, type GitActionPhase, type GitWorkingAgent } from '@ruimte/contracts';
 import type { Area } from '../area.ts';
 import type { MachineHome } from '../disk/machine-home.ts';
 import { type Dispatcher, type UsageCount } from '../dispatcher.ts';
@@ -22,7 +22,7 @@ import type { TextWriter } from '../git/one-shot.ts';
 import { listRefs, readRefCommit } from '../git/refs.ts';
 import { cachedRepos } from '../git/repo-cache.ts';
 import { resolveWithAgent } from '../git/resolve-ai.ts';
-import { toplevel, type LeftOut } from '../git/run.ts';
+import { GitError, toplevel, type LeftOut } from '../git/run.ts';
 import { discardPaths, stagePaths, unstagePaths } from '../git/stage.ts';
 import type { GitStatusWatcher } from '../git/status-watcher.ts';
 import { mergeBaseWith } from '../git/status.ts';
@@ -32,6 +32,7 @@ import type { Worktrees } from '../git/worktrees.ts';
 import type { OneShotPlace } from '../peer/worker/one-shot-place.ts';
 import type { ProviderRegistry } from '../providers/registry.ts';
 import type { ShortTextModels } from '../short-text/model.ts';
+import { withinLimit } from '../timers.ts';
 import { sendEvent, type ClientConnection } from '../wire.ts';
 
 export interface GitDeps {
@@ -43,6 +44,8 @@ export interface GitDeps {
     machineHome: Pick<MachineHome, 'refuse' | 'refuseHolding' | 'stateWithin'>;
     bundles: BundleStore;
     checkpoints: Pick<CheckpointService, 'take' | 'head'>;
+    /* The agents in a turn on the files of these checkouts. */
+    workingAgents(checkouts: readonly string[]): Promise<GitWorkingAgent[]>;
     folderOf(projectId: string): Promise<string | null>;
     /* Whether a checkout lies in a folder made from another machine's work. */
     untrusted(path: string): boolean;
@@ -74,6 +77,18 @@ function progressTo(client: ClientConnection, cwd: string, actionId: string) {
     return (phase: GitActionPhase, line: string): void => {
         sendEvent(client, 'git.progress', { cwd, actionId, phase, line });
     };
+}
+
+/*
+ * A status answers before the client gives up on it, so a person reads what is slow instead of a dropped request.
+ * The run itself goes on, and reaches whoever watches the checkout once it is done.
+ */
+function inTime<T>(work: Promise<T>): Promise<T> {
+    return withinLimit(
+        work,
+        ANSWER_TIMEOUT_MS,
+        () => new GitError('git-failed', `Git takes longer than ${ANSWER_TIMEOUT_MS / 1000} seconds to read this folder.`)
+    );
 }
 
 export function gitArea(deps: GitDeps): Area {
@@ -163,17 +178,28 @@ function registerRequests(dispatcher: Dispatcher, deps: GitDeps): void {
 
     dispatcher.register('git.status', async (payload) => {
         await refuse(payload.cwd);
-        return await statuses.status(payload.cwd);
+
+        return await inTime(statuses.status(payload.cwd));
+    });
+
+    dispatcher.register('git.workingAgents', async (payload) => {
+        await refuse(...payload.paths);
+
+        return { agents: await deps.workingAgents(payload.paths) };
     });
 
     dispatcher.register('git.watch', async (payload, client) => {
-        await statuses.watch(client.id, payload.cwd, refuse(payload.cwd));
-        if (client.closed) {
-            statuses.detachAll(client.id);
-            return {};
-        }
-        // Read after the watch is up, so a write in between is in this status or reported after it.
-        return payload.status === true ? { status: await statuses.status(payload.cwd) } : {};
+        const watching = async () => {
+            await statuses.watch(client.id, payload.cwd, refuse(payload.cwd));
+            if (client.closed) {
+                statuses.detachAll(client.id);
+                return {};
+            }
+            // Read after the watch is up, so a write in between is in this status or reported after it.
+            return payload.status === true ? { status: await statuses.status(payload.cwd) } : {};
+        };
+
+        return await inTime(watching());
     });
 
     dispatcher.register('git.unwatch', (payload, client) => {

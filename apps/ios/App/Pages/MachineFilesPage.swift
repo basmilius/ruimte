@@ -105,6 +105,8 @@ struct MachineFilesPage: View {
                 trail?.pop(to: steps[index])
             }
             RemotePageStatus(state: state) { Task { await load() } }
+                .padding(.horizontal, PageMetrics.margin)
+                .pageListLoose()
             if let note {
                 PageNote(text: note)
             }

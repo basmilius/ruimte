@@ -6,12 +6,17 @@ import { useTranslation } from 'react-i18next';
 import { SettingsSection } from '@/machines/SettingsSection';
 import type { CliVersionsState } from '@/providers/use-provider-installs';
 
+/* A machine asks nobody for a newer version of an install it does not recognize, nor of Antigravity's own. */
+function isUnasked(version: CliVersion): boolean {
+    return version.method === 'unknown' && version.checkedAt === null;
+}
+
 function useVersionWords(version: CliVersion) {
     const { t } = useTranslation('settings');
-    const route = t(`providers.version.method.${version.method}`, { package: version.package ?? '' });
+    const route = t(`providers.version.method.${version.script === true ? 'script' : version.method}`, { package: version.package ?? '' });
     const parts = [
         version.version === null ? t('providers.version.noVersion') : t('providers.version.current', { version: version.version }),
-        version.method === 'unknown'
+        isUnasked(version)
             ? t('providers.version.ownInstaller')
             : version.updatable && version.latest !== null
               ? t('providers.version.available', { version: version.latest })
@@ -40,7 +45,7 @@ export function CliVersionSection({ provider, versions, version }: { provider: P
                 </Button>
             );
         }
-        if (version.method === 'unknown') {
+        if (isUnasked(version)) {
             return null;
         }
         return <IconButton icon={RefreshCw} size="sm" label={t('providers.version.check')} onClick={() => void versions.check(provider.kind)} />;

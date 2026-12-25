@@ -45,6 +45,14 @@ struct ChatDraftRecord: Codable, Equatable, Sendable {
     /// The shares this draft took in, saved with what they added, so one the app could not clear away in time is not
     /// added again. Optional, so a draft saved before it still reads.
     var shares: [UUID]?
+    /// The message on its way to the machine, kept apart from what is typed after it, so an app that ends meanwhile
+    /// loses neither. A list, since a record cannot hold a record by value; it holds one at most.
+    var leaving: [ChatDraftRecord]?
+
+    /// Whether it holds a message that did not go out, also one an app that ended was still sending.
+    var holdsMessage: Bool {
+        !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !uploads.isEmpty || leaving?.isEmpty == false
+    }
 }
 
 /// A queued message the composer holds while a person edits it where it stands, and what the composer held before,
@@ -144,7 +152,8 @@ actor ChatDraftFiles {
         try JSONEncoder().encode(record.stored).write(
             to: directory.appendingPathComponent("draft.json"), options: .atomic)
         savedRevision = revision
-        held = Set((record.uploads + (record.editing?.before.uploads ?? [])).map(\.id) + keeping)
+        let leaving = record.leaving?.flatMap(\.uploads) ?? []
+        held = Set((record.uploads + (record.editing?.before.uploads ?? []) + leaving).map(\.id) + keeping)
         staged.subtract(held)
         for entry in (try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil))
             ?? []
@@ -262,6 +271,8 @@ final class ChatComposition {
     var selection: NSRange { didSet { if selection != oldValue { changed() } } }
     var deliveryUncertain: Bool { didSet { changed() } }
     private(set) var editing: ChatQueueEditing? { didSet { changed() } }
+    /// The message on its way to the machine, no longer in the field.
+    @ObservationIgnored private var leaving: ChatDraftRecord? { didSet { changed() } }
     var imports: [ChatDraftImport] = []
     var problem: String?
     /// The files a person took out last, which an undo brings back.
@@ -270,6 +281,7 @@ final class ChatComposition {
     @ObservationIgnored private(set) var shares: [UUID]
     @ObservationIgnored let files: ChatDraftFiles
     @ObservationIgnored private var saveTask: Task<Void, Never>?
+    @ObservationIgnored private var lastPhoto: Task<Void, Never>?
     @ObservationIgnored private var revision = 0
     /// The span the next change of `text` replaces, as the text view reports it.
     @ObservationIgnored private var nextEdit: ChatTextEdit?
@@ -300,6 +312,10 @@ final class ChatComposition {
         uploads = record.uploads.map(files.upload)
         pills = ChatAttachmentText.valid(record.pills, in: record.text, uploads: Set(record.uploads.map(\.id)))
         selection = Self.selection(of: record)
+        leaving = record.leaving?.first
+        putBack()
+        // A second model of an open chat reads the draft too, and may not write over the one on screen.
+        saveTask?.cancel()
         if uploads.contains(where: { !FileManager.default.fileExists(atPath: $0.url.path) }) {
             problem = String(localized: "A saved attachment is missing. Remove it and attach it again before sending.")
         }
@@ -369,7 +385,8 @@ final class ChatComposition {
             text: text, mentions: mentions, skills: skills, chats: chats,
             uploads: uploads.map(\.descriptor), caret: selection.location, selectedLength: selection.length,
             deliveryUncertain: deliveryUncertain, references: references, editing: editing,
-            imageRefs: Self.refs(pills, uploads: uploads), shares: shares.isEmpty ? nil : shares)
+            imageRefs: Self.refs(pills, uploads: uploads), shares: shares.isEmpty ? nil : shares,
+            leaving: leaving.map { [$0] })
     }
 
     private static func refs(_ pills: [ChatDraftPill], uploads: [ChatUpload]) -> [ChatDraftImageRef]? {
@@ -593,6 +610,24 @@ final class ChatComposition {
         } catch { failImport(id, error: error) }
     }
 
+    /// Finishes the import of a picture, in a form the agent can see. One at a time, since each takes from the room
+    /// that decides the format of the next.
+    func finishPhoto(_ id: UUID, data: Data, name: String, mime: String) async {
+        let before = lastPhoto
+        let photo = Task {
+            await before?.value
+            await convertPhoto(id, data: data, name: name, mime: mime)
+        }
+        lastPhoto = photo
+        await photo.value
+    }
+
+    private func convertPhoto(_ id: UUID, data: Data, name: String, mime: String) async {
+        let room = ChatDraftLimits.bytes - uploads.reduce(0) { $0 + $1.size }
+        let photo = await Task.detached { MessagePhoto(data, room: room) }.value
+        await finishImport(id, data: photo?.data ?? data, name: photo?.name(name) ?? name, mime: photo?.mime ?? mime)
+    }
+
     func failImport(_ id: UUID, error: Error) {
         guard let index = imports.firstIndex(where: { $0.id == id }) else { return }
         imports[index].error = error.localizedDescription
@@ -619,6 +654,38 @@ final class ChatComposition {
             }
             await flush()
         } catch { storageProblem = String(localized: "Could not save the draft. \(error.localizedDescription)") }
+    }
+
+    /// Empties the field for the next message and answers with what it held, which stays saved until `sent` or
+    /// `putBack`.
+    func takeOut() -> (message: ChatDraftRecord, uploads: [ChatUpload]) {
+        let taken = (message: record, uploads: uploads)
+        leaving = taken.message
+        dismissRemoval()
+        text = ""
+        mentions = []
+        skills = []
+        chats = []
+        references = []
+        uploads = []
+        selection = NSRange(location: 0, length: 0)
+        return taken
+    }
+
+    /// Lets go of the message the machine took.
+    func sent() { leaving = nil }
+
+    /// Puts the message that did not go out back above what was typed since, with the caret where it was.
+    func putBack() {
+        guard let message = leaving else { return }
+        leaving = nil
+        let typed = selection
+        let empty = text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        prepend(message, pills: message.pills, uploads: message.uploads.map(files.upload))
+        selection =
+            empty
+            ? Self.selection(of: message)
+            : NSRange(location: typed.location + (message.text as NSString).length + 2, length: typed.length)
     }
 
     func takeBack(_ incoming: ChatDraftRecord, uploads added: [ChatUpload]) throws {

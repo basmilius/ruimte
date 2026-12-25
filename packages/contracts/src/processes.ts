@@ -109,6 +109,18 @@ export const ProcessAlertSchema = z.object({
 });
 export type ProcessAlert = z.infer<typeof ProcessAlertSchema>;
 
+/* A volume the machine writes to that is nearly full. Apart from the process warnings, since an older client refuses a list with a kind it does not know. */
+export const VolumeAlertSchema = z.object({
+    id: z.string(),
+    /* A folder on the volume: the machine's home, else an open project. */
+    folder: z.string(),
+    /* Bytes. */
+    free: z.number().nonnegative(),
+    total: z.number().nonnegative(),
+    since: z.number()
+});
+export type VolumeAlert = z.infer<typeof VolumeAlertSchema>;
+
 export const ProcessesSubscribePayloadSchema = z.object({ scope: ProcessScopeSchema, sort: ProcessSortSchema });
 export type ProcessesSubscribePayload = z.infer<typeof ProcessesSubscribePayloadSchema>;
 
@@ -149,7 +161,7 @@ export const ProcessesSignalPayloadSchema = z.object({
 });
 export type ProcessesSignalPayload = z.infer<typeof ProcessesSignalPayloadSchema>;
 
-export const ProcessesAlertsSchema = z.object({ alerts: z.array(ProcessAlertSchema) });
+export const ProcessesAlertsSchema = z.object({ alerts: z.array(ProcessAlertSchema), volumes: z.array(VolumeAlertSchema).optional() });
 export type ProcessesAlerts = z.infer<typeof ProcessesAlertsSchema>;
 
 export const ProcessesDismissPayloadSchema = z.object({ id: z.string() });

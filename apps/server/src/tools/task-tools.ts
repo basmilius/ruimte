@@ -60,7 +60,7 @@ const taskList = defineActionTool('task', {
 const taskNew = defineActionTool('task', {
     name: 'task_new',
     action: 'task.create',
-    description: 'Gives another task to a chat agent you opened, once its last one settled; it runs in the same chat and its result wakes you.',
+    description: 'Gives a chat agent you opened another task once its last settled; same chat, its result wakes you.',
     input: z.object({
         id: z.string({ error: NEEDS_TARGET }).min(1, NEEDS_TARGET),
         prompt: z.string({ error: 'prompt says what the task asks, as text' }).optional(),

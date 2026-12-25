@@ -9,6 +9,7 @@ import {
     machineWorkOf,
     type MachineWork
 } from '@ruimte/contracts';
+import type { HomeHolder } from '@ruimte/service/home';
 
 export interface DaemonPort {
     port: number;
@@ -61,6 +62,18 @@ async function askWithSecret<T>(daemon: DaemonPort, path: string, init: RequestI
 
 export async function proveDaemon(daemon: DaemonPort): Promise<boolean> {
     return (await provenSecret(daemon)) !== null;
+}
+
+/*
+ * Who has the home of `daemon` on another port. The proof decides: a holder that was killed leaves its port
+ * written down, and what answers there now may be a machine with a home of its own.
+ */
+export async function homeHolderElsewhere(daemon: DaemonPort, holder: HomeHolder): Promise<HomeHolder | null> {
+    if (holder.port === null || holder.port === daemon.port) {
+        return null;
+    }
+
+    return (await proveDaemon({ ...daemon, port: holder.port })) ? holder : null;
 }
 
 /* What a restart would end; null for a daemon that cannot prove the secret, one from before the route, or one that does not answer. */

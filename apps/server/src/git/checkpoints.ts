@@ -1,12 +1,15 @@
 import { createHash } from 'node:crypto';
-import { mkdir } from 'node:fs/promises';
+import { copyFile, mkdir, mkdtemp, rm, stat } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { KeyedSerializer } from '@adecore/utils/async';
+import { fileExists } from '@adecore/utils/fs';
 import type { ChatCheckpointDiff } from '@ruimte/contracts';
 import { homeFolder } from '@ruimte/service/home';
 import type { MachineHome } from '../disk/machine-home.ts';
+import { addAll } from './add-all.ts';
 import { diffTrees } from './diff.ts';
-import { git, gitOrThrow, leavingOut, repositoryRoot, runGit, toplevel, verifyRev } from './run.ts';
+import { git, GitError, gitOrThrow, leavingOut, repositoryRoot, runGit, toplevel, verifyRev } from './run.ts';
 
 export interface CheckpointService {
     take(cwd: string): Promise<string | null>;
@@ -25,6 +28,120 @@ export function folderKey(path: string): string {
 /* The name of the index file a checkout's turns are written through; removing a worktree removes it too. */
 export function checkpointIndexFile(top: string): string {
     return `${folderKey(top)}.index`;
+}
+
+// Entries as `ls-files --stage -z` lists them: mode, object and stage, then a tab and the path.
+type IndexEntries = readonly string[];
+
+const LIST_ENTRIES = ['ls-files', '--cached', '--stage', '-z'];
+// Only without a conflict (stage 0), since git writes no tree of an index that holds one.
+const SUBMODULE_ENTRY = /^160000 [0-9a-f]+ 0\t(.+)$/s;
+
+/* The files the checkout tracks although they are ignored (`git add -f`), or null when git fails. */
+async function trackedIgnored(top: string, leftOut: readonly string[]): Promise<IndexEntries | null> {
+    const listed = await git([...LIST_ENTRIES, '--ignored', '--exclude-standard', ...leavingOut(leftOut)], top);
+
+    return listed?.split('\0').filter((entry) => entry !== '') ?? null;
+}
+
+/* What the checkout tracks and keeps off the disk, by a sparse checkout or a submodule nobody initialized; null when git fails. */
+async function trackedOffDisk(top: string): Promise<IndexEntries | null> {
+    // `-t` puts a tag and a space in front, and `S` is a file git does not expect on disk.
+    const [sparse, listed] = await Promise.all([isSparse(top), git([...LIST_ENTRIES, '-t'], top)]);
+
+    if (listed === null) {
+        return null;
+    }
+
+    const entries: string[] = [];
+
+    for (const tagged of listed.split('\0')) {
+        const entry = tagged.slice(2);
+        const submodule = SUBMODULE_ENTRY.exec(entry)?.[1];
+
+        if ((sparse && tagged.startsWith('S ')) || (submodule !== undefined && (await isUninitialized(join(top, submodule))))) {
+            entries.push(entry);
+        }
+    }
+
+    return entries;
+}
+
+/* Git leaves an empty folder for a submodule it did not initialize; without that folder the submodule is deleted. */
+async function isUninitialized(path: string): Promise<boolean> {
+    const isFolder = await stat(path).then(
+        (found) => found.isDirectory(),
+        () => false
+    );
+
+    return isFolder && !(await fileExists(join(path, '.git')));
+}
+
+async function isSparse(top: string): Promise<boolean> {
+    return (await git(['config', '--type=bool', 'core.sparseCheckout'], top))?.trim() === 'true';
+}
+
+async function gitWithInput(args: string[], top: string, env: Record<string, string>, records: readonly string[]): Promise<boolean> {
+    return (await runGit(args, top, { env, stdin: records.map((record) => `${record}\0`).join('') })).code === 0;
+}
+
+/*
+ * The tree of a checkpoint's index, with the tracked files an add of the working tree passes over: without
+ * them the tree reads as if they were deleted. They go in a copy, since the index lives on between turns and
+ * would keep a file the person stopped tracking.
+ */
+async function writeTree(top: string, index: string, leftOut: readonly string[]): Promise<string | null> {
+    const [ignored, offDisk] = await Promise.all([trackedIgnored(top, leftOut), trackedOffDisk(top)]);
+
+    if (ignored === null || offDisk === null) {
+        return null;
+    }
+
+    if (ignored.length === 0 && offDisk.length === 0) {
+        return await git(['write-tree'], top, { GIT_INDEX_FILE: index });
+    }
+
+    const scratch = await mkdtemp(join(tmpdir(), 'ruimte-checkpoint-'));
+
+    try {
+        const env = { GIT_INDEX_FILE: join(scratch, 'index') };
+
+        // Git writes no index for a checkout with nothing on disk to add.
+        if (await fileExists(index)) {
+            await copyFile(index, env.GIT_INDEX_FILE);
+        }
+
+        if (!(await addIgnored(top, env, ignored))) {
+            return null;
+        }
+
+        // Last, because an add would take a file that is not on disk out again.
+        if (!(await addEntries(top, env, offDisk))) {
+            return null;
+        }
+
+        // A partial clone lacks the files a sparse checkout keeps off the disk, and git would download each of them to check.
+        return await git(['write-tree', '--missing-ok'], top, env);
+    } finally {
+        await rm(scratch, { recursive: true, force: true });
+    }
+}
+
+function addEntries(top: string, env: Record<string, string>, entries: IndexEntries): Promise<boolean> {
+    return gitWithInput(['update-index', '-z', '--index-info'], top, env, entries);
+}
+
+/* Adds these entries and brings them up to what the working tree holds, a deleted file included. */
+async function addIgnored(top: string, env: Record<string, string>, entries: IndexEntries): Promise<boolean> {
+    // Without a path the update would run over the whole checkout.
+    if (entries.length === 0) {
+        return true;
+    }
+
+    const paths = entries.map((entry) => entry.slice(entry.indexOf('\t') + 1));
+    const update = ['add', '--update', '--sparse', '--pathspec-from-file=-', '--pathspec-file-nul'];
+
+    return (await addEntries(top, env, entries)) && (await gitWithInput(update, top, { ...env, GIT_LITERAL_PATHSPECS: '1' }, paths));
 }
 
 // One index per repository, and one turn at a time in it: two chats in the same folder would
@@ -86,13 +203,37 @@ export class Checkpoints implements CheckpointService {
 
     /*
      * Puts a checkout's files to a tree and its index back on HEAD, so what differs from HEAD stays as
-     * unstaged changes, the way the agent left it. Ignored files were never in the tree and stay.
+     * unstaged changes, the way the agent left it. Ignored files git does not track were never in the tree and stay.
      * Only ever run on a checkout nobody works in yet: it throws away what the working tree held.
      */
     async restore(cwd: string, tree: string): Promise<void> {
         const top = await toplevel(cwd);
         await gitOrThrow(['read-tree', '-u', '--reset', tree], top);
+
+        if (await isSparse(top)) {
+            await this.restoreOutsideSparse(top, tree);
+        }
+
         await gitOrThrow(['reset', '--quiet'], top);
+    }
+
+    /* A sparse checkout writes nothing outside its folders, also not what the agent made or changed there. */
+    private async restoreOutsideSparse(top: string, tree: string): Promise<void> {
+        const changed = await gitOrThrow(['diff', '--name-only', '--no-renames', '--ignore-submodules=none', '--diff-filter=d', '-z', 'HEAD', tree], top);
+
+        if (changed === '') {
+            return;
+        }
+
+        const { code, stderr } = await runGit(
+            ['restore', `--source=${tree}`, '--worktree', '--ignore-skip-worktree-bits', '--pathspec-from-file=-', '--pathspec-file-nul'],
+            top,
+            { env: { GIT_LITERAL_PATHSPECS: '1' }, stdin: changed }
+        );
+
+        if (code !== 0) {
+            throw new GitError('git-failed', stderr.trim() || 'git restore failed');
+        }
     }
 
     private async takeAt(top: string): Promise<string | null> {
@@ -105,15 +246,20 @@ export class Checkpoints implements CheckpointService {
         const leftOut = await this.machineHome.stateWithin(top);
         return await queue.run(index, async () => {
             const env = { GIT_INDEX_FILE: index };
-            if ((await git(['add', '-A', ...leavingOut(leftOut)], top, env)) === null) {
+            // Only this queue writes the index, so a lock here is one a stopped daemon left behind.
+            await rm(`${index}.lock`, { force: true });
+
+            if (!(await addAll(top, env, leftOut))) {
                 return null;
             }
+
             // The index lives on between turns and may still hold what an earlier daemon added from the home.
             const stale = leftOut.map((path) => `:(literal)${path}`);
             if (stale.length > 0 && (await git(['rm', '-r', '--cached', '--quiet', '--ignore-unmatch', '--', ...stale], top, env)) === null) {
                 return null;
             }
-            return (await git(['write-tree'], top, env))?.trim() || null;
+
+            return (await writeTree(top, index, leftOut))?.trim() || null;
         });
     }
 }

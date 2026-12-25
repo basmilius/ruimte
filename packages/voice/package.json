@@ -7,7 +7,7 @@
     ".": "./src/index.ts"
   },
   "scripts": {
-    "typecheck": "bun check --no-script"
+    "typecheck": "bun check --no-script --incremental"
   },
   "dependencies": {
     "@ruimte/actions": "workspace:*",

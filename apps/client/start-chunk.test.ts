@@ -62,6 +62,7 @@ describe('what the start screen preloads', () => {
             'assets/index.js': chunk(
                 {
                     [`${LINKED}/editor/src/keymap-table.ts`]: 40,
+                    [`${LINKED}/editor/src/layout-marks.ts`]: 40,
                     [`${NPM}/editor-react/src/view-state.ts`]: 20,
                     [`${LINKED}/drawing/src/svg.ts`]: 0,
                     [`${APP}/shell/WorkspaceShell.tsx`]: 0
@@ -73,10 +74,11 @@ describe('what the start screen preloads', () => {
         expect(preloadedWorkspaceModules(bundle, LISTED)).toEqual([]);
     });
 
-    test('the drawing painters and the grammars of a package count as the workspace', () => {
+    test('the charts, the drawing painters and the grammars of a package count as the workspace', () => {
         const modules = [
             '/repo/node_modules/.bun/roughjs@4.6.6/node_modules/roughjs/bundled/rough.esm.js',
             '/repo/node_modules/.bun/@shikijs+langs@4.4.3/node_modules/@shikijs/langs/dist/php.mjs',
+            `${NPM}/charts/src/locales.ts`,
             `${LINKED}/diagram/src/svg.ts`,
             `${NPM}/editor-react/src/EditorView.tsx`
         ];

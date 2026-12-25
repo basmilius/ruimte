@@ -99,7 +99,11 @@ A design view or node shows its chat and the pages of its folder one at a time. 
 
 A rule the phone keeps a Swift copy of is held to `Tests/Fixtures/ports.json`, which `packages/contracts/scripts/generate-port-fixtures.ts` writes by calling the TypeScript rule on every case (`PortFixtureTests`): node titles, slugs, a launch's folder and gaps, the hidden characters of a command, a group's frame, the lines a link draws, a session's status and which views the sidebar lists. A new port adds its cases there. Signature prefixes come from the generated `SigningPurposes`, and every kind in `wire.json` must be built by the app or listed as the machines' own.
 
-A lost send acknowledgement keeps the draft and asks the person to check the conversation before retrying.
+The field is empty as soon as a message is sent, and the draft on disk keeps the message until the machine took it (`leaving` in `ChatDraftRecord`). A refused message comes back above what was typed since. So does one whose acknowledgement got lost, and the person is asked to check the conversation before retrying.
+
+Agents read PNG, JPEG, GIF and WebP. A photo from the library, the camera, a paste or a drop, and a HEIC from Files, is attached as a JPEG of at most 2048 pixels on its long side (`MessagePhoto`). A PNG that fits in the message, a GIF and a JPEG or WebP within that size stay as they are. Any other file from Files goes untouched.
+
+What a person filled in on a request's card is kept per chat and request while the app runs (`ChatPromptDrafts`), until the chat no longer lists that request.
 
 Edit on a queued message changes it where it stands (`chat.editQueued`), on a machine that answers it: the composer holds the message until Save or Cancel, and what it held before waits in the saved draft and comes back after either. A message that went out meanwhile comes back above the draft as Already sent. An older machine takes the message out of the queue into the draft.
 
@@ -254,9 +258,9 @@ The privacy manifest covers local preferences, the shared notification store and
 
 A shipping build (Release on a device) always reports crashes, errors and the metrics below, and nothing else (`App/Telemetry`). Debug, the simulator, tests and previews send nothing. A report goes out for:
 
-- a native crash, a main-thread hang of two seconds or more, or a watchdog termination
+- a native crash, a main-thread hang of two seconds or more while the app is not in the background, or a watchdog termination
 - a link that drops while open and is not back within 30 seconds
-- a read without an answer in time
+- a read without an answer in time, once the app was active for that long, since a suspended app reads no answer
 - a machine refused at the protocol check
 - a chat in sight that shows it waits on a person for five seconds without the card to answer it, once per chat a run, with counts and yes or no only; the same once more for a chat it opened whose row says it waits on the person, with whether that chat is followed, how its attach went, its status word and its pending count
 

@@ -296,6 +296,7 @@ struct ApprovalText: View {
             if approval.command == nil, approval.diff == nil, approval.path == nil {
                 Text(verbatim: [approval.tool, approval.subject].compactMap { $0 }.joined(separator: " "))
             }
+            if let reason = approval.reason { Text(verbatim: reason) }
             if !approval.complete { Text("The rest is on the machine").foregroundStyle(WatchStyle.muted) }
         }
         .font(.system(size: 13, design: .monospaced))
