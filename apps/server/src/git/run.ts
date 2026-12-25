@@ -3,7 +3,7 @@ import { CodedError } from '@adecore/agents';
 import { isBelow } from '@adecore/utils/path';
 import { realOrNull } from '../disk/real-path.ts';
 import { limitAwake, realTimers } from '../timers.ts';
-import { GIT, hasWorktreeOfItsOwn, refusedAsBare } from './bare-repository.ts';
+import { GIT, isTrustedGitFolder, refusedAsBare } from './bare-repository.ts';
 import { nativePath } from './native-path.ts';
 
 export interface GitResult<Output = string> {
@@ -90,11 +90,21 @@ export async function runGitBytes(args: string[], cwd: string, options: GitOptio
     const result = await spawnGit([...GIT, ...args], cwd, options);
 
     // The main path of a worktree list is the repository itself when that is bare, and the daemon works from there.
-    if (refusedAsBare(result.code, result.stderr) && (await hasWorktreeOfItsOwn(cwd))) {
+    if (refusedAsBare(result.code, result.stderr) && (await isTrustedGitFolder(cwd))) {
         return await spawnGit(['git', ...args], cwd, options);
     }
 
     return result;
+}
+
+/*
+ * Git for a command that may run hooks. They inherit what `-c` sets, and one that works in a bare repository would
+ * fail over it. Asked at every run, since the command before it may have changed what stands in the folder.
+ */
+async function gitWithHooks(cwd: string): Promise<readonly string[]> {
+    const { code } = await spawnGit([...GIT, 'rev-parse', '--git-dir'], cwd, {});
+
+    return code === 0 ? ['git'] : GIT;
 }
 
 async function spawnGit(command: string[], cwd: string, options: GitOptions): Promise<GitResult<Uint8Array>> {
@@ -314,9 +324,10 @@ async function pump(stream: ReadableStream<Uint8Array>, onLine: (line: string) =
  */
 export async function streamCommand(command: string, args: string[], cwd: string, options: StreamOptions = {}): Promise<GitResult> {
     const onLine = options.onLine ?? ((): void => undefined);
+    const started = command === 'git' ? await gitWithHooks(cwd) : [command];
     let proc;
     try {
-        proc = Bun.spawn([...(command === 'git' ? GIT : [command]), ...args], {
+        proc = Bun.spawn([...started, ...args], {
             cwd,
             env: { ...process.env, GIT_TERMINAL_PROMPT: '0', LC_ALL: 'C', ...options.env },
             stdin: options.stdin === undefined ? 'ignore' : new TextEncoder().encode(options.stdin),
@@ -327,8 +338,8 @@ export async function streamCommand(command: string, args: string[], cwd: string
     } catch {
         return { code: 128, stdout: '', stderr: `${command} could not be started` };
     }
-    const started = proc;
-    options.onSpawn?.(options.group === true ? () => killGroup(started, 'SIGTERM') : () => started.kill());
+    const running = proc;
+    options.onSpawn?.(options.group === true ? () => killGroup(running, 'SIGTERM') : () => running.kill());
     const [stdout, stderr, code] = await Promise.all([pump(proc.stdout, onLine, options.keepTail), pump(proc.stderr, onLine), proc.exited]);
     return { code, stdout, stderr };
 }
