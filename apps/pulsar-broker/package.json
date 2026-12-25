@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "start": "bun src/main.ts",
-    "typecheck": "bun check --no-script"
+    "typecheck": "bun check --no-script --incremental"
   },
   "dependencies": {
     "@ruimte/pulsar": "workspace:*",
