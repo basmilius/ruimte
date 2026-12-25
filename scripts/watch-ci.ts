@@ -85,7 +85,9 @@ export async function watchCi(commit: string, ci: Ci): Promise<Outcome> {
             const logs = await Promise.all(failed.map(async (job) => `== ${job.name}\n${await logOf(ci, job)}`));
             const open = run.jobs.filter((job) => job.status !== 'completed').length;
 
-            return { ok: false, text: [`Run ${id} failed (jobs still running: ${open}): ${run.url}`, ...logs].join('\n\n') };
+            const state = run.status === 'completed' ? `ended with ${run.conclusion}` : `failed (jobs still running: ${open})`;
+
+            return { ok: false, text: [`Run ${id} ${state}: ${run.url}`, ...logs].join('\n\n') };
         }
 
         if (run.status === 'completed') {

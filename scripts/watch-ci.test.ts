@@ -52,6 +52,14 @@ describe('watchCi', () => {
         expect(await watchCi('abc', fakeCi([canceled]))).toEqual({ ok: false, text: 'Run 7 ended with cancelled: https://ci/7' });
     });
 
+    test('a job that failed before the run was canceled still shows its log', async () => {
+        const { text } = await watchCi('abc', fakeCi([run('completed', 'cancelled', [job('verify', 'failure'), job('build', 'cancelled')])]));
+
+        expect(text).toStartWith('Run 7 ended with cancelled: https://ci/7');
+        expect(text).toContain('== verify');
+        expect(text).not.toContain('== build');
+    });
+
     test('one request that fails does not end the watch, and a connection that stays down does', async () => {
         const ci = fakeCi([run('completed', 'success', [])]);
         const passing = ci.run;
