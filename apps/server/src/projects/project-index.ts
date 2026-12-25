@@ -12,6 +12,8 @@ import {
     isHiddenChatView,
     isSharedDesign,
     isSessionView,
+    mayReplaceTitle,
+    nodeChats,
     sessionNodesOfView,
     type ContextSource,
     type ProjectCanvasView,
@@ -233,6 +235,24 @@ export class ProjectIndex {
             }
         }
         return this.hiddenAgents?.get(id)?.node.title ?? null;
+    }
+
+    /* The title a person or the agent that opened it gave a chat, an agent a chat hid included; null while a generated one may replace it. */
+    givenChatTitle(chatId: string): string | null {
+        for (const project of this.projects.values()) {
+            for (const view of project.content.views) {
+                const chats = isCanvasView(view) ? view.nodes.flatMap(nodeChats) : viewChats(view);
+                const chat = chats.find((candidate) => candidate.id === chatId);
+
+                if (chat !== undefined) {
+                    return mayReplaceTitle(chat.titleSource) ? null : chat.name;
+                }
+            }
+        }
+
+        const hidden = this.hiddenAgents?.get(chatId)?.node;
+
+        return hidden === undefined || mayReplaceTitle(hidden.titleSource) ? null : hidden.title;
     }
 
     /* The canvas an id is a node on, with its nodes and lines; null for a view of its own and for an
