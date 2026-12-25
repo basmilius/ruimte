@@ -213,8 +213,8 @@ jobs:
           git ls-files -s apps/ios | perl -ne '
             chomp; my ($entry, $file) = split /\t/, $_, 2; my $time = hex substr((split / /, $entry)[1], 0, 7);
             utime($time, $time, $file) or die "$file: $!"'
-      # The packages and what an earlier run built from them; a new commit saves its own, so the newest is restored.
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      # The packages and what an earlier run built from them; every commit on main saves its own, so the newest is restored.
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ env.DERIVED_DATA }}
           key: ios-derived-v1-${{ steps.setup.outputs.toolchain }}-${{ hashFiles('apps/ios/Ruimte.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved') }}-${{ github.sha }}
@@ -231,6 +231,12 @@ jobs:
           xcodebuild build-for-testing -project apps/ios/Ruimte.xcodeproj -scheme Ruimte -configuration Debug \
             -destination "platform=iOS Simulator,id=$SIMULATOR" -derivedDataPath "$DERIVED_DATA" CODE_SIGNING_ALLOWED=NO \
             -IgnoreFileSystemDeviceInodeChanges=YES
+      # Only main's builds: a pull request reads those as well, and each one is 1.6 GB of the 10 GB all caches share.
+      - if: github.ref == 'refs/heads/main'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ env.DERIVED_DATA }}
+          key: ios-derived-v1-${{ steps.setup.outputs.toolchain }}-${{ hashFiles('apps/ios/Ruimte.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved') }}-${{ github.sha }}
 
   # One result for a caller to wait on: a skipped check passes only when this run left it to the paths.
   native:
