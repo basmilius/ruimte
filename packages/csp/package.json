@@ -8,7 +8,7 @@
     "./visual-host": "./src/visual-host.ts"
   },
   "scripts": {
-    "typecheck": "bun check --no-script"
+    "typecheck": "bun check --no-script --incremental"
   },
   "dependencies": {
     "@adecore/agent-contracts": "catalog:"

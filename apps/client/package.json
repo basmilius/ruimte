@@ -11,7 +11,7 @@
         "build:bench": "tsc -b && bun run bundle:bench",
         "bundle:station": "vite build --mode station --outDir ../station/dist --emptyOutDir",
         "bundle:bench": "vite build --mode bench --outDir ../bench/dist --emptyOutDir",
-        "typecheck": "bun check --no-script -b",
+        "typecheck": "bun check --no-script --incremental -b",
         "preview": "vite preview"
     },
     "dependencies": {

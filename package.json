@@ -45,7 +45,7 @@
     "dev:server": "bun run --cwd apps/server dev",
     "build": "bun run --cwd apps/client build && bun run --cwd apps/desktop build",
     "check": "bun run check:types && bun run check:generated && bun run lint && bun run format:check",
-    "check:types": "bun check --no-script -p tsconfig.scripts.json && bun run --filter '*' typecheck",
+    "check:types": "bun check --no-script --incremental -p tsconfig.scripts.json && bun run --filter '*' typecheck",
     "check:generated": "bun run --cwd packages/contracts check:swift && bun packages/contracts/scripts/generate-extension-vocabularies.ts --check && bun apps/server/scripts/generate-extension-runtimes.ts --check",
     "generate:extension-runtimes": "bun apps/server/scripts/generate-extension-runtimes.ts",
     "lint": "bun lint --no-script --max-warnings=0 && bun lint --no-script --type-aware --max-warnings=0 -c apps/server/oxlint.promises.json apps/server/src && bun scripts/check-client-conventions.ts && bun scripts/check-test-clock.ts && bun scripts/check-built-ins.ts && bun scripts/check-module-cycles.ts && bun scripts/adecore.ts check",
