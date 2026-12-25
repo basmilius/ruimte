@@ -1,4 +1,4 @@
-import { join, relative } from 'node:path';
+import { join } from 'node:path';
 import { type ChatCore, runningInBackground } from '@adecore/agents/chat';
 import type { AgentEvent } from '@adecore/agents/host';
 import { isWithin } from '@adecore/utils/path';
@@ -83,7 +83,8 @@ export interface AfterSettleDeps {
     folderOf(projectId: string): string | null;
     /* The worktrees of the repository the folder is in, without the main checkout and without one that is gone. */
     worktreesOf(folder: string): Promise<string[]>;
-    repoRootOf(folder: string): Promise<string>;
+    /* The project folder within its repository, which is the same in each of its worktrees. */
+    pathInRepo(folder: string): Promise<string>;
     ofKind(kind: 'run-after-settle'): readonly RunAfterSettleEntry[];
     enqueue(projectId: string, target: string, work: OutboxWork): Promise<void>;
 }
@@ -157,8 +158,7 @@ export class AfterSettleLaunches {
         let resolved: ResolvedLaunch;
         let run: WorktreeRun;
         try {
-            const projectFolder = join(worktree, relative(await this.deps.repoRootOf(folder), folder));
-            resolved = await this.deps.launches.inWorktree(entry.projectId, launchId, projectFolder);
+            resolved = await this.deps.launches.inWorktree(entry.projectId, launchId, join(worktree, await this.deps.pathInRepo(folder)));
             if (!resolved.approved) {
                 await note(
                     'held',

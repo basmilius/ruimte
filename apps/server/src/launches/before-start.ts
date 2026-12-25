@@ -1,4 +1,4 @@
-import { join, relative } from 'node:path';
+import { join } from 'node:path';
 import type { ChatCore, ChatSession } from '@adecore/agents/chat';
 import type { OutboxOutcome } from '@adecore/agents/coordination';
 import type { AgentEvent } from '@adecore/agents/host';
@@ -12,7 +12,7 @@ import { JsonFileStore } from '../json-file-store.ts';
 import type { OutboxWork, RunBeforeStartEntry } from '../outbox/outbox.ts';
 import { endedText } from './after-settle.ts';
 import type { LaunchClock, LaunchRunner } from './runner.ts';
-import type { LaunchStore, ResolvedLaunch, WorktreeTaskChoices } from './store.ts';
+import { LaunchError, type LaunchStore, type ResolvedLaunch, type WorktreeTaskChoices } from './store.ts';
 
 const SETUP_LIMIT_MINUTES = 10;
 export const SETUP_LIMIT_MS = SETUP_LIMIT_MINUTES * 60_000;
@@ -101,7 +101,10 @@ export interface BeforeStartDeps {
     folderOf(projectId: string): string | null;
     /* The worktrees of the repository the folder is in, without the main checkout and without one that is gone. */
     worktreesOf(folder: string): Promise<Pick<Worktree, 'path' | 'projectId' | 'madeAt'>[]>;
-    repoRootOf(folder: string): Promise<string>;
+    /* The project folder within its repository, which is the same in each of its worktrees. */
+    pathInRepo(folder: string): Promise<string>;
+    /* Queues the prompt an agent's node was made with, ahead of what was sent since. It stays stored until then, since the queue of a chat loses the brief beside it in a restart. */
+    sendFirstPrompt(chatId: string): Promise<void>;
     /* Whether the chat's `run-before-start` entry still stands. */
     owes(chatId: string): boolean;
     enqueue(projectId: string, target: string, work: OutboxWork): Promise<void>;
@@ -118,9 +121,23 @@ type Over = 'late' | 'left';
 
 /* One preparation, which every chat that opens in the worktree meanwhile waits for. */
 interface Setup {
+    entry: RunBeforeStartEntry;
     waiting: Set<string>;
+    // Whether its turn came; until then another choice lets its chats go.
+    started: boolean;
     over: { promise: Promise<Over>; resolve(over: Over): void };
+    letGo(): void;
     outcome: Promise<Outcome | null>;
+}
+
+/* What a worktree gets now: the task to run in it, or what its chats hear instead, with null for nothing. */
+type Plan = { resolved: ResolvedLaunch; mark(): void } | { outcome: Outcome | null };
+
+/* A chat an entry is being worked off for. */
+interface Held {
+    leave(): void;
+    // Settles once the chat waits no longer and its queue stands as it stays.
+    released: Promise<void>;
 }
 
 function said(text: string): Outcome {
@@ -136,6 +153,13 @@ function failed(text: string, output: string | null): Outcome {
     };
 }
 
+/* The machine ends no task on a clock, so a slow one goes on beside the chat. */
+function stillRuns(name: string, output: string | null): Outcome {
+    const text = `${name} still runs in this worktree after ${SETUP_LIMIT_MINUTES} minutes, so this chat starts now. What it sets up may be missing here until it ends.`;
+
+    return said(output === null ? text : `${text} The end of its output so far:\n\n${output}`);
+}
+
 function endOf(output: string | null): string | null {
     const lines = (output ?? '').trimEnd().split('\n').slice(-OUTPUT_LINES).join('\n').slice(-OUTPUT_CHARS).trim();
 
@@ -144,8 +168,8 @@ function endOf(output: string | null): string | null {
 
 /*
  * Runs a project's chosen task in a new worktree before the first chat in it starts. The chat opens held: what
- * is sent to it queues, and the queue goes out once the task ended, however it ended. Holding also owes a
- * `run-before-start` entry, so a restart runs the task again instead of leaving the chat waiting.
+ * is sent to it queues, and the queue goes out once the task ended, however it ended, or passed the limit.
+ * Holding also owes a `run-before-start` entry, so a restart runs the task again instead of leaving the chat waiting.
  */
 export class BeforeStartLaunches {
     private readonly deps: BeforeStartDeps;
@@ -153,8 +177,9 @@ export class BeforeStartLaunches {
     private readonly runs = new KeyedSerializer();
     // By worktree.
     private readonly setups = new Map<string, Setup>();
-    // The chats an entry is being worked off for, with how to let each go.
-    private readonly held = new Map<string, () => void>();
+    private readonly held = new Map<string, Held>();
+    // The tasks that passed the limit and still run, which no worktree in line waits for.
+    private readonly overdue = new Set<string>();
     private closed = false;
 
     constructor(deps: BeforeStartDeps) {
@@ -204,28 +229,32 @@ export class BeforeStartLaunches {
             await chats.create({ chatId });
         }
 
-        const { promise: left, resolve: leave } = Promise.withResolvers<null>();
-        this.held.set(chatId, () => leave(null));
+        const { promise: left, resolve: leave } = Promise.withResolvers<'left'>();
+        const { promise: released, resolve: release } = Promise.withResolvers<void>();
+        this.held.set(chatId, { leave: () => leave('left'), released });
 
         try {
             const outcome = await Promise.race([this.prepare(entry), left]);
 
-            // The daemon stops: the entry and the queue stay for the next start.
+            // The daemon stops: the entry, the first prompt and the queue stay for the next start.
             if (this.closed) {
                 return 'wait';
             }
 
-            if (outcome !== null) {
+            if (outcome === 'left') {
+                // Pauses the queue, so letting go of the chat does not send what waits in it.
+                chats.get(chatId)?.cancel();
+            } else if (outcome !== null) {
                 await chats.deliverNote(chatId, { noteId: `before-start-${entry.payload.madeAt}`, ...outcome });
             }
         } finally {
-            this.held.delete(chatId);
-
-            const session = chats.get(chatId);
-
-            if (!this.closed && session?.isRelocating === true) {
-                session.endRelocate();
+            if (!this.closed && chats.get(chatId)?.isRelocating === true) {
+                await bestEffort('Queueing the first prompt of a chat', this.deps.sendFirstPrompt(chatId));
+                chats.get(chatId)?.endRelocate();
             }
+
+            this.held.delete(chatId);
+            release();
         }
     }
 
@@ -236,15 +265,26 @@ export class BeforeStartLaunches {
         }
     }
 
-    /* The chat is being stopped, deleted or closed with its project. */
-    ended(chatId: string): void {
-        if (!this.held.has(chatId)) {
-            return;
-        }
+    /* The chat is being stopped, deleted or closed with its project; that goes on once the chat waits no longer. */
+    async ended(chatId: string): Promise<void> {
+        const held = this.held.get(chatId);
 
-        // Pauses the queue, so letting go of the chat does not send what waited in it.
-        this.deps.chats.get(chatId)?.cancel();
-        this.leave(chatId);
+        if (held !== undefined) {
+            this.leave(chatId);
+            await held.released;
+        }
+    }
+
+    /* A person chose what prepares the worktrees of this project: the ones in line for another task start at once. */
+    choiceChanged(projectId: string): void {
+        const launchId = this.deps.store.choiceOf(projectId)?.launchId;
+
+        for (const [worktree, setup] of this.setups) {
+            if (!setup.started && setup.entry.projectId === projectId && setup.entry.payload.launchId !== launchId) {
+                this.setups.delete(worktree);
+                setup.letGo();
+            }
+        }
     }
 
     /* The daemon stops. Every run ends with its session, which must not start the chats that wait for it. */
@@ -283,71 +323,107 @@ export class BeforeStartLaunches {
 
     /* Null when there is nothing to tell the chat. */
     private async prepare(entry: RunBeforeStartEntry): Promise<Outcome | null> {
+        const chatId = entry.target;
+        const plan = await this.planOf(entry);
+
+        if ('outcome' in plan) {
+            return plan.outcome;
+        }
+
+        const { name } = plan.resolved.launch;
+        const text = `${name} runs in this worktree first, and this chat starts once it ends. Stop ${name} in the launch menu to start sooner.`;
+        const items = this.deps.chats.get(chatId)?.thread.list() ?? [];
+
+        // A restart prepares the worktree again, and the note of the first time still stands.
+        if (!items.some((item) => item.kind === 'note' && item.text === text)) {
+            await this.deps.chats.addNote(chatId, 'info', text);
+        }
+
+        return this.held.has(chatId) ? this.join(entry) : null;
+    }
+
+    /* Read again when the turn of a worktree in line comes, since the choice, the command and the approval may have changed by then. */
+    private async planOf(entry: RunBeforeStartEntry): Promise<Plan> {
         const { store } = this.deps;
         const { projectId, target: chatId } = entry;
         const { launchId, worktree, madeAt } = entry.payload;
 
         // A person who chose another task or none since takes this one along.
         if (store.isPrepared(worktree, madeAt) || store.choiceOf(projectId)?.launchId !== launchId || this.deps.isPeerChat(chatId)) {
-            return null;
+            return { outcome: null };
         }
 
         const folder = this.deps.folderOf(projectId);
         const worktrees = folder === null ? [] : await this.deps.worktreesOf(folder);
 
         if (folder === null || !worktrees.some((candidate) => candidate.path === worktree && candidate.madeAt === madeAt)) {
-            return null;
+            return { outcome: null };
         }
 
         const mark = (): void => store.markPrepared(projectId, worktree, madeAt, new Set(worktrees.map(({ path }) => path)));
         let resolved: ResolvedLaunch;
 
         try {
-            const projectFolder = join(worktree, relative(await this.deps.repoRootOf(folder), folder));
-            resolved = await this.deps.launches.inWorktree(projectId, launchId, projectFolder);
+            resolved = await this.deps.launches.inWorktree(projectId, launchId, join(worktree, await this.deps.pathInRepo(folder)));
         } catch (e) {
+            // The menu shows no launch that is gone, so a person could not turn this off there.
+            if (e instanceof LaunchError && e.code === 'launch-not-found') {
+                if (store.choiceOf(projectId)?.launchId === launchId) {
+                    await store.choose(projectId, null);
+                }
+
+                return { outcome: said('The launch chosen to prepare new worktrees is gone, so none runs from now on. Choose another in the launch menu.') };
+            }
+
             mark();
 
-            return said(`The launch chosen to prepare this worktree did not start: ${errorText(e)}`);
+            return { outcome: said(`The launch chosen to prepare this worktree did not start: ${errorText(e)}`) };
         }
-
-        const { name } = resolved.launch;
 
         if (!resolved.approved) {
             mark();
 
-            return said(
-                `${name} did not run in this worktree before this chat started. It waits until a person approves its command and environment again in the launch menu.`
-            );
+            return {
+                outcome: said(
+                    `${resolved.launch.name} did not run in this worktree before this chat started. It waits until a person approves its command and environment again in the launch menu.`
+                )
+            };
         }
 
-        await this.deps.chats.addNote(
-            chatId,
-            'info',
-            `${name} runs in this worktree first, and this chat starts once it ends. Stop ${name} in the launch menu to start sooner.`
-        );
-
-        return this.held.has(chatId) ? this.join(chatId, worktree, resolved, mark) : null;
+        return { resolved, mark };
     }
 
-    private join(chatId: string, worktree: string, resolved: ResolvedLaunch, mark: () => void): Promise<Outcome | null> {
+    private join(entry: RunBeforeStartEntry): Promise<Outcome | null> {
+        const { launchId, worktree } = entry.payload;
         const running = this.setups.get(worktree);
 
         if (running !== undefined) {
-            running.waiting.add(chatId);
+            running.waiting.add(entry.target);
 
             return running.outcome;
         }
 
-        const waiting = new Set([chatId]);
-        const over = Promise.withResolvers<Over>();
+        const { promise: dropped, resolve: drop } = Promise.withResolvers<null>();
 
-        const outcome = this.runs.run(`${resolved.projectId}\t${resolved.launch.id}`, async () => {
+        const outcome = this.runs.run(`${entry.projectId}\t${launchId}`, async () => {
+            // Every chat that waited left while it was in line, or a person chose something else.
+            if (this.closed || this.setups.get(worktree) !== setup) {
+                return null;
+            }
+
+            setup.started = true;
+
             try {
-                const found = waiting.size === 0 ? null : await this.run(resolved, worktree, over);
+                const plan = await this.planOf(entry);
+
+                if ('outcome' in plan) {
+                    return plan.outcome;
+                }
+
+                const found = await this.run(plan.resolved, worktree, setup.over);
 
                 if (found !== null && !this.closed) {
-                    mark();
+                    plan.mark();
                 }
 
                 return found;
@@ -358,16 +434,30 @@ export class BeforeStartLaunches {
             }
         });
 
-        const setup: Setup = { waiting, over, outcome };
+        const setup: Setup = {
+            entry,
+            waiting: new Set([entry.target]),
+            started: false,
+            over: Promise.withResolvers<Over>(),
+            letGo: () => drop(null),
+            outcome: Promise.race([outcome, dropped])
+        };
+
         this.setups.set(worktree, setup);
 
-        return outcome;
+        return setup.outcome;
     }
 
     /* Null when every chat that waited left, which leaves the worktree as new as it was. */
     private async run(resolved: ResolvedLaunch, worktree: string, over: Setup['over']): Promise<Outcome | null> {
         const { runner, clock } = this.deps;
         const { projectId, launch } = resolved;
+        const key = `${projectId}\t${launch.id}`;
+
+        if (this.overdue.has(key)) {
+            return failed(`${launch.name} did not run in this worktree, because it was still running somewhere else.`, null);
+        }
+
         const cancelLimit = clock.set(() => over.resolve('late'), SETUP_LIMIT_MS);
 
         try {
@@ -376,8 +466,24 @@ export class BeforeStartLaunches {
                 const ended = run.outcome === 'started' ? run.ended : (runner.ended(projectId, launch.id) ?? Promise.resolve(null));
                 const first = await Promise.race<LaunchStatus | Over | null>([ended, over.promise]);
 
-                if (first === 'left' || first === 'late') {
-                    return await this.giveUp(resolved, first, run.outcome === 'started');
+                if (first === 'left') {
+                    if (run.outcome === 'started') {
+                        await bestEffort('Stopping the launch that prepares a worktree', runner.stop(projectId, launch.id));
+                    }
+
+                    return null;
+                }
+
+                if (first === 'late') {
+                    this.overdue.add(key);
+                    void ended.finally(() => this.overdue.delete(key));
+
+                    return run.outcome === 'started'
+                        ? stillRuns(launch.name, await this.outputEnd(resolved))
+                        : failed(
+                              `${launch.name} did not run in this worktree, because it was still running somewhere else after ${SETUP_LIMIT_MINUTES} minutes.`,
+                              null
+                          );
                 }
 
                 // A run a person started, in the project folder or elsewhere; the launch is free now.
@@ -400,30 +506,12 @@ export class BeforeStartLaunches {
         }
     }
 
-    private async giveUp(resolved: ResolvedLaunch, over: Over, ours: boolean): Promise<Outcome | null> {
-        const { projectId, launch } = resolved;
-
-        if (!ours) {
-            return over === 'left'
-                ? null
-                : failed(
-                      `${launch.name} did not run in this worktree, because it was still running somewhere else after ${SETUP_LIMIT_MINUTES} minutes.`,
-                      null
-                  );
-        }
-
-        const output = over === 'left' ? null : await this.outputEnd(resolved);
-        await bestEffort('Stopping the launch that prepares a worktree', this.deps.runner.stop(projectId, launch.id));
-
-        return over === 'left' ? null : failed(`${launch.name} did not end within ${SETUP_LIMIT_MINUTES} minutes, so it was stopped.`, output);
-    }
-
     private async outputEnd({ projectId, launch }: ResolvedLaunch): Promise<string | null> {
         return endOf(await this.deps.outputOf(projectId, launch.id).catch(() => null));
     }
 
     private leave(chatId: string): void {
-        const letGo = this.held.get(chatId);
+        const held = this.held.get(chatId);
         this.held.delete(chatId);
 
         for (const [worktree, setup] of this.setups) {
@@ -434,6 +522,6 @@ export class BeforeStartLaunches {
             }
         }
 
-        letGo?.();
+        held?.leave();
     }
 }

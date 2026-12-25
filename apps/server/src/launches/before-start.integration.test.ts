@@ -1,5 +1,5 @@
 import { afterAll, afterEach, beforeAll, beforeEach, expect, test } from 'bun:test';
-import { rm, symlink } from 'node:fs/promises';
+import { mkdir, realpath, rm, symlink } from 'node:fs/promises';
 import { join } from 'node:path';
 import { ManualClock } from '@adecore/agents/testing';
 import { turnsOf } from '../chat/chat-test-helpers.ts';
@@ -42,6 +42,13 @@ async function boot(projectFolder: string): Promise<void> {
     daemon = await bootTestDaemon({ home, store, clock: new ManualClock(), worktrees });
 }
 
+async function chooseInstall(): Promise<void> {
+    const launch = { id: 'install', name: 'Install', kind: 'task', command: 'bun install', shared: false };
+
+    expect(await daemon.request('launches.save', { projectId, baseRev: 0, launches: [launch] })).toMatchObject({ ok: true });
+    expect(await daemon.request('launch.beforeStart', { projectId, launchId: launch.id })).toMatchObject({ ok: true });
+}
+
 beforeEach(async () => {
     root = await template.copy();
 });
@@ -54,11 +61,7 @@ afterEach(async () => {
 
 test('a chat in a new worktree runs its first turn once the chosen task failed, and hears how it ended', async () => {
     await boot(join(root, 'repo'));
-
-    const launch = { id: 'install', name: 'Install', kind: 'task', command: 'bun install', shared: false };
-
-    expect(await daemon.request('launches.save', { projectId, baseRev: 0, launches: [launch] })).toMatchObject({ ok: true });
-    expect(await daemon.request('launch.beforeStart', { projectId, launchId: launch.id })).toMatchObject({ ok: true });
+    await chooseInstall();
 
     const { worktree } = await worktrees.add(folder, 'lexer', { madeBy: 'client', projectId });
     await daemon.chats.create({ chatId: CHAT, provider: 'claude', cwd: worktree.path });
@@ -86,11 +89,7 @@ test('the chosen task runs in the worktree of a project that was opened through 
     const link = join(root, 'link');
     await symlink(join(root, 'repo'), link, 'junction');
     await boot(link);
-
-    const launch = { id: 'install', name: 'Install', kind: 'task', command: 'bun install', shared: false };
-
-    expect(await daemon.request('launches.save', { projectId, baseRev: 0, launches: [launch] })).toMatchObject({ ok: true });
-    expect(await daemon.request('launch.beforeStart', { projectId, launchId: launch.id })).toMatchObject({ ok: true });
+    await chooseInstall();
 
     const { worktree } = await worktrees.add(folder, 'lexer', { madeBy: 'client', projectId });
     await daemon.chats.create({ chatId: CHAT, provider: 'claude', cwd: worktree.path });
@@ -98,4 +97,35 @@ test('the chosen task runs in the worktree of a project that was opened through 
     await daemon.until(() => daemon.adapter.spawned.length === 1);
 
     expect(daemon.adapter.spawned[0]!.options.cwd).toBe(worktree.path);
+});
+
+test('a subfolder of a repository opened through a symlink gets the same subfolder of the worktree', async () => {
+    const repo = join(await realpath(root), 'a', 'b', 'c', 'repo');
+    await mkdir(join(repo, 'packages', 'app'), { recursive: true });
+    await initRepo(repo, { 'packages/app/base.txt': 'base\n' });
+    await symlink(join(repo, 'packages', 'app'), join(root, 'app'), 'junction');
+    await boot(join(root, 'app'));
+    await chooseInstall();
+
+    const { worktree } = await worktrees.add(folder, 'lexer', { madeBy: 'client', projectId });
+    await daemon.chats.create({ chatId: CHAT, provider: 'claude', cwd: worktree.path });
+    await daemon.until(() => daemon.adapter.spawned.length === 1);
+
+    expect(daemon.adapter.spawned[0]!.options.cwd).toBe(join(worktree.path, 'packages', 'app'));
+});
+
+test('closing the project leaves a message that waited in the thread', async () => {
+    await boot(join(root, 'repo'));
+    await chooseInstall();
+
+    const { worktree } = await worktrees.add(folder, 'lexer', { madeBy: 'client', projectId });
+    await daemon.chats.create({ chatId: CHAT, provider: 'claude', cwd: worktree.path });
+    await daemon.chats.send(CHAT, 'Run the tests');
+    await daemon.until(() => daemon.adapter.spawned.length === 1);
+    await daemon.bundles.projects.endSession('chat', CHAT, true);
+
+    const items = daemon.chats.get(CHAT)!.thread.list();
+
+    expect(turnsOf(items)).toEqual([]);
+    expect(items).toContainEqual(expect.objectContaining({ kind: 'note', text: 'The project was closed before this message was sent:\n\nRun the tests' }));
 });

@@ -63,7 +63,7 @@ A secret for a launch goes only to that launch, never to the agent. A secret the
 
 A new worktree has no installed dependencies, so an agent that starts there cannot run the tests yet. In the launches menu in the rail, **Before a worktree chat starts** picks one task that prepares it, such as an install. It runs once in each worktree Ruimte makes after you choose it. Choosing the task approves it for this project's worktrees.
 
-The first chat in the worktree waits until the task ends, and what you send meanwhile stays in its queue. If the task fails or takes longer than 10 minutes, the chat starts anyway, and you and the agent see the end of the output. Stop the task to start the chat sooner. Several new worktrees are prepared one after another. An agent in a terminal does not wait.
+The first chat in the worktree waits until the task ends, and what you send meanwhile stays in its queue. If the task fails, the chat starts anyway, and you and the agent see the end of the output. The same happens after 10 minutes. The task then keeps running beside the chat until it ends or you stop it. Stop the task to start the chat sooner. Several new worktrees are prepared one after another. If the task is still running after 10 minutes, the chats in line behind it start without it. An agent in a terminal does not wait.
 
 If the task's command or environment changes, it stops running until you approve it again in the same menu. Chats start without it until then.
 

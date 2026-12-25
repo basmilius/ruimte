@@ -9,7 +9,7 @@ interface LaunchesDeps {
     store: LaunchStore;
     runner: LaunchRunner;
     approvals: Pick<LaunchApprovalRequests, 'listFor' | 'approve' | 'decline' | 'subscribe'>;
-    beforeStart: Pick<BeforeStartLaunches, 'close'>;
+    beforeStart: Pick<BeforeStartLaunches, 'close' | 'choiceChanged'>;
 }
 
 /*
@@ -31,7 +31,7 @@ export function launchesArea(deps: LaunchesDeps): Area {
     };
 }
 
-function registerRequests(dispatcher: Dispatcher, { store, runner, approvals }: LaunchesDeps): void {
+function registerRequests(dispatcher: Dispatcher, { store, runner, approvals, beforeStart }: LaunchesDeps): void {
     dispatcher.register('launches.read', (payload) => store.read(payload.projectId));
 
     dispatcher.register('launches.save', async (payload) => ({
@@ -47,6 +47,7 @@ function registerRequests(dispatcher: Dispatcher, { store, runner, approvals }: 
 
     dispatcher.register('launch.beforeStart', async (payload) => {
         await store.chooseBeforeStart(payload.projectId, payload.launchId);
+        beforeStart.choiceChanged(payload.projectId);
 
         return {};
     });

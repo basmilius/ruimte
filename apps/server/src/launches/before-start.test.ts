@@ -38,6 +38,8 @@ let output: string | null;
 let placed: string | null;
 let peerChats: Set<string>;
 let firstPrompt: string | null;
+let brief: string | undefined;
+let launchGone: boolean;
 let startRefusal: Error | null;
 let workOn: boolean;
 let waiters: Array<() => void>;
@@ -68,8 +70,19 @@ function deps(): BeforeStartDeps {
             deliverNote: (chatId, delivery) => manager.core.deliverNote(chatId, delivery)
         },
         launches: {
-            inWorktree: async (projectId: string, launchId: string, folder: string) =>
-                ({ projectId, folder: '/repo', launch: { id: launchId, name: 'Install', kind: 'task' }, cwd: folder, approved }) as unknown as ResolvedLaunch
+            inWorktree: async (projectId: string, launchId: string, folder: string) => {
+                if (launchGone) {
+                    throw new LaunchError('launch-not-found', 'This project has no launch');
+                }
+
+                return {
+                    projectId,
+                    folder: '/repo',
+                    launch: { id: launchId, name: 'Install', kind: 'task' },
+                    cwd: folder,
+                    approved
+                } as unknown as ResolvedLaunch;
+            }
         },
         runner: {
             startIn: async (resolved, worktree): Promise<WorktreeRun> => {
@@ -108,7 +121,8 @@ function deps(): BeforeStartDeps {
         isPeerChat: (chatId) => peerChats.has(chatId),
         folderOf: (projectId) => (projectId === 'p1' ? '/repo' : null),
         worktreesOf: async () => worktrees,
-        repoRootOf: async () => '/repo',
+        pathInRepo: async () => '',
+        sendFirstPrompt: (chatId) => manager.sendFirstPrompt(chatId),
         owes: (chatId) => entries.some((entry) => entry.target === chatId),
         enqueue: async (projectId: string, target: string, work: OutboxWork) => {
             const entry = { ...work, id: `entry-${entries.length}`, projectId, target } as unknown as RunBeforeStartEntry;
@@ -131,7 +145,12 @@ async function workOff(entry: RunBeforeStartEntry): Promise<void> {
 function facts() {
     return {
         holdForWorktree: (session: Parameters<BeforeStartLaunches['opening']>[0]) => setup.opening(session),
-        firstPrompt: async () => (firstPrompt === null ? null : { prompt: firstPrompt })
+        firstPrompt: async () => {
+            const prompt = firstPrompt;
+            firstPrompt = null;
+
+            return prompt === null ? null : { prompt, brief };
+        }
     };
 }
 
@@ -191,6 +210,8 @@ beforeEach(async () => {
     placed = 'p1';
     peerChats = new Set();
     firstPrompt = null;
+    brief = undefined;
+    launchGone = false;
     startRefusal = null;
     workOn = true;
     waiters = [];
@@ -211,7 +232,6 @@ describe('a chat that opens in a new worktree', () => {
         await untilRuns(1);
 
         expect(runs[0]).toMatchObject({ worktree: WORKTREE, cwd: WORKTREE });
-        expect(queued()).toEqual(['say hello']);
         expect(recorder.ofKind('turn')).toEqual([]);
         expect(notes()).toEqual(['Install runs in this worktree first, and this chat starts once it ends. Stop Install in the launch menu to start sooner.']);
 
@@ -236,6 +256,19 @@ describe('a chat that opens in a new worktree', () => {
         await recorder.untilIdle();
 
         expect(recorder.ofKind('user').map((item) => item.text)).toEqual(['say hello']);
+    });
+
+    test('its first prompt goes ahead of what was sent while it waited', async () => {
+        await choose();
+        firstPrompt = 'do the task';
+        await open();
+        await untilRuns(1);
+        await manager.core.send('chat-1', 'and be quick');
+
+        runs[0]!.end();
+        await recorder.untilIdle();
+
+        expect(recorder.ofKind('user')[0]?.text).toBe('do the task');
     });
 
     test('runs once per worktree, across a restart too, and again for a new one at the same path', async () => {
@@ -295,6 +328,65 @@ describe('a chat that opens in a new worktree', () => {
         await Promise.all(working);
 
         expect(runs.map((run) => run.worktree)).toEqual([WORKTREE, OTHER]);
+    });
+
+    test('a worktree whose run ended while a second chat looked at it does not run it twice', async () => {
+        await choose();
+        await open('chat-1');
+        await untilRuns(1);
+
+        const { promise: noted, resolve: note } = Promise.withResolvers<void>();
+        const slow = deps();
+        const addNote = slow.chats.addNote.bind(slow.chats);
+        slow.chats = {
+            ...slow.chats,
+            addNote: async (...args) => {
+                await noted;
+                await addNote(...args);
+            }
+        };
+        (setup as unknown as { deps: BeforeStartDeps }).deps = slow;
+        await open('chat-2');
+        await flush();
+        runs[0]!.end();
+        await working[0];
+        note();
+        await Promise.all(working);
+
+        expect(runs).toHaveLength(1);
+    });
+
+    test('another choice lets a worktree in line go at once, and leaves the run that is under way', async () => {
+        await choose();
+        await open('chat-1');
+        await open('chat-2', OTHER);
+        await untilRuns(1);
+        await flush();
+        await choose(null);
+        setup.choiceChanged('p1');
+        await working[1];
+
+        expect(manager.core.get('chat-1')?.isRelocating).toBe(true);
+        expect(manager.core.get('chat-2')?.isRelocating).toBe(false);
+
+        runs[0]!.end();
+        await Promise.all(working);
+
+        expect(runs).toHaveLength(1);
+    });
+
+    test('a command that changed while a worktree was in line does not run there', async () => {
+        await choose();
+        await open('chat-1');
+        await open('chat-2', OTHER);
+        await untilRuns(1);
+        await flush();
+        approved = false;
+        runs[0]!.end();
+        await Promise.all(working);
+
+        expect(runs).toHaveLength(1);
+        expect(notes()).toContainEqual(expect.stringContaining('waits until a person approves its command'));
     });
 
     test('a chat the project does not place yet is known by the project its worktree was made for', async () => {
@@ -362,6 +454,16 @@ describe('a chat that starts at once', () => {
         expect(notes()[0]).toContain('waits until a person approves its command');
     });
 
+    test('when the chosen launch is gone, which it hears once', async () => {
+        await choose();
+        launchGone = true;
+        await open('chat-1');
+        await Promise.all(working);
+
+        expect(notes()).toContainEqual(expect.stringContaining('is gone, so none runs from now on'));
+        expect(store.choiceOf('p1')).toBeNull();
+    });
+
     test('when the choice went before the task could start', async () => {
         await choose();
         workOn = false;
@@ -397,16 +499,33 @@ describe('a task that does not end well still starts the chat', () => {
         expect(recorder.ofKind('user').map((item) => item.text)).toEqual(['say hello']);
     });
 
-    test('one that takes too long is stopped', async () => {
+    test('one that takes too long runs on beside the chat, and what is in line does not wait for it', async () => {
         output = 'resolving packages';
         await open();
         await untilRuns(1);
+        await open('chat-2', OTHER);
+        await flush();
         limits[0]!();
+        await Promise.all(working);
         await recorder.untilIdle();
 
-        expect(stops).toBe(1);
+        expect(stops).toBe(0);
         expect(SETUP_LIMIT_MS).toBe(600_000);
-        expect(notes()).toContain('Install did not end within 10 minutes, so it was stopped.\n\nresolving packages');
+        expect(limits).toHaveLength(1);
+        expect(recorder.ofKind('user').map((item) => item.text)).toEqual(['say hello']);
+        expect(notes()).toContain(
+            'Install still runs in this worktree after 10 minutes, so this chat starts now. What it sets up may be missing here until it ends. The end of its output so far:\n\nresolving packages'
+        );
+        expect(notes()).toContain('Install did not run in this worktree, because it was still running somewhere else.');
+
+        // Once it ended, a new worktree is prepared again.
+        runs[0]!.end();
+        await flush();
+        worktrees = [{ path: OTHER, projectId: 'p1', madeAt: MADE_AT + 1 }];
+        await open('chat-3', OTHER);
+        await untilRuns(2);
+        runs[1]!.end();
+        await Promise.all(working);
     });
 
     test('one a person stops ends the wait', async () => {
@@ -459,9 +578,14 @@ describe('a chat that goes while it waits', () => {
     test('takes the run along and sends nothing, and the next chat prepares the worktree again', async () => {
         await open();
         await untilRuns(1);
-        setup.ended('chat-1');
+        await setup.ended('chat-1');
+
+        // Paused in the queue, where whoever ends the chat finds it.
+        expect(queued()).toEqual(['say hello']);
+
         await manager.core.stop('chat-1', 'the project was closed');
         await Promise.all(working);
+        await flush();
 
         expect(stops).toBe(1);
         expect(recorder.ofKind('turn')).toEqual([]);
@@ -479,7 +603,7 @@ describe('a chat that goes while it waits', () => {
         await open('chat-2');
         await untilRuns(1);
         await flush();
-        setup.ended('chat-1');
+        await setup.ended('chat-1');
         await flush();
 
         expect(stops).toBe(0);
@@ -503,9 +627,10 @@ describe('a chat that goes while it waits', () => {
     });
 });
 
-test('a restart runs the task again and then sends the prompt that waited', async () => {
+test('a restart runs the task again and then sends the prompt that waited with its brief', async () => {
     await choose();
     firstPrompt = 'say hello';
+    brief = 'End this turn with the result';
     await open();
     await untilRuns(1);
     setup.close();
@@ -515,13 +640,12 @@ test('a restart runs the task again and then sends the prompt that waited', asyn
     expect(entries).toHaveLength(1);
     expect(recorder.ofKind('turn')).toEqual([]);
 
-    firstPrompt = null;
     setup = new BeforeStartLaunches(deps());
     manager = await fixture.remake(manager, facts());
     const done = workOff(entries[0]!);
     await untilRuns(2);
 
-    expect(queued()).toEqual(['say hello']);
+    expect(manager.core.get('chat-1')?.thread.list()).toHaveLength(1);
 
     manager.core.attach('chat-1', 'c1');
     runs[1]!.end();
@@ -530,4 +654,6 @@ test('a restart runs the task again and then sends the prompt that waited', asyn
 
     expect(entries).toEqual([]);
     expect(recorder.ofKind('user').map((item) => item.text)).toEqual(['say hello']);
+    // The fake echoes what the agent heard.
+    expect(recorder.ofKind('assistant')[0]?.text).toContain('End this turn with the result');
 });

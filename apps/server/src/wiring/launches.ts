@@ -1,6 +1,6 @@
 import { checkCwd } from '../agent-calls/project-paths.ts';
 import { errorText } from '../error-text.ts';
-import { rootAsAsked, toplevel } from '../git/run.ts';
+import { pathInRepo } from '../git/run.ts';
 import { AfterSettleLaunches } from '../launches/after-settle.ts';
 import type { LaunchHost } from '../launches/agent-host.ts';
 import { agentLaunches } from '../launches/agent-host.ts';
@@ -85,8 +85,6 @@ export function wireLaunches({ home, stores, agents, work, projects, later }: La
             .worktrees.list(folder)
             .then((list) => list.filter((worktree) => worktree.missing !== true))
             .catch(() => []);
-    // Spelled as the project folder is, or a project opened through a symlink would lie outside its own repository.
-    const repoRootOf = async (folder: string) => rootAsAsked(folder, await toplevel(folder));
     const afterSettle = new AfterSettleLaunches({
         store: work.afterSettleStore,
         chats,
@@ -96,7 +94,7 @@ export function wireLaunches({ home, stores, agents, work, projects, later }: La
         isPeerChat: (chatId) => agents.untrusted.node(chatId),
         folderOf: (projectId) => projects.index.folderOf(projectId),
         worktreesOf: async (folder) => (await worktreesOf(folder)).map((worktree) => worktree.path),
-        repoRootOf,
+        pathInRepo,
         ofKind: (kind) => stores.outbox.ofKind(kind),
         enqueue: (projectId, chatId, entryWork) => agents.outboxLink.enqueue(projectId, chatId, entryWork)
     });
@@ -112,7 +110,8 @@ export function wireLaunches({ home, stores, agents, work, projects, later }: La
         isPeerChat: (chatId) => agents.untrusted.node(chatId),
         folderOf: (projectId) => projects.index.folderOf(projectId),
         worktreesOf,
-        repoRootOf,
+        pathInRepo,
+        sendFirstPrompt: (chatId) => agents.chatManager.sendFirstPrompt(chatId),
         owes: (chatId) => stores.outbox.owes('run-before-start', chatId),
         enqueue: (projectId, chatId, entryWork) => agents.outboxLink.enqueue(projectId, chatId, entryWork)
     });

@@ -583,15 +583,32 @@ export class ChatManager {
             await this.facts.holdForWorktree(session);
         }
 
-        // Send before returning info so attach includes the initial prompt as the thread's first message.
-        const first = await this.facts.firstPrompt(chatId);
-        if (first !== null) {
-            try {
-                session.send(first.prompt, { ...first.picked, ...(first.brief === undefined ? {} : { brief: first.brief }) });
-            } catch (e) {
-                // A CLI that will not start must not take chat.create down with it: the node is there either way.
-                console.error(`The first prompt of chat ${chatId} failed:`, errorText(e));
+        // A held chat takes it once the hold ends.
+        if (!session.isRelocating) {
+            // Send before returning info so attach includes the initial prompt as the thread's first message.
+            await this.sendFirstPrompt(chatId);
+        }
+    }
+
+    /* Sends the prompt an agent node was made with, once. In a chat that is held it goes ahead of what was sent since, since a task ends on the first turn. */
+    async sendFirstPrompt(chatId: string): Promise<void> {
+        const session = this.core.get(chatId);
+        const first = session === undefined ? null : await this.facts.firstPrompt(chatId);
+
+        if (session === undefined || first === null) {
+            return;
+        }
+
+        try {
+            const { turnId } = session.send(first.prompt, { ...first.picked, ...(first.brief === undefined ? {} : { brief: first.brief }) });
+            const queued = session.isRelocating ? session.info.queue?.find((message) => message.turnId === turnId) : undefined;
+
+            if (queued !== undefined) {
+                session.sendNow(queued.id);
             }
+        } catch (e) {
+            // A CLI that will not start must not take chat.create down with it: the node is there either way.
+            console.error(`The first prompt of chat ${chatId} failed:`, errorText(e));
         }
     }
 

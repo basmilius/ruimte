@@ -1,6 +1,7 @@
+import { realpath } from 'node:fs/promises';
 import { relative, resolve, sep } from 'node:path';
 import { CodedError } from '@adecore/agents';
-import { isBelow } from '@adecore/utils/path';
+import { climbsOut, isBelow } from '@adecore/utils/path';
 import { realOrNull } from '../disk/real-path.ts';
 import { limitAwake, realTimers } from '../timers.ts';
 import { nativePath } from './native-path.ts';
@@ -239,6 +240,21 @@ export async function toplevel(cwd: string): Promise<string> {
         throw new GitError('not-a-repo', `${cwd} is not inside a git repository`);
     }
     return top;
+}
+
+/*
+ * A folder within its repository, both with every symlink resolved: a folder opened through one would lie
+ * outside its own repository, and the same path under a worktree would then lead out of that worktree.
+ */
+export async function pathInRepo(folder: string): Promise<string> {
+    const [root, real] = await Promise.all([toplevel(folder).then((top) => realpath(top)), realpath(folder)]);
+    const inside = relative(root, real);
+
+    if (climbsOut(inside)) {
+        throw new GitError('not-a-repo', `${folder} lies outside its git repository`);
+    }
+
+    return inside;
 }
 
 /* The object a revision names, or null when it names none. A revision may come from a client, so it never parses as an option. */
