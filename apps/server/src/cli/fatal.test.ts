@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { isAddressInUse, portInUseMessage } from './fatal.ts';
+import { homeInUseMessage, isAddressInUse, portInUseMessage } from './fatal.ts';
 
 describe('isAddressInUse', () => {
     test('reads the code Bun puts on a failed listen', () => {
@@ -39,5 +39,17 @@ describe('portInUseMessage', () => {
         expect(message).toContain('`ruimte service status --port 4290`');
         expect(message).toContain('`ruimte login --port 4290`');
         expect(message).toContain('`ruimte status --port 4290`');
+    });
+});
+
+describe('homeInUseMessage', () => {
+    test('names the port in the command that asks the machine that has the home', () => {
+        const message = homeInUseMessage('/data', { pid: 812, port: 4300 }, { version: '0.4.0', service: false });
+        expect(message).toStartWith('A Ruimte machine already uses /data on port 4300 (process 812, version 0.4.0).\n');
+        expect(message).toContain('`ruimte status --port 4300`');
+    });
+
+    test('a holder that wrote nothing down yet', () => {
+        expect(homeInUseMessage('/data', { pid: null, port: null }, null)).toStartWith('/data is in use by another process, which does not answer.');
     });
 });

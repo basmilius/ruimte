@@ -124,6 +124,14 @@ export function allowGuestPermission(permission: string): boolean {
 }
 
 /*
+ * The user agent of a browser node's page: Chromium's, without the two tokens Electron adds for the app
+ * and for itself. Some sites refuse a sign-in or send another page to a browser that names either.
+ */
+export function browserUserAgent(userAgent: string): string {
+    return userAgent.replace(/(\(KHTML, like Gecko\) ).*?(?=Chrome\/)/, '$1').replace(/ Electron\/\S+/, '');
+}
+
+/*
  * What the app's own page uses: notifications for agents, reading and writing the clipboard, full screen
  * from the menu, and the microphone for dictation and Voice (`media`, audio alone). A screen capture
  * reaches Electron as `display-capture` or as `media` with video. `display-capture` is only for a window

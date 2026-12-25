@@ -2,7 +2,7 @@ import { readFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import type { GitRef, GitRefCommitResult, GitRefsResult, GitStash } from '@ruimte/contracts';
 import { nativePath } from './native-path.ts';
-import { FIELD, GitError, git, toplevel } from './run.ts';
+import { FIELD, GitError, git, toplevel, verifyRev } from './run.ts';
 import { resolveBase } from './status.ts';
 
 // A branch menu nobody scrolls past this; the field on top of it is what finds the rest.
@@ -168,6 +168,20 @@ export async function listRefs(cwd: string): Promise<GitRefsResult> {
         current: refs.find((ref) => ref.current)?.name ?? null,
         stashes: parseStashes(stashes ?? '')
     };
+}
+
+/*
+ * The local branch a ref names, without `refs/heads/`, or null when it names none. Asked before git reads the ref
+ * itself: with a tag `v2` beside a branch `v2`, git takes `v2` for the tag and lists the branch as `heads/v2`.
+ */
+export async function localBranch(cwd: string, ref: string): Promise<string | null> {
+    for (const name of [`refs/heads/${ref}`, `refs/${ref}`, ref]) {
+        if (name.startsWith('refs/heads/') && (await verifyRev(name, cwd)) !== null) {
+            return name.slice('refs/heads/'.length);
+        }
+    }
+
+    return null;
 }
 
 /* The commit a ref names and its subject, to show a person where a new branch would start. */

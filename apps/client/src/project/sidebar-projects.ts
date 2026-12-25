@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { z } from 'zod';
-import { create, createStore, useStore, type StoreApi } from 'zustand';
+import { create, createStore, useStore } from 'zustand';
 import { useEndpoints, type Endpoint } from '@/state/endpoints';
 import { endpointKey } from '@/state/keys';
 import { listedEndpoints } from '@/state/local-machine';
@@ -260,7 +260,10 @@ export function useSidebarMachines(enabled: boolean, endpointIds: readonly strin
         }
         for (const endpoint of listedEndpoints(useEndpoints.getState().endpoints)) {
             if (wanted.has(endpoint.id) && !watched.has(endpoint.id)) {
-                watched.set(endpoint.id, watchMachine(endpoint, store, holdsLink));
+                const show = (snapshot: SidebarMachineSnapshot): void =>
+                    store.setState((before) => ({ snapshots: { ...before.snapshots, [endpoint.id]: snapshot } }));
+
+                watched.set(endpoint.id, watchSidebarMachine(endpoint, show, holdsLink));
             }
         }
     }, [enabled, ids, holdsLink, store, watched]);
@@ -269,13 +272,13 @@ export function useSidebarMachines(enabled: boolean, endpointIds: readonly strin
 
 const machineWatches = new Map<string, { watcher: SidebarWatch; release: (() => void) | null; readers: number; holders: number }>();
 
-/* Reading what the tabs already observe starts neither a watcher nor a machine link. */
+/* Reading what is already observed starts neither a watcher nor a machine link. */
 export function sidebarMachineSnapshot(endpointId: string): SidebarMachineSnapshot | null {
     return machineWatches.get(endpointId)?.watcher.getSnapshot() ?? null;
 }
 
-/* Tab badges only observe an existing link; the all-project sidebar keeps its existing hold. Both read one watcher. */
-function watchMachine(endpoint: Endpoint, store: StoreApi<{ snapshots: Record<string, SidebarMachineSnapshot> }>, holdsLink: boolean): () => void {
+/* Tab badges and notifications only observe an existing link; the all-project sidebar keeps its existing hold. All read one watcher. */
+export function watchSidebarMachine(endpoint: Endpoint, listener: (snapshot: SidebarMachineSnapshot) => void, holdsLink: boolean): () => void {
     let shared = machineWatches.get(endpoint.id);
 
     if (shared === undefined) {
@@ -299,7 +302,7 @@ function watchMachine(endpoint: Endpoint, store: StoreApi<{ snapshots: Record<st
                 .map(([key, at]) => [endpointKey(endpoint.id, key.slice('terminal:'.length)), at])
         );
         publishBackgroundWaitingSince(endpoint.id, dates);
-        store.setState((before) => ({ snapshots: { ...before.snapshots, [endpoint.id]: snapshot } }));
+        listener(snapshot);
     };
     const off = watcher.subscribe(show);
     show();

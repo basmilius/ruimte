@@ -6,8 +6,11 @@ import {
     chatActivity,
     dueTimesBetween,
     isDeclined,
+    isPastOnce,
     nextDue,
     ROUTINE_LIMITS,
+    wallTimeOf,
+    zonedTime,
     type AgentRoutine,
     type ArtifactProvenance,
     type ChatInfo,
@@ -182,6 +185,17 @@ function formatDue(at: number, timeZone: string): string {
     }).format(at);
 }
 
+/* When the day and time an entry was owed for come in `timeZone`, which differs from `due` once the machine moved. */
+function dueHere({ due, timeZone: owedIn }: RoutineRunEntry['payload'], timeZone: string): number {
+    if (owedIn === undefined || owedIn === timeZone) {
+        return due;
+    }
+
+    const { year, month, day, hour, minute } = wallTimeOf(due, owedIn);
+
+    return zonedTime(year, month, day, hour, minute, timeZone);
+}
+
 /* What a run of an agent routine says: the person's prompt as the message, and Ruimte's brief heard beside it. */
 export interface RunMessage {
     prompt: string;
@@ -251,7 +265,7 @@ export class Routines {
 
     /*
      * An agent run the last daemon noted as live: its chat says how it ended, since no observer heard it
-     * after the restart. One its chat never began, with no start still owed, would stay busy forever.
+     * after the restart. One its chat never began, or whose turn nothing takes up again, would stay busy forever.
      */
     private async settleAfterRestart(run: RoutineRun, chatId: string): Promise<void> {
         if (this.deps.agents.starting(chatId)) {
@@ -259,10 +273,14 @@ export class Routines {
         }
         const info = (await this.deps.agents.exists(chatId).catch(() => false)) ? this.deps.agents.info(chatId) : undefined;
         const now = info === undefined ? null : chatState(info, run);
-        if (now !== null && LIVE.has(now.state) && now.state !== 'starting') {
+        // An idle chat keeps the state the run had, which only holds while something will still open a turn in it.
+        const goesOn = info !== undefined && (now?.state === 'limit' || !['settled', 'holding'].includes(chatActivity(info)));
+
+        if (now !== null && LIVE.has(now.state) && goesOn) {
             return;
         }
-        const ended = now === null || now.state === 'starting' ? { state: 'failed' as const, error: RESTARTED } : now;
+
+        const ended = now === null || LIVE.has(now.state) ? { state: 'failed' as const, error: RESTARTED } : now;
         await this.deps.runs.put({ ...run, ...ended, endedAt: this.deps.now() });
     }
 
@@ -308,7 +326,8 @@ export class Routines {
     /* A person's save: what it sets is approved on this machine as it stands, the way a save that sets a terminal's command is. */
     async save(projectId: string, baseRev: number, routine: Routine, shared: boolean, account?: string | null): Promise<{ rev: number; routineId: string }> {
         await this.projectOf(projectId);
-        this.check(routine);
+        const before = await this.deps.store.read(projectId);
+        this.check(routine, before.routines.find((candidate) => candidate.routine.id === routine.id)?.routine);
         const local: Partial<RoutineLocal> = account === undefined ? {} : { account: account ?? undefined };
         const document = await this.deps.store.put(projectId, baseRev, routine, shared, local);
         await this.deps.approvals.approve(document.folder, approvalKey(routine.id), digestOf(routine));
@@ -328,9 +347,9 @@ export class Routines {
         shared = false
     ): Promise<{ routine: Routine; rev: number; shared: boolean }> {
         const bounded = routine.kind === 'agent' ? { ...routine, mode: narrowerMode(routine.mode, ceiling) } : routine;
-        this.check(bounded);
         const before = await this.deps.store.fresh(projectId);
         const existing = before.routines.find((candidate) => candidate.routine.id === routine.id);
+        this.check(bounded, existing?.routine);
         const placed = existing?.shared ?? shared;
         const document = await this.deps.store.put(projectId, before.rev, bounded, placed);
         await this.deps.authors.put(projectId, bounded.id, digestOf(bounded), madeBy);
@@ -417,7 +436,15 @@ export class Routines {
         }
         const now = this.deps.now();
         const late = now - due > CATCH_UP_AFTER_MS;
-        const missed = late ? [due, ...dueTimesBetween(stored.routine.schedule, due, now, this.deps.timeZone(), 20)] : [];
+        const here = dueHere(entry.payload, this.deps.timeZone());
+
+        if (here > now) {
+            await this.owe(entry.projectId, document.folder, stored, entry.id);
+            this.deps.onChanged(entry.projectId);
+            return;
+        }
+
+        const missed = late ? [due, ...dueTimesBetween(stored.routine.schedule, Math.max(due, here), now, this.deps.timeZone(), 20)] : [];
         const kind: RoutineRunKind = late ? 'caught-up' : 'scheduled';
         const skip: RoutineSkip | null = !this.approved(document.folder, stored) ? 'held' : this.busy(entry.projectId, routineId) ? 'overlap' : null;
         if (skip !== null) {
@@ -473,7 +500,7 @@ export class Routines {
         this.deps.onChanged(run.projectId);
     }
 
-    /* A run whose chat never opened, such as on an account that is gone: without this it counts as starting and every later run as an overlap. */
+    /* A run whose chat never opened or whose turn could not be resumed, such as on an account that is gone: without this it counts as starting and every later run as an overlap. */
     async startFailed(chatId: string, error: string): Promise<void> {
         const run = this.deps.runs.ofChat(chatId);
         if (run === undefined || !LIVE.has(run.state)) {
@@ -513,27 +540,56 @@ export class Routines {
     private async owe(projectId: string, folder: string, stored: StoredRoutine, handled?: string): Promise<void> {
         const target = routineTarget(projectId, stored.routine.id);
         const now = this.deps.now();
-        const owed = this.deps.outbox.ofKind('routine-run').filter((entry) => entry.target === target && entry.id !== handled);
+        const owed = this.owedOf(target).filter((entry) => entry.id !== handled);
         const next = this.nextOf(folder, stored, now);
-        // A time that passed while the machine was off or asleep is still owed, so it runs once now.
-        const pending = owed.find((entry) => entry.payload.due <= now);
-        if (pending !== undefined && next !== null) {
-            for (const entry of owed) {
-                if (entry !== pending) {
-                    await this.deps.outbox.remove(entry.id);
-                }
-            }
-            return;
-        }
-        if (owed.length === 1 && owed[0]!.payload.due === next) {
-            return;
-        }
+        const kept = this.standing(folder, stored, owed, now) ?? owed.find((entry) => entry.payload.due === next);
+
         for (const entry of owed) {
-            await this.deps.outbox.remove(entry.id);
+            if (entry !== kept) {
+                await this.deps.outbox.remove(entry.id);
+            }
         }
-        if (next !== null) {
-            await this.deps.outbox.enqueue(projectId, target, { kind: 'routine-run', payload: { routineId: stored.routine.id, due: next } }, next);
+
+        if (kept === undefined && next !== null) {
+            const payload = { routineId: stored.routine.id, due: next, timeZone: this.deps.timeZone() };
+            await this.deps.outbox.enqueue(projectId, target, { kind: 'routine-run', payload }, next);
         }
+    }
+
+    private owedOf(target: string): RoutineRunEntry[] {
+        return this.deps.outbox.ofKind('routine-run').filter((entry) => entry.target === target);
+    }
+
+    /*
+     * The entry that runs although the schedule no longer names its time as the next: one that came due while the
+     * machine was off or asleep, or one owed in another time zone whose time has already passed in this one.
+     */
+    private standing(folder: string, stored: StoredRoutine, owed: readonly RoutineRunEntry[], now: number): RoutineRunEntry | undefined {
+        if (!this.runsHere(folder, stored)) {
+            return undefined;
+        }
+
+        const { schedule } = stored.routine;
+        const timeZone = this.deps.timeZone();
+        const next = nextDue(schedule, now, timeZone);
+
+        return owed.find(({ payload }) => {
+            if (dueHere(payload, timeZone) > now) {
+                return false;
+            }
+
+            const { due, timeZone: owedIn = timeZone } = payload;
+
+            // The schedule may have changed since; a time it no longer has goes.
+            return due <= now || ((next === null || due < next) && nextDue(schedule, due - 1, owedIn) === due);
+        });
+    }
+
+    /* The next time a person is shown: the one owed from before a move, else the next one of the schedule. */
+    private nextShown(projectId: string, folder: string, stored: StoredRoutine, now: number): number | null {
+        const standing = this.standing(folder, stored, this.owedOf(routineTarget(projectId, stored.routine.id)), now);
+
+        return standing !== undefined && standing.payload.due > now ? standing.payload.due : this.nextOf(folder, stored, now);
     }
 
     private nextOf(folder: string, stored: StoredRoutine, now: number): number | null {
@@ -716,15 +772,33 @@ export class Routines {
             approved,
             ...(approved || isDeclined({ local, digest }) ? {} : { held: madeBy === undefined ? ('outside' as const) : ('agent' as const) }),
             ...(madeBy === undefined ? {} : { madeBy }),
-            next: this.nextOf(folder, stored, this.deps.now()),
+            next: this.nextShown(projectId, folder, stored, this.deps.now()),
             runs,
             ...(latest === null ? {} : { artifactId: latest.artifactId })
         };
     }
 
-    private check(routine: Routine): void {
+    /* `before` is the routine as it is kept, whose one time may have passed since. */
+    private check(routine: Routine, before: Routine | undefined): void {
         if (routine.kind === 'command' && routine.cwd !== undefined && isAbsolute(routine.cwd)) {
             throw new RoutineError('routines-invalid', 'The folder of a command is relative to the project');
+        }
+
+        const { schedule } = routine;
+
+        if (schedule.kind !== 'once') {
+            return;
+        }
+
+        const kept = before?.schedule.kind === 'once' && before.schedule.date === schedule.date && before.schedule.time === schedule.time;
+        const now = this.deps.now();
+        const timeZone = this.deps.timeZone();
+
+        if (!kept && isPastOnce(schedule, now, timeZone)) {
+            throw new RoutineError(
+                'routines-invalid',
+                `${schedule.date} ${schedule.time} has passed: it is now ${formatDue(now, timeZone)} on this machine (${timeZone}). Pick a later time.`
+            );
         }
     }
 

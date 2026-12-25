@@ -19,18 +19,20 @@ function sources(
             },
             lastTurn: async (id: string) => (turns[id] === undefined ? null : { kind: 'turn', state: turns[id] })
         },
-        sessions: { get: () => undefined }
+        sessions: { get: () => undefined },
+        tasks: { openFor: () => undefined },
+        now: () => 0
     } as unknown as AgentStateSources;
 }
 
 describe('agentStates', () => {
-    test('cancels the turn of a chat that works or waits on a person, and nothing else', () => {
+    test('cancels the turn of a chat that works or waits on a person, and nothing else', async () => {
         const cancelled: string[] = [];
         const host = agentStates(sources({ busy: 'running', asking: 'needs-you', resting: 'idle' }, cancelled));
-        expect(host.cancelTurn('busy')).toBe(true);
-        expect(host.cancelTurn('asking')).toBe(true);
-        expect(host.cancelTurn('resting')).toBe(false);
-        expect(host.cancelTurn('terminal')).toBe(false);
+        expect(await host.cancelTurn('busy', 'lead')).toBe('turn');
+        expect(await host.cancelTurn('asking', 'lead')).toBe('turn');
+        expect(await host.cancelTurn('resting', 'lead')).toBe('none');
+        expect(await host.cancelTurn('terminal', 'lead')).toBe('none');
         expect(cancelled).toEqual(['busy', 'asking']);
     });
 

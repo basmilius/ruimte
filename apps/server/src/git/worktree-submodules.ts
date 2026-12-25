@@ -92,6 +92,47 @@ export async function initializedSubmodules(checkout: string): Promise<string[]>
     return parseSubmodulePaths((await git(['submodule', 'status', '--recursive'], checkout)) ?? '');
 }
 
+/* The paths no other path in the list holds. */
+function outermost(paths: readonly string[]): string[] {
+    return paths.filter((path) => !paths.some((other) => other !== path && path.startsWith(`${other}/`)));
+}
+
+/*
+ * How many commits in the submodules of a worktree no remote has, nor the same submodule of one of the other checkouts.
+ * They go with the worktree, since its submodules are clones of their own, and no status of the worktree names one that
+ * sits on another branch, in a stash, or behind a pointer the worktree already committed.
+ */
+export async function countOwnSubmoduleCommits(worktree: string, others: readonly string[]): Promise<number> {
+    let count = 0;
+
+    for (const path of await initializedSubmodules(worktree)) {
+        const listed = await gitOrThrow(['rev-list', '--all', '--not', '--remotes'], join(worktree, path));
+        let own = listed.split('\n').filter((commit) => commit !== '');
+
+        for (const other of others) {
+            const submodule = join(other, path);
+
+            if (own.length === 0) {
+                break;
+            }
+
+            if (!(await fileExists(join(submodule, '.git')))) {
+                continue;
+            }
+
+            const checked = await runGit(['cat-file', '--batch-check'], submodule, { stdin: `${own.join('\n')}\n` });
+
+            if (checked.code === 0) {
+                own = checked.stdout.split('\n').flatMap((line) => (line.endsWith(' missing') ? [line.slice(0, -' missing'.length)] : []));
+            }
+        }
+
+        count += own.length;
+    }
+
+    return count;
+}
+
 /*
  * Empties the submodules of a worktree about to be removed, which git refuses to remove while they hold a checkout.
  * Not `submodule deinit`: that unsets the submodule in the configuration the worktree shares with the main checkout.
@@ -103,7 +144,7 @@ export async function clearSubmodules(worktree: string): Promise<void> {
         return;
     }
 
-    for (const path of paths.filter((path) => !paths.some((other) => other !== path && path.startsWith(`${other}/`)))) {
+    for (const path of outermost(paths)) {
         await rm(join(worktree, path), { recursive: true, force: true });
         await mkdir(join(worktree, path), { recursive: true });
     }
@@ -122,12 +163,22 @@ export async function commitSubmodules(worktree: string, message: string): Promi
     for (const path of deepestFirst) {
         const submodule = join(worktree, path);
 
-        if (((await git(['status', '--porcelain'], submodule)) ?? '').trim() === '') {
+        if (((await git(['status', '--porcelain', '--ignore-submodules=none'], submodule)) ?? '').trim() === '') {
             continue;
         }
 
         await gitOrThrow(['add', '--all'], submodule);
+        await stagePointers(submodule);
         await gitOrThrow(['commit', '--quiet', '--message', message], submodule);
+    }
+}
+
+/* Stages the submodule pointers of a checkout. `git add --all` passes over one with `ignore = all`, and only its path with force gets it in. */
+export async function stagePointers(checkout: string): Promise<void> {
+    const paths = outermost(await initializedSubmodules(checkout));
+
+    if (paths.length > 0) {
+        await gitOrThrow(['add', '--force', '--', ...paths], checkout);
     }
 }
 

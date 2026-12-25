@@ -1,6 +1,6 @@
 import { ToolRefusal } from '@adecore/agents/context';
 import { modeField } from '@adecore/agents/providers';
-import { MAX_OPENED_PER_CALLER, MAX_PROMPT_LENGTH } from '@ruimte/actions';
+import { MAX_CHAT_PROMPT_LENGTH, MAX_OPENED_PER_CALLER, MAX_PROMPT_LENGTH } from '@ruimte/actions';
 import { z } from 'zod';
 import { AGENT_KINDS, agentKindField, chatKinds } from '../agent-calls/agents.ts';
 import { MAX_TITLE_LENGTH, field, lengthOf, titleField, type AgentHost } from '../agent-calls/host.ts';
@@ -57,8 +57,8 @@ const RoleSchema = z.strictObject({
         .string({ error: 'prompt says what this agent starts working on' })
         .trim()
         .min(1, 'prompt says what this agent starts working on')
-        .max(MAX_PROMPT_LENGTH, {
-            error: (issue) => `prompt is ${lengthOf(issue.input)} characters and at most ${MAX_PROMPT_LENGTH} fit on the line a CLI is started with`
+        .max(MAX_CHAT_PROMPT_LENGTH, {
+            error: (issue) => `prompt is ${lengthOf(issue.input)} characters and at most ${MAX_CHAT_PROMPT_LENGTH} fit`
         }),
     provider: agentKindField('provider'),
     model: modelFlag,
@@ -95,7 +95,7 @@ function chatModelLines(host: AgentHost): string[] {
 const ROLES_LINES: readonly string[] = [
     `roles\tshape\t${ROLES_SHAPE}`,
     `roles\ttitle\trequired\tThe title of the node, at most ${MAX_TITLE_LENGTH} characters; the session never renames over it`,
-    `roles\tprompt\trequired\tWhat that agent starts working on, at most ${MAX_PROMPT_LENGTH} characters`,
+    `roles\tprompt\trequired\tWhat that agent starts working on, at most ${MAX_CHAT_PROMPT_LENGTH} characters, ${MAX_PROMPT_LENGTH} for a terminal`,
     `roles\tprovider\trequired\t${AGENT_KINDS.join(', ')}, or the kind of an agent a person installed from the ACP registry`,
     `roles\tterminal\toptional\ttrue opens a terminal node instead of a chat node; a CLI without a chat backend is a terminal anyway (only ${chatKinds().join(', ')} have one)`,
     "roles\tmodel\toptional\tThe model id for a chat role, with that model's default options; omitted uses the composer preference. Refused for terminals and unknown models. Ids: guide topic models",
@@ -177,7 +177,7 @@ const agentStart = defineActionTool('agent', {
     input: z.object({
         cli: agentKindField('cli').describe(AGENT_KINDS.join(', ')),
         project: PROJECT_INPUT,
-        prompt: z.string({ error: 'prompt is what the agent starts on, as text' }).optional(),
+        prompt: z.string({ error: 'prompt is what the agent starts on, as text' }).optional().describe(`Terminal: max ${MAX_PROMPT_LENGTH}`),
         cwd: CWD_INPUT,
         reads: READS_INPUT,
         view: START_VIEW_INPUT,

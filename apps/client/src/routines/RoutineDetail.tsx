@@ -1,9 +1,9 @@
 import { runtimeModeLabel, usePlannedAccountChoice } from '@adecore/agents-react/chat';
 import { ComposerBox } from '@adecore/agents-react/chat/ui';
 import { AccountDot, AgentModelLabel } from '@adecore/agents-react/providers';
-import { Button, EmptyState, ErrorBoundary, FormError, Icon, IconButton, KeyValueList, Pill, ScrollArea, SectionLabel, Segmented } from '@adecore/ui';
+import { Button, EmptyState, ErrorBoundary, FormError, Icon, IconButton, KeyValueList, Pill, ScrollArea, SectionLabel, Segmented, useNow } from '@adecore/ui';
 import { formatDateTime } from '@adecore/ui/format';
-import { isDeclined, type AgentRoutine, type RoutineEntry, type RoutineRun } from '@ruimte/contracts';
+import { isDeclined, isPastOnce, type AgentRoutine, type RoutineEntry, type RoutineRun } from '@ruimte/contracts';
 import { Ban, CircleCheck, Hand, SquareArrowOutUpRight } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -26,6 +26,8 @@ import { isThisMachine } from '@/state/local-machine';
 import { leaveRoutines, showRoutine } from '@/state/routines-stage';
 import { FileToolbarSlotProvider, fixedSlot } from '@/surface/panels/file-toolbar-slot';
 
+const MINUTE_MS = 60_000;
+
 interface RoutineDetailProps {
     endpointId: string;
     entry: RoutineEntry;
@@ -44,7 +46,7 @@ export function RoutineDetail({ endpointId, entry, rev, runId, timeZone }: Routi
     return (
         <div className="flex min-h-0 grow">
             <ScrollArea className="w-[440px] shrink-0 border-r border-border" viewportClassName="flex flex-col">
-                <Definition endpointId={endpointId} entry={entry} rev={rev} />
+                <Definition endpointId={endpointId} entry={entry} rev={rev} timeZone={timeZone} />
                 <RunTimeline entry={entry} picked={run?.runId ?? null} timeZone={timeZone} />
             </ScrollArea>
             <div className="flex min-w-0 grow flex-col">
@@ -64,16 +66,23 @@ export function RoutineDetail({ endpointId, entry, rev, runId, timeZone }: Routi
 
 function NoRunYet({ entry, timeZone }: { entry: RoutineEntry; timeZone: string }) {
     const { t } = useTranslation('routines');
-    return <EmptyState>{entry.next === null ? t('detail.noRuns') : t('detail.firstRun', { time: weekdayClock(entry.next, timeZone) })}</EmptyState>;
+    const passed = isPastOnce(entry.routine.schedule, useNow(MINUTE_MS), timeZone);
+
+    if (entry.next !== null) {
+        return <EmptyState>{t('detail.firstRun', { time: weekdayClock(entry.next, timeZone) })}</EmptyState>;
+    }
+
+    // Only an approved one can be run by hand; the banner of one that waits says so itself.
+    return <EmptyState>{passed && entry.approved ? t('detail.timePassed') : t('detail.noRuns')}</EmptyState>;
 }
 
-function Definition({ endpointId, entry, rev }: { endpointId: string; entry: RoutineEntry; rev: number }) {
+function Definition({ endpointId, entry, rev, timeZone }: { endpointId: string; entry: RoutineEntry; rev: number; timeZone: string }) {
     const { t } = useTranslation('routines');
     const routine = entry.routine;
     const what = useRoutineWhat(entry);
     return (
         <section className="flex flex-col gap-3 border-b border-border p-4" aria-label={t('detail.definition')}>
-            {(entry.held !== undefined || isDeclined(entry)) && <ApprovalBanner endpointId={endpointId} entry={entry} />}
+            {(entry.held !== undefined || isDeclined(entry)) && <ApprovalBanner endpointId={endpointId} entry={entry} timeZone={timeZone} />}
             {routine.kind === 'command' && (
                 <div className="flex flex-col gap-1.5">
                     <SectionLabel render={<h3 />}>{t('form.command')}</SectionLabel>
@@ -300,9 +309,10 @@ function RunPane({ entry, run, timeZone }: { entry: RoutineEntry; run: RoutineRu
 }
 
 /* Over a routine that waits for this person's yes: it runs here only once approved as it stands. */
-function ApprovalBanner({ endpointId, entry }: { endpointId: string; entry: RoutineEntry }) {
+function ApprovalBanner({ endpointId, entry, timeZone }: { endpointId: string; entry: RoutineEntry; timeZone: string }) {
     const { t } = useTranslation('routines');
     const { origin, busy, failure, approve, decline } = useRoutineApproval(endpointId, entry);
+    const passed = isPastOnce(entry.routine.schedule, useNow(MINUTE_MS), timeZone);
     // A denial stands until the routine changes; approving it here is the way back.
     const declined = isDeclined(entry);
     return (
@@ -312,6 +322,7 @@ function ApprovalBanner({ endpointId, entry }: { endpointId: string; entry: Rout
                 {t(declined ? 'row.declined' : 'row.held')}
             </span>
             <span className="text-xs text-text-muted">{origin}</span>
+            {passed && <span className="text-xs text-text">{t('approval.timePassed')}</span>}
             {failure !== null && <FormError className="break-words">{failure}</FormError>}
             <span className="flex items-center justify-end gap-1.5">
                 {!declined && (

@@ -25,6 +25,13 @@ describe('classifyLoadError', () => {
         expect(unknown.symbol).toBe('ERR_INVALID_CHUNKED_ENCODING');
     });
 
+    test('calls a page that crashed that, whatever its exit code means as a network error', () => {
+        const crashed = classifyLoadError(-105, 'crashed', true);
+        expect(crashed.kind).toBe('crashed');
+        expect(crashed.symbol).toBeNull();
+        expect(crashed.retryable).toBe(true);
+    });
+
     test('keeps the symbol Chromium gave, and falls back to the number', () => {
         expect(classifyLoadError(-102, 'net::ERR_CONNECTION_REFUSED').symbol).toBe('ERR_CONNECTION_REFUSED');
         expect(classifyLoadError(-102, '  ERR_CONNECTION_REFUSED  ').symbol).toBe('ERR_CONNECTION_REFUSED');

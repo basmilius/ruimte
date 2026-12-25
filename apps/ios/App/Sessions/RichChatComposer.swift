@@ -53,6 +53,10 @@ struct RichChatComposer: UIViewRepresentable {
         defer { context.coordinator.updating = false }
         if view.isEditable != isEnabled { view.isEditable = isEnabled }
         view.tintColor = .label
+        // A text that changed outside the field ends the word being composed: the next key reports the whole field, and
+        // would put what it still shows over a message that was sent, came back or got a file.
+        if text != context.coordinator.known && view.markedTextRange != nil { view.unmarkText() }
+        context.coordinator.known = text
         // Replacing marked text interrupts composition for Chinese, Japanese and dictation.
         if view.markedTextRange == nil {
             if view.text != text {
@@ -90,6 +94,8 @@ struct RichChatComposer: UIViewRepresentable {
         var parent: RichChatComposer
         var updating = false
         var looks: [ChatComposerPillLook] = []
+        /// The text the field and the draft last agreed on.
+        var known = ""
         /// The span UIKit is about to replace, which tells two touching pills apart where comparing texts cannot.
         var pendingEdit: ChatTextEdit?
         private var lastStyle: String?
@@ -106,6 +112,7 @@ struct RichChatComposer: UIViewRepresentable {
             guard !updating, let view = textView as? ComposerTextView else { return }
             let edit = pendingEdit
             pendingEdit = nil
+            known = view.text
             if let edited = parent.edited {
                 looks = edited(view.text, edit)
             } else {

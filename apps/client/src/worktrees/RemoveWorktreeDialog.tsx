@@ -91,13 +91,27 @@ export function RemoveWorktreeDialog() {
         }
         setBusy(true);
         try {
-            // One after the other, stopping at the first refusal so what follows it stays as it was.
+            // One after the other, stopping at a refusal that asks the person again so what follows it stays as it was.
             for (const worktree of shown.worktrees) {
                 const result = await perform('worktree.remove', {
                     branch: worktree.branch,
                     force: question.force,
                     stopAgent: stopping
+                }).catch((error: unknown) => {
+                    // Its folder is the person's to deal with, which says nothing about the others.
+                    if (error instanceof ActionRefusal && error.code === 'worktree-refused') {
+                        showRemoveFailure(error);
+
+                        return null;
+                    }
+
+                    throw error;
                 });
+
+                if (result === null) {
+                    continue;
+                }
+
                 useToasts.getState().show({
                     title: t('removeWorktree.removed', { branch: worktree.branch }),
                     ...(removedToast(worktree.branch, result) ?? {}),

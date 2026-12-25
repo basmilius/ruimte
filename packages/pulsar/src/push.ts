@@ -105,7 +105,13 @@ const encrypted = {
 export const PushEnvelopeSchema = z.discriminatedUnion('pushType', [
     PushRoutingSchema.extend({ pushType: z.literal('alert'), ...encrypted }),
     PushRoutingSchema.extend({ pushType: z.literal('background'), ...encrypted }),
-    PushRoutingSchema.extend({ pushType: z.literal('liveactivity'), activity: PushActivityContentSchema, signature })
+    PushRoutingSchema.extend({
+        pushType: z.literal('liveactivity'),
+        activity: PushActivityContentSchema,
+        // Reaches an activity that is there and never starts one, which would bring back one the person swiped away.
+        updateOnly: z.boolean().optional(),
+        signature
+    })
 ]);
 export type PushEnvelope = z.infer<typeof PushEnvelopeSchema>;
 

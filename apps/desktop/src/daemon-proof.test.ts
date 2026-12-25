@@ -8,7 +8,7 @@ import {
     MACHINE_VOICE_KEY_PATH,
     MACHINE_WORK_PATH
 } from '@ruimte/contracts';
-import { askDaemonWork, handVoiceKey, proveDaemon, stopDaemonGently, type DaemonPort } from './daemon-proof';
+import { askDaemonWork, handVoiceKey, homeHolderElsewhere, proveDaemon, stopDaemonGently, type DaemonPort } from './daemon-proof';
 
 const SECRET = 'the-local-secret';
 
@@ -45,6 +45,28 @@ function holder(prove: (nonce: string) => Promise<string | null>) {
     };
     return { daemon, asked, handed };
 }
+
+describe('homeHolderElsewhere', () => {
+    test('is the machine that proves on its own port that it has this home', async () => {
+        const { daemon } = holder((nonce) => localProofOf(SECRET, 4300, nonce));
+
+        expect(await homeHolderElsewhere(daemon, { pid: 812, port: 4300 })).toEqual({ pid: 812, port: 4300 });
+    });
+
+    test('is nobody when another home answers on the port a killed holder left behind', async () => {
+        const { daemon } = holder((nonce) => localProofOf('another-secret', 4300, nonce));
+
+        expect(await homeHolderElsewhere(daemon, { pid: 812, port: 4300 })).toBeNull();
+    });
+
+    test('asks nobody when the holder named no port, or the one just found free', async () => {
+        const { daemon, asked } = holder((nonce) => localProofOf(SECRET, 4210, nonce));
+
+        expect(await homeHolderElsewhere(daemon, { pid: null, port: null })).toBeNull();
+        expect(await homeHolderElsewhere(daemon, { pid: 812, port: 4210 })).toBeNull();
+        expect(asked).toEqual([]);
+    });
+});
 
 describe('proveDaemon', () => {
     test('a daemon that holds the secret proves it', async () => {

@@ -91,7 +91,7 @@ struct ChatComposerView: View {
                             throw DraftFailure(String(localized: "Could not read this photo."))
                         }
                         let type = item.supportedContentTypes.first ?? .jpeg
-                        await model.composition.finishImport(
+                        await model.composition.finishPhoto(
                             id, data: data, name: name + "." + (type.preferredFilenameExtension ?? "jpg"),
                             mime: type.preferredMIMEType ?? "image/jpeg")
                     } catch { model.composition.failImport(id, error: error) }
@@ -235,7 +235,7 @@ struct ChatComposerView: View {
                 model.composition.failImport(id, error: DraftFailure(String(localized: "Could not read this photo.")))
                 return
             }
-            await model.composition.finishImport(id, data: data, name: name, mime: "image/jpeg")
+            await model.composition.finishPhoto(id, data: data, name: name, mime: "image/jpeg")
         }
     }
 
@@ -254,9 +254,13 @@ struct ChatComposerView: View {
                         return try Data(contentsOf: url, options: .mappedIfSafe)
                     }.value
                     let type = UTType(filenameExtension: url.pathExtension)
-                    await model.composition.finishImport(
-                        id, data: data, name: url.lastPathComponent,
-                        mime: type?.preferredMIMEType ?? "application/octet-stream")
+                    let mime = type?.preferredMIMEType ?? "application/octet-stream"
+                    // Any other file was picked as a file, and goes as it is.
+                    if type == .heic || type == .heif {
+                        await model.composition.finishPhoto(id, data: data, name: url.lastPathComponent, mime: mime)
+                    } else {
+                        await model.composition.finishImport(id, data: data, name: url.lastPathComponent, mime: mime)
+                    }
                 } catch { model.composition.failImport(id, error: error) }
             }
         }
@@ -292,7 +296,7 @@ struct ChatComposerView: View {
                         let filename =
                             (name as NSString).pathExtension.isEmpty
                             ? name + "." + (type?.preferredFilenameExtension ?? "png") : name
-                        await model.composition.finishImport(
+                        await model.composition.finishPhoto(
                             id, data: data, name: filename, mime: type?.preferredMIMEType ?? "image/png")
                     }
                 } catch { model.composition.failImport(id, error: error) }

@@ -3,7 +3,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { ToolRefusal } from '@adecore/agents/context';
 import { narrowerMode } from '@adecore/agents/providers';
 import { KeyedSerializer } from '@adecore/utils/async';
-import type { ActionActor, ActionHandlers, ActionName, ActionOutput } from '@ruimte/actions';
+import { MAX_PROMPT_LENGTH, type ActionActor, type ActionHandlers, type ActionName, type ActionOutput } from '@ruimte/actions';
 import {
     isCanvasView,
     isDesignView,
@@ -277,14 +277,14 @@ function refuseRemoteWorktreeCwd(worktree: boolean, cwd: string | null | undefin
     }
 }
 
-function requireTaskPrompt(task: string | null, prompt: string | null): void {
+function requireTaskPrompt(task: string | null, prompt: string | null, onLine: boolean): void {
     if (task !== null && prompt === null) {
         throw new ToolRefusal('task-needs-prompt', 'task gives a task and the prompt is what it asks; add prompt or promptFile');
     }
-    if (task !== null && prompt !== null && prompt.length > MAX_TASK_PROMPT_LENGTH) {
+    if (task !== null && prompt !== null && onLine && prompt.length > MAX_TASK_PROMPT_LENGTH) {
         throw new ToolRefusal(
             'prompt-too-long',
-            `The prompt is ${prompt.length} characters and a task takes at most ${MAX_TASK_PROMPT_LENGTH}, since the child is also told how to report back; put the rest in a file and tell the agent to read it`
+            `The prompt is ${prompt.length} characters and a task for a terminal or another machine takes at most ${MAX_TASK_PROMPT_LENGTH}, since the agent is also told how to report back; put the rest in a file and tell the agent to read it`
         );
     }
 }
@@ -350,8 +350,8 @@ async function startDesignChat(input: StartInput, call: Parameters<StartHandler>
     const ceiling = modeForOpening(caller, input.mode ?? undefined);
     const selection = selectionForOpening(provider, true, input.model ?? undefined, input.effort ?? undefined, host.starts.preferredSelection(kind));
     requireInstalled(host.starts, await host.starts.installedAgents(), kind);
-    const prompt = await startPrompt(input.prompt ?? null, input.promptFile ?? null, host, place.folder);
-    requireTaskPrompt(input.task ?? null, prompt);
+    const prompt = await startPrompt(input.prompt ?? null, input.promptFile ?? null, host, place.folder, false);
+    requireTaskPrompt(input.task ?? null, prompt, false);
     refuseUntrustedStart(host, caller.caller, undefined, [{ provider: kind, chat: true }]);
     const runtimeMode = input.mode ?? undefined;
     const account = await namedAccount(caller, kind, place.projectId, input.account, null);
@@ -537,8 +537,9 @@ const startAgentNow: StartHandler = async (input, call) => {
     }
 
     // Everything that touches the disk or git runs before the lock, so a slow repository holds up no save.
-    const prompt = await startPrompt(input.prompt ?? null, input.promptFile ?? null, host, place.folder);
-    requireTaskPrompt(input.task ?? null, prompt);
+    const onLine = !chat || input.machine != null;
+    const prompt = await startPrompt(input.prompt ?? null, input.promptFile ?? null, host, place.folder, onLine);
+    requireTaskPrompt(input.task ?? null, prompt, onLine);
     const checkedCwd = input.cwd == null ? undefined : await checkCwd(place.folder, input.cwd, (folder) => host.checkouts.paths(folder));
     // A bounded opener gives no cwd, and an agent of another project stands in none of this one's folders, so the project's own folder is judged for both.
     refuseUntrustedStart(host, caller.caller, checkedCwd, [{ provider: kind, chat }], bounded || context.origin !== undefined ? place.folder : undefined);
@@ -857,11 +858,12 @@ async function startTeam(...[input, call]: Parameters<TeamHandler>): Promise<Awa
             throw e;
         }
     });
-    const long = input.task ? roles.findIndex((role) => role.prompt.length > MAX_TASK_PROMPT_LENGTH) : -1;
+    const lineLimit = input.task ? MAX_TASK_PROMPT_LENGTH : MAX_PROMPT_LENGTH;
+    const long = roles.findIndex((role) => (input.machine != null || kindOf(host.starts, role) === 'terminal') && role.prompt.length > lineLimit);
     if (long !== -1) {
         throw new ToolRefusal(
             'prompt-too-long',
-            `role ${long} (prompt): ${roles[long]!.prompt.length} characters, and a task takes at most ${MAX_TASK_PROMPT_LENGTH}, since the child is also told how to report back`
+            `role ${long} (prompt): ${roles[long]!.prompt.length} characters, and at most ${lineLimit} fit for a terminal or another machine`
         );
     }
     const depth = depthForOpening(caller, 'agent_team', roles.length);

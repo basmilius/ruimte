@@ -25,6 +25,12 @@ describe('devServerTiles', () => {
         expect(devServerTiles([{ port: 3000 }], known)[0]!.detail).toBe('Next.js, Nuxt');
     });
 
+    it('opens a server on ::1 alone by that address where localhost means 127.0.0.1', () => {
+        const running = [{ port: 5173, host: '::1' as const }, { port: 3000 }];
+        expect(devServerTiles(running, known, true).map((tile) => tile.url)).toEqual(['http://localhost:3000', 'http://[::1]:5173']);
+        expect(devServerTiles(running, known).map((tile) => tile.url)).toEqual(['http://localhost:3000', 'http://localhost:5173']);
+    });
+
     it('keeps a port the table does not know', () => {
         const tiles = devServerTiles([{ port: 9999, title: 'thing' }], known);
         expect(tiles[0]).toEqual({ port: 9999, url: 'http://localhost:9999', detail: 'thing', running: true });

@@ -1,0 +1,135 @@
+import { useChats } from '@adecore/agents-react/state';
+import { isRecentProject, type AgentStatus, type ProjectSidebarView, type WaitAsk } from '@ruimte/contracts';
+import { sidebarMachineSnapshot } from '@/project/sidebar-projects';
+import { currentEndpointId } from '@/state/current-endpoint';
+import { endpointKey, endpointOfNode } from '@/state/keys';
+import { useProject } from '@/state/project';
+import { useProjectList } from '@/state/project-list';
+import { nodeStatus, nodeWaitAsk, useSessions } from '@/state/sessions';
+import { projectNodes } from '@/state/view-nodes';
+import { useWaitingSince, waitDetailsOf } from '@/state/waiting';
+import { auxWindowId } from '@/state/window-target';
+
+export interface ProjectPlace {
+    endpointId: string;
+    projectId: string;
+}
+
+/* A node a notification may be about, with what this window knows of it. */
+export interface AnnouncedNode {
+    /* `endpointKey` of the machine the node runs on. */
+    key: string;
+    id: string;
+    title: string;
+    project: ProjectPlace | null;
+
+    /* Null for a node of the project on screen, whose document says it. */
+    viewId: string | null;
+
+    /* Whether its project is on screen in this window. */
+    here: boolean;
+
+    status: AgentStatus | undefined;
+    usageLimited: boolean;
+    ask: WaitAsk | null;
+
+    /* Whether `status` and `ask` come from one row. If not, an `ask` that is gone may only be ahead of the status. */
+    asksWithStatus: boolean;
+
+    /* When it started to wait, on the machine's clock, so every window has the same date. */
+    waitingSince: number;
+
+    /* Tells the end of one turn from the next, by the machine's count or clock, so every window has the same number. */
+    turn: number | undefined;
+}
+
+function shownNodes(): AnnouncedNode[] {
+    const { current, currentEndpointId: projectEndpointId } = useProject.getState();
+    const project = current === null || projectEndpointId === null ? null : { endpointId: projectEndpointId, projectId: current.projectId };
+    const endpointId = currentEndpointId();
+    const sessions = useSessions.getState().byKey;
+    const chats = useChats.getState().statusByKey;
+    const since = useWaitingSince.getState().byKey;
+
+    return projectNodes().map((node) => {
+        const machine = endpointOfNode(node, endpointId);
+        const key = endpointKey(machine, node.id);
+        const known = sessions[key] !== undefined || chats[key] !== undefined;
+        // A project switch drops the rows of the machine until it lists them again, and a wait goes on meanwhile.
+        const waits = !known && sidebarMachineSnapshot(machine)?.statuses[`${node.kind === 'terminal' ? 'terminal' : 'chat'}:${node.id}`] === 'needs-you';
+
+        return {
+            key,
+            id: node.id,
+            title: node.title,
+            project,
+            viewId: null,
+            here: true,
+            status: waits ? 'needs-you' : nodeStatus(node, sessions, chats, endpointId),
+            usageLimited: chats[key]?.info.limit?.kind === 'usage',
+            ask: nodeWaitAsk(node, sessions, chats, endpointId),
+            asksWithStatus: known,
+            waitingSince: waitDetailsOf(node, sessions, chats, since, endpointId).since,
+            turn: node.kind === 'terminal' ? sessions[key]?.agent?.updatedAt : chats[key]?.info.usage.turns
+        };
+    });
+}
+
+function sidebarNodes(rows: readonly ProjectSidebarView[]): { id: string; title: string; kind: 'chat' | 'terminal'; viewId: string }[] {
+    return rows.flatMap((row) =>
+        [...row.nodes, ...(row.self === null ? [] : [row.self])].flatMap(({ id, title, kind, chats = [] }) =>
+            kind === 'chat' || kind === 'terminal' ? [id, ...chats].map((session) => ({ id: session, title, kind, viewId: row.id })) : []
+        )
+    );
+}
+
+function backgroundNodes(): AnnouncedNode[] {
+    const sessions = useSessions.getState().byKey;
+    const chats = useChats.getState().statusByKey;
+
+    return useProjectList.getState().projects.flatMap(({ endpointId, summary }) => {
+        const snapshot = isRecentProject(summary) ? null : sidebarMachineSnapshot(endpointId);
+        const project = snapshot?.projects.find((row) => row.summary.projectId === summary.projectId);
+
+        if (!snapshot || !project) {
+            return [];
+        }
+
+        return sidebarNodes([...(project.views ?? []), ...(project.drawn ?? [])]).map(({ id, title, kind, viewId }): AnnouncedNode => {
+            const row = `${kind}:${id}`;
+            const status = snapshot.statuses[row];
+
+            return {
+                key: endpointKey(endpointId, id),
+                id,
+                title,
+                project: { endpointId, projectId: summary.projectId },
+                viewId,
+                here: false,
+                // A shell at its prompt reads running too, and an agent that starts in it ended no turn.
+                status: status === 'running' && snapshot.turns[row] !== 'running' ? undefined : status,
+                usageLimited: snapshot.turns[row] === 'limited',
+                ask: nodeWaitAsk({ id, kind }, sessions, chats, endpointId),
+                asksWithStatus: false,
+                waitingSince: snapshot.waitingSince[row] ?? Infinity,
+                turn: snapshot.turnMarks[row]
+            };
+        });
+    });
+}
+
+/*
+ * The nodes of the project on screen and of every other open one, on each machine this window has a link
+ * to. An auxiliary window never leaves its project, so it speaks for no other.
+ */
+export function announcedNodes(): AnnouncedNode[] {
+    const shown = shownNodes();
+
+    if (auxWindowId() !== null) {
+        return shown;
+    }
+
+    const keys = new Set(shown.map((node) => node.key));
+
+    return [...shown, ...backgroundNodes().filter((node) => !keys.has(node.key))];
+}

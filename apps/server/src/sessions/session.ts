@@ -308,8 +308,7 @@ export class Session {
 
     attach(clientId: string, cols?: number, rows?: number): Promise<string> {
         if (cols !== undefined && rows !== undefined) {
-            this.claims.set(clientId, { cols, rows });
-            this.resize(cols, rows);
+            this.atWork(clientId, { cols, rows });
         }
         return new Promise((resolve) => this.snapshotFor(clientId, resolve));
     }
@@ -320,7 +319,7 @@ export class Session {
             return;
         }
         this.clients.delete(clientId);
-        this.claims.delete(clientId);
+        this.releaseGrid(clientId);
         // Output held for a snapshot belongs after a screen this client is no longer streamed from.
         if (stream.snapshot === null && stream.buffered !== '') {
             this.deliver(clientId, stream.buffered);
@@ -376,17 +375,38 @@ export class Session {
     /* A client's fit. A new grid is that client at work and sizes the PTY; a refit to the grid it had is not. */
     claim(clientId: string, cols: number, rows: number): void {
         const previous = this.claims.get(clientId);
-        this.claims.set(clientId, { cols, rows });
-        if (previous?.cols !== cols || previous.rows !== rows) {
-            this.resize(cols, rows);
+        if (previous?.cols === cols && previous.rows === rows) {
+            return;
         }
+        this.atWork(clientId, { cols, rows });
     }
 
     /* A keystroke hands the PTY to the client it came from, at the grid that client fits; a follower claims none. */
     activate(clientId: string): void {
         const claim = this.claims.get(clientId);
         if (claim) {
-            this.resize(claim.cols, claim.rows);
+            this.atWork(clientId, claim);
+        }
+    }
+
+    /* The claims stay in the order their clients were last at work. */
+    private atWork(clientId: string, claim: { cols: number; rows: number }): void {
+        this.claims.delete(clientId);
+        this.claims.set(clientId, claim);
+        this.resize(claim.cols, claim.rows);
+    }
+
+    /* A grid held for a client that left goes to the one last at work among those that stay, unless one of them fits it. */
+    private releaseGrid(clientId: string): void {
+        const left = this.claims.get(clientId);
+        this.claims.delete(clientId);
+        if (left?.cols !== this.cols || left.rows !== this.rows) {
+            return;
+        }
+        const staying = [...this.claims].filter(([id]) => this.clients.has(id)).map(([, claim]) => claim);
+        const next = staying.at(-1);
+        if (next !== undefined && !staying.some((claim) => claim.cols === this.cols && claim.rows === this.rows)) {
+            this.resize(next.cols, next.rows);
         }
     }
 

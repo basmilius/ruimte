@@ -1,9 +1,10 @@
 import i18next from 'i18next';
 import { closeCellAction, closeCellsRightOfAction, closeOtherCellsAction, closeTabAction, focusCellAction, splitAction } from '@/action-port/person-actions';
 import { defineBehaviors, takeKey, type KeyPress } from '@/commands/behavior';
-import { focusedClosableTab, focusedHostTab, onNonCanvasView } from '@/commands/key-context';
+import { focusedClosableTab, focusedHostTab, keyFree, onNonCanvasView } from '@/commands/key-context';
 import { cellAt, canSplit, cellCount, cellsRightOf, focusDirection, isTabHost, maximizedCell, type SplitDirection } from '@/layout/split';
 import { stepView, viewStepTarget } from '@/project/views';
+import { anyDialogOpen } from '@/registry/dialog-state';
 import { focusedCanvas, maximizeTargetOf } from '@/state/canvas';
 import { useDocument } from '@/state/document';
 
@@ -81,6 +82,12 @@ export const GRID_BEHAVIORS = defineBehaviors({
         run: () => closeCellAction(),
         /* A host closes its tab in front, and the cell goes with the last one, so one key walks out of a stack of tabs and then out of the cell that held them. Off macOS the window menu's Close answers Ctrl+W, so the key is always taken there. */
         key: (press) => {
+            // A held key would walk on through the cells, and behind a dialog none may close. Still taken, or the window's Close answers it.
+            if (press.event.repeat || anyDialogOpen() || !keyFree(press.event.target)) {
+                press.event.preventDefault();
+
+                return true;
+            }
             const tab = focusedClosableTab();
             if (tab !== null) {
                 return takeKey(press, () => closeTabAction(tab));

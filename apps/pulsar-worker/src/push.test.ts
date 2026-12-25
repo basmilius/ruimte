@@ -582,6 +582,66 @@ test('an expired activity token starts a replacement instead of blocking every l
     expect(sqlite.query('SELECT expires_at FROM push_activity_start').get()).toEqual({ expires_at: NOW + 120000 });
 });
 
+describe('an update-only activity push', () => {
+    const collapseId = createHash('sha256').update(pushCollapseIdMessage('machine', MACHINE_ACTIVITY_NODE)).digest('base64url');
+    const refresh = (changes: Partial<PushEnvelope> = {}) =>
+        signed({
+            pushType: 'liveactivity',
+            collapseId,
+            activity: { title: 'Computer', phase: 'running', startedAt: NOW, runningCount: 1, attentionCount: 0 },
+            updateOnly: true,
+            ...changes
+        } as Partial<PushEnvelope>);
+    let starts: boolean[];
+    let result: { ok: boolean; status: number };
+    const recording: PushDeliverySeams = {
+        now: () => NOW,
+        send: async (_env, target) => {
+            starts.push(target.startsActivity);
+
+            return result;
+        }
+    };
+
+    const register = (): void => {
+        sqlite
+            .query('INSERT INTO push_activity (handle, machine_id, collapse_id, token, updated_at, started_at) VALUES (?, ?, ?, ?, ?, ?)')
+            .run(handle, 'machine', collapseId, 'ef'.repeat(32), NOW, NOW);
+    };
+
+    beforeEach(() => {
+        starts = [];
+        result = { ok: true, status: 200 };
+        sqlite.query("UPDATE push_device SET activity_scope = 'machines', start_token = ?").run('cd'.repeat(32));
+    });
+
+    test('updates the activity that is there', async () => {
+        register();
+        expect((await sendPush(request(refresh()), env, recording)).status).toBe(204);
+        expect(starts).toEqual([false]);
+    });
+
+    test('starts nothing once the activity was swiped away', async () => {
+        expect((await sendPush(request(refresh()), env, recording)).status).toBe(204);
+        expect(starts).toEqual([]);
+        expect(sqlite.query('SELECT * FROM push_activity_start').all()).toEqual([]);
+    });
+
+    test('forgets a token APNs no longer knows and starts no replacement', async () => {
+        register();
+        result = { ok: false, status: 410 };
+        expect((await sendPush(request(refresh()), env, recording)).status).toBe(204);
+        expect(starts).toEqual([false]);
+        expect(sqlite.query('SELECT * FROM push_activity').all()).toEqual([]);
+    });
+
+    test('is refused when the field is taken off on the way', async () => {
+        const { updateOnly: _updateOnly, ...stripped } = refresh() as Extract<PushEnvelope, { pushType: 'liveactivity' }>;
+        expect((await sendPush(request(stripped), env, recording)).status).toBe(403);
+        expect(starts).toEqual([]);
+    });
+});
+
 test('a provider failure retains the activity token and never starts a duplicate', async () => {
     const collapseId = 'c'.repeat(43);
     sqlite

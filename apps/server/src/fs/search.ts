@@ -3,6 +3,7 @@ import { join, relative, resolve, sep } from 'node:path';
 import { isWithin } from '@adecore/utils/path';
 import { FS_SEARCH_MAX_RESULTS, type FsSearchResult } from '@ruimte/contracts';
 import { NO_MACHINE_HOME, type MachineHomePolicy } from '../disk/machine-home.ts';
+import { GIT } from '../git/bare-repository.ts';
 import { cachedRepos } from '../git/repo-cache.ts';
 import { firstInOrder, inOrder } from './ordered.ts';
 import { isOpenName, isOpenPath, meetsMachineHome, searchRoot } from './searchable.ts';
@@ -163,12 +164,13 @@ function toPosix(path: string): string {
 // Null when `cwd` is not in a repo.
 async function gitLsFiles(cwd: string, args: string[]): Promise<string[] | null> {
     try {
-        const proc = Bun.spawn(['git', 'ls-files', ...args, '-z'], { cwd, stdout: 'pipe', stderr: 'ignore' });
+        const proc = Bun.spawn([...GIT, 'ls-files', ...args, '-z'], { cwd, stdout: 'pipe', stderr: 'ignore' });
         const output = await new Response(proc.stdout).text();
         if ((await proc.exited) !== 0) {
             return null;
         }
-        return output.split('\0').filter((entry) => entry !== '');
+        // `--cached` names a file in a merge conflict once per stage.
+        return [...new Set(output.split('\0').filter((entry) => entry !== ''))];
     } catch {
         return null;
     }

@@ -177,15 +177,23 @@ function RemoteWaitPill({ machine, count }: { machine: string; count: number }) 
 }
 
 function Title({ id, title, editing, muted, onDone }: { id: string; title: string; editing: boolean; muted: boolean; onDone: () => void }) {
-    const canvasStore = useCanvasStore();
-    if (!editing) {
-        // A crumb on the way back from a sub-agent gives the emphasis to the step on screen.
-        return <span className={clsx('truncate text-xs font-medium', muted ? 'text-text-muted hover:text-text' : 'text-text')}>{title}</span>;
+    if (editing) {
+        return <TitleField id={id} title={title} onDone={onDone} />;
     }
+
+    // A crumb on the way back from a sub-agent gives the emphasis to the step on screen.
+    return <span className={clsx('truncate text-xs font-medium', muted ? 'text-text-muted hover:text-text' : 'text-text')}>{title}</span>;
+}
+
+function TitleField({ id, title, onDone }: { id: string; title: string; onDone: () => void }) {
+    const canvasStore = useCanvasStore();
+    // An automatic title may arrive while the field is open, and the field goes on showing this one.
+    const [opened] = useState(title);
+
     return (
         <Input
             autoFocus
-            defaultValue={title}
+            defaultValue={opened}
             maxLength={MAX_TITLE_LENGTH}
             size="sm"
             className="min-w-0 grow font-medium"
@@ -193,21 +201,26 @@ function Title({ id, title, editing, muted, onDone }: { id: string; title: strin
             onFocus={(e) => e.currentTarget.select()}
             onBlur={(e) => {
                 const next = e.currentTarget.value.trim();
-                // An empty field is not a name: it hands the node back to whatever named it before.
-                if (next) {
-                    renameNodeAction(canvasStore.getState().viewId, id, next);
-                } else {
-                    resetTitle(id);
+                // Sending the old name would pin it against automatic titles. An empty field is not a name: it hands the node back to whatever named it before.
+                if (next !== opened.trim()) {
+                    if (next) {
+                        renameNodeAction(canvasStore.getState().viewId, id, next);
+                    } else {
+                        resetTitle(id);
+                    }
                 }
                 onDone();
             }}
             onKeyDown={(e) => {
                 e.stopPropagation();
+                if (e.nativeEvent.isComposing) {
+                    return;
+                }
                 if (e.key === 'Enter') {
                     e.currentTarget.blur();
                 }
                 if (e.key === 'Escape') {
-                    e.currentTarget.value = title;
+                    e.currentTarget.value = opened;
                     e.currentTarget.blur();
                 }
             }}

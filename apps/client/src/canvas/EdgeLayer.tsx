@@ -95,7 +95,7 @@ function EdgeLabel({
                     }}
                     onKeyDown={(e) => {
                         e.stopPropagation();
-                        if (e.key === 'Enter' || e.key === 'Escape') {
+                        if (!e.nativeEvent.isComposing && (e.key === 'Enter' || e.key === 'Escape')) {
                             e.currentTarget.blur();
                         }
                     }}

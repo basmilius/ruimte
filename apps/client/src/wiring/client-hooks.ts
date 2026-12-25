@@ -66,6 +66,11 @@ export function installClientHooks(): ClientHooks {
     installSettingsSections();
     installWindowDialogs();
     textDrafts.provideLinks(liveDraftLink);
+
+    if (typeof window !== 'undefined') {
+        window.addEventListener('pagehide', () => textDrafts.keepUnsaved());
+    }
+
     watchEveryMachine((endpointId, transport) => watchPushAttention(endpointId, transport));
     watchEveryMachine((endpointId, transport) => reportPresence(transport, () => machineAnswers(pool.statusOf(endpointId), 'presence.report')));
     watchEveryMachine((endpointId, transport) => watchSnoozes(endpointId, transport));

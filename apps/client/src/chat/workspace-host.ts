@@ -45,7 +45,7 @@ import { useNodeLaunchApprovals } from '@/state/launch-approvals';
 import { useNodeMergeProposals } from '@/state/merge-proposals';
 import { useToasts } from '@/state/toasts';
 import { useNodeTunnelProposals } from '@/state/tunnel-proposals';
-import { openFileLink, parseFileRef, resolveFileRef, type FileRef } from '@/surface/panels/file-links';
+import { openFileLink, parseChatFileRef, resolveFileRef, type FileRef } from '@/surface/panels/file-links';
 import { isComposerShortcut } from '@/surface/terminal-keymap';
 
 /*
@@ -67,7 +67,7 @@ export const WORKSPACE_CHAT_HOST: ChatHostLayer = {
     renderShellCodeBlock: prepareCodeBlockAction,
     fileLinks: {
         target: (text, cwd, scopeId) => {
-            const ref = parseFileRef(text, true);
+            const ref = parseChatFileRef(text);
             return !scopeId || ref === null || resolveFileRef(cwd, ref) === null ? null : ref;
         },
         open: (cwd, ref: FileRef, scopeId) => {

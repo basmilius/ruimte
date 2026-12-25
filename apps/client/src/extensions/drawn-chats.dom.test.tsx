@@ -5,6 +5,7 @@ import { act } from 'react';
 import { useInstalledExtensions } from '@/extensions/loader';
 import { useDocument } from '@/state/document';
 import { onDrawnChatShow } from '@/state/drawn-chat-shows';
+import { chatInfoOf } from '../../testing/chat-info';
 import { mount, until, type Mounted } from '../../testing/dom';
 import { FakeMachine } from '../../testing/fake-machine';
 import { openFakeWorkspace, type FakeWorkspace } from '../../testing/fake-workspace';
@@ -40,7 +41,7 @@ beforeEach(async () => {
     // Another file may have left the list of a computer behind; each test starts before one came.
     useInstalledExtensions.setState({ installed: [], failures: {}, listed: false });
     machine = new FakeMachine();
-    machine.answer('chat.list', () => ({ chats: [{ chatId: DRAWN.id, status: 'needs-you' }] }) as never);
+    machine.answer('chat.list', () => ({ chats: [chatInfoOf(DRAWN.id, { status: 'needs-you' })] }));
     workspace = await openFakeWorkspace(machine, { views: [MAIN, DRAWN] }, { activeViewId: MAIN.id, views: {} });
     page = mount();
 });

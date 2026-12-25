@@ -177,6 +177,11 @@ function onceTime(schedule: Extract<RoutineSchedule, { kind: 'once' }>, timeZone
     return zonedTime(year!, month!, day!, hour, minute, timeZone);
 }
 
+/* A one-time schedule whose moment is behind `now`, so it never comes due by itself. */
+export function isPastOnce(schedule: RoutineSchedule, now: number, timeZone: string): boolean {
+    return schedule.kind === 'once' && nextDue(schedule, now, timeZone) === null;
+}
+
 /* The first time the schedule is due strictly after `after`; null for a once that is past. */
 export function nextDue(schedule: RoutineSchedule, after: number, timeZone: string): number | null {
     if (schedule.kind === 'once') {

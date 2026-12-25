@@ -6063,6 +6063,9 @@
               "startedAt"
             ]
           },
+          "updateOnly": {
+            "type": "boolean"
+          },
           "signature": {
             "type": "string",
             "pattern": "^[A-Za-z0-9_-]{86}$"
@@ -9805,6 +9808,10 @@
             "title": {
               "type": "string",
               "maxLength": 200
+            },
+            "host": {
+              "type": "string",
+              "const": "::1"
             }
           },
           "required": [

@@ -139,6 +139,7 @@ function setup(options: {
             const health = behindPort();
             return health !== null && (options.proves ?? (() => true))(health);
         },
+        elsewhere: async () => null,
         askRestart: async () => {
             events.push('ask');
             return options.restartUnproven ?? false;
@@ -291,6 +292,19 @@ describe('start', () => {
         expect(reports).toEqual([]);
         expect(fake.calls).toEqual([]);
         expect(events).toEqual([]);
+    });
+
+    test('a machine of this home on another port is named, and neither the service nor a daemon is started beside it', async () => {
+        for (const support of ['supported', 'dev'] as const) {
+            const { controller, fake, events, deps } = setup({ support, fake: fakeManager({ installed: true }) });
+            deps.elsewhere = async () => ({ pid: 812, port: 4300 });
+
+            await expect(controller.start()).rejects.toThrow(
+                'Another Ruimte machine already uses the data of this one. It runs on port 4300 (process 812). Stop it and open Ruimte again.'
+            );
+            expect(fake.calls).toEqual([]);
+            expect(events).toEqual([]);
+        }
     });
 
     test('a service that did not come up in time but answers once the wait settles is used as it runs, and no daemon is spawned beside it', async () => {

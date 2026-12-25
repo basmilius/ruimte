@@ -1,0 +1,50 @@
+import { afterEach, beforeEach, expect, test } from 'bun:test';
+import type { Worktree } from '@ruimte/contracts';
+import { act } from 'react';
+import { TransportError } from '@/transport-api/transport';
+import { worktreeRemovalDialog } from '@/worktrees/dialogs';
+import { clickOn, mount, until, type Mounted } from '../../testing/dom';
+import { buttonWithText } from '../../testing/dom-helpers';
+import { FakeMachine } from '../../testing/fake-machine';
+import { openFakeWorkspace, type FakeWorkspace } from '../../testing/fake-workspace';
+
+const FORGOTTEN: Worktree = { path: '/worktrees/lexer', branch: 'lexer', missing: true, work: { changed: 0, untracked: 0, ahead: 1 } };
+const CLEAN: Worktree = { path: '/worktrees/parser', branch: 'parser', work: { changed: 0, untracked: 0, ahead: 0 } };
+const REFUSAL = 'Git no longer knows the worktree of lexer, but its folder is still at /worktrees/lexer.';
+
+let machine: FakeMachine;
+let workspace: FakeWorkspace;
+let page: Mounted;
+
+beforeEach(async () => {
+    localStorage.clear();
+    machine = new FakeMachine();
+    machine.answer('git.worktree-list', () => ({ worktrees: [FORGOTTEN, CLEAN] }));
+    machine.answer('git.worktree-remove', ({ path }) => {
+        if (path === FORGOTTEN.path) {
+            throw new TransportError('worktree-refused', REFUSAL);
+        }
+
+        return { branchDeleted: true };
+    });
+    workspace = await openFakeWorkspace(machine, { views: [] }, { activeViewId: null, views: {} });
+    page = mount();
+    await page.renderApp();
+});
+
+afterEach(async () => {
+    await act(async () => worktreeRemovalDialog.set(null));
+    await page.unmount();
+    workspace.close();
+});
+
+test('a worktree whose folder has to go by hand is named, and the other ones are removed', async () => {
+    await act(async () => worktreeRemovalDialog.set({ folder: '/work/atlas', paths: [FORGOTTEN.path, CLEAN.path] }));
+    await until(() => buttonWithText('Remove anyway')?.disabled === false);
+    await clickOn(buttonWithText('Remove anyway'));
+
+    await until(() => machine.requests('git.worktree-remove').length === 2);
+    await until(() => document.body.textContent?.includes(REFUSAL) === true && document.body.textContent.includes('Removed worktree parser'));
+    expect(machine.requests('git.worktree-remove').map((request) => request.path)).toEqual([FORGOTTEN.path, CLEAN.path]);
+    await until(() => buttonWithText('Remove anyway') === null);
+});

@@ -70,6 +70,48 @@ final class ChatPromptStateTests: XCTestCase {
         XCTAssertEqual(state.draft.answers["question"]?.value, "Custom answer")
     }
 
+    @MainActor func testAnAnswerWaitsForTheCardToComeBackUntilItIsSent() async {
+        let drafts = ChatPromptDrafts()
+        let item = request("a", question: true)
+        func open(_ chatID: String, _ machineID: String = "machine") -> ChatPromptState {
+            let state = ChatPromptState(machineID: machineID, chatID: chatID, drafts: drafts)
+            state.update([])
+            state.update([item])
+            return state
+        }
+        open("chat").draft.answers["question"] = ChatPromptAnswer(text: "Half an answer", custom: true)
+
+        XCTAssertNil(open("other").draft.answers["question"])
+        XCTAssertNil(open("chat", "elsewhere").draft.answers["question"])
+        let parent = ChatPromptState(machineID: "machine", chatID: "parent", drafts: drafts)
+        parent.update([], others: [ChatPromptSubject(chatID: "chat", item: item)])
+        XCTAssertEqual(parent.draft.answers["question"]?.value, "Half an answer")
+
+        let back = open("chat")
+        XCTAssertEqual(back.draft.answers["question"]?.value, "Half an answer")
+        await back.submit(item, connected: true) {}
+        XCTAssertNil(open("chat").draft.answers["question"])
+    }
+
+    @MainActor func testAnAnswerGoesOnceTheLoadedChatNoLongerListsItsRequest() {
+        let drafts = ChatPromptDrafts()
+        let item = request("a", question: true)
+        let other = ChatPromptState(machineID: "machine", chatID: "other", drafts: drafts)
+        let state = ChatPromptState(machineID: "machine", chatID: "chat", drafts: drafts)
+        for open in [other, state] {
+            open.update([item], loaded: true)
+            open.draft.answers["question"] = ChatPromptAnswer(text: "Half an answer", custom: true)
+        }
+        // A thread that still loads lists nothing yet.
+        state.update([])
+        state.update([item], loaded: true)
+        XCTAssertEqual(state.draft.answers["question"]?.value, "Half an answer")
+        state.update([], loaded: true)
+        state.update([item], loaded: true)
+        XCTAssertNil(state.draft.answers["question"])
+        XCTAssertEqual(other.draft.answers["question"]?.value, "Half an answer")
+    }
+
     @MainActor func testDuplicateSubmissionAndDisconnectedSubmissionAreIgnored() async {
         let state = ChatPromptState()
         let item = request("a")

@@ -26,6 +26,11 @@ describe('freeBranch', () => {
         expect(freeBranch('fix/lexer', new Set(['fix', 'fix-lexer']))).toBe('fix-lexer-2');
     });
 
+    test('a name that differs from a branch only in its capitals is taken, since a disk may not tell them apart', () => {
+        expect(freeBranch('fix', new Set(['Fix']))).toBe('fix-2');
+        expect(freeBranch('fix/lexer', new Set(['Fix']))).toBe('fix-lexer');
+    });
+
     test('a name beside a branch that only shares its start is free', () => {
         expect(freeBranch('fix', new Set(['fixes', 'fix-old/a']))).toBe('fix');
     });

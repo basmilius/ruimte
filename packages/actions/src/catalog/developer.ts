@@ -82,7 +82,7 @@ export const DEVELOPER_ACTIONS = {
         description:
             'Stops an operation of your own that still runs: a git run, or the turns an agent or team start set going. Nothing is rolled back; each line says what is left.',
         agentDescription:
-            'Stops the turns an agent or team you started is working on. The chats and their tasks stay, a terminal agent is left running, and nothing is rolled back; each line says what is left.',
+            'Stops the turns an agent or team you started is working on. The chats stay, the task you gave a stopped chat is cancelled without waking you, a terminal agent is left running, and nothing is rolled back; each line says what is left.',
         effect: 'shared',
         domain: 'developer',
         actors: PERSON_VOICE_AND_AGENT,

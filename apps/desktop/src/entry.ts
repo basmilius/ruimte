@@ -19,6 +19,7 @@ import { installCaptureHolds } from './main/capture-holds';
 import { serveDevExtensionFiles } from './main/dev-extension-files';
 import { installComputerUseReveal, installDialogs } from './main/dialogs';
 import { ClientExtensions, installExtensions } from './main/extensions';
+import { installGuestQuestions } from './main/guest-questions';
 import { installGuests, isBrowserGuest, isPreviewGuest, routePreviewLinks, sealPreviewSession } from './main/guests';
 import { desktopIpc } from './main/ipc';
 import { installLanguage } from './main/language';
@@ -26,6 +27,7 @@ import { installLogin } from './main/login';
 import { installMachineMode } from './main/machine-mode';
 import { installMachinePorts } from './main/machine-ports';
 import { installMenu } from './main/menu';
+import { installPageAccess } from './main/page-access';
 import { installPower } from './main/power';
 import { installQuickLook } from './main/quick-look';
 import { installRender } from './main/render';
@@ -396,6 +398,10 @@ function sealAppSession(): void {
 }
 
 const guests = installGuests(ipc, { windowOf: (contents) => windows.fromContents(contents), windowOfPage: (contents) => windows.fromPage(contents) });
+const guestQuestions = installGuestQuestions(ipc, {
+    language: () => interfaceLanguage.current() ?? app.getPreferredSystemLanguages()[0],
+    windowOf: (contents) => windows.fromContents(contents)
+});
 const captureControls = installCaptureControls(ipc, { here, language: () => interfaceLanguage.current() ?? undefined });
 installDialogs(ipc, () => interfaceLanguage.current() ?? undefined);
 installExtensions(ipc, clientExtensions);
@@ -408,6 +414,10 @@ const secrets = installSecrets(
     localMachine ? { hand: (key) => handVoiceKey(machine.daemonPort, key), clear: () => clearVoiceKey(machine.daemonPort) } : null
 );
 installSpeech(ipc, { ruimteHome, repoRoot, send: (channel, payload) => windows.send(channel, payload), windows: () => windows.all() });
+installPageAccess(ipc, {
+    language: () => interfaceLanguage.current() ?? app.getPreferredSystemLanguages()[0],
+    windowOf: (contents) => windows.fromContents(contents)
+});
 const login = installLogin(ipc);
 const usage = installUsage(ipc, { mode: machineMode, ruimteHome, signedIn: login.signedIn });
 if (localMachine && process.platform === 'darwin') {
@@ -495,6 +505,7 @@ if (!app.requestSingleInstanceLock()) {
             return;
         }
         if (isBrowserGuest(contents)) {
+            guestQuestions.watch(contents);
             contents.on('context-menu', (_e, params) => guests.contextMenu(contents, params, 'browser'));
         }
     });
@@ -529,7 +540,7 @@ if (!app.requestSingleInstanceLock()) {
         sealAppSession();
         sealPreviewSession();
         render.sealSession();
-        browserRoutes = installBrowserRoutes(fromAppWindow, join(here, 'guest.cjs'), installMachinePorts(ipc, join(here, 'guest.cjs')).owns);
+        browserRoutes = installBrowserRoutes(fromAppWindow, join(here, 'guest.cjs'), installMachinePorts(ipc, join(here, 'guest.cjs')).owns, guestQuestions);
         power.followPowerSource();
         followDisplays();
         await startApp({
