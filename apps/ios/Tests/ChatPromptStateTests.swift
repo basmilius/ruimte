@@ -70,6 +70,29 @@ final class ChatPromptStateTests: XCTestCase {
         XCTAssertEqual(state.draft.answers["question"]?.value, "Custom answer")
     }
 
+    @MainActor func testAnAnswerWaitsForTheCardToComeBackUntilItIsSent() async {
+        let drafts = ChatPromptDrafts()
+        let item = request("a", question: true)
+        func open(_ chatID: String, _ machineID: String = "machine") -> ChatPromptState {
+            let state = ChatPromptState(machineID: machineID, chatID: chatID, drafts: drafts)
+            state.update([])
+            state.update([item])
+            return state
+        }
+        open("chat").draft.answers["question"] = ChatPromptAnswer(text: "Half an answer", custom: true)
+
+        XCTAssertNil(open("other").draft.answers["question"])
+        XCTAssertNil(open("chat", "elsewhere").draft.answers["question"])
+        let parent = ChatPromptState(machineID: "machine", chatID: "parent", drafts: drafts)
+        parent.update([], others: [ChatPromptSubject(chatID: "chat", item: item)])
+        XCTAssertEqual(parent.draft.answers["question"]?.value, "Half an answer")
+
+        let back = open("chat")
+        XCTAssertEqual(back.draft.answers["question"]?.value, "Half an answer")
+        await back.submit(item, connected: true) {}
+        XCTAssertNil(open("chat").draft.answers["question"])
+    }
+
     @MainActor func testDuplicateSubmissionAndDisconnectedSubmissionAreIgnored() async {
         let state = ChatPromptState()
         let item = request("a")

@@ -179,7 +179,7 @@ struct ChatPromptCard: View {
                 if prompts.draft.showingReason {
                     TextField("Reason, optional", text: $prompts.draft.denialReason, axis: .vertical)
                         .lineLimit(2...6).focused($reasonFocused)
-                        .onAppear { reasonFocused = true }
+                        .onAppear { reasonFocused = prompts.draft.denialReason.isEmpty }
                         .font(.subheadline).padding(12).background(
                             MobileStyle.inset, in: RoundedRectangle(cornerRadius: 12))
                 } else {

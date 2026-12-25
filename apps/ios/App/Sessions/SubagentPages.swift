@@ -368,7 +368,7 @@ struct SubagentConversationPage: View {
     let session: SharedMachineSession?
     @State private var conversation: SubagentConversation
     @State private var presentation = ChatPresentation()
-    @State private var prompts = ChatPromptState()
+    @State private var prompts: ChatPromptState
     @State private var viewportHeight: CGFloat = 700
 
     private var client: any MachineRequesting { model.client }
@@ -387,6 +387,8 @@ struct SubagentConversationPage: View {
         self.session = session
         _conversation = State(
             initialValue: SubagentConversation(client: model.client, chatID: model.chatID, toolUseID: crumb.toolUseID))
+        _prompts = State(
+            initialValue: ChatPromptState(machineID: model.machineID, chatID: model.chatID, drafts: .shared))
     }
 
     var body: some View {
