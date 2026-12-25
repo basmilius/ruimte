@@ -146,6 +146,9 @@ struct ChatPromptCard: View {
             if let description = approval?.shownDescription {
                 Text(description).font(.subheadline).foregroundStyle(MobileStyle.muted)
             }
+            if let reason = approval?.reason, !reason.isEmpty {
+                Text(verbatim: reason).font(.subheadline).foregroundStyle(MobileStyle.text)
+            }
             if !changes.isEmpty {
                 VStack(alignment: .leading, spacing: 8) {
                     let first = changes[0]

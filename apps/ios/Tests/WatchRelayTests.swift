@@ -206,6 +206,15 @@ import XCTest
         }
     }
 
+    func testAReasonGoesToTheWatchAndIsPartOfWhatWasRead() throws {
+        let plain = try XCTUnwrap(NowRequest(approval(["path": .string("a.ts"), "diff": .string("+a")])))
+        let outside = try XCTUnwrap(
+            NowRequest(
+                approval(["path": .string("a.ts"), "diff": .string("+a"), "reason": .string("Leads to /b.ts.")])))
+        XCTAssertEqual(WatchState.watchApproval(try XCTUnwrap(outside.approval)).reason, "Leads to /b.ts.")
+        XCTAssertNotEqual(WatchState.revision(of: plain), WatchState.revision(of: outside))
+    }
+
     func testATerminalIsNeverAnswered() async throws {
         let machine = machine([approval()])
         let desk = desk(machine)

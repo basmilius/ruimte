@@ -10,6 +10,8 @@ struct NowRequest: Hashable, Identifiable {
         let toolName: String
         let subject: String
         let description: String?
+        /// Why it asks, such as where a path that leaves the chat's folders leads. The path and the diff do not say so.
+        let reason: String?
         let path: String?
         let files: Int
         /// Only the lines the change takes out and puts in, each with its `-` or `+`.
@@ -71,6 +73,7 @@ struct NowRequest: Hashable, Identifiable {
                 Approval(
                     toolName: approval.toolName, subject: approval.subject,
                     description: approval.description.flatMap { $0.isEmpty ? nil : $0 },
+                    reason: approval.reason.flatMap { $0.isEmpty ? nil : $0 },
                     path: approval.path, files: Int(approval.files ?? 1),
                     diff: approval.diff.flatMap { $0.isEmpty ? nil : $0 }, command: approval.command,
                     truncated: approval.truncated == true,

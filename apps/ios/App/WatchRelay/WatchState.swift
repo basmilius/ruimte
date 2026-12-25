@@ -72,7 +72,7 @@ enum WatchState {
         WatchApproval(
             summary: approval.description, tool: approval.toolName, subject: filled(approval.subject),
             command: filled(approval.command), path: approval.path, files: approval.files, diff: approval.diff,
-            complete: isComplete(approval))
+            reason: approval.reason, complete: isComplete(approval))
     }
 
     /// Whether the summary holds everything the approval covers. The machine cuts a long command or diff, gives the
@@ -90,7 +90,7 @@ enum WatchState {
         switch request.kind {
         case .approval(let approval):
             parts += [
-                "approval", approval.toolName, approval.subject, approval.description, approval.path,
+                "approval", approval.toolName, approval.subject, approval.description, approval.reason, approval.path,
                 String(approval.files), approval.diff, approval.command, String(approval.truncated),
             ]
         case .questions(let questions):

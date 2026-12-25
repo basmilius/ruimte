@@ -71,12 +71,14 @@ public struct WatchApproval: Codable, Equatable, Sendable {
     public var files: Int?
     /// Only the lines the change takes out and puts in, each with its `-` or `+`.
     public var diff: String?
+    /// Why it asks, such as where a path outside the chat's folders leads.
+    public var reason: String?
     /// Whether everything the approval covers is here. Without it a person can only deny.
     public let complete: Bool
 
     public init(
         summary: String? = nil, tool: String, subject: String? = nil, command: String? = nil, path: String? = nil,
-        files: Int? = nil, diff: String? = nil, complete: Bool
+        files: Int? = nil, diff: String? = nil, reason: String? = nil, complete: Bool
     ) {
         self.summary = summary
         self.tool = tool
@@ -85,6 +87,7 @@ public struct WatchApproval: Codable, Equatable, Sendable {
         self.path = path
         self.files = files
         self.diff = diff
+        self.reason = reason
         self.complete = complete
     }
 
@@ -97,6 +100,7 @@ public struct WatchApproval: Codable, Equatable, Sendable {
         path = try container.decodeIfPresent(String.self, forKey: .path)
         files = try container.decodeIfPresent(Int.self, forKey: .files)
         diff = try container.decodeIfPresent(String.self, forKey: .diff)
+        reason = try container.decodeIfPresent(String.self, forKey: .reason)
         complete = try container.decodeIfPresent(Bool.self, forKey: .complete) ?? false
     }
 }
