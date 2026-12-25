@@ -1,4 +1,4 @@
-import Foundation
+import UIKit
 import XCTest
 
 #if canImport(Ruimte)
@@ -72,6 +72,26 @@ final class ChatDraftTests: XCTestCase {
         await draft.finishImport(id, data: Data([1, 2, 3]), name: "photo.png", mime: "image/png")
         XCTAssertTrue(draft.uploads.isEmpty)
         XCTAssertFalse(draft.importing)
+    }
+
+    @MainActor func testAPhotoIsAttachedInAFormatTheAgentCanSee() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let draft = ChatComposition(machineID: "machine", chatID: "chat", root: root, defaults: defaults)
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        let image = UIGraphicsImageRenderer(size: CGSize(width: 3000, height: 1500), format: format).image {
+            UIColor.red.setFill()
+            $0.fill(CGRect(x: 0, y: 0, width: 3000, height: 1500))
+        }
+        let heic = try XCTUnwrap(image.heicData())
+        let id = try XCTUnwrap(draft.reserve("Photo 1"))
+        await draft.finishPhoto(id, data: heic, name: "Photo 1.heic", mime: "image/heic")
+        let photo = try XCTUnwrap(draft.uploads.first)
+        XCTAssertEqual(photo.name, "Photo 1.jpeg")
+        XCTAssertEqual(photo.mime, "image/jpeg")
+        XCTAssertEqual(UIImage(contentsOfFile: photo.url.path)?.size, CGSize(width: 2048, height: 1024))
+        await draft.flush()
     }
 
     @MainActor func testAttachmentLimitsIncludePendingImportsAndActualBytes() async throws {

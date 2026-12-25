@@ -451,6 +451,7 @@ extension ChatDraftRecord {
         if let editing {
             record.editing = ChatQueueEditing(messageID: editing.messageID, before: editing.before.converted(convert))
         }
+        record.leaving = leaving?.map { $0.converted(convert) }
         return record
     }
 }

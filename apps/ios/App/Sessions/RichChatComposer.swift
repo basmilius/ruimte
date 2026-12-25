@@ -53,6 +53,8 @@ struct RichChatComposer: UIViewRepresentable {
         defer { context.coordinator.updating = false }
         if view.isEditable != isEnabled { view.isEditable = isEnabled }
         view.tintColor = .label
+        // A message sent while its last word was still being composed would otherwise stay in the field.
+        if text.isEmpty && view.markedTextRange != nil { view.unmarkText() }
         // Replacing marked text interrupts composition for Chinese, Japanese and dictation.
         if view.markedTextRange == nil {
             if view.text != text {

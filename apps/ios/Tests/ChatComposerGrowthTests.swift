@@ -17,6 +17,22 @@ import XCTest
         XCTAssertGreaterThan(view.contentSize.height, view.bounds.height)
     }
 
+    func testAMessageSentWhileItsLastWordIsComposedLeavesTheField() async throws {
+        let draft = Draft()
+        let (view, window) = try await composer(draft) { $0 }
+        defer { window.close() }
+        view.insertText("Hello ")
+        view.setMarkedText("ni", selectedRange: NSRange(location: 2, length: 0))
+        await displayFrames(2)
+        XCTAssertEqual(draft.text, "Hello ni")
+        draft.text = ""
+        await displayFrames(2)
+        XCTAssertEqual(view.text, "")
+        view.insertText("Next")
+        await displayFrames(2)
+        XCTAssertEqual(draft.text, "Next")
+    }
+
     private func type(in view: ComposerTextView, line: UInt = #line) async throws {
         for word in 1...60 {
             view.insertText("word\(word) ")
@@ -28,12 +44,12 @@ import XCTest
         }
     }
 
-    private func composer<Wrapped: View>(@ViewBuilder _ wrap: (Field) -> Wrapped) async throws -> (
-        ComposerTextView, UIWindow
-    ) {
+    private func composer<Wrapped: View>(
+        _ draft: Draft = Draft(), @ViewBuilder _ wrap: (Field) -> Wrapped
+    ) async throws -> (ComposerTextView, UIWindow) {
         // Run first in a fresh host, this test can come before the host app's scene connects.
         for _ in 0..<60 where UIApplication.shared.connectedScenes.isEmpty { await displayFrames() }
-        let host = UIHostingController(rootView: wrap(Field(draft: Draft())))
+        let host = UIHostingController(rootView: wrap(Field(draft: draft)))
         let window = UIWindow.showing(host, size: CGSize(width: 320, height: 500))
         await displayFrames(10)
         let view = try XCTUnwrap(host.view.descendant(of: ComposerTextView.self))
