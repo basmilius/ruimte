@@ -1,10 +1,12 @@
 import { mkdir, realpath, rm } from 'node:fs/promises';
+import { availableParallelism } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { KeyedSerializer } from '@adecore/utils/async';
 import { fileExists } from '@adecore/utils/fs';
 import type { GitRepo, GitReposResult, Worktree, WorktreeWork } from '@ruimte/contracts';
 import { homeFolder } from '@ruimte/service/home';
 import { ClientSinks } from '../client-sinks.ts';
+import { errorText } from '../error-text.ts';
 import type { SessionSink } from '../wire.ts';
 import { checkpointIndexFile, folderKey } from './checkpoints.ts';
 import { existingGitPaths } from './conflict.ts';
@@ -15,12 +17,15 @@ import { parsePorcelain, resolveBase } from './status.ts';
 import type { WorktreeAgents } from './worktree-merge.ts';
 import { WorktreeRegister, type WorktreeRecord } from './worktree-register.ts';
 import { WorktreeSetRegister } from './worktree-set-register.ts';
-import { clearSubmodules, initSubmodules } from './worktree-submodules.ts';
+import { clearSubmodules, countOwnSubmoduleCommits, initSubmodules } from './worktree-submodules.ts';
 
 // Branch names carry slashes; the folder name must not.
 export function safeName(branch: string): string {
     return branch.replace(/[^a-zA-Z0-9._-]+/g, '-').replace(/^-+|-+$/g, '') || 'branch';
 }
+
+// More workers than this make a checkout slower again on macOS.
+const MAX_CHECKOUT_WORKERS = 6;
 
 // The files git leaves in a worktree's git dir while an operation waits halfway, with the word a person knows it by.
 const OPERATIONS: ReadonlyArray<{ path: string; name: string }> = [
@@ -79,9 +84,14 @@ export function workSentence(branch: string, work: WorktreeWork, target: string 
     return `${branch} holds ${parts[0]}, ${parts[1]} and ${parts[2]}${operation}`;
 }
 
-/* Git keeps a branch as a file under `refs/heads`, so `fix` and `fix/lexer` cannot both exist. */
+/* Whether `name` is a branch in the folder a branch `folder` would be, on a disk that may not tell capitals apart. */
+function isUnder(name: string, folder: string): boolean {
+    return name.toLowerCase().startsWith(`${folder.toLowerCase()}/`);
+}
+
+/* Git keeps a branch as a file under `refs/heads`, so `fix` and `fix/lexer` cannot both exist, nor `fix` and `Fix` on most Macs. */
 function collides(name: string, taken: ReadonlySet<string>): boolean {
-    return [...taken].some((other) => other === name || other.startsWith(`${name}/`) || name.startsWith(`${other}/`));
+    return [...taken].some((other) => other.toLowerCase() === name.toLowerCase() || isUnder(other, name) || isUnder(name, other));
 }
 
 /*
@@ -93,7 +103,7 @@ export function freeBranch(base: string, taken: ReadonlySet<string>): string {
         return base;
     }
 
-    const flat = [...taken].some((other) => base.startsWith(`${other}/`)) ? base.replaceAll('/', '-') : base;
+    const flat = [...taken].some((other) => isUnder(base, other)) ? base.replaceAll('/', '-') : base;
 
     if (!collides(flat, taken)) {
         return flat;
@@ -273,7 +283,7 @@ export class Worktrees {
                     ...(record ? recordFields(record) : {}),
                     ...(missing ? { missing: true } : {}),
                     ...(entry.locked ? { locked: true } : {}),
-                    ...(options.inspect ? { work: (await this.inspect(main, entry, record, missing)).work } : {})
+                    ...(options.inspect ? { work: (await this.inspect(main, entries, entry, record, missing)).work } : {})
                 };
             })
         );
@@ -288,7 +298,7 @@ export class Worktrees {
                 branch: record.branch,
                 ...recordFields(record),
                 missing: true,
-                ...(options.inspect ? { work: (await this.inspect(main, null, record, true)).work } : {})
+                ...(options.inspect ? { work: (await this.inspect(main, entries, null, record, true)).work } : {})
             });
         }
         return listed;
@@ -325,7 +335,7 @@ export class Worktrees {
             const { entries } = await this.read(repo);
             const existing = entries.find((entry) => entry.path !== main && entry.branch === branch);
             if (existing === undefined) {
-                const { worktree, skipped } = await this.make(repo, main, branch, origin, options);
+                const { worktree, skipped } = await this.make(repo, main, entries, branch, origin, options);
 
                 return { worktree, created: true, ...(skipped.length === 0 ? {} : { skipped }) };
             }
@@ -346,13 +356,14 @@ export class Worktrees {
         return await this.serialize(main, async () => {
             const { entries } = await this.read(repo);
             const taken = new Set([...(await this.branches(main)), ...entries.map((entry) => basename(entry.path))]);
-            return (await this.make(repo, main, freeBranch(name, taken), origin, options)).worktree;
+            return (await this.make(repo, main, entries, freeBranch(name, taken), origin, options)).worktree;
         });
     }
 
     private async make(
         repo: string,
         main: string,
+        entries: readonly Listed[],
         branch: string,
         origin: WorktreeOrigin,
         options: MakeOptions
@@ -363,7 +374,8 @@ export class Worktrees {
         const dir = options.path === undefined ? join(this.checkoutRoot() ?? this.root, folderKey(main)) : dirname(options.path);
         await mkdir(dir, { recursive: true, mode: 0o700 });
         // Git answers real paths, and the register is keyed on what git answers.
-        const path = join(await realpath(dir), options.path === undefined ? safeName(branch) : basename(options.path));
+        const realDir = await realpath(dir);
+        const path = options.path === undefined ? await freeFolder(realDir, branch, entries, await register.read()) : join(realDir, basename(options.path));
         const fromBranch = based?.branch ?? (await git(['rev-parse', '--abbrev-ref', 'HEAD'], repo))?.trim();
         const head = based?.commit ?? (await git(['rev-parse', 'HEAD'], repo))?.trim();
         const fork = branchExists && head ? (await git(['merge-base', `refs/heads/${branch}`, head], repo))?.trim() : head;
@@ -373,11 +385,20 @@ export class Worktrees {
             await this.foreign!.untrust(path, branch);
         }
         await options.beforeAdd?.(path, branch);
-        await run(
-            // Run in the main checkout, so a new branch names its start: HEAD of the checkout it was made from.
-            [...hooks, ...(branchExists ? ['worktree', 'add', path, branch] : ['worktree', 'add', '-b', branch, path, ...(head ? [head] : [])])],
+        // Run in the main checkout, so a new branch names its start: HEAD of the checkout it was made from.
+        const added = await runGit(
+            [
+                ...hooks,
+                ...(await checkoutWorkers(main)),
+                ...(branchExists ? ['worktree', 'add', path, branch] : ['worktree', 'add', '-b', branch, path, ...(head ? [head] : [])])
+            ],
             main
         );
+
+        if (added.code !== 0) {
+            throw await this.takeBack(main, entries, path, branchExists || !head ? null : { name: branch, commit: head }, added.stderr.trim());
+        }
+
         const record: WorktreeRecord | null = fork
             ? {
                   branch,
@@ -395,6 +416,40 @@ export class Worktrees {
         const skipped = await initSubmodules(await toplevel(repo), path, branch);
         this.announce(main);
         return { worktree: { path, branch, ...(record ? recordFields(record) : {}) }, skipped };
+    }
+
+    /*
+     * Takes back what a failed `worktree add` left: a hook that fails after the checkout leaves the whole worktree, and
+     * any other failure the branch it had just made. Answers the error to throw; `before` is what git listed until then.
+     */
+    private async takeBack(
+        main: string,
+        before: readonly Listed[],
+        path: string,
+        made: { name: string; commit: string } | null,
+        said: string
+    ): Promise<GitError> {
+        const known = before.some((entry) => entry.path === path);
+        const standing = known ? undefined : (await this.read(main)).entries.find((entry) => entry.path === path);
+        let left = '';
+
+        if (standing !== undefined) {
+            await this.removeCheckout(main, standing, false, true).catch((e: unknown) => {
+                left = ` Taking it back failed: ${errorText(e)}`;
+            });
+        }
+
+        // Only while it is where this call put it; a branch that is still checked out git refuses to delete itself.
+        if (made !== null && (await verifyRev(`refs/heads/${made.name}`, main)) === made.commit) {
+            await runGit(['branch', '-D', made.name], main);
+        }
+
+        return new GitError(
+            'git-failed',
+            standing === undefined
+                ? said || 'git worktree failed'
+                : `A hook of the repository failed, so the new worktree was not kept. Git said: ${said || 'nothing'}${left}`
+        );
     }
 
     /*
@@ -511,7 +566,7 @@ export class Worktrees {
             throw new GitError('worktree-not-found', `${path} is not a worktree of ${main}`);
         }
         const missing = entry === null || entry.prunable || !(await fileExists(entry.path));
-        const { work, target } = await this.inspect(main, entry, record, missing);
+        const { work, target } = await this.inspect(main, entries, entry, record, missing);
         return { entry, key, record, missing, work, target, label: entry?.branch ?? record?.branch ?? basename(wanted) };
     }
 
@@ -526,7 +581,8 @@ export class Worktrees {
         // A squash leaves the branch's commits off the target while their content is on it; that is not work to lose.
         const squashed =
             options.squashedInto !== undefined && entry !== null && entry.branch !== null && (await this.contentIn(main, entry.branch, options.squashedInto));
-        const work = squashed ? { ...counted, ahead: 0 } : counted;
+        const others = squashed ? (await this.checkouts(main)).map((checkout) => checkout.path).filter((other) => other !== entry.path) : [];
+        const work = squashed ? { ...counted, ahead: await countOwnSubmoduleCommits(entry.path, others) } : counted;
         if (!options.force && hasWork(work)) {
             throw new GitError('worktree-has-work', `${workSentence(label, work, target)}. Remove it with force to lose that.`);
         }
@@ -536,6 +592,15 @@ export class Worktrees {
 
         if (entry !== null) {
             await this.removeCheckout(main, entry, missing, options.force === true);
+        } else if (key !== null && (await fileExists(key))) {
+            // Git cannot say what a folder it forgot still holds, so only force deletes it.
+            if (!options.force) {
+                throw folderStays(label, key);
+            }
+
+            await rm(key, { recursive: true, force: true }).catch((e: unknown) => {
+                throw folderStays(label, key, errorText(e));
+            });
         }
 
         const branch = this.branchToDelete(entry, record, options.keepBranch);
@@ -603,7 +668,8 @@ export class Worktrees {
             return record.from.branch;
         }
         const base = await resolveBase(main);
-        if (base !== null) {
+        // The base is remembered for a while, and may be gone by now.
+        if (base !== null && (await verifyRev(`${base}^{commit}`, main)) !== null) {
             return base;
         }
         if (record && (await verifyRev(`${record.from.commit}^{commit}`, main)) !== null) {
@@ -614,6 +680,7 @@ export class Worktrees {
 
     private async inspect(
         main: string,
+        entries: readonly Listed[],
         entry: Listed | null,
         record: WorktreeRecord | undefined,
         missing: boolean
@@ -621,13 +688,15 @@ export class Worktrees {
         const target = await this.targetOf(main, record);
         // HEAD and every branch the worktree is or was on: a rebase that stopped leaves HEAD on the target while the branch still holds the commits.
         const branches = [...new Set([entry?.branch, record?.branch].filter((name): name is string => typeof name === 'string'))];
-        const tips: string[] = entry?.head ? [entry.head] : [];
+        // Git writes zeros for the HEAD of a branch without a commit.
+        const tips: string[] = entry?.head && !/^0+$/.test(entry.head) ? [entry.head] : [];
         for (const name of branches) {
             if (await this.branchExists(main, name)) {
                 tips.push(`refs/heads/${name}`);
             }
         }
-        const count = async (args: string[]): Promise<number> => Number.parseInt((await git(['rev-list', '--count', ...args], main))?.trim() ?? '', 10) || 0;
+        // A count git cannot make throws: read as none, it would let a removal take the commits along.
+        const count = async (args: string[]): Promise<number> => Number.parseInt(await run(['rev-list', '--count', ...args], main), 10);
         let ahead = 0;
         let behind = 0;
         if (tips.length > 0) {
@@ -641,13 +710,18 @@ export class Worktrees {
         }
         // The other members of a worktree set inside this one are checkouts of their own, not files of it.
         const nested = await this.sets.nestedIn(entry.path);
-        const [status, operation] = await Promise.all([
-            // A submodule with changes, or with commits its pointer does not hold yet, is work too.
-            run(['status', '--porcelain=v2', '-z', '-uall', '--', '.', ...nested.map((path) => `:(exclude)${path}`)], entry.path, READ_ONLY_GIT),
-            this.operationIn(entry.path)
+        const [status, operation, inSubmodules] = await Promise.all([
+            // A submodule with changes, or with commits its pointer does not hold yet, is work too, whatever its `ignore` setting hides.
+            run(
+                ['status', '--porcelain=v2', '-z', '-uall', '--ignore-submodules=none', '--', '.', ...nested.map((path) => `:(exclude)${path}`)],
+                entry.path,
+                READ_ONLY_GIT
+            ),
+            this.operationIn(entry.path),
+            countOwnSubmoduleCommits(entry.path, [main, ...entries.map((other) => other.path).filter((path) => path !== entry.path)])
         ]);
         const { changed, untracked } = countStatus(status);
-        return { work: { changed, untracked, ahead, ...(operation === null ? {} : { operation }), ...moved }, target };
+        return { work: { changed, untracked, ahead: ahead + inSubmodules, ...(operation === null ? {} : { operation }), ...moved }, target };
     }
 
     async operationIn(path: string): Promise<string | null> {
@@ -659,7 +733,7 @@ export class Worktrees {
     }
 
     private async removeCheckout(main: string, entry: Listed, missing: boolean, force: boolean): Promise<void> {
-        // Git refuses a worktree whose submodules hold a checkout; the count before this found no work in them.
+        // Git refuses a worktree whose submodules hold a checkout.
         if (!missing) {
             await clearSubmodules(entry.path);
         }
@@ -673,6 +747,10 @@ export class Worktrees {
             // A git that cannot remove a worktree whose folder is gone still prunes it; prune only touches entries in that state.
             await run(['worktree', 'prune'], main);
             return;
+        }
+        // Git forgets a worktree also when it could not delete all of its folder, such as files a container left as root.
+        if (!(await this.read(main)).entries.some((candidate) => candidate.path === entry.path)) {
+            throw folderStays(entry.branch ?? basename(entry.path), entry.path, removed.stderr.trim());
         }
         if (!force) {
             const fresh = await this.describe(main, entry.path);
@@ -718,6 +796,37 @@ interface MakeOptions {
     beforeAdd?: (path: string, branch: string) => Promise<void>;
     /* Where the checkout goes instead of `<worktree folder>/<repo key>/<branch>`, for a member of a worktree set. */
     path?: string;
+}
+
+function folderStays(label: string, path: string, reason = ''): GitError {
+    return new GitError(
+        'worktree-refused',
+        `Git no longer knows the worktree of ${label}, but its folder is still at ${path}. Delete the folder, then remove the worktree again.${reason === '' ? '' : ` ${reason}`}`
+    );
+}
+
+/*
+ * The folder of a new worktree: the branch's name, or the first of name-2, name-3 that nothing on disk and no other
+ * worktree has. `fix/lexer` and `fix-lexer` make the same name, and git refuses one it lists even when the folder is gone.
+ */
+async function freeFolder(dir: string, branch: string, entries: readonly Listed[], records: ReadonlyMap<string, WorktreeRecord>): Promise<string> {
+    const recorded = [...records].filter(([, record]) => record.branch !== branch).map(([path]) => path);
+    const taken = new Set([...entries.map((entry) => entry.path), ...recorded].map((path) => path.toLowerCase()));
+
+    for (let suffix = 1; ; suffix++) {
+        const path = join(dir, suffix === 1 ? safeName(branch) : `${safeName(branch)}-${suffix}`);
+
+        if (!taken.has(path.toLowerCase()) && !(await fileExists(path))) {
+            return path;
+        }
+    }
+}
+
+/* Git writes the files of a checkout one at a time unless told otherwise; the person's own number stands. */
+async function checkoutWorkers(main: string): Promise<string[]> {
+    const own = await git(['config', '--get', 'checkout.workers'], main);
+
+    return own === null ? ['-c', `checkout.workers=${Math.min(MAX_CHECKOUT_WORKERS, availableParallelism())}`] : [];
 }
 
 function recordFields(record: WorktreeRecord): Pick<Worktree, 'from' | 'projectId' | 'nodeId' | 'madeAt'> {

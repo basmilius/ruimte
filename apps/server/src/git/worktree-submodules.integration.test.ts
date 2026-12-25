@@ -1,5 +1,5 @@
-import { afterAll, beforeAll, beforeEach, expect, test } from 'bun:test';
-import { mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
+import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'bun:test';
+import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileExists } from '@adecore/utils/fs';
@@ -71,6 +71,80 @@ test('a commit in a submodule is work, and a clean worktree with submodules is r
     expect((await gitIn(app, ['config', '--get', 'submodule.lib.url'])).trim()).toBe(join(root, 'lib'));
 });
 
+describe('with ignore = all for the submodule', () => {
+    beforeAll(async () => {
+        await gitIn(app, ['config', 'submodule.lib.ignore', 'all']);
+    });
+
+    afterAll(async () => {
+        await gitIn(app, ['config', '--unset', 'submodule.lib.ignore']);
+    });
+
+    test('changes and commits in it still count as work', async () => {
+        const { worktree } = await worktrees.add(app, 'ignored', { madeBy: 'verb' });
+        const lib = join(worktree.path, 'lib');
+        await writeFile(join(lib, 'more.txt'), 'more\n');
+        await expect(worktrees.remove(app, worktree.path)).rejects.toMatchObject({ code: 'worktree-has-work' });
+
+        await gitIn(lib, ['add', '.']);
+        await gitIn(lib, ['commit', '--quiet', '--message', 'more']);
+        await expect(worktrees.remove(app, worktree.path)).rejects.toMatchObject({ code: 'worktree-has-work' });
+        expect(await fileExists(join(lib, 'more.txt'))).toBe(true);
+    });
+
+    test('a merge that commits first brings its commit along', async () => {
+        const { worktree } = await worktrees.add(app, 'ignored-merge', { madeBy: 'verb' });
+        const lib = join(worktree.path, 'lib');
+        await writeFile(join(lib, 'lib.txt'), 'ignored\n');
+        await gitIn(lib, ['config', 'user.name', 'Ada']);
+        await gitIn(lib, ['config', 'user.email', 'a@a']);
+
+        const result = await new WorktreeMerge(worktrees, NO_WORKTREE_AGENTS).merge(
+            { repo: app, path: worktree.path, actionId: 'merge-ignored', strategy: 'merge', commitFirst: true, subject: 'Change lib', remove: true },
+            () => undefined
+        );
+        const pointer = (await gitIn(app, ['rev-parse', 'HEAD:lib'])).trim();
+
+        expect(result.removed).toBe(true);
+        expect(await gitIn(join(app, 'lib'), ['show', `${pointer}:lib.txt`])).toBe('ignored\n');
+    });
+});
+
+test('a commit only the submodule of a worktree has is work, wherever it stands in there, until something else has it', async () => {
+    const { worktree } = await worktrees.add(app, 'aside', { madeBy: 'verb' });
+    const lib = join(worktree.path, 'lib');
+    await gitIn(lib, ['checkout', '--quiet', '-b', 'side']);
+    await gitIn(lib, ['commit', '--quiet', '--allow-empty', '--message', 'side']);
+    await gitIn(lib, ['checkout', '--quiet', 'aside']);
+
+    expect((await worktrees.list(app, { inspect: true })).find((entry) => entry.path === worktree.path)?.work).toMatchObject({ changed: 0, ahead: 1 });
+    await expect(worktrees.remove(app, worktree.path)).rejects.toMatchObject({ code: 'worktree-has-work' });
+
+    await gitIn(lib, ['push', '--quiet', 'origin', 'side']);
+    await worktrees.remove(app, worktree.path);
+    expect(await fileExists(worktree.path)).toBe(false);
+});
+
+test('a merge into a checkout without the submodule keeps the worktree that holds its commits, and force lets them go', async () => {
+    const other = (await worktrees.add(app, 'bare', { madeBy: 'verb' })).worktree;
+    await rm(join(other.path, 'lib'), { recursive: true });
+    const { worktree } = await worktrees.add(app, 'kept', { madeBy: 'verb' });
+    const lib = join(worktree.path, 'lib');
+    await gitIn(lib, ['commit', '--quiet', '--allow-empty', '--message', 'kept']);
+    await gitIn(worktree.path, ['commit', '--quiet', '--all', '--message', 'pointer']);
+
+    const result = await new WorktreeMerge(worktrees, NO_WORKTREE_AGENTS).merge(
+        { repo: app, path: worktree.path, actionId: 'merge-kept', strategy: 'squash', into: 'bare', remove: true },
+        () => undefined
+    );
+
+    expect(result).toMatchObject({ removed: false, kept: expect.stringContaining('1 commit that main lacks') });
+    expect(await fileExists(join(lib, 'lib.txt'))).toBe(true);
+
+    await worktrees.remove(app, worktree.path, { force: true });
+    expect(await fileExists(worktree.path)).toBe(false);
+});
+
 test("a merge commits a submodule's work, carries its commit into the main checkout's submodule and moves only the pointer", async () => {
     const { worktree } = await worktrees.add(app, 'pointer', { madeBy: 'verb', nodeId: 'chat-1' });
     await writeFile(join(worktree.path, 'lib', 'lib.txt'), 'changed\n');
@@ -125,14 +199,14 @@ test('a pointer to a commit the worktree cannot hand over fails the merge before
     await gitIn(worktree.path, ['update-index', '--cacheinfo', `160000,${'d'.repeat(40)},lib`]);
     await gitIn(worktree.path, ['commit', '--quiet', '--message', 'lost pointer']);
     // Otherwise the checkout of lib, which differs from the pointer, counts as uncommitted work before the carry is reached.
-    await gitIn(app, ['config', 'submodule.lib.ignore', 'all']);
+    await rm(join(worktree.path, 'lib'), { recursive: true });
+    await mkdir(join(worktree.path, 'lib'));
     const before = (await gitIn(app, ['rev-parse', 'HEAD'])).trim();
 
     await expect(
         new WorktreeMerge(worktrees, NO_WORKTREE_AGENTS).merge({ repo: app, path: worktree.path, actionId: 'merge-4', strategy: 'merge' }, () => undefined)
     ).rejects.toMatchObject({ code: 'git-failed', message: expect.stringContaining('The submodule lib on lost') });
     expect((await gitIn(app, ['rev-parse', 'HEAD'])).trim()).toBe(before);
-    await gitIn(app, ['config', '--unset', 'submodule.lib.ignore']);
 });
 
 test('a merge carries the commit of a submodule inside a submodule too', async () => {

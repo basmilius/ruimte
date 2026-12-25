@@ -177,7 +177,9 @@ export async function resolveBase(root: string, now: number = Date.now()): Promi
     if (cached && now - cached.at < BASE_TTL_MS) {
         return cached.base;
     }
-    let base: string | null = (await readGit(['symbolic-ref', '--short', 'refs/remotes/origin/HEAD'], root))?.trim() || null;
+    // A remote that renamed its default branch leaves origin/HEAD on a branch the next prune takes away.
+    const remoteHead = (await verifyRev('refs/remotes/origin/HEAD', root)) !== null;
+    let base = remoteHead ? (await readGit(['symbolic-ref', '--short', 'refs/remotes/origin/HEAD'], root))?.trim() || null : null;
     if (base === null) {
         for (const candidate of BASE_CANDIDATES) {
             if ((await verifyRev(candidate.ref, root)) !== null) {
