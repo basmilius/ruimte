@@ -1,6 +1,9 @@
 import { describe, expect, test } from 'bun:test';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import type { ProviderInfo } from '@ruimte/contracts';
-import { CliVersions, classifyInstall, compareVersions, readBrewInfo, type OwnInstall, type VersionRun } from './cli-versions.ts';
+import { CliVersions, classifyInstall, compareVersions, readBrewInfo, readSmallText, type OwnInstall, type VersionRun } from './cli-versions.ts';
 
 const FILES: Record<string, string> = {
     '/opt/homebrew/lib/node_modules/@github/copilot/package.json': JSON.stringify({ version: '1.0.101' }),
@@ -78,6 +81,21 @@ describe('classifyInstall', () => {
     test('anything else is unknown', () => {
         expect(classifyInstall('/Users/me/.local/share/claude/versions/2.1.304', readText).method).toBe('unknown');
     });
+});
+
+test('reads a manifest or shim, and leaves a CLI that is one large binary unread', () => {
+    const folder = mkdtempSync(join(tmpdir(), 'ruimte-cli-versions-'));
+
+    try {
+        writeFileSync(join(folder, 'package.json'), '{"version":"1.0.0"}');
+        writeFileSync(join(folder, 'claude'), Buffer.alloc(1024 * 1024 + 1));
+
+        expect(readSmallText(join(folder, 'package.json'))).toBe('{"version":"1.0.0"}');
+        expect(readSmallText(join(folder, 'claude'))).toBeNull();
+        expect(readSmallText(join(folder, 'missing'))).toBeNull();
+    } finally {
+        rmSync(folder, { recursive: true, force: true });
+    }
 });
 
 describe('compareVersions', () => {

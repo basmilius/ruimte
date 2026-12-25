@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, realpathSync } from 'node:fs';
+import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, join } from 'node:path';
 import { runProcess, type ProcessResult } from '@adecore/agents';
@@ -181,9 +181,13 @@ interface CliVersionsOptions {
 // A newest version read within the hour is shown again; a person's check asks the route anyway.
 const FRESH_MS = 60 * 60_000;
 
-function readSmallText(path: string): string | null {
+// Above any package manifest or shim, and far below a CLI that is one binary of hundreds of megabytes.
+const SMALL_TEXT_BYTES = 1024 * 1024;
+
+/* Reading a whole CLI binary held up everything the daemon does for seconds, so a file that large is never opened. */
+export function readSmallText(path: string): string | null {
     try {
-        return readFileSync(path, 'utf8');
+        return statSync(path).size > SMALL_TEXT_BYTES ? null : readFileSync(path, 'utf8');
     } catch {
         return null;
     }
