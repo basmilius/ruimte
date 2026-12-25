@@ -276,7 +276,7 @@ export function webRtcLink(options: WebRtcLinkOptions): LinkOpener {
             signaling = null;
         };
 
-        const end = (failure: string | null): void => {
+        const end = (failure: string | null, absent = false): void => {
             if (ended) {
                 return;
             }
@@ -310,7 +310,7 @@ export function webRtcLink(options: WebRtcLinkOptions): LinkOpener {
                 }
                 releasePeer();
             }
-            events.close(failure);
+            events.close(failure, undefined, absent);
         };
 
         const timeoutMs = options.timeoutMs ?? CONNECT_TIMEOUT_MS;
@@ -642,7 +642,7 @@ export function webRtcLink(options: WebRtcLinkOptions): LinkOpener {
                 }
             },
             signal: onSignal,
-            fail: (reason) => end(reason)
+            fail: (reason, absent) => end(reason, absent)
         });
         // A route that failed while it was being opened already ended the link, and is nothing to hold on to.
         if (ended) {

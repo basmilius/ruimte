@@ -10,8 +10,8 @@ export interface SignalingEvents {
     /* Signals can go out from here; `iceServers` are what the route hands out for this attempt (TURN credentials from the broker), none over a socket. */
     ready(iceServers?: IceServer[]): void;
     signal(signal: Signal): void;
-    /* The way the signals travel is gone, with a sentence for the machine's row. */
-    fail(reason: string): void;
+    /* The way the signals travel is gone, with a sentence for the machine's row. `absent` when the route knows the machine itself is away. */
+    fail(reason: string, absent?: boolean): void;
 }
 
 export interface Signaling {

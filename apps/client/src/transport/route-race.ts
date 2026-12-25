@@ -58,6 +58,7 @@ export function raceSignaling(options: RaceOptions): SignalingOpener {
         let brokerOpened = false;
         let lanFailure: string | null = null;
         let brokerFailure: string | null = null;
+        let absent = false;
         let cancelHeadStart: (() => void) | null = null;
 
         const stopHeadStart = (): void => {
@@ -81,7 +82,7 @@ export function raceSignaling(options: RaceOptions): SignalingOpener {
             finished = true;
             stopHeadStart();
             closeAll(null);
-            events.fail(reason);
+            events.fail(reason, absent);
         };
 
         const openBroker = (): void => {
@@ -126,14 +127,15 @@ export function raceSignaling(options: RaceOptions): SignalingOpener {
                         events.signal(signal);
                     }
                 },
-                fail: (reason) => {
+                fail: (reason, away = false) => {
                     if (candidate.done || finished) {
                         return;
                     }
                     candidate.done = true;
+                    absent ||= away;
                     if (winner === candidate) {
                         finished = true;
-                        events.fail(reason);
+                        events.fail(reason, absent);
                         return;
                     }
                     if (route === 'lan') {
@@ -260,11 +262,11 @@ export function routedLink(options: RoutedLinkOptions): LinkOpener {
                 opened = true;
                 events.open(route ?? undefined);
             },
-            close: (failure) => {
+            close: (failure, code, absent) => {
                 if (!opened && failure !== null && route === 'lan') {
                     options.skips.note(options.machineId);
                 }
-                events.close(failure);
+                events.close(failure, code, absent);
             }
         });
     };

@@ -71,8 +71,8 @@ A release build of the desktop app and the station always reports the page's err
 
 - an error or rejection nothing caught
 - an error an `ErrorBoundary` caught (React's `onCaughtError`), except the fallbacks inside a chat
-- a machine link that drops while open, with its close code, local or remote, socket or direct
-- a request without an answer within 60 seconds, by type
+- a machine link that drops while open and is not back within 30 seconds, with its close code, local or remote, socket or direct; not when the broker says the machine itself is away
+- a request without an answer within 60 seconds, by type. Either wait starts over once when the computer slept through it.
 - a machine refused at the protocol check, with how the versions differ
 
 A chunk of the build that failed to load is reported with its file name, without the hash. The desktop app adds the updater's status (`src/telemetry/chunks.ts`).

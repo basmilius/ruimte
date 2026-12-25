@@ -38,6 +38,9 @@ const GATE_TIMEOUT_MS = 20_000;
 // A drop the reconnect mends within this time (a daemon restart, a Mac waking) is only a metric, not a report.
 const DROP_GRACE_MS = 30_000;
 
+// A busy page runs a timer a little late; one this much later means the computer slept.
+const SLEPT_AFTER_MS = 5_000;
+
 /*
  * Whether a request's wait says how quick the link is. One that waits on a network, a model or a database says how
  * slow that was, and `bytes.read` and `fs.readBytes` come as a stream of pieces, dozens a second while a video plays.
@@ -100,8 +103,8 @@ export interface LinkEvents {
     message(data: string | Uint8Array): void;
     /* The path of an open link changed: through a TURN relay or not. Only a direct connection says. */
     route?(relayed: boolean): void;
-    /* The link is gone. `failure` says why when that is worth showing a person; null for an ordinary close. `code` is a socket's close code. */
-    close(failure: string | null, code?: number): void;
+    /* The link is gone. `failure` says why when that is worth showing a person; null for an ordinary close. `code` is a socket's close code, `absent` says the machine itself is away. */
+    close(failure: string | null, code?: number, absent?: boolean): void;
 }
 
 /* Opens a link on an address the transport resolved for this attempt. The transport runs the protocol check on whatever it returns. */
@@ -132,7 +135,33 @@ interface Pending {
     // Asked by `readBytes` or `readFileBytes`, which resolve with the `BytesPiece` of a binary reply; a JSON answer is no reply to it.
     // The length it asked for, which a piece never passes and so a deflated one never inflates past.
     pieceBytes?: number;
-    timer?: ReturnType<typeof setTimeout>;
+    stopTimer?: () => void;
+}
+
+/*
+ * Runs `run` after `ms` and answers how to call it off. A timer that fires far too late slept along with the computer,
+ * so what it waits for never had its time either: it starts over. Only once, since a hidden page runs its timers late too.
+ */
+function afterAwake(ms: number, now: () => number, run: () => void): () => void {
+    let timer: ReturnType<typeof setTimeout>;
+
+    const arm = (startsOver: boolean): void => {
+        const armedAt = now();
+
+        timer = setTimeout(() => {
+            if (startsOver && now() - armedAt > ms + SLEPT_AFTER_MS) {
+                arm(false);
+
+                return;
+            }
+
+            run();
+        }, ms);
+    };
+
+    arm(true);
+
+    return () => clearTimeout(timer);
 }
 
 /*
@@ -155,7 +184,9 @@ export class LinkTransport implements PooledTransport {
     private readonly gateTimeoutMs: number;
     private readonly requestTimeoutMs: number;
     private readonly dropGraceMs: number;
-    private dropTimer: ReturnType<typeof setTimeout> | null = null;
+    private stopDrop: (() => void) | null = null;
+    // Whether the last attempt ended on a machine that is itself away: asleep, or turned off.
+    private machineAbsent = false;
     private readonly log: Pick<Console, 'info' | 'warn'>;
     private readonly report: (problem: LinkProblem) => void;
     private readonly meter: LinkMeter;
@@ -280,26 +311,24 @@ export class LinkTransport implements PooledTransport {
         link?.close();
     }
 
-    /* The first drop of a run of failed reconnects is the one reported, once the grace passed without a link. */
+    /* The first drop of a run of failed reconnects is the one reported, once the grace passed without a link. A machine that went away is no fault. */
     private reportDropUnlessMended(code: number | null): void {
-        if (this.dropTimer !== null) {
+        if (this.stopDrop !== null) {
             return;
         }
 
-        this.dropTimer = setTimeout(() => {
-            this.dropTimer = null;
+        this.stopDrop = afterAwake(this.dropGraceMs, this.now, () => {
+            this.stopDrop = null;
 
-            if (!this.disposed && this.currentConnection.status !== 'open') {
+            if (!this.disposed && this.currentConnection.status !== 'open' && !this.machineAbsent) {
                 this.report({ kind: 'dropped', code });
             }
-        }, this.dropGraceMs);
+        });
     }
 
     private stopDropTimer(): void {
-        if (this.dropTimer !== null) {
-            clearTimeout(this.dropTimer);
-            this.dropTimer = null;
-        }
+        this.stopDrop?.();
+        this.stopDrop = null;
     }
 
     private stopReconnectTimer(): void {
@@ -448,11 +477,12 @@ export class LinkTransport implements PooledTransport {
                     gate.received(data);
                 }
             },
-            close: (failure, code) => {
+            close: (failure, code, absent = false) => {
                 stopGateTimer();
                 if (this.linkToken !== token) {
                     return;
                 }
+                this.machineAbsent = absent;
                 // A link this transport let go of reports no more, so whatever closes here closed on its own.
                 const wasOpen = this.currentConnection.status === 'open';
                 if (wasOpen && !this.disposed) {
@@ -555,7 +585,7 @@ export class LinkTransport implements PooledTransport {
                 ...(pieceBytes === undefined ? {} : { pieceBytes })
             };
             if (!UNBOUNDED_REQUESTS.has(type)) {
-                entry.timer = setTimeout(() => {
+                entry.stopTimer = afterAwake(this.requestTimeoutMs, this.now, () => {
                     this.pending.delete(id);
                     this.report({ kind: 'timeout', request: type });
                     reject(
@@ -564,14 +594,14 @@ export class LinkTransport implements PooledTransport {
                             cause: callSite
                         })
                     );
-                }, this.requestTimeoutMs);
+                });
             }
             this.pending.set(id, entry);
             try {
                 link.send(JSON.stringify({ id, type, payload }));
             } catch (e) {
                 this.pending.delete(id);
-                clearTimeout(entry.timer);
+                entry.stopTimer?.();
                 reject(new TransportError('send-failed', messageOf(e), { request: type, cause: callSite }));
             }
         });
@@ -584,7 +614,7 @@ export class LinkTransport implements PooledTransport {
             return undefined;
         }
         this.pending.delete(id);
-        clearTimeout(entry.timer);
+        entry.stopTimer?.();
         // Only an answer comes here; a request that timed out was taken off the list by its timer.
         if (measuredRequest(entry.type)) {
             const link = this.currentConnection;
@@ -598,7 +628,7 @@ export class LinkTransport implements PooledTransport {
         const entries = [...this.pending.values()];
         this.pending.clear();
         for (const entry of entries) {
-            clearTimeout(entry.timer);
+            entry.stopTimer?.();
             entry.reject(new TransportError(code, message, { request: entry.type, cause: entry.callSite }));
         }
     }

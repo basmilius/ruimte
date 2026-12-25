@@ -45,14 +45,17 @@ function setup(access?: (key: ClientKey) => Promise<SignalAccess>) {
         ...(access ? { access } : {})
     });
     const attempt = (connectionId: string) => {
-        const log = { ready: 0, iceServers: [] as unknown[], signals: [] as Signal[], failures: [] as string[] };
+        const log = { ready: 0, iceServers: [] as unknown[], signals: [] as Signal[], failures: [] as string[], absent: false };
         const events: SignalingEvents = {
             ready: (iceServers) => {
                 log.ready += 1;
                 log.iceServers.push(iceServers);
             },
             signal: (signal) => log.signals.push(signal),
-            fail: (reason) => log.failures.push(reason)
+            fail: (reason, absent) => {
+                log.failures.push(reason);
+                log.absent = absent === true;
+            }
         };
         return { signaling: open(connectionId, events), log };
     };
@@ -132,6 +135,7 @@ describe('brokerSignaling', () => {
         socket.deliver({ type: 'error', code: 'not-connected', message: 'Nobody with that key is connected', id: relay.id });
         await settle();
         expect(log.failures).toEqual(['The machine is not connected through your account. Turn its connection service on.']);
+        expect(log.absent).toBe(true);
     });
 
     test('asks the broker for ICE servers before signals go out, and hands them to every attempt on the socket', async () => {

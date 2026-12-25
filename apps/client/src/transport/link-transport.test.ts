@@ -727,7 +727,7 @@ describe('LinkTransport', () => {
         });
     });
     describe('reports', () => {
-        function reported(options: { requestTimeoutMs?: number } = {}) {
+        function reported(options: { requestTimeoutMs?: number; now?: () => number } = {}) {
             const links: FakeLink[] = [];
             const problems: LinkProblem[] = [];
             const transport = new LinkTransport(
@@ -785,6 +785,50 @@ describe('LinkTransport', () => {
             open(links[1]!);
             await tick(1_000);
             expect(problems).toEqual([]);
+            transport.dispose();
+        });
+
+        test('a drop is not reported while the broker says the machine itself is away, and is once it only stays unreachable', async () => {
+            const away = reported();
+            await tick();
+            open(away.links[0]!);
+            away.links[0]!.events.close(null);
+            await tick(600);
+            away.links[1]!.events.close('The machine is not connected', undefined, true);
+            await tick(400);
+            expect(away.problems).toEqual([]);
+            away.transport.dispose();
+
+            const unreachable = reported();
+            await tick();
+            open(unreachable.links[0]!);
+            unreachable.links[0]!.events.close(null);
+            await tick(600);
+            unreachable.links[1]!.events.close('No network path');
+            await tick(400);
+            expect(unreachable.problems).toEqual([{ kind: 'dropped', code: null }]);
+            unreachable.transport.dispose();
+        });
+
+        test('a computer that slept through a wait gives the machine that wait again, once', async () => {
+            let clock = 0;
+            const { transport, links, problems } = reported({ requestTimeoutMs: 50, now: () => clock });
+            await tick();
+            open(links[0]!);
+            transport.request('session.list', {}).catch(() => undefined);
+            clock = 3_600_000;
+            await tick(50);
+            expect(problems).toEqual([]);
+            clock = 7_200_000;
+            await tick(50);
+            expect(problems).toEqual([{ kind: 'timeout', request: 'session.list' }]);
+
+            links[0]!.events.close(null, 1006);
+            clock = 10_800_000;
+            await tick(1_000);
+            expect(problems).toHaveLength(1);
+            await tick(1_000);
+            expect(problems.at(-1)).toEqual({ kind: 'dropped', code: 1006 });
             transport.dispose();
         });
 
