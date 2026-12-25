@@ -10,7 +10,7 @@ Most work here is a tweak Bas looks at on his iPhone. A change compiles in under
 - A change to behavior: first run the tests of what changed with `-only-testing:RuimteTests/<Suite>`, then build and install.
 - The whole suite runs once, before a push, and without `RUIMTE_DESIGN_SNAPSHOTS`. That takes about two minutes, and over seven with it.
 - The design snapshots (`Tests/Design*Snapshots.swift`) draw screens from sample data to PNG files for an agent to look at. They assert nothing and each suite takes about three minutes, so run one only for a new or rebuilt screen, or when Bas asks.
-- Every agent shares `/tmp/ruimte-ios-test` (simulator) and `/tmp/ruimte-ios-xcode` (device), and `xcodebuild` locks the one it builds in. Start a build in the background, so one that waits behind another agent's build does not run into a timeout.
+- Every agent shares `/tmp/ruimte-ios-test` (simulator) and `/tmp/ruimte-ios-xcode` (device), and `xcodebuild` locks the one it builds in: a second build waits or fails with "database is locked", which says nothing about your change, so run it again. Start a build in the background, so one that waits does not run into a timeout.
 - A phone that cannot be reached is no blocker: say so and go on.
 
 ```sh

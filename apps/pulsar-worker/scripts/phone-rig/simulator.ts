@@ -5,6 +5,8 @@ export const BUNDLE_ID = 'app.ruimte.mobile';
 
 const SIMULATOR_NAME = 'Ruimte Dev';
 const DERIVED_DATA = '/tmp/ruimte-ios-test';
+const BUILD_TURN_TIMEOUT_MS = 15 * 60_000;
+const BUILD_TURN_POLL_MS = 5_000;
 
 interface DeviceList {
     devices: Record<string, { udid: string; name: string }[]>;
@@ -42,23 +44,35 @@ export async function boot(simulator: string): Promise<void> {
     await run(['xcrun', 'simctl', 'bootstatus', simulator, '-b']);
 }
 
-/* Builds the app of this checkout and answers where it is. */
+/*
+ * Builds the app of this checkout and answers where it is. Every agent builds in the same folder, and Xcode fails at
+ * once instead of waiting while another build has it, so this waits for its turn.
+ */
 export async function buildApp(simulator: string, log: string): Promise<string> {
-    const child = Bun.spawn(
-        [
-            ...['xcodebuild', '-project', 'apps/ios/Ruimte.xcodeproj', '-scheme', 'Ruimte', '-configuration', 'Debug'],
-            ...['-destination', `id=${simulator}`, '-derivedDataPath', DERIVED_DATA, 'build']
-        ],
-        { cwd: join(import.meta.dir, '../../../..'), stdout: await emptyLog(log), stderr: 'ignore' }
-    );
+    const deadline = Date.now() + BUILD_TURN_TIMEOUT_MS;
 
-    if ((await child.exited) !== 0) {
+    for (;;) {
+        const child = Bun.spawn(
+            [
+                ...['xcodebuild', '-project', 'apps/ios/Ruimte.xcodeproj', '-scheme', 'Ruimte', '-configuration', 'Debug'],
+                ...['-destination', `id=${simulator}`, '-derivedDataPath', DERIVED_DATA, 'build']
+            ],
+            { cwd: join(import.meta.dir, '../../../..'), stdout: await emptyLog(log), stderr: 'ignore' }
+        );
+
+        if ((await child.exited) === 0) {
+            return join(DERIVED_DATA, 'Build/Products/Debug-iphonesimulator/Ruimte.app');
+        }
+
         const errors = (await Bun.file(log).text()).split('\n').filter((line) => line.includes('error:'));
 
-        throw new Error(`the app did not build; see ${log}\n${[...new Set(errors)].slice(0, 20).join('\n')}`);
-    }
+        if (!errors.some((line) => line.includes('database is locked')) || Date.now() > deadline) {
+            throw new Error(`the app did not build; see ${log}\n${[...new Set(errors)].slice(0, 20).join('\n')}`);
+        }
 
-    return join(DERIVED_DATA, 'Build/Products/Debug-iphonesimulator/Ruimte.app');
+        console.log('build\twaiting for another build of the app to end');
+        await Bun.sleep(BUILD_TURN_POLL_MS);
+    }
 }
 
 /* Installs the app and opens it on the rig's address book, where it signs in by itself. */
