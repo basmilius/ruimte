@@ -652,7 +652,7 @@
             },
             "renameBranch": {
                 "confirm": "Rename branch",
-                "description": "The remote branch keeps the old name until the next push.",
+                "description": "The next push creates a remote branch with the new name. The old one stays.",
                 "title": "Rename branch"
             },
             "stash": {
@@ -755,13 +755,14 @@
             "allLabel": "Push all",
             "allReason_one": "Push {{count}} repository",
             "allReason_other": "Push {{count}} repositories",
+            "branchReason": "Push {{branch}} to the remote",
             "detached": "No branch to push on a detached HEAD",
             "label": "Push",
             "noRepo": "No repository",
             "nothing": "Nothing to push",
             "one": "Push one repository",
             "publish": "Publish branch",
-            "publishReason": "Push {{branch}} to origin and track it",
+            "publishReason": "Push {{branch}} to the remote and track it",
             "reason_one": "Push {{count}} commit to {{upstream}}",
             "reason_other": "Push {{count}} commits to {{upstream}}"
         },

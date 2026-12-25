@@ -242,21 +242,20 @@ async function isTracked(top: string, path: string): Promise<boolean> {
 }
 
 /*
- * Where a staged file was renamed from, or null. Git pairs a rename only when it sees both paths, so this
+ * The old path of every staged rename by its new one. Git pairs a rename only when it sees both paths, so this
  * reads the whole index, under the person's own `diff.renames` like the status that lists the file.
  */
-async function renamedFrom(top: string, path: string): Promise<string | null> {
+export async function stagedRenames(top: string): Promise<Map<string, string>> {
     const output = await git(['diff', '--cached', '--name-status', '--diff-filter=R', '-z'], top);
     const fields = (output ?? '').split('\0');
+    const renames = new Map<string, string>();
 
     // Each rename is a status, the old path and the new path.
     for (let i = 0; i + 2 < fields.length; i += 3) {
-        if (fields[i + 2] === path) {
-            return fields[i + 1] ?? null;
-        }
+        renames.set(fields[i + 2]!, fields[i + 1]!);
     }
 
-    return null;
+    return renames;
 }
 
 /*
@@ -412,7 +411,7 @@ export async function diffFile(cwd: string, path: string, options: DiffOptions, 
     const top = await toplevel(cwd);
     // An untracked file is read through `--no-index`, which follows any path it is handed.
     await assertInsideCheckout(top, path);
-    const oldPath = options.scope === 'worktree' && options.staged ? await renamedFrom(top, path) : null;
+    const oldPath = options.scope === 'worktree' && options.staged ? ((await stagedRenames(top)).get(path) ?? null) : null;
     const args = await diffArgs(top, path, options, mergeBase, oldPath);
     const result = await countedResult(top, path, args);
 

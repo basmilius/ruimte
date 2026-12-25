@@ -11,7 +11,7 @@ import type { SessionSink } from '../wire.ts';
 import { trustGitFolder } from './bare-repository.ts';
 import { checkpointIndexFile, folderKey } from './checkpoints.ts';
 import { existingGitPaths } from './conflict.ts';
-import { parseWorktreeList, withOperationBranches, type Listed } from './refs.ts';
+import { localBranch, parseWorktreeList, withOperationBranches, type Listed } from './refs.ts';
 import { cachedRepos } from './repo-cache.ts';
 import { GitError, READ_ONLY_GIT, git, gitOrThrow as run, runGit, toplevel, verifyRev } from './run.ts';
 import { parsePorcelain, resolveBase } from './status.ts';
@@ -482,11 +482,17 @@ export class Worktrees {
         if (branchExists) {
             throw new GitError('branch-exists', 'A base only applies to a new branch.');
         }
-        const commit = await verifyRev(`${base}^{commit}`, repo);
+        const branch = await localBranch(main, base);
+        const commit =
+            branch === null
+                ? ((await verifyRev(`refs/remotes/${base}^{commit}`, repo)) ?? (await verifyRev(`${base}^{commit}`, repo)))
+                : await verifyRev(`refs/heads/${branch}^{commit}`, repo);
+
         if (commit === null) {
             throw new GitError('ref-not-found', `${base} is not a branch, tag or commit of this repository.`);
         }
-        return { commit, branch: (await this.branchExists(main, base)) ? base : null };
+
+        return { commit, branch };
     }
 
     /*

@@ -24,14 +24,14 @@ Click the branch icon in the rail, or run **Toggle git panel**. It covers the pr
 | Action | What it does |
 | --- | --- |
 | Pull | Fetches and fast-forwards |
-| Push | Pushes the current branch |
+| Push | Pushes the current branch to a remote branch of the same name |
 | Sync | Pulls, then pushes |
 | Fetch | Fetches without changing your branch |
 | Merge branch… | Merges another branch into this one |
 | Rebase onto… | Rebases this branch |
 | Stash changes…, Pop stash | Puts changes aside and back |
 
-With several repositories, **Pull all**, **Sync all** and **Fetch all** act on all of them. The branch menu switches, creates, renames and deletes branches. **Delete branch** leaves the remote branch alone.
+With several repositories, **Pull all**, **Sync all** and **Fetch all** act on all of them. The branch menu switches, creates, renames and deletes branches. After a rename, the next push creates a remote branch with the new name and the old one stays. **Delete branch** leaves the remote branch alone.
 
 <Note>A pull only fast-forwards. When your branch and the remote both moved, Ruimte asks how to combine them before it changes anything.</Note>
 
