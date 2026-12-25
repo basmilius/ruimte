@@ -32,6 +32,7 @@ import type { Worktrees } from '../git/worktrees.ts';
 import type { OneShotPlace } from '../peer/worker/one-shot-place.ts';
 import type { ProviderRegistry } from '../providers/registry.ts';
 import type { ShortTextModels } from '../short-text/model.ts';
+import { limitAwake } from '../timers.ts';
 import { sendEvent, type ClientConnection } from '../wire.ts';
 
 export interface GitDeps {
@@ -82,11 +83,11 @@ function progressTo(client: ClientConnection, cwd: string, actionId: string) {
  */
 function inTime<T>(work: Promise<T>): Promise<T> {
     return new Promise((answer, refuse) => {
-        const timer = setTimeout(() => {
+        const stopTimer = limitAwake(ANSWER_TIMEOUT_MS, () => {
             refuse(new GitError('git-failed', `Git takes longer than ${ANSWER_TIMEOUT_MS / 1000} seconds to read this folder.`));
-        }, ANSWER_TIMEOUT_MS);
+        });
 
-        work.then(answer, refuse).finally(() => clearTimeout(timer));
+        work.then(answer, refuse).finally(stopTimer);
     });
 }
 

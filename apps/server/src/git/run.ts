@@ -2,6 +2,7 @@ import { relative, resolve, sep } from 'node:path';
 import { CodedError } from '@adecore/agents';
 import { isBelow } from '@adecore/utils/path';
 import { realOrNull } from '../disk/real-path.ts';
+import { limitAwake, realTimers } from '../timers.ts';
 import { nativePath } from './native-path.ts';
 
 export interface GitResult<Output = string> {
@@ -114,13 +115,13 @@ export async function runGitBytes(args: string[], cwd: string, options: GitOptio
 function endedAfter(proc: Bun.Subprocess, answer: Promise<GitResult<Uint8Array>>, timeoutMs: number): Promise<GitResult<Uint8Array>> {
     return new Promise((done, failed) => {
         let timedOut = false;
-        let timer = setTimeout(() => {
+        let stopTimer = limitAwake(timeoutMs, () => {
             timedOut = true;
             killGroup(proc, 'SIGKILL');
-            timer = setTimeout(() => done({ code: KILLED_CODE, stdout: new Uint8Array(), stderr: '', timedOut }), KILL_GRACE_MS);
-        }, timeoutMs);
+            stopTimer = realTimers.set(() => done({ code: KILLED_CODE, stdout: new Uint8Array(), stderr: '', timedOut }), KILL_GRACE_MS);
+        });
 
-        answer.then((result) => done(timedOut ? { ...result, timedOut } : result), failed).finally(() => clearTimeout(timer));
+        answer.then((result) => done(timedOut ? { ...result, timedOut } : result), failed).finally(() => stopTimer());
     });
 }
 

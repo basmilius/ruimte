@@ -10,6 +10,33 @@ export const realTimers: Timers = {
     set: (run, ms) => cancellableTimeout(ms, run)
 };
 
+// A busy event loop runs a timer a little late; one this much later means the machine slept.
+const SLEPT_AFTER_MS = 5_000;
+
+/*
+ * A limit on work this machine does itself, answering how to call it off. Work that slept along with the machine did not
+ * have the time the clock says, so a limit that comes due far too late starts over, as often as the machine sleeps.
+ */
+export function limitAwake(ms: number, run: () => void, now: () => number = Date.now): () => void {
+    let timer: ReturnType<typeof setTimeout>;
+
+    const arm = (): void => {
+        const armedAt = now();
+
+        timer = setTimeout(() => {
+            if (now() - armedAt > ms + SLEPT_AFTER_MS) {
+                arm();
+            } else {
+                run();
+            }
+        }, ms);
+    };
+
+    arm();
+
+    return () => clearTimeout(timer);
+}
+
 /* A timer asleep with the machine runs late by as long as it slept, so the wall clock is read again at least this often. */
 export const MAX_WAIT_MS = 60_000;
 
