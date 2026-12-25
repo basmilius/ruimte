@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
-import { MAX_PROMPT_LENGTH } from '@ruimte/actions';
+import { MAX_CHAT_PROMPT_LENGTH, MAX_PROMPT_LENGTH } from '@ruimte/actions';
 import type { ActionOutput, ActionResult } from '@ruimte/actions';
 import { type ProjectCanvasView } from '@ruimte/contracts';
 import { serverActionCall, voiceActionCall, type VoiceCaller } from '../actions/context.ts';
@@ -246,8 +246,10 @@ describe('agent', () => {
     test('an empty prompt and a prompt past the cap are refused', async () => {
         expect((await fx.invoke('agent_start', { cli: 'claude', prompt: '   ' })).lines[0]).toStartWith('refused\tempty-prompt\t');
         const long = 'x'.repeat(MAX_PROMPT_LENGTH + 1);
-        const refusal = await fx.invoke('agent_start', { cli: 'claude', prompt: long });
+        const refusal = await fx.invoke('agent_start', { cli: 'claude', prompt: long, terminal: true });
         expect(refusal.lines[0]).toStartWith(`refused\tprompt-too-long\tThe prompt is ${MAX_PROMPT_LENGTH + 1} characters`);
+        const roles = JSON.stringify([{ title: 'Lexer', prompt: long, provider: 'claude', terminal: true }]);
+        expect((await fx.invoke('agent_team', { label: 'Crew', roles })).lines[0]).toStartWith('refused\tprompt-too-long\trole 0 (prompt)');
         expect(fx.held).toEqual([]);
     });
 
@@ -857,8 +859,8 @@ describe('team', () => {
             [[THREE[0], { title: 'Parser', prompt: 'go', provider: 'codex', terminal: 'yes' }], 'role 1 (terminal): terminal is true or false'],
             [[{ title: 'Lexer', prompt: 'go', provider: 'claude', cwd: 'src' }], 'role 0: Unrecognized key: "cwd"'],
             [
-                [{ title: 'Lexer', prompt: 'x'.repeat(MAX_PROMPT_LENGTH + 1), provider: 'claude' }],
-                `role 0 (prompt): prompt is ${MAX_PROMPT_LENGTH + 1} characters and at most ${MAX_PROMPT_LENGTH} fit on the line a CLI is started with`
+                [{ title: 'Lexer', prompt: 'x'.repeat(MAX_CHAT_PROMPT_LENGTH + 1), provider: 'claude' }],
+                `role 0 (prompt): prompt is ${MAX_CHAT_PROMPT_LENGTH + 1} characters and at most ${MAX_CHAT_PROMPT_LENGTH} fit`
             ],
             [
                 [{ title: 'L'.repeat(MAX_TITLE_LENGTH + 1), prompt: 'go', provider: 'claude' }],

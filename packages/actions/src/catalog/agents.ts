@@ -1,6 +1,6 @@
 import { AgentKindSchema, AgentStatusSchema, RuntimeModeSchema, TaskSchema } from '@ruimte/contracts';
 import { z } from 'zod';
-import { MAX_OPENED_PER_CALLER, MAX_PROMPT_LENGTH } from '../limits.ts';
+import { MAX_CHAT_PROMPT_LENGTH, MAX_OPENED_PER_CALLER } from '../limits.ts';
 import {
     PERSON_AND_VOICE,
     AGENT,
@@ -252,7 +252,7 @@ export const AGENTS_ACTIONS = {
                 .array(
                     z.object({
                         title: givenName.describe('The title of the node; the session never renames over it'),
-                        prompt: z.string().trim().min(1).max(MAX_PROMPT_LENGTH).describe('What that agent starts working on'),
+                        prompt: z.string().trim().min(1).max(MAX_CHAT_PROMPT_LENGTH).describe('What that agent starts working on'),
                         provider: AgentKindSchema,
                         model: z.string().trim().min(1).nullable().describe("The model id for a chat role, with that model's default options"),
                         terminal: z.boolean().describe('Opens a terminal node instead of a chat node'),

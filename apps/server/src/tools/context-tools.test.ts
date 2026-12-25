@@ -180,3 +180,52 @@ describe('reaching another open project', () => {
         expect(await read('note-b', 'work')).toMatchObject({ status: 'failed', error: { code: 'bad-arguments' } });
     });
 });
+
+describe('a source too long for one answer', () => {
+    // Two bytes a character, so a limit on characters alone would let twice the bytes through.
+    const body = Array.from({ length: 1500 }, (_line, index) => `${index} ${'é'.repeat(30)}`).join('\n');
+
+    beforeEach(async () => {
+        await fx.store.mutate(fx.projectId, (current) => ({
+            content: {
+                ...current,
+                views: current.views.map((view) =>
+                    view.kind === 'canvas' ? { ...view, nodes: view.nodes.map((node) => (node.id === 'note-1' ? { ...node, body } : node)) } : view
+                )
+            },
+            result: null
+        }));
+    });
+
+    async function part(input: Record<string, unknown>): Promise<string> {
+        const answer = async (_target: string, source: { text?: string }, tail: number | null) => ({
+            text: tail === null ? source.text! : source.text!.split('\n').slice(-tail).join('\n')
+        });
+        const host: AgentHost = { ...fx.host(), context: { ...fx.host().context!, answerSource: answer } };
+
+        return (await fx.invoke('context_read', { id: 'note-1', view: 'main', ...input }, 'chat', host)).lines.join('\n');
+    }
+
+    test('comes in parts that say what is left and together are the whole', async () => {
+        const parts: string[] = [];
+        let from: number | undefined = undefined;
+
+        do {
+            const answer: string = await part(from === undefined ? {} : { from });
+            expect(Buffer.byteLength(answer)).toBeLessThanOrEqual(30_300);
+            const note = answer.slice(answer.lastIndexOf('\nnote\t') + 1);
+            expect(note).toContain(`of ${body.length}`);
+            parts.push(answer.slice(0, answer.lastIndexOf('\nnote\t')));
+            const next = /with from (\d+)/.exec(note)?.[1];
+            from = next === undefined ? undefined : Number(next);
+        } while (from !== undefined);
+
+        expect(parts.length).toBeGreaterThan(2);
+        expect(parts.join('')).toBe(body);
+    });
+
+    test('keeps a short read as it is and refuses a position past the end', async () => {
+        expect(await part({ tail: 1 })).toBe(body.split('\n').at(-1)!);
+        expect(await part({ from: body.length })).toStartWith('refused\tbad-arguments\t');
+    });
+});

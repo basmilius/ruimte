@@ -283,7 +283,8 @@
                         "type": "string"
                     },
                     "prompt": {
-                        "type": "string"
+                        "type": "string",
+                        "description": "Terminal: max 2000"
                     },
                     "cwd": {
                         "type": "string"
@@ -1204,20 +1205,23 @@
         },
         {
             "name": "context_read",
-            "description": "Prints one linked source, whole or its last lines.",
+            "description": "Prints a linked source, in parts when long.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
                     "id": {
                         "type": "string",
-                        "description": "From context_list, an agent you opened, or a # reference"
+                        "description": "From context_list, an opened agent or a # reference"
                     },
                     "tail": {
                         "type": "integer"
                     },
+                    "from": {
+                        "type": "integer"
+                    },
                     "view": {
                         "type": "string",
-                        "description": "In a chat view, the canvas the source is on"
+                        "description": "In a chat view, its canvas"
                     },
                     "project": {
                         "type": "string"
@@ -2701,13 +2705,13 @@
         },
         {
             "name": "operation_cancel",
-            "description": "Stops the turns of an agent or team you started; nothing rolls back.",
+            "description": "Stops turns of agents you started and cancels their tasks; no rollback.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
                     "id": {
                         "type": "string",
-                        "description": "As agent_start or agent_team answered it"
+                        "description": "A node id, or team.start:<id>,<id>"
                     }
                 },
                 "required": [
@@ -2727,7 +2731,7 @@
                 "properties": {
                     "id": {
                         "type": "string",
-                        "description": "As agent_start or agent_team answered it"
+                        "description": "A node id, or team.start:<id>,<id>"
                     }
                 },
                 "required": [
@@ -3514,7 +3518,7 @@
         },
         {
             "name": "task_new",
-            "description": "Gives another task to a chat agent you opened, once its last one settled; it runs in the same chat and its result wakes you.",
+            "description": "Gives a chat agent you opened another task once its last settled; same chat, its result wakes you.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
