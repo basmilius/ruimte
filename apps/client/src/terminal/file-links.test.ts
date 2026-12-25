@@ -134,6 +134,58 @@ describe('terminalFileLinks', () => {
         expect(linksOf('M .gitignore, .env.example and Pipfile').map((link) => link.path)).toEqual(['/repo/.gitignore', '/repo/.env.example', '/repo/Pipfile']);
     });
 
+    test.each([
+        ['    at fn (/Users/me/My Project/a.js:10:5)', '/Users/me/My Project/a.js:10:5', '/Users/me/My Project/a.js', 10],
+        ['    at fn (C:\\Program Files (x86)\\app\\a.js:10:5)', 'C:\\Program Files (x86)\\app\\a.js:10:5', 'C:\\Program Files (x86)\\app\\a.js', 10],
+        ['[src/a.ts:5] unused variable', 'src/a.ts:5', '/repo/src/a.ts', 5],
+        ['{src/a.ts:5},', 'src/a.ts:5', '/repo/src/a.ts', 5]
+    ])('a location in brackets is one link without them, %s', (line, text, path, lineNumber) => {
+        expect(linksOf(line).map((link) => ({ text: link.text, path: link.path, line: link.line }))).toEqual([{ text, path, line: lineNumber }]);
+    });
+
+    test('a folder named in brackets keeps them', () => {
+        expect(linksOf('app/[id]/page.tsx:3 and [id]/page.tsx').map((link) => link.path)).toEqual(['/repo/app/[id]/page.tsx', '/repo/[id]/page.tsx']);
+    });
+
+    test.each([
+        ['--- a/src/foo.ts', ['/repo/src/foo.ts']],
+        ['+++ b/src/foo.ts', ['/repo/src/foo.ts']],
+        ['diff --git a/src/foo.ts b/src/foo.ts', ['/repo/src/foo.ts', '/repo/src/foo.ts']],
+        ['open a/src/foo.ts', ['/repo/a/src/foo.ts']]
+    ])('only a diff header drops its a/ and b/, %s', (line, paths) => {
+        expect(linksOf(line).map((link) => link.path)).toEqual(paths);
+    });
+
+    test('a long wrapped line is read around the row under the pointer alone', () => {
+        const cols = 80;
+        const text = 'src/a.ts '.repeat(5000);
+        const rows = Array.from({ length: Math.ceil(text.length / cols) }, (_, y) => ({ text: text.slice(y * cols, (y + 1) * cols), wrapped: y > 0 }));
+        const term = fakeTerminal(rows, cols);
+        const read = new Set<number>();
+        const getLine = term.buffer.active.getLine;
+        term.buffer.active.getLine = (y) => {
+            const line = getLine(y);
+
+            return (
+                line &&
+                ({
+                    isWrapped: line.isWrapped,
+                    getCell: (x, reuse) => {
+                        read.add(y);
+
+                        return line.getCell(x, reuse);
+                    }
+                } as typeof line)
+            );
+        };
+
+        const links = terminalFileLinks(term, 300, '/repo', 'local');
+
+        expect(links.length).toBeGreaterThan(5);
+        expect(links.every((link) => link.ref.path === '/repo/src/a.ts')).toBe(true);
+        expect(read.size).toBeLessThan(100);
+    });
+
     test('a link wrapped over two rows belongs to both of them', () => {
         const term = fakeTerminal([{ text: 'see apps/client/sr' }, { text: 'c/main.ts:7', wrapped: true }], 18);
 
