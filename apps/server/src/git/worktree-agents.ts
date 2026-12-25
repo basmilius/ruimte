@@ -1,5 +1,6 @@
 import { isWithin } from '@adecore/utils/path';
 import type { ChatInfo, GitRepo, SessionInfo } from '@ruimte/contracts';
+import { realOrNull } from '../disk/real-path.ts';
 import { withinLimit } from '../timers.ts';
 import { cachedRepos } from './repo-cache.ts';
 import type { WorktreeAgent, WorktreeAgents } from './worktree-merge.ts';
@@ -65,20 +66,32 @@ export function worktreeAgents(sources: WorktreeAgentSources): WorktreeAgents {
 export async function agentsWorkingIn(
     sources: Pick<WorktreeAgentSources, 'chats' | 'sessions'>,
     checkouts: readonly string[],
-    reposOf: (folder: string) => Promise<{ repos: readonly Pick<GitRepo, 'path'>[] }> = cachedRepos
+    reposOf: (folder: string) => Promise<{ repos: readonly Pick<GitRepo, 'path'>[] }> = cachedRepos,
+    realOf: (path: string) => Promise<string | null> = realOrNull
 ): Promise<string[]> {
-    const asked = new Set(checkouts);
+    // A project opened through a symlink spells its checkouts that way, while an agent in the same folder may have the real path.
+    const sameSpelling = async (paths: readonly string[]): Promise<Set<string>> => {
+        const real = paths.map((path) => withinLimit(realOf(path), LOOKUP_LIMIT_MS, () => new Error(`Reading ${path} takes too long.`)));
+        const found = await Promise.allSettled(real);
+
+        return new Set(paths.map((path, index) => (found[index]?.status === 'fulfilled' ? (found[index].value ?? path) : path)));
+    };
+
     const working = everyAgent(sources).filter((agent) => agent.working || agent.waiting);
-    // An agent whose folder cannot be read, or not in time, is in none of these.
-    const lists = await Promise.allSettled(
-        working.map((agent) => withinLimit(reposOf(agent.cwd), LOOKUP_LIMIT_MS, () => new Error(`Reading ${agent.cwd} takes too long.`)))
-    );
 
-    return working
-        .filter((_, index) => {
-            const list = lists[index];
+    const [asked, ...lists] = await Promise.all([
+        sameSpelling(checkouts),
+        ...working.map(async (agent) => {
+            try {
+                const { repos } = await withinLimit(reposOf(agent.cwd), LOOKUP_LIMIT_MS, () => new Error(`Reading ${agent.cwd} takes too long.`));
 
-            return list?.status === 'fulfilled' && list.value.repos.some((repo) => asked.has(repo.path));
+                return await sameSpelling(repos.map((repo) => repo.path));
+            } catch {
+                // An agent whose folder cannot be read, or not in time, is in none of these.
+                return new Set<string>();
+            }
         })
-        .map((agent) => agent.nodeId);
+    ]);
+
+    return working.filter((_, index) => lists[index]?.isDisjointFrom(asked) === false).map((agent) => agent.nodeId);
 }

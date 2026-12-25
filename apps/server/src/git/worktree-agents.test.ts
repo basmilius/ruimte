@@ -94,15 +94,24 @@ describe('agentsWorkingIn', () => {
         try {
             const chats = [chat('chat-stuck', '/stuck', turn), chat('chat-api', '/project/api', turn)];
             const reposOf = (folder: string) => (folder === '/stuck' ? new Promise<never>(() => {}) : Promise.resolve({ repos: [{ path: folder }] }));
-            const answer = agentsWorkingIn({ chats: () => chats, sessions: () => [] }, ['/project/api', '/stuck'], reposOf);
+            const answer = agentsWorkingIn({ chats: () => chats, sessions: () => [] }, ['/project/api', '/stuck'], reposOf, async () => null);
 
-            // The folder that can be read answers first.
-            await Promise.resolve();
+            // The folder that can be read answers first; fake timers leave setImmediate alone.
+            await new Promise((resolve) => setImmediate(resolve));
             jest.advanceTimersByTime(3_000);
             expect(await answer).toEqual(['chat-api']);
         } finally {
             jest.useRealTimers();
         }
+    });
+
+    test('finds an agent in a checkout the project reaches through a symlink', async () => {
+        const reposOf = async () => ({ repos: [{ path: '/private/tmp/demo' }] });
+        const realOf = async (path: string) => path.replace(/^\/tmp\//, '/private/tmp/');
+
+        expect(
+            await agentsWorkingIn({ chats: () => [chat('chat-demo', '/private/tmp/demo', turn)], sessions: () => [] }, ['/tmp/demo'], reposOf, realOf)
+        ).toEqual(['chat-demo']);
     });
 
     test('an agent in a folder of several repositories works in each of them', async () => {
