@@ -10,7 +10,7 @@ export interface PaneText {
     readonly lines: readonly string[];
 }
 
-/* The lines of a file a comment is about, as they read when it was written. */
+/* The lines of a file a comment is about, as they read and were numbered when it was written. */
 export interface CommentedLines {
     readonly side: DiffSourceSide;
     /* One-based and inclusive, in the file as `side` has it. */
@@ -19,7 +19,18 @@ export interface CommentedLines {
     readonly lines: readonly string[];
     /* The same stretch as a patch, when it takes in lines of both sides. */
     readonly patch?: readonly string[];
+    /* The few lines above and below it, nearest first. Empty where they would fit another place just as well. */
+    readonly above: readonly string[];
+    readonly below: readonly string[];
 }
+
+/* The lines of one side by their number: all of them, or only those in the hunks when there is just a patch. */
+type KnownLines = ReadonlyMap<number, string>;
+
+const AROUND = 3;
+
+/* Stands in the quote where a selection runs over lines the diff does not show. */
+const LEFT_OUT = '[lines the diff does not show]';
 
 const SIGNS = { context: ' ', pair: ' ', delete: '-', insert: '+' } as const;
 
@@ -89,9 +100,45 @@ export function unfoldedIn(document: DiffDocument, known: Unfolded, panes: reado
     return null;
 }
 
+function knownLines(document: DiffDocument, display: DiffDisplay, side: DiffSourceSide): KnownLines {
+    return new Map(
+        document.snapshots
+            ? document.sides[side].map((text, i) => [i + 1, text])
+            : display.rows.flatMap((row, i) => (row[side] === undefined ? [] : [[row[side].number, display.lines[i]!]]))
+    );
+}
+
+/* Whether `lines` stand from line `at` on, reading down or up. */
+function standAt(known: KnownLines, at: number, step: 1 | -1, lines: readonly string[]): boolean {
+    return lines.every((text, i) => known.get(at + i * step) === text);
+}
+
+function nearby(known: KnownLines, at: number, step: 1 | -1): string[] {
+    const lines: string[] = [];
+
+    for (let line = at; lines.length < AROUND && known.has(line); line += step) {
+        lines.push(known.get(line)!);
+    }
+
+    return lines;
+}
+
+/* The lines where a comment's own lines stand with those above or below it beside them. */
+function placesOf(known: KnownLines, { lines, above, below }: Pick<CommentedLines, 'lines' | 'above' | 'below'>): number[] {
+    return [...known.keys()].filter(
+        (at) =>
+            standAt(known, at, 1, lines) &&
+            ((above.length > 0 && standAt(known, at - 1, -1, above)) || (below.length > 0 && standAt(known, at + lines.length, 1, below)))
+    );
+}
+
 /* The display lines `from` to `to`, zero-based and inclusive, as what a comment on them is about. */
-export function commentedLines(display: DiffDisplay, from: number, to: number): CommentedLines | null {
-    const rows = display.rows.slice(from, to + 1).map((row, i) => ({ row, text: display.lines[from + i]! }));
+export function commentedLines(document: DiffDocument, display: DiffDisplay, from: number, to: number): CommentedLines | null {
+    const rows = display.rows.slice(from, to + 1).map((row, i) => ({
+        row,
+        text: display.lines[from + i]!,
+        leftOut: i > 0 && display.gaps.some((gap) => gap.before === from + i) ? [LEFT_OUT] : []
+    }));
     const side = rows.some(({ row }) => row.new !== undefined) ? 'new' : 'old';
     const own = rows.filter(({ row }) => row[side] !== undefined);
     const start = own[0]?.row[side];
@@ -101,36 +148,38 @@ export function commentedLines(display: DiffDisplay, from: number, to: number): 
         return null;
     }
 
+    const known = knownLines(document, display, side);
+    const lines = own.flatMap(({ text, leftOut }) => [...leftOut, text]);
+    const above = nearby(known, start.number - 1, -1);
+    const below = nearby(known, end.number + 1, 1);
+
     return {
         side,
         startLine: start.number,
         endLine: end.number,
-        lines: own.map(({ text }) => text),
-        ...(own.length === rows.length ? {} : { patch: rows.map(({ row, text }) => `${SIGNS[row.change]}${text}`) })
+        lines,
+        ...(own.length === rows.length ? {} : { patch: rows.flatMap(({ row, text, leftOut }) => [...leftOut, `${SIGNS[row.change]}${text}`]) }),
+        above: placesOf(known, { lines, above, below: [] }).length === 1 ? above : [],
+        below: placesOf(known, { lines, above: [], below }).length === 1 ? below : []
     };
 }
 
 /*
- * The line a comment starts on in the diff as it is now: the one it was written on, or the only other place its
- * lines read the same. Null when an edit changed them or left several candidates.
+ * The line a comment starts on in the diff as it is now: the only place where its lines stand with the ones around
+ * them. In doubt that is the line it was written on.
  */
-export function currentStart(document: DiffDocument, display: DiffDisplay, comment: CommentedLines): number | null {
-    const { side, lines, startLine } = comment;
+export function currentStart(document: DiffDocument, display: DiffDisplay, comment: CommentedLines): number {
+    const { side, startLine } = comment;
+    const known = knownLines(document, display, side);
 
-    const known = document.snapshots
-        ? document.sides[side].map((text, i) => ({ number: i + 1, text }))
-        : display.rows.flatMap((row, i) => (row[side] === undefined ? [] : [{ number: row[side].number, text: display.lines[i]! }]));
-
-    const starts = known.flatMap((line, at) =>
-        lines.every((text, i) => known[at + i]?.text === text && known[at + i]?.number === line.number + i) ? [line.number] : []
-    );
-
-    if (starts.includes(startLine)) {
+    // With only a patch, a line outside its hunks may well be where it was.
+    if (!document.snapshots && !known.has(startLine)) {
         return startLine;
     }
 
-    // A lone brace or an empty line says nothing about where it went.
-    return starts.length === 1 && lines.some((text) => /\w/.test(text)) ? starts[0]! : null;
+    const places = placesOf(known, comment);
+
+    return places.length === 1 ? places[0]! : startLine;
 }
 
 /* The display line a comment stands under: its last one, or the nearest one above it while its own is folded away or gone. */

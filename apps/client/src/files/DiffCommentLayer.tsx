@@ -11,11 +11,11 @@ import { cancelComment, NO_COMMENTS, saveComment, useDiffReviews, type DiffComme
 import { lineRangeLabel } from '@/language/selection-to-chat';
 import { basenameOf } from '@/paths/file-path';
 
-function DiffCommentCard({ review, comment, onDone }: { review: string; comment: DiffComment; onDone(): void }) {
+function DiffCommentCard({ review, comment, startLine, onDone }: { review: string; comment: DiffComment; startLine: number; onDone(): void }) {
     const { t } = useTranslation('panels');
     const patch = useDiffReviews((state) => state.patch);
     const remove = useDiffReviews((state) => state.remove);
-    const lines = lineRangeLabel(basenameOf(comment.path), comment.startLine, comment.endLine);
+    const lines = lineRangeLabel(basenameOf(comment.path), startLine, startLine + comment.endLine - comment.startLine);
     const label = comment.side === 'old' ? t('diff.comment.before', { label: lines }) : lines;
 
     if (comment.draft !== null) {
@@ -78,7 +78,7 @@ function CommentAction({ comments, pane }: { comments: DiffCommentView; pane: Co
 
 /* The cards and the button of the comments on a diff, in the elements its editors hand out. */
 export function DiffCommentLayer({ comments }: { comments: DiffCommentView }) {
-    const { review, panes, cards } = useStore(comments.store);
+    const { review, panes, cards, starts } = useStore(comments.store);
     const all = useDiffReviews((state) => (review === null ? NO_COMMENTS : (state.reviews[review] ?? NO_COMMENTS)));
 
     return (
@@ -92,7 +92,16 @@ export function DiffCommentLayer({ comments }: { comments: DiffCommentView }) {
 
                     return container === undefined
                         ? null
-                        : createPortal(<DiffCommentCard review={review} comment={comment} onDone={() => comments.focus()} />, container, comment.id);
+                        : createPortal(
+                              <DiffCommentCard
+                                  review={review}
+                                  comment={comment}
+                                  startLine={starts.get(comment.id) ?? comment.startLine}
+                                  onDone={() => comments.focus()}
+                              />,
+                              container,
+                              comment.id
+                          );
                 })}
         </>
     );

@@ -3,7 +3,7 @@ import { LineActionHost, type DiffSource, type DiffSourceSide } from '@adecore/e
 import { diffDocument, diffSplit, parsePatch, type DiffDisplay, type DiffDocument } from '@adecore/merge';
 import { createStore, type StoreApi } from 'zustand';
 import { commentedLines, commentRow, currentStart, levelWith, paneDisplay, unfoldedIn, type Unfolded } from '@/files/diff-comment-rows';
-import { commentsOf, useDiffReviews, type DiffComment } from '@/files/diff-comments';
+import { commentsOf, useDiffReviews } from '@/files/diff-comments';
 
 const OWNER = 'diff-comments';
 export const COMMENT_ACTION = 'comment';
@@ -34,6 +34,8 @@ interface CommentViewState {
     readonly panes: readonly CommentPane[];
     /* The elements the editors draw the cards in, by the comment's id. */
     readonly cards: ReadonlyMap<string, HTMLElement>;
+    /* The line each comment starts on in this diff. Another diff of the file may have it elsewhere, so the comment keeps its own. */
+    readonly starts: ReadonlyMap<string, number>;
     /* The line a comment would go on, as its pane numbers it: the one under the pointer or the caret, whichever moved last. */
     readonly line: number | null;
 }
@@ -55,7 +57,13 @@ function sameDiff(left: ShownDiff | null, right: ShownDiff): boolean {
 
 /* The comments of one diff on screen: which line a new one goes on, and the cards under the lines in every pane. */
 export class DiffCommentView {
-    readonly store: StoreApi<CommentViewState> = createStore<CommentViewState>(() => ({ review: null, panes: [], cards: new Map(), line: null }));
+    readonly store: StoreApi<CommentViewState> = createStore<CommentViewState>(() => ({
+        review: null,
+        panes: [],
+        cards: new Map(),
+        starts: new Map(),
+        line: null
+    }));
     private shown: ShownDiff | null = null;
     private document: DiffDocument | null = null;
     private unfolded: Unfolded = new Map();
@@ -130,7 +138,7 @@ export class DiffCommentView {
     commentHere(): void {
         const display = this.spot === null ? undefined : this.drawn?.displays.get(this.spot.pane);
 
-        if (this.spot === null || display === undefined || this.shown === null) {
+        if (this.spot === null || this.drawn === null || display === undefined || this.shown === null) {
             return;
         }
 
@@ -139,7 +147,7 @@ export class DiffCommentView {
         // A selection that ends at the start of a line did not take that line.
         const last = end.character === 0 && end.line > start.line ? end.line - 1 : end.line;
         const selected = line >= start.line && line <= end.line;
-        const commented = commentedLines(display, selected ? start.line : line, selected ? last : line);
+        const commented = commentedLines(this.drawn.document, display, selected ? start.line : line, selected ? last : line);
 
         if (commented !== null) {
             useDiffReviews.getState().open(this.shown.review, { ...commented, path: this.shown.path });
@@ -209,7 +217,7 @@ export class DiffCommentView {
         const comments = commentsOf(review).filter((comment) => comment.path === path);
         const aligned = comments.length > 0 && panes.length > 1 ? diffSplit(document, this.unfolded).aligned : [];
         const rows = new Map<CommentPane, Parameters<Editor['setWidgets']>[0][number][]>(panes.map((pane) => [pane, []]));
-        const moved: { comment: DiffComment; by: number }[] = [];
+        const starts = new Map<string, number>();
 
         for (const comment of comments) {
             const home = panes.find((pane) => pane.side === undefined || pane.side === comment.side);
@@ -220,12 +228,8 @@ export class DiffCommentView {
             }
 
             const start = currentStart(document, display, comment);
-            const by = start === null ? 0 : start - comment.startLine;
-            const line = commentRow(display, comment.side, comment.endLine + by);
-
-            if (by !== 0) {
-                moved.push({ comment, by });
-            }
+            const line = commentRow(display, comment.side, start + comment.endLine - comment.startLine);
+            starts.set(comment.id, start);
 
             for (const pane of panes) {
                 rows.get(pane)!.push(
@@ -241,12 +245,7 @@ export class DiffCommentView {
         }
 
         const kept = new Set(comments.map((comment) => comment.id));
-        this.store.setState({ cards: new Map([...this.store.getState().cards].filter(([id]) => kept.has(id))) });
-
-        // The message names the lines as they are now, also when an agent wrote above them in the meantime.
-        for (const { comment, by } of moved) {
-            useDiffReviews.getState().patch(review, comment.id, { startLine: comment.startLine + by, endLine: comment.endLine + by });
-        }
+        this.store.setState({ cards: new Map([...this.store.getState().cards].filter(([id]) => kept.has(id))), starts });
     }
 
     private hold(id: string, element: HTMLElement): void {

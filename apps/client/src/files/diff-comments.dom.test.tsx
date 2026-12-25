@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { EMPTY_DRAFT, readDraft, writeDraft } from '@adecore/agents-react/chat';
 import type { Worktree } from '@ruimte/contracts';
 import { act } from 'react';
+import { useChatChooser } from '@/language/chat-chooser';
 import { useFiles, type FileTabView } from '@/state/files';
 import { useGit } from '@/state/git';
 import { useSettings } from '@/state/settings';
@@ -53,6 +54,15 @@ function card(label: string): HTMLTextAreaElement | null {
 async function open(path: string, view: FileTabView): Promise<void> {
     await act(async () => useFiles.getState().open(path, 8, view));
     await until(() => panes().length > 0);
+}
+
+/* The diff of one file and the diff of its whole worktree, both drawn, with the last one in front. */
+async function openBoth(): Promise<void> {
+    await act(async () => useGit.getState().setCommitFile(`checkout:${TREE}`, 'src/cart.ts'));
+    await open(`${TREE}/src/cart.ts`, { ...FILE_DIFF, cwd: TREE });
+    await act(async () => useFiles.setState((state) => ({ tabs: state.tabs.map((tab) => ({ ...tab, pinned: true })) })));
+    await act(async () => useFiles.getState().open(TREE, 8, { kind: 'diff', cwd: TREE, scope: 'base', staged: false, base: 'main' }));
+    await until(() => panes().length === 2);
 }
 
 /* Puts the caret `down` lines under the first one of a pane and comments there. */
@@ -129,7 +139,7 @@ describe('commenting on a diff', () => {
 
         expect(readDraft('writer').text).toBe(
             [
-                `Comments on the changes in ${TREE}:`,
+                `Comments on the changes in ${TREE}. The line numbers are from when each comment was written, so go by the quoted code:`,
                 'src/cart.ts:3\n```\nfresh\n```\nRename this.',
                 'src/total.ts:3 (before the change)\n```\nold\n```\nWhy did this go?\n\n'
             ].join('\n\n')
@@ -174,8 +184,28 @@ describe('commenting on a diff', () => {
 
         await clickOn(menuItem('Other'));
 
-        expect(readDraft('other').text).toBe('Comments on the changes:\n\nsrc/cart.ts:3\n```\nfresh\n```\nRename this.\n\n');
+        expect(readDraft('other').text).toBe(
+            'Comments on the changes. The line numbers are from when each comment was written, so go by the quoted code:\n\nsrc/cart.ts:3\n```\nfresh\n```\nRename this.\n\n'
+        );
         await until(() => document.body.textContent?.includes('not sent yet') === false);
+    });
+
+    test.each([
+        ['a repository outside the project', '/work/shared', CWD],
+        ['a repository in the project folder', `${CWD}/packages/api`, `${CWD}/packages/api`],
+        ['a worktree', TREE, TREE],
+        ['a repository of a worktree set', '/sets/cart/api', '/sets/cart']
+    ])('a new chat for %s works in a folder of the project', async (_what, cwd, folder) => {
+        const set = { path: '/sets/cart', branch: 'cart', members: [{ label: 'api', main: `${CWD}/api`, path: '/sets/cart/api' }], skipped: [] };
+        machine.answer('git.worktreeSets', () => ({ sets: [set] }));
+        await open(`${cwd}/src/cart.ts`, { ...FILE_DIFF, cwd });
+        await comment(3, 'cart.ts:3', 'Rename this.');
+        const choose = buttonWithText('Choose a chat') ?? buttonWithText('Another chat');
+        await clickOn(choose);
+        await until(() => useChatChooser.getState().request !== null);
+
+        expect(useChatChooser.getState().request!.offer.source).toEqual({ folder });
+        await act(async () => useChatChooser.getState().close());
     });
 
     test('the comments of a commit are apart from those of the checkout and name the commit', async () => {
@@ -209,6 +239,34 @@ describe('commenting on a diff', () => {
         expect(card('cart.ts:4')).toBe(typing);
         expect(typing.value).toBe('Rename');
         expect(document.activeElement).toBe(typing);
+    });
+
+    test('two diffs of a file that number its lines differently each show a comment at their own line', async () => {
+        machine.answer('git.diff', ({ path }) =>
+            path === undefined
+                ? { path: '', diff: '', added: 1, deleted: 1, binary: false, files: [change('src/cart.ts', patchOf('src/cart.ts', 1))] }
+                : change(path, patchOf(path, 6))
+        );
+        await openBoth();
+        await comment(2, 'cart.ts:3 before the change', 'Keep this.');
+
+        expect(document.body.textContent).toContain('Keep this.');
+        expect(document.body.textContent).not.toContain('could not be shown');
+    });
+
+    test('a comment holds still in one diff while another one already has the edit above it', async () => {
+        await openBoth();
+        await comment(3, 'cart.ts:3', 'Rename this.');
+        const written = Object.values(useDiffReviews.getState().reviews);
+        machine.answer('git.diff', ({ path }) =>
+            path === undefined ? new Promise<never>(() => undefined) : change(path, patchOf(path, 1, ['above', 'fresh']))
+        );
+        await act(async () => machine.emit('git.changed', { cwd: TREE } as never));
+        await until(() => document.body.textContent?.includes('cart.ts:4') === true);
+
+        expect(document.body.textContent).toContain('cart.ts:3');
+        expect(document.body.textContent).not.toContain('could not be shown');
+        expect(Object.values(useDiffReviews.getState().reviews)).toEqual(written);
     });
 
     test('in a split diff the comment stands under its own side and the other side leaves room', async () => {

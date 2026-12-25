@@ -2,14 +2,18 @@ import { Button } from '@adecore/ui';
 import { storedPathOf } from '@ruimte/contracts';
 import i18next from 'i18next';
 import { useTranslation } from 'react-i18next';
-import { useWorktreeOf } from '@/controllers/worktrees';
+import { useWorktreeOf, useWorktreeSets } from '@/controllers/worktrees';
 import { commentsMessage, NO_COMMENTS, sendable, useDiffReviews, type DiffComment } from '@/files/diff-comments';
 import { chooserChats, type ChooserChat } from '@/language/chat-chooser';
 import { offerSelection, sendOffer, type SelectionOffer } from '@/language/selection-to-chat';
+import { isUnderFolder } from '@/paths/file-path';
 import { useProjectSource } from '@/project/project-source';
+import { useEndpointId } from '@/state/current-endpoint';
 import { useProject } from '@/state/project';
 import { useToasts } from '@/state/toasts';
+import { useOptionalConnection } from '@/workspace/context';
 import { worktreeOfPath } from '@/worktree-rules/worktree-rows';
+import { setOfPath } from '@/worktree-rules/worktree-sets';
 
 interface DiffCommentBarProps {
     review: string;
@@ -55,6 +59,19 @@ function useWorktreeChat(cwd: string): ChooserChat | null {
 }
 
 /*
+ * Where a new chat for the diff works: in the checkout when that is in the project folder or one of its worktrees. A
+ * repository a person added outside the project is only granted to an agent, so there it is the project folder.
+ */
+function useNewChatFolder(cwd: string, folder: string | null): string {
+    const connection = useOptionalConnection();
+    const inProject = folder === null || cwd === folder || isUnderFolder(cwd, folder);
+    const worktree = useWorktreeOf(cwd);
+    const sets = useWorktreeSets(inProject ? null : (connection?.transport ?? null), useEndpointId(), folder);
+
+    return inProject || worktree !== null ? cwd : (setOfPath(sets, cwd)?.path ?? folder);
+}
+
+/*
  * The chat of the worktree gets the comments, and any chat a person picks. Like every text for a chat they go to
  * its prompt as one message, and the person sends it.
  */
@@ -62,12 +79,13 @@ function WaitingComments({ review, cwd, commit, comments }: DiffCommentBarProps 
     const { t } = useTranslation('panels');
     const folder = useProject((state) => state.current?.folder ?? null);
     const chat = useWorktreeChat(cwd);
+    const newChatFolder = useNewChatFolder(cwd, folder);
     const files = new Set(comments.map((comment) => comment.path)).size;
 
     const offer: SelectionOffer = {
         block: commentsMessage(comments, { folder: cwd === folder ? null : storedPathOf(folder, cwd), commit }),
         label: t('diff.comment.name', { count: comments.length }),
-        source: { folder: cwd },
+        source: { folder: newChatFolder },
         onSent: () =>
             useDiffReviews.getState().remove(
                 review,

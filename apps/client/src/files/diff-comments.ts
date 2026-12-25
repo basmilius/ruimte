@@ -108,7 +108,11 @@ export function commentsMessage(comments: readonly DiffComment[], from: { folder
     const paths = [...new Set(comments.map((comment) => comment.path))];
     const sorted = paths.flatMap((path) => comments.filter((comment) => comment.path === path).sort((left, right) => left.startLine - right.startLine));
     const place = from.folder === null ? '' : ` in ${from.folder}`;
-    const subject = from.commit === undefined ? `the changes${place}` : `commit ${from.commit.slice(0, 12)}${place}`;
+    // The files may have moved on since, while a commit never does.
+    const heading =
+        from.commit === undefined
+            ? `Comments on the changes${place}. The line numbers are from when each comment was written, so go by the quoted code:`
+            : `Comments on commit ${from.commit.slice(0, 12)}${place}:`;
 
-    return [`Comments on ${subject}:`, ...sorted.map(commentBlock)].join('\n\n');
+    return [heading, ...sorted.map(commentBlock)].join('\n\n');
 }

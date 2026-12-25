@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { diffDocument, diffSplit, parsePatch, type DiffDocument } from '@adecore/merge';
-import { commentedLines, commentRow, currentStart, levelWith, paneDisplay, unfoldedIn, type Unfolded } from './diff-comment-rows';
+import { commentedLines, commentRow, currentStart, levelWith, paneDisplay, unfoldedIn, type CommentedLines, type Unfolded } from './diff-comment-rows';
 
 const FOLDED: Unfolded = new Map();
 
@@ -20,6 +20,26 @@ function far(): DiffDocument {
 
 function small(hunks: string): DiffDocument {
     return diffDocument(parsePatch(patchOf(hunks)), undefined);
+}
+
+/* A whole file whose last line changed, so every other line can be unfolded. */
+function whole(lines: readonly string[]): DiffDocument {
+    const [before, after] = ['was', 'is'].map((last) => [...lines, last].map((line) => `${line}\n`).join(''));
+    const at = lines.length + 1;
+
+    return diffDocument(parsePatch(patchOf(`@@ -${at} +${at} @@\n-was\n+is\n`)), { old: before!, new: after! });
+}
+
+/* A comment on line `line` of the new file. */
+function commentOn(document: DiffDocument, line: number): CommentedLines {
+    const display = paneDisplay(document, new Map([0, 1, 2].map((gap) => [gap, Infinity])), undefined);
+    const row = display.rows.findIndex((entry) => entry.new?.number === line);
+
+    return commentedLines(document, display, row, row)!;
+}
+
+function startIn(document: DiffDocument, comment: CommentedLines): number {
+    return currentStart(document, paneDisplay(document, FOLDED, undefined), comment);
 }
 
 describe('which gaps a person unfolded', () => {
@@ -74,15 +94,16 @@ describe('which gaps a person unfolded', () => {
 });
 
 describe('the lines a comment is about', () => {
-    const display = paneDisplay(small('@@ -4,3 +4,4 @@\n keep\n-old\n+fresh\n+more\n tail\n'), FOLDED, undefined);
+    const document = small('@@ -4,3 +4,4 @@\n keep\n-old\n+fresh\n+more\n tail\n');
+    const display = paneDisplay(document, FOLDED, undefined);
 
     test('are those of the new file, or of the old one for a removed line', () => {
-        expect(commentedLines(display, 2, 3)).toEqual({ side: 'new', startLine: 5, endLine: 6, lines: ['fresh', 'more'] });
-        expect(commentedLines(display, 1, 1)).toEqual({ side: 'old', startLine: 5, endLine: 5, lines: ['old'] });
+        expect(commentedLines(document, display, 2, 3)).toMatchObject({ side: 'new', startLine: 5, endLine: 6, lines: ['fresh', 'more'] });
+        expect(commentedLines(document, display, 1, 1)).toMatchObject({ side: 'old', startLine: 5, endLine: 5, lines: ['old'] });
     });
 
     test('keep the removed ones as a patch when a selection runs over both', () => {
-        expect(commentedLines(display, 0, 2)).toEqual({
+        expect(commentedLines(document, display, 0, 2)).toMatchObject({
             side: 'new',
             startLine: 4,
             endLine: 5,
@@ -90,33 +111,69 @@ describe('the lines a comment is about', () => {
             patch: [' keep', '-old', '+fresh']
         });
     });
+
+    test('have a mark where a selection runs over lines the diff does not show', () => {
+        const folded = paneDisplay(far(), FOLDED, undefined);
+        const [from, to] = ['line 11', 'line 29'].map((text) => folded.lines.indexOf(text));
+
+        expect(commentedLines(far(), folded, from!, to!)).toMatchObject({
+            startLine: 11,
+            endLine: 29,
+            lines: ['line 11', '[lines the diff does not show]', 'line 29']
+        });
+        expect(commentedLines(far(), folded, from! - 1, to! + 1)!.patch).toEqual([
+            '+ten',
+            ' line 11',
+            '[lines the diff does not show]',
+            ' line 29',
+            '-line 30'
+        ]);
+    });
 });
 
 describe('where a comment stands after the file changed', () => {
-    const comment = { side: 'new', startLine: 2, endLine: 2, lines: ['fresh()'] } as const;
+    const TWICE = ['first {', 'return null;', '}', '', 'second {', 'const count = 1;', '', 'return null;', '}'];
 
     test('it follows its lines when they moved', () => {
+        const comment = commentOn(small('@@ -1,2 +1,3 @@\n head\n+fresh()\n tail\n'), 2);
         const document = small('@@ -1,2 +1,4 @@\n head\n+added\n+fresh()\n tail\n');
-        const display = paneDisplay(document, FOLDED, undefined);
 
-        expect(currentStart(document, display, comment)).toBe(3);
-        expect(commentRow(display, 'new', 3)).toBe(2);
+        expect(startIn(document, comment)).toBe(3);
+        expect(commentRow(paneDisplay(document, FOLDED, undefined), 'new', 3)).toBe(2);
     });
 
-    test('it stays by its line number when the lines are gone or stand in more places', () => {
-        const changed = small('@@ -1,2 +1,3 @@\n head\n+other()\n tail\n');
-        const twice = small('@@ -1,2 +1,4 @@\n fresh()\n+other\n+fresh()\n tail\n');
+    test('it stays by its line number when its lines are gone, also when another place reads the same', () => {
+        const comment = commentOn(whole(TWICE), 2);
 
-        expect(currentStart(changed, paneDisplay(changed, FOLDED, undefined), comment)).toBeNull();
-        expect(currentStart(twice, paneDisplay(twice, FOLDED, undefined), comment)).toBeNull();
+        expect(startIn(whole(TWICE.toSpliced(1, 1)), comment)).toBe(2);
+        expect(startIn(whole(TWICE.toSpliced(1, 1, 'return 0;')), comment)).toBe(2);
+    });
+
+    test('it moves along with the lines around it, also when its old line now reads the same', () => {
+        const comment = commentOn(whole(TWICE), 2);
+
+        expect(startIn(whole(['zero {', 'return null;', '} // zero', ...TWICE]), comment)).toBe(5);
+    });
+
+    test('it stays when nothing around it told its place from another one', () => {
+        const same = ['a', 'b', 'c', 'return null;', 'd', 'e', 'f'];
+        const comment = commentOn(whole([...same, 'between', ...same]), 4);
+
+        expect(startIn(whole(['a', 'b', 'c', 'd', 'e', 'f', 'between', ...same]), comment)).toBe(4);
+    });
+
+    test('with only a patch, a line outside its hunks is where it was', () => {
+        const comment = commentOn(small('@@ -39,3 +39,3 @@\n above\n-was\n+return null;\n below\n'), 40);
+        const elsewhere = small('@@ -201,3 +201,3 @@\n above\n-other\n+return null;\n below\n');
+
+        expect(startIn(elsewhere, comment)).toBe(40);
     });
 
     test('a line folded away is not taken for one that moved', () => {
         const document = far();
         const display = paneDisplay(document, FOLDED, undefined);
-        const folded = { side: 'new', startLine: 20, endLine: 20, lines: ['line 20'] } as const;
 
-        expect(currentStart(document, display, folded)).toBe(20);
+        expect(startIn(document, commentOn(document, 20))).toBe(20);
         // Under the last line above it that is on screen.
         expect(display.lines[commentRow(display, 'new', 20)]).toBe('line 11');
     });

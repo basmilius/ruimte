@@ -2,7 +2,7 @@ import { afterEach, describe, expect, test } from 'bun:test';
 import { cancelComment, commentsMessage, commentsOf, saveComment, sendable, useDiffReviews, type DiffComment } from './diff-comments';
 
 const REVIEW = 'machine:review';
-const LINES = { path: 'src/cart.ts', side: 'new', startLine: 3, endLine: 3, lines: ['fresh'] } as const;
+const LINES = { path: 'src/cart.ts', side: 'new', startLine: 3, endLine: 3, lines: ['fresh'], above: [], below: [] } as const;
 
 function comment(patch: Partial<DiffComment> = {}): DiffComment {
     return { ...LINES, id: 'one', text: 'Rename this.', draft: null, ...patch };
@@ -62,7 +62,7 @@ describe('the message of a review', () => {
 
         expect(message).toBe(
             [
-                'Comments on the changes:',
+                'Comments on the changes. The line numbers are from when each comment was written, so go by the quoted code:',
                 'src/cart.ts:3 (before the change)\n```\nfresh\n```\nFirst.',
                 'src/cart.ts:9-10\n```\na\nb\n```\nSecond.',
                 'src/cart.ts:20-21\n```diff\n-was\n+is\n```\nThird.',
@@ -74,7 +74,9 @@ describe('the message of a review', () => {
     test('says which checkout or commit the lines are from', () => {
         const first = (from: Parameters<typeof commentsMessage>[1]): string => commentsMessage([comment()], from).split('\n')[0]!;
 
-        expect(first({ folder: '/trees/cart' })).toBe('Comments on the changes in /trees/cart:');
+        expect(first({ folder: '/trees/cart' })).toBe(
+            'Comments on the changes in /trees/cart. The line numbers are from when each comment was written, so go by the quoted code:'
+        );
         expect(first({ folder: null, commit: 'a'.repeat(40) })).toBe('Comments on commit aaaaaaaaaaaa:');
     });
 });
