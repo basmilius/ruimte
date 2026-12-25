@@ -34,6 +34,8 @@ export interface Outcome {
 }
 
 const FAILED = new Set(['failure', 'timed_out', 'startup_failure']);
+// They only gather the other jobs, and fail as well in a run that a newer push canceled.
+const GATHERING = new Set(['CI checks', 'native / Native checks']);
 
 async function retried<T>(ci: Ci, ask: () => Promise<T>, tries = REQUEST_TRIES): Promise<T> {
     for (let attempt = 1; ; attempt++) {
@@ -77,11 +79,10 @@ export async function watchCi(commit: string, ci: Ci): Promise<Outcome> {
 
     for (;;) {
         const run = await retried(ci, () => ci.run(found));
-        const failed = run.jobs.filter((job) => FAILED.has(job.conclusion ?? ''));
+        const failed = run.jobs.filter((job) => FAILED.has(job.conclusion ?? '') && !GATHERING.has(job.name));
 
         if (failed.length > 0) {
-            // `CI checks` only repeats that another job failed, so its log says nothing.
-            const logs = await Promise.all(failed.filter((job) => job.name !== 'CI checks').map(async (job) => `== ${job.name}\n${await logOf(ci, job)}`));
+            const logs = await Promise.all(failed.map(async (job) => `== ${job.name}\n${await logOf(ci, job)}`));
             const open = run.jobs.filter((job) => job.status !== 'completed').length;
 
             return { ok: false, text: [`Run ${id} failed (jobs still running: ${open}): ${run.url}`, ...logs].join('\n\n') };

@@ -46,8 +46,10 @@ describe('watchCi', () => {
         expect(ci.pauses).toBe(1);
     });
 
-    test('a canceled run is no pass', async () => {
-        expect((await watchCi('abc', fakeCi([run('completed', 'cancelled', [job('verify', 'cancelled')])]))).ok).toBe(false);
+    test('a canceled run is no pass, and no failed job either', async () => {
+        const canceled = run('completed', 'cancelled', [job('verify', 'cancelled'), job('CI checks', 'failure')]);
+
+        expect(await watchCi('abc', fakeCi([canceled]))).toEqual({ ok: false, text: 'Run 7 ended with cancelled: https://ci/7' });
     });
 
     test('one request that fails does not end the watch, and a connection that stays down does', async () => {
