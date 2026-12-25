@@ -125,6 +125,17 @@ test('a commit only the submodule of a worktree has is work, wherever it stands 
     expect(await fileExists(worktree.path)).toBe(false);
 });
 
+test('a commit only a tag in the submodule holds is work', async () => {
+    const { worktree } = await worktrees.add(app, 'tagged', { madeBy: 'verb' });
+    const lib = join(worktree.path, 'lib');
+    await gitIn(lib, ['checkout', '--quiet', '--detach']);
+    await gitIn(lib, ['commit', '--quiet', '--allow-empty', '--message', 'tagged']);
+    await gitIn(lib, ['tag', 'try']);
+    await gitIn(lib, ['checkout', '--quiet', 'tagged']);
+
+    await expect(worktrees.remove(app, worktree.path)).rejects.toMatchObject({ code: 'worktree-has-work' });
+});
+
 test('a merge into a checkout without the submodule keeps the worktree that holds its commits, and force lets them go', async () => {
     const other = (await worktrees.add(app, 'bare', { madeBy: 'verb' })).worktree;
     await rm(join(other.path, 'lib'), { recursive: true });

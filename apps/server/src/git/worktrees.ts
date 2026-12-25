@@ -368,6 +368,8 @@ export class Worktrees {
         origin: WorktreeOrigin,
         options: MakeOptions
     ): Promise<{ worktree: Worktree; skipped: string[] }> {
+        await this.refuseOtherCapitals(main, branch);
+
         const register = this.registerOf(main);
         const branchExists = await this.branchExists(main, branch);
         const based = options.base === undefined ? null : await this.resolveBase(repo, main, options.base, branchExists);
@@ -578,6 +580,12 @@ export class Worktrees {
     /* `remove` for a caller that already holds the repository through `exclusive`. */
     async removeHeld(main: string, path: string, options: RemoveOptions = {}): Promise<RemoveResult> {
         const { entry, key, record, missing, work: counted, target, label } = await this.describe(main, path);
+
+        // Before the counts and whatever `force` says: they never cover what a folder git forgot still holds.
+        if (entry === null && key !== null && (await fileExists(key))) {
+            throw folderStays(label, key);
+        }
+
         // A squash leaves the branch's commits off the target while their content is on it; that is not work to lose.
         const squashed =
             options.squashedInto !== undefined && entry !== null && entry.branch !== null && (await this.contentIn(main, entry.branch, options.squashedInto));
@@ -592,15 +600,6 @@ export class Worktrees {
 
         if (entry !== null) {
             await this.removeCheckout(main, entry, missing, options.force === true);
-        } else if (key !== null && (await fileExists(key))) {
-            // Git cannot say what a folder it forgot still holds, so only force deletes it.
-            if (!options.force) {
-                throw folderStays(label, key);
-            }
-
-            await rm(key, { recursive: true, force: true }).catch((e: unknown) => {
-                throw folderStays(label, key, errorText(e));
-            });
         }
 
         const branch = this.branchToDelete(entry, record, options.keepBranch);
@@ -652,6 +651,16 @@ export class Worktrees {
             throw new GitError('git-failed', listed.stderr.trim() || 'git worktree failed');
         }
         return await withOperationBranches(parseWorktreeList(listed.stdout));
+    }
+
+    /* On a disk that ignores capitals `fix` and `Fix` are one branch, and two worktrees on it overwrite each other's commits. */
+    private async refuseOtherCapitals(main: string, branch: string): Promise<void> {
+        const names = (await run(['for-each-ref', '--format=%(refname:lstrip=2)', 'refs/heads'], main)).split('\n');
+        const other = names.find((name) => name.toLowerCase() === branch.toLowerCase());
+
+        if (other !== undefined && !names.includes(branch)) {
+            throw new GitError('branch-exists', `There is already a branch ${other}, which differs from ${branch} only in capitals. Pick another name.`);
+        }
     }
 
     private async branchExists(main: string, branch: string): Promise<boolean> {

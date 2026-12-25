@@ -516,16 +516,33 @@ describe('Worktrees', () => {
         }
     );
 
-    test('with force a folder git no longer knows goes with its branch', async () => {
+    test('a folder git no longer knows is never deleted, also when only its commits were counted', async () => {
         const { path } = await lexer();
+        await gitIn(path, ['commit', '--quiet', '--allow-empty', '--message', 'work']);
+        await writeFile(join(path, 'draft.md'), 'never committed');
         await rm(join(path, '.git'));
         await git(['worktree', 'prune']);
 
-        await expect(worktrees.remove(repo, path)).rejects.toMatchObject({ code: 'worktree-refused' });
-        expect(await fileExists(join(path, 'README.md'))).toBe(true);
+        for (const force of [false, true]) {
+            await expect(worktrees.remove(repo, path, { force })).rejects.toMatchObject({
+                code: 'worktree-refused',
+                message: expect.stringContaining(path)
+            });
+        }
 
+        expect(await readFile(join(path, 'draft.md'), 'utf8')).toBe('never committed');
+        expect(await branchList()).toEqual(['lexer', 'main']);
+
+        await rm(path, { recursive: true });
         expect(await worktrees.remove(repo, path, { force: true })).toMatchObject({ branchDeleted: true });
-        expect(await fileExists(path)).toBe(false);
+    });
+
+    test('a branch that differs from another only in capitals gets no worktree', async () => {
+        await worktrees.add(repo, 'Fix');
+
+        await expect(worktrees.add(repo, 'fix')).rejects.toMatchObject({ code: 'branch-exists', message: expect.stringContaining('Fix') });
+        expect((await worktrees.list(repo)).map((entry) => entry.branch)).toEqual(['Fix']);
+        expect((await worktrees.add(repo, 'Fix')).created).toBe(false);
     });
 
     test('a new worktree is checked out by several workers, unless the person set their own number', async () => {

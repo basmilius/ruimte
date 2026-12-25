@@ -106,7 +106,7 @@ export async function countOwnSubmoduleCommits(worktree: string, others: readonl
     let count = 0;
 
     for (const path of await initializedSubmodules(worktree)) {
-        const listed = await gitOrThrow(['rev-list', '--exclude=refs/tags/*', '--all', '--not', '--remotes'], join(worktree, path));
+        const listed = await gitOrThrow(['rev-list', '--all', '--not', '--remotes'], join(worktree, path));
         let own = listed.split('\n').filter((commit) => commit !== '');
 
         for (const other of others) {
