@@ -5,6 +5,7 @@ import { LanguageServerKindSchema, type LanguageServerKind } from '@ruimte/contr
 import { downloadFile } from '../disk/download.ts';
 import { sha256 } from '../disk/hash.ts';
 import { errorText } from '../error-text.ts';
+import { GIT } from '../git/bare-repository.ts';
 import { LanguageLog } from './log.ts';
 import {
     cargoCommand,
@@ -116,7 +117,7 @@ interface InstallUpdate {
 const gitRevision: CheckoutRevision = async (folder) => {
     const output = async (args: string[]): Promise<string | null> => {
         try {
-            const child = Bun.spawn(['git', '-C', folder, ...args], { stdout: 'pipe', stderr: 'ignore' });
+            const child = Bun.spawn([...GIT, '-C', folder, ...args], { stdout: 'pipe', stderr: 'ignore' });
             const [text, code] = await Promise.all([new Response(child.stdout).text(), child.exited]);
             return code === 0 ? text : null;
         } catch {

@@ -6,6 +6,7 @@ import type { GitRepo, GitReposResult, Worktree, WorktreeWork } from '@ruimte/co
 import { homeFolder } from '@ruimte/service/home';
 import { ClientSinks } from '../client-sinks.ts';
 import type { SessionSink } from '../wire.ts';
+import { trustGitFolder } from './bare-repository.ts';
 import { checkpointIndexFile, folderKey } from './checkpoints.ts';
 import { existingGitPaths } from './conflict.ts';
 import { parseWorktreeList, withOperationBranches, type Listed } from './refs.ts';
@@ -586,7 +587,16 @@ export class Worktrees {
         if (listed.code !== 0) {
             throw new GitError('git-failed', listed.stderr.trim() || 'git worktree failed');
         }
-        return await withOperationBranches(parseWorktreeList(listed.stdout));
+
+        const entries = parseWorktreeList(listed.stdout);
+        const main = entries[0]?.path;
+
+        // A git folder that stands apart from its checkout, which `git clone --separate-git-dir` makes, is its own main path.
+        if (main !== undefined && !(await fileExists(join(main, '.git')))) {
+            await trustGitFolder(main);
+        }
+
+        return await withOperationBranches(entries);
     }
 
     private async branchExists(main: string, branch: string): Promise<boolean> {
