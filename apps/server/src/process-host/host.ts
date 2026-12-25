@@ -1,6 +1,8 @@
 import { errorText } from '../error-text.ts';
 import type { PtyAdapter, PtyProcess } from '../pty/pty.ts';
 import type { Timers } from '../timers.ts';
+import { aboutChat } from './chat-protocol.ts';
+import { HostChats, type MakeBackend } from './host-chats.ts';
 import { KeptOutput } from './kept-output.ts';
 import { HOST_PROTOCOL, type HostedProcess, type HostMessage, type HostOutput, type HostRequest } from './protocol.ts';
 
@@ -18,6 +20,8 @@ const ORPHAN_TICK_MS = 30_000;
 const ORPHAN_TICKS = 20;
 
 const END_GRACE_MS = 2_000;
+// Longer than an agent's CLI gets between closing its input and the SIGKILL.
+const LAST_GRACE_MS = 8_000;
 
 /* The daemon at the other end. */
 export interface DaemonLink {
@@ -27,6 +31,7 @@ export interface DaemonLink {
 
 export interface ProcessHostOptions {
     adapter: PtyAdapter;
+    makeBackend: MakeBackend;
     build: string | null;
     pid: number;
     timers: Timers;
@@ -36,6 +41,8 @@ export interface ProcessHostOptions {
     pause(ms: number): void;
     exit(): void;
 }
+
+type PtyRequest = Exclude<HostRequest, { type: 'spawn' | 'retire' | 'end' | `chat.${string}` }>;
 
 interface Kept {
     id: number;
@@ -54,13 +61,14 @@ interface Kept {
 }
 
 /*
- * Holds the terminals of a machine so its daemon can be replaced while they run. It knows nothing of
- * sessions: the daemon leaves a note with each process that the next daemon reads. It lives until its
- * last process ended, and ends them itself when no daemon comes back for them.
+ * Holds the terminals and the agent CLIs of a machine so its daemon can be replaced while they run. It
+ * knows nothing of sessions and threads: the daemon leaves a note with each that the next daemon reads.
+ * It lives until the last one ended, and ends them itself when no daemon comes back for them.
  */
 export class ProcessHost {
     private readonly options: ProcessHostOptions;
     private readonly processes = new Map<number, Kept>();
+    private readonly chats: HostChats;
     private daemon: DaemonLink | null = null;
     private nextId = 1;
     private retired = false;
@@ -69,6 +77,7 @@ export class ProcessHost {
 
     constructor(options: ProcessHostOptions) {
         this.options = options;
+        this.chats = new HostChats(options.makeBackend, () => this.chatGone());
     }
 
     /* A daemon that connected; false when another one is still there, and then nothing changed. */
@@ -87,8 +96,10 @@ export class ProcessHost {
             protocol: HOST_PROTOCOL,
             build: this.options.build,
             pid: this.options.pid,
-            processes: [...this.processes.values()].map((kept) => this.describe(kept))
+            processes: [...this.processes.values()].map((kept) => this.describe(kept)),
+            chats: this.chats.held()
         });
+        this.chats.connect((message) => link.send(message));
 
         return true;
     }
@@ -104,6 +115,8 @@ export class ProcessHost {
             kept.followed = false;
         }
 
+        this.chats.disconnect();
+
         if (!this.leaveWhenDone()) {
             this.waitForDaemon(ORPHAN_TICKS);
         }
@@ -111,6 +124,12 @@ export class ProcessHost {
 
     receive(link: DaemonLink, request: HostRequest): void {
         if (this.daemon !== link) {
+            return;
+        }
+
+        if (aboutChat(request)) {
+            this.chats.receive(request);
+
             return;
         }
 
@@ -141,9 +160,10 @@ export class ProcessHost {
         }
 
         this.ending = true;
+        this.chats.end();
         const running = [...this.processes.values()].filter((kept) => kept.exitCode === null);
 
-        if (running.length === 0) {
+        if (this.ended) {
             this.options.exit();
 
             return;
@@ -159,11 +179,23 @@ export class ProcessHost {
                 this.signal(kept, 'SIGKILL');
             }
 
-            this.options.timers.set(() => this.options.exit(), END_GRACE_MS);
+            this.options.timers.set(() => this.options.exit(), LAST_GRACE_MS);
         }, END_GRACE_MS);
     }
 
-    private apply(link: DaemonLink, kept: Kept, request: Exclude<HostRequest, { type: 'spawn' | 'retire' | 'end' }>): void {
+    private get ended(): boolean {
+        return this.chats.size === 0 && ![...this.processes.values()].some((kept) => kept.exitCode === null);
+    }
+
+    private chatGone(): void {
+        if (!this.ending) {
+            this.leaveWhenDone();
+        } else if (this.ended) {
+            this.options.exit();
+        }
+    }
+
+    private apply(link: DaemonLink, kept: Kept, request: PtyRequest): void {
         switch (request.type) {
             case 'follow':
                 this.follow(link, kept);
@@ -285,7 +317,7 @@ export class ProcessHost {
             this.daemon?.send({ type: 'exit', id: kept.id, exitCode });
         }
 
-        if (this.ending && ![...this.processes.values()].some((other) => other.exitCode === null)) {
+        if (this.ending && this.ended) {
             this.options.exit();
         }
     }
@@ -296,9 +328,9 @@ export class ProcessHost {
         }
     }
 
-    /* Whether nothing holds the host any more: no process, and no daemon that may still start one. */
+    /* Whether nothing holds the host any more: no process, no chat, and no daemon that may still start one. */
     private leaveWhenDone(): boolean {
-        if (this.processes.size > 0 || (this.daemon !== null && !this.retired)) {
+        if (this.processes.size > 0 || this.chats.size > 0 || (this.daemon !== null && !this.retired)) {
             return false;
         }
 

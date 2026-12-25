@@ -81,13 +81,13 @@ export async function wireProcesses({ config, machineId, agents, launches, proje
         const list = sessions
             .list()
             .map((session) => ({ ...session, launch: launches.runner.labelOf(session.sessionId) !== null, outlives: sessions.outlives(session.sessionId) }));
-        return workOf({ sessions: list, chats: chats.list(), children });
+        return workOf({ sessions: list, chats: chats.list().map((chat) => ({ ...chat, outlives: chats.outlivesHost(chat.chatId) })), children });
     };
     const selfUpdate = new SelfUpdater({
         underService: config.underService,
         running: BUILD,
         readOnDisk: () => readBuildFile(buildFileOf(process.execPath)),
-        idle: () => isIdle(endsOnRestart(machineWork())),
+        idle: () => agents.toolCalls.none && isIdle(endsOnRestart(machineWork())),
         exit: () => {
             sessions.handOver();
             void shutdown('a newer build on disk');

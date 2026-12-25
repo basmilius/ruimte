@@ -55,6 +55,9 @@ beforeEach(() => {
     exited = false;
     host = new ProcessHost({
         adapter,
+        makeBackend: () => {
+            throw new Error('no chats here');
+        },
         build: 'b1',
         pid: 1,
         timers,

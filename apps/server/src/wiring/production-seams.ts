@@ -14,6 +14,8 @@ import { toolchainCandidates } from '../language/toolchain.ts';
 import { readMachineModel } from '../machine-model.ts';
 import { macClosedLidSystem } from '../power/closed-lid-system.ts';
 import { HostedPtyAdapter } from '../process-host/hosted-adapter.ts';
+import { HostedChats } from '../process-host/hosted-chats.ts';
+import { ProcessHosts } from '../process-host/hosts.ts';
 import { hostCommand, outlivesDaemon, startHost } from '../process-host/start-host.ts';
 import { ProjectStore } from '../projects/project-store.ts';
 import { PROJECT_WRITE_IO } from '../projects/project-write.ts';
@@ -21,7 +23,6 @@ import { repositoryOf } from '../provenance/file-versions.ts';
 import { RUIMTE_ACCOUNTS_HOST } from '../providers/accounts-host.ts';
 import { refreshAgentModels } from '../providers/model-refresh.ts';
 import { BunPtyAdapter } from '../pty/bun-pty.ts';
-import type { PtyAdapter } from '../pty/pty.ts';
 import { nodeSkillDisk } from '../skills/skill-disk.ts';
 import { rememberSecret, watchProjects } from '../telemetry/reporter.ts';
 import { BUILD } from '../version.ts';
@@ -32,20 +33,18 @@ import type { DaemonRuntime } from './runtime.ts';
 import type { DaemonSeams } from './seams.ts';
 
 /*
- * On Windows a terminal stays a child of the daemon: an update cannot replace an executable that
- * runs, and the process that holds the terminals would be running it.
+ * On Windows terminals and agents stay children of the daemon: an update cannot replace an executable
+ * that runs, and the process that holds them would be running it.
  */
-function terminals({ config, compiled, sourceDir }: DaemonRuntime): PtyAdapter {
-    const inDaemon = new BunPtyAdapter();
-
+function processHosts({ config, compiled, sourceDir }: DaemonRuntime): ProcessHosts | null {
     if (process.platform === 'win32') {
-        return inDaemon;
+        return null;
     }
 
     const folder = homeFolder(config.home, 'processHosts');
     const inUnit = config.underService && process.platform === 'linux';
 
-    return new HostedPtyAdapter({
+    return new ProcessHosts({
         folder,
         build: BUILD,
         start: (socketPath) =>
@@ -56,20 +55,22 @@ function terminals({ config, compiled, sourceDir }: DaemonRuntime): PtyAdapter {
                 inUnit
             }),
         outlives: (pid) => outlivesDaemon(pid, inUnit),
-        fallback: inDaemon,
         newId: () => randomBytes(4).toString('hex')
     });
 }
 
 export function productionSeams(runtime: DaemonRuntime): DaemonSeams {
+    const hosts = processHosts(runtime);
+    const inDaemon = new BunPtyAdapter();
     const failed = (what: string, error: unknown): void => console.error(`${what}:`, errorText(error));
 
     return {
         clock: systemClock,
         random: Math.random,
         env: process.env,
-        pty: terminals(runtime),
+        pty: hosts === null ? inDaemon : new HostedPtyAdapter(hosts, inDaemon),
         chatSpawn: spawnChatProcess,
+        chatRunner: (input) => (hosts === null ? null : new HostedChats({ ...input, hosts, newKey: () => randomBytes(8).toString('hex') })),
         providers: { detect: null, added: [], codexHelp: null, refreshModels: refreshAgentModels },
         accounts: ({ home, providers, install, ownsSettings }) =>
             new ProviderAccountsService({ home, host: RUIMTE_ACCOUNTS_HOST, providers, install, ownsSettings }),

@@ -5,6 +5,7 @@ import { errorText } from '../error-text.ts';
 import { BunPtyAdapter } from '../pty/bun-pty.ts';
 import { realTimers } from '../timers.ts';
 import { BUILD } from '../version.ts';
+import { makeChatBackend } from './chat-backends.ts';
 import { ProcessHost, type DaemonLink } from './host.ts';
 import { encodeMessage, encodeOutput, frameReader, HOST_READY, type HostRequest } from './protocol.ts';
 
@@ -17,6 +18,7 @@ export function runProcessHost(socketPath: string): Promise<never> {
 
     const host = new ProcessHost({
         adapter: new BunPtyAdapter(),
+        makeBackend: makeChatBackend,
         build: BUILD,
         pid: process.pid,
         timers: realTimers,

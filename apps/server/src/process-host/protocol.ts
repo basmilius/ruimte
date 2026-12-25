@@ -1,4 +1,5 @@
 import type { PtySpawnOptions } from '../pty/pty.ts';
+import type { ChatMessage, ChatRequest, HeldChat } from './chat-protocol.ts';
 
 /*
  * What the daemon and its process host say to each other over a Unix socket. A host outlives the
@@ -42,15 +43,17 @@ export type HostRequest =
     /* Starts nothing more, and exits once its last process has. */
     | { type: 'retire' }
     /* Ends every process and exits. */
-    | { type: 'end' };
+    | { type: 'end' }
+    | ChatRequest;
 
 export type HostMessage =
-    | { type: 'hello'; protocol: number; build: string | null; pid: number; processes: HostedProcess[] }
+    | { type: 'hello'; protocol: number; build: string | null; pid: number; processes: HostedProcess[]; chats?: HeldChat[] }
     /* Another daemon holds this host. */
     | { type: 'taken' }
     | { type: 'spawned'; request: number; id: number; pid: number }
     | { type: 'refused'; request: number; message: string }
-    | { type: 'exit'; id: number; exitCode: number };
+    | { type: 'exit'; id: number; exitCode: number }
+    | ChatMessage;
 
 export interface HostOutput {
     id: number;

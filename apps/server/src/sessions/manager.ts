@@ -490,13 +490,18 @@ export class SessionManager {
         this.handOverUntil = this.now() + HAND_OVER_MS;
     }
 
+    /* Whether a stop now is the one `handOver` announced. */
+    get handingOver(): boolean {
+        return this.now() < this.handOverUntil;
+    }
+
     /*
      * The daemon goes, after its last snapshots. Its shells end with it, unless the next daemon takes
      * them over. A kill on Windows is a taskkill that runs on its own, and one still running when the
      * daemon exits dies with it, leaving the tree it was to end behind.
      */
     async leave(limitMs: number = KILL_SETTLE_LIMIT_MS): Promise<void> {
-        const handingOver = this.now() < this.handOverUntil;
+        const { handingOver } = this;
         await this.endSettled(
             [...this.sessions.values()].filter((session) => !handingOver || !this.outlives(session.id)),
             limitMs

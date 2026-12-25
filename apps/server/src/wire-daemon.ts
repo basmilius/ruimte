@@ -376,6 +376,8 @@ export async function wireDaemon({ runtime, launcher, seams, shutdown }: WireInp
                 .takeOver()
                 .then((runs) => launches.runner.takeOver(runs))
                 .catch((e) => console.error('Taking over the terminals of the last daemon failed:', errorText(e)));
+            // A CLI that went on calls the tools with the token of its chat, which nobody knows until the chat is loaded.
+            await agents.chatManager.takeOver().catch((e) => console.error('Taking over the chats of the last daemon failed:', errorText(e)));
             // Once per start, before the outbox runs and never on a clock.
             await pruneHiddenChats({
                 hiddenAgents: projects.store.hiddenAgents,

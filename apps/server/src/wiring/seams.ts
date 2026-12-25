@@ -13,6 +13,7 @@ import type { ConnectPeer } from '../peer/giver/connect-peer.ts';
 import type { RemoteConnections } from '../peer/giver/remote-connections.ts';
 import type { ClosedLidSystem } from '../power/closed-lid.ts';
 import type { HeldProcess, KeepAwakeBlock } from '../power/keep-awake.ts';
+import type { ChatRunner, ChatRunnerInput } from '../process-host/hosted-chats.ts';
 import type { ProjectOverlays } from '../projects/overlays.ts';
 import type { ProjectLinks, ProjectStore } from '../projects/project-store.ts';
 import type { refreshAgentModels } from '../providers/model-refresh.ts';
@@ -77,6 +78,8 @@ export interface DaemonSeams {
     env: Record<string, string | undefined>;
     pty: PtyAdapter;
     chatSpawn: SpawnChatProcess;
+    /* Runs the agent CLIs of the chats outside the daemon; null for a machine that runs them inside. */
+    chatRunner(input: ChatRunnerInput): ChatRunner | null;
     providers: {
         /* How a CLI is found and asked for its version; null leaves it to each provider. */
         detect: ((command: string) => Promise<CliDetection>) | null;

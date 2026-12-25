@@ -1,5 +1,6 @@
 import { connect, type Socket } from 'node:net';
 import type { PtyProcess, PtySpawnOptions } from '../pty/pty.ts';
+import { aboutChat, type ChatMessage, type HeldChat } from './chat-protocol.ts';
 import { encodeMessage, frameReader, HOST_PROTOCOL, type HostedProcess, type HostMessage, type HostRequest } from './protocol.ts';
 
 /* The host went away under its processes, which ended with it. */
@@ -84,15 +85,26 @@ export class HostedPty implements PtyProcess {
     }
 }
 
+/* Who hears what a host says about one chat. */
+export interface ChatListener {
+    receive(message: ChatMessage): void;
+    /* The host went away under it. */
+    closed(): void;
+}
+
 /* The daemon's end of one host: the processes it holds and those it starts for this daemon. */
 export class HostConnection {
     readonly build: string | null;
     readonly pid: number;
     /* What it held when this daemon connected. */
     readonly held: readonly HostedProcess[];
+    readonly heldChats: readonly HeldChat[];
+    /* Whether it goes on when this daemon ends. */
+    readonly outlives: boolean;
+    private isRetired = false;
     private readonly socket: Socket;
-    private readonly outlives: boolean;
     private readonly ptys = new Map<number, HostedPty>();
+    private readonly chats = new Map<string, ChatListener>();
     private readonly spawning = new Map<number, { resolve(pty: HostedPty): void; reject(error: Error): void }>();
     private nextRequest = 1;
     private closed = false;
@@ -103,6 +115,7 @@ export class HostConnection {
         this.build = hello.build;
         this.pid = hello.pid;
         this.held = hello.processes;
+        this.heldChats = hello.chats ?? [];
         this.outlives = outlives;
     }
 
@@ -147,6 +160,11 @@ export class HostConnection {
         return !this.closed;
     }
 
+    /* Whether an update left it behind, so nothing new starts there. */
+    get retired(): boolean {
+        return this.isRetired;
+    }
+
     onClose(listener: () => void): void {
         this.closeListeners.push(listener);
     }
@@ -175,6 +193,13 @@ export class HostConnection {
         this.send({ type: 'follow', id });
     }
 
+    /* Hears one chat from here on; answers how to stop. */
+    listen(key: string, listener: ChatListener): () => void {
+        this.chats.set(key, listener);
+
+        return () => this.chats.delete(key);
+    }
+
     /* Lets go of the host, which ends what it holds when told so. Resolves once it heard everything said before. */
     leave(last?: 'end'): Promise<void> {
         if (this.closed) {
@@ -183,6 +208,7 @@ export class HostConnection {
 
         // The processes go on without this daemon, so the connection closing is not their end.
         this.ptys.clear();
+        this.chats.clear();
 
         return new Promise((resolve) => {
             this.closeListeners.push(resolve);
@@ -196,6 +222,7 @@ export class HostConnection {
     }
 
     retire(): void {
+        this.isRetired = true;
         this.send({ type: 'retire' });
     }
 
@@ -206,7 +233,7 @@ export class HostConnection {
         return pty;
     }
 
-    private send(request: HostRequest): void {
+    send(request: HostRequest): void {
         if (!this.closed && this.socket.writable) {
             this.socket.write(encodeMessage(request));
         }
@@ -220,6 +247,12 @@ export class HostConnection {
         }
 
         const message = frame.message as HostMessage;
+
+        if (aboutChat(message)) {
+            this.chats.get(message.key)?.receive(message);
+
+            return;
+        }
 
         switch (message.type) {
             case 'spawned':
@@ -261,5 +294,11 @@ export class HostConnection {
         }
 
         this.ptys.clear();
+
+        for (const chat of [...this.chats.values()]) {
+            chat.closed();
+        }
+
+        this.chats.clear();
     }
 }

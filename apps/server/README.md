@@ -333,13 +333,15 @@ The value is never in a project file, chat log, event, agent reply or log line, 
 
 A pass every 10 seconds writes each quiet session's screen to `sessions/<sessionId>.txt` (temp file, then rename), and a busy one every 3rd pass, so a crash loses at most 30 seconds. `SIGINT` and `SIGTERM` write every changed screen. A daemon that takes over from the last one goes on with the same shell (below). After any other restart the first attach shows the snapshot, the restored marker and a fresh shell. `session.kill` deletes the snapshot. On shutdown chats are written first and synchronously (`ChatManager.persistAllSync`), since a `bun --watch` reload restarts the module at the first await.
 
-## Terminals across a restart
+## Terminals and agents across a restart
 
-On macOS and Linux the terminals run in a process host (`src/process-host`), a second process of the same binary behind a Unix socket in `process-hosts/`. When the daemon is replaced they go on: the next daemon reads each session's note from the host, loads its last snapshot and gets the output since. The gap is the time the daemon takes to start.
+On macOS and Linux the terminals, and the agent CLIs of Claude Code and Codex chats, run in a process host (`src/process-host`), a second process of the same binary behind a Unix socket in `process-hosts/`. When the daemon is replaced they go on: the next daemon reads each session's note from the host, loads its last snapshot and gets the output since. The gap is the time the daemon takes to start.
 
-A daemon hands its terminals over when it updates itself, and when a stop follows `POST /machine/hand-over` (local secret) within a minute, which the desktop app sends before it restarts the service or installs an update. Any other stop ends them. After a crash the host waits ten minutes for a daemon. A login, and every terminal on Windows, still ends with the daemon.
+A chat in the middle of a turn goes on the same way. The host runs the backend that speaks the CLI's protocol and keeps what the CLI says until the next daemon has loaded the thread, so open tool calls, approvals and questions stay open. A chat between turns just loses its CLI, and its next message resumes the conversation. Chats of the other CLIs and of the API providers run inside the daemon.
 
-`GET /machine/work` counts what runs, and `kept` the part of it that a replacement leaves alone. The self update waits only for the rest, which is the AI chats.
+A daemon hands both over when it updates itself, and when a stop follows `POST /machine/hand-over` (local secret) within a minute, which the desktop app sends before it restarts the service or installs an update. Any other stop ends them. After a crash the host keeps the terminals and waits ten minutes for a daemon; the agents of chats end, and the next daemon takes their turns up again by resuming the conversation. A tool call to Ruimte that is under way when the daemon goes fails, and the agent reads that error. A login, and every terminal on Windows, still ends with the daemon.
+
+`GET /machine/work` counts what runs, and `kept` the part of it that a replacement leaves alone. The self update waits only for the rest, and for tool calls under way.
 
 ## Agent status via hooks
 

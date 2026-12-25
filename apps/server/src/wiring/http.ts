@@ -317,15 +317,17 @@ function daemonRoutes(input: HttpInput): Route<SocketData>[] {
             bodyBytes: MAX_MCP_BODY_BYTES,
             handle: ({ request, server }) => {
                 server.timeout(request, MCP_REQUEST_TIMEOUT_S);
-                return handleMcpRequest(request, {
-                    targetForToken: agents.targetForToken,
-                    host: agentHost,
-                    actions: input.actions,
-                    tools: input.tools,
-                    uploads: input.artifacts.artifacts,
-                    callerFolders: (caller) => chatFolders(config.home, caller),
-                    shotFolders: shotFolders(config.home)
-                });
+                return agents.toolCalls.track(
+                    handleMcpRequest(request, {
+                        targetForToken: agents.targetForToken,
+                        host: agentHost,
+                        actions: input.actions,
+                        tools: input.tools,
+                        uploads: input.artifacts.artifacts,
+                        callerFolders: (caller) => chatFolders(config.home, caller),
+                        shotFolders: shotFolders(config.home)
+                    })
+                );
             }
         }
     ];

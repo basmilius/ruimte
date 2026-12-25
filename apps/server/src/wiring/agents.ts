@@ -24,6 +24,7 @@ import { errorText } from '../error-text.ts';
 import type { Checkpoints } from '../git/checkpoints.ts';
 import { fileChange } from '../git/diff.ts';
 import { readLog } from '../git/log.ts';
+import { ActiveCalls } from '../mcp/active-calls.ts';
 import { NodeLifecycle } from '../node-lifecycle.ts';
 import { OutboxStore } from '../outbox/outbox.ts';
 import { agentChatOpening } from '../outbox/start-agent.ts';
@@ -153,7 +154,7 @@ interface AgentsInput {
     providers: ProvidersBundle;
     computer: ComputerUse;
     machineHome: MachineHome;
-    seams: Pick<DaemonSeams, 'clock' | 'env' | 'pty' | 'chatSpawn' | 'git' | 'nameChat' | 'observers' | 'skillDisk'>;
+    seams: Pick<DaemonSeams, 'clock' | 'env' | 'pty' | 'chatSpawn' | 'chatRunner' | 'git' | 'nameChat' | 'observers' | 'skillDisk'>;
     later: AgentsLater;
 }
 
@@ -185,6 +186,8 @@ export interface AgentsBundle {
     startCwd(nodeId: string, cwd: string): Promise<void>;
     /* A bearer token speaks for a terminal session or a chat, for reading context and for agent commands alike. */
     targetForToken(token: string): string | null;
+    /* The tool calls under way, which a daemon that can wait lets finish before it goes. */
+    toolCalls: ActiveCalls;
     /* What a terminal's agent hears the moment it can: taken here, so whichever channel gets there first is the only one that delivers it. */
     messagesFor(targetId: string): string[];
 }
@@ -333,7 +336,13 @@ export async function wireAgents({ runtime, identity, stores, providers, compute
             later.work().tasks.coordinator.messagesSettled(chatId);
         })
     );
+    const chatRunner = seams.chatRunner({
+        handsOver: () => sessions.handingOver,
+        versionOf: (kind) => providers.providers.get(kind).detectedVersion?.() ?? null
+    });
+
     const chatManager: ChatManager = new ChatManager({
+        ...(chatRunner === null ? {} : { runner: chatRunner }),
         providers: providers.providers,
         intelligentUi: ruimteUiSources({
             place: (chatId) => index().locate(chatId),
@@ -484,6 +493,7 @@ export async function wireAgents({ runtime, identity, stores, providers, compute
         skills,
         startCwd: bounds.checkCwd,
         targetForToken,
+        toolCalls: new ActiveCalls(),
         messagesFor
     };
 }

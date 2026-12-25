@@ -7,6 +7,7 @@ import { OPEN_BOUNDS } from '../sessions/open-bounds-test-helpers.ts';
 import { scheduleSnapshots, SnapshotStore } from '../sessions/snapshot-store.ts';
 import { testPath, waitFor, waitForAsync } from '../sessions/test-helpers.ts';
 import { HostedPtyAdapter } from './hosted-adapter.ts';
+import { ProcessHosts } from './hosts.ts';
 import { hostCommand, startHost } from './start-host.ts';
 
 /* What no fake can prove: that a real shell lives in a process of its own and goes on under a second daemon. */
@@ -22,7 +23,7 @@ interface Daemon {
 }
 
 function daemon(build: string | null = 'b1'): Daemon {
-    const adapter = new HostedPtyAdapter({
+    const hosts = new ProcessHosts({
         folder,
         build,
         start: (socketPath) =>
@@ -33,9 +34,9 @@ function daemon(build: string | null = 'b1'): Daemon {
                 inUnit: false
             }),
         outlives: () => true,
-        fallback: new BunPtyAdapter(),
         newId: () => crypto.randomUUID().slice(0, 8)
     });
+    const adapter = new HostedPtyAdapter(hosts, new BunPtyAdapter());
     const snapshots = new SnapshotStore(home);
     const manager = new SessionManager({ ...OPEN_BOUNDS, adapter, snapshots, env: { PATH: testPath, HOME: home, PS1: '$ ' } });
     const schedule = scheduleSnapshots(manager, snapshots, 60_000);

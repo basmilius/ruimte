@@ -3,10 +3,10 @@ import { chatActivity, type AgentInfo, type AgentStatus, type ChatInfo, type Mac
 interface WorkFacts {
     /*
      * `launch` is a session a launch runs in, whose shell execs the command and so has no child to
-     * count; `outlives` one that goes on when the daemon is replaced.
+     * count; `outlives` one that goes on when the daemon is replaced, here and for a chat.
      */
     sessions: readonly { pid: number; exited: boolean; agent?: AgentInfo | null; launch?: boolean; outlives?: boolean }[];
-    chats: readonly Pick<ChatInfo, 'status' | 'activeTurnId' | 'delegating' | 'background' | 'requests' | 'goal' | 'queue'>[];
+    chats: readonly (Pick<ChatInfo, 'status' | 'activeTurnId' | 'delegating' | 'background' | 'requests' | 'goal' | 'queue'> & { outlives?: boolean })[];
     /* How many processes have this pid as their parent; null where the process table cannot be read. */
     children: ((pid: number) => number) | null;
 }
@@ -36,6 +36,7 @@ export function workOf(facts: WorkFacts): MachineWork {
         // A chat waiting on a person or on its subagents is mid-work too: an update would cut it off.
         if (['working', 'waiting', 'delegating'].includes(chatActivity(chat))) {
             agents += 1;
+            kept.agents += chat.outlives === true ? 1 : 0;
         }
     }
     return { terminals, agents, ...(kept.terminals + kept.agents > 0 ? { kept } : {}) };
