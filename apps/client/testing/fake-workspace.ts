@@ -3,6 +3,7 @@ import { dropClientLocal } from '@/clients/project/client-local';
 import { forgetCachedList } from '@/clients/project/list';
 import { LOCAL_ENDPOINT_ID, useEndpoints, type Endpoint } from '@/state/endpoints';
 import { useProjectList } from '@/state/project-list';
+import { textDrafts } from '@/state/text-drafts';
 import { dropMachine, enterWorkspace, showStart } from '@/workspace/connections';
 import { connectFakeMachine, type FakeMachine } from './fake-machine';
 import { closedAfterTest } from './test-scope';
@@ -67,6 +68,7 @@ export async function openFakeWorkspace(
         useEndpoints.getState().setActive(LOCAL_ENDPOINT_ID);
         useProjectList.getState().forgetProjects(endpointId);
         forgetCachedList(endpointId);
+        textDrafts.forget(endpointId);
         if (endpointId === ENDPOINT.id) {
             useEndpoints.getState().remove(ENDPOINT.id);
         }

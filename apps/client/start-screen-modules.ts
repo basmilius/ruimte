@@ -375,6 +375,7 @@ export const START_SCREEN_MODULES: readonly string[] = [
     'state/git.ts',
     'state/identity-memo.ts',
     'state/in-sight.ts',
+    'state/kept-drafts.ts',
     'state/keys.ts',
     'state/languages.ts',
     'state/last-seen.ts',
