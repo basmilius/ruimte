@@ -1,6 +1,6 @@
 import { useChats } from '@adecore/agents-react/state';
-import { Button, FormError, Icon, ScrollArea, SectionLabel } from '@adecore/ui';
-import type { RoutineEntry, RoutineRun } from '@ruimte/contracts';
+import { Button, FormError, Icon, ScrollArea, SectionLabel, useNow } from '@adecore/ui';
+import { isPastOnce, type RoutineEntry, type RoutineRun } from '@ruimte/contracts';
 import clsx from 'clsx';
 import { CircleCheck } from 'lucide-react';
 import type { ReactNode } from 'react';
@@ -13,6 +13,8 @@ import { runWords, scheduleWords, weekdayClock } from '@/routines/words';
 import { endpointKey } from '@/state/keys';
 import { useUnseenFailures } from '@/state/routine-failures';
 import { showRoutine } from '@/state/routines-stage';
+
+const MINUTE_MS = 60_000;
 
 /*
  * The right column of the week, only while something waits on this machine, in any project: routines for
@@ -47,6 +49,7 @@ export function RoutineSide({
                             endpointId={endpointId}
                             entry={entry}
                             grouped={entry.projectId !== projectId}
+                            timeZone={timeZone}
                         />
                     ))}
                 </section>
@@ -125,10 +128,11 @@ function WaitingFor({ endpointId, chatId, since }: { endpointId: string; chatId:
     return <span className="line-clamp-2 text-xs break-words text-text-muted">{asked || t('side.waitsSince', { time: since })}</span>;
 }
 
-function ApprovalCard({ endpointId, entry, grouped }: { endpointId: string; entry: RoutineEntry; grouped: boolean }) {
+function ApprovalCard({ endpointId, entry, grouped, timeZone }: { endpointId: string; entry: RoutineEntry; grouped: boolean; timeZone: string }) {
     const { t } = useTranslation('routines');
     const what = useRoutineWhat(entry);
     const { origin, busy, failure, approve, decline } = useRoutineApproval(endpointId, entry);
+    const passed = isPastOnce(entry.routine.schedule, useNow(MINUTE_MS), timeZone);
     return (
         <article className="flex flex-col gap-1 rounded-lg border border-border bg-surface-raised bg-clip-padding p-3" aria-label={entry.routine.title}>
             <span className="flex min-w-0 items-center gap-2">
@@ -138,6 +142,7 @@ function ApprovalCard({ endpointId, entry, grouped }: { endpointId: string; entr
             <span className="text-xs text-text-faint">{scheduleWords(entry.routine.schedule)}</span>
             <span className="text-xs text-text-muted">{origin}</span>
             <span className={`truncate text-xs text-text-muted ${entry.routine.kind === 'command' ? 'font-mono' : ''}`}>{what}</span>
+            {passed && <span className="text-xs text-text">{t('approval.timePassed')}</span>}
             {failure !== null && <FormError className="break-words">{failure}</FormError>}
             <span className="mt-1 flex items-center justify-end gap-1.5">
                 <Button size="sm" disabled={busy} onClick={decline}>

@@ -117,7 +117,8 @@
         "deny": "Weigeren",
         "approve": "Goedkeuren",
         "failed": "Kon je antwoord niet naar de machine sturen.",
-        "fromOutsidePrivate": "Buiten Ruimte veranderd"
+        "fromOutsidePrivate": "Buiten Ruimte veranderd",
+        "timePassed": "De tijd is voorbij, dus goedkeuren start hem niet. Gebruik na het goedkeuren Nu uitvoeren."
     },
     "repeat": {
         "once": "Eenmalig, {{date}} om {{time}}",
@@ -266,6 +267,7 @@
         "noRunsYet": "Hij heeft nog niet gedraaid.",
         "noRuns": "Er is niets gepland voor deze routine.",
         "firstRun": "Eerste run {{time}}.",
+        "timePassed": "De tijd is voorbij, dus hij draait niet vanzelf. Klik op Nu uitvoeren om hem te draaien.",
         "version": "v{{number}}",
         "versionOf": "{{title}} v{{number}}",
         "runAt": "Run van {{time}}",
