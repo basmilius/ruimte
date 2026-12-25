@@ -79,11 +79,15 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/install
+        id: install
       # Bun formats some of the generated port cases another way on Linux.
       - run: bun run check:generated
+      # The steps after this one check something else each, so they run when an earlier one fails too.
       # The unit shards run on Linux; a case-insensitive volume is what only a Mac has under these tests.
-      - run: bun test --conditions=source apps/server/src/fs
-      - run: bun run test:integration --suite core
+      - if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: bun test --conditions=source apps/server/src/fs
+      - if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: bun run test:integration --suite core
 
   packaged:
     name: packaged (macOS)
