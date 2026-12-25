@@ -206,17 +206,6 @@ jobs:
           echo "toolchain=$({ sw_vers -productVersion; xcodebuild -version; } | shasum -a 256 | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
           simulator=$(xcrun simctl list devices available -j | jq -r '[.devices | to_entries[] | select(.key | contains("iOS")) | .value[] | select(.name | startswith("iPhone"))][0].udid')
           echo "simulator=$simulator" >> "$GITHUB_OUTPUT"
-      # Xcode compiles a file again once its modification time differs, and a checkout gives every file a new one. A time
-      # taken from the content stays the same between runs until the file changes. A header keeps the time of the checkout:
-      # Swift only looks whether it is newer than the last build, which a time in the seventies never is.
-      - name: Date every source by its content
-        run: |
-          git ls-files -s apps/ios | perl -MTime::HiRes=utime -ne '
-            chomp; my ($entry, $file) = split /\t/, $_, 2; my $blob = (split / /, $entry)[1];
-            next if $file =~ /\.h$/;
-            my $time = hex(substr($blob, 0, 7)) + hex(substr($blob, 7, 6)) / 16 ** 6;
-            utime($time, $time, $file) or die "$file: $!"; $dated++;
-            END { $dated or die "No source was dated" }'
       # The packages and what an earlier run built from them; every commit on main saves its own, so the newest is restored.
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         id: derived-data
@@ -225,6 +214,16 @@ jobs:
           key: ios-derived-v1-${{ steps.setup.outputs.toolchain }}-${{ hashFiles('apps/ios/Ruimte.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved') }}-${{ github.sha }}
           restore-keys: |
             ios-derived-v1-${{ steps.setup.outputs.toolchain }}-${{ hashFiles('apps/ios/Ruimte.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved') }}-
+      # Xcode compiles a file again once its modification time differs, and a checkout gives every file a new one. A time
+      # taken from the content stays the same between runs until the file changes. A header gets the time of now, after
+      # the restore: Swift only looks whether it is newer than the last build.
+      - name: Date every source by its content
+        run: |
+          git ls-files -s apps/ios | perl -MTime::HiRes=utime -ne '
+            chomp; my ($entry, $file) = split /\t/, $_, 2; my $blob = (split / /, $entry)[1];
+            my $time = $file =~ /\.h$/ ? undef : hex(substr($blob, 0, 7)) + hex(substr($blob, 7, 6)) / 16 ** 6;
+            utime($time, $time, $file) or die "$file: $!"; $dated++;
+            END { $dated or die "No source was dated" }'
       # SwiftTerm's shaders need it; an image that has it already answers with an error.
       - run: xcodebuild -downloadComponent MetalToolchain || xcrun -f metal
       # Without it the watch app builds without Voice, so its code would go unchecked until the release.
@@ -237,7 +236,7 @@ jobs:
             -destination "platform=iOS Simulator,id=$SIMULATOR" -derivedDataPath "$DERIVED_DATA" CODE_SIGNING_ALLOWED=NO \
             -IgnoreFileSystemDeviceInodeChanges=YES
       # Only main's builds: a pull request reads those as well, and each one is 1.6 GB of the 10 GB all caches share.
-      - if: (github.ref == 'refs/heads/main' || github.head_ref == 'perf/ci-ios-incremental-build') && steps.derived-data.outputs.cache-hit != 'true'
+      - if: github.ref == 'refs/heads/main' && steps.derived-data.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ env.DERIVED_DATA }}
