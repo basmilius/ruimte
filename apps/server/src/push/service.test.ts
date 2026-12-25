@@ -1983,7 +1983,9 @@ describe('a Live Activity during quiet work', () => {
     let clock: ManualClock;
     let calm: PushService;
     let answer: number;
-    let sent: { at: number; phase: string }[];
+    let refreshAnswer: number;
+    let sent: { at: number; phase: string; updateOnly?: boolean }[];
+    let tried: { at: number; updateOnly?: boolean }[];
 
     const pass = async (minutes: number): Promise<void> => {
         for (let minute = 0; minute < minutes; minute++) {
@@ -1998,7 +2000,9 @@ describe('a Live Activity during quiet work', () => {
         clock = new ManualClock();
         clock.advance(NOW - clock.now());
         answer = 204;
+        refreshAnswer = 204;
         sent = [];
+        tried = [];
         await auth.setPush(sessionId, { ...subscription, follow: [], activities: true, activityScope: 'machine' });
         calm = new PushService({
             auth,
@@ -2011,12 +2015,19 @@ describe('a Live Activity during quiet work', () => {
                 return () => clock.clearTimeout(timer);
             },
             send: async (push) => {
-                if (push.pushType === 'liveactivity' && answer < 300) {
-                    pushes.push(push);
-                    sent.push({ at: clock.now(), phase: push.activity.phase });
+                if (push.pushType !== 'liveactivity') {
+                    return 204;
                 }
 
-                return answer;
+                const code = push.updateOnly ? refreshAnswer : answer;
+                tried.push({ at: clock.now(), updateOnly: push.updateOnly });
+
+                if (code < 300) {
+                    pushes.push(push);
+                    sent.push({ at: clock.now(), phase: push.activity.phase, updateOnly: push.updateOnly });
+                }
+
+                return code;
             }
         });
     });
@@ -2028,6 +2039,34 @@ describe('a Live Activity during quiet work', () => {
             await pass(60);
             expect(Math.max(...gaps())).toBeLessThan(STALE_MS);
             expect(sent.map((push) => push.phase)).toEqual(Array.from({ length: 7 }, () => value));
+        });
+    }
+
+    test('only updates with a refresh, so one the person swiped away stays away until something changes', async () => {
+        status('running', 'node', calm);
+        await calm.settled();
+        await pass(10);
+        status('needs-you', 'node', calm);
+        await calm.settled();
+        expect(sent.map((push) => push.updateOnly)).toEqual([undefined, true, undefined]);
+        expect(pushes.every((push) => verifySignature(machine.publicKey, pushMessage(push), push.signature))).toBe(true);
+    });
+
+    for (const [code, reason] of [
+        [403, 'an address book that does not know the field refuses it'],
+        [502, 'it fails']
+    ] as const) {
+        test(`never becomes an update that starts an activity when ${reason}`, async () => {
+            refreshAnswer = code;
+            status('running', 'node', calm);
+            await calm.settled();
+            await pass(10);
+            calm.synchronizeActivities();
+            await pass(20);
+            expect(sent).toHaveLength(1);
+            expect(tried.length).toBeGreaterThan(2);
+            expect(tried.slice(1).every((push) => push.updateOnly)).toBe(true);
+            expect(await auth.pushSubscriptions()).toHaveLength(1);
         });
     }
 
@@ -2061,9 +2100,9 @@ describe('a Live Activity during quiet work', () => {
         status('running', 'node', calm);
         await calm.settled();
         await pass(9);
-        answer = 502;
+        refreshAnswer = 502;
         await pass(2);
-        answer = 204;
+        refreshAnswer = 204;
         await pass(3);
         expect(sent).toHaveLength(2);
         expect(Math.max(...gaps())).toBeLessThan(STALE_MS);

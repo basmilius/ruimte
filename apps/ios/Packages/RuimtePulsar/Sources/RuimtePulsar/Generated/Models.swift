@@ -3474,9 +3474,10 @@ public struct PushEnvelopeVariant2: Codable, Sendable, Equatable {
     public let `collapseId`: String
     public let `pushType`: String
     public let `activity`: PushActivityContent
+    public let `updateOnly`: Bool?
     public let `signature`: String
 
-    public init(`machineId`: String, `handle`: String, `id`: String, `issuedAt`: Int64, `expiresAt`: Int64, `collapseId`: String, `pushType`: String = "liveactivity", `activity`: PushActivityContent, `signature`: String) {
+    public init(`machineId`: String, `handle`: String, `id`: String, `issuedAt`: Int64, `expiresAt`: Int64, `collapseId`: String, `pushType`: String = "liveactivity", `activity`: PushActivityContent, `updateOnly`: Bool? = nil, `signature`: String) {
         self.`machineId` = `machineId`
         self.`handle` = `handle`
         self.`id` = `id`
@@ -3485,6 +3486,7 @@ public struct PushEnvelopeVariant2: Codable, Sendable, Equatable {
         self.`collapseId` = `collapseId`
         self.`pushType` = `pushType`
         self.`activity` = `activity`
+        self.`updateOnly` = `updateOnly`
         self.`signature` = `signature`
     }
 
@@ -3498,6 +3500,7 @@ public struct PushEnvelopeVariant2: Codable, Sendable, Equatable {
         `collapseId` = try container.decode(String.self, forKey: .`collapseId`)
         `pushType` = try container.decode(String.self, forKey: .`pushType`)
         `activity` = try container.decode(PushActivityContent.self, forKey: .`activity`)
+        `updateOnly` = try container.decodeIfPresent(Bool.self, forKey: .`updateOnly`)
         `signature` = try container.decode(String.self, forKey: .`signature`)
     }
 
@@ -3511,6 +3514,7 @@ public struct PushEnvelopeVariant2: Codable, Sendable, Equatable {
         try container.encode(`collapseId`, forKey: .`collapseId`)
         try container.encode(`pushType`, forKey: .`pushType`)
         try container.encode(`activity`, forKey: .`activity`)
+        try container.encodeIfPresent(`updateOnly`, forKey: .`updateOnly`)
         try container.encode(`signature`, forKey: .`signature`)
     }
 
@@ -3523,6 +3527,7 @@ public struct PushEnvelopeVariant2: Codable, Sendable, Equatable {
         case `collapseId` = "collapseId"
         case `pushType` = "pushType"
         case `activity` = "activity"
+        case `updateOnly` = "updateOnly"
         case `signature` = "signature"
     }
 }

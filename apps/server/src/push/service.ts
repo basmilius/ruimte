@@ -85,7 +85,7 @@ interface Delivery {
 type SendOutcome = 'sent' | 'failed' | 'refused';
 
 interface MachineActivityState {
-    /* What the device was last told, null when that did not arrive. */
+    /* What the device was last told, null when a change did not arrive. */
     key: string | null;
     refreshAt: number;
 }
@@ -853,22 +853,25 @@ export class PushService {
             // A push that starts an activity alerts, so the quiet device hears of the counts again when its hours end.
             const quiet = this.quietHoursOf(subscription);
             if (quiet) {
-                this.machineActivityStates.delete(sessionId);
                 this.quietHold.withholdActivity(sessionId, quiet);
                 continue;
             }
             const cacheKey = JSON.stringify([subscription.handle, state]);
             const last = this.machineActivityStates.get(sessionId);
-            if (last?.key === cacheKey && this.now() < last.refreshAt) {
+            const refresh = last?.key === cacheKey;
+            if (refresh && this.now() < last.refreshAt) {
                 refreshAt = Math.min(refreshAt, last.refreshAt);
                 continue;
             }
-            const push = this.signedActivity(this.routing(subscription, MACHINE_ACTIVITY_NODE, this.now() + PUSH_MAX_AGE_MS), activity);
+            const push = this.signedActivity(this.routing(subscription, MACHINE_ACTIVITY_NODE, this.now() + PUSH_MAX_AGE_MS), activity, refresh);
             const outcome = await this.sendCurrent(sessionId, subscription, push);
             if (outcome === 'sent') {
                 this.machineActivityStates.set(sessionId, { key: cacheKey, refreshAt: active ? this.now() + ACTIVITY_REFRESH_MS : Infinity });
             } else if (outcome === 'failed' && active) {
-                this.machineActivityStates.set(sessionId, { key: null, refreshAt: this.now() + ACTIVITY_RETRY_MS });
+                this.machineActivityStates.set(sessionId, { key: refresh ? cacheKey : null, refreshAt: this.now() + ACTIVITY_RETRY_MS });
+            } else if (refresh) {
+                // Forgotten, the same content would go out as a change, which starts an activity.
+                this.machineActivityStates.set(sessionId, { key: cacheKey, refreshAt: this.now() + ACTIVITY_REFRESH_MS });
             } else {
                 this.machineActivityStates.delete(sessionId);
             }
@@ -1163,8 +1166,8 @@ export class PushService {
         return encryptPush(routing, subscription.publicKey, content, (message) => this.options.identity.sign(message));
     }
 
-    private signedActivity(routing: PushRouting, activity: PushActivityContent): PushEnvelope {
-        const push: PushEnvelope = { ...routing, pushType: 'liveactivity', activity, signature: '' };
+    private signedActivity(routing: PushRouting, activity: PushActivityContent, updateOnly = false): PushEnvelope {
+        const push: PushEnvelope = { ...routing, pushType: 'liveactivity', activity, ...(updateOnly ? { updateOnly } : {}), signature: '' };
         push.signature = this.options.identity.sign(pushMessage(push));
         return push;
     }
