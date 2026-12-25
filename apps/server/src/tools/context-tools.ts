@@ -67,8 +67,45 @@ function partEnd(text: string, from: number): number {
     return last >= 0xd800 && last <= 0xdbff ? end - 1 : end;
 }
 
-/* The part of a read that starts at `from`, with a line about what it leaves out; a short read is itself. */
-function readPart(text: string, from: number): string[] {
+/* Where the last part of a text starts, by the same rules. */
+function lastPartStart(text: string): number {
+    let start = Math.max(0, text.length - MAX_READ_BYTES);
+    let excess = Buffer.byteLength(text.slice(start)) - MAX_READ_BYTES;
+
+    while (excess > 0) {
+        start += Math.ceil(excess / 3);
+        excess = Buffer.byteLength(text.slice(start)) - MAX_READ_BYTES;
+    }
+
+    if (start === 0) {
+        return start;
+    }
+
+    const lineStart = text.indexOf('\n', start - 1) + 1;
+
+    if (lineStart > 0 && lineStart < start + (text.length - start) / 2) {
+        return lineStart;
+    }
+
+    const first = text.charCodeAt(start);
+
+    return first >= 0xdc00 && first <= 0xdfff ? start + 1 : start;
+}
+
+interface PartInput {
+    from?: number;
+    tail?: number;
+    subagent?: string;
+    form?: string;
+}
+
+/*
+ * The part of a read that starts at `from`, with a line about what it leaves out; a short read is itself. A tail
+ * without `from` gives its last part, since the end is what it was asked for.
+ */
+function readPart(text: string, input: PartInput): string[] {
+    const { from = input.tail === undefined ? 0 : lastPartStart(text) } = input;
+
     if (from > 0 && from >= text.length) {
         throw new ToolRefusal('bad-arguments', `from ${from} is past the end; this source has ${text.length} characters`);
     }
@@ -79,9 +116,22 @@ function readPart(text: string, from: number): string[] {
         return [text];
     }
 
-    const rest = end === text.length ? 'the end' : `${text.length - end} more follow, context_read with from ${end} reads on and tail reads the end`;
+    // Positions count in the text of this very read, so the next call has to ask for the same one.
+    const same = [
+        input.tail === undefined ? '' : ` and tail ${input.tail}`,
+        input.subagent ? ` and subagent ${input.subagent}` : '',
+        input.form === undefined ? '' : ` and form ${input.form}`
+    ].join('');
+    const revision = input.form === 'elements' ? /"revision": (\d+)/.exec(text)?.[1] : undefined;
+    const rest = [
+        ...(revision === undefined ? [] : [`revision ${revision}`]),
+        ...(input.from === undefined && from > 0 ? [`context_read with from 0${same} reads what comes before`] : []),
+        end === text.length
+            ? 'the end'
+            : `${text.length - end} more follow, context_read with from ${end}${same} reads on${input.tail === undefined ? ' and tail reads the end' : ''}`
+    ];
 
-    return [text.slice(from, end), `note\tCharacters ${from} to ${end} of ${text.length}; ${rest}`];
+    return [text.slice(from, end), `note\tCharacters ${from} to ${end} of ${text.length}; ${rest.join('; ')}`];
 }
 
 const contextList = defineTool('context', {
@@ -143,7 +193,7 @@ const contextRead = defineTool('context', {
                 call.image(result.output.image);
             }
 
-            return readPart(result.output.text, input.from ?? 0);
+            return readPart(result.output.text, input);
         }
 
         const refusal = refused(result);

@@ -197,9 +197,12 @@ describe('a source too long for one answer', () => {
         }));
     });
 
-    async function part(input: Record<string, unknown>): Promise<string> {
+    async function part(input: Record<string, unknown>, text?: string): Promise<string> {
         const answer = async (_target: string, source: { text?: string }, tail: number | null) => ({
-            text: tail === null ? source.text! : source.text!.split('\n').slice(-tail).join('\n')
+            text: (text ?? source.text!)
+                .split('\n')
+                .slice(tail === null ? 0 : -tail)
+                .join('\n')
         });
         const host: AgentHost = { ...fx.host(), context: { ...fx.host().context!, answerSource: answer } };
 
@@ -222,6 +225,43 @@ describe('a source too long for one answer', () => {
 
         expect(parts.length).toBeGreaterThan(2);
         expect(parts.join('')).toBe(body);
+    });
+
+    test('a tail too long for one answer ends on the last line, and its note reads the rest of that tail', async () => {
+        const wanted = body.split('\n').slice(-900).join('\n');
+        const last = await part({ tail: 900 });
+        const [, start, total] = /note\tCharacters (\d+) to \d+ of (\d+); context_read with from 0 and tail 900 reads what comes before; the end$/.exec(last)!;
+        expect(Number(total)).toBe(wanted.length);
+        expect(last.slice(0, last.lastIndexOf('\nnote\t'))).toBe(wanted.slice(Number(start)));
+        expect(wanted[Number(start) - 1]).toBe('\n');
+        expect(Buffer.byteLength(last)).toBeLessThanOrEqual(30_300);
+
+        const first = await part({ tail: 900, from: 0 });
+        const next = Number(/with from (\d+) and tail 900 reads on$/.exec(first)![1]);
+        const second = await part({ tail: 900, from: next });
+        expect(first.slice(0, first.lastIndexOf('\nnote\t')) + second.slice(0, second.lastIndexOf('\nnote\t'))).toBe(wanted);
+    });
+
+    test('a last part of one long line never starts inside a character', async () => {
+        const line = `a${'😀'.repeat(20_000)}`;
+        const answer = await part({ tail: 1 }, line);
+        const text = answer.slice(0, answer.lastIndexOf('\nnote\t'));
+        expect(text.length).toBeGreaterThan(0);
+        expect(text.replaceAll('😀', '')).toBe('');
+    });
+
+    test('the note repeats what else the next call has to ask for', async () => {
+        expect(await part({ subagent: 'toolu_1' })).toMatch(/with from \d+ and subagent toolu_1 reads on and tail reads the end$/);
+    });
+
+    test('a drawing in parts names the revision each part is of', async () => {
+        const add = Array.from({ length: 200 }, (_item, index) => ({ kind: 'note', x: index, y: 2, w: 3, h: 4, text: `Note ${index}`, fillColor: 'yellow' }));
+        await fx.pointAt('chat-1', ['sketch-1']);
+        await fx.invoke('view_drawing', { view_id: 'sketch-1', revision: '0', edit: JSON.stringify({ add }) }, 'chat');
+        const answer = (await fx.invoke('context_read', { id: 'sketch-1', form: 'elements' }, 'chat')).lines.join('\n');
+        const revision = /"revision": (\d+)/.exec(answer)![1];
+        expect(answer.split('\n').at(-1)).toContain(`; revision ${revision}; `);
+        expect(answer).toMatch(/with from \d+ and form elements reads on/);
     });
 
     test('keeps a short read as it is and refuses a position past the end', async () => {

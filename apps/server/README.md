@@ -658,7 +658,7 @@ Below Full access, `worktree_merge` first reads the hooks the merge would run (`
 
 A line on the canvas into a terminal or chat lets that agent read the source. Every shell gets `RUIMTE_CONTEXT_URL` (`http://127.0.0.1:<port>/context`) and its `RUIMTE_HOOK_TOKEN`. A chat gets the same URL, a token of its own per load in `RUIMTE_CONTEXT_TOKEN`, and `RUIMTE_MCP_URL` for a backend that runs inside the daemon.
 
-`context_list` lists the linked sources and `context_read` reads one (`tail`, `subagent`, `form`). One answer holds at most 30,000 bytes; a longer source ends on a note with the position to pass as `from`. A chat view names a canvas with `view` instead of a line (`src/canvas/chat-view.ts`).
+`context_list` lists the linked sources and `context_read` reads one (`tail`, `subagent`, `form`). One answer holds at most 30,000 bytes; a longer source ends on a note with the position to pass as `from`, and `tail` keeps the last part. A chat view names a canvas with `view` instead of a line (`src/canvas/chat-view.ts`).
 
 ## Agent tools
 
