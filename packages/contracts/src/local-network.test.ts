@@ -13,7 +13,7 @@ test.each([
     'https://169.254.1.1/',
     'https://[fd12:3456::1]/',
     'https://[fe80::1]/',
-    'https://Mac-Mini.local./',
+    'https://Mac-Mini.local/',
     'https://shop.test/',
     'https://nas:5001/'
 ])('%s is on this computer or its network', (url) => {
@@ -31,6 +31,9 @@ test.each([
     'https://8.8.8.8/',
     'https://[2001:4860::8888]/',
     'https://user@example.com:443/#.local',
+    'https://com./',
+    'https://nas.:5001/',
+    'https://mac-mini.local./',
     'about:blank',
     'not an address',
     ''

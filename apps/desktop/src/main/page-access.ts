@@ -62,9 +62,10 @@ export function installPageAccess(ipc: DesktopIpc, options: PageAccessOptions): 
             return;
         }
 
-        const { url, isRequestForNavigation, firstAuthAttempt } = details;
+        // Electron passes `isMainFrame` but leaves it out of its documentation and types.
+        const { url, isRequestForNavigation, isMainFrame = isRequestForNavigation } = details as typeof details & { isMainFrame?: boolean };
 
-        if (signIns.ask(contents, { url, isRequestForNavigation, firstAuthAttempt, isProxy: authInfo.isProxy }, callback)) {
+        if (signIns.ask(contents, { url, isMainFrame, isProxy: authInfo.isProxy }, callback)) {
             event.preventDefault();
         }
     });

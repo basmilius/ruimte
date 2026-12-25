@@ -23,8 +23,8 @@ function setup() {
     const signIns = new GuestSignIns<FakeGuest>((_guest, request) => told.push(request));
     signIns.watch(guest);
 
-    const ask = (url: string, challenge: { isRequestForNavigation?: boolean; firstAuthAttempt?: boolean; isProxy?: boolean } = {}): boolean =>
-        signIns.ask(guest, { url, isRequestForNavigation: true, firstAuthAttempt: true, isProxy: false, ...challenge }, (...reply) => replies.push(reply));
+    const ask = (url: string, challenge: { isMainFrame?: boolean; isProxy?: boolean } = {}): boolean =>
+        signIns.ask(guest, { url, isMainFrame: true, isProxy: false, ...challenge }, (...reply) => replies.push(reply));
 
     return { guest, told, replies, signIns, ask };
 }
@@ -49,8 +49,30 @@ describe('a page that wants a name and password', () => {
         ask(STAGING);
         signIns.answer(guest, 1, { username: 'bas', password: 'typo' });
 
-        expect(ask(STAGING, { firstAuthAttempt: false })).toBe(true);
+        expect(ask(STAGING)).toBe(true);
         expect(told.at(-1)).toEqual({ id: 2, origin: STAGING, again: true });
+    });
+
+    test('never says a server refused the answer another server got', () => {
+        const { guest, told, signIns, ask } = setup();
+        guest.emit('did-start-navigation', STAGING);
+        ask(STAGING);
+        signIns.answer(guest, 1, { username: 'bas', password: 'secret' });
+        guest.emit('did-redirect-navigation', 'https://other.example.com/');
+
+        ask('https://other.example.com/');
+        expect(told.at(-1)).toEqual({ id: 2, origin: 'https://other.example.com', again: false });
+    });
+
+    test('starts over when the person opens the page again', () => {
+        const { guest, told, signIns, ask } = setup();
+        guest.emit('did-start-navigation', STAGING);
+        ask(STAGING);
+        signIns.answer(guest, 1, { username: 'bas', password: 'typo' });
+        guest.emit('did-start-navigation', STAGING);
+
+        ask(STAGING);
+        expect(told.at(-1)).toEqual({ id: 2, origin: STAGING, again: false });
     });
 
     test('asks for the server a redirect led to', () => {
@@ -86,10 +108,11 @@ describe('a page that wants a name and password', () => {
         expect(replies).toEqual([[]]);
     });
 
-    test('leaves an image, a frame of another site and a proxy to Electron', () => {
+    test('leaves an image, a frame and a proxy to Electron', () => {
         const { guest, told, ask } = setup();
         guest.emit('did-start-navigation', 'https://example.com');
-        expect(ask('https://example.com/logo.png', { isRequestForNavigation: false })).toBe(false);
+        expect(ask('https://example.com/logo.png', { isMainFrame: false })).toBe(false);
+        expect(ask('https://example.com/frame', { isMainFrame: false })).toBe(false);
         expect(ask('https://example.com', { isProxy: true })).toBe(false);
 
         guest.emit('did-start-navigation', `${STAGING}/frame`, false);

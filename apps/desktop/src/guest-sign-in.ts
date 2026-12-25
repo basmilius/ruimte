@@ -15,8 +15,7 @@ export interface SignInGuest {
 /* What the server asked, as Electron's `login` event tells it. */
 interface Challenge {
     readonly url: string;
-    readonly isRequestForNavigation: boolean;
-    readonly firstAuthAttempt: boolean;
+    readonly isMainFrame: boolean;
     readonly isProxy: boolean;
 }
 
@@ -25,6 +24,7 @@ type Reply = (username?: string, password?: string) => void;
 
 interface Question {
     readonly id: number;
+    readonly origin: string;
     readonly reply: Reply;
 }
 
@@ -36,6 +36,10 @@ interface Question {
 export class GuestSignIns<Guest extends SignInGuest> {
     private readonly heading = new WeakMap<Guest, string>();
     private readonly questions = new Map<Guest, Question>();
+
+    /* The server that last got an answer in this navigation. Chromium counts the attempts of a navigation over its redirects, so its own flag also calls the first question of the next server a retry. */
+    private readonly answered = new WeakMap<Guest, string>();
+
     private readonly tell: (guest: Guest, request: BrowserSignInRequest | null) => void;
     private lastId = 0;
 
@@ -48,6 +52,7 @@ export class GuestSignIns<Guest extends SignInGuest> {
         guest.on('did-start-navigation', (details) => {
             if (details.isMainFrame && !details.isSameDocument) {
                 this.settle(guest);
+                this.answered.delete(guest);
                 this.heading.set(guest, details.url);
             }
         });
@@ -67,14 +72,14 @@ export class GuestSignIns<Guest extends SignInGuest> {
     ask(guest: Guest, challenge: Challenge, reply: Reply): boolean {
         const url = URL.parse(challenge.url);
 
-        if (challenge.isProxy || !challenge.isRequestForNavigation || url === null || url.host !== URL.parse(this.heading.get(guest) ?? '')?.host) {
+        if (challenge.isProxy || !challenge.isMainFrame || url === null || url.host !== URL.parse(this.heading.get(guest) ?? '')?.host) {
             return false;
         }
 
         this.settle(guest);
         this.lastId += 1;
-        this.questions.set(guest, { id: this.lastId, reply });
-        this.tell(guest, { id: this.lastId, origin: url.origin, again: !challenge.firstAuthAttempt });
+        this.questions.set(guest, { id: this.lastId, origin: url.origin, reply });
+        this.tell(guest, { id: this.lastId, origin: url.origin, again: this.answered.get(guest) === url.origin });
 
         return true;
     }
@@ -99,6 +104,7 @@ export class GuestSignIns<Guest extends SignInGuest> {
         if (credentials === null) {
             question.reply();
         } else {
+            this.answered.set(guest, question.origin);
             question.reply(credentials.username, credentials.password);
         }
     }

@@ -29,10 +29,11 @@ function isLocalIpv6(host: string): boolean {
 /*
  * Whether an address names this computer or its local network by itself, without a lookup. A public name
  * that resolves to a private address does not count, and neither does one that only looks like an address,
- * such as `127.example.com`.
+ * such as `127.example.com`. A name that ends in a dot is refused: the dot sends it to public DNS, where
+ * `com.` is a name as well.
  */
 export function isLocalNetworkUrl(value: string): boolean {
-    const hostname = URL.parse(value)?.hostname.toLowerCase().replace(/\.$/, '') ?? '';
+    const hostname = URL.parse(value)?.hostname.toLowerCase() ?? '';
 
     if (hostname.startsWith('[')) {
         return isLocalIpv6(hostname.slice(1, -1));
