@@ -119,6 +119,19 @@ describe('MachinePortHost', () => {
         expect(sent).toEqual([]);
     });
 
+    test('closes on the machine a stream it was still opening when the last page went', async () => {
+        let answerOpen: (value: unknown) => void = () => undefined;
+
+        fake.reply('port.open', () => new Promise((resolve) => (answerOpen = resolve)));
+        fromShell({ kind: 'open', id: 'machine-1', stream: 1, port: 5173, host: '127.0.0.1' });
+        await settle();
+        host.dispose('The page closed');
+        answerOpen({ window: PORT_WINDOW_BYTES });
+        await settle();
+
+        expect(fake.of('port.close')).toEqual([{ streamId: fake.of('port.open')[0]!.streamId }]);
+    });
+
     test('credits the machine for what the shell used and closes the stream when told to', async () => {
         const streamId = await openStream();
 

@@ -100,6 +100,7 @@ export class BrowserClient {
 
     async kill(browserId: string): Promise<void> {
         this.mounted.delete(browserId);
+        this.frames.forget(browserId);
         useBrowser.getState().forget(endpointKey(this.endpointId, browserId));
         await fireAndForget('browser.kill', this.transport.request('browser.kill', { browserId }));
     }

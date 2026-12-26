@@ -94,10 +94,11 @@ export class SessionClient {
         }
     }
 
-    async ensure(nodeId: string, options: OpenOptions, grid: Grid | null): Promise<void> {
+    /* Answers whether the session is new; false for one that was there already or that is only followed. */
+    async ensure(nodeId: string, options: OpenOptions, grid: Grid | null): Promise<boolean> {
         this.opens.set(nodeId, options);
         if (options.follow === true) {
-            return;
+            return false;
         }
         try {
             const info = await this.transport.request('session.create', {
@@ -112,11 +113,13 @@ export class SessionClient {
             this.sink.setAccount(nodeId, info.account);
             this.sink.setShell(nodeId, info.shell);
             this.setHeld(nodeId, info.heldCommand);
+            return true;
         } catch (e) {
             // The shell of a previous mount (or a previous tab) is still running; that is the whole point.
             if (!(e instanceof TransportError && e.code === 'session-exists')) {
                 throw e;
             }
+            return false;
         }
     }
 
@@ -320,7 +323,11 @@ export class SessionClient {
                 void sessions();
                 return;
             }
-            void this.mounted.reattachAll((nodeId, entry) => this.reattach(nodeId, entry, sessions)).finally(() => void sessions());
+            // A list asked for before a session was created does not have it, and would read as one without an agent or a held command.
+            const created = (): void => {
+                listed = null;
+            };
+            void this.mounted.reattachAll((nodeId, entry) => this.reattach(nodeId, entry, sessions, created)).finally(() => void sessions());
             return;
         }
         // The server drops every attachment with the connection; old replies and releases belong to that connection only.
@@ -331,9 +338,11 @@ export class SessionClient {
         this.mounted.detachAll((nodeId) => this.sink.setAttached(nodeId, false));
     }
 
-    private async reattach(nodeId: string, entry: Mounted, sessions: () => Promise<MachineSession[] | null>): Promise<void> {
+    private async reattach(nodeId: string, entry: Mounted, sessions: () => Promise<MachineSession[] | null>, created: () => void): Promise<void> {
         const attachment = this.register(nodeId, entry);
-        await this.ensure(nodeId, { cwd: entry.cwd, command: entry.command, agent: entry.agent, follow: entry.follow }, entry.grid);
+        if (await this.ensure(nodeId, { cwd: entry.cwd, command: entry.command, agent: entry.agent, follow: entry.follow }, entry.grid)) {
+            created();
+        }
         // The node may have left the canvas while the create was on the wire, or mounted again with an open of its own.
         if (!this.isCurrent(nodeId, entry, attachment)) {
             return;

@@ -47,6 +47,7 @@ function rig(views: () => ProjectView[], links: RemoteLink[] = [{ machineId: B, 
     const sent: Array<{ type: string; payload: unknown }> = [];
     let changed: (() => void) | null = null;
     let status: 'open' | 'closed' = 'open';
+    let placed: Promise<void> = Promise.resolve();
     const statusHandlers = new Set<(status: 'open' | 'closed') => void>();
     const transport = {
         get status() {
@@ -54,6 +55,9 @@ function rig(views: () => ProjectView[], links: RemoteLink[] = [{ machineId: B, 
         },
         request: async (type: string, payload: unknown) => {
             sent.push({ type, payload });
+            if (type === 'peer.placeNodes') {
+                await placed;
+            }
             return {};
         },
         subscribeStatus: (handler: (status: 'open' | 'closed') => void) => {
@@ -82,6 +86,14 @@ function rig(views: () => ProjectView[], links: RemoteLink[] = [{ machineId: B, 
         renewed,
         sent,
         change: () => changed?.(),
+        /* The next nodes stay on the wire until what this answers with is called. */
+        holdPlace(): () => void {
+            let land!: () => void;
+            placed = new Promise((resolve) => {
+                land = resolve;
+            });
+            return land;
+        },
         setStatus(next: 'open' | 'closed') {
             status = next;
             statusHandlers.forEach((handler) => handler(next));
@@ -172,6 +184,26 @@ describe('the copy on the other machine', () => {
         leaving.mirror.release();
         await Promise.resolve();
         expect(leaving.sent.at(-1)).toEqual({ type: 'project.release', payload: { projectId: 'remote-1' } });
+    });
+
+    test('a project closed or left while its first nodes are still on the wire is let go of there once they land', async () => {
+        for (const [leave, after] of [
+            [(mirror: RemoteMirror) => mirror.close(), ['peer.placeNodes', 'project.release']],
+            [async (mirror: RemoteMirror) => mirror.release(), ['project.release']]
+        ] as const) {
+            const { mirror, sent, holdPlace } = rig(() => [canvas([node('chat', 'chat', B)])]);
+            const land = holdPlace();
+            mirror.start();
+            await new Promise((resolve) => setImmediate(resolve));
+            expect(sent.map((request) => request.type)).toEqual(['peer.placeNodes']);
+
+            const left = leave(mirror);
+            land();
+            await left;
+            await mirror.settled();
+            expect(sent.slice(1).map((request) => request.type)).toEqual([...after]);
+            expect(sent.at(-1)!.payload).toEqual({ projectId: 'remote-1' });
+        }
     });
 
     test('linked to another project there, lets the old one go and sends the nodes to the new one', async () => {

@@ -561,6 +561,127 @@ describe('ProjectClient', () => {
         dispose();
     });
 
+    test('a rename while a conflict is open leaves the conflict waiting for its answer', async () => {
+        const { transport, state, client, dispose } = setup();
+        await tick();
+        focusedCanvas().getState().addNode('chat', { x: 0, y: 0 });
+        transport.rev = 4;
+        emitChanged(transport, { ...document(4), name: 'theirs' });
+        expect(state.conflict?.rev).toBe(4);
+
+        await client.rename('mine', '#fff');
+        await tick(10);
+        expect(state.conflict?.rev).toBe(4);
+        expect(transport.of('project.save')).toHaveLength(0);
+
+        await client.resolveConflict('mine');
+        expect(lastSave(transport)).toMatchObject({ baseRev: 4, content: { name: 'mine', color: '#fff' } });
+        expect(state).toMatchObject({ rev: 5, dirty: false, conflict: null });
+        dispose();
+    });
+
+    test("taking the file's version drops the offline draft, so closing reaches the machine and the edits stay gone", async () => {
+        const storage = new Map<string, string>();
+        const first = setup({ storage, stores: createWorkspaceStores() });
+        await tick();
+        first.transport.setStatus('closed');
+        await first.client.rename('offline title');
+        await first.client.closeProject();
+        first.dispose();
+
+        const second = setup({ storage, stores: createWorkspaceStores(), open: null });
+        second.transport.rev = 4;
+        second.transport.views = [canvasView('main'), canvasView('added')];
+        const answer = second.transport.request.bind(second.transport);
+        second.transport.request = async (type, payload) => {
+            const result = await answer(type, payload);
+            if (type === 'project.open') {
+                (result as { document: ProjectDocument }).document.name = 'their title';
+            }
+            return result;
+        };
+        await second.client.openProject('p1');
+        expect(second.state.conflict?.name).toBe('their title');
+        await tick();
+
+        await second.client.resolveConflict('theirs');
+        expect(second.state.current?.name).toBe('their title');
+        expect([...storage.keys()].some((key) => key.startsWith('ruimte.projectDraft.'))).toBe(false);
+        await second.client.closeProject();
+        expect(second.transport.of('project.close')).toHaveLength(1);
+        second.dispose();
+    });
+
+    test('a save that landed while its answer ran out of time counts as saved, and later edits go out against its rev', async () => {
+        const { transport, state, client, stores, dispose } = setup({ open: null });
+        transport.projects = [{ ...summary('p1'), name: document(3).name }];
+        await client.openProject('p1');
+        transport.loseAnswer = 'timeout';
+        // A new view is what a plain merge of the file would refuse as one this client already has.
+        stores.document.getState().addCanvasView('Extra');
+        await tick(10);
+        transport.loseAnswer = false;
+        expect(transport.of('project.save')).toHaveLength(1);
+        expect(state).toMatchObject({ rev: 4, dirty: false, conflict: null, error: null });
+
+        focusedCanvas().getState().addNode('chat', { x: 0, y: 0 });
+        await client.flush();
+        expect(baseRevs(transport)).toEqual([3, 4]);
+        dispose();
+    });
+
+    test('a save that landed and whose file could not be read either is found on the next one', async () => {
+        const { transport, state, client, dispose } = setup();
+        await tick();
+        transport.loseAnswer = 'timeout';
+        const reach = transport.request.bind(transport);
+        transport.request = (type, payload) => (type === 'project.open' ? Promise.reject(new TransportError('timeout', 'No answer')) : reach(type, payload));
+        focusedCanvas().getState().addNode('chat', { x: 0, y: 0 });
+        await tick(10);
+        expect(state).toMatchObject({ rev: 3, dirty: true, error: 'No answer' });
+
+        transport.loseAnswer = false;
+        transport.request = reach;
+        focusedCanvas().getState().addNode('chat', { x: 50, y: 0 });
+        await client.flush();
+        expect(baseRevs(transport)).toEqual([3, 3, 4]);
+        expect(state).toMatchObject({ rev: 5, dirty: false, conflict: null, error: null });
+        dispose();
+    });
+
+    test('a color picked while the summary of the one before it is on its way stays, and is saved', async () => {
+        const { transport, state, client, dispose } = setup();
+        await tick();
+        await client.setColor('#f00');
+        await client.flush();
+        await client.setColor('#00f');
+        transport.emit('project.summary', { summary: { ...summary('p1'), color: '#f00' } } as never);
+        expect(state.current?.color).toBe('#00f');
+        await tick(10);
+        expect(lastSave(transport).content.color).toBe('#00f');
+        dispose();
+    });
+
+    test('a drag taken back after a merge writes nothing, with an icon chosen for the project', async () => {
+        const { transport, state, client, dispose } = setup({ open: null });
+        const icon = { kind: 'lucide' as const, value: 'anchor' };
+        transport.projects = [{ ...summary('p1'), name: document(3).name, icon }];
+        await client.openProject('p1');
+        await client.setChosenIcon(icon);
+        emitChanged(transport, { ...document(5, [canvasView('main', [noteNode('n1')])]), icon: { ...icon } });
+        transport.rev = 5;
+        transport.calls.length = 0;
+
+        focusedCanvas().getState().select(['n1']);
+        focusedCanvas().getState().moveSelected(300, 0, true);
+        focusedCanvas().getState().moveSelected(-300, 0, true);
+        focusedCanvas().getState().settleMove();
+        expect(state.dirty).toBe(true);
+        await client.flush();
+        expect(transport.of('project.save')).toHaveLength(0);
+        dispose();
+    });
+
     test('a node the daemon added lands on a canvas with unsaved edits, and the next save carries the new rev', async () => {
         const { transport, state, dispose } = setup();
         await tick();
@@ -1120,6 +1241,8 @@ describe('a change saved whole', () => {
 
     async function opened() {
         const project = setup({ open: null });
+        // The list names the project as its file does, so only what a test edits differs from the file.
+        project.transport.projects = [{ ...summary('p1'), name: document(3).name }];
         project.transport.views = [canvasView('main', [noteNode('n1'), noteNode('n2', { x: 100 })]), canvasView('side')];
         void project.client.openProject('p1');
         await tick();
@@ -1280,6 +1403,24 @@ describe('a change saved whole', () => {
         expect(idsOn('main')).toEqual(['n2']);
         expect(state).toMatchObject({ rev: 4, dirty: false });
         expect(client.wholeSaveBlock()).toBeNull();
+        dispose();
+    });
+
+    test('a refused save that takes the move back still writes a rename made while it was out', async () => {
+        const { client, transport, state, dispose } = await opened();
+        transport.saveError = new TransportError('remote-node-shared', 'A remote node cannot go onto a shared canvas.');
+        const release = transport.holdSaves();
+        const saving = moveNote(client);
+        await client.rename('Renamed');
+        release();
+        expect(await saving).toMatchObject({ status: 'refused' });
+        transport.saveError = null;
+        await tick(10);
+
+        expect(idsOn('main')).toEqual(['n1', 'n2']);
+        expect(transport.of('project.save')).toHaveLength(2);
+        expect(lastSave(transport).content.name).toBe('Renamed');
+        expect(state.dirty).toBe(false);
         dispose();
     });
 

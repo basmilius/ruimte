@@ -54,8 +54,9 @@ export function ConflictEditor({ file, held, onChange, onReady }: Props) {
                     indentUnit.of('    '),
                     conflictEditing,
                     EditorView.updateListener.of((update) => {
-                        if (update.docChanged || update.selectionSet) {
-                            const spans = update.state.field(spansField);
+                        const spans = update.state.field(spansField);
+                        // Taking a side the file already reads as settles a conflict without changing a character.
+                        if (update.docChanged || update.selectionSet || spans !== update.startState.field(spansField)) {
                             latest.current.onChange({ text: update.state.doc.toString(), spans }, blockAt(update.state, update.state.selection.main.head));
                         }
                     })

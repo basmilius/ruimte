@@ -45,6 +45,12 @@ interface SaveWait {
     conflicts: number;
 }
 
+/* What a save sent, and which of its views it named as shared. */
+interface SentSave {
+    content: ProjectContent;
+    shared: string[];
+}
+
 /* An edit that lands later than this is logged with what held it up, so a report of slow saving comes with its cause. */
 const SLOW_SAVE_MS = 1000;
 
@@ -207,6 +213,17 @@ function contentOf(document: ProjectDocument): ProjectContent {
     return content;
 }
 
+/* Whether two documents say the same, whatever a machine or a screen keeps beside what a save carries. */
+function sameContent(left: ProjectContent, right: ProjectContent): boolean {
+    return (
+        left.name === right.name &&
+        left.color === right.color &&
+        same(left.icon, right.icon) &&
+        same(left.views, right.views) &&
+        same(left.flags ?? {}, right.flags ?? {})
+    );
+}
+
 /*
  * Synchronizes one workspace with its project file. Shared edits debounce to the daemon, local view
  * state saves separately, and incoming revisions merge unless both sides changed the same field.
@@ -252,6 +269,8 @@ export class ProjectClient {
     private heldChange: { projectId: string; document: ProjectDocument } | null = null;
     /* A change saved whole whose answer was lost: the file says whether it stays, once it can be asked. */
     private unverified: WholeChange | null = null;
+    /* What an ordinary save sent whose answer ran out of time, until the file showed what became of it. */
+    private lostSave: SentSave | null = null;
     private cancelHeld: (() => void) | null = null;
     private saveWait: SaveWait | null = null;
 
@@ -397,7 +416,7 @@ export class ProjectClient {
         if (!current) {
             return;
         }
-        this.sink.setCurrent({ ...current, name, color: color ?? current.color }, this.sink.getState().rev);
+        this.sink.setSummary({ ...current, name, color: color ?? current.color });
         this.markEdited();
         this.scheduleSave();
     }
@@ -499,6 +518,7 @@ export class ProjectClient {
             this.documents.getState().reload(conflict, this.localOfScreen());
             this.sink.setChosenIcon(conflict.icon ?? null);
             this.sink.setCurrent({ ...current, name: conflict.name, color: conflict.color, icon: conflict.icon ?? current.icon }, conflict.rev);
+            this.forgetDraft(current.projectId);
             return;
         }
         this.sink.setRev(conflict.rev);
@@ -585,6 +605,7 @@ export class ProjectClient {
             await this.leave();
         }
         this.saveWait = null;
+        this.lostSave = null;
         this.sink.setSwitching(true);
         try {
             const result = await this.transport.request('project.open', payload);
@@ -804,6 +825,11 @@ export class ProjectClient {
         this.locallyDrafted = true;
     }
 
+    private forgetDraft(projectId: string): void {
+        dropProjectDraft(this.storage, this.endpointId(), projectId);
+        this.locallyDrafted = false;
+    }
+
     private save(): Promise<SaveOutcome> {
         // A save goes against the newest rev this client heard of, never one a held change already moved past.
         this.takeHeldChange();
@@ -826,11 +852,10 @@ export class ProjectClient {
         const shared = [...this.documents.getState().shared];
 
         // An edit taken back before its save went out, as a drag that left its canvas is, leaves nothing to write.
-        if (this.base !== null && rev === this.baseRev && this.isFile(content, shared, this.base)) {
+        if (this.base !== null && rev === this.baseRev && sameContent(content, this.base) && same(shared, this.baseShared)) {
             this.sink.setDirty(false);
             this.sink.setError(null);
-            dropProjectDraft(this.storage, this.endpointId(), current.projectId);
-            this.locallyDrafted = false;
+            this.forgetDraft(current.projectId);
             this.saveWait = null;
 
             return Promise.resolve('saved');
@@ -843,21 +868,31 @@ export class ProjectClient {
                 this.tookSave(current.projectId, content, shared, result.rev);
                 return 'saved' as const;
             })
-            .catch((e: unknown) => {
+            .catch(async (e: unknown) => {
                 this.sink.setDirty(true);
-                if (e instanceof TransportError && e.code === 'rev-conflict') {
-                    if (this.saveWait !== null) {
+                const conflicted = e instanceof TransportError && e.code === 'rev-conflict';
+                const timedOut = e instanceof TransportError && e.code === 'timeout';
+                if (timedOut) {
+                    this.lostSave = { content, shared };
+                }
+                if (conflicted || timedOut) {
+                    if (conflicted && this.saveWait !== null) {
                         this.saveWait.conflicts += 1;
                     }
                     this.takeHeldChange();
+                    if (this.lostSave !== null && this.sink.getState().rev === rev) {
+                        await this.findLostSave(current.projectId, this.lostSave);
+                    }
                     /* A change that landed while this save was on its way has already been merged in,
                        rev and all, so the write only has to be made again against it. If the rev has
                        not moved the watcher's event is still coming, and carries what to merge with. */
-                    if (this.sink.getState().rev === rev) {
+                    if (this.sink.getState().rev !== rev) {
+                        this.scheduleSave();
+                        return 'saved' as const;
+                    }
+                    if (conflicted) {
                         return 'failed' as const;
                     }
-                    this.scheduleSave();
-                    return 'saved' as const;
                 }
                 if (isConnectionError(e)) {
                     return 'offline' as const;
@@ -882,6 +917,23 @@ export class ProjectClient {
         return this.saving;
     }
 
+    /*
+     * A save whose answer ran out of time may have landed, and the machine tells every client of a write
+     * but the one that made it. So the file is asked, or each later save meets a rev-conflict nothing resolves.
+     */
+    private async findLostSave(projectId: string, lost: SentSave): Promise<void> {
+        const result = await orNull('project.open', this.transport.request('project.open', { projectId }));
+        this.takeHeldChange();
+        if (result === null || result.document.rev === this.sink.getState().rev) {
+            return;
+        }
+        if (sameContent(contentOf(result.document), lost.content) && same(result.document.shared ?? [], lost.shared)) {
+            this.tookSave(projectId, lost.content, lost.shared, result.document.rev);
+        } else {
+            this.onChanged(projectId, result.document);
+        }
+    }
+
     /* The file now holds what went out, which is what the next merge measures against. */
     private tookSave(projectId: string, content: ProjectContent, shared: string[], rev: number): void {
         this.base = content;
@@ -889,8 +941,8 @@ export class ProjectClient {
         this.baseShared = shared;
         this.sink.setRev(rev);
         this.sink.setError(null);
-        dropProjectDraft(this.storage, this.endpointId(), projectId);
-        this.locallyDrafted = false;
+        this.lostSave = null;
+        this.forgetDraft(projectId);
         const landed = [...this.purging].filter((viewId) => !content.views.some((view) => view.id === viewId));
         if (landed.length > 0) {
             for (const viewId of landed) {
@@ -1013,31 +1065,13 @@ export class ProjectClient {
             }
             return;
         }
-        if (this.base !== null && this.screenIsBase(this.base)) {
+        if (this.base !== null && sameContent(this.contentOfScreen(), this.base) && same(this.documents.getState().shared, this.baseShared)) {
             if (this.saveTimer) {
                 clearTimeout(this.saveTimer);
                 this.saveTimer = null;
             }
             this.sink.setDirty(false);
         }
-    }
-
-    /* Whether the screen holds what the file does, so nothing is left to save; the name and color are saved apart. */
-    private screenIsBase(base: ProjectContent): boolean {
-        const screen = this.contentOfScreen();
-        return same(screen.views, base.views) && same(screen.flags ?? {}, base.flags ?? {}) && same([...this.documents.getState().shared], this.baseShared);
-    }
-
-    /* Whether a save of `content` would write the file as it already is, its name, color and icon included. */
-    private isFile(content: ProjectContent, shared: readonly string[], base: ProjectContent): boolean {
-        return (
-            content.name === base.name &&
-            content.color === base.color &&
-            content.icon === base.icon &&
-            same(content.views, base.views) &&
-            same(content.flags ?? {}, base.flags ?? {}) &&
-            same(shared, this.baseShared)
-        );
     }
 
     /* The other writer's change, taken in after a rev-conflict: held already, or read off the file when its event is still coming. */
@@ -1142,12 +1176,16 @@ export class ProjectClient {
         };
     }
 
-    /* The daemon saw a project's icon, name or color change; only the breadcrumb has to follow. */
+    /* The daemon saw a project's icon, name or color change; only the breadcrumb has to follow. A name or color picked here that the file does not have yet stays. */
     private applySummary(summary: ProjectSummary): void {
         const { current } = this.sink.getState();
         this.sink.patchProject(summary);
         if (this.opened && current?.projectId === summary.projectId) {
-            this.sink.setSummary(summary);
+            this.sink.setSummary({
+                ...summary,
+                ...(this.base !== null && current.name !== this.base.name ? { name: current.name } : {}),
+                ...(this.base !== null && current.color !== this.base.color ? { color: current.color } : {})
+            });
         }
     }
 

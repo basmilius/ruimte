@@ -57,6 +57,7 @@ class FakeTransport implements Transport {
                     createdAt: 0,
                     attached: 0,
                     exited: false,
+                    ...(this.agents.has(id) ? { agent: this.agents.get(id) } : {}),
                     ...(this.held.has(id) ? { heldCommand: this.held.get(id) } : {}),
                     ...(this.accounts.has(id) ? { account: this.accounts.get(id) } : {})
                 } as RequestMap[T]['result']);
@@ -373,6 +374,31 @@ describe('SessionClient', () => {
         expect(transport.of('session.attach')).toHaveLength(5);
         expect(transport.of('session.list')).toHaveLength(1);
         expect(screens.sort()).toEqual(['a screen', 'b screen', 'c screen', 'd screen', 'e screen']);
+    });
+
+    test('a daemon that restarted resumes and holds for every terminal, also one created after the first list', async () => {
+        const { transport, sink, client } = setup();
+        const nodes = ['a', 'b', 'c', 'd', 'e', 'f'];
+        for (const nodeId of nodes) {
+            await client.open(nodeId, {}, { cols: 80, rows: 24 });
+        }
+
+        transport.setStatus('closed');
+        transport.existing.clear();
+        transport.calls.length = 0;
+        for (const nodeId of nodes.slice(0, 5)) {
+            transport.agents.set(nodeId, { kind: 'claude', agentSessionId: nodeId, transcriptPath: null, status: 'idle', live: false, updatedAt: 1 });
+        }
+        transport.held.set('f', 'bun dev');
+        // The list only has the sessions made since the restart.
+        const known = transport.sessions.bind(transport);
+        transport.sessions = () => known().filter((session) => transport.existing.has(session.sessionId));
+        transport.setStatus('open');
+        await flush();
+
+        expect(transport.of('agent.resume').map((c) => (c.payload as { sessionId: string }).sessionId)).toEqual(nodes.slice(0, 5));
+        expect(sink.agents.get('e')?.agentSessionId).toBe('e');
+        expect(sink.held.get('f')).toBe('bun dev');
     });
 
     test('a node opened while offline attaches once the transport opens', async () => {

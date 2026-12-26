@@ -45,6 +45,7 @@
         "resolveAll": "Markeer {{count}} als opgelost"
     },
     "list": {
+        "loading": "Conflicten lezen…",
         "none": "Geen conflicten.",
         "pick": "Kies een bestand om op te lossen."
     },

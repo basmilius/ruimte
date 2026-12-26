@@ -52,6 +52,8 @@ export class PortStreamClient {
     private wantsShut = false;
     private shutSent = false;
     private opened = false;
+    /* Ended here while the machine was still opening it, so the machine has to hear once it did. */
+    private abandoned = false;
 
     constructor(hub: PortStreamHub, handlers: PortStreamHandlers) {
         this.hub = hub;
@@ -65,6 +67,12 @@ export class PortStreamClient {
             port: target.port,
             ...(target.host === '::1' ? { host: '::1' as const } : {})
         });
+
+        if (this.abandoned) {
+            void fireAndForget('port.close', this.hub.transport.request('port.close', { streamId: this.id }));
+
+            return;
+        }
 
         this.window = window;
         this.opened = true;
@@ -148,7 +156,7 @@ export class PortStreamClient {
         this.handlers.end(event.reason === 'eof' || event.reason === 'closed' ? null : (event.message ?? 'The connection to the page ended'));
     }
 
-    /** @internal The link ended under the stream. */
+    /** @internal The link ended under the stream, or its hub is disposed. */
     abort(reason: string): void {
         this.fail(reason, false);
     }
@@ -190,6 +198,8 @@ export class PortStreamClient {
 
         if (tell) {
             void fireAndForget('port.close', this.hub.transport.request('port.close', { streamId: this.id }));
+        } else {
+            this.abandoned = !this.opened;
         }
 
         this.handlers.end(reason);

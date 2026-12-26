@@ -303,6 +303,54 @@ describe('DeviceClient', () => {
         client.dispose();
     });
 
+    test('a device left while it was opening is let go of once the machine opened it, and one opened again stays', async () => {
+        const transport = new FakeTransport();
+        const client = new DeviceClient('machine-1', transport);
+        const answers: Array<() => void> = [];
+        const answer = transport.request.bind(transport);
+        transport.request = async (type, payload) => {
+            const result = await answer(type, payload);
+            if (type === 'device.open') {
+                await new Promise<void>((resolve) => answers.push(resolve));
+            }
+            return result;
+        };
+        const detached = (): number => transport.calls.filter((call) => call.type === 'device.detach').length;
+
+        const left = client.open(phone, 'events');
+        await client.detach(phone);
+        expect(detached()).toBe(0);
+        await settle();
+        answers.shift()!();
+        await left;
+        expect(detached()).toBe(1);
+
+        const first = client.open(phone, 'events');
+        await client.detach(phone);
+        const second = client.open(phone, 'events');
+        await settle();
+        answers.forEach((resolve) => resolve());
+        await Promise.all([first, second]);
+        expect(detached()).toBe(1);
+        client.dispose();
+    });
+
+    test('a surface the machine refused does not take the device from another one when it goes', async () => {
+        const transport = new FakeTransport();
+        const client = new DeviceClient('machine-1', transport);
+        const answer = transport.request.bind(transport);
+        transport.request = () => Promise.reject(new Error('The simulator is busy'));
+        await expect(client.open(phone, 'events')).rejects.toThrow('The simulator is busy');
+        transport.request = answer;
+
+        await client.open(phone, 'events');
+        await client.detach(phone);
+        expect(transport.calls.map((call) => call.type)).toEqual(['device.open']);
+        await client.detach(phone);
+        expect(transport.calls.map((call) => call.type)).toEqual(['device.open', 'device.detach']);
+        client.dispose();
+    });
+
     test('delivers event frames and restores the event stream after reconnect', async () => {
         const transport = new FakeTransport();
         const client = new DeviceClient('machine-1', transport);

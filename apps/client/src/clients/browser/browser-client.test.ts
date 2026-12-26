@@ -257,4 +257,18 @@ describe('BrowserClient', () => {
         stop();
         client.dispose();
     });
+
+    test('a page that was killed leaves no picture behind for one that comes back under its id', async () => {
+        const transport = new FakeTransport();
+        const client = new BrowserClient('machine-1', transport);
+        await client.open('node-1', 'https://example.com', 800, 600, 'events');
+        transport.emit('browser.frame', { browserId: 'node-1', sequence: 1, width: 800, height: 600, data: 'AQID' });
+        await client.kill('node-1');
+        await client.detach('node-1');
+
+        const frames: number[][] = [];
+        client.onFrame('node-1', (frame) => frames.push([...frame.data]));
+        expect(frames).toEqual([]);
+        client.dispose();
+    });
 });
