@@ -35,6 +35,7 @@ export async function saveIndexRefresh(root: string): Promise<boolean> {
         const age = Math.floor(before.mtimeMs / 1000);
         await utimes(copy, age, age);
         const refreshed = await runGit(['update-index', '-q', '--refresh'], root, { env: { GIT_INDEX_FILE: copy } });
+        const saved = await stat(copy);
         const after = await stat(index).catch(() => null);
 
         if (refreshed.code !== 0 || after === null || after.mtimeMs !== before.mtimeMs || after.size !== before.size || after.ino !== before.ino) {
@@ -42,7 +43,7 @@ export async function saveIndexRefresh(root: string): Promise<boolean> {
         }
 
         // Git left the copy alone, so there is nothing to save, and in its place the index would only look older.
-        if ((await stat(copy)).mtimeMs === age * 1000 || (await isLocked(index))) {
+        if (saved.mtimeMs === age * 1000 || (await isLocked(index))) {
             return false;
         }
 
