@@ -47,7 +47,7 @@ struct MachineStepPage: View {
             .navigationTitle("Add a machine")
             .navigationBarTitleDisplayMode(.inline)
         }
-        .task { await look() }
+        .task { await runtime.lookForMachines() }
         .accessibilityIdentifier("onboarding.machine")
     }
 
@@ -69,14 +69,5 @@ struct MachineStepPage: View {
         let date = Date(timeIntervalSince1970: Double(lastSeenAt) / 1000)
         guard Date.now.timeIntervalSince(date) >= 60 else { return String(localized: "Just now") }
         return Format.moment(date)
-    }
-
-    /// The account says nothing when a machine joins it, so the list is read again while the page shows.
-    private func look() async {
-        while !Task.isCancelled {
-            try? await Task.sleep(for: .seconds(4))
-            guard !Task.isCancelled else { return }
-            await runtime.refreshMachines()
-        }
     }
 }

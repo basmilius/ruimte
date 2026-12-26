@@ -35,24 +35,11 @@ struct AddMachineSheet: View {
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) { Button(role: .confirm) { dismiss() } }
             }
-            .task { await look() }
-        }
-    }
-
-    /// The account says nothing when a machine joins it, so the list is read again until one is on it that the list
-    /// before did not have. The first list that loads says which machines were there already.
-    private func look() async {
-        var known = loadedIDs
-        while !Task.isCancelled {
-            try? await Task.sleep(for: .seconds(4))
-            guard !Task.isCancelled else { return }
-            await runtime.refreshMachines()
-            guard let current = loadedIDs else { continue }
-            if let known, !current.isSubset(of: known) {
-                dismiss()
-                return
+            .task { await runtime.lookForMachines() }
+            // The first list that loads says which machines were there already.
+            .onChange(of: loadedIDs) { known, current in
+                if let known, let current, !current.isSubset(of: known) { dismiss() }
             }
-            known = current
         }
     }
 

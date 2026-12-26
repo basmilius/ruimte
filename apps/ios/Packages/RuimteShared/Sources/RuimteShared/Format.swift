@@ -40,12 +40,6 @@ public enum Format {
         rounded(value, decimals: 1, in: locale)
     }
 
-    /// Always `decimals` places, so values that follow each other keep one width: `1,0` and `1,5`.
-    public static func fixed(_ value: Double, decimals: Int, in locale: FormatLocale = .current) -> String {
-        value.formatted(
-            .number.precision(.fractionLength(decimals)).rounded(rule: .toNearestOrAwayFromZero).locale(locale.region))
-    }
-
     /// At most `decimals` places, trailing zeros dropped: `39`, `1,95`.
     public static func rounded(_ value: Double, decimals: Int, in locale: FormatLocale = .current) -> String {
         value.formatted(
@@ -78,13 +72,6 @@ public enum Format {
         formatter.numberStyle = .currency
         formatter.currencyCode = currency
         return formatter.minimumFractionDigits
-    }
-
-    /// Dollars to three significant digits, for amounts from a fraction of a cent to tens of dollars in one list.
-    public static func usdSignificant(_ value: Double, in locale: FormatLocale = .current) -> String {
-        value.formatted(
-            .currency(code: "USD").presentation(.narrow).precision(.significantDigits(1...3))
-                .rounded(rule: .toNearestOrAwayFromZero).locale(locale.region))
     }
 
     /// `1.2M`, `412K`, `640`: a token count is read as a size, not counted.
@@ -209,11 +196,6 @@ public enum Format {
             in: locale)
     }
 
-    /// An hour of the day on its own, for the foot of a chart: `08`, or `8 AM` where that is the clock.
-    public static func hour(_ date: Date, in locale: FormatLocale = .current) -> String {
-        dateTime(date, Date.FormatStyle().hour(.defaultDigits(amPM: .abbreviated)), in: locale)
-    }
-
     /// `19 Sep`, the short date a row falls back to once "days ago" stops meaning anything.
     public static func day(_ date: Date, in locale: FormatLocale = .current) -> String {
         dateTime(date, Date.FormatStyle().day().month(.abbreviated), in: locale)
@@ -244,11 +226,6 @@ public enum Format {
             in: locale)
     }
 
-    /// All numbers, as a form would print it: `19-9-2026` here, `9/19/2026` in the United States.
-    public static func numericDate(_ date: Date, in locale: FormatLocale = .current) -> String {
-        dateTime(date, Date.FormatStyle().day().month(.defaultDigits).year(), in: locale)
-    }
-
     /// Whether two instants fall on the same day, in the zone of whoever is reading.
     public static func isSameDay(_ first: Date, _ second: Date, in locale: FormatLocale = .current) -> Bool {
         var calendar = Calendar(identifier: .gregorian)
@@ -259,6 +236,12 @@ public enum Format {
     /// The time alone for something today, its day as well once it was not.
     public static func moment(_ date: Date, now: Date = .now, in locale: FormatLocale = .current) -> String {
         isSameDay(date, now, in: locale) ? clock(date, in: locale) : dayClock(date, in: locale)
+    }
+
+    /// A moment ahead: the time alone today, the weekday with it within a week, the date beyond.
+    public static func weekMoment(_ date: Date, now: Date, in locale: FormatLocale = .current) -> String {
+        if isSameDay(date, now, in: locale) { return clock(date, in: locale) }
+        return date.timeIntervalSince(now) < 6 * 86_400 ? weekdayClock(date, in: locale) : dayClock(date, in: locale)
     }
 
     private static let wordFields: Set<AttributeScopes.FoundationAttributes.DateFieldAttribute.Field> = [

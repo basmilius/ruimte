@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// The state a card or row stands in. The color lives in its glyph and nowhere else on the row.
-enum MobileTone: CaseIterable {
+enum MobileTone {
     case waiting
     case working
     case done
@@ -90,6 +90,12 @@ struct ViewGlyph: View {
         }
         .frame(width: column)
         .accessibilityHidden(true)
+    }
+}
+
+extension ViewGlyph {
+    init(entry: ProjectViewEntry) {
+        self.init(kind: entry.kind, icon: entry.iconName, provider: entry.agent?.provider, artwork: entry.artwork)
     }
 }
 
